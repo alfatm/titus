@@ -102,22 +102,27 @@ same time, and two inserts at one place settle to a single order on every machin
 carried by the removed element and so loses typing made at the same moment; nested children arrays: not
 offidia's model, and a move across parents loses concurrent typing the same way.
 
-## D-013. The browser resends by state-vector diff after every rejoin (2026-12-17)
+## D-013. The tab sends only what the room lacks, and splits a large rejoin (2026-12-17)
 
 **Problem:** an edit made in a tab must survive a dropped connection, a server restart and a long outage, but
 after a connection ends with an edit unacknowledged, the tab cannot know whether the server stored that edit:
-the server stores before acknowledging, yet it can die between storing and closing the line.
+the server stores before acknowledging, yet it can die between storing and closing the line. And the tab must
+not turn that safety into noise: an open that stores nothing must store nothing, and an afternoon of small
+offline edits must not be lost for being large together.
 
-**Decision:** Derived (never lose an edit). The shared document in the tab is the queue: every local edit joins
-it the moment it is made, and nothing the provider cannot send is ever dropped from it. After every handshake
-the server states what the room holds, and the tab sends back exactly what the room lacks, as one update; that
-resend covers every lost or unacknowledged edit, because the document still holds all of it. At most one update
-is in flight at a time, and the next goes only when the server answers that it stored the last.
+**Decision:** Derived (never lose an edit). The shared document in the tab is the truth, and the tab keeps its
+own updates — every local edit it has made — until the server answers that it stored them. After every
+handshake the server states what the room holds, and the tab sends only what the room lacks: nothing when the
+room already holds everything the tab has (every clock and every deletion of it), otherwise the difference as
+one update; and when that difference is over the server's 1 MiB limit — an afternoon offline — the kept
+updates go in their original pieces, one per answer, each within the limit. At most one update is in flight at
+a time, and the next goes only when the server answers that it stored the last.
 
 **Why:** the rule needs no knowledge of what the server kept — resending bytes it already has is harmless,
-which Yjs absorbs. The cost: a reconnect may send bytes the server already holds, and a single change over the
-server's 1 MiB limit can never be saved: the provider stops, refuses it, and the tab keeps it, out of reach of
-the room until the person changes it into pieces that fit. What the tab shows is exactly this contract:
+which Yjs absorbs. The cost, in full: a reconnect may send bytes the room already stored, which Yjs ignores;
+a **single** local change over the server's 1 MiB limit, which nothing can split, stops the tab `refused` —
+the edit stays in the open tab and a reload loses it; and closing a tab whose edits have not all been
+answered loses them, as nothing is kept outside the tab. What the tab shows is exactly this contract:
 
 | Status | What it means |
 |---|---|
@@ -129,7 +134,8 @@ the room until the person changes it into pieces that fit. What the tab shows is
 | gone | stopped: the page is in the trash or deleted |
 | refused | stopped: the server will not take these bytes, or they are over a limit |
 
-**Rejected:** a resend queue kept across connections: an update merged into a queued one while the line was
-down can be missed by the queue yet is present in every diff the document yields, and a second copy of the
-edits outside the document is a second thing to keep true.
-
+**Rejected:** a fixed check for an empty difference: an update's difference against the room's state always
+carries the page's whole set of deletions, so every page that ever had one would store an edit on every open
+and every reconnect, readers included, and each would be kept as history. Refusing every rejoin whose
+difference is over 1 MiB: an afternoon of small edits, large only together, would stop the tab and a reload
+would lose it.
