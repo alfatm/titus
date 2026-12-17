@@ -42,6 +42,21 @@ pub enum ErrorCode {
     /// runs and shaped like every other failure's envelope.
     #[message("not authenticated")]
     unauthorized,
+    /// The thing the operation named does not exist.
+    #[message("not found")]
+    not_found,
+    /// A move refused: the new parent is the page itself or one of its own descendants. The tree stays a tree.
+    #[message("cannot move a page under itself")]
+    page_cycle,
+    /// Refused because the page is in the trash, where the operation cannot reach it: restore it first.
+    #[message("page is in the trash")]
+    page_trashed,
+    /// Refused because a title is longer than five hundred characters, trimmed.
+    #[message("title too long")]
+    title_too_long,
+    /// Refused because an icon is longer than thirty-two bytes.
+    #[message("icon too long")]
+    icon_too_long,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -71,6 +86,113 @@ pub struct Member {
     pub picture_url: Option<String>,
 }
 
+/// A page: one node of the workspace tree.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct Page {
+    /// The page's id, stable for its whole life — through the trash and back.
+    pub id: uuid::Uuid,
+    /// The parent, absent for a page standing at the top of the tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<uuid::Uuid>,
+    /// The key ordering this page among its siblings. Opaque to the web: assigned by the server alone.
+    pub position: String,
+    /// The title, trimmed; empty until someone names the page.
+    pub title: String,
+    /// The icon: a short mark to show beside the title, when one is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything.
+    pub created_by: PageAuthor,
+    /// When the page was created, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
+    pub created_at: String,
+}
+
+/// The member as the page tree shows them: enough to say who made, or trashed, a page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageAuthor {
+    /// The member's id, stable across sign-ins.
+    pub id: uuid::Uuid,
+    /// The display name the member's last sign-in carried.
+    pub name: String,
+}
+
+/// How to make a page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageCreateInput {
+    /// The parent to hang the page under; absent means the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<uuid::Uuid>,
+    /// The sibling to stand behind, a child of `parent_id`; absent means first among the siblings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+    /// The title, trimmed; empty is allowed, and five hundred characters is the most.
+    pub title: String,
+}
+
+/// How to send one page to the trash.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageDeleteInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+}
+
+/// How to name one page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageGetInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+}
+
+/// How to bring one page out of the trash.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageRestoreInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+}
+
+/// How to set a page's icon.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageSetIconInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+    /// The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// How to move a page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageSetPlaceInput {
+    /// The page to move.
+    pub id: uuid::Uuid,
+    /// The new parent; absent means the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<uuid::Uuid>,
+    /// The sibling to stand behind in the new row; absent means first. It must be a child of the new parent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+}
+
+/// How to name a page anew.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageSetTitleInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+    /// The new title, whole; whitespace around it is trimmed away.
+    pub title: String,
+}
+
+/// A page in the trash, with the mark that holds it there.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct TrashedPage {
+    /// The page itself, as it stands in the trash.
+    pub page: Page,
+    /// The member who sent it to the trash.
+    pub trashed_by: PageAuthor,
+    /// When it was trashed, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
+    pub trashed_at: String,
+}
+
 // Each set is one operation's `@throws`, plus the codes the runtime emits
 // before the operation runs. Anything else is a compile error at the handler.
 ::error_set::error_set! {
@@ -78,6 +200,83 @@ pub struct Member {
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     InstanceServiceInfoCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.create` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceCreateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("title_too_long")] TitleTooLong,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.delete` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceDeleteCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.get` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceGetCodes := {
+        #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.restore` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceRestoreCodes := {
+        #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.setIcon` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceSetIconCodes := {
+        #[code("not_found")] NotFound,
+        #[code("icon_too_long")] IconTooLong,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.setPlace` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceSetPlaceCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_cycle")] PageCycle,
+        #[code("page_trashed")] PageTrashed,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.setTitle` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceSetTitleCodes := {
+        #[code("not_found")] NotFound,
+        #[code("title_too_long")] TitleTooLong,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.trash` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceTrashCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.tree` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceTreeCodes := {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -137,6 +336,69 @@ pub mod operations {
             path: "/v1/api/instance/info",
             kind: Kind::Query,
             auth: Auth::Public,
+        },
+        Operation {
+            id: "pagesservice_create",
+            method: "POST",
+            path: "/v1/api/pages/page/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_delete",
+            method: "POST",
+            path: "/v1/api/pages/page/delete",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_get",
+            method: "POST",
+            path: "/v1/api/pages/page/get",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_seticon",
+            method: "POST",
+            path: "/v1/api/pages/page/icon/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_setplace",
+            method: "POST",
+            path: "/v1/api/pages/page/place/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_restore",
+            method: "POST",
+            path: "/v1/api/pages/page/restore",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_settitle",
+            method: "POST",
+            path: "/v1/api/pages/page/title/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_trash",
+            method: "POST",
+            path: "/v1/api/pages/trash",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_tree",
+            method: "POST",
+            path: "/v1/api/pages/tree",
+            kind: Kind::Query,
+            auth: Auth::Session,
         },
         Operation {
             id: "sessionservice_whoami",

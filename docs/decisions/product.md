@@ -58,3 +58,39 @@ their password again, and the two pages are a flicker no redirect would have cos
 impossible; password accounts of Titus's own — the owner chose single sign-in (D-002); linking accounts by
 e-mail — there is no account to link before the first sign-in, and a provider that lets people set their own
 e-mail would hand accounts to whoever types one.
+
+## D-012. The tree orders itself with fractional keys; the trash only hides (2026-12-17)
+
+**Problem:** members must be able to create, reorder, nest and trash pages without two of them fighting over
+the numbers that order a sibling row, and without anyone losing data to a click (D-002).
+
+**Decision:** Siblings are ordered by opaque keys the server hands out: a new page takes a key that sorts
+between its neighbours' keys, so inserting never renumbers the row, and the keys order byte by byte. The web
+never sends or reads an order number: a create or move says which sibling to stand behind, and the server
+answers the key. Every create, move, trash and restore waits on one lock over the whole tree, and the database
+refuses to hold two siblings under one key: an order bug stops at the database instead of scrambling the
+row. Every mutation returns the whole page, and the web refetches the tree. A page records its creator once,
+at creation, read off the session; nothing ever changes that record, and no operation consults it to allow
+anything (D-002). The web never deletes a page: the trash marks the one row — who sent it and when — and the
+page and its whole subtree vanish from the tree until someone restores it; a trashed page keeps its place
+among its siblings, and it still reads by its id and is listed by the trash. A restore returns the page to
+the place it left unless that place is itself hidden in the trash — a hidden place gives way to the top
+level, because a page nobody can find reads as a page lost. Only the maintainer's command-line tool removes
+rows, and it starts from the trash list (D-002).
+
+**Why:** whole-row order would renumber the siblings on every drop, and two members dropping pages side by
+side would need one another's numbers; a key needs only the two neighbours. The one lock over the tree is
+what makes a key safe to hand out: two inserts into one gap would otherwise draw the same key, and two
+crossing moves would otherwise each see a tree that no longer exists when they land. Its cost: tree changes
+in a workspace are serial — fine at one workspace's pace — keys between the same two neighbours grow a few
+characters per insert (the scheme keeps them short for ordinary use), and the web refetches the tree after a
+mutation instead of splicing the answer in. A restore into a hidden place would hand back an invisible page,
+so a hidden place gives way to the top level, where the restored page stands in plain sight.
+
+**Rejected:** integer positions with a shift query (`position + 1 WHERE position > n`) — two concurrent
+inserts either swap the pages or refuse one, and every move would lock the sibling row; row locks or
+serializable retries — a crossing pair of moves spans rows no single row lock covers, and retries would
+make an ordinary drag fail on the timing of someone else's; marking the whole subtree on a trashing — one
+mark per trashed page says who and when exactly once, and hiding children is a rule of the read, not a
+rewrite of every row below; deleting outright on a trash — the trash must stay reversible by any member,
+and a page removed by one click is the lost data this decision exists to prevent.

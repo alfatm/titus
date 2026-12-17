@@ -9,6 +9,7 @@ error_set.workspace = true
 serde.workspace = true
 treat.workspace = true
 uuid.workspace = true
+validator.workspace = true
 
 [lints]
 workspace = true
