@@ -5,18 +5,22 @@
 	through `sanitizeInline` before it touches the DOM; stored text never goes in as HTML.
 
 	Typing is the data-safety part: the caret is captured on the keystroke's `beforeinput` (offidia's
-	`preInput`), the editable is read on `input` (rich: `innerHTML`; code: `textContent`; never while an IME
-	composition is open — the composed text is read on `compositionend`), and the pair goes to
-	`PageUndo.typing`. A change from elsewhere replaces the content and puts the caret after the same
-	character it was after; a change this block made itself never touches its DOM. The checkbox and the
-	toggle marker are `structural` steps; the language button and the callout icon only show, their menus
-	come with a later lane.
+	`preInput`), the editable is read on every `input` — rich: `innerHTML`; code: `readCodeText` — always
+	written to the model, an open IME composition included, so a peer's change mid-composition can never
+	rewrite a DOM holding text the model lacks (`compositionend` reads once more as the final read, as
+	offidia's `onInput` syncs before its `isComposing` return). What the sanitiser strips from what was
+	types or pasted is re-synced back out of the model, the caret mapped along; only a format input is a
+	`structural` step of its own, the rest run through `PageUndo.typing`. A change from elsewhere replaces
+	the content and puts the caret after the same character it was after; a change this block made itself
+	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
+	only when the caret really sits in this block; the language button and the callout icon only show,
+	their menus come with a later lane.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import { caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
+	import { caretInside, caretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 	import { LOCAL } from './model/page';
 	import type { PageModel } from './model/page';
 	import { sanitizeInline } from './model/sanitize';
@@ -141,37 +145,67 @@
 		if (txt !== null) pendingBefore = { caret: { id, offset: caretOffset(txt) } };
 	}
 
-	/** Read the editable and hand the whole text to the model, anchored at this keystroke's caret. */
-	function applyText(composing: boolean): void {
+	/**
+	 * Read the editable and hand the whole text to the model, anchored at this keystroke's caret — always,
+	 * an open composition included (offidia's `onInput` syncs the editable before it returns on
+	 * `isComposing`): mid-composition the DOM holds text the model lacks, and a peer's change to this
+	 * block would rewrite that DOM and lose the half-typed word. `compositionend` calls this once more as
+	 * the final read. A format input (`formatBold` and friends) is its own undo step, not a continuation
+	 * of the typing run (offidia ends the run around it, edit-input.js:33-38).
+	 */
+	function applyText(inputType: string): void {
 		const node = txt;
-		if (node === null || composing) return;
-		const next = isCode ? (node.textContent ?? '') : node.innerHTML;
+		if (node === null) return;
+		const next = isCode ? readCodeText(node) : node.innerHTML;
 		const before: Restore = pendingBefore ?? { caret: { id, offset: caretOffset(node) } };
 		pendingBefore = null;
 		selfEdit = true;
 		try {
-			undo.typing(id, next, before);
+			if (inputType.startsWith('format')) undo.structural(before, () => model.setText(id, next));
+			else undo.typing(id, next, before);
 		} finally {
 			selfEdit = false;
 		}
 	}
 
+	/**
+	 * After the write: the DOM may still show what the model did not store — an image or styling the
+	 * sanitiser stripped, the lone `<br>` Chrome leaves when the block is emptied. Re-sync from the
+	 * model, the caret mapped along, so the screen never claims text that is not in the model.
+	 */
+	function verifyShown(): void {
+		const node = txt;
+		if (node === null) return;
+		const v = model.block(id);
+		if (v === undefined) return;
+		const shown = isCode ? readCodeText(node) : node.innerHTML;
+		const stored = isCode ? (v.text ?? '') : sanitizeInline(v.html ?? '');
+		if (shown !== stored) syncContent();
+	}
+
 	function onInput(event: Event): void {
-		applyText((event as InputEvent).isComposing);
+		const input = event as InputEvent;
+		applyText(input.inputType ?? '');
+		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.
+		if (!input.isComposing) verifyShown();
 	}
 
 	function onCompositionEnd(): void {
-		// An IME run finalises with the composition, not with an `input` that may still be unfinalised.
-		applyText(false);
+		// An IME run finalises with the composition: the last read, and the model-vs-DOM check the
+		// `input`s skipped while it was open.
+		applyText('');
+		verifyShown();
 	}
 
-	/** One checkbox click or marker click = one undo step (offidia's `commit`). */
+	/** One checkbox click or marker click = one undo step (offidia's `commit`). It records a caret only
+	 * when the caret actually sits in this block: a click from elsewhere must not pull the focus here
+	 * when the step is taken back. */
 	function structural(change: () => void): void {
 		const node = txt;
-		const offset = node !== null && caretInside(node) ? caretOffset(node) : 0;
+		const caret = node !== null && caretInside(node) ? { caret: { id, offset: caretOffset(node) } } : null;
 		selfEdit = true;
 		try {
-			undo.structural({ caret: { id, offset } }, change);
+			undo.structural(caret, change);
 		} finally {
 			selfEdit = false;
 		}
@@ -235,7 +269,7 @@
 	{:else if isCode}
 		<div class="body">
 			<!-- The language button shows; the menu behind it is a later lane. -->
-			<button class="lang" type="button" tabindex="-1">{view.lang ?? 'plain text'}</button>
+			<button class="lang" type="button" tabindex="-1">{view.lang ?? m.editor_code_plain()}</button>
 			{@render text()}
 		</div>
 	{:else if view.type === 'divider'}

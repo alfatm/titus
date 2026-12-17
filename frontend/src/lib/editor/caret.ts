@@ -54,13 +54,11 @@ export function setCaret(el: HTMLElement, offset: number): void {
 }
 
 /**
- * Where the caret at plain-text `offset` before a content change sits after it: after the same character it
- * was after. The change is split into its common prefix and suffix (everything between them is what was
- * replaced); a caret inside the replaced run falls back to the end of the common prefix, and the result is
- * clamped to the new text's length. The raw offset alone would strand the caret on the wrong side of text a
- * peer inserted before it — the very mutation the remote-edit tests pin.
+ * The old mapping, kept as the fallback for changes too far apart for the diff below: the change is split
+ * into its common prefix and suffix, and a caret inside the replaced run falls back to the end of the
+ * common prefix.
  */
-export function mapCaretOffset(before: string, after: string, offset: number): number {
+function mapByEnds(before: string, after: string, offset: number): number {
 	const shorter = Math.min(before.length, after.length);
 	let prefix = 0;
 	while (prefix < shorter && before[prefix] === after[prefix]) prefix++;
@@ -73,4 +71,123 @@ export function mapCaretOffset(before: string, after: string, offset: number): n
 		return Math.min(offset + (after.length - before.length), after.length);
 	}
 	return prefix;
+}
+
+/** The most edit steps `mapCaretOffset` spends its walk on. Beyond it the strings differ more than a remote
+ * text update ever should (a peer pasted a different page), the diff is abandoned for `mapByEnds`, and the
+ * work stays linear in practice: the greedy search is O((N+M)·D) and D stops here at 2000. */
+const MAX_EDIT_DISTANCE = 2000;
+
+/**
+ * The Myers greedy edit script (O((N+M)·D) over UTF-16 code units) as the edit distance and the trace of
+ * the furthest-reaching frontiers, one vector per distance level; null when D would pass
+ * `MAX_EDIT_DISTANCE` and the caller should use `mapByEnds`. A frontier vector is indexed by
+ * `k + MAX_EDIT_DISTANCE`, and `trace[d]` holds the state with which level `d` started, i.e. the
+ * frontiers of level `d - 1` — what the backtrack reads to find where level `d` came from.
+ */
+function editTrace(
+	before: string,
+	after: string
+): { distance: number; trace: Int32Array[] } | null {
+	const n = before.length;
+	const m = after.length;
+	const v = new Int32Array(2 * MAX_EDIT_DISTANCE + 1);
+	v[off(1)] = 0; // the empty path: level 0 reaches (0, 0) by an insertion from k = 1
+	const trace: Int32Array[] = [];
+	for (let d = 0; d <= MAX_EDIT_DISTANCE; d++) {
+		trace.push(v.slice());
+		for (let k = -d; k <= d; k += 2) {
+			let x: number;
+			if (k === -d || (k !== d && v[off(k) - 1] < v[off(k) + 1])) x = v[off(k) + 1];
+			else x = v[off(k) - 1] + 1;
+			let y = x - k;
+			while (x < n && y < m && before.charCodeAt(x) === after.charCodeAt(y)) {
+				x++;
+				y++;
+			}
+			v[off(k)] = x;
+			if (x >= n && y >= m) return { distance: d, trace };
+		}
+	}
+	return null; // D above the bound: the caller falls back to the ends
+}
+
+/**
+ * Where the caret at plain-text `offset` before a content change sits after it: after the same character it
+ * was after. The change is a Myers edit script; walking it in order, an insertion strictly before the caret
+ * shifts it right, an insertion exactly at the caret leaves the caret before the inserted text, a deletion
+ * before the caret shifts it left, and a deletion run containing the character just before the caret leaves
+ * the caret where the run started — the cases a prefix/suffix split strands on the wrong side, e.g. a peer
+ * editing both ends of the text in one update. The result is clamped to the new text's length; changes
+ * beyond `MAX_EDIT_DISTANCE` fall back to `mapByEnds`.
+ */
+export function mapCaretOffset(before: string, after: string, offset: number): number {
+	const script = editTrace(before, after);
+	if (script === null) return mapByEnds(before, after, offset);
+	// Read the trace back from the end of both strings, recording the edit operations; then replay them in
+	// order on the caret, which lives in the coordinates of the text as it is being rewritten.
+	const ops: Array<'match' | 'insert' | 'delete'> = [];
+	let x = before.length;
+	let y = after.length;
+	for (let d = script.distance; d >= 0 && (x > 0 || y > 0); ) {
+		if (x > 0 && y > 0 && before.charCodeAt(x - 1) === after.charCodeAt(y - 1)) {
+			ops.push('match');
+			x--;
+			y--;
+			continue;
+		}
+		if (d === 0) break; // the trace walked out to here: only the diagonal can remain
+		const k = x - y;
+		const prev = script.trace[d]; // the level d - 1 frontiers
+		if (k === -d || (k !== d && prev[off(k) - 1] < prev[off(k) + 1])) {
+			ops.push('insert'); // after[y - 1] was inserted; before's coordinate does not move
+			y--;
+		} else {
+			ops.push('delete'); // before[x - 1] was deleted; after's does not move
+			x--;
+		}
+		d--;
+	}
+	let caret = Math.max(0, Math.min(offset, before.length));
+	let pos = 0; // the position both texts share at this point of the replay
+	for (let i = ops.length - 1; i >= 0; i--) {
+		const op = ops[i];
+		if (op === 'match') pos++;
+		else if (op === 'insert') {
+			if (pos < caret) caret++;
+			pos++;
+		} else if (pos < caret) caret--; // the deleted character sat before the caret
+	}
+	return Math.max(0, Math.min(caret, after.length));
+}
+
+/** The index of the frontier for diagonal `k` in a trace vector. */
+function off(k: number): number {
+	return MAX_EDIT_DISTANCE + k;
+}
+
+/**
+ * The plain text of a code editable (offidia's `readCodeText`, edit-input.js:2-13): text nodes as they
+ * are, a `BR` as `\n`, a `DIV` or `P` starting a new line when the output is non-empty and not already at
+ * one, and a lone trailing `BR` after a final `\n` dropped — the break Chrome appends to show the last
+ * empty line, which is no character.
+ */
+export function readCodeText(el: HTMLElement): string {
+	let out = '';
+	const walk = (node: Node): void => {
+		for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+			if (child instanceof Text) {
+				out += child.data;
+			} else if (child.nodeName === 'BR') {
+				out += '\n';
+			} else {
+				if (/^(DIV|P)$/.test(child.nodeName) && out !== '' && !out.endsWith('\n')) out += '\n';
+				walk(child);
+			}
+		}
+	};
+	walk(el);
+	const last = el.lastChild;
+	if (last !== null && last.nodeName === 'BR' && out.endsWith('\n')) out = out.slice(0, -1);
+	return out;
 }

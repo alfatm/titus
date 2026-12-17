@@ -54,8 +54,8 @@ export default defineConfig(async (env) => {
 						// Real Chromium (the `playwright` dev dependency launches the Chromium build already in
 						// `~/.cache/ms-playwright`; the config never downloads a browser). The editor's caret,
 						// selection and `contenteditable` behaviour only exists here, as the comment on
-						// `BROWSER_TESTS` says.
-						plugins: [svelteTesting()],
+						// `BROWSER_TESTS` says. No `svelteTesting()` here: these tests mount with plain Svelte,
+						// nothing imports `@testing-library/*`.
 						// Svelte answers the `browser` condition with the client build; without it the
 						// browser project loads the server build and `mount` refuses to run.
 						resolve: { conditions: ['browser'] },

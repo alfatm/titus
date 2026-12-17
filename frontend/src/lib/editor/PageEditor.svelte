@@ -14,7 +14,7 @@
 	come after it.
 -->
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { flushSync, onDestroy } from 'svelte';
 
 	import Block from './Block.svelte';
 	import Title from './Title.svelte';
@@ -67,16 +67,28 @@
 	}
 
 	/** Put the caret the undo/redo step carried back where it belongs, clamped to the text there; a step
-	 * without a caret (or with a block selection, a later lane) leaves focus alone. */
+	 * without a caret (or with a block selection, a later lane) leaves focus alone. `flushSync` first:
+	 * a step that re-creates or un-hides a block must have its editable in the DOM before the lookup. */
 	function applyRestore(restore: Restore | undefined): void {
 		if (restore === null || restore === undefined || !('caret' in restore)) return;
+		flushSync();
 		const node = root?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(restore.caret.id)}"]`);
 		if (node !== null && node !== undefined) setCaret(node, restore.caret.offset);
 	}
 
 	/** offidia's undo keys are global — they work outside the editables too (events.js:57-61) — so they
-	 * ride the window, not just this editor's rows. */
+	 * ride the window, not just this editor's rows. Like offidia's handler (events.js:57) they leave
+	 * alone a keystroke inside another field — an `input`, `textarea`, `select`, or a contenteditable
+	 * outside this page — whose own undo belongs there, and one in the middle of an IME composition. */
 	function onKeydown(event: KeyboardEvent): void {
+		if (event.isComposing) return;
+		const target = event.target;
+		if (target instanceof Element) {
+			const name = target.tagName;
+			if (name === 'INPUT' || name === 'TEXTAREA' || name === 'SELECT') return;
+			const editable = target instanceof HTMLElement && target.isContentEditable;
+			if (editable && (root === null || !root.contains(target))) return;
+		}
 		const mod = event.ctrlKey || event.metaKey;
 		if (!mod || event.altKey) return;
 		const key = (event.key ?? '').toLowerCase();

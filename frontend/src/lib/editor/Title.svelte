@@ -4,9 +4,12 @@
 	`title` — the key `PageUndo`'s title run names too, so an undo's `Restore` finds this element.
 
 	Typing runs through `PageUndo.typingTitle`: the caret is taken on the `beforeinput` of the same keystroke
-	(as `preInput` does) and travels with the undo step. Changes not made here — a peer's, or an undo's —
-	replace the text and put the caret back after the same character it was after; a local keystroke's own
-	change never touches this DOM, which already shows it.
+	(as `preInput` does) and travels with the undo step. The text is read on every `input`, an open IME
+	composition included (as offidia's `onInput` syncs before its `isComposing` return, `edit-input.js:18`
+	reading `textContent` with each newline become a space), and `compositionend` reads once more as the
+	final read. Changes not made here — a peer's, or an undo's — replace the text and put the caret back
+	after the same character it was after; a local keystroke's own change never touches this DOM, which
+	already shows it.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -35,27 +38,33 @@
 		if (el !== null) pendingBefore = { caret: { id: 'title', offset: caretOffset(el) } };
 	}
 
-	/** The whole text of the title into the model, with the caret of this keystroke as the undo anchor. */
-	function applyText(composing: boolean): void {
+	/**
+	 * The whole text of the title into the model, with the caret of this keystroke as the undo anchor —
+	 * always, an open composition included (see the header): mid-composition the DOM holds text the
+	 * model lacks, and a peer's change would rewrite that DOM and lose the half-typed word. A newline
+	 * become a space, as offidia reads the title (edit-input.js:18).
+	 */
+	function applyText(): void {
 		const node = el;
-		if (node === null || composing) return;
+		if (node === null) return;
+		const next = (node.textContent ?? '').replace(/\n/g, ' ');
 		const before: Restore = pendingBefore ?? { caret: { id: 'title', offset: caretOffset(node) } };
 		pendingBefore = null;
 		selfEdit = true;
 		try {
-			undo.typingTitle(node.textContent ?? '', before);
+			undo.typingTitle(next, before);
 		} finally {
 			selfEdit = false;
 		}
 	}
 
-	function onInput(event: Event): void {
-		applyText((event as InputEvent).isComposing);
+	function onInput(): void {
+		applyText();
 	}
 
 	function onCompositionEnd(): void {
-		// The composed text arrives with the composition, not with an unfinalised `input`.
-		applyText(false);
+		// The composed text gets its final read with the composition.
+		applyText();
 	}
 
 	// Keep the DOM text equal to the shared title. `observe` reports blocks only, so the title's own
