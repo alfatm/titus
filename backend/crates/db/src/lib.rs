@@ -7,6 +7,8 @@
 
 pub mod migrate;
 #[cfg(test)]
+mod migrate_db_tests;
+#[cfg(test)]
 mod migrate_tests;
 
 use erris::TrackReport;

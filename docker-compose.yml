@@ -33,6 +33,28 @@ services:
             timeout: 5s
             retries: 5
 
+    # The PostgreSQL the database tests run on, behind the `test` profile so a plain `docker compose up` never
+    # starts it: tests create and drop databases by the thousand and must never land on the development server.
+    # Data lives on tmpfs — a test database exists only while its test runs, nothing here survives the container.
+    postgres-test:
+        image: postgres:18-bookworm
+        container_name: titus-db-test
+        profiles: ["test"]
+        environment:
+            POSTGRES_USER: titus
+            POSTGRES_PASSWORD: titus_test_password
+            POSTGRES_DB: postgres
+        ports:
+            # On the host's loopback address only, like the development database.
+            - "127.0.0.1:5434:5432"
+        tmpfs:
+            - /var/lib/postgresql
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U titus -d postgres"]
+            interval: 5s
+            timeout: 5s
+            retries: 5
+
     s3:
         image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z
         container_name: titus-s3
