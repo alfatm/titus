@@ -19,11 +19,13 @@ pub type Failure = ::treat::rpc::Failure<ErrorCode>;
 /// `@throws(codes: ...)` may only name a value listed here, so codes cannot be invented per operation. Values go on the
 /// wire verbatim, in lowercase.
 /// 
-/// The two codes below are returned by every operation, by the layers around a handler rather than by a handler, so no
-/// operation declares them and the generator refuses a registry that lacks either:
+/// The codes below are returned by the layers around a handler rather than by a handler, so no operation declares them.
+/// The generator refuses a registry that lacks either of the first two, which every operation can answer with:
 /// 
 /// - `invalid_body` — the input did not match the operation's input type.
 /// - `internal_error` — an unhandled failure on the server.
+/// - `unauthorized` — the session guard's answer to a request that came without a live session, before the operation's
+///   handler runs; it answers every guarded operation.
 /// 
 /// A code a domain adds later answers only from the operations that declare it in `@throws`.
 #[allow(non_camel_case_types, reason = "variants keep the SDL's spelling")]
@@ -36,6 +38,10 @@ pub enum ErrorCode {
     /// An unhandled failure on the server. Carries no domain payload.
     #[message("internal error")]
     internal_error,
+    /// No live session came with the request: the session guard's refusal, answered before the operation's handler
+    /// runs and shaped like every other failure's envelope.
+    #[message("not authenticated")]
+    unauthorized,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
