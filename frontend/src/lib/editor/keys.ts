@@ -1,15 +1,27 @@
-// The keys that split, merge and indent a block: Enter, Backspace, Delete and Tab, ported from offidia's
-// `edit-keys.js` (`onEnter` :113-174, `onBackspace` :190-223, `onDelete` :224-237, `onTab` :238-243).
+// The keys that shape a block: Enter, Backspace, Delete and Tab splitting, merging and indenting, the
+// arrows across blocks, and the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit — ported
+// from offidia's `edit-keys.js` (`onEnter` :113-174, `onBackspace` :190-223, `onDelete` :224-237,
+// `onTab` :238-243, the chord dispatcher :46-84, `arrowNav`/`arrowLR` :244-262).
 //
 // The project's first rule runs through every branch: a split or merge keeps every character — the head
 // and tail are read out of the DOM the `verifyShown` check keeps equal to the model — and every
 // structural change goes through `PageUndo.structural` anchored at the caret as the keystroke arrived,
-// so one key press is one undo step that restores the blocks exactly, caret included.
+// so one key press is one undo step that restores the blocks exactly, caret included. A chord that
+// changes nothing (a move at the page's edge, a type the block already has) records no step.
 //
 // offidia's Shift+Enter zero-width-space trick for an empty last line (:120-137) is not ported: the
 // model would store the ZWSP. A Shift+Enter in a rich block stays the browser's line break.
 
-import { caretAtEnd, caretAtStart, caretOffset, codeOffsetAt, readCodeText, setCaret } from './caret';
+import { arrowHorizontal, arrowVertical } from './arrows';
+import {
+	caretAtEnd,
+	caretAtStart,
+	caretOffset,
+	codeCaretOffset,
+	codeOffsetAt,
+	readCodeText,
+	setCaret
+} from './caret';
 import type { PageModel } from './model/page';
 import { MAX_INDENT, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
@@ -27,6 +39,40 @@ export interface KeyCtx {
 /** The list kinds whose empty row an Enter outdents or drops to `p` (offidia's `LIST_TYPES`,
  * core-model.js:6). */
 const LIST_TYPES: ReadonlySet<string> = new Set(['bullet', 'number', 'todo', 'toggle']);
+
+/** Ctrl/Cmd+Alt+digit turns a block into this type (offidia's `TURN_KEYS`, edit-keys.js:3). Digit 9 and
+ * the global Ctrl+Shift+digit variant are a later lane. */
+const TURN_KEYS: Readonly<Record<string, BlockType>> = {
+	'0': 'p',
+	'1': 'h1',
+	'2': 'h2',
+	'3': 'h3',
+	'4': 'todo',
+	'5': 'bullet',
+	'6': 'number',
+	'7': 'toggle',
+	'8': 'code'
+};
+
+/** offidia's `KEYS_MAC` (edit-keys.js:4), read the same way from the platform. */
+const KEYS_MAC = /Mac|iPhone|iPad/i.test(navigator.platform);
+
+/**
+ * Whether a Ctrl+Alt keystroke is text rather than a chord — offidia's `altGrText` (edit-keys.js:7-15)
+ * as it stands: Windows and Linux report AltGr as Ctrl+Alt (the Polish ń ł ś, the German { [ ] } @ €,
+ * the French # ~ …), and the key that types a character must keep typing it. Mac's ⌘⌥ and ⌃⌥ type
+ * nothing, so every chord there stands.
+ */
+export function altGrText(event: KeyboardEvent): boolean {
+	if (KEYS_MAC || !event.ctrlKey || !event.altKey || event.metaKey) return false;
+	const k = event.key || '';
+	if ([...k].length !== 1 || /^[a-z0-9]$/i.test(k)) return false; // not a character (Dead · Process) or the very character printed on the key
+	if (event.getModifierState && event.getModifierState('AltGraph')) return true;
+	// A browser that never reports AltGraph: a Latin letter or a symbol still arrived as AltGr text.
+	// A Cyrillic · Hangul · kana character could not — Ctrl+Alt cannot type it, so its printed key
+	// came back and this is a chord.
+	return !(/\p{L}/u.test(k) && !/\p{Script=Latin}/u.test(k));
+}
 
 /** The kinds a split keeps for its new row (offidia's `nextType` map, edit-keys.js:164 — the toggle's
  * own case never reaches here, the split table answers it). */
@@ -48,16 +94,24 @@ function afterSubtreeAnchor(model: PageModel, id: string): { before?: string } {
 	return next === undefined ? {} : { before: next.id };
 }
 
+/** The caret offset an undo anchor records: a code block is measured by `codeCaretOffset`, as
+ * `Block.svelte` measures its typing — a code caret after a newline counts that newline, so an anchor
+ * taken with the plain-text measure would come back one short of where the key arrived. */
+function anchorOffset(ctx: KeyCtx): number {
+	const v = ctx.model.block(ctx.id);
+	return v !== undefined && v.type === 'code' ? codeCaretOffset(ctx.el) : caretOffset(ctx.el);
+}
+
 /** One undo step from the caret as it sits now, then the caret to `key` at `at`. The split is the one
  * change that cannot use it: it measures the caret before its extraction sweeps that away. */
 function structural(ctx: KeyCtx, change: () => void, key: string, at: number | 'end'): void {
-	ctx.undo.structural({ caret: { id: ctx.id, offset: caretOffset(ctx.el) } }, change);
+	ctx.undo.structural({ caret: { id: ctx.id, offset: anchorOffset(ctx) } }, change);
 	ctx.nav.focus(key, at);
 }
 
 /** Insert one block as one undo step and focus it at 0 (offidia's `commit(..., {focus: [nb.id, 0]})`). */
 function insertStep(ctx: KeyCtx, anchor: { before?: string; after?: string }, block: NewBlock): void {
-	const before = { caret: { id: ctx.id, offset: caretOffset(ctx.el) } } as const;
+	const before = { caret: { id: ctx.id, offset: anchorOffset(ctx) } } as const;
 	let newId = '';
 	ctx.undo.structural(before, () => {
 		const ids = ctx.model.insert(anchor, [block]);
@@ -75,11 +129,24 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	const v = ctx.model.block(ctx.id);
 	if (v === undefined) return false;
 	const mod = event.ctrlKey || event.metaKey;
-	// offidia :80 — a code block swallows Ctrl/Cmd+B/I/U so the browser cannot bold code. The one
-	// modifier case answered here.
-	if (v.type === 'code' && mod && !event.altKey && ['b', 'i', 'u'].includes(event.key.toLowerCase())) {
-		event.preventDefault();
+	// offidia :46-50 — Ctrl/Cmd+Alt+Digit0..8 turns the block's type. An AltGr that types a character
+	// (Windows and Linux report it as Ctrl+Alt) is no chord: the key must keep typing its character.
+	if (mod && event.altKey && /^Digit[0-8]$/.test(event.code) && !altGrText(event)) {
+		event.preventDefault(); // the turn itself, or the swallowed digit that would change nothing
+		onTurn(ctx, event, v);
 		return true;
+	}
+	if (mod && !event.altKey) {
+		// offidia :80 — a code block swallows Ctrl/Cmd+B/I/U so the browser cannot bold code.
+		if (v.type === 'code' && ['b', 'i', 'u'].includes(event.key.toLowerCase())) {
+			event.preventDefault();
+			return true;
+		}
+		if (event.key === 'Enter') return onCtrlEnter(ctx, event, v);
+		if (event.key.toLowerCase() === 'd' && !event.shiftKey) return onDuplicate(ctx, event);
+		if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
+			return onMoveBy(ctx, event);
+		return false; // every other Ctrl/Meta chord belongs to a later lane
 	}
 	if (mod || event.altKey) return false; // every other Ctrl/Meta/Alt chord belongs to a later lane
 	if (!TEXT_TYPES.has(v.type) && v.type !== 'code') return false;
@@ -92,9 +159,97 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 			return onDelete(ctx, event, v);
 		case 'Tab':
 			return onTab(ctx, event, v);
+		case 'ArrowUp':
+		case 'ArrowDown':
+			return arrowVertical(ctx.nav, ctx.id, ctx.el, event);
+		case 'ArrowLeft':
+		case 'ArrowRight':
+			return arrowHorizontal(ctx.nav, ctx.id, ctx.el, event);
 		default:
 			return false;
 	}
+}
+
+/**
+ * Ctrl+Enter (offidia :68-72): a to-do checks off and on, a toggle (or a heading carrying `toggle`)
+ * opens and closes — each one step, the caret kept at its offset. In code it leaves the code, the way
+ * Shift+Enter does. Any other text block answers exactly what Enter answers, Shift included.
+ */
+function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
+	const { model, id, el } = ctx;
+	if (v.type === 'code') {
+		event.preventDefault();
+		insertStep(ctx, { after: id }, { type: 'p', indent: v.indent });
+		return true;
+	}
+	if (!TEXT_TYPES.has(v.type)) return false;
+	if (v.type === 'todo') {
+		event.preventDefault();
+		const offset = caretOffset(el);
+		structural(ctx, () => model.set(id, { checked: v.checked !== true }), id, offset);
+		return true;
+	}
+	if (isToggle(v)) {
+		event.preventDefault();
+		const offset = caretOffset(el);
+		structural(ctx, () => model.set(id, { open: v.open !== true }), id, offset);
+		return true;
+	}
+	return onEnter(ctx, event, v);
+}
+
+/** Ctrl+D duplicates the block with its subtree as one step (offidia :81's `duplicateBlock`); the caret
+ * goes to the end of the copy, and `preventDefault` keeps the browser from opening a bookmark dialog. */
+function onDuplicate(ctx: KeyCtx, event: KeyboardEvent): boolean {
+	event.preventDefault();
+	const before = { caret: { id: ctx.id, offset: anchorOffset(ctx) } } as const;
+	let copyId = '';
+	ctx.undo.structural(before, () => {
+		copyId = ctx.model.duplicate(ctx.id);
+	});
+	if (copyId !== '') ctx.nav.focus(copyId, 'end');
+	return true;
+}
+
+/**
+ * Ctrl+Shift+↑/↓ moves the block with its subtree one row (offidia :83's `moveBlockBy`), the caret
+ * following at its offset. At the page's edge nothing moves — and no undo step is recorded: the order
+ * is consulted first, exactly as `moveBy` reads it. `preventDefault` either way.
+ */
+function onMoveBy(ctx: KeyCtx, event: KeyboardEvent): boolean {
+	event.preventDefault();
+	const { model, id } = ctx;
+	const dir: 1 | -1 = event.key === 'ArrowUp' ? -1 : 1;
+	const order = model.blocks();
+	const i = order.findIndex((b) => b.id === id);
+	if (i < 0) return true;
+	const ind = order[i].indent;
+	const end = model.subtreeEnd(id);
+	let moves: boolean;
+	if (dir < 0) {
+		// the row above: the nearest preceding block at the chunk's depth or shallower (as `moveBy`)
+		let j = i - 1;
+		while (j >= 0 && order[j].indent > ind) j--;
+		moves = j >= 0;
+	} else {
+		moves = end < order.length;
+	}
+	if (!moves) return true;
+	const offset = anchorOffset(ctx);
+	ctx.undo.structural({ caret: { id, offset } }, () => model.moveBy(id, dir));
+	ctx.nav.focus(id, offset);
+	return true;
+}
+
+/**
+ * Ctrl/Cmd+Alt+digit turns the block into its `TURN_KEYS` type (offidia :46-50's `turnInto`): the type
+ * it already has changes nothing and records no step, otherwise one step converts and the caret goes to
+ * the block's end (offidia's `focusText`).
+ */
+function onTurn(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): void {
+	const type = TURN_KEYS[event.code.slice(5)];
+	if (type === undefined || v.type === type) return;
+	structural(ctx, () => ctx.model.convert(ctx.id, type), ctx.id, 'end');
 }
 
 function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
