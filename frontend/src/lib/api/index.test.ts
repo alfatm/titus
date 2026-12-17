@@ -1,15 +1,13 @@
 /**
- * The client layer's round trip: `api.instanceservice.info` against a mocked `fetch`, for the URL it sends to and
- * the `errors[]` envelope the server answers `200 OK` with. No server, no DOM.
+ * The app's one client, `api` of `./index`, against a stubbed `fetch`: the URL it sends to and the `errors[]`
+ * envelope the server answers `200 OK` with. No server, no DOM.
  *
- * The client is built per test with an injected `fetch` rather than imported from `./index`: that singleton binds
- * `globalThis.fetch` at import time, so a later stub would not reach it. The wiring (`validate`, `createApi`) is the
- * same, which is the point: a drift in the base URL or in the path the SDL states fails here, not in production.
+ * The client binds `globalThis.fetch` when it is built, so each test stubs `fetch` first and imports `./index`
+ * afresh: a drift in its base URL, or in the path the SDL states, fails here and not in production.
  */
 
-import { describe, expect, it } from 'vitest';
-import { createApi, RpcClient, RpcError } from './generated';
-import { validateInput } from './validation';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RpcError } from './generated';
 
 function jsonResponse(body: unknown) {
 	return {
@@ -19,15 +17,21 @@ function jsonResponse(body: unknown) {
 	} as Response;
 }
 
-function apiWithFetch(fetch: typeof globalThis.fetch) {
-	return createApi(new RpcClient({ validate: validateInput, fetch }));
+async function apiOver(fetch: typeof globalThis.fetch) {
+	vi.resetModules();
+	vi.stubGlobal('fetch', fetch);
+	return (await import('./index')).api;
 }
 
 describe('api.instanceservice.info', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
 	it('posts to the same origin at the path the SDL states', async () => {
 		let requestedUrl: string | undefined;
 		let requestedMethod: string | undefined;
-		const api = apiWithFetch(async (input, init) => {
+		const api = await apiOver(async (input, init) => {
 			requestedUrl = String(input);
 			requestedMethod = init?.method;
 			return jsonResponse({ data: { version: '0.1.0' } });
@@ -41,11 +45,14 @@ describe('api.instanceservice.info', () => {
 	});
 
 	it('throws the typed RpcError, carrying the server error code, on the errors[] envelope', async () => {
-		const api = apiWithFetch(async () => jsonResponse({ errors: [{ code: 'internal_error', message: 'internal error' }] }));
+		const api = await apiOver(async () =>
+			jsonResponse({ errors: [{ code: 'internal_error', message: 'internal error' }] })
+		);
 
+		// `resetModules` gave `./index` its own copy of the generated module, so the class is told by name.
 		await expect(api.instanceservice.info.call()).rejects.toSatisfy((error: unknown) => {
-			expect(error).toBeInstanceOf(RpcError);
 			const rpcError = error as RpcError;
+			expect(rpcError.constructor.name).toBe(RpcError.name);
 			expect(rpcError.is('internal_error')).toBe(true);
 			expect(rpcError.is('invalid_body')).toBe(false);
 			return true;

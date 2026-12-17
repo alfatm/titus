@@ -1,7 +1,7 @@
 // The jsdom project (see `vitest.config.ts`): the Sidebar renders and reads its version through the real client.
 import { render, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import QueryClientWrapper from '#lib/test-support/QueryClientWrapper.svelte';
+import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import Sidebar from './Sidebar.svelte';
 
 /** The transport under the mocked `#lib/api`: each test says what the one call answers. */
@@ -20,8 +20,8 @@ function envelope(body: unknown): Response {
 	return { ok: true, status: 200, json: async () => body } as Response;
 }
 
-function renderSidebar() {
-	return render(Sidebar, {}, { wrapper: QueryClientWrapper });
+function renderSidebar(client = testQueryClient()) {
+	return render(Sidebar, {}, { wrapper: QueryClientWrapper, wrapperProps: { client } });
 }
 
 describe('Sidebar version title', () => {
@@ -39,10 +39,19 @@ describe('Sidebar version title', () => {
 
 	it('carries no title while the answer is a failure, and the shell still stands', async () => {
 		fetchStub.mockRejectedValue(new TypeError('Failed to fetch'));
-		const view = renderSidebar();
+		const client = testQueryClient();
+		const view = renderSidebar(client);
 
-		// A failure that broke the corner would take the name with it; a title of `undefined` would say it outright.
-		await waitFor(() => expect(view.container.querySelector('.ws-name')?.textContent).toBe('Workspace'));
+		// Only once the query has failed does the corner show what a failure looks like.
+		await waitFor(() =>
+			expect(
+				client
+					.getQueryCache()
+					.getAll()
+					.map((query) => query.state.status)
+			).toEqual(['error'])
+		);
+		expect(view.container.querySelector('.ws-name')?.textContent).toBe('Workspace');
 		expect(view.container.querySelector('.ws-name')?.hasAttribute('title')).toBe(false);
 	});
 });

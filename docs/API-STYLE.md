@@ -14,9 +14,7 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
 
 ## Paths
 
-1. **Every route is versioned.** Every `@service` carries `@version(n: 1)` and mounts at `/v1/api/...`. While the
-   version is 0.y, a breaking change edits v1 in place and the prefix stays; from 1.0 on, a breaking change is a
-   `@version(n: 2)` service and v1 keeps serving until a stated sunset.
+1. **Every route is versioned.** Every `@service` carries `@version(n: 1)` and mounts at `/v1/api/...`.
 2. **Segment 2 is the audience domain**: `instance` today; `pages` and its kinds arrive with the page tree. A domain
    is not a service: several services may mount under one domain.
 3. **Resources, not screens.** A segment names a resource (`page`, `tree`, `history`), never a UI concept.
@@ -31,7 +29,7 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
 |---|---|
 | `update` | partial: absent fields keep their value |
 | `set` | one slot replaced whole; a toggle is `set` with its boolean |
-| `delete` | soft: lands in the trash, where the member who deleted it can put it back |
+| `delete` | soft: lands in the trash, where any member can put it back |
 | `restore` | out of the trash again, to the same place unless the body names another |
 
 `create`, `get` and `list` need no table row. A verb for something Titus has no word for — a permission set, a
@@ -40,8 +38,8 @@ machine's status — enters here first, and only when some operation actually ne
 ## An operation's input
 
 `POST` carries a JSON body either way, declared `Content-Type: application/json`, so `{}` is the body that always
-works. An empty body, or one that does not parse into the operation's input type, is `invalid_body`; a body sent
-under a type that is not JSON is refused at `415` before anything reads it.
+works. An empty body, or one that does not parse into the operation's input type, is `invalid_body` at `422`; a
+body sent with no `Content-Type`, or one that is not JSON, is refused at `415` before anything reads it.
 
 ## Authentication
 
@@ -59,8 +57,9 @@ replaces the rule whole. Titus has no API tokens and no permissions: no `@scopes
   it, so codes cannot be invented per operation. Codes are lower-case on the wire.
 - `invalid_body` and `internal_error` belong to every operation — the layers around a handler answer them — and no
   operation declares them; the generator refuses a registry that lacks either.
-- A failure is the envelope `{errors: [{code, message, meta, instance}]}`. What reached the logic answers `200`,
-  a refusal included; a transport status is for a request that never reached it.
+- A failure is the envelope `{errors: [{code, message, meta, instance}]}`; a refusal of the input also carries
+  `source` (the field or header it is about) and `type`. What reached the logic answers `200`, a refusal included;
+  a transport status is for a request that never reached it.
 
 ## Adding an operation
 

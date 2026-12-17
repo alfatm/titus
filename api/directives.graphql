@@ -2,7 +2,7 @@
 #
 # They are declared here so the SDL under api/ is self-contained: the whole API contract reads from this directory
 # alone. The generator honours only the directives it knows; any other directive name is a build-time error, not a
-# silently ignored annotation. This file declares only the directives Titus's SDL uses or a later service will state.
+# silently ignored annotation. This file declares the directives Titus's SDL states; a directive joins it with the first operation that needs it.
 
 "Marks an object type as an RPC service. Each field becomes one operation, mounted at the derived path."
 directive @service on OBJECT
@@ -44,12 +44,3 @@ operation may restate it, and a restatement replaces the rule whole. Absence of 
 protection is opt-in, never inherited by accident of adding a service.
 """
 directive @auth(require: AuthRequirement! = session) on OBJECT | FIELD_DEFINITION
-
-"A text field's length bounds, checked by zod in the browser and by the server."
-directive @length(min: Int, max: Int) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
-
-"A number field's inclusive bounds, checked by zod in the browser and by the server."
-directive @range(min: Float, max: Float) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
-
-"A pattern a text field must match, checked by zod in the browser and by the server."
-directive @pattern(value: String!) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
