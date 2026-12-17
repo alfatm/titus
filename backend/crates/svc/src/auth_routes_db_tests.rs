@@ -6,7 +6,7 @@ use crate::{Cookies, State};
 use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair as _, Signature};
 use axum::body::Body;
-use axum::extract::Request;
+use axum::extract::{Form, Request};
 use axum::http::StatusCode;
 use axum::http::header::{self, COOKIE, LOCATION};
 use axum::response::IntoResponse;
@@ -17,6 +17,7 @@ use erris::be;
 use erris::prelude::*;
 use oidc::FlowState;
 use sqlx::PgPool;
+use std::collections::HashMap;
 use testkit::Database;
 use tower::ServiceExt;
 
@@ -29,7 +30,13 @@ fn state_on(pool: &PgPool, base: &str) -> erris::Result<State> {
         redirect_url: format!("{base}/v1/auth/callback"),
         token_endpoint_auth_method: None,
     })?;
-    Ok(State { pool: pool.clone(), provider, cookies: Cookies::for_public_url(base), session_hours: 2 })
+    Ok(State {
+        pool: pool.clone(),
+        provider,
+        cookies: Cookies::for_public_url(base),
+        session_hours: 2,
+        public_url: base.to_string(),
+    })
 }
 
 struct Answer {
@@ -139,7 +146,10 @@ async fn the_callback_signs_in_against_a_provider_that_really_signs_tokens() -> 
     let nonce = "nonce-for-this-flow-only";
     let verifier = "verifier-V";
 
-    let stand_in = be::ok!(stand_in_provider(&key, &public, nonce, now).await, "the stand-in provider is serving")?;
+    let stand_in = be::ok!(
+        stand_in_provider(&key, &public, nonce, &challenge_s256(verifier), now).await,
+        "the stand-in provider is serving"
+    )?;
 
     let state = be::ok!(state_on(database.pool(), &stand_in.base), "the state rides the test database")?;
 
@@ -216,9 +226,11 @@ async fn a_callback_whose_token_carries_another_nonce_is_refused() -> erris::Res
     let public = key.public_key().as_ref().to_vec();
     let now = oidc::token::now_seconds();
 
-    // The provider's token names a nonce the flow cookie does not carry.
-    let stand_in =
-        be::ok!(stand_in_provider(&key, &public, "nonce-of-another-browser", now).await, "the stand-in serves")?;
+    // The provider's token names a nonce the flow cookie does not carry; its verifier is the flow's.
+    let stand_in = be::ok!(
+        stand_in_provider(&key, &public, "nonce-of-another-browser", &challenge_s256("verifier-V"), now).await,
+        "the stand-in serves"
+    )?;
     let state = be::ok!(state_on(database.pool(), &stand_in.base), "the state rides")?;
     let flow = FlowState {
         state: "state-S".to_string(),
@@ -239,14 +251,123 @@ async fn a_callback_whose_token_carries_another_nonce_is_refused() -> erris::Res
     Ok(())
 }
 
-/// The in-process stand-in provider: discovery, a JWKS naming the one ES256 key, and a token endpoint that
-/// hands out an ID token signed at setup time with the right nonce.
+/// Every callback refusal — no flow cookie, a state that does not match it, an empty state, the
+/// provider's `error`, an empty code — run against the stand-in that really would sign the caller in.
+/// Against a provider that never answers, a dropped check still lands on the refusal through the failed
+/// exchange, so only a provider that says yes pins the checks themselves: a dropped check reaches the
+/// sign-in here, and the empty `sessions` and `users` tables are what say none happened.
+///
+/// Mutation this catches: dropping or weakening any callback check — the state no longer compared to the
+/// cookie, an empty `state` passing against an empty field, an `error` answer still exchanging its code,
+/// an empty code reaching the exchange — each would sign `subject-42` in and mint a session row.
+#[tokio::test]
+#[ignore = "database"]
+async fn every_callback_refusal_holds_against_a_provider_that_would_sign_in() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let key = be::ok!(EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING), "the ES256 key mints")?;
+    let public = key.public_key().as_ref().to_vec();
+    let now = oidc::token::now_seconds();
+    let stand_in = be::ok!(
+        stand_in_provider(&key, &public, "nonce-for-this-flow-only", &challenge_s256("verifier-V"), now).await,
+        "the stand-in provider is serving"
+    )?;
+    let state = be::ok!(state_on(pool, &stand_in.base), "the state rides the test database")?;
+    let encoded = FlowState {
+        state: "state-S".to_string(),
+        nonce: "nonce-for-this-flow-only".to_string(),
+        verifier: "verifier-V".to_string(),
+        return_to: "/docs/9".to_string(),
+    }
+    .encode()
+    .into_std()?;
+
+    let cases: [(&str, Option<&str>); 5] = [
+        // Every case carries exactly what the stand-in would answer with a token, given the chance.
+        ("/v1/auth/callback?state=state-S&code=the-code", None),
+        ("/v1/auth/callback?state=state-something-else&code=the-code", Some(&encoded)),
+        ("/v1/auth/callback?state=&code=the-code", Some(&encoded)),
+        ("/v1/auth/callback?state=state-S&error=access_denied&code=the-code", Some(&encoded)),
+        ("/v1/auth/callback?state=state-S", Some(&encoded)),
+    ];
+    for (uri, cookie) in cases {
+        let mut build = Request::builder().uri(uri);
+        if let Some(cookie) = cookie {
+            build = build.header(COOKIE, cookie);
+        }
+        let request = be::ok!(build.body(Body::empty()), "the callback request builds")?;
+        let answer = be::ok!(send(state.clone(), request).await, "the callback answers")?;
+        be::eq!(answer.status, StatusCode::FOUND, "`{uri}` with cookie {cookie:?} must be refused")?;
+        be::eq!(answer.location.as_deref(), Some("/sign-in?error=oidc"), "one destination for every refusal")?;
+        let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions").fetch_one(pool).await?;
+        be::eq!(sessions, 0, "`{uri}` minted no session")?;
+    }
+    let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users").fetch_one(pool).await?;
+    be::eq!(users, 0, "not one refusal signed anyone in")?;
+    Ok(())
+}
+
+/// A flow cookie whose verifier is not the one whose challenge the provider holds: the exchange is
+/// refused — the stand-in checks the S256 of the sent `code_verifier` against the challenge it "saw" at
+/// `start` — and the callback refuses with it. No session, no account.
+///
+/// Mutation this catches: the callback sending anything but the flow cookie's verifier to the exchange
+/// (a blank or a constant, say) — the challenge check fails and the sign-in must not happen; or the
+/// exchange skipping the verifier, which no honest provider tolerates.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_flow_cookie_whose_verifier_is_not_the_one_the_provider_saw_is_refused() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let key = be::ok!(EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING), "the ES256 key mints")?;
+    let public = key.public_key().as_ref().to_vec();
+    let now = oidc::token::now_seconds();
+    // The provider holds the challenge of the verifier `start` sent; the cookie below names another.
+    let stand_in = be::ok!(
+        stand_in_provider(&key, &public, "nonce-for-this-flow-only", &challenge_s256("verifier-V"), now).await,
+        "the stand-in provider is serving"
+    )?;
+    let state = be::ok!(state_on(pool, &stand_in.base), "the state rides the test database")?;
+    let flow = FlowState {
+        state: "state-S".to_string(),
+        nonce: "nonce-for-this-flow-only".to_string(),
+        verifier: "another-verifier-entirely".to_string(),
+        return_to: "/".to_string(),
+    };
+    let cookie = format!("titus_oidc_flow={}", flow.encode().into_std()?);
+    let request = Request::builder()
+        .uri("/v1/auth/callback?state=state-S&code=the-code")
+        .header(COOKIE, &cookie)
+        .body(Body::empty());
+    let answer = be::ok!(send(state, be::ok!(request, "the request builds")?).await, "the callback answers")?;
+    be::eq!(answer.status, StatusCode::FOUND, "the refused exchange ends in the refusal")?;
+    be::eq!(answer.location.as_deref(), Some("/sign-in?error=oidc"), "and names nothing beyond oidc")?;
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions").fetch_one(pool).await?;
+    be::eq!(left, 0, "the mismatched verifier minted no session")?;
+    Ok(())
+}
+
+/// The in-process stand-in provider: discovery, a JWKS naming the one ES256 key, and a token endpoint
+/// that hands out an ID token signed at setup time with the right nonce — but only to an exchange that
+/// presents the verifier whose S256 challenge the provider "saw" at `start`, the way a real one does.
 struct StandIn {
     base: String,
     _server: tokio::task::JoinHandle<()>,
 }
 
-async fn stand_in_provider(key: &EcdsaKeyPair, public: &[u8], nonce: &str, now: u64) -> erris::Result<StandIn> {
+/// The S256 code challenge of `verifier` — the same computation a real provider makes with the challenge
+/// `start` sent, and the same one `oidc` makes when it derives the challenge from the flow state.
+fn challenge_s256(verifier: &str) -> String {
+    URL_SAFE_NO_PAD.encode(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, verifier.as_bytes()).as_ref())
+}
+
+async fn stand_in_provider(
+    key: &EcdsaKeyPair,
+    public: &[u8],
+    nonce: &str,
+    expected_challenge: &str,
+    now: u64,
+) -> erris::Result<StandIn> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
 
@@ -264,6 +385,7 @@ async fn stand_in_provider(key: &EcdsaKeyPair, public: &[u8], nonce: &str, now: 
     let discovery_document = document.clone();
     let jwks_body = jwks.clone();
     let token_body = serde_json::json!({ "id_token": id_token, "token_type": "Bearer" }).to_string();
+    let challenge = expected_challenge.to_string();
 
     let app = axum::Router::new()
         .route(
@@ -282,9 +404,23 @@ async fn stand_in_provider(key: &EcdsaKeyPair, public: &[u8], nonce: &str, now: 
         )
         .route(
             "/token",
-            post(move || {
+            post(move |Form(form): Form<HashMap<String, String>>| {
                 let body = token_body.clone();
-                async move { ([(header::CONTENT_TYPE, "application/json")], body).into_response() }
+                let want = challenge.clone();
+                async move {
+                    // PKCE: the challenge was set at `start`; an exchange whose verifier does not hash to
+                    // it gets the refusal a real provider answers with, and no token.
+                    let given = form.get("code_verifier").map(String::as_str).unwrap_or_default();
+                    if challenge_s256(given) != want {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            [(header::CONTENT_TYPE, "application/json")],
+                            r#"{"error":"invalid_grant"}"#.to_string(),
+                        )
+                            .into_response();
+                    }
+                    ([(header::CONTENT_TYPE, "application/json")], body).into_response()
+                }
             }),
         );
 
