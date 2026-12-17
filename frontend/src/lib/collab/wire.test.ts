@@ -1,11 +1,13 @@
 /**
  * The codec pinned to the Rust tests byte for byte: `every_frame_has_its_exact_bytes` and the exactness
  * tests of `backend/crates/collab/src/wire_tests.rs`, in both directions (what this side encodes goes to
- * the tags and order Rust decodes; what Rust encodes is what this side decodes). The mutations these
- * catch: swapping two tag numbers, writing either integer big endian, writing the UUID in any other
- * order, trusting a `Synced` length prefix that lies, ignoring a spare byte after `Left` or `Stored`,
- * letting a `Presence` head shorter than 25 bytes through, and letting a short read throw instead of
- * answering `truncated` — the last one by hand.
+ * the tags and order Rust decodes; what Rust encodes is what this side decodes). Every server frame here
+ * is hand-built bytes — the codec has no server-side writer, so nothing is asserted against a test-side
+ * helper; the pinned literals are what Rust writes. The mutations these catch: swapping two tag numbers,
+ * writing either integer big endian, writing the UUID in any other order, trusting a `Synced` length
+ * prefix that lies, ignoring a spare byte after `Left` or `Stored`, letting a `Presence` head shorter
+ * than 25 bytes through, and letting a short read throw instead of answering `truncated` — the last one
+ * by hand.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -30,7 +32,8 @@ function concat(...parts: Uint8Array[]): Uint8Array {
 	return out;
 }
 
-/** The server's `Synced` as exact bytes: tag, u32 LE length, update, state to the end. */
+/** The server's `Synced` as hand-built bytes: tag, u32 LE length, update, state to the end. A builder of
+ * test input only — no test asserts what it writes; the pinned literals state the Rust bytes. */
 function synced(update: Uint8Array, state: Uint8Array): Uint8Array {
 	const out = new Uint8Array(5 + update.length + state.length);
 	out[0] = 0x00;
@@ -40,7 +43,8 @@ function synced(update: Uint8Array, state: Uint8Array): Uint8Array {
 	return out;
 }
 
-/** The server's `Presence`: tag, u64 LE conn, the 16 user bytes, the payload to the end. */
+/** The server's `Presence` as hand-built bytes: tag, u64 LE conn, the 16 user bytes, the payload to the
+ * end. A builder of test input only. */
 function presence(conn: bigint, user: Uint8Array, payload: Uint8Array): Uint8Array {
 	const head = new Uint8Array(9);
 	head[0] = 0x02;
@@ -48,7 +52,7 @@ function presence(conn: bigint, user: Uint8Array, payload: Uint8Array): Uint8Arr
 	return concat(head, user, payload);
 }
 
-/** The server's `Left`: tag, u64 LE conn. */
+/** The server's `Left` as hand-built bytes: tag, u64 LE conn. A builder of test input only. */
 function left(conn: bigint): Uint8Array {
 	const out = new Uint8Array(9);
 	out[0] = 0x03;
@@ -82,27 +86,38 @@ describe('the wire codec', () => {
 		expect(Array.from(encodePresence(new Uint8Array([9])))).toEqual([0x02, 9]);
 	});
 
-	it('frames Synced as tag, u32 LE length, update, state — the exact bytes Rust pins', () => {
-		// Mutation: `to_le_bytes` → `to_be_bytes` on the length; a round trip survives it, this does not.
-		expect(Array.from(synced(new Uint8Array([0xaa, 0xab]), new Uint8Array([0xbb])))).toEqual([
-			0x00, 2, 0, 0, 0, 0xaa, 0xab, 0xbb
-		]);
-		const answer = decodeServer(new Uint8Array([0x00, 1, 0, 0, 0, 0xaa, 0xbb]));
+	it('takes Synced as tag, u32 LE length, update, state — the exact bytes Rust pins', () => {
+		// Mutations: `to_le_bytes` → `to_be_bytes` on the length (a big endian 2 would read 33 554 432 and
+		// refuse the message as truncated) and reading the update past its own length.
+		const answer = decodeServer(new Uint8Array([0x00, 2, 0, 0, 0, 0xaa, 0xab, 0xbb]));
 		expect(answer.ok).toBe(true);
-		if (!answer.ok) return;
-		expect(answer.frame.kind).toBe('synced');
-		if (answer.frame.kind !== 'synced') return;
-		expect(Array.from(answer.frame.update)).toEqual([0xaa]);
+		if (!answer.ok || answer.frame.kind !== 'synced') return;
+		expect(Array.from(answer.frame.update)).toEqual([0xaa, 0xab]);
 		expect(Array.from(answer.frame.state)).toEqual([0xbb]);
+
+		const one = decodeServer(new Uint8Array([0x00, 1, 0, 0, 0, 0xaa, 0xbb]));
+		expect(one.ok).toBe(true);
+		if (!one.ok || one.frame.kind !== 'synced') return;
+		expect(Array.from(one.frame.update)).toEqual([0xaa]);
+		expect(Array.from(one.frame.state)).toEqual([0xbb]); // the state takes the rest
+	});
+
+	it('takes an Edit as its tag and the update to the end of the message', () => {
+		// Mutations: reading the `Edit` body as something other than the rest, or reading it at another
+		// offset: the exact bytes Rust writes for a three-byte update must read back whole.
+		const answer = decodeServer(new Uint8Array([0x01, 0xaa, 0x0b, 0x1c]));
+		expect(answer.ok).toBe(true);
+		if (!answer.ok || answer.frame.kind !== 'edit') return;
+		expect(Array.from(answer.frame.update)).toEqual([0xaa, 0x0b, 0x1c]);
 	});
 
 	it('reads Presence as tag, u64 LE conn, the UUID in text order, payload', () => {
-		// Mutations: big endian on the conn, or the 16 bytes rendered in any other order than the text form's.
+		// Mutations: big endian on the conn (the pinned id would read 578 492 370 762 351 616), or the
+		// 16 user bytes rendered in any other order than the text form's.
 		const want = new Uint8Array([
 			0x02, 8, 7, 6, 5, 4, 3, 2, 1, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa,
 			0xbb, 0xcc, 0xdd, 0xee, 0xff, 0xee
-		]);
-		expect(Array.from(presence(BIG_CONN, USER, new Uint8Array([0xee])))).toEqual(Array.from(want));
+		]); // exactly the bytes Rust pins: tag, conn 0x0102030405060708 LE, the UUID in order, the payload
 		const answer = decodeServer(want);
 		expect(answer.ok).toBe(true);
 		if (!answer.ok) return;
@@ -123,7 +138,9 @@ describe('the wire codec', () => {
 
 	it('takes a Left as exactly 9 bytes and a Stored as exactly 1, in both directions', () => {
 		// Mutations: reading a Left's first 8 bytes and ignoring the tail; letting bytes follow a Stored.
-		expect(Array.from(left(7n))).toEqual([0x03, 7, 0, 0, 0, 0, 0, 0, 0]);
+		const exact = decodeServer(new Uint8Array([0x03, 7, 0, 0, 0, 0, 0, 0, 0])); // the exact bytes Rust pins
+		expect(exact.ok).toBe(true);
+		if (exact.ok && exact.frame.kind === 'left') expect(exact.frame.conn).toBe(7n);
 		for (const cut of prefixes(left(7n))) {
 			const answer = decodeServer(cut);
 			if (cut.length === 0) expect(answer).toEqual({ ok: false, error: 'empty' });

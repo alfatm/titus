@@ -7,13 +7,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { LOCAL } from '../editor/model/page';
 import { CollabProvider } from './provider';
 import type { CollabStatus, SocketLike } from './provider';
 import { MAX_PRESENCE_BYTES, MAX_UPDATE_BYTES } from './wire';
-
-/** The origin a local edit carries here, as the model's `LOCAL` does in the app; only this origin is
- * tracked by the test's `UndoManager`. */
-const LOCAL: unique symbol = Symbol('titus.test.local');
 
 class FakeSocket implements SocketLike {
 	binaryType = 'blob';
@@ -60,16 +57,33 @@ function concat(...parts: Uint8Array[]): Uint8Array {
 	return out;
 }
 
-/** The room's `Synced` to the client's state vector: what it lacks, then the room's own vector. */
-function syncedFrame(room: Y.Doc, clientStateVector: Uint8Array): Uint8Array {
-	const update = Y.encodeStateAsUpdate(room, clientStateVector);
-	const state = Y.encodeStateVector(room);
+/** One lib0 varuint read from `bytes` at `at`: [value, next position]. Update bodies start with two. */
+function readVarUint(bytes: Uint8Array, at: number): [number, number] {
+	let value = 0;
+	let shift = 0;
+	let i = at;
+	for (;;) {
+		const byte = bytes[i];
+		value += (byte & 0x7f) * 2 ** shift;
+		shift += 7;
+		i += 1;
+		if ((byte & 0x80) === 0) return [value, i];
+	}
+}
+
+/** The server's `Synced` as exact bytes: tag, u32 LE length, update, state to the end. */
+function syncedBytes(update: Uint8Array, state: Uint8Array): Uint8Array {
 	const out = new Uint8Array(5 + update.length + state.length);
 	out[0] = 0x00;
 	new DataView(out.buffer).setUint32(1, update.length, true);
 	out.set(update, 5);
 	out.set(state, 5 + update.length);
 	return out;
+}
+
+/** The room's `Synced` to the client's state vector: what it lacks, then the room's own vector. */
+function syncedFrame(room: Y.Doc, clientStateVector: Uint8Array): Uint8Array {
+	return syncedBytes(Y.encodeStateAsUpdate(room, clientStateVector), Y.encodeStateVector(room));
 }
 
 function editFrame(update: Uint8Array): Uint8Array {
@@ -107,7 +121,8 @@ interface Harness {
 	last: () => FakeSocket;
 	/** Answer the socket's `Sync` with the room's own state. */
 	handshake: (socket: FakeSocket) => void;
-	/** Store every `Edit` the provider sent since `from` and answer each with `Stored`. */
+	/** Store every `Edit` the provider sends from `from` on — also while a `Stored` itself answers with
+	 * the next piece — and answer each with `Stored`. */
 	storeAll: (socket: FakeSocket, from?: number) => number;
 }
 
@@ -157,8 +172,10 @@ function harness(
 		},
 		storeAll: (socket, from = 1) => {
 			let stored = 0;
-			for (const message of socket.sent.slice(from)) {
-				const frame = clientFrame(message);
+			let at = from;
+			while (at < socket.sent.length) {
+				const frame = clientFrame(socket.sent[at]);
+				at += 1;
 				if (frame.tag !== 1) continue;
 				Y.applyUpdate(room, frame.body, 'room');
 				socket.serverSend(STORED);
@@ -207,15 +224,140 @@ afterEach(() => {
 });
 
 describe('the provider', () => {
-	it('knows the empty update as Yjs writes it: exactly [0, 0]', () => {
-		// Mutation: loosening `isEmptyUpdate` — every catch-up would send an empty `Edit` and report
-		// `saving` for a page with nothing to store.
-		expect(Array.from(Y.encodeStateAsUpdate(new Y.Doc()))).toEqual([0, 0]);
+	it('sends nothing to a room that already holds its deletions: a fresh join sends only Sync', () => {
+		// Mutations: the `[0, 0]` empty check back (a state-vector diff always carries the doc's whole
+		// delete set, so every open of a page that ever held a deletion would store an edit), or a
+		// coverage check that lets a state vector alone decide (a deletion moves no clock).
+		const h = harness();
+		h.room.transact(() => {
+			const text = h.room.getText('t');
+			text.insert(0, 'hello world');
+			text.delete(0, 6);
+		});
+		const socket = live(h);
+		expect(socket.sent.length).toBe(1); // only the `Sync` — the room holds everything of this doc
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
+		expect(h.doc.getText('t').toString()).toBe('world');
+	});
+
+	it('resends a deletion made offline: one Edit goes and the room’s text equals the doc', async () => {
+		// Mutation: a coverage check that ignores the delete set — the clocks say the room holds the doc
+		// (a deletion moves none), so the deletion would never reach the room.
+		const h = harness({ roomText: 'hello world' });
+		const first = live(h);
+		first.serverClose(1006);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'offline', retryInMs: 500 });
+		// Offline, before the retry's socket exists: take back 'hello '.
+		h.doc.transact(() => h.doc.getText('t').delete(0, 6), LOCAL);
+		await vi.advanceTimersByTimeAsync(500);
+		const second = h.last();
+		second.serverOpen();
+		h.handshake(second);
+		expect(second.sent.length).toBe(2); // `Sync`, then the one diff carrying the deletion
+		const edit = clientFrame(second.sent[1]);
+		expect(edit.tag).toBe(1);
+		Y.applyUpdate(h.room, edit.body, 'room');
+		second.serverSend(STORED);
+		expect(h.room.getText('t').toString()).toBe('world');
+		sameState(h);
+	});
+
+	it('counts a delete set the room encoded in adjacent fragments as holding the doc', () => {
+		// Mutation: comparing the delete sets by shape instead of by coverage — the very same deletions,
+		// encoded as two touching fragments, would count as missing and send an edit again.
+		const h = harness();
+		const source = new Y.Doc();
+		source.clientID = 7; // small and fixed: its varuint is one byte, so the hand-built set reads plainly
+		source.transact(() => source.getText('t').insert(0, 'abcdef'));
+		const insert = Y.encodeStateAsUpdate(source); // [clients][structs][client…content…][empty delete set]
+		const [client] = readVarUint(insert, 2); // past the two leading counts
+		// The room's update, hand-built: the insert, and the whole deletion as the two adjacent fragments
+		// (0,3) and (3,3) — valid v1 bytes, in a shape no encoder of this test writes.
+		const deleteSet = new Uint8Array([1, client, 2, 0, 3, 3, 3]); // one client, two ranges: (0,3), (3,3)
+		const update = concat(insert.subarray(0, insert.length - 1), deleteSet);
+		h.provider.start();
+		const socket = h.last();
+		socket.serverOpen();
+		socket.serverSend(syncedBytes(update, Y.encodeStateVector(source)));
+		expect(h.doc.getText('t').toString()).toBe(''); // the fragments did delete all six characters
+		expect(socket.sent.length).toBe(1); // only `Sync` — covered is covered, whatever the shape
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
+	});
+
+	it('sends a large rejoin in pieces — one per Stored — and never refuses it', async () => {
+		// Mutation: the old refusal of a `Synced` diff over 1 MiB — an afternoon of small edits would
+		// stop the provider `refused` even though every edit in it fits.
+		const h = harness({ roomText: 'x' });
+		const first = live(h);
+		first.serverClose(1006);
+		const chunk = 'z'.repeat(600_000); // one fits; three merged do not
+		for (let piece = 0; piece < 3; piece += 1) {
+			h.doc.transact(() => h.doc.getText('t').insert(h.doc.getText('t').length, chunk), LOCAL);
+		}
+		await vi.advanceTimersByTimeAsync(500);
+		const second = h.last();
+		second.serverOpen();
+		h.handshake(second); // the diff is over the limit — so the kept updates go piece by piece
+		expect(second.sent.length).toBe(2); // `Sync`, then only the first piece
+		expect(clientFrame(second.sent[1]).tag).toBe(1);
+		const stored = h.storeAll(second); // each piece is stored and answered before the next goes
+		expect(stored).toBe(3);
+		for (const message of second.sent.slice(1)) {
+			expect(clientFrame(message).tag).toBe(1);
+			expect(message.length - 1).toBeLessThanOrEqual(MAX_UPDATE_BYTES);
+		}
+		expect(h.statuses.some((s) => s.kind === 'refused')).toBe(false);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
+		sameState(h);
+	});
+
+	it('refuses one update over 1 MiB after one re-Sync, and keeps it in the doc', async () => {
+		// Mutations: sending the over-limit update anyway (the server answers 1009 and the tab loses the
+		// edit), or re-Syncing forever (the tab never settles), or dropping it from the doc.
+		const h = harness({ roomText: 'x' });
+		const socket = live(h);
+		const huge = 'x'.repeat(MAX_UPDATE_BYTES + 4096);
+		type(h, huge);
+		expect(socket.sent.length).toBe(2); // `Sync`, then one re-`Sync` asking for the room's difference
+		const reSync = clientFrame(socket.sent[1]);
+		expect(reSync.tag).toBe(0);
+		expect(Array.from(reSync.body)).toEqual(Array.from(Y.encodeStateVector(h.doc)));
+		socket.serverSend(syncedFrame(h.room, reSync.body)); // the difference is the huge insert itself
+		expect(h.statuses.at(-1)).toEqual({ kind: 'refused', code: 1009 });
+		expect(socket.closeCode).toBe(1000);
+		await pastWaits();
+		expect(h.sockets.length).toBe(1); // and no attempt resends them
+		expect(socket.sent.length).toBe(2); // exactly one re-`Sync` was asked for
+		expect(h.doc.getText('t').toString()).toContain(huge); // kept in the tab
+	});
+
+	it('sends the small diff after an over-limit insert behind an edit in flight is undone', () => {
+		// Mutations: refusing on the queue's merge although the doc has undone the insert again (the
+		// difference the room answers is small), or refusing once any head is over the limit.
+		const h = harness({ roomText: 'x' });
+		const socket = live(h);
+		type(h, 'a'); // in flight
+		const huge = 'y'.repeat(MAX_UPDATE_BYTES + 4096);
+		type(h, huge); // queued behind the edit in flight
+		h.doc.transact(() => h.doc.getText('t').delete(2, huge.length), LOCAL); // undone before `Stored`
+		h.storeAll(socket); // the room stores 'a' and answers — and the provider asks for a re-`Sync`
+		expect(socket.closeCode).toBeNull(); // nothing was refused
+		expect(h.statuses.at(-1)).toEqual({ kind: 'connecting' }); // waiting for the room's answer
+		const reSync = clientFrame(socket.sent[2]);
+		expect(reSync.tag).toBe(0);
+		socket.serverSend(syncedFrame(h.room, reSync.body)); // the room only holds 'xa' — the diff is small
+		const diff = clientFrame(socket.sent[3]);
+		expect(diff.tag).toBe(1);
+		expect(socket.sent[3].length).toBeLessThanOrEqual(MAX_UPDATE_BYTES);
+		h.storeAll(socket, 3); // the room stores the diff
+		expect(h.statuses.some((s) => s.kind === 'refused')).toBe(false);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
+		sameState(h);
 	});
 
 	it('opens with the state vector, sends nothing before Synced, and keeps the room beyond undo', async () => {
-		// Mutations: applying the room's update with the `LOCAL` origin (an undo manager tracking `LOCAL`
-		// would take another person's text back), or sending an edit before the handshake.
+		// Mutations: applying the room's update with the `LOCAL` origin (the model's undo manager would
+		// take another person's text back), or sending an edit before the handshake.
 		const h = harness({ roomText: 'kept by the room' });
 		const um = new Y.UndoManager([h.doc.getText('t')], { trackedOrigins: new Set<unknown>([LOCAL]) });
 		h.provider.start();
@@ -279,15 +421,14 @@ describe('the provider', () => {
 		type(h, 'B');
 		expect(socket.sent.length).toBe(2); // in flight — B waits
 		h.storeAll(socket, 1); // the room stores A and answers `Stored`…
-		expect(socket.sent.length).toBe(3); // …and only now does B go
-		h.storeAll(socket, 2); // the room stores B and answers
+		expect(socket.sent.length).toBe(3); // …only now does B go, and the room stores it and answers too
 		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
 		sameState(h);
 	});
 
 	it('resends an unacknowledged edit after the reconnect’s Synced — the room never loses it', async () => {
-		// Mutation: on close, dropping the queue and in-flight edit without the `Synced` diff resend —
-		// the room stays behind the doc forever.
+		// Mutation: on close, dropping the kept edits without the `Synced` diff resend — the room stays
+		// behind the doc forever.
 		const h = harness({ roomText: 'stored' });
 		const first = live(h);
 		type(h, ' in flight when the line died');
@@ -304,6 +445,25 @@ describe('the provider', () => {
 		second.serverSend(syncedFrame(h.room, sync.body)); // the room still holds only 'stored'
 		expect(second.sent.length).toBe(2); // the diff, sent at once
 		h.storeAll(second, 1);
+		sameState(h);
+	});
+
+	it('ignores a late Stored from a replaced socket', async () => {
+		// Mutation: removing the old-socket guard — a stale `Stored` would clear the new socket's
+		// in-flight edit and send the next edit over an unacknowledged one.
+		const h = harness({ roomText: 'x' });
+		const first = live(h);
+		type(h, 'a'); // an `Edit` in flight on the first socket
+		first.serverClose(1006);
+		await vi.advanceTimersByTimeAsync(500);
+		const second = h.last();
+		second.serverOpen();
+		h.handshake(second); // the diff is in flight on the second socket
+		type(h, 'b'); // waits behind it
+		first.serverSend(STORED); // the replaced socket answers late
+		expect(second.sent.length).toBe(2); // `Sync` + the diff — the late `Stored` did nothing
+		h.storeAll(second);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
 		sameState(h);
 	});
 
@@ -376,19 +536,37 @@ describe('the provider', () => {
 		expect(signedOut.sockets.length).toBe(1);
 	});
 
-	it('refuses a single update over 1 MiB, sends nothing, and keeps it in the doc', async () => {
-		// Mutations: sending the over-limit update anyway (the server answers 1009 and the tab loses the
-		// edit), or retrying it forever, or dropping it from the doc.
+	it('retries when check() itself fails', async () => {
+		// Mutation: leaving the provider stuck `connecting` when the session API the check calls rejects —
+		// exactly when the network just failed, no edit would ever reach the server again.
+		const h = harness({
+			check: async () => {
+				throw new Error('the session api is down');
+			}
+		});
+		h.provider.start();
+		h.last().serverClose(1006); // never opened, so the provider asks `check`
+		await vi.advanceTimersByTimeAsync(0);
+		expect(h.checkCalls.n).toBe(1);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'offline', retryInMs: 500 }); // a failure is a `'retry'`
+		await vi.advanceTimersByTimeAsync(500);
+		expect(h.sockets.length).toBe(2);
+	});
+
+	it('closes 1000 and rejoins when a Synced carries an update the doc cannot take', async () => {
+		// Mutation: letting the throw escape the message handler — the socket would sit open, never live,
+		// `connecting` forever.
 		const h = harness({ roomText: 'x' });
-		const socket = live(h);
-		const huge = 'x'.repeat(MAX_UPDATE_BYTES + 4096);
-		type(h, huge);
-		expect(h.statuses.at(-1)).toEqual({ kind: 'refused', code: 1009 });
-		expect(socket.sent.length).toBe(1); // only `Sync` — these bytes are never sent
+		h.provider.start();
+		const socket = h.last();
+		socket.serverOpen();
+		// A `Synced` frame that decodes, whose update promises five clients and holds nothing.
+		socket.serverSend(new Uint8Array([0x00, 1, 0, 0, 0, 0x05]));
 		expect(socket.closeCode).toBe(1000);
-		await pastWaits();
-		expect(h.sockets.length).toBe(1); // and no attempt resends them
-		expect(h.doc.getText('t').toString()).toContain(huge); // kept in the tab
+		await vi.advanceTimersByTimeAsync(499);
+		expect(h.sockets.length).toBe(1);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(h.sockets.length).toBe(2);
 	});
 
 	it('grows the waits between attempts and resets them after a Synced', async () => {

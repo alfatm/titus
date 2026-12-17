@@ -2,16 +2,19 @@
 // `backend/crates/collab/src/wire.rs`, which is the contract). No UI here: the page route of the next
 // lane mounts this and shows its status.
 //
-// The rule this holds — never lose an edit — is D-013: **the doc is the queue**. Edits are not kept in a
-// resend list that could miss an update merged into one; they live in the doc, and after every `Synced`
-// the provider sends everything the room's state vector says it lacks, as one diff. That resend covers
-// every close: an `Edit` that got no `Stored` may or may not be stored, and Yjs updates are idempotent,
-// so sending it again is harmless (D-008). At most one edit is in flight at a time; the server answers
-// `Stored` when it has written one, and only then does the next go.
+// The rule this holds — never lose an edit — is D-013: **the doc is the truth**. Every local edit joins
+// it the moment it is made, and `unacked` lists the local updates no `Stored` has covered yet, kept
+// across connections. After every `Synced` the provider sends only what the room lacks: nothing when the
+// room already holds everything (every clock and every deletion), else the difference as one update —
+// and when that difference is over the server's 1 MiB limit (an afternoon offline), the kept updates
+// go in pieces, one per `Stored`. That resend covers every close: an `Edit` that got no `Stored` may
+// or may not be stored, and Yjs updates are idempotent, so sending it again is harmless (D-008). At
+// most one edit is in flight at a time; the server answers `Stored` when it has written one, and only
+// then does the next go.
 //
 // What the provider never does: throw away what is in the tab. When it cannot send — a single update
-// over the server's 1 MiB limit, bytes it would refuse — it says so (`refused`), stops, and the doc
-// keeps the edit.
+// over the limit that nothing can split, bytes it would refuse — it says so (`refused`), stops, and the
+// doc keeps the edit.
 
 import * as Y from 'yjs';
 
@@ -51,7 +54,8 @@ export interface CollabOptions {
 	/** Opens a socket; default `new WebSocket(url)`. */
 	open?: (url: string) => SocketLike;
 	/** Asked after an attempt that closed without ever opening (a refused handshake shows only as a close):
-	 * the next lane answers it from the session and page APIs. Default: always `'retry'`. */
+	 * the next lane answers it from the session and page APIs. Default: always `'retry'`; a `check()`
+	 * that rejects is answered as `'retry'` too. */
 	check?: () => Promise<'retry' | 'signed-out' | 'gone'>;
 	onStatus?: (status: CollabStatus) => void;
 	onPresence?: (conn: bigint, user: string, payload: Uint8Array) => void;
@@ -73,6 +77,57 @@ function openWebSocket(url: string): SocketLike {
  * every other close retries (the table of `wire.rs`). */
 const REFUSED_CODES: readonly number[] = [1002, 1003, 1007, 1009];
 
+/** One client's deletion range in a delete set. */
+interface DsRange {
+	clock: number;
+	len: number;
+}
+
+/** A client's delete-set ranges sorted by clock, with the ones that touch or overlap merged into one. */
+function sortedMerged(ranges: Iterable<DsRange>): DsRange[] {
+	const byClock = [...ranges].sort((a, b) => a.clock - b.clock);
+	const merged: DsRange[] = [];
+	for (const range of byClock) {
+		const last = merged[merged.length - 1];
+		if (last !== undefined && range.clock <= last.clock + last.len) {
+			last.len = Math.max(last.clock + last.len, range.clock + range.len) - last.clock;
+		} else {
+			merged.push({ clock: range.clock, len: range.len });
+		}
+	}
+	return merged;
+}
+
+/** Whether the room, as its `Synced` answer describes it, already holds everything in `doc`: every
+ * client's clock in the doc is within the room's state vector, and every range the doc's delete set
+ * holds is covered by the room's delete set. Anything that does not decode answers false (the safe
+ * side: send). */
+function roomHoldsAll(doc: Y.Doc, update: Uint8Array, state: Uint8Array): boolean {
+	try {
+		const roomVector = Y.decodeStateVector(state);
+		const docVector = Y.decodeStateVector(Y.encodeStateVector(doc));
+		for (const [client, clock] of docVector) {
+			const held = roomVector.get(client) ?? 0;
+			if (clock > held) return false;
+		}
+		const roomDeletions = new Map<number, DsRange[]>();
+		for (const [client, items] of Y.decodeUpdate(update).ds.clients) {
+			roomDeletions.set(client, sortedMerged(items));
+		}
+		for (const [client, items] of Y.snapshot(doc).ds.clients) {
+			const merged = roomDeletions.get(client) ?? [];
+			for (const range of items) {
+				const end = range.clock + range.len;
+				const inside = merged.some((room) => room.clock <= range.clock && end <= room.clock + room.len);
+				if (!inside) return false;
+			}
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 export class CollabProvider {
 	private readonly doc: Y.Doc;
 	private readonly url: string;
@@ -83,11 +138,15 @@ export class CollabProvider {
 	private readonly onLeftCb: ((conn: bigint) => void) | undefined;
 	private readonly delays: readonly number[];
 
-	/** The edits waiting to go. The doc holds them too — this only orders the sends, and every close or
-	 * `Synced` drops it, because the next `Synced` diff resends whatever the room lacks. */
-	private queue: Uint8Array[] = [];
-	/** Whether one `Edit` sits between here and the server's `Stored`. */
-	private inFlight = false;
+	/** Every local update not yet covered by a `Stored`, in order. Kept across connections: the doc holds
+	 * the bytes too, but this list is what lets a large rejoin go in pieces. Resending an update the room
+	 * already stored is harmless: Yjs ignores it. */
+	private unacked: Uint8Array[] = [];
+	/** How many entries at the head of `unacked` the edit in flight covers; null when nothing is in flight. */
+	private inFlight: number | null = null;
+	/** The last `Synced` diff was over the limit: the next time no prefix of `unacked` fits, stop instead
+	 * of syncing again. Cleared by every `Stored`. */
+	private syncOverLimit = false;
 	/** The current socket, and whether this connection has seen its `Synced` (only then may it send). */
 	private socket: SocketLike | null = null;
 	private live = false;
@@ -97,6 +156,8 @@ export class CollabProvider {
 	 * reconnects after it. */
 	private stopped = false;
 	private destroyed = false;
+	/** Whether an answer of `check()` is on its way; `start()` waits for it like for a socket or a timer. */
+	private checking = false;
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	private readonly syncedPromise: Promise<void>;
 	private resolveSynced: () => void = () => {};
@@ -118,11 +179,12 @@ export class CollabProvider {
 
 	/** Open the first connection. */
 	start(): void {
-		if (this.destroyed || this.stopped || this.socket !== null || this.timer !== null) return;
+		if (this.destroyed || this.stopped || this.socket !== null || this.timer !== null || this.checking) return;
 		this.connect();
 	}
 
-	/** Resolves once the first `Synced` has been applied. */
+	/** Resolves once the first `Synced` has been applied. It never settles if the provider stops or is
+	 * destroyed before that: a caller waiting on the connection watches `onStatus`, not this. */
 	synced(): Promise<void> {
 		return this.syncedPromise;
 	}
@@ -152,10 +214,27 @@ export class CollabProvider {
 
 	// ---- the connection ---------------------------------------------------------------------
 
-	/** One attempt: open, and wait for the handshake. */
+	/** One attempt: open, and wait for the handshake. A socket this replaces is closed and forgotten,
+	 * its handlers detached first, so no ghost keeps a room slot. */
 	private connect(): void {
 		this.setStatus({ kind: 'connecting' });
-		const socket = this.openSocket(this.url);
+		const replaced = this.socket;
+		this.socket = null;
+		if (replaced !== null) {
+			replaced.onopen = null;
+			replaced.onmessage = null;
+			replaced.onclose = null;
+			replaced.onerror = null;
+			replaced.close(1000);
+		}
+		let socket: SocketLike;
+		try {
+			socket = this.openSocket(this.url);
+		} catch {
+			// An `open` that threw is an attempt that never opened: let `check()` decide.
+			this.afterClose(false, 1006);
+			return;
+		}
 		this.socket = socket;
 		let opened = false;
 		socket.binaryType = 'arraybuffer';
@@ -173,10 +252,9 @@ export class CollabProvider {
 			if (this.socket !== socket || this.destroyed || this.stopped) return;
 			this.socket = null;
 			this.live = false;
-			// Drop the queue and the in-flight flag: the doc holds every byte, and the next `Synced`
-			// diff resends whatever the room lacks (D-013).
-			this.queue = [];
-			this.inFlight = false;
+			// The edit in flight is unacknowledged again. `unacked` is kept: the doc holds every byte
+			// and this list the order, and the next `Synced` resends whatever the room lacks (D-013).
+			this.inFlight = null;
 			this.afterClose(opened, ev.code);
 		};
 		// `onerror` always runs before the `close` that follows it, which decides what happens next.
@@ -186,12 +264,17 @@ export class CollabProvider {
 	/** What an ended attempt means: stop with a named status, or schedule the next attempt. */
 	private afterClose(opened: boolean, code: number): void {
 		if (!opened) {
-			// A handshake the server refused never shows a code: ask what it refused.
-			void this.check().then((answer) => {
+			// A handshake the server refused never shows a code: ask what it refused. An answer that
+			// never arrives, because `check()` itself rejected, is a failure to reach the server —
+			// which is exactly `'retry'`.
+			this.checking = true;
+			const answer = (outcome: 'retry' | 'signed-out' | 'gone'): void => {
+				this.checking = false;
 				if (this.destroyed || this.stopped) return;
-				if (answer === 'retry') this.retry();
-				else this.stopWith(answer === 'gone' ? { kind: 'gone' } : { kind: 'signed-out' });
-			});
+				if (outcome === 'retry') this.retry();
+				else this.stopWith(outcome === 'gone' ? { kind: 'gone' } : { kind: 'signed-out' });
+			};
+			void this.check().then(answer, () => answer('retry'));
 			return;
 		}
 		if (code === 4401) {
@@ -245,12 +328,27 @@ export class CollabProvider {
 
 	private handle(socket: SocketLike, frame: ServerFrame): void {
 		switch (frame.kind) {
-			case 'synced':
+			case 'synced': {
+				// An update the doc cannot take is a server broken for this connection, exactly like a
+				// frame that does not decode: close `1000`, which retries.
+				try {
+					Y.applyUpdate(this.doc, frame.update, REMOTE);
+				} catch {
+					socket.close(1000);
+					return;
+				}
 				this.onSynced(frame.update, frame.state);
 				return;
-			case 'edit':
-				Y.applyUpdate(this.doc, frame.update, REMOTE);
+			}
+			case 'edit': {
+				try {
+					Y.applyUpdate(this.doc, frame.update, REMOTE);
+				} catch {
+					socket.close(1000);
+					return;
+				}
 				return;
+			}
 			case 'presence':
 				if (this.onPresenceCb !== undefined) this.onPresenceCb(frame.conn, frame.user, frame.payload);
 				return;
@@ -258,85 +356,92 @@ export class CollabProvider {
 				if (this.onLeftCb !== undefined) this.onLeftCb(frame.conn);
 				return;
 			case 'stored': {
-				// The server has written the edit. It is in the room; the doc already held it.
-				this.inFlight = false;
-				if (this.queue.length > 0) this.flush();
+				// The server has written the edit: the entries it covers are in the room now.
+				const covered = this.inFlight ?? 0;
+				this.unacked.splice(0, covered);
+				this.inFlight = null;
+				this.syncOverLimit = false;
+				if (this.unacked.length > 0) this.flush();
 				else this.setStatus({ kind: 'synced' });
 				return;
 			}
 		}
 	}
 
-	/** The room's answer to `Sync`: catch the doc up, then send everything the room lacks — the one diff
-	 * that replaces every queued and in-flight edit, whoever made them and when (D-013). */
+	/** The room's answer to `Sync`, already applied to the doc: send only what the room lacks (D-013). */
 	private onSynced(update: Uint8Array, state: Uint8Array): void {
-		Y.applyUpdate(this.doc, update, REMOTE);
-		const diff = Y.encodeStateAsUpdate(this.doc, state);
-		this.queue = [];
 		this.live = true;
 		this.attempt = 0;
 		this.resolveSynced();
-		if (isEmptyUpdate(diff)) {
-			this.inFlight = false;
+		if (roomHoldsAll(this.doc, update, state)) {
+			// Every clock and every deletion of this doc is the room's already — including any edit the
+			// room stored without ever getting to answer `Stored`. There is nothing to send.
+			this.unacked = [];
 			this.setStatus({ kind: 'synced' });
 			return;
 		}
-		if (!this.sendUpdate(diff)) return; // over the limit: `refused`, and the doc keeps it
-		this.setStatus({ kind: 'saving' });
+		const diff = Y.encodeStateAsUpdate(this.doc, state);
+		if (diff.length <= MAX_UPDATE_BYTES) {
+			// One update replaces every kept edit: they are all in the doc, so it covers them all.
+			this.sendEdit(diff, this.unacked.length);
+			return;
+		}
+		// The whole difference is over the limit — an afternoon offline. Every edit in it is small, so
+		// the kept updates go in pieces instead; only if even the head cannot fit does `flush` stop.
+		this.syncOverLimit = true;
+		this.flush();
 	}
 
 	// ---- sending ---------------------------------------------------------------------
 
-	/** A local edit: into the doc (which is the truth) and into the queue (which is only the order). */
+	/** A local edit: into the doc (which is the truth) and into `unacked` (which is the order). */
 	private readonly onDocUpdate = (update: Uint8Array, origin: unknown): void => {
 		if (this.destroyed || origin === REMOTE) return;
-		this.queue.push(update);
+		this.unacked.push(update);
 		this.flush();
 	};
 
 	/** Send what is waiting, if this connection may: after `Synced`, and with nothing in flight. */
 	private flush(): void {
-		if (!this.live || this.inFlight || this.queue.length === 0) return;
-		const merged = Y.mergeUpdates(this.queue);
+		if (!this.live || this.inFlight !== null || this.unacked.length === 0) return;
+		const merged = Y.mergeUpdates(this.unacked);
 		if (merged.length <= MAX_UPDATE_BYTES) {
-			this.queue = [];
-			this.sendUpdate(merged);
+			this.sendEdit(merged, this.unacked.length);
 			return;
 		}
-		const first = this.queue[0];
-		if (first.length <= MAX_UPDATE_BYTES) {
+		const head = this.unacked[0];
+		if (head.length <= MAX_UPDATE_BYTES) {
 			// The merge is too big but this one fits: it goes, the rest wait their turn.
-			this.queue = this.queue.slice(1);
-			this.sendUpdate(first);
+			this.sendEdit(head, 1);
 			return;
 		}
-		// A single update over the limit: no server will ever take these bytes. `sendUpdate` refuses it —
-		// stopped, `refused`, socket closed — and the doc keeps the edit.
-		this.sendUpdate(first);
+		if (!this.syncOverLimit) {
+			// One update over the limit sits at the head. The difference the room would answer may be
+			// small — an over-limit paste that was undone again is not in it — so ask for it: another
+			// `Sync` on the live socket, and this connection waits for the next `Synced` to send.
+			const socket = this.socket;
+			if (socket !== null) socket.send(encodeSync(Y.encodeStateVector(this.doc)));
+			this.live = false;
+			this.setStatus({ kind: 'connecting' });
+			return;
+		}
+		// Even the room's answer could not make these bytes fit: no server will ever take them.
+		// Stopped, `refused`, socket closed — and the doc keeps the edit.
+		this.stopWith({ kind: 'refused', code: 1009 });
+		this.live = false;
+		const socket = this.socket;
+		if (socket !== null) socket.close(1000);
 	}
 
-	/** One `Edit` in flight. Returns whether it went; `false` means these bytes are over the limit and
-	 * the provider stopped, refused. */
-	private sendUpdate(update: Uint8Array): boolean {
-		if (update.length > MAX_UPDATE_BYTES) {
-			this.stopWith({ kind: 'refused', code: 1009 });
-			this.live = false;
-			if (this.socket !== null) this.socket.close(1000);
-			return false;
-		}
-		this.inFlight = true;
-		if (this.socket !== null) this.socket.send(encodeEdit(update));
+	/** Send one `Edit`, in flight until the `Stored` that covers `covers` entries of `unacked` arrives. */
+	private sendEdit(update: Uint8Array, covers: number): void {
+		const socket = this.socket;
+		if (socket !== null) socket.send(encodeEdit(update));
+		this.inFlight = covers;
 		this.setStatus({ kind: 'saving' });
-		return true;
 	}
 
 	private setStatus(status: CollabStatus): void {
 		if (this.onStatusCb !== undefined) this.onStatusCb(status);
 	}
-}
-
-/** Whether this is an update carrying nothing: v1 encodes an empty update as exactly no structs and no
- * deletions — `[0, 0]`, pinned in the tests against `Y.encodeStateAsUpdate(new Y.Doc())`. */
-function isEmptyUpdate(update: Uint8Array): boolean {
-	return update.length === 2 && update[0] === 0 && update[1] === 0;
 }
