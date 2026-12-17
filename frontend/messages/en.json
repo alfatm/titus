@@ -13,5 +13,21 @@
 	"session_try_again": "Try again",
 	"signin_button": "Sign in",
 	"signin_error_oidc": "Sign-in did not complete. Try again.",
-	"signin_error_provider": "The sign-in service cannot be reached right now."
+	"signin_error_provider": "The sign-in service cannot be reached right now.",
+
+	"editor_ph_title": "Untitled",
+	"editor_ph_paragraph": "Type '/' for commands",
+	"editor_ph_heading1": "Heading 1",
+	"editor_ph_heading2": "Heading 2",
+	"editor_ph_heading3": "Heading 3",
+	"editor_ph_list": "List",
+	"editor_ph_todo": "To-do",
+	"editor_ph_toggle": "Toggle",
+	"editor_ph_quote": "Quote",
+	"editor_ph_callout": "Callout content…",
+	"editor_toggle_hint": "Expand/collapse",
+	"editor_todo_done": "Done",
+	"editor_hint_image": "Image",
+	"editor_hint_file": "File",
+	"editor_hint_page": "Page"
 }
