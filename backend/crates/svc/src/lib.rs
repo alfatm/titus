@@ -36,6 +36,7 @@ pub use caller::Caller;
 pub use cookies::Cookies;
 use generated_api::generated::{instance_service_router, pages_service_router, session_service_router};
 use sqlx::PgPool;
+use std::sync::Arc;
 
 /// Everything the services and the sign-in routes need. Built once at boot, cloned onto every request that
 /// asks — it holds only shareable handles.
@@ -50,6 +51,9 @@ pub struct State {
     /// The install's public origin, no trailing slash: the sign-out compares a request's `Origin`
     /// against it, as everything else on the install is keyed to it.
     pub public_url: String,
+    /// The co-editing rooms, one per page being edited, over the PostgreSQL journal that seals its
+    /// older edits into the S3 store (D-009). The WebSocket lane joins sessions through it.
+    pub rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>,
 }
 
 /// The services' routes and the sign-in routes, with [`State`] in every request's extensions so

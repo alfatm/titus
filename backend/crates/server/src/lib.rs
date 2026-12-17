@@ -14,5 +14,8 @@ pub(crate) mod health;
 #[cfg(test)]
 mod health_tests;
 mod logging;
+pub(crate) mod seal;
+#[cfg(test)]
+mod seal_tests;
 
 pub(crate) use config::Config;

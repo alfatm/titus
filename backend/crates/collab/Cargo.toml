@@ -12,6 +12,7 @@ thiserror = { workspace = true }
 # `rt`: an edit runs in a task of its own, so the edit's answer survives dropping the caller's future (R1).
 tokio = { workspace = true, features = ["rt", "sync"] }
 tracing = { workspace = true }
+uuid = { workspace = true }
 yrs = { workspace = true }
 
 [dev-dependencies]

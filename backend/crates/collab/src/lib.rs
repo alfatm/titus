@@ -21,5 +21,9 @@ mod room;
 mod room_tests;
 #[cfg(test)]
 mod test_journal;
+mod wire;
+#[cfg(test)]
+mod wire_tests;
 
 pub use room::{ConnId, Event, Limits, Refusal, Rooms, Session, SyncReply};
+pub use wire::{ClientFrame, ServerFrame, WireError};
