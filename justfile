@@ -46,6 +46,26 @@ test-db-up:
 test-db-down:
     docker compose --profile test rm -f -s postgres-test
 
+# The tests that need an object store: starts the test store, waits until its healthcheck answers,
+# creates the bucket with the one-shot init, then runs the `#[ignore = "s3"]` tests against it. Pass
+# nextest arguments to select, e.g. `just test-s3 -p s3store`; a bare `just test-s3` is refused by
+# just itself, so an empty selection cannot silently run every ignored test, and a selection that
+# matches no S3 test fails instead of passing on nothing.
+test-s3 +args:
+    docker compose --profile test up -d --wait s3-test
+    docker compose --profile test run --rm s3-test-init
+    TITUS_TEST_S3_ENDPOINT=http://127.0.0.1:9007 TITUS_TEST_S3_ACCESS_KEY=titus TITUS_TEST_S3_SECRET_KEY=titus_test_password TITUS_TEST_S3_BUCKET=titus-test cargo nextest run --run-ignored ignored-only {{args}}
+
+# Start the S3 server the object-store tests run on, wait until its healthcheck answers, and make
+# sure the bucket they use exists (idempotent: `mc mb -p` answers success for a standing bucket).
+test-s3-up:
+    docker compose --profile test up -d --wait s3-test
+    docker compose --profile test run --rm s3-test-init
+
+# Remove the test object store and its init; its data is tmpfs, so it keeps nothing between runs.
+test-s3-down:
+    docker compose --profile test rm -f -s s3-test s3-test-init
+
 # Start the development database.
 db-up:
     docker compose up -d postgres
