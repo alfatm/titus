@@ -7,8 +7,10 @@ use axum::Router;
 use erris::prelude::*;
 use erris::report;
 use sqlx::PgPool;
+use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
+use tokio::sync::watch;
 
 /// The name of the one command that closes a gap the gate reports.
 const MIGRATE_UP: &str = "titus-server migrate up";
@@ -32,14 +34,19 @@ pub(crate) async fn serve(config: Config) -> erris::Result<()> {
 /// The bound listener, the router, and the stop race.
 async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     // Building the provider fetches nothing: an identity provider that is down must not stop the server —
-    // the first `start` that reaches it says so, at sign-in.
+    // the first `start` that reaches it says so, at sign-in. The store is built the same way (D-008): a
+    // store that is down costs the first seal its log line, never the boot.
     let provider = oidc::Provider::configure(config.oidc)?;
+    let store = Arc::new(s3store::S3Store::new(&config.s3)?);
+    let journal = Arc::new(journal::PgJournal::new(pool.clone(), store, journal::SealLimits::default()));
+    let rooms = Arc::new(collab::Rooms::new(Arc::clone(&journal), collab::Limits::default()));
     let state = svc::State {
         pool,
         provider,
         cookies: svc::Cookies::for_public_url(&config.public_url),
         session_hours: config.session_hours,
         public_url: config.public_url,
+        rooms,
     };
     let listener = TcpListener::bind(&config.listen).await.wrap_report(format_args!("binding {}", config.listen))?;
     let addr = listener.local_addr().wrap_report(format_args!("reading the bound address"))?;
@@ -49,11 +56,21 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let interrupt = signal(SignalKind::interrupt()).wrap_report("installing the SIGINT listener")?;
     let terminate = signal(SignalKind::terminate()).wrap_report("installing the SIGTERM listener")?;
     let app = router(state);
+    // The seal scheduler runs for as long as the server serves, and is asked to stop — and waited
+    // out — once serving ends, so a shutdown never leaves a seal half-way with its rows unread.
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let sealing = tokio::spawn(crate::seal::run(journal, config.seal_interval, stop_rx));
     tracing::info!(%addr, "titus-server listening");
     axum::serve(listener, app)
         .with_graceful_shutdown(stop(interrupt, terminate))
         .await
         .wrap_report("the HTTP server")?;
+    stop_tx.send(true).ok();
+    let joined = sealing.await;
+    let failed = joined.is_err();
+    if failed {
+        tracing::warn!("the seal scheduler task did not finish its stop cleanly");
+    }
     tracing::info!("titus-server stopped");
     Ok(())
 }

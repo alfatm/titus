@@ -15,19 +15,25 @@ path = "src/main.rs"
 [dependencies]
 axum = { workspace = true }
 clap = { workspace = true }
+collab = { workspace = true }
 db = { workspace = true }
 envstruct = { workspace = true }
 erris = { workspace = true }
+journal = { workspace = true }
 oidc = { workspace = true }
+s3store = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 svc = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true }
+# `sync`: the seal scheduler is stopped through a `watch` channel.
+tokio = { workspace = true, features = ["sync"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
+model = { workspace = true }
+testkit = { workspace = true }
 tower = { workspace = true }
 
 [lints]

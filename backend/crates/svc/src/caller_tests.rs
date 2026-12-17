@@ -7,7 +7,25 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use erris::be;
 use erris::prelude::*;
+use std::sync::Arc;
 use tower::ServiceExt;
+
+/// The rooms of a [`State`] that never co-edits: the S3 store is aimed at a closed port — building a
+/// store asks the server nothing, and these tests never join a room, so nothing is ever put or got.
+pub(crate) fn closed_rooms(
+    pool: &sqlx::PgPool,
+) -> erris::Result<Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>> {
+    let store = Arc::new(s3store::S3Store::new(&s3store::S3Config {
+        endpoint: Some("http://127.0.0.1:9".to_string()),
+        region: "us-east-1".to_string(),
+        bucket: "titus-test".to_string(),
+        access_key_id: "titus".to_string(),
+        secret_access_key: "titus_dev_password".to_string(),
+        force_path_style: true,
+    })?);
+    let journal = Arc::new(journal::PgJournal::new(pool.clone(), store, journal::SealLimits::default()));
+    Ok(Arc::new(collab::Rooms::new(journal, collab::Limits::default())))
+}
 
 /// The router state aimed at nothing that answers: a lazy pool at a closed port that never connects —
 /// with a three-second acquire budget, because sqlx retries a failed connect until that budget runs out
@@ -26,11 +44,12 @@ pub(crate) fn closed_state(public_url: &str) -> erris::Result<State> {
         token_endpoint_auth_method: None,
     })?;
     Ok(State {
-        pool,
+        pool: pool.clone(),
         provider,
         cookies: Cookies::for_public_url(public_url),
         session_hours: 336,
         public_url: public_url.to_string(),
+        rooms: closed_rooms(&pool)?,
     })
 }
 

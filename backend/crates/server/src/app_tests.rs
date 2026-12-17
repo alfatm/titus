@@ -7,6 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use db::DatabaseConfig;
 use erris::be;
 use erris::prelude::*;
+use std::sync::Arc;
 use tower::ServiceExt;
 
 /// The same lazy pool `health_tests` aims at a closed port: it opens without a database and never reaches one.
@@ -14,6 +15,21 @@ fn closed_port_pool() -> erris::Result<sqlx::PgPool> {
     let config =
         DatabaseConfig { url: "postgres://titus:titus_dev_password@127.0.0.1:1/titus".to_string(), max_connections: 1 };
     db::connect_lazy(&config)
+}
+
+/// The rooms of a state that never co-edits: an S3 store aimed at a closed port — building a store asks
+/// the server nothing, and this test never joins a room, so nothing is ever put or got.
+fn closed_rooms(pool: &sqlx::PgPool) -> erris::Result<Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>> {
+    let store = Arc::new(s3store::S3Store::new(&s3store::S3Config {
+        endpoint: Some("http://127.0.0.1:9".to_string()),
+        region: "us-east-1".to_string(),
+        bucket: "titus-test".to_string(),
+        access_key_id: "titus".to_string(),
+        secret_access_key: "titus_dev_password".to_string(),
+        force_path_style: true,
+    })?);
+    let journal = Arc::new(journal::PgJournal::new(pool.clone(), store, journal::SealLimits::default()));
+    Ok(Arc::new(collab::Rooms::new(journal, collab::Limits::default())))
 }
 
 /// The [`svc::State`] the router needs, aimed at the closed-port pool and a provider that is configured but
@@ -26,8 +42,10 @@ fn closed_port_state() -> erris::Result<svc::State> {
         redirect_url: "http://127.0.0.1:5173/v1/auth/callback".to_string(),
         token_endpoint_auth_method: None,
     })?;
+    let pool = closed_port_pool()?;
     Ok(svc::State {
-        pool: closed_port_pool()?,
+        rooms: closed_rooms(&pool)?,
+        pool,
         provider,
         cookies: svc::Cookies::for_public_url("http://127.0.0.1:5173"),
         session_hours: 336,
