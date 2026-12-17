@@ -175,7 +175,12 @@ async fn callback(
             return refuse(&clear);
         }
     };
-    let user = match auth::sign_in::sign_in(&state.pool, &profile).await.into_std() {
+    // The configured issuer joins the subject as the account key: it is the value the token's `iss` was
+    // verified against, and it is what keeps two providers' matching `sub` values two members (D-010).
+    let user = match auth::sign_in::sign_in(&state.pool, state.provider.config().issuer.as_str(), &profile)
+        .await
+        .into_std()
+    {
         Ok(user) => user,
         Err(err) => {
             tracing::warn!(error = %err, "oidc callback: the sign-in could not be written");

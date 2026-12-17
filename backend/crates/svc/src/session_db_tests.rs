@@ -30,6 +30,9 @@ fn state_on(pool: &PgPool) -> erris::Result<State> {
     })
 }
 
+/// The issuer the test accounts are signed in under; the account is keyed by the pair of it and the subject.
+const ISSUER: &str = "http://issuer.test";
+
 /// A signed-in account with a known name and email.
 async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
     let profile = Profile {
@@ -39,7 +42,7 @@ async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
         name: Some(format!("Member {subject}")),
         picture: None,
     };
-    Ok(auth::sign_in::sign_in(pool, &profile).await?)
+    Ok(auth::sign_in::sign_in(pool, ISSUER, &profile).await?)
 }
 
 /// `whoami` with a valid session cookie answers the member behind it: id, name, email — the data envelope,
@@ -89,7 +92,7 @@ async fn whoami_follows_the_name_the_last_sign_in_stored() -> erris::Result<()> 
         name: Some("Renamed".to_string()),
         picture: None,
     };
-    let again = be::ok!(auth::sign_in::sign_in(pool, &renamed).await, "the second sign-in")?;
+    let again = be::ok!(auth::sign_in::sign_in(pool, ISSUER, &renamed).await, "the second sign-in")?;
     be::eq!(again, user, "the same subject, the same account")?;
 
     let state = be::ok!(state_on(pool), "the state rides the test database")?;

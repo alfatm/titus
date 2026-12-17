@@ -10,6 +10,9 @@ use oidc::Profile;
 use sqlx::PgPool;
 use testkit::Database;
 
+/// The issuer the test accounts are signed in under; the account is keyed by the pair of it and the subject.
+const ISSUER: &str = "http://issuer.test";
+
 /// A signed-in test account with a known name.
 async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
     let profile = Profile {
@@ -19,7 +22,7 @@ async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
         name: Some(format!("Member {subject}")),
         picture: None,
     };
-    Ok(sign_in(pool, &profile).await?)
+    Ok(sign_in(pool, ISSUER, &profile).await?)
 }
 
 /// The raw rows of `sessions`: hash bytes and expiry, for the tests that read the table itself.

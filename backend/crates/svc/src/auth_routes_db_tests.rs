@@ -72,7 +72,7 @@ async fn sign_out_deletes_the_session_and_clears_the_cookie() -> erris::Result<(
         name: Some("Out A".to_string()),
         picture: None,
     };
-    let user = be::ok!(auth::sign_in::sign_in(pool, &profile).await, "a signed-in member")?;
+    let user = be::ok!(auth::sign_in::sign_in(pool, "http://127.0.0.1:5173", &profile).await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, user, 2).await, "a live session")?;
 
     let state = be::ok!(state_on(pool, "http://127.0.0.1:5173"), "the state rides the test database")?;
@@ -180,11 +180,13 @@ async fn the_callback_signs_in_against_a_provider_that_really_signs_tokens() -> 
     be::eq!(&member.name, "Drea T", "the profile's name reached the account")?;
     be::eq!(member.email.as_deref(), Some("drea@example"), "and its email")?;
     be::eq!(member.picture_url.as_deref(), Some("https://pic.example/a.png"), "and its picture")?;
-    let subject: String = sqlx::query_scalar("SELECT oidc_subject FROM users WHERE id = $1")
-        .bind(member.id.0)
-        .fetch_one(database.pool())
-        .await?;
-    be::eq!(&subject, "subject-42", "the account is keyed by the token's sub")?;
+    let (issuer, subject): (String, String) =
+        sqlx::query_as("SELECT oidc_issuer, oidc_subject FROM users WHERE id = $1")
+            .bind(member.id.0)
+            .fetch_one(database.pool())
+            .await?;
+    be::eq!(issuer.as_str(), stand_in.base.as_str(), "the account is keyed by the configured issuer")?;
+    be::eq!(subject.as_str(), "subject-42", "and by the token's sub")?;
     Ok(())
 }
 
