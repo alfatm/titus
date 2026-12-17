@@ -1,0 +1,13 @@
+# The tools the justfile calls, at the versions this checkout is checked with; `mise install` installs them.
+# The Rust toolchain is not pinned here: the environment pins it.
+[tools]
+"cargo:graphql-rpcgen" = "0.17.2"
+cargo-deny = "0.22.3"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
+"github:DevinR528/cargo-sort" = "2.1.5"
+"github:bnjbvr/cargo-machete" = "0.10.1"
+"cargo:cargo-workspace-lints" = "0.1.5"
+shellcheck = "0.12.0"
+hadolint = "2.15.1"
+node = "26.15.0"
+pnpm = "12.27.0"

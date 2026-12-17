@@ -1,0 +1,32 @@
+# Dex as Titus's development identity provider: in-memory, one static client, one static user.
+# Started by `docker compose up -d dex` (container `titus-dex`, http://127.0.0.1:5556/dex).
+#
+# The sign-in user is dev@titus.local with the password `password`. The hash below is dex's own documented bcrypt
+# of that word; a development value, never a production one.
+
+issuer: http://127.0.0.1:5556/dex
+
+storage:
+    type: memory
+
+web:
+    http: 0.0.0.0:5556
+
+oauth2:
+    skipApprovalScreen: true
+
+staticClients:
+    - id: titus
+      name: Titus (development)
+      secret: titus_dev_secret
+      redirectURIs:
+          - http://127.0.0.1:5300/v1/auth/callback
+
+enablePasswordDB: true
+
+staticPasswords:
+    - email: dev@titus.local
+      # bcrypt hash of the string "password"
+      hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+      username: dev
+      userID: 00000000-0000-4000-8000-000000000001
