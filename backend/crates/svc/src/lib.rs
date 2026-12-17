@@ -17,6 +17,8 @@ mod caller;
 mod caller_tests;
 mod cookies;
 mod instance;
+#[cfg(test)]
+mod instance_tests;
 mod session;
 #[cfg(test)]
 mod session_db_tests;
