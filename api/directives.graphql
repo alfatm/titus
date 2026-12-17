@@ -1,0 +1,46 @@
+# Directives understood by graphql-rpcgen.
+#
+# They are declared here so the SDL under api/ is self-contained: the whole API contract reads from this directory
+# alone. The generator honours only the directives it knows; any other directive name is a build-time error, not a
+# silently ignored annotation. This file declares the directives Titus's SDL states; a directive joins it with the first operation that needs it.
+
+"Marks an object type as an RPC service. Each field becomes one operation, mounted at the derived path."
+directive @service on OBJECT
+
+"""
+Read-only operation. Generates a TanStack query helper on the TypeScript side. The HTTP verb is unaffected: every
+operation is a POST.
+"""
+directive @query on FIELD_DEFINITION
+
+"""
+State-changing operation. Generates a TanStack mutation helper on the TypeScript side. The HTTP verb is unaffected:
+every operation is a POST.
+"""
+directive @mutation on FIELD_DEFINITION
+
+"""
+The operation's path under the version prefix. Every operation states its own path, so the whole API lives in one
+namespace; two operations claiming the same path is a compile-time rejection, not a last-one-wins.
+"""
+directive @rpc(path: String) on FIELD_DEFINITION
+
+"""
+The error codes an operation may return, each a value of the ErrorCode registry in errors.graphql. The codes the
+layers around a handler raise (the input parser, an unhandled error) are never declared, because every operation has
+them; the registry's header names them.
+"""
+directive @throws(codes: [String!]!) on FIELD_DEFINITION
+
+"""
+Mounts the operation under a /v{n} prefix. A service states the version its operations follow; an operation may
+restate it to differ. Absence means no prefix.
+"""
+directive @version(n: Int!) on OBJECT | FIELD_DEFINITION
+
+"""
+What a caller must prove before an operation runs. Declared on a service and inherited by its operations; an
+operation may restate it, and a restatement replaces the rule whole. Absence of @auth on both means public:
+protection is opt-in, never inherited by accident of adding a service.
+"""
+directive @auth(require: AuthRequirement! = session) on OBJECT | FIELD_DEFINITION

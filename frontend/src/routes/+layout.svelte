@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { QueryClientProvider } from '@tanstack/svelte-query';
 	import '../app.css';
+	import { queryClient } from '#lib/api/query-client';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import Shell from '#lib/shell/Shell.svelte';
 
@@ -11,6 +13,8 @@
 	document.documentElement.lang = getLocale();
 </script>
 
-<Shell>
-	{@render children()}
-</Shell>
+<QueryClientProvider client={queryClient}>
+	<Shell>
+		{@render children()}
+	</Shell>
+</QueryClientProvider>

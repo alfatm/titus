@@ -20,6 +20,7 @@ envstruct = { workspace = true }
 erris = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
+svc = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }

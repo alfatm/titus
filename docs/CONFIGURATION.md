@@ -20,3 +20,9 @@ What the server reads, and the commands it answers. The values matching the deve
 | `titus-server run` | serves the HTTP API; refuses to start while a migration is pending (`run` alone, as no subcommand) |
 | `titus-server migrate up` | applies every pending migration and exits |
 | `titus-server migrate status` | lists the applied and the pending migrations, applying nothing |
+
+## For tests
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TITUS_TEST_DATABASE_URL` | none, required by the database tests | a PostgreSQL server whose role may create databases, where every test gets a database of its own; read by tests only (`testkit`), never by the server, and refused when it names the `TITUS_DATABASE_URL` server — `just test-db` starts and points at one (`postgres-test` in `docker-compose.yml`) |

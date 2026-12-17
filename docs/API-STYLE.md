@@ -1,0 +1,70 @@
+# API style
+
+## Summary
+
+For whoever adds an operation to `api/*.graphql` or calls Titus over HTTP. The SDL in `api/` is the single source of
+truth: it generates the Rust wire types and router, the TypeScript client and its zod schemas (`rpcgen.toml` names
+the outputs; `graphql-rpcgen` is pinned in `mise.toml` and `rpcgen.toml`). Generated files are never edited by hand,
+and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
+
+- Every operation is a `POST` with a JSON body at `/v1/api/<domain>/<resource>[/<verb>]`.
+- A path's last segment is a verb from a closed dictionary or a resource word; a new word comes here first.
+- A failure is one envelope, `{errors: [{code, message, meta, instance}]}`, with lower-case codes from one registry.
+- Absence of `@auth` is public; a service that needs a member says `@auth(require: session)`.
+
+## Paths
+
+1. **Every route is versioned.** Every `@service` carries `@version(n: 1)` and mounts at `/v1/api/...`.
+2. **Segment 2 is the audience domain**: `instance` today; `pages` and its kinds arrive with the page tree. A domain
+   is not a service: several services may mount under one domain.
+3. **Resources, not screens.** A segment names a resource (`page`, `tree`, `history`), never a UI concept.
+4. **Compound words are kebab-case** (`page-tree`): one case on the wire, since the router is case-sensitive.
+5. **A bare resource is a read; every write carries a verb** from the dictionary below.
+
+## Verb dictionary
+
+`create | get | list | update | set | delete | restore`
+
+| Verb | Means |
+|---|---|
+| `update` | partial: absent fields keep their value |
+| `set` | one slot replaced whole; a toggle is `set` with its boolean |
+| `delete` | soft: lands in the trash, where any member can put it back |
+| `restore` | out of the trash again, to the same place unless the body names another |
+
+`create`, `get` and `list` need no table row. A verb for something Titus has no word for — a permission set, a
+machine's status — enters here first, and only when some operation actually needs it.
+
+## An operation's input
+
+`POST` carries a JSON body either way, declared `Content-Type: application/json`, so `{}` is the body that always
+works. An empty body, or one that does not parse into the operation's input type, is `invalid_body` at `422`; a
+body sent with no `Content-Type`, or one that is not JSON, is refused at `415` before anything reads it.
+
+## Authentication
+
+| Case | SDL |
+|---|---|
+| Anyone reaches it | no `@auth` at all |
+| A signed-in member reaches it | `@auth(require: session)` on the service |
+
+A service states its rule once and its operations inherit it; an operation may restate it, and a restatement
+replaces the rule whole. Titus has no API tokens and no permissions: no `@scopes` enum, no `@permissions` enum.
+
+## Errors
+
+- `api/errors.graphql` holds the one registry, `enum ErrorCode`, and `@throws(codes: ...)` may name only a value of
+  it, so codes cannot be invented per operation. Codes are lower-case on the wire.
+- `invalid_body` and `internal_error` belong to every operation — the layers around a handler answer them — and no
+  operation declares them; the generator refuses a registry that lacks either.
+- A failure is the envelope `{errors: [{code, message, meta, instance}]}`; a refusal of the input also carries
+  `source` (the field or header it is about) and `type`. What reached the logic answers `200`, a refusal included;
+  a transport status is for a request that never reached it.
+
+## Adding an operation
+
+1. Write it in the domain's SDL file: the field, its `@query` or `@mutation`, `@rpc(path:)`, `@throws(codes:)` —
+   and `@auth(require: session)` if the service does not already state it.
+2. `just generate`, and commit the regenerated artifacts with the SDL.
+3. Implement the method on the service's trait in `backend/crates/svc`; the generated router mounts it as soon as
+   the service is merged in `svc::router`.

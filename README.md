@@ -8,5 +8,6 @@ to Svelte; the server is Rust, with page content in S3 and everything else in Po
 |---|---|
 | [docs/PRODUCT.md](docs/PRODUCT.md) | what Titus is, what the first version holds and what it leaves out |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | the decisions in force and their reasons |
+| [docs/API-STYLE.md](docs/API-STYLE.md) | the grammar every API operation keeps, for whoever adds one or calls one |
 
 Licensed under MIT; see [NOTICE](NOTICE) for the offidia notice.

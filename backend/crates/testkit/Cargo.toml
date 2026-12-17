@@ -1,0 +1,15 @@
+[package]
+name = "testkit"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+db = { workspace = true }
+erris = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true
