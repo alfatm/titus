@@ -36,6 +36,7 @@ use axum::extract::{Request, State as StateExtractor};
 use axum::middleware::Next;
 use axum::response::Response;
 pub use caller::Caller;
+pub use collab_route::SocketTimings;
 pub use cookies::Cookies;
 use generated_api::generated::{instance_service_router, pages_service_router, session_service_router};
 use sqlx::PgPool;
@@ -57,6 +58,8 @@ pub struct State {
     /// The co-editing rooms, one per page being edited, over the PostgreSQL journal that seals its
     /// older edits into the S3 store (D-009). The WebSocket lane joins sessions through it.
     pub rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>,
+    /// How the co-editing socket keeps time — pings, deafness, re-checks, and the join and close budgets.
+    pub sockets: SocketTimings,
 }
 
 /// The services' routes and the sign-in routes, with [`State`] in every request's extensions so

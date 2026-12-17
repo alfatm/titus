@@ -47,6 +47,7 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
         session_hours: config.session_hours,
         public_url: config.public_url,
         rooms,
+        sockets: svc::SocketTimings::default(),
     };
     let listener = TcpListener::bind(&config.listen).await.wrap_report(format_args!("binding {}", config.listen))?;
     let addr = listener.local_addr().wrap_report(format_args!("reading the bound address"))?;

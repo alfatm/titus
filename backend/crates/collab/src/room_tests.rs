@@ -1204,6 +1204,54 @@ async fn bytes_that_are_no_update_are_refused_and_recorded_nowhere() -> erris::R
     Ok(())
 }
 
+/// A real update with one byte past its end is no update: the edit is refused `Malformed`, the journal
+/// records nothing, and the room stays open — the same bytes without the trailing one are taken. Catches
+/// `check_update` ignoring what trails the update it decoded, and journalling junk a reader will never
+/// rebuild, one MiB of it per edit, forever.
+#[tokio::test(start_paused = true)]
+async fn an_update_with_a_trailing_byte_is_refused_and_recorded_nowhere() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+
+    let actor = Actor::new(11);
+    let update = actor.typed("a whole update, and then");
+    let mut padded = update.clone();
+    padded.push(0x00);
+    let refused = a.edit(padded).await.err();
+    let malformed = matches!(refused, Some(Refusal::Malformed));
+    be::sure!(malformed, "a valid update plus one byte is refused Malformed")?;
+
+    let nothing_recorded = f.journal.append_count() == 0;
+    be::sure!(nothing_recorded, "the padded update never reached the journal")?;
+
+    let took = a.edit(update).await;
+    be::sure!(took.is_ok(), "the very update without its byte is taken: the door closed nothing")?;
+    let stored = f.journal.appends(f.page).len();
+    be::sure!(stored == 1, "and exactly the clean edit is in the journal")?;
+    Ok(())
+}
+
+/// A state vector with one byte past its end is refused `Malformed` — while the very same bytes without the
+/// trailing one are answered `Synced`. Catches a `sync` that decodes a state vector and steps over the junk
+/// behind it.
+#[tokio::test(start_paused = true)]
+async fn a_state_vector_with_a_trailing_byte_is_refused() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+
+    let mut padded = empty_state();
+    padded.push(0x00);
+    let refused = a.sync(&padded).await.err();
+    let malformed = matches!(refused, Some(Refusal::Malformed));
+    be::sure!(malformed, "a state vector plus one byte is refused Malformed")?;
+
+    let synced = a.sync(&empty_state()).await;
+    be::sure!(synced.is_ok(), "the same vector without the byte is answered `Synced`")?;
+    Ok(())
+}
+
 /// An update past `max_update_bytes` is refused `TooLarge` before the journal is asked; a smaller one still
 /// passes. Catches a missing size check.
 #[tokio::test(start_paused = true)]

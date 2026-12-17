@@ -57,9 +57,21 @@
 //! | Code | What the client does |
 //! |---|---|
 //! | `4000` | rejoin: a new connection, then `Sync` |
+//! | `4401` | sign in again; do not rejoin with this session |
+//! | `4404` | leave the page; it is in the trash or gone |
 //! | `1013` | retry later |
 //! | `1007` / `1009` / `1002` / `1003` | a client bug: do not retry the same bytes |
 //! | `1011` | a server fault: retry later |
+//!
+//! The server keeps time on the socket: it pings every 30 s, and a client silent for 75 s — no frame, no
+//! pong — is dropped at the next ping after that (75–105 s after it was last heard) without a close frame,
+//! because it is gone and a close could not reach it. Browsers
+//! answer pings on their own, so a live client never notices. Every 60 s the server re-checks the session
+//! and the page: a session ended by sign-out or expiry closes `4401`, and a page that reached the trash or
+//! was deleted since the handshake closes `4404`.
+//!
+//! An update or state vector with bytes after its end is `1007`: an `Edit` body is exactly one Yjs update,
+//! and a `Sync` body exactly one state vector — junk trailing either is refused like junk replacing it.
 //!
 //! The client sends `Sync` first, and its next `Edit` only after `Stored`. An `Edit` that got no `Stored`
 //! before the connection ended may or may not be stored: Yjs updates are idempotent, so the client resends
