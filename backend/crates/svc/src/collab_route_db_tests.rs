@@ -87,7 +87,7 @@ fn state_on_timings(pool: &PgPool, sockets: crate::SocketTimings) -> erris::Resu
 fn quick_timings() -> crate::SocketTimings {
     crate::SocketTimings {
         ping_every: Duration::from_millis(50),
-        silent_for: Duration::from_millis(200),
+        silent_for: Duration::from_millis(500),
         recheck_every: Duration::from_millis(100),
         close_drain: Duration::from_millis(200),
         ..crate::SocketTimings::default()
@@ -270,7 +270,7 @@ async fn next_until(
     want: &dyn Fn(&Message) -> bool,
 ) -> erris::Result<Message> {
     let until = tokio::time::Instant::now() + within;
-    loop {
+    while tokio::time::Instant::now() < until {
         let left = until.saturating_duration_since(tokio::time::Instant::now());
         let arrived = tokio::time::timeout(left, client.next()).await;
         let message = be::ok!(arrived, "{who} gave nothing the test wanted within its wait")?;
@@ -282,6 +282,7 @@ async fn next_until(
             return Ok(message);
         }
     }
+    Err(erris::report!("{who} gave nothing the test wanted within its wait"))
 }
 
 /// Send one client frame to `client` as a binary message.
@@ -884,7 +885,7 @@ async fn a_client_that_goes_deaf_is_dropped_and_the_others_hear_its_left() -> er
     // and after them the end — tungstenite breaking the stream over a connection closed without a close
     // handshake, or simply ending. A close frame is what the mutation would earn, and what fails here.
     let until = tokio::time::Instant::now() + LIVENESS;
-    loop {
+    while tokio::time::Instant::now() < until {
         let left = until.saturating_duration_since(tokio::time::Instant::now());
         let arrived = tokio::time::timeout(left, a.next()).await;
         match arrived {
@@ -901,6 +902,7 @@ async fn a_client_that_goes_deaf_is_dropped_and_the_others_hear_its_left() -> er
             StdResult::Ok(Some(StdResult::Err(_err))) => return Ok(()),
         }
     }
+    Err(erris::report!("the deaf client's socket stood open: the server never dropped it"))
 }
 
 /// On quick clocks A reads steadily for five times `silent_for` — every poll takes the server's ping, and
@@ -1059,13 +1061,14 @@ async fn a_page_that_reached_the_trash_after_the_handshake_closes_4404() -> erri
     Ok(())
 }
 
-/// A sends `Close` and never reads again — the close reply tungstenite queued is never carried to the end,
-/// and the drain would wait forever. Bound by `close_drain`, it cannot: A's session ends on the timeout and
-/// B, who does read, hears A's `Left` within 2 s. A is kept alive (undropped) all the while: dropping it
-/// would end the TCP connection and let an honest EOF complete the handshake, hiding the deafness here.
+/// A sends `Close` and never reads again, kept alive (undropped) all the while; B, who does read, hears A's
+/// `Left` within 2 s. This pins that a client's `Close` ends its session even when the client then stops
+/// reading.
 ///
-/// Mutation this catches: the drain not wrapped in the timeout — one client that closes its ears mid-
-/// handshake holds its session, and its caret, open until the connection itself dies.
+/// Mutation this does NOT catch: the drain unbounded. tungstenite ends the connection as soon as its close
+/// reply is written, without waiting for the client, so the drain ends at once here. The `close_drain`
+/// bound only matters when that reply cannot be written — the pipe to a dead peer full — which a test on
+/// loopback cannot stage.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_close_handshake_nobody_answers_is_bounded() -> erris::Result<()> {

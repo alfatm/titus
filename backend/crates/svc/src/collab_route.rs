@@ -21,8 +21,9 @@
 //! sends no FIN), so the driver ends without a close frame — one could not reach it — and dropping the
 //! session is what tells the room. Between frames the driver also re-checks the session and the page: a
 //! session ended by sign-out or expiry closes `4401`, a page trashed or deleted since the handshake closes
-//! `4404`, and a store that cannot answer closes nothing (D-010). The drain after a client's `Close` is
-//! bounded by `close_drain`, so a client that closes its ears mid-handshake cannot hold its session.
+//! `4404`, and a store that cannot answer — or answers slower than [`RECHECK_LIMIT`] — closes nothing
+//! (D-010). The drain after a client's `Close` is bounded by `close_drain`, so a close reply that cannot be
+//! written (the pipe to a dead peer full) cannot hold the session open.
 
 use crate::auth_routes::cross_site;
 use crate::{State, caller};
@@ -53,6 +54,7 @@ pub struct SocketTimings {
     pub recheck_every: Duration,
     /// How long a join may take before the connection is turned away: the page's first joiner loads it from
     /// the journal, and a load slower than this is a store no browser should hold a socket open for.
+    /// Default 30 s.
     pub join_timeout: Duration,
     /// How long the close handshake may take after a client's `Close`. Default 5 s.
     pub close_drain: Duration,
@@ -294,11 +296,21 @@ async fn drive<J: Journal>(
     }
 }
 
+/// How long one re-check query may take. The driver answers no ping while it waits, so a store that stalls
+/// (a Postgres restart: the pool retries until its own 30 s acquire timeout) would otherwise leave every
+/// client on the page silent past `silent_for` and dropped as dead. Well under `silent_for − ping_every`,
+/// and a re-check that runs out is a store that cannot answer: the socket stays (D-010).
+const RECHECK_LIMIT: Duration = Duration::from_secs(5);
+
 /// Whether this socket's session has ended since the handshake: `true` asks for the `4401` close. A store
 /// that cannot answer is never a sign-out (D-010): the socket stays.
 async fn recheck_session(pool: &PgPool, token: &str, user: UserId) -> bool {
-    let resolved = auth::session::resolve(pool, token).await.into_std();
-    match resolved {
+    let answered = tokio::time::timeout(RECHECK_LIMIT, auth::session::resolve(pool, token)).await;
+    let Ok(resolved) = answered else {
+        tracing::warn!("collab re-check: the session store did not answer in time; the socket stays");
+        return false;
+    };
+    match resolved.into_std() {
         Ok(Some(member)) => member.id != user,
         Ok(None) => true,
         Err(err) => {
@@ -311,8 +323,12 @@ async fn recheck_session(pool: &PgPool, token: &str, user: UserId) -> bool {
 /// Whether this socket's page has gone — trashed (itself, or hidden under a trashed ancestor) or deleted.
 /// A page whose standing cannot be read is not a page that is gone: the socket stays.
 async fn recheck_page(pool: &PgPool, page: PageId) -> bool {
-    let standing = pages::standing(pool, page).await.into_std();
-    match standing {
+    let answered = tokio::time::timeout(RECHECK_LIMIT, pages::standing(pool, page)).await;
+    let Ok(standing) = answered else {
+        tracing::warn!(page = %page, "collab re-check: the page's standing did not answer in time; the socket stays");
+        return false;
+    };
+    match standing.into_std() {
         Ok(pages::Standing::Open) => false,
         Ok(pages::Standing::Trashed) | Ok(pages::Standing::Missing) => true,
         Err(report) => {
@@ -396,8 +412,9 @@ async fn handle_message<J: Journal>(
             // tungstenite queued its close reply the moment the frame arrived and writes it on the
             // next read: drain to `None` so the reply goes out and the browser's `close()` ends
             // clean. The drain is a `while let` over the socket — it ends when tungstenite reports
-            // the connection closed — and the whole handshake is bounded by `close_drain`: a client
-            // that sends `Close` and stops reading must not hold its session, and its caret, open.
+            // the connection closed, which is as soon as the reply is written — and the whole
+            // handshake is bounded by `close_drain`: a reply that cannot be written (the pipe to a dead
+            // peer full) must not hold the session, and its caret, open.
             let drain = async {
                 while let Some(message) = socket.recv().await {
                     drop(message);

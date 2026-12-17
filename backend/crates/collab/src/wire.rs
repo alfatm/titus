@@ -64,7 +64,8 @@
 //! | `1011` | a server fault: retry later |
 //!
 //! The server keeps time on the socket: it pings every 30 s, and a client silent for 75 s — no frame, no
-//! pong — is dropped without a close frame, because it is gone and a close could not reach it. Browsers
+//! pong — is dropped at the next ping after that (75–105 s after it was last heard) without a close frame,
+//! because it is gone and a close could not reach it. Browsers
 //! answer pings on their own, so a live client never notices. Every 60 s the server re-checks the session
 //! and the page: a session ended by sign-out or expiry closes `4401`, and a page that reached the trash or
 //! was deleted since the handshake closes `4404`.
