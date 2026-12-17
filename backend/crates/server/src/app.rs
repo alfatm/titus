@@ -14,8 +14,8 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 const MIGRATE_UP: &str = "titus-server migrate up";
 
 /// The app's one router: the API services beside the database probe.
-pub(crate) fn router(pool: PgPool) -> Router {
-    crate::health::router(pool).merge(svc::router())
+pub(crate) fn router(state: svc::State) -> Router {
+    crate::health::router(state.pool.clone()).merge(svc::router(state))
 }
 
 /// Connect, refuse to start while a migration is pending, and serve the router until SIGINT or SIGTERM.
@@ -31,6 +31,15 @@ pub(crate) async fn serve(config: Config) -> erris::Result<()> {
 
 /// The bound listener, the router, and the stop race.
 async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
+    // Building the provider fetches nothing: an identity provider that is down must not stop the server —
+    // the first `start` that reaches it says so, at sign-in.
+    let provider = oidc::Provider::configure(config.oidc)?;
+    let state = svc::State {
+        pool,
+        provider,
+        cookies: svc::Cookies::for_public_url(&config.public_url),
+        session_hours: config.session_hours,
+    };
     let listener = TcpListener::bind(&config.listen).await.wrap_report(format_args!("binding {}", config.listen))?;
     let addr = listener.local_addr().wrap_report(format_args!("reading the bound address"))?;
     // Both stop listeners are installed before serving, so no signal can arrive between the bind and the race.
@@ -38,7 +47,7 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     // refusal here, not a stop that silently never comes.
     let interrupt = signal(SignalKind::interrupt()).wrap_report("installing the SIGINT listener")?;
     let terminate = signal(SignalKind::terminate()).wrap_report("installing the SIGTERM listener")?;
-    let app = router(pool);
+    let app = router(state);
     tracing::info!(%addr, "titus-server listening");
     axum::serve(listener, app)
         .with_graceful_shutdown(stop(interrupt, terminate))
