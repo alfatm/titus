@@ -73,3 +73,26 @@ describe('applyStringDiff', () => {
 function docDiff(doc: Y.Doc, name: string, next: string): void {
 	doc.transact(() => applyStringDiff(doc.getText(name), next));
 }
+
+describe('applyStringDiff over surrogate pairs', () => {
+	/** Edits `a` from `before` to `after`, sends it to a second doc and reads it back there. */
+	function overTheWire(before: string, after: string): string {
+		const a = new Y.Doc();
+		const b = new Y.Doc();
+		const text = starting(a, 't', before);
+		Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
+		a.transact(() => applyStringDiff(text, after));
+		Y.applyUpdate(b, Y.encodeStateAsUpdate(a, Y.encodeStateVector(b)));
+		return b.getText('t').toString();
+	}
+
+	it('replaces a whole emoji that shares its high half with the old one', () => {
+		// 😃 and 😄 share the high surrogate; a cut between the halves arrives as U+FFFD
+		expect(overTheWire('a😀😃', 'a😀😄')).toBe('a😀😄');
+	});
+
+	it('replaces a whole emoji that shares its low half with the old one', () => {
+		// 😀 (U+1F600) and 🈀 (U+1F200) share the low surrogate
+		expect(overTheWire('x😀y', 'x🈀y')).toBe('x🈀y');
+	});
+});

@@ -409,3 +409,102 @@ describe('observe', () => {
 		expect(seen).toEqual([[a, b].sort()]);
 	});
 });
+
+describe('concurrent edits and a peer\'s data', () => {
+	it('keeps the typing of another person when a block changes type rich to rich', () => {
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [p('hello')]);
+		syncInto(a.doc, b.doc);
+
+		a.model.convert(id, 'h1');
+		b.model.setText(id, 'hello world');
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		for (const { model } of [a, b]) {
+			expect(model.block(id)?.type).toBe('h1');
+			expect(model.block(id)?.html).toBe('hello world');
+		}
+	});
+
+	it('places a block between two that converged on one position, the same on both sides', () => {
+		const a = freshPage();
+		const b = freshPage();
+		const [anchor] = a.model.insert({}, [p('anchor')]);
+		syncInto(a.doc, b.doc);
+		const [fromA] = a.model.insert({ before: anchor }, [p('A')]);
+		const [fromB] = b.model.insert({ before: anchor }, [p('B')]);
+		syncInto(b.doc, a.doc);
+		syncInto(a.doc, b.doc);
+		const [first, second] = fromA < fromB ? [fromA, fromB] : [fromB, fromA];
+		expect(a.model.block(first)?.pos).toBe(a.model.block(second)?.pos); // the twins
+
+		// each side places a block between the twins at once, each re-keying them on its own
+		const [x] = a.model.insert({ after: first }, [p('x')]);
+		const [y] = b.model.insert({ before: second }, [p('y')]);
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		for (const { model } of [a, b]) {
+			const order = ids(model);
+			expect(order[0]).toBe(first);
+			expect(order.slice(1, 3).sort()).toEqual([x, y].sort());
+			expect(order.slice(3)).toEqual([second, anchor]);
+		}
+		expect(ids(a.model)).toEqual(ids(b.model));
+		expect(a.model.block(first)?.pos).not.toBe(a.model.block(second)?.pos);
+	});
+
+	it('re-keys a position that is not a valid key before placing next to it', () => {
+		const { doc, model } = freshPage();
+		const [ok] = model.insert({}, [p('ok')]);
+		doc.transact(() => {
+			const bad = new Y.Map<unknown>();
+			doc.getMap('blocks').set('bad', bad);
+			bad.set('type', 'p');
+			bad.set('pos', '!'); // no valid key starts with `!`; it sorts before every one
+		}, REMOTE);
+		expect(ids(model)).toEqual(['bad', ok]);
+
+		const [n] = model.insert({ after: 'bad' }, [p('n')]);
+		expect(ids(model)).toEqual(['bad', n, ok]);
+	});
+
+	it('skips an entry that is not a block and reads a peer\'s unknown values as defaults', () => {
+		const { doc, model } = freshPage();
+		const [ok] = model.insert({}, [p('ok')]);
+		doc.transact(() => {
+			const blocks = doc.getMap('blocks');
+			blocks.set('junk', 'not a block');
+			const odd = new Y.Map<unknown>();
+			blocks.set('odd', odd);
+			odd.set('type', 'columns');
+			odd.set('pos', 'Zz'); // a valid key below the first one a page hands out (`a0`)
+			odd.set('color', 'url(javascript:x)');
+			odd.set('indent', 99);
+		}, REMOTE);
+
+		expect(ids(model)).toEqual(['odd', ok]);
+		expect(model.block('junk')).toBeUndefined();
+		const odd = model.block('odd');
+		expect(odd?.type).toBe('p');
+		expect(odd?.color).toBeUndefined();
+		expect(odd?.indent).toBe(8);
+		// mutations naming the junk entry do nothing, and do not throw
+		model.setText('junk', 'x');
+		model.set('junk', { checked: true });
+		model.convert('junk', 'h1');
+		expect(doc.getMap('blocks').get('junk')).toBe('not a block');
+	});
+
+	it('stores only a known colour through set', () => {
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [p('c')]);
+		model.set(id, { color: 'red' });
+		expect(model.block(id)?.color).toBe('red');
+		model.set(id, { color: 'url(javascript:x)' });
+		// refused before it is stored: what is stored goes out to every peer
+		expect((doc.getMap('blocks').get(id) as Y.Map<unknown>).has('color')).toBe(false);
+	});
+});

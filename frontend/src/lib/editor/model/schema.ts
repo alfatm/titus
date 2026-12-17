@@ -20,6 +20,11 @@ export type BlockType =
 	| 'file'
 	| 'page';
 
+/** Every value of `BlockType`, to check a type read from a peer's data. */
+export const BLOCK_TYPES: ReadonlySet<string> = new Set<BlockType>([
+	'p', 'h1', 'h2', 'h3', 'bullet', 'number', 'todo', 'toggle', 'quote', 'callout', 'code', 'divider', 'image', 'file', 'page'
+]);
+
 /** Types whose text is inline HTML (offidia's TEXT_TYPES, core-model.js:2). */
 export const TEXT_TYPES: ReadonlySet<BlockType> = new Set([
 	'p',

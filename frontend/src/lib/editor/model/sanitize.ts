@@ -79,8 +79,9 @@ function cleanTree(parent: Node): void {
 			node.remove();
 			continue;
 		}
-		// Rebuild the element from nothing but the allowed tag and attributes: everything else is gone.
-		const fresh = document.createElement(tag);
+		// Rebuild the element from nothing but the allowed tag and attributes: everything else is gone. Built in
+		// the node's own (inert) document, never the live page's.
+		const fresh = (node.ownerDocument ?? document).createElement(tag);
 		if (href !== undefined) fresh.setAttribute('href', href);
 		if (color !== undefined) fresh.setAttribute('data-color', color);
 		if (page !== undefined) fresh.setAttribute('data-page', page);
@@ -97,7 +98,10 @@ function cleanTree(parent: Node): void {
 export function sanitizeInline(html: string): string {
 	const src = html.replace(/\u200b/g, '');
 	if (!/[<&]/.test(src)) return src;
-	const root = document.createElement('div');
+	// Parsed into an inert document, never the live page: in the page, `<img src=x onerror=…>` would load and
+	// run its handler during the parse, before `cleanTree` ever saw it (offidia parses inertly for the same
+	// reason, core-sanitize.js:2).
+	const root = document.implementation.createHTMLDocument('').createElement('div');
 	root.innerHTML = src;
 	cleanTree(root);
 	const out = root.innerHTML;
@@ -136,7 +140,8 @@ export function htmlToText(html: string): string {
 	return decodeEntities(
 		html
 			.replace(/<br\s*\/?>/gi, '\n')
-			.replace(/<[^>]*>/g, '')
+			// a tag, its quoted attribute values skipped whole: a `>` inside an href does not end it
+			.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')
 	);
 }
 

@@ -42,8 +42,7 @@ export function htmlIndexOfTextOffset(html: string, offset: number): number {
 	while (i < html.length) {
 		const ch = html[i];
 		if (ch === '<') {
-			const close = html.indexOf('>', i);
-			i = close < 0 ? html.length : close + 1;
+			i = tagEnd(html, i);
 			continue;
 		}
 		if (ch === '&') {
@@ -51,13 +50,13 @@ export function htmlIndexOfTextOffset(html: string, offset: number): number {
 			if (len > 0) {
 				if (seen + len > offset) return i;
 				seen += len;
-				i += html.indexOf(';', i) + 1;
+				i = html.indexOf(';', i) + 1;
 				continue;
 			}
 			// a bare `&`: one character of text, like a text node would hold it
 		}
-		// a text run up to the next tag or entity
-		let run = i;
+		// a text run up to the next tag or entity; a bare `&` opens it, so the walk always moves on
+		let run = ch === '&' ? i + 1 : i;
 		while (run < html.length && html[run] !== '<' && html[run] !== '&') run++;
 		if (offset - seen <= run - i) return i + (offset - seen);
 		seen += run - i;
@@ -78,22 +77,39 @@ export function textOffsetOfHtmlIndex(html: string, index: number): number {
 	while (i < cut) {
 		const ch = html[i];
 		if (ch === '<') {
-			const close = html.indexOf('>', i);
-			i = close < 0 ? html.length : close + 1;
+			i = tagEnd(html, i);
 			continue;
 		}
 		if (ch === '&') {
 			const len = entityLengthAt(html, i);
 			if (len > 0) {
 				seen += len;
-				i += html.indexOf(';', i) + 1;
+				i = html.indexOf(';', i) + 1;
 				continue;
 			}
 		}
-		let run = i;
+		// a bare `&` opens the run, so the walk always moves on
+		let run = ch === '&' ? i + 1 : i;
 		while (run < cut && html[run] !== '<' && html[run] !== '&') run++;
 		seen += run - i;
 		i = run;
 	}
 	return seen;
+}
+
+/** The index after the tag that opens at `i`: quoted attribute values are skipped whole, so a `>` inside an
+ * href does not end the tag. An unclosed tag runs to the end. */
+function tagEnd(html: string, i: number): number {
+	let quote = '';
+	for (let j = i + 1; j < html.length; j++) {
+		const c = html[j];
+		if (quote !== '') {
+			if (c === quote) quote = '';
+		} else if (c === '"' || c === "'") {
+			quote = c;
+		} else if (c === '>') {
+			return j + 1;
+		}
+	}
+	return html.length;
 }

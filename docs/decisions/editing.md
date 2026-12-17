@@ -83,9 +83,17 @@ fractional position key stored on each block, equal positions broken by id; a mo
 an insert gets a key drawn between its neighbours'.
 
 **Why:** a move never touches a block's text, so it cannot lose the typing that lands in the moved block at the
-same time, and two inserts at one place settle to a single order on every machine. The cost: positions drift
-and a concurrent pair of indent edits can leave a child two levels deeper than its parent — the editor shows
-the extra depth clamped — and the order is opaque rather than simply "the nth block".
+same time, and two inserts at one place settle to a single order on every machine.
+
+**Cost:**
+
+| What happens | What the people see |
+|---|---|
+| Two inserts at one place get the same key | Both blocks show, ordered by id; the next local change that places a block rewrites their keys first, so every change carries a few extra key writes |
+| Keys grow longer as blocks are placed between the same two neighbours | Nothing; the document grows by a few bytes per block |
+| Two people indent a parent and its child at once | The child can end up two levels deeper than its parent, and stays there until someone fixes it |
+| Someone deletes a block while another indents under it | The children stay and attach to the block above |
+| The order is a key, not "the nth block" | Nothing; the editor reads the order from the keys |
 
 **Rejected:** a shared array: an element cannot be moved, only removed and reinserted, which drops the text
 carried by the removed element and so loses typing made at the same moment; nested children arrays: not

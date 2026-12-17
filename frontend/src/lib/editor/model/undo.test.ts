@@ -130,3 +130,41 @@ describe('PageUndo', () => {
 		expect(undo.canUndo()).toBe(false);
 	});
 });
+
+describe('PageUndo steps and carets', () => {
+	it('hands back the same caret on undo, redo and undo again', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [p()]);
+		const undo = new PageUndo(model);
+		undo.typing(id, 'abc', caret(id, 0));
+		expect(undo.undo()).toEqual(caret(id, 0));
+		expect(undo.redo()).toEqual(caret(id, 0));
+		expect(undo.undo()).toEqual(caret(id, 0));
+		expect(undo.redo()).toEqual(caret(id, 0));
+		expect(model.block(id)?.html).toBe('abc');
+	});
+
+	it('starts a new step for typing right after a change made straight through the model', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [p()]);
+		const undo = new PageUndo(model);
+		model.set(id, { checked: true }); // local, outside PageUndo, inside the capture window
+		undo.typing(id, 'x', caret(id, 0));
+		expect(undo.undo()).toEqual(caret(id, 0));
+		expect(model.block(id)?.html).toBe('');
+		expect(model.block(id)?.checked).toBe(true); // the earlier change is a step of its own
+	});
+
+	it('makes title typing a run of its own, apart from a block\'s', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [p()]);
+		const undo = new PageUndo(model);
+		undo.typingTitle('T', null);
+		undo.typingTitle('Ti', null);
+		undo.typing(id, 'x', caret(id, 0));
+		expect(undo.undo()).toEqual(caret(id, 0));
+		expect(model.title()).toBe('Ti');
+		expect(undo.undo()).toBeNull();
+		expect(model.title()).toBe('');
+	});
+});

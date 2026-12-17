@@ -2,7 +2,8 @@
 // block id to a `Y.Map` of its fields. Blocks are flat with an `indent`, as in offidia (no children arrays); a
 // block's subtree is the following blocks with a larger indent. The page order is ascending `(pos, id)`, where
 // `pos` is a fractional-indexing key — a move rewrites `pos` only, so text typed concurrently in a moved block
-// survives it, and two inserts at the same place get the same `pos` and are ordered by id.
+// survives it. Two inserts at the same place get the same `pos` and are ordered by id; the next local change
+// that places a block re-keys such twins first (the same keys on every client), so it can land between them.
 //
 // Rich blocks keep their inline HTML in a `Y.Text` under `html`, code blocks their plain text under `text`; a
 // local edit is applied as one delete plus one insert (text-diff.ts), so concurrent typing merges by character.
@@ -10,15 +11,19 @@
 // is the exported `LOCAL` symbol, and updates from the server carry any other origin.
 //
 // Stored strings are not trusted by renders: `blocks()` hands back what is stored, and the editor sanitises
-// before inserting anything into the DOM. This module and its siblings (except sanitize.ts) touch no DOM, so
-// the model runs under plain node and under jsdom alike.
+// before inserting anything into the DOM — the HTML, and the plain fields a peer can set too (`src`, `page`,
+// `icon`, `name`), which the editor filters as offidia's `safeSrc` does before they reach an attribute. What
+// this module does check is the shape: an entry that is not a block map is skipped, an unknown type reads as a
+// paragraph (offidia's `isRich`), a colour outside the names reads as none, an indent outside 0..8 is clamped,
+// and a position that is not a valid key is re-keyed before anything is placed next to it. This module and its
+// siblings (except sanitize.ts) touch no DOM, so the model runs under plain node and under jsdom alike.
 
-import { generateNKeysBetween } from 'fractional-indexing';
+import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import * as Y from 'yjs';
 
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
-import { MAX_INDENT, TEXT_TYPES, validColor } from './schema';
+import { BLOCK_TYPES, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
 import type { BlockType, BlockView, NewBlock } from './schema';
 
 /** The transaction origin of this person's local edits; remote updates carry any other origin. */
@@ -110,7 +115,7 @@ export class PageModel {
 
 	/** One block by id, or undefined. */
 	block(id: string): BlockView | undefined {
-		return this.blocksMap.has(id) ? this.view(id) : undefined;
+		return this.blocksMap.get(id) instanceof Y.Map ? this.view(id) : undefined;
 	}
 
 	/** The index of a block in page order, -1 when it is not in the page. */
@@ -142,19 +147,19 @@ export class PageModel {
 		const ids = blocks.map(() => crypto.randomUUID());
 		let placed = false;
 		this.doc.transact(() => {
-			const order = this.sorted();
+			const order = this.placeable();
 			let prev: string | null = null;
 			let next: string | null = null;
 			if (at.before !== undefined) {
 				const i = order.findIndex((b) => b.id === at.before);
 				if (i < 0) return;
-				prev = this.prevDistinctPos(order, i);
+				prev = i > 0 ? order[i - 1].pos : null;
 				next = order[i].pos;
 			} else if (at.after !== undefined) {
 				const i = order.findIndex((b) => b.id === at.after);
 				if (i < 0) return;
 				prev = order[i].pos;
-				next = this.nextDistinctPos(order, i + 1, prev);
+				next = i + 1 < order.length ? order[i + 1].pos : null;
 			} else if (order.length > 0) {
 				prev = order[order.length - 1].pos;
 			}
@@ -180,7 +185,7 @@ export class PageModel {
 	move(ids: string[], at: { before?: string; after?: string }, indentDelta = 0): void {
 		this.doc.transact(() => {
 			const moving = new Set(ids);
-			const order = this.sorted();
+			const order = this.placeable();
 			const chunk = order.filter((b) => moving.has(b.id)); // their current order, not the caller's
 			if (chunk.length === 0) return;
 			const rest = order.filter((b) => !moving.has(b.id));
@@ -189,13 +194,13 @@ export class PageModel {
 			if (at.before !== undefined) {
 				const i = rest.findIndex((b) => b.id === at.before);
 				if (i < 0) return;
-				prev = this.prevDistinctPos(rest, i);
+				prev = i > 0 ? rest[i - 1].pos : null;
 				next = rest[i].pos;
 			} else if (at.after !== undefined) {
 				const i = rest.findIndex((b) => b.id === at.after);
 				if (i < 0) return;
 				prev = rest[i].pos;
-				next = this.nextDistinctPos(rest, i + 1, prev);
+				next = i + 1 < rest.length ? rest[i + 1].pos : null;
 			} else {
 				prev = rest.length > 0 ? rest[rest.length - 1].pos : null;
 				next = null;
@@ -203,7 +208,7 @@ export class PageModel {
 			const positions = generateNKeysBetween(prev, next, chunk.length);
 			chunk.forEach((b, k) => {
 				const m = this.blocksMap.get(b.id);
-				if (!m) return;
+				if (!(m instanceof Y.Map)) return;
 				m.set('pos', positions[k]);
 				if (indentDelta !== 0) {
 					const n = Math.max(0, Math.min(MAX_INDENT, b.indent + indentDelta));
@@ -222,7 +227,7 @@ export class PageModel {
 	setText(id: string, next: string): void {
 		this.doc.transact(() => {
 			const m = this.blocksMap.get(id);
-			if (!m) return;
+			if (!(m instanceof Y.Map)) return;
 			const code = m.get('type') === 'code';
 			applyStringDiff(textOf(m, code ? 'text' : 'html'), code ? next : sanitizeInline(next));
 		}, LOCAL);
@@ -232,13 +237,17 @@ export class PageModel {
 	 * Set plain fields of a block (`html` and `text` go through `setText`; a type change goes through
 	 * `convert`). A value of undefined, false, 0 or the empty string deletes the key, leaving the default.
 	 */
-	set(id: string, fields: Partial<Omit<BlockView, 'id' | 'pos' | 'html' | 'text'>>): void {
+	set(id: string, fields: Partial<Omit<BlockView, 'id' | 'pos' | 'html' | 'text' | 'type'>>): void {
 		this.doc.transact(() => {
 			const m = this.blocksMap.get(id);
-			if (!m) return;
+			if (!(m instanceof Y.Map)) return;
 			for (const [key, value] of Object.entries(fields)) {
 				if (value === undefined || value === false || value === 0 || value === '') {
 					m.delete(key);
+				} else if (key === 'color') {
+					const color = validColor(value);
+					if (color !== undefined) m.set('color', color);
+					else m.delete('color');
 				} else if (key === 'indent') {
 					const n = Math.max(0, Math.min(MAX_INDENT, Math.floor(Number(value))));
 					if (n > 0) m.set('indent', n);
@@ -259,23 +268,30 @@ export class PageModel {
 	convert(id: string, type: BlockType): void {
 		this.doc.transact(() => {
 			const m = this.blocksMap.get(id);
-			if (!m) return;
-			const from = typeof m.get('type') === 'string' ? (m.get('type') as string) : 'p';
+			if (!(m instanceof Y.Map)) return;
+			const from: string = blockType(m);
 			const fromCode = from === 'code';
 			const plain = fromCode ? textOf(m, 'text').toString() : '';
 			const html = fromCode ? textToHtml(plain) : textOf(m, 'html').toString();
 			const isToggle = from === 'toggle' || (m.get('toggle') === true && isHeading(from));
 			const wasOpen = m.get('open') === true;
 			const keepToggle = isToggle && isHeading(from) && isHeading(type);
-			for (const k of CONVERTED_FIELDS) m.delete(k);
+			// Rich to rich and code to code keep the very same shared text: replacing it would drop what a peer
+			// is typing into the block at that moment.
+			const keepHtml = TEXT_TYPES.has(from as BlockType) && TEXT_TYPES.has(type);
+			const keepText = fromCode && type === 'code';
+			for (const k of CONVERTED_FIELDS) {
+				if ((k === 'html' && keepHtml) || (k === 'text' && keepText)) continue;
+				m.delete(k);
+			}
 			m.set('type', type);
 			if (keepToggle) {
 				m.set('toggle', true);
 				if (wasOpen) m.set('open', true);
 			}
-			if (type === 'code') {
-				textOf(m, 'text').insert(0, fromCode ? plain : htmlToText(html));
-			} else if (TEXT_TYPES.has(type)) {
+			if (type === 'code' && !keepText) {
+				textOf(m, 'text').insert(0, htmlToText(html));
+			} else if (TEXT_TYPES.has(type) && !keepHtml) {
 				textOf(m, 'html').insert(0, html);
 			}
 			if (type === 'callout') m.set('icon', '💡');
@@ -321,13 +337,13 @@ export class PageModel {
 	duplicate(id: string): string {
 		let copyId = '';
 		this.doc.transact(() => {
-			const order = this.sorted();
+			const order = this.placeable();
 			const i = order.findIndex((b) => b.id === id);
 			if (i < 0) return;
 			const end = subtreeEndOf(order, i);
 			const members = order.slice(i, end);
 			const prevPos = order[end - 1].pos;
-			const nextPos = this.nextDistinctPos(order, end, prevPos);
+			const nextPos = end < order.length ? order[end].pos : null;
 			const positions = generateNKeysBetween(prevPos, nextPos, members.length);
 			copyId = crypto.randomUUID();
 			members.forEach((member, k) => {
@@ -352,7 +368,7 @@ export class PageModel {
 	 */
 	moveBy(id: string, delta: 1 | -1): void {
 		this.doc.transact(() => {
-			const order = this.sorted();
+			const order = this.placeable();
 			const i = order.findIndex((b) => b.id === id);
 			if (i < 0) return;
 			const ind = order[i].indent;
@@ -363,13 +379,13 @@ export class PageModel {
 				let j = i - 1;
 				while (j >= 0 && order[j].indent > ind) j--;
 				if (j < 0) return;
-				this.reposition(chunk, j > 0 ? this.prevDistinctPos(order, j) : null, order[j].pos);
+				this.reposition(chunk, j > 0 ? order[j - 1].pos : null, order[j].pos);
 			} else {
 				// the row below: the block after the subtree, and its whole subtree too
 				if (end >= order.length) return;
 				const nEnd = subtreeEndOf(order, end);
 				const prevPos = order[nEnd - 1].pos;
-				const nextPos = this.nextDistinctPos(order, nEnd, prevPos);
+				const nextPos = nEnd < order.length ? order[nEnd].pos : null;
 				this.reposition(chunk, prevPos, nextPos);
 			}
 		}, LOCAL);
@@ -377,8 +393,8 @@ export class PageModel {
 
 	/**
 	 * Call `fn` after every transaction that changed blocks, with the ids of the blocks that changed (added,
-	 * removed, any field or text) and the transaction's origin; title-only changes call it with no block
-	 * ids, so they are not reported. Returns the unsubscribe.
+	 * removed, any field or text) and the transaction's origin. Title changes are not reported. Returns the
+	 * unsubscribe.
 	 */
 	observe(fn: (changedIds: Set<string>, origin: unknown) => void): () => void {
 		const handler = (events: Array<Y.YEvent<YBlocks>>): void => {
@@ -403,24 +419,63 @@ export class PageModel {
 	private sorted(): OrderedBlock[] {
 		const out: OrderedBlock[] = [];
 		this.blocksMap.forEach((m, id) => {
+			if (!(m instanceof Y.Map)) return; // a peer's entry that is not a block
 			out.push({
 				id,
 				pos: typeof m.get('pos') === 'string' ? (m.get('pos') as string) : '',
-				indent: typeof m.get('indent') === 'number' ? (m.get('indent') as number) : 0
+				indent: indentOf(m)
 			});
 		});
 		out.sort((a, b) => (a.pos === b.pos ? (a.id < b.id ? -1 : 1) : a.pos < b.pos ? -1 : 1));
 		return out;
 	}
 
+	/**
+	 * The page order, after giving every block a position something can be placed next to: a key that is not a
+	 * valid fractional key (a peer's data) or one two blocks share (two inserts at one place converged) is
+	 * rewritten. Twins are re-keyed in their `(pos, id)` order between their distinct neighbours, the same keys
+	 * on every client, so two clients doing it at once agree. Runs inside the caller's transaction.
+	 */
+	private placeable(): OrderedBlock[] {
+		const order = this.sorted();
+		const invalid = order.filter((b) => !validKey(b.pos));
+		const valid = order.filter((b) => validKey(b.pos));
+		// invalid keys first, in id order, before the first valid key
+		if (invalid.length > 0) {
+			const first = valid.length > 0 ? valid[0].pos : null;
+			const keys = generateNKeysBetween(null, first, invalid.length);
+			invalid.forEach((b, k) => {
+				b.pos = keys[k];
+				this.blocksMap.get(b.id)?.set('pos', keys[k]);
+			});
+		}
+		const all = [...invalid, ...valid];
+		let s = 0;
+		while (s < all.length) {
+			let e = s + 1;
+			while (e < all.length && all[e].pos === all[s].pos) e++;
+			if (e - s > 1) {
+				const prev = s > 0 ? all[s - 1].pos : null;
+				const next = e < all.length ? all[e].pos : null;
+				const keys = generateNKeysBetween(prev, next, e - s);
+				for (let k = s; k < e; k++) {
+					all[k].pos = keys[k - s];
+					this.blocksMap.get(all[k].id)?.set('pos', keys[k - s]);
+				}
+			}
+			s = e;
+		}
+		return all;
+	}
+
 	private view(id: string): BlockView {
 		const m = this.blocksMap.get(id);
-		if (!m) return { id, type: 'p', pos: '', indent: 0 };
+		if (!(m instanceof Y.Map)) return { id, type: 'p', pos: '', indent: 0 };
 		const view: BlockView = {
 			id,
-			type: (typeof m.get('type') === 'string' ? m.get('type') : 'p') as BlockType,
+			type: blockType(m),
 			pos: strField(m, 'pos') ?? '',
-			indent: numField(m, 'indent') ?? 0
+			indent: indentOf(m)
 		};
 		const html = m.get('html');
 		if (html instanceof Y.Text) view.html = html.toString();
@@ -431,7 +486,9 @@ export class PageModel {
 			const v = trueField(m, key);
 			if (v !== undefined) view[key] = v;
 		}
-		for (const key of ['lang', 'icon', 'color', 'src', 'name', 'page'] as const) {
+		const color = validColor(m.get('color'));
+		if (color !== undefined) view.color = color;
+		for (const key of ['lang', 'icon', 'src', 'name', 'page'] as const) {
 			const v = strField(m, key);
 			if (v !== undefined) view[key] = v;
 		}
@@ -472,20 +529,6 @@ export class PageModel {
 		if (nb.page) m.set('page', nb.page);
 	}
 
-	/** The nearest position before index `i` that is strictly below `order[i].pos`: blocks sharing a position
-	 * (two inserts that converged) cannot hold a new key between them. */
-	private prevDistinctPos(order: readonly OrderedBlock[], i: number): string | null {
-		let j = i - 1;
-		while (j >= 0 && order[j].pos === order[i].pos) j--;
-		return j >= 0 ? order[j].pos : null;
-	}
-
-	/** The nearest position at or after index `i` that is strictly above `below`. */
-	private nextDistinctPos(order: readonly OrderedBlock[], i: number, below: string): string | null {
-		let j = i;
-		while (j < order.length && order[j].pos === below) j++;
-		return j < order.length ? order[j].pos : null;
-	}
 
 	private reposition(ids: string[], prev: string | null, next: string | null): void {
 		const positions = generateNKeysBetween(prev, next, ids.length);
@@ -504,4 +547,27 @@ export class PageModel {
 		for (const [id, m] of this.blocksMap) if (m === cur) return id;
 		return undefined;
 	}
+}
+
+/** Whether `pos` is a key `fractional-indexing` accepts as a neighbour. */
+function validKey(pos: string): boolean {
+	if (pos === '') return false;
+	try {
+		generateKeyBetween(pos, null);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The type of a stored block; anything unknown reads as a paragraph, as offidia's `isRich` treats it. */
+function blockType(m: YBlock): BlockType {
+	const t = m.get('type');
+	return typeof t === 'string' && BLOCK_TYPES.has(t) ? (t as BlockType) : 'p';
+}
+
+/** The indent of a stored block, clamped to 0..MAX_INDENT whatever a peer wrote. */
+function indentOf(m: YBlock): number {
+	const n = m.get('indent');
+	return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.min(MAX_INDENT, Math.floor(n))) : 0;
 }

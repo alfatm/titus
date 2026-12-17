@@ -58,3 +58,27 @@ describe('caret map round trips', () => {
 		expect(htmlIndexOfTextOffset('ab', 9)).toBe(2);
 	});
 });
+
+describe('caret map at fixed points', () => {
+	it('counts an entity in the middle of the text as one character', () => {
+		const html = 'ab&amp;cd';
+		expect(htmlIndexOfTextOffset(html, 2)).toBe(2);
+		expect(htmlIndexOfTextOffset(html, 3)).toBe(7);
+		expect(htmlIndexOfTextOffset(html, 4)).toBe(8);
+		expect(textOffsetOfHtmlIndex(html, 7)).toBe(3);
+		expect(textOffsetOfHtmlIndex(html, 9)).toBe(5);
+	});
+
+	it('walks past a bare `&` as one character of text', () => {
+		const html = 'a & b<b>c</b>';
+		expect(htmlIndexOfTextOffset(html, 3)).toBe(3);
+		expect(htmlIndexOfTextOffset(html, 6)).toBe(9);
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(6);
+	});
+
+	it('does not end a tag at a `>` inside a quoted attribute', () => {
+		const html = '<a href="x>y">ab</a>c';
+		expect(htmlIndexOfTextOffset(html, 1)).toBe(15);
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(3);
+	});
+});

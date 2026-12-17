@@ -4,7 +4,7 @@
  * unknown tag's children along with it, keeping a link's junk attributes, or a form that is not idempotent.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { htmlToText, safeHref, sanitizeInline, textToHtml } from './sanitize';
 
@@ -119,5 +119,24 @@ describe('htmlToText and textToHtml', () => {
 	it('round-trips plain text through the HTML form', () => {
 		const plain = 'line 1\nline & 2\n';
 		expect(htmlToText(textToHtml(plain))).toBe(plain);
+	});
+});
+
+describe('sanitising a peer\'s HTML', () => {
+	it('parses outside the live page, where an onerror cannot run', () => {
+		// an element of the live document would fetch `x` and fire the handler while still being parsed
+		const create = vi.spyOn(document, 'createElement');
+		try {
+			expect(sanitizeInline('<img src="x" onerror="alert(1)">a<b onclick="alert(2)">b</b>')).toBe(
+				'a<b>b</b>'
+			);
+			expect(create).not.toHaveBeenCalled();
+		} finally {
+			create.mockRestore();
+		}
+	});
+
+	it('strips a tag whose quoted attribute holds a `>` whole, in the plain-text bridge', () => {
+		expect(htmlToText('<a href="x>y">link</a> after')).toBe('link after');
 	});
 });

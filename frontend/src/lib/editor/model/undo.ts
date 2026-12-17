@@ -13,6 +13,8 @@ import type { PageModel } from './page';
 export type Restore = { caret: { id: string; offset: number } } | { selection: string[] } | null;
 
 const RESTORE_KEY = 'titus.restore';
+/** The typing-run key of the title; block ids are UUIDs, so it cannot clash. */
+const TITLE_RUN = 'title';
 
 export class PageUndo {
 	private readonly model: PageModel;
@@ -31,8 +33,9 @@ export class PageUndo {
 		this.um.on('stack-item-added', (event) => {
 			if (this.pending !== null && event.origin === LOCAL) {
 				event.stackItem.meta.set(RESTORE_KEY, this.pending.value);
-			} else if (event.type === 'redo' && this.um.currStackItem !== null) {
-				// the redo step inverts the item just undone; it restores what that step began with
+			} else if (event.origin === this.um && this.um.currStackItem !== null) {
+				// an undo or redo pushes the inverse of the item it just performed; that inverse restores what the
+				// performed step began with, so undo, redo, undo keeps the caret every time
 				const undone = this.um.currStackItem.meta.get(RESTORE_KEY) as Restore | undefined;
 				if (undone !== undefined) event.stackItem.meta.set(RESTORE_KEY, undone);
 			}
@@ -42,11 +45,22 @@ export class PageUndo {
 	/** Type into a block: joins the running typing step within the capture window, and its step keeps the
 	 * `before` of the run's first keystroke (offidia's `beginRun`/`noteInput`, core-state.js:63-79). */
 	typing(id: string, next: string, before: Restore): void {
-		if (this.typingId !== null && this.typingId !== id) this.um.stopCapturing();
+		this.run(id, before, () => this.model.setText(id, next));
+	}
+
+	/** Type into the page title, a typing run of its own like any block's. */
+	typingTitle(next: string, before: Restore): void {
+		this.run(TITLE_RUN, before, () => this.model.setTitle(next));
+	}
+
+	/** A run starts afresh unless the last step was typing into the same editable: a change made straight
+	 * through the model in the capture window must not swallow the first keystroke after it. */
+	private run(id: string, before: Restore, change: () => void): void {
+		if (this.typingId !== id) this.um.stopCapturing();
 		this.typingId = id;
 		this.pending = { value: before };
 		try {
-			this.model.doc.transact(() => this.model.setText(id, next), LOCAL);
+			this.model.doc.transact(change, LOCAL);
 		} finally {
 			this.pending = null;
 		}

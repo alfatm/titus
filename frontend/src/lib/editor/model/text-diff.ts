@@ -20,6 +20,16 @@ export function applyStringDiff(ytext: Y.Text, next: string): void {
 		endCur--;
 		endNext--;
 	}
+	// Never cut a surrogate pair: Y.Text indexes UTF-16 units, and half a pair is stored as U+FFFD. The prefix
+	// stops before a high surrogate, the suffixes start after one, so both halves move together.
+	if (start > 0 && isHigh(cur.charCodeAt(start - 1))) start--;
+	if (endCur < cur.length && isLow(cur.charCodeAt(endCur))) {
+		endCur++;
+		endNext++;
+	}
 	ytext.delete(start, endCur - start);
 	if (endNext > start) ytext.insert(start, next.slice(start, endNext));
 }
+
+const isHigh = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c: number): boolean => c >= 0xdc00 && c <= 0xdfff;
