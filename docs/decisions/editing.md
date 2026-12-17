@@ -139,3 +139,26 @@ carries the page's whole set of deletions, so every page that ever had one would
 and every reconnect, readers included, and each would be kept as history. Refusing every rejoin whose
 difference is over 1 MiB: an afternoon of small edits, large only together, would stop the tab and a reload
 would lose it.
+
+**The page in the browser.** The page shows one quiet status line above the title, and the tab's own title
+follows the document's. The editor appears only once the room has first spoken — an empty editor that fills
+in a second later invites typing the page again — and from then on it stays shown whatever the status.
+Unsaved edits — ones the server has not yet answered that it stored — make leaving warn: closing or
+reloading the tab answers with the browser's own native question, an in-app turn with a yes-or-no prompt.
+
+| Status | What the page shows | Leaving with unsaved edits |
+|---|---|---|
+| connecting | *Connecting…* | warns |
+| synced | *Saved* | stays quiet |
+| saving | *Saving…* | warns |
+| offline | *Offline. Edits are kept in this tab while it stays open.* | warns |
+| signed-out | *Signed out. Sign in in a new tab, then reconnect.* — with a sign-in link opening a new tab back to this page, and a reconnect button | warns |
+| gone | *This page is in the trash or deleted. Edits made here are not saved.* | warns |
+| refused | *The server refused an edit (code …). It stays only in this tab: copy what you need.* | warns |
+
+Reconnecting after a sign-out starts a new connection over **the same** tab document, so whatever the room
+lacks goes again; what the stopped connection carried counts as unsaved until the new one first reports it
+saved. The ask-why-the-open-was-refused question is answered from one plain direct call to the page list,
+never from the page's shared query cache: a cached query failing with "the session is gone" makes the
+session gate take the page down — and the tab's unsaved edits with it. The cost, in full: nothing is kept
+outside the tab, so closing a tab past the warning loses every edit still unsaved at that moment.
