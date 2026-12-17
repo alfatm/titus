@@ -58,3 +58,32 @@ their password again, and the two pages are a flicker no redirect would have cos
 impossible; password accounts of Titus's own — the owner chose single sign-in (D-002); linking accounts by
 e-mail — there is no account to link before the first sign-in, and a provider that lets people set their own
 e-mail would hand accounts to whoever types one.
+
+## D-012. The tree orders itself with fractional keys; the trash only hides (2026-12-17)
+
+**Problem:** members must be able to create, reorder, nest and trash pages without two of them fighting over
+the numbers that order a sibling row, and without anyone losing data to a click (D-002).
+
+**Decision:** Siblings are ordered by opaque keys the server hands out: a new page takes a key that sorts
+between its neighbours' keys, so inserting never renumbers the row and never needs a lock on it — the scheme
+is fractional indexing over a base-62 alphabet, and the keys order byte by byte, which the column itself
+states as `COLLATE "C"`. The web never sends or reads an order number: a create or move says which sibling
+to stand behind, and the server answers the key. Every mutation returns the whole page, and the web refetches
+the tree. A page records its creator once, at creation, read off the session; nothing ever changes that
+record, and no operation consults it to allow anything (D-002). The web never deletes a page: the trash marks
+the one row — who sent it and when — and the page and its whole subtree vanish from the tree until someone
+restores it; restoring a page whose parent is still trashed lifts it to the top level rather than handing
+back something invisible. Only the maintainer's command-line tool removes rows, and it starts from the trash
+list (D-002).
+
+**Why:** whole-row order would renumber the siblings on every drop, and two members dropping pages side by
+side would need one another's numbers; a key needs only the two neighbours. A restore that kept a trashed
+parent would hand back an invisible page — invisible data reads as lost data. The cost: keys between the same
+two neighbours grow a few characters per insert (the scheme keeps them short for ordinary use), the web
+refetches the tree after a mutation instead of splicing the answer in, and the trash list is the only place a
+trashed page answers by itself.
+
+**Rejected:** integer positions with a shift query (`position + 1 WHERE position > n`) — two concurrent
+inserts either swap the pages or refuse one, and every move would lock the sibling row; marking the whole
+subtree on a trashing — one mark per trashed page says who and when exactly once, and hiding children is a
+rule of the read, not a rewrite of every row below.

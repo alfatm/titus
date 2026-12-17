@@ -29,4 +29,19 @@ enum ErrorCode {
     runs and shaped like every other failure's envelope.
     """
     unauthorized @message(text: "not authenticated")
+
+    "The page the operation named does not exist: no id the web was ever shown, since the web never deletes one for good."
+    not_found @message(text: "no such page")
+
+    "A move refused: the new parent is the page itself or one of its own descendants. The tree stays a tree."
+    page_cycle @message(text: "cannot move a page under itself")
+
+    "Refused because the page is in the trash, where the operation cannot reach it: restore it first."
+    page_trashed @message(text: "page is in the trash")
+
+    "Refused because a title is longer than five hundred characters, trimmed."
+    title_too_long @message(text: "title too long")
+
+    "Refused because an icon is longer than thirty-two bytes."
+    icon_too_long @message(text: "icon too long")
 }
