@@ -243,6 +243,143 @@ describe('Enter', () => {
 			[b, 0]
 		);
 	});
+
+	it('splits a bullet, a number and a todo, each keeping its kind; the checked todo splits unchecked', async () => {
+		// Mutation caught: every non-toggle split giving `p` (the list kinds die), or the todo's
+		// `checked` copying into the new row.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [bu, num, todo] = ed.model.insert({}, [
+			{ type: 'bullet', html: 'ab', indent: 0 },
+			{ type: 'number', html: 'ab', indent: 0 },
+			{ type: 'todo', html: 'ab', checked: true, indent: 0 }
+		]);
+		await tick();
+
+		await focusAt(user, ed.txt(bu), 1);
+		const was1 = state(ed);
+		await user.keyboard('{Enter}');
+		const nBu = ed.model.blocks()[1].id;
+		await pinned(
+			ed,
+			user,
+			was1,
+			[
+				['bullet', 'a', 0],
+				['bullet', 'b', 0],
+				['number', 'ab', 0],
+				['todo', 'ab', 0]
+			],
+			[nBu, 0]
+		);
+
+		await focusAt(user, ed.txt(num), 1);
+		const was2 = state(ed);
+		await user.keyboard('{Enter}');
+		const nNum = ed.model.blocks()[3].id;
+		await pinned(
+			ed,
+			user,
+			was2,
+			[
+				['bullet', 'a', 0],
+				['bullet', 'b', 0],
+				['number', 'a', 0],
+				['number', 'b', 0],
+				['todo', 'ab', 0]
+			],
+			[nNum, 0]
+		);
+
+		await focusAt(user, ed.txt(todo), 1);
+		const was3 = state(ed);
+		await user.keyboard('{Enter}');
+		const nTodo = ed.model.blocks()[5].id;
+		await pinned(
+			ed,
+			user,
+			was3,
+			[
+				['bullet', 'a', 0],
+				['bullet', 'b', 0],
+				['number', 'a', 0],
+				['number', 'b', 0],
+				['todo', 'a', 0],
+				['todo', 'b', 0]
+			],
+			[nTodo, 0]
+		);
+		expect(ed.model.block(nTodo)?.checked).toBeFalsy(); // the new row starts life unchecked
+	});
+
+	it('at offset 0 in a bullet opens a bullet above, not a paragraph', async () => {
+		// Mutation caught: this branch always giving `p` — the empty row above would break the list.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [{ type: 'bullet', html: 'ab', indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		await pinned(ed, user, was, [['bullet', '', 0], ['bullet', 'ab', 0]], [a, 0]);
+	});
+
+	it('in an open toggle HEADING sends the tail in as its child at indent + 1', async () => {
+		// Mutation caught: `isToggle` ignoring the heading half — the tail would land beside the
+		// heading at its own indent, outside the toggle.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [t] = ed.model.insert({}, [{ type: 'h2', html: 'head', toggle: true, open: true, indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.txt(t), 2);
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		const b = ed.model.blocks()[1].id;
+		await pinned(ed, user, was, [['h2', 'he', 0], ['p', 'ad', 1]], [b, 0]);
+	});
+
+	it('in a closed toggle HEADING puts the new p after its whole subtree', async () => {
+		// Mutation caught: `isToggle` ignoring the heading half — the row would slip between the
+		// heading and its hidden child. The heading's tail is a `p`, not a twin heading (offidia's
+		// `nextType` map has no heading key).
+		const ed = setup();
+		const user = userEvent.setup();
+		const [t] = ed.model.insert({}, [
+			{ type: 'h2', html: 'T1T2', toggle: true, indent: 0 },
+			{ type: 'p', html: 'kid', indent: 1 }
+		]);
+		await tick();
+		await focusAt(user, ed.txt(t), 2);
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		const blocks = ed.model.blocks();
+		const b = blocks[2].id;
+		await pinned(ed, user, was, [['h2', 'T1', 0], ['p', 'kid', 1], ['p', 'T2', 0]], [b, 0]);
+	});
+
+	it('with a non-collapsed selection deletes it instead of moving it into the tail', async () => {
+		// Mutation caught: `deleteContents` dropped — the selected text would ride into the new row.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [{ type: 'p', html: 'a<b>bc</b>d', indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		const node = ed.txt(a);
+		const bold = node.querySelector('b');
+		const start = node.firstChild;
+		if (bold === null || start === null || bold.firstChild === null) throw new Error('no bold');
+		const range = document.createRange();
+		range.setStart(start, 1); // after the `a`
+		range.setEnd(bold.firstChild, 2); // through the bold `bc`
+		const sel = document.getSelection();
+		if (sel === null) throw new Error('no selection');
+		sel.removeAllRanges();
+		sel.addRange(range);
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		const b = ed.model.blocks()[1].id;
+		await pinned(ed, user, was, [['p', 'a', 0], ['p', 'd', 0]], [b, 0]);
+	});
 });
 
 describe('Backspace', () => {
@@ -262,34 +399,38 @@ describe('Backspace', () => {
 		await pinned(ed, user, was, [['p', 'abcd', 0]], [a, 2]);
 	});
 
-	it('at 0 converts a heading to a paragraph', async () => {
-		// Mutation caught: the convert branch dropped (the outdent test below would still pass) or the
-		// order flipped so an indented heading outdents before it gives up the heading.
+	it('at 0 converts a heading to a paragraph, indent and all', async () => {
+		// Mutation caught: the order flipped so the indented heading outdents before it gives up the
+		// heading (it would land at indent 0 still an `h1`), or the convert branch dropped (then the
+		// outdent below alone would run and the heading would stay a heading).
 		const ed = setup();
 		const user = userEvent.setup();
-		const [a] = ed.model.insert({}, [{ type: 'h1', html: 'Head', indent: 0 }]);
+		const [, h] = ed.model.insert({}, [
+			{ type: 'p', html: 'a', indent: 0 },
+			{ type: 'h1', html: 'Head', indent: 1 }
+		]);
 		await tick();
-		await focusAt(user, ed.txt(a), 0);
+		await focusAt(user, ed.txt(h), 0);
 		const was = state(ed);
 		await user.keyboard('{Backspace}');
-		await pinned(ed, user, was, [['p', 'Head', 0]], [a, 0]);
+		await pinned(ed, user, was, [['p', 'a', 0], ['p', 'Head', 1]], [h, 0]);
 	});
 
-	it('outdents an indented paragraph', async () => {
-		// Mutation caught: the outdent run over the whole subtree instead of `shiftIndent`'s own rule,
-		// or the caret lost across the indent change.
+	it('outdents an indented paragraph and its whole subtree', async () => {
+		// Mutation caught: the outdent moving only this row and stranding the child deeper than its
+		// parent, or the caret lost across the indent change.
 		const ed = setup();
 		const user = userEvent.setup();
-		const [a, b] = ed.model.insert({}, [
+		const [, b] = ed.model.insert({}, [
 			{ type: 'p', html: 'a', indent: 0 },
-			{ type: 'p', html: 'b', indent: 1 }
+			{ type: 'p', html: 'b', indent: 1 },
+			{ type: 'p', html: 'kid', indent: 2 }
 		]);
 		await tick();
 		await focusAt(user, ed.txt(b), 0);
 		const was = state(ed);
 		await user.keyboard('{Backspace}');
-		await pinned(ed, user, was, [['p', 'a', 0], ['p', 'b', 0]], [b, 0]);
-		expect(a).toBeDefined();
+		await pinned(ed, user, was, [['p', 'a', 0], ['p', 'b', 0], ['p', 'kid', 1]], [b, 0]);
 	});
 
 	it('removes a divider above instead of merging', async () => {
@@ -346,6 +487,117 @@ describe('Backspace', () => {
 		expect(fresh.undo.canUndo()).toBe(false);
 	});
 
+	it('merges formatted halves, the markup of both surviving', async () => {
+		// Mutation caught: the merge building the row from `textContent` — bold and italics would die.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [
+			{ type: 'p', html: 'a<b>b</b>', indent: 0 },
+			{ type: 'p', html: '<i>c</i>d', indent: 0 }
+		]);
+		await tick();
+		const b = ed.model.blocks()[1].id;
+		await focusAt(user, ed.txt(b), 0);
+		const was = state(ed);
+		await user.keyboard('{Backspace}');
+		await pinned(ed, user, was, [['p', 'a<b>b</b><i>c</i>d', 0]], [a, 2]);
+	});
+
+	it('at 0 in the row after a closed toggle merges into the toggle, past its hidden child', async () => {
+		// Mutation caught: `neighbor` walking `model.blocks()` instead of the rendered rows — the text
+		// would merge into the HIDDEN child, out of everyone’s sight.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [t, , x] = ed.model.insert({}, [
+			{ type: 'toggle', html: 'T', indent: 0 },
+			{ type: 'p', html: 'kid', indent: 1 },
+			{ type: 'p', html: 'x', indent: 0 }
+		]);
+		await tick();
+		await focusAt(user, ed.txt(x), 0);
+		const was = state(ed);
+		await user.keyboard('{Backspace}');
+		await pinned(ed, user, was, [['toggle', 'Tx', 0], ['p', 'kid', 1]], [t, 1]);
+	});
+
+	it('in the empty row after a code block removes it and lands at the code’s end', async () => {
+		// Mutation caught: the code branch dropped — the empty row would merge code’s text into a
+		// rich row (the code loses its block), or the caret stay in the removed row.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [c] = ed.model.insert({}, [
+			{ type: 'code', text: 'ab', indent: 0 },
+			{ type: 'p', html: '', indent: 0 }
+		]);
+		await tick();
+		const p = ed.model.blocks()[1].id;
+		await focusAt(user, ed.txt(p), 0);
+		const was = state(ed);
+		await user.keyboard('{Backspace}');
+		await pinned(ed, user, was, [['code', 'ab', 0]], [c, 2]);
+	});
+
+	it('after a code block with text only moves to the code’s end, nothing merges', async () => {
+		// Mutation caught: the emptiness test flipped — the written row would be removed (its text
+		// dies) instead of only the caret moving.
+		let c = '';
+		let p = '';
+		const ed = setup((model) => {
+			[c, p] = model.insert({}, [
+				{ type: 'code', text: 'ab', indent: 0 },
+				{ type: 'p', html: 'x', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(p), 0);
+		await user.keyboard('{Backspace}');
+		await tick();
+		expect(shape(ed.model)).toEqual([
+			['code', 'ab', 0],
+			['p', 'x', 0]
+		]);
+		expect(caretState()).toEqual([c, 2]);
+		expect(ed.undo.canUndo()).toBe(false); // a caret move is no undo step
+	});
+
+	it('in an empty code block turns it into a paragraph', async () => {
+		// Mutation caught: the code branch dropped — the browser’s own Backspace does nothing in the
+		// empty block and it never leaves the code kind.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [c] = ed.model.insert({}, [{ type: 'code', text: '', indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.txt(c), 0);
+		const was = state(ed);
+		await user.keyboard('{Backspace}');
+		await pinned(ed, user, was, [['p', '', 0]], [c, 0]);
+	});
+
+	it('in the first block focuses the title at its end, not at 0', async () => {
+		// Mutation caught: `focus('title', 0)` — with a written title the caret would land before its
+		// first letter instead of after its last.
+		let first = '';
+		const ed = setup((model) => {
+			model.setTitle('Ti');
+			[first] = model.insert({}, [
+				{ type: 'p', html: 'x', indent: 0 },
+				{ type: 'p', html: 'y', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(first), 0);
+		await user.keyboard('{Backspace}');
+		await tick();
+		expect(shape(ed.model)).toEqual([
+			['p', 'x', 0],
+			['p', 'y', 0]
+		]);
+		expect(caretState()).toEqual(['title', 2]);
+		expect(ed.undo.canUndo()).toBe(false);
+	});
+
 	it('after a leading <br> does not merge into the row above', async () => {
 		// Mutation caught: `caretAtStart` answering true with a line break before the caret — Backspace
 		// would rip the row into the one above instead of the browser shortening the line.
@@ -397,6 +649,73 @@ describe('Delete', () => {
 		await user.keyboard('{Delete}');
 		await pinned(ed, user, was, [['p', 'ab', 0]], [a, 2]);
 	});
+
+	it('merges the next formatted block in, the markup of both surviving', async () => {
+		// Mutation caught: a merge built from `textContent` — bold and italics would die.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [
+			{ type: 'p', html: '<i>c</i>d', indent: 0 },
+			{ type: 'p', html: 'a<b>b</b>', indent: 0 }
+		]);
+		await tick();
+		await focusAt(user, ed.txt(a), 2);
+		const was = state(ed);
+		await user.keyboard('{Delete}');
+		await pinned(ed, user, was, [['p', '<i>c</i>da<b>b</b>', 0]], [a, 2]);
+	});
+
+	it('before a trailing <br> leaves the break to the browser and merges nothing', async () => {
+		// Mutation caught: `caretAtEnd` answering true with a line break right after the caret — the
+		// row below would merge up instead of the browser shortening the line.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [
+			{ type: 'p', html: 'ab<br>', indent: 0 },
+			{ type: 'p', html: 'x', indent: 0 }
+		]);
+		await tick();
+		await focusAt(user, ed.txt(a), 2); // the caret sits right before the break
+		await user.keyboard('{Delete}');
+		await tick();
+		const blocks = ed.model.blocks();
+		expect(blocks).toHaveLength(2); // no merge: the break is the browser’s to delete
+		expect(blocks[1].html).toBe('x'); // the row below untouched
+		expect(caretState()[0]).toBe(a); // and the caret never left the row
+	});
+
+	it('before a code block merges nothing', async () => {
+		// Mutation caught: the code guard dropped — Delete would pull the code block’s text into the
+		// rich row and destroy its code kind.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [
+			{ type: 'p', html: 'ab', indent: 0 },
+			{ type: 'code', text: 'cd', indent: 0 }
+		]);
+		await tick();
+		await focusAt(user, ed.txt(a), 2);
+		await user.keyboard('{Delete}');
+		await tick();
+		expect(shape(ed.model)).toEqual([
+			['p', 'ab', 0],
+			['code', 'cd', 0]
+		]);
+	});
+
+	it('in the last block changes nothing', async () => {
+		// Mutation caught: the no-neighbour guard dropped — the key would reach past the end of the
+		// page.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.txt(a), 2);
+		await user.keyboard('{Delete}');
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'ab', 0]]);
+		expect(caretState()).toEqual([a, 2]);
+	});
 });
 
 describe('Tab', () => {
@@ -434,38 +753,122 @@ describe('Tab', () => {
 		expect(caretState()).toEqual([first, 0]);
 		expect(fresh.undo.canUndo()).toBe(false);
 	});
+
+	it('at MAX_INDENT refuses to indent further, without an undo step', async () => {
+		// Mutation caught: the `canShift` MAX_INDENT guard dropped — the row would gain a step (and
+		// on a model without its own clamp, an unrenderable indent) where the page says stop.
+		let deep = '';
+		const ed = setup((model) => {
+			[, deep] = model.insert({}, [
+				{ type: 'p', html: 'a', indent: 8 },
+				{ type: 'p', html: 'b', indent: 8 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(deep), 1);
+		await user.keyboard('{Tab}');
+		await tick();
+		expect(shape(ed.model)).toEqual([
+			['p', 'a', 8],
+			['p', 'b', 8]
+		]);
+		expect(caretState()).toEqual([deep, 1]);
+		expect(ed.undo.canUndo()).toBe(false);
+	});
+
+	it('an open-toggle split at MAX_INDENT clamps the child indent', async () => {
+		// Mutation caught: the `Math.min(…, MAX_INDENT)` on the child dropped — the row would sit
+		// deeper than the page can render.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [t] = ed.model.insert({}, [{ type: 'toggle', html: 'head', open: true, indent: 8 }]);
+		await tick();
+		await focusAt(user, ed.txt(t), 2);
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		const b = ed.model.blocks()[1].id;
+		await pinned(ed, user, was, [['toggle', 'he', 8], ['p', 'ad', 8]], [b, 0]);
+	});
 });
 
 describe('code', () => {
-	it('Enter inserts a newline with the current line’s indentation', async () => {
-		// Mutation caught: the auto-indent measured from the whole text instead of the current line,
-		// or the keystroke written straight to the model (out of the typing run, off the browser's
-		// caret). The caret lands at the new line's end — plain offset, `pre` or `br` rendering alike.
+	it('Enter on an indented middle line copies that line’s own indent', async () => {
+		// Mutation caught: Enter dropping the indent (a bare `\n`) or taking it from another line —
+		// the new line must carry the two spaces the caret’s own line starts with. The stored text is
+		// read through `readCodeText`; the caret is measured by `caretOffset`, which — like the DOM —
+		// sees the inserted break as a `<br>`, no character.
 		const ed = setup();
 		const user = userEvent.setup();
-		const [a] = ed.model.insert({}, [{ type: 'code', text: '  ab=1', indent: 0 }]);
+		const [a] = ed.model.insert({}, [{ type: 'code', text: 'aa\n  b=1\ncc', indent: 0 }]);
 		await tick();
-		await focusAt(user, ed.txt(a), 6);
+		await focusAt(user, ed.txt(a), 8); // the end of `  b=1`, mid-text
+		const was = state(ed);
 		await user.keyboard('{Enter}');
-		await tick();
-		expect(shape(ed.model)).toEqual([['code', '  ab=1\n  ', 0]]);
-		expect(caretState()).toEqual([a, (ed.txt(a).textContent ?? '').length]);
-
-		await user.keyboard('{Control>}z{/Control}');
-		await vi.waitFor(() => expect(shape(ed.model)).toEqual([['code', '  ab=1', 0]]));
-		expect(caretState()).toEqual([a, 6]);
-		await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
-		await vi.waitFor(() => expect(shape(ed.model)).toEqual([['code', '  ab=1\n  ', 0]]));
+		await pinned(ed, user, was, [['code', 'aa\n  b=1\n  \ncc', 0]], [a, 10]);
 	});
 
-	it('Shift+Enter leaves the code: an empty paragraph after the block, focused', async () => {
-		// Mutation caught: the branch inserting INSIDE the subtree (under a following deeper row) or
-		// at the wrong indent.
+	it('Enter on an empty middle line adds no extra break', async () => {
+		// Mutation caught: the indent read as `/^\s*/` over the rest of the text — `\s` matches the
+		// empty line’s own `\n`, so Enter would insert TWO newlines and open a blank line too many.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [{ type: 'code', text: 'a\n\nb', indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.txt(a), 2); // the empty line: right after the first `\n`
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		await pinned(ed, user, was, [['code', 'a\n\n\nb', 0]], [a, 2]);
+	});
+
+	it('Enter with the caret inside the indent copies the indent only up to the caret', async () => {
+		// Mutation caught: the indent measured from the whole line — the insert would carry all four
+		// leading spaces when the caret has passed only two.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [{ type: 'code', text: '    x', indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.txt(a), 2); // inside the four-space indent
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		await pinned(ed, user, was, [['code', '  \n    x', 0]], [a, 4]);
+	});
+
+	it('Enter and Tab mid-text put the caret back where the key arrived, not after the insert', async () => {
+		// Mutation caught: the keystroke recording its undo anchor at the caret AFTER the insert —
+		// Chrome fires no `beforeinput` for the script `execCommand`, so without the keydown capture
+		// `Ctrl+Z` clamps the restored caret behind the inserted text (to 2 here, not 1). Mid-text
+		// matters: an end-of-text caret clamps onto the right offset by coincidence.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a] = ed.model.insert({}, [{ type: 'code', text: 'ab', indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.txt(a), 1); // a|b
+		const wasTab = state(ed);
+		await user.keyboard('{Tab}');
+		await pinned(ed, user, wasTab, [['code', 'a  b', 0]], [a, 3]);
+
+		const ed2 = setup();
+		const user2 = userEvent.setup();
+		const [c] = ed2.model.insert({}, [{ type: 'code', text: 'ab', indent: 0 }]);
+		await tick();
+		await focusAt(user2, ed2.txt(c), 1); // a|b
+		const wasEnter = state(ed2);
+		await user2.keyboard('{Enter}');
+		// The inserted break is a `<br>` in the DOM: `caretOffset` counts no character in it, so the
+		// caret reads as 1 right where the key arrived. The Tab half above is what catches the
+		// mutation: the buggy anchor would restore to 2 there, not 1.
+		await pinned(ed2, user2, wasEnter, [['code', 'a\nb', 0]], [c, 1]);
+	});
+
+	it('Shift+Enter leaves the code: a p directly after the block, before its deeper row', async () => {
+		// Mutation caught: the branch inserting after the subtree (offidia splices at `i + 1`) — the
+		// new row would land under the indent-1 row that follows the code block.
 		const ed = setup();
 		const user = userEvent.setup();
 		const [c] = ed.model.insert({}, [
 			{ type: 'code', text: 'x', indent: 0 },
-			{ type: 'p', html: 'next', indent: 0 }
+			{ type: 'p', html: 'deep', indent: 1 }
 		]);
 		await tick();
 		await focusAt(user, ed.txt(c), 1);
@@ -479,7 +882,7 @@ describe('code', () => {
 			[
 				['code', 'x', 0],
 				['p', '', 0],
-				['p', 'next', 0]
+				['p', 'deep', 1]
 			],
 			[b, 0]
 		);
@@ -500,7 +903,8 @@ describe('code', () => {
 		await user.keyboard('{Shift>}{Tab}{/Shift}');
 		await tick();
 		expect(shape(ed.model)).toEqual([['code', 'ab  ', 0]]);
-		expect(caretState()).toEqual([a, 4]); // focus and text exactly as they were
+		expect(caretState()).toEqual([a, 2]); // Shift+Tab changes nothing: the caret stays where the
+		// redo had just put it — at the step's start, the caret as its `before` recorded it
 	});
 
 	it('swallows Ctrl+B so the browser cannot bold code', async () => {
@@ -582,6 +986,62 @@ describe('the title', () => {
 		expect(caretState()[0]).toBe('title'); // the editor did not consume the key
 	});
 
+	it('any Enter goes into the page — Shift or Ctrl with it, or bare', async () => {
+		// Mutation caught: the Enter branches minding the modifiers — left to the browser, Shift+Enter
+		// leaves a newline the title stores as a space and inserts no row; Ctrl+Enter answers nothing.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [x] = ed.model.insert({}, [{ type: 'p', html: 'x', indent: 0 }]);
+		await tick();
+		await focusAt(user, ed.title(), 0);
+		const was = state(ed);
+		await user.keyboard('{Shift>}{Enter}{/Shift}');
+		const b = ed.model.blocks()[0].id;
+		await pinned(ed, user, was, [['p', '', 0], ['p', 'x', 0]], [b, 0]);
+
+		// Ctrl+Enter with the first row now empty: the row is entered, no second one opens.
+		await focusAt(user, ed.title(), 0);
+		await user.keyboard('{Control>}{Enter}{/Control}');
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', '', 0], ['p', 'x', 0]]);
+		expect(caretState()).toEqual([b, 0]);
+		expect(x).toBeDefined();
+	});
+
+	it('ArrowDown with a divider first lands in the next editable block, and opens one where there is none', async () => {
+		// Mutation caught: focusing `blocks[0]` whatever it is — with a divider first the key would
+		// die on a non-editable; on a page without any editable block nothing would open.
+		let body = '';
+		const ed = setup((model) => {
+			model.setTitle('ab');
+			[, body] = model.insert({}, [
+				{ type: 'divider', indent: 0 },
+				{ type: 'p', html: 'body', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.title(), 2);
+		await user.keyboard('{ArrowDown}');
+		await tick();
+		expect(caretState()).toEqual([body, 0]);
+		expect(shape(ed.model)).toEqual([['divider', '', 0], ['p', 'body', 0]]);
+		expect(ed.undo.canUndo()).toBe(false);
+
+		// The only block is a divider: ArrowDown opens a `p` exactly as Enter does.
+		const fresh = setup((model) => {
+			model.setTitle('t');
+			model.insert({}, [{ type: 'divider', indent: 0 }]);
+		});
+		const user2 = userEvent.setup();
+		await tick();
+		await focusAt(user2, fresh.title(), 1);
+		await user2.keyboard('{ArrowDown}');
+		await tick();
+		expect(shape(fresh.model)).toEqual([['p', '', 0], ['divider', '', 0]]);
+		expect(caretState()).toEqual([fresh.model.blocks()[0].id, 0]);
+	});
+
 	it('Escape blurs', async () => {
 		// Mutation caught: the Escape branch dropped (focus stays in the title) or it blurred the
 		// wrong element.
@@ -597,9 +1057,10 @@ describe('the title', () => {
 
 describe('data safety', () => {
 	it('a peer’s change to the tail, arriving just before the split, survives it whole', async () => {
-		// Mutation caught: the split taking the tail from the model instead of the re-synced DOM (the
-		// peer’s words die), or the caret landing on the pre-peer text so the split cuts the wrong
-		// seam. Every character of both edits must stand on the page.
+		// Mutation caught: the block's observer NOT re-syncing its DOM from the peer's write before
+		// the keydown reads it — the split would cut the stale "hello world" and the peer's "brave "
+		// would vanish from the page. (The DOM equals the model by the time the split runs: what this
+		// pins is that the re-sync happened, in the same tick, before the extraction.)
 		const ed = setup();
 		const user = userEvent.setup();
 		const [a] = ed.model.insert({}, [{ type: 'p', html: 'hello world', indent: 0 }]);
