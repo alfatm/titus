@@ -20,7 +20,8 @@ staticClients:
       name: Titus (development)
       secret: titus_dev_secret
       redirectURIs:
-          - http://127.0.0.1:5300/v1/auth/callback
+          # The browser is on the vite dev server, which proxies `/v1` to the server.
+          - http://127.0.0.1:5173/v1/auth/callback
 
 enablePasswordDB: true
 
