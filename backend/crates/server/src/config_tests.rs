@@ -8,12 +8,16 @@ use erris::prelude::*;
 
 const URL: &str = "postgres://titus:titus_dev_password@127.0.0.1:5433/titus";
 
-/// The sign-in variables every config needs beyond the database.
-const REQUIRED: [(&str, &str); 4] = [
+/// The sign-in variables every config needs beyond the database, and the three the object store
+/// demands: the store has no credential chain, so nothing stands in for them.
+const REQUIRED: [(&str, &str); 7] = [
     ("TITUS_DATABASE_URL", URL),
     ("TITUS_PUBLIC_URL", "http://127.0.0.1:5173"),
     ("TITUS_OIDC_ISSUER", "http://127.0.0.1:5556/dex"),
     ("TITUS_OIDC_CLIENT_ID", "titus"),
+    ("TITUS_S3_BUCKET", "titus"),
+    ("TITUS_S3_ACCESS_KEY", "titus"),
+    ("TITUS_S3_SECRET_KEY", "titus_dev_password"),
 ];
 
 /// The required set with `extra` applied: a repeated name replaces the required value.
@@ -34,6 +38,9 @@ fn a_config_without_the_database_url_is_refused() -> erris::Result<()> {
         ("TITUS_PUBLIC_URL", "http://h"),
         ("TITUS_OIDC_ISSUER", "http://i"),
         ("TITUS_OIDC_CLIENT_ID", "c"),
+        ("TITUS_S3_BUCKET", "titus"),
+        ("TITUS_S3_ACCESS_KEY", "titus"),
+        ("TITUS_S3_SECRET_KEY", "titus_dev_password"),
     ]));
     let report = be::err!(absent, "no TITUS_DATABASE_URL is no config")?;
     be::contains!(&report.to_string(), "TITUS_DATABASE_URL", "the refusal names the variable")?;
@@ -59,6 +66,12 @@ fn the_defaults_are_the_documented_table() -> erris::Result<()> {
     be::none!(&config.oidc.client_secret, "no secret is no secret")?;
     be::none!(&config.oidc.token_endpoint_auth_method, "absent means the discovery decides")?;
     be::eq!(config.session_hours, 336, "the documented default is 14 days")?;
+    be::none!(&config.s3.endpoint, "absent means AWS's own endpoint for the region")?;
+    be::eq!(&config.s3.region, "us-east-1", "the default signing region is the one every server accepts")?;
+    be::eq!(&config.s3.bucket, "titus")?;
+    be::eq!(&config.s3.access_key_id, "titus")?;
+    be::sure!(config.s3.force_path_style, "self-hosted servers need path style, so it is the default")?;
+    be::eq!(config.seal_interval, std::time::Duration::from_secs(60), "the documented seal interval is a minute")?;
     Ok(())
 }
 
@@ -199,6 +212,86 @@ fn the_debug_of_a_config_never_shows_the_client_secret() -> erris::Result<()> {
     let config = be::ok!(Config::from_vars(&vars(&[("TITUS_OIDC_CLIENT_SECRET", secret)])), "the secret parses")?;
     let shown = format!("{config:?}");
     be::sure!(!shown.contains(secret), "the Debug leaked the client secret: {shown}")?;
+    be::contains!(&shown, "<redacted>", "and the slot is visibly redacted")?;
+    Ok(())
+}
+
+/// The store has no credential chain, so the bucket and both keys stand or fall by the environment:
+/// each refuses absence and blank alike, by name. Mutation: a required S3 variable read as a value
+/// when blank — the store would be configured with an empty key and every seal would fail at the
+/// first put, not at boot.
+#[test]
+fn the_s3_variables_are_required() -> erris::Result<()> {
+    for (name, blank) in [("TITUS_S3_BUCKET", ""), ("TITUS_S3_ACCESS_KEY", ""), ("TITUS_S3_SECRET_KEY", "  ")] {
+        let entries: Vec<(&str, &str)> = REQUIRED.iter().filter(|(key, _)| *key != name).copied().collect();
+        // The loop asks twice per name: absent (the row dropped) and blank (the row set to blanks).
+        let report = be::err!(Config::from_vars(&entries.into_iter().collect()), "{name} absent is no config")?;
+        be::contains!(&report.to_string(), name, "the refusal names the variable")?;
+        let report = be::err!(Config::from_vars(&vars(&[(name, blank)])), "{name} blank is no config")?;
+        be::contains!(&report.to_string(), name, "the refusal names the variable")?;
+    }
+    Ok(())
+}
+
+/// A blank endpoint is refused: unset is the only way to say AWS. A set endpoint rides into the
+/// store config as written. Mutation: reading a blank endpoint as "no endpoint" — an operator who
+/// typo'd the value would silently send sealed edits to AWS.
+#[test]
+fn a_blank_s3_endpoint_is_refused_and_an_unset_one_means_aws() -> erris::Result<()> {
+    for blank in ["", "   "] {
+        let report = be::err!(Config::from_vars(&vars(&[("TITUS_S3_ENDPOINT", blank)])), "{blank:?} is no endpoint")?;
+        be::contains!(&report.to_string(), "TITUS_S3_ENDPOINT", "the refusal names the variable")?;
+    }
+    let config = be::ok!(
+        Config::from_vars(&vars(&[("TITUS_S3_ENDPOINT", "http://127.0.0.1:9005"), ("TITUS_S3_REGION", "eu-west-1")])),
+        "a named server and region parse"
+    )?;
+    let endpoint = be::some!(&config.s3.endpoint, "the endpoint is kept")?;
+    be::eq!(endpoint, "http://127.0.0.1:9005")?;
+    be::eq!(&config.s3.region, "eu-west-1")?;
+    Ok(())
+}
+
+/// Path style is two words, not any word. Mutation: `other => true` — a misspelled value would
+/// silently address a server by virtual-host names it cannot answer.
+#[test]
+fn s3_path_style_is_two_words() -> erris::Result<()> {
+    for (raw, want) in [("true", true), ("false", false)] {
+        let config = be::ok!(Config::from_vars(&vars(&[("TITUS_S3_PATH_STYLE", raw)])), "`{raw}` names a mode")?;
+        be::eq!(&config.s3.force_path_style, &want)?;
+    }
+    for bad in ["yes", "TRUE", "1", ""] {
+        let report = be::err!(Config::from_vars(&vars(&[("TITUS_S3_PATH_STYLE", bad)])), "{bad:?} is no mode")?;
+        be::contains!(&report.to_string(), "TITUS_S3_PATH_STYLE", "the refusal names the variable")?;
+    }
+    Ok(())
+}
+
+/// The seal interval is a whole number of seconds inside the documented span. Mutation: dropping
+/// the range check — `0` would spin the scheduler against the pool, `600` hours between sweeps would
+/// let the `edits` table grow unsealed.
+#[test]
+fn seal_interval_is_one_second_to_an_hour() -> erris::Result<()> {
+    for (good, secs) in [("1", 1u64), ("60", 60), ("3600", 3600)] {
+        let config = be::ok!(Config::from_vars(&vars(&[("TITUS_SEAL_INTERVAL_SECONDS", good)])), "{good} is in span")?;
+        be::eq!(config.seal_interval, std::time::Duration::from_secs(secs))?;
+    }
+    for bad in ["0", "3601", "soon"] {
+        let report =
+            be::err!(Config::from_vars(&vars(&[("TITUS_SEAL_INTERVAL_SECONDS", bad)])), "{bad} is out of span")?;
+        be::contains!(&report.to_string(), "TITUS_SEAL_INTERVAL_SECONDS", "the refusal names the variable")?;
+    }
+    Ok(())
+}
+
+/// The `Debug` of a `Config` never prints the S3 secret — `S3Config`'s hand-written `Debug` redacts
+/// it, exactly as `OidcConfig`'s redacts the client secret. Mutation: a derived `Debug` on `S3Config`.
+#[test]
+fn the_debug_of_a_config_never_shows_the_s3_secret() -> erris::Result<()> {
+    let secret = "s3cr3t p@ssw0rd/+=";
+    let config = be::ok!(Config::from_vars(&vars(&[("TITUS_S3_SECRET_KEY", secret)])), "the secret parses")?;
+    let shown = format!("{config:?}");
+    be::sure!(!shown.contains(secret), "the Debug leaked the S3 secret: {shown}")?;
     be::contains!(&shown, "<redacted>", "and the slot is visibly redacted")?;
     Ok(())
 }

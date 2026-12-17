@@ -20,6 +20,14 @@ pub const DEFAULT_MIGRATIONS_DIR: &str = "migrations";
 pub const DEFAULT_SESSION_HOURS: &str = "336";
 /// The accepted span of `TITUS_SESSION_HOURS`, in hours: one hour to a year.
 pub const SESSION_HOURS_RANGE: std::ops::RangeInclusive<u32> = 1..=8760;
+/// The region sealed-segment requests are signed with unless `TITUS_S3_REGION` says otherwise: the one
+/// every S3 server accepts.
+pub const DEFAULT_S3_REGION: &str = "us-east-1";
+/// How often the seal scheduler looks for due pages unless `TITUS_SEAL_INTERVAL_SECONDS` says otherwise,
+/// in the variable's own spelling for the parse.
+pub const DEFAULT_SEAL_INTERVAL_SECONDS: &str = "60";
+/// The accepted span of `TITUS_SEAL_INTERVAL_SECONDS`, in seconds: one second to an hour.
+pub const SEAL_INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 1..=3600;
 
 /// What one boot refuses: a value of the table present but meaningless.
 #[derive(Debug, thiserror::Error)]
@@ -58,6 +66,37 @@ pub enum Error {
         max = SESSION_HOURS_RANGE.end()
     )]
     BadSessionHours { hours: u32 },
+    /// `TITUS_S3_ENDPOINT` set to blanks.
+    #[error("`TITUS_S3_ENDPOINT` is set but blank: unset it for AWS, or give it the address of the S3 server")]
+    BlankS3Endpoint,
+    /// `TITUS_S3_BUCKET` set to blanks.
+    #[error(
+        "`TITUS_S3_BUCKET` is set but blank: it names the bucket the sealed segments live in, \
+         and the server never creates one"
+    )]
+    BlankS3Bucket,
+    /// `TITUS_S3_ACCESS_KEY` set to blanks.
+    #[error(
+        "`TITUS_S3_ACCESS_KEY` is set but blank: the store is configured by the operator — there is no \
+         credential chain to fall back on"
+    )]
+    BlankS3AccessKey,
+    /// `TITUS_S3_SECRET_KEY` set to blanks.
+    #[error(
+        "`TITUS_S3_SECRET_KEY` is set but blank: the store is configured by the operator — there is no \
+         credential chain to fall back on"
+    )]
+    BlankS3SecretKey,
+    /// `TITUS_S3_PATH_STYLE` is neither `true` nor `false`.
+    #[error("`TITUS_S3_PATH_STYLE` must be `true` or `false`, got {value:?}")]
+    BadS3PathStyle { value: String },
+    /// `TITUS_SEAL_INTERVAL_SECONDS` is outside [`SEAL_INTERVAL_RANGE`].
+    #[error(
+        "`TITUS_SEAL_INTERVAL_SECONDS` must be between {min} and {max} seconds, got {seconds}",
+        min = SEAL_INTERVAL_RANGE.start(),
+        max = SEAL_INTERVAL_RANGE.end()
+    )]
+    BadSealInterval { seconds: u32 },
 }
 
 /// The log line shape: `text` for a person at a terminal, `json` for a log collector.
@@ -85,6 +124,10 @@ pub struct Config {
     pub oidc: oidc::OidcConfig,
     /// How long a minted session lives, in hours.
     pub session_hours: u32,
+    /// Where sealed segments live, in the shape the store takes; its `Debug` redacts the secret.
+    pub s3: s3store::S3Config,
+    /// How often the seal scheduler asks the journal which pages are due.
+    pub seal_interval: std::time::Duration,
 }
 
 /// The `TITUS_*` shape; a field without a default is required.
@@ -118,6 +161,24 @@ struct Env {
     /// Session lifetime in hours; bounds checked by [`Config::resolve`], not by the parse.
     #[env(default = DEFAULT_SESSION_HOURS)]
     session_hours: u32,
+    /// The S3 server's address; absent means AWS's own endpoint for the region.
+    s3_endpoint: Option<String>,
+    /// The region sealed-segment requests are signed with.
+    #[env(default = DEFAULT_S3_REGION)]
+    s3_region: String,
+    /// The bucket the sealed segments live in; no default — the server never creates one, so it must
+    /// be told where the segments go.
+    s3_bucket: String,
+    /// The access key the store signs with; the environment is the only credential source.
+    s3_access_key: String,
+    /// The secret key; `S3Config`'s `Debug` is what keeps it out of every `{:?}` of a `Config`.
+    s3_secret_key: String,
+    /// `true` or `false`; checked by [`Config::resolve`], not by the parse.
+    #[env(default = "true")]
+    s3_path_style: String,
+    /// The seal interval in seconds; bounds checked by [`Config::resolve`], not by the parse.
+    #[env(default = DEFAULT_SEAL_INTERVAL_SECONDS)]
+    seal_interval_seconds: u32,
 }
 
 impl Config {
@@ -170,6 +231,34 @@ impl Config {
         if !SESSION_HOURS_RANGE.contains(&env.session_hours) {
             return Err(Error::BadSessionHours { hours: env.session_hours }.into());
         }
+        // Blank is refused, not read as "no endpoint": unset is the only way to say AWS, and a
+        // variable set to blanks is an operator who meant to name a server and did not.
+        let s3_endpoint = match &env.s3_endpoint {
+            Some(endpoint) => {
+                if endpoint.trim().is_empty() {
+                    return Err(Error::BlankS3Endpoint.into());
+                }
+                Some(endpoint.clone())
+            }
+            None => None,
+        };
+        if env.s3_bucket.trim().is_empty() {
+            return Err(Error::BlankS3Bucket.into());
+        }
+        if env.s3_access_key.trim().is_empty() {
+            return Err(Error::BlankS3AccessKey.into());
+        }
+        if env.s3_secret_key.trim().is_empty() {
+            return Err(Error::BlankS3SecretKey.into());
+        }
+        let force_path_style = match env.s3_path_style.as_str() {
+            "true" => true,
+            "false" => false,
+            other => return Err(Error::BadS3PathStyle { value: other.to_string() }.into()),
+        };
+        if !SEAL_INTERVAL_RANGE.contains(&env.seal_interval_seconds) {
+            return Err(Error::BadSealInterval { seconds: env.seal_interval_seconds }.into());
+        }
         Ok(Self {
             listen: env.listen,
             database: DatabaseConfig { url: env.database_url, max_connections: env.database_max_connections },
@@ -185,6 +274,15 @@ impl Config {
             },
             public_url,
             session_hours: env.session_hours,
+            s3: s3store::S3Config {
+                endpoint: s3_endpoint,
+                region: env.s3_region,
+                bucket: env.s3_bucket,
+                access_key_id: env.s3_access_key,
+                secret_access_key: env.s3_secret_key,
+                force_path_style,
+            },
+            seal_interval: std::time::Duration::from_secs(u64::from(env.seal_interval_seconds)),
         })
     }
 }
