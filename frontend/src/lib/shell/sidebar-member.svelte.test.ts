@@ -15,6 +15,7 @@ import QueryClientWrapper, {
 	testQueryClient
 } from '#lib/test-support/QueryClientWrapper.svelte';
 import type { Member } from '#lib/api/generated';
+import { holdUnsaved } from '#lib/session/unsaved';
 import Sidebar from './Sidebar.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
@@ -32,6 +33,10 @@ function renderSidebar(client = testQueryClient(), rowMember: Member = member) {
 	return render(Sidebar, {}, { wrapper: QueryClientWrapper, wrapperProps: { client, member: rowMember } });
 }
 
+// The sign-out guard reads the real `#lib/session/unsaved` registry; a test registers a page through
+// `holdUnsaved` and lets go in `afterEach`, so the module state does not leak to the tests after it.
+const release: Array<() => void> = [];
+
 describe('Sidebar member row', () => {
 	beforeEach(() => {
 		infoFetch.mockReset();
@@ -42,6 +47,7 @@ describe('Sidebar member row', () => {
 	});
 
 	afterEach(() => {
+		for (const off of release.splice(0)) off();
 		cleanup();
 		vi.unstubAllGlobals();
 	});
@@ -131,5 +137,59 @@ describe('Sidebar member row', () => {
 		await fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
 		await waitFor(() => expect(signOutFetch).toHaveBeenCalledTimes(1));
 		expect(gotoStub).not.toHaveBeenCalled();
+	});
+
+	it('asks before signing out a page with unsaved edits, and stays when the answer is no', async () => {
+		// Mutation: the unsaved guard dropped — sign-out tears the tab down over an edit it was never
+		// asked about; a "no" that still signs out throws the edit away over the one answer meant to
+		// keep it; a POST fired before the question would reach the server regardless.
+		const confirmStub = vi.fn(() => false);
+		vi.stubGlobal('confirm', confirmStub);
+		signOutFetch.mockResolvedValue({ ok: true, status: 204 } as Response);
+		const client = testQueryClient();
+		client.setQueryData(['an answer'], 1);
+		release.push(holdUnsaved(() => true));
+		const view = renderSidebar(client);
+
+		await fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
+
+		expect(confirmStub).toHaveBeenCalledTimes(1);
+		expect(signOutFetch).not.toHaveBeenCalled();
+		expect(client.getQueryData(['an answer'])).toBe(1);
+		expect(gotoStub).not.toHaveBeenCalled();
+	});
+
+	it('signs out when the page with unsaved edits says yes', async () => {
+		// Mutation: a "yes" that does not go on to sign out — the guard asks and then ignores the answer,
+		// leaving the member signed in against their own word.
+		const confirmStub = vi.fn(() => true);
+		vi.stubGlobal('confirm', confirmStub);
+		signOutFetch.mockResolvedValue({ ok: true, status: 204 } as Response);
+		const client = testQueryClient();
+		client.setQueryData(['an answer'], 1);
+		release.push(holdUnsaved(() => true));
+		const view = renderSidebar(client);
+
+		await fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
+
+		expect(confirmStub).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(signOutFetch).toHaveBeenCalledWith('/v1/auth/sign-out', { method: 'POST' }));
+		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in'));
+		await waitFor(() => expect(client.getQueryData(['an answer'])).toBeUndefined());
+	});
+
+	it('does not ask on a tab that holds nothing unsaved', async () => {
+		// Mutation: the confirm asked on a quiet tab too — signing out from a page with nothing to lose is
+		// stopped by a question about edits that are not there.
+		const confirmStub = vi.fn(() => false);
+		vi.stubGlobal('confirm', confirmStub);
+		signOutFetch.mockResolvedValue({ ok: true, status: 204 } as Response);
+		const view = renderSidebar();
+
+		await fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
+
+		expect(confirmStub).not.toHaveBeenCalled();
+		await waitFor(() => expect(signOutFetch).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in'));
 	});
 });
