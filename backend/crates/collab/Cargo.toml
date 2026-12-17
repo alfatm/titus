@@ -9,12 +9,13 @@ erris = { workspace = true }
 model = { workspace = true }
 parking_lot = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["sync"] }
+# `rt`: an edit runs in a task of its own, so the edit's answer survives dropping the caller's future (R1).
+tokio = { workspace = true, features = ["rt", "sync"] }
 tracing = { workspace = true }
 yrs = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["sync", "test-util"] }
+tokio = { workspace = true, features = ["rt", "sync", "test-util"] }
 
 [lints]
 workspace = true

@@ -1,7 +1,8 @@
 //! Unit tests for [`crate::room`]: the rooms driven through their Rust API over the in-memory journal.
 //! Every test names the mutation of "never lose an edit" it exists to catch. No test depends on wall-clock
-//! timing: the runtime's clock is paused, deliveries the room promises are already queued when they are read,
-//! and a silence is proven by a timer the paused clock only reaches when nothing else can run.
+//! timing: the runtime's clock is paused, the journal's gates are semaphores that make callers really yield,
+//! a step is forced with explicit `yield_now`, and a silence is proven by a timer the paused clock only
+//! reaches when nothing else can run.
 
 use crate::room::{ConnId, Event, Limits, Refusal, Rooms, Session};
 use crate::test_journal::TestJournal;
@@ -92,19 +93,84 @@ fn empty_state() -> Vec<u8> {
     StateVector::default().encode_v1()
 }
 
+/// Runs `work` under the promise that the room answers every call it takes; a call that sits past the paused
+/// clock's patience fails the test instead of hanging it.
+async fn within<T>(work: impl std::future::Future<Output = T>) -> erris::Result<T> {
+    let done = timeout(PATIENCE, work).await;
+    match done.ok() {
+        Some(value) => Ok(value),
+        None => Err(erris::report!("the room sat on a call it owes an answer to")),
+    }
+}
+
 /// The next event, under the promise that the room delivers what it acknowledged.
 async fn next_within<J: Journal>(session: &mut Session<J>) -> erris::Result<Option<Event>> {
-    let arrived = timeout(PATIENCE, session.next()).await;
-    let event = arrived.ok();
-    match event {
-        Some(event) => Ok(event),
-        None => Err(erris::report!("the room never sent the event it owes this session")),
-    }
+    within(session.next()).await
 }
 
 /// True when the session's queue stays empty: the room has nothing to tell it (for now).
 async fn stays_quiet<J: Journal>(session: &mut Session<J>) -> bool {
-    timeout(PATIENCE, session.next()).await.is_err()
+    let ended = timeout(PATIENCE, session.next()).await;
+    ended.is_err()
+}
+
+/// Reads everything the session's queue holds and then goes quiet; bounded and clock-paused, so it ends when
+/// the queue is simply empty.
+async fn drain<J: Journal>(session: &mut Session<J>) -> Vec<Event> {
+    let mut events = Vec::new();
+    for _ in 0..32 {
+        let arrived = timeout(PATIENCE, session.next()).await;
+        match arrived.ok() {
+            Some(Some(event)) => events.push(event),
+            _ => break,
+        }
+    }
+    events
+}
+
+/// Lets every other task on this runtime run its ready steps, `rounds` times over.
+async fn settled(rounds: usize) {
+    for _ in 0..rounds {
+        yield_now().await;
+    }
+}
+
+/// Waits (by yielding, never by the clock) until `want` appends of `page` have reached the journal.
+async fn reached_appends(f: &Fixture, page: PageId, want: usize) -> erris::Result<()> {
+    for _ in 0..2000 {
+        let arrived = f.journal.arrived(page);
+        if arrived == want {
+            return Ok(());
+        }
+        settled(1).await;
+    }
+    let at = f.journal.arrived(page);
+    Err(erris::report!(format!("the journal saw {at} appends of page {page}, not the {want} the test waits for")))
+}
+
+/// Waits (by yielding, never by the clock) until `want` appends of `page` have been stored.
+async fn reached_stores(f: &Fixture, page: PageId, want: usize) -> erris::Result<()> {
+    for _ in 0..2000 {
+        let stored = f.journal.appends(page).len();
+        if stored == want {
+            return Ok(());
+        }
+        settled(1).await;
+    }
+    Err(erris::report!(format!("the journal never stored {want} updates of page {page}")))
+}
+
+/// Waits (by yielding, never by the clock) until `want` loads of `page` have reached the journal.
+async fn reached_loads(f: &Fixture, page: PageId, want: usize) -> erris::Result<()> {
+    for _ in 0..2000 {
+        let loads = f.journal.loads(page);
+        if loads == want {
+            return Ok(());
+        }
+        settled(1).await;
+    }
+    let at = f.journal.loads(page);
+    Err(erris::report!(format!("the journal saw {at} loads of page {page}, not the {want} the test waits for")))
 }
 
 fn expect_edit(event: Event) -> erris::Result<Arc<[u8]>> {
@@ -128,55 +194,79 @@ fn expect_left(event: Event, conn: ConnId) -> erris::Result<()> {
     }
 }
 
-/// While the journal holds an append, the edit has not returned and the others have heard nothing; the moment
-/// the append is stored, both do. Catches acknowledging or broadcasting an edit before it is stored (D-008).
+/// An update (v1) that decodes cleanly and holds exactly one item: the string "y" whose parent is given as the
+/// item id (11, 0) — the plain text item the seeded update of client 11 created. lib0 v1 spells this: one
+/// client, one block, info 4 (a string item with no origin bits, so its parent rides along), a parent-info
+/// varint of 0 ("parent by item id"), the parent id, the string, and an empty delete set. Applying it finds
+/// (11, 0) holding text — not a shared type, not deleted — and yrs refuses the update outright
+/// (`UpdateError::InvalidParent`, yrs-0.28.2/src/update.rs:491): the page-bricking case, but decodable.
+fn update_parented_on_a_text_item() -> Vec<u8> {
+    vec![1_u8, 1, 12, 0, 4, 0, 11, 0, 1, b'y', 0]
+}
+
+/// While the journal holds an append, the edit has not returned, the others have heard nothing, and a `sync`
+/// from another session does not return either; the moment the append is stored, all three move. Catches
+/// acknowledging, broadcasting or letting `sync` read before the edit is stored (D-008).
 #[tokio::test(start_paused = true)]
 async fn an_edit_is_acknowledged_only_once_the_journal_stored_it() -> erris::Result<()> {
     let f = fixture();
     let a = join(&f).await;
     let a = be::ok!(a, "A joins")?;
     let b = join(&f).await;
-    let mut b = be::ok!(b, "B joins")?;
+    let b = be::ok!(b, "B joins")?;
+    let c = join(&f).await;
+    let mut c = be::ok!(c, "C joins")?;
 
-    let gate = f.journal.hold_appends().await;
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds this page's appends at the journal")?;
+    let actor = Actor::new(11);
     let handle = tokio::spawn(async move {
-        let actor = Actor::new(11);
-        a.edit(actor.typed("stored later")).await
+        let update = actor.typed("stored later");
+        a.edit(update).await
     });
-    for _ in 0..1000 {
-        if f.journal.arrived() > 0 {
-            break;
-        }
-        yield_now().await;
-    }
+    reached_appends(&f, f.page, 1).await?;
 
-    be::sure!(f.journal.arrived() == 1, "the edit's append has reached the journal")?;
     let unfinished = !handle.is_finished();
     be::sure!(unfinished, "edit has not returned while its append waits at the journal")?;
     let nothing_stored = f.journal.appends(f.page).is_empty();
     be::sure!(nothing_stored, "nothing is stored while the journal holds the append")?;
-    let quiet = stays_quiet(&mut b).await;
-    be::sure!(quiet, "the other session has received nothing while the edit is unacknowledged")?;
+    let sync_handle = tokio::spawn(async move {
+        let reply = b.sync(&empty_state()).await;
+        (reply, b)
+    });
+    settled(50).await;
+    let sync_pends = !sync_handle.is_finished();
+    be::sure!(sync_pends, "a sync from another session does not return while an edit waits to be stored")?;
+    let quiet = stays_quiet(&mut c).await;
+    be::sure!(quiet, "the other sessions have received nothing while the edit is unacknowledged")?;
 
     drop(gate);
-    let acked = be::ok!(handle.await, "the edit task does not die")?;
+    let acked = be::ok!(within(handle).await?, "the edit task does not die")?;
     be::sure!(acked.is_ok(), "the edit is acknowledged once the journal has stored it")?;
 
-    let event = be::some!(next_within(&mut b).await?, "the stored edit reaches the other session")?;
+    let (synced, mut b) = be::ok!(within(sync_handle).await?, "the parked sync completes after the release")?;
+    let reply = be::ok!(synced, "a sync answers once the append has stored")?;
+    let witness = Actor::new(21);
+    be::ok!(witness.apply(&reply.update), "the parked sync's update applies to a fresh document")?;
+    be::eq!(witness.string(), "stored later".to_string(), "the sync that waited answers with the stored edit")?;
+
+    let event = be::some!(next_within(&mut b).await?, "B receives the stored edit")?;
     let update = expect_edit(event)?;
-    let actor_b = Actor::new(12);
+    let actor_b = Actor::new(22);
     be::ok!(actor_b.apply(update.as_ref()), "A's stored edit applies to B's document")?;
     be::eq!(actor_b.string(), "stored later".to_string(), "B now holds what A typed")?;
+    let event = be::some!(next_within(&mut c).await?, "C receives it too")?;
+    let _update = expect_edit(event)?;
     Ok(())
 }
 
-/// A journal that refuses an append refuses the edit too: `NotStored`, the others hear nothing, and a sync
-/// answers with the document as it was. Catches applying an edit before storing it.
+/// A journal that refuses an append refuses the edit with `NotStored` and closes the room: every session's
+/// stream ends, every later call answers `Closed`, and a new join loads the page from the journal and edits
+/// without a trace of the doomed one. Catches a room that lives on with an unstored edit.
 #[tokio::test(start_paused = true)]
-async fn a_failed_append_refuses_the_edit_and_leaves_the_page_untouched() -> erris::Result<()> {
+async fn a_failed_append_closes_the_room_and_the_page_reloads_clean() -> erris::Result<()> {
     let f = fixture();
     let a = join(&f).await;
-    let a = be::ok!(a, "A joins")?;
+    let mut a = be::ok!(a, "A joins")?;
     let b = join(&f).await;
     let mut b = be::ok!(b, "B joins")?;
 
@@ -186,18 +276,745 @@ async fn a_failed_append_refuses_the_edit_and_leaves_the_page_untouched() -> err
     let refused_journal = matches!(refused, Some(Refusal::NotStored(_)));
     be::sure!(refused_journal, "an edit the journal refused answers NotStored")?;
 
-    let quiet = stays_quiet(&mut b).await;
-    be::sure!(quiet, "nobody hears of an edit that was not stored")?;
-    let nothing_recorded = f.journal.appends(f.page).is_empty();
-    be::sure!(nothing_recorded, "the journal recorded nothing")?;
+    let a_ended = next_within(&mut a).await?;
+    be::sure!(a_ended.is_none(), "the room closed A's stream: its document can no longer be trusted")?;
+    let b_ended = next_within(&mut b).await?;
+    be::sure!(b_ended.is_none(), "and B's with it")?;
+    let late = a.edit(actor.typed("late")).await.err();
+    let closed = matches!(late, Some(Refusal::Closed));
+    be::sure!(closed, "a later call to the closed room answers Closed")?;
+    let unloaded = f.rooms.open_pages().is_empty();
+    be::sure!(unloaded, "the closed room left the registry")?;
+    be::sure!(f.journal.loads(f.page) == 1, "the failed room loaded the journal once")?;
 
-    let synced = b.sync(&empty_state()).await;
-    let reply = be::ok!(synced, "a sync answers")?;
+    let c = join(&f).await;
+    let c = be::ok!(c, "C joins after the close")?;
+    be::sure!(f.journal.loads(f.page) == 2, "the new join reloaded the page from the journal")?;
+    let synced = c.sync(&empty_state()).await;
+    let reply = be::ok!(synced, "C syncs the whole page")?;
     let fresh = Actor::new(21);
-    be::ok!(fresh.apply(&reply.update), "the sync's update applies to a fresh document")?;
-    be::eq!(fresh.string(), String::new(), "the document the room answers from is unchanged")?;
+    be::ok!(fresh.apply(&reply.update), "the reload applies to a fresh document")?;
+    be::eq!(fresh.string(), String::new(), "the page holds no trace of the edit storage failed on")?;
+    let actor_c = Actor::new(22);
+    let took = c.edit(actor_c.typed("fresh")).await;
+    be::sure!(took.is_ok(), "and the new room is not stuck holding an edit")?;
+    be::sure!(f.journal.appends(f.page).len() == 1, "only the fresh edit was ever stored")?;
     Ok(())
 }
+
+/// An update the room's document cannot take — it decodes, but its dependencies are missing and the apply
+/// leaves the document waiting for structs — is answered `Malformed`, was never stored, and closes the room;
+/// a new join reloads the old content. Catches storing before applying (the page-bricking bug).
+#[tokio::test(start_paused = true)]
+async fn an_update_the_document_cannot_take_is_never_stored() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let mut b = be::ok!(b, "B joins")?;
+
+    let actor = Actor::new(11);
+    let kept = actor.typed("kept");
+    let took = a.edit(kept.clone()).await;
+    be::sure!(took.is_ok(), "the room takes a clean edit")?;
+    let event = be::some!(next_within(&mut b).await?, "B receives it")?;
+    let _update = expect_edit(event)?;
+
+    // A client the room has never heard from types twice, each typing its own update, and sends only the
+    // second: its block depends on the first, which the room lacks.
+    let ghost = Actor::new(99);
+    let _invisible = ghost.typed("later");
+    let orphan = ghost.typed("more");
+    let refused = a.edit(orphan).await.err();
+    let malformed = matches!(refused, Some(Refusal::Malformed));
+    be::sure!(malformed, "an update that leaves the document waiting for structs it lacks is refused Malformed")?;
+
+    let stored = f.journal.appends(f.page);
+    let kept_only = match stored.first() {
+        Some(only) => only == &kept,
+        None => false,
+    };
+    let one_kept = stored.len() == 1 && kept_only;
+    be::sure!(one_kept, "the journal records exactly the clean edit — the refused one was never stored")?;
+
+    let ended = next_within(&mut b).await?;
+    be::sure!(ended.is_none(), "the room closed for everyone")?;
+    let late = a.edit(actor.typed("late")).await.err();
+    let closed = matches!(late, Some(Refusal::Closed));
+    be::sure!(closed, "later calls answer Closed")?;
+
+    let d = join(&f).await;
+    let d = be::ok!(d, "a new join opens the page again")?;
+    let synced = d.sync(&empty_state()).await;
+    let reply = be::ok!(synced, "it syncs the whole page")?;
+    let fresh = Actor::new(21);
+    be::ok!(fresh.apply(&reply.update), "and the answer applies to a fresh document")?;
+    be::eq!(fresh.string(), "kept".to_string(), "the reloaded page is the old content, whole")?;
+    Ok(())
+}
+
+/// Dropping the `edit` future while its append is held stops nothing: the room keeps the in-flight edit's
+/// place even after every session value is gone, and the newcomer that joins meanwhile lands in the same
+/// room and receives the edit once it stores — the journal holds it, and a fresh sync shows it. Catches work
+/// tied to the caller's future, and unloading a room with an edit in flight.
+#[tokio::test(start_paused = true)]
+async fn an_edit_outlives_the_dropping_of_its_caller() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let b = be::ok!(b, "B joins")?;
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds this page's appends at the journal")?;
+    let actor = Actor::new(11);
+    let update = actor.typed("detached");
+    let raced = timeout(Duration::ZERO, a.edit(update)).await;
+    let cut_off = raced.is_err();
+    be::sure!(cut_off, "the edit call was cut off while its append waited at the journal")?;
+    drop(a);
+    reached_appends(&f, f.page, 1).await?;
+    drop(b);
+    // Nobody is left holding a session — yet the edit task is between the apply and the store, so the room
+    // must not retire: a reload racing this append would open a room the journal parts from. `open_pages`
+    // lists pages with live sessions, so the proof is E's join below landing in the same room.
+    let e = f.rooms.join(f.page, user()).await;
+    let mut e = be::ok!(e, "E joins while the edit is in flight")?;
+
+    drop(gate);
+    reached_stores(&f, f.page, 1).await?;
+    let event =
+        be::some!(next_within(&mut e).await?, "the newcomer, the only other session now, received the orphaned edit")?;
+    let update = expect_edit(event)?;
+    let actor_e = Actor::new(12);
+    be::ok!(actor_e.apply(update.as_ref()), "and it applies to E's document")?;
+    be::eq!(actor_e.string(), "detached".to_string(), "E holds the edit nobody was told about")?;
+    let one_load = f.journal.loads(f.page) == 1;
+    be::sure!(one_load, "E joined the same room — none was reloaded behind the in-flight append")?;
+
+    let synced = e.sync(&empty_state()).await;
+    let reply = be::ok!(synced, "E syncs the page")?;
+    let fresh = Actor::new(21);
+    be::ok!(fresh.apply(&reply.update), "the sync's answer applies to a fresh document")?;
+    be::eq!(fresh.string(), "detached".to_string(), "and a fresh sync shows the edit")?;
+    Ok(())
+}
+
+/// With edit 1 held at the journal, edit 2 from another session does not reach the journal until the first
+/// append stored; the journal's order is exactly the order the other clients received them in. Catches the
+/// edit lock not held across append.
+#[tokio::test(start_paused = true)]
+async fn the_edit_lock_is_held_across_the_append() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let b = be::ok!(b, "B joins")?;
+    let c = join(&f).await;
+    let mut c = be::ok!(c, "C joins, and reads everything")?;
+
+    let actor_a = Actor::new(71);
+    let actor_b = Actor::new(72);
+    let from_a = actor_a.typed("one");
+    let from_b = actor_b.typed("two");
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds this page's appends at the journal")?;
+    let edit_one = tokio::spawn(async move { a.edit(from_a).await });
+    reached_appends(&f, f.page, 1).await?;
+    let edit_two = tokio::spawn(async move { b.edit(from_b).await });
+    settled(200).await;
+
+    let one_call = f.journal.arrived(f.page) == 1;
+    be::sure!(
+        one_call,
+        "until the release the journal has seen exactly one append call: the second edit waits at the room's edit lock"
+    )?;
+    let two_pending = !edit_two.is_finished();
+    be::sure!(two_pending, "the second edit has not returned while the first holds the lock")?;
+    let quiet = stays_quiet(&mut c).await;
+    be::sure!(quiet, "and the other sessions have heard nothing")?;
+
+    drop(gate);
+    let first_ack = be::ok!(within(edit_one).await?, "edit one runs to its end")?;
+    be::sure!(first_ack.is_ok(), "edit one is acknowledged")?;
+    let second_ack = be::ok!(within(edit_two).await?, "edit two runs to its end")?;
+    be::sure!(second_ack.is_ok(), "edit two is acknowledged")?;
+
+    let event = be::some!(next_within(&mut c).await?, "C receives an edit")?;
+    let got_first = expect_edit(event)?;
+    let event = be::some!(next_within(&mut c).await?, "and the other")?;
+    let got_second = expect_edit(event)?;
+    let stored = f.journal.appends(f.page);
+    let same_order = match (stored.first(), stored.get(1)) {
+        (Some(one), Some(two)) => one.as_slice() == got_first.as_ref() && two.as_slice() == got_second.as_ref(),
+        _ => false,
+    };
+    be::sure!(same_order, "the journal's order is the order the other clients received them in")?;
+    be::ok!(c_actor_apply(&got_first), "the received updates apply")?;
+    be::ok!(c_actor_apply(&got_second), "in that order")?;
+    Ok(())
+}
+
+/// Applies a received update to a fresh actor and returns its view of the text.
+fn c_actor_apply(update: &Arc<[u8]>) -> erris::Result<String> {
+    let actor = Actor::new(73);
+    actor.apply(update.as_ref())?;
+    Ok(actor.string())
+}
+
+/// Holding a page's appends at the journal leaves every other page running: an edit to another page
+/// completes while the first page's edit is still in flight. Catches a lock shared between rooms.
+#[tokio::test(start_paused = true)]
+async fn a_held_append_on_one_page_leaves_the_other_pages_running() -> erris::Result<()> {
+    let f = fixture();
+    let other = PageId::generate();
+    let first = f.rooms.join(f.page, user()).await;
+    let first = be::ok!(first, "A joins page one")?;
+    let second = f.rooms.join(other, user()).await;
+    let second = be::ok!(second, "A joins page two")?;
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds this page's appends at the journal")?;
+    let actor = Actor::new(11);
+    let held = tokio::spawn(async move {
+        let update = actor.typed("held");
+        first.edit(update).await
+    });
+    reached_appends(&f, f.page, 1).await?;
+
+    let actor_two = Actor::new(12);
+    let answered = within(second.edit(actor_two.typed("sibling"))).await?;
+    let refused = answered.err();
+    let accepted = refused.is_none();
+    be::sure!(accepted, "an edit to another page completes while the first page's append is held")?;
+    be::sure!(f.journal.appends(other).len() == 1, "and was stored")?;
+
+    drop(gate);
+    let acked = be::ok!(within(held).await?, "the held edit runs to its end")?;
+    be::sure!(acked.is_ok(), "and page one's edit is acknowledged once its append stores")?;
+    Ok(())
+}
+
+/// Ten joins of one cold room wait on a single, yielding `load` and all answer with the same page. Catches a
+/// load per joiner (with a load that really yields).
+#[tokio::test(start_paused = true)]
+async fn ten_joins_share_one_load_and_answer_with_the_same_page() -> erris::Result<()> {
+    let f = fixture();
+    let actor = Actor::new(71);
+    let shared = actor.typed("shared");
+    f.journal.set_page(f.page, vec![shared]);
+
+    let gate = be::ok!(f.journal.hold_loads(f.page).await, "the test holds this page's loads at the journal")?;
+    let mut handles = Vec::new();
+    for _ in 0..10 {
+        let rooms = Arc::clone(&f.rooms);
+        let page = f.page;
+        handles.push(tokio::spawn(async move { rooms.join(page, user()).await }));
+    }
+    reached_loads(&f, f.page, 1).await?;
+    settled(200).await;
+    let one_load = f.journal.loads(f.page) == 1;
+    be::sure!(one_load, "all ten joins wait on one journal load")?;
+
+    drop(gate);
+    let mut sessions = Vec::new();
+    for handle in handles {
+        let joined = be::ok!(within(handle).await?, "a joining task is answered")?;
+        let session = be::ok!(joined, "its join opens the room")?;
+        sessions.push(session);
+    }
+    be::sure!(f.journal.loads(f.page) == 1, "and the journal was asked exactly once")?;
+    be::eq!(f.rooms.open_pages(), vec![f.page], "one room holds them all")?;
+    be::sure!(sessions.len() == 10, "every join got its own session")?;
+
+    let mut first_state: Option<Vec<u8>> = None;
+    for session in &mut sessions {
+        let synced = session.sync(&empty_state()).await;
+        let reply = be::ok!(synced, "each session syncs the whole page")?;
+        let known = first_state.clone();
+        match known {
+            Some(state) => be::eq!(reply.state, state, "every session answers with the same room state")?,
+            None => {
+                let fresh = Actor::new(72);
+                be::ok!(fresh.apply(&reply.update), "the page applies to a fresh document")?;
+                be::eq!(fresh.string(), "shared".to_string(), "the whole room answers with the journal's page")?;
+                first_state = Some(reply.state);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The opening join is dropped while its load is held: every waiter is answered — with an error or a session,
+/// none hangs — and a later join succeeds. Catches waiters stranded by a cancelled opener.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_opener_frees_the_waiters_and_the_page_reopens() -> erris::Result<()> {
+    let f = fixture();
+    let gate = be::ok!(f.journal.hold_loads(f.page).await, "the test holds this page's loads at the journal")?;
+    let rooms = Arc::clone(&f.rooms);
+    let page = f.page;
+    let opener = tokio::spawn(async move { rooms.join(page, user()).await });
+    reached_loads(&f, f.page, 1).await?;
+
+    let mut waiters = Vec::new();
+    for _ in 0..9 {
+        let rooms = Arc::clone(&f.rooms);
+        let page = f.page;
+        waiters.push(tokio::spawn(async move { rooms.join(page, user()).await }));
+    }
+    settled(200).await;
+
+    opener.abort();
+    drop(gate);
+    let mut answered = 0usize;
+    for waiter in waiters {
+        let joined = be::ok!(within(waiter).await?, "a waiter is answered, not stranded")?;
+        // The contract: an error or a session — the opener never answered the load, so an error is what the
+        // room owes, but either answer frees the joiner, and only a session means the waiter can go on.
+        let a_session = joined.ok().is_some();
+        if a_session {
+            answered += 1;
+        }
+    }
+    let later = f.rooms.join(f.page, user()).await;
+    let _later = be::ok!(later, "a later join opens the page for good")?;
+    be::sure!(f.journal.loads(f.page) == 2, "the later join loaded the page afresh, once")?;
+    let _ = answered;
+    Ok(())
+}
+
+/// A journal whose stored update decodes but will not apply, and a journal that leaves the loaded document
+/// waiting for an update it does not hold: both fail the join and leave no room; after repair the page opens
+/// with the whole content. Catches skipping or tolerating a broken journal.
+#[tokio::test(start_paused = true)]
+async fn a_journal_the_document_cannot_be_built_from_fails_the_join() -> erris::Result<()> {
+    // (a) an update that decodes cleanly and yrs refuses to apply: it parents an item onto a text item.
+    let f = fixture();
+    let good = Actor::new(11).typed("first");
+    let bogus = update_parented_on_a_text_item();
+    f.journal.set_page(f.page, vec![good.clone(), bogus]);
+
+    let failed = f.rooms.join(f.page, user()).await;
+    let report = be::err!(failed, "a page whose stored update will not apply does not open")?;
+    be::contains!(&report.to_string(), "does not apply", "the failure says what was wrong with the page")?;
+    let no_room = f.rooms.open_pages().is_empty();
+    be::sure!(no_room, "the failed load left no room behind")?;
+
+    f.journal.set_page(f.page, vec![good]);
+    let repaired = f.rooms.join(f.page, user()).await;
+    let c = be::ok!(repaired, "after the repair the page opens")?;
+    let synced = c.sync(&empty_state()).await;
+    let reply = be::ok!(synced, "C syncs the whole page")?;
+    let fresh = Actor::new(12);
+    be::ok!(fresh.apply(&reply.update), "and the page applies to a fresh document")?;
+    be::eq!(fresh.string(), "first".to_string(), "whole, as stored")?;
+
+    // (b) a journal missing an update the document waits for: only the second typing of a client is stored,
+    // so the loaded document ends with pending structs.
+    let other = PageId::generate();
+    let author = Actor::new(31);
+    let first_only = author.typed("one");
+    let second_only = author.typed("two");
+    f.journal.set_page(other, vec![second_only.clone()]);
+
+    let failed = f.rooms.join(other, user()).await;
+    let report = be::err!(failed, "a page that loads to a document waiting for updates does not open")?;
+    be::contains!(
+        &report.to_string(),
+        "waiting for updates",
+        "the failure says the journal is missing something the document waits for"
+    )?;
+    let pages = f.rooms.open_pages();
+    let no_room = !pages.contains(&other);
+    be::sure!(no_room, "and that failed load left no room behind either")?;
+
+    let full = vec![first_only, second_only];
+    f.journal.set_page(other, full);
+    let repaired = f.rooms.join(other, user()).await;
+    let d = be::ok!(repaired, "after the journal is made whole, the page opens")?;
+    let synced = d.sync(&empty_state()).await;
+    let reply = be::ok!(synced, "D syncs the whole page")?;
+    let fresh = Actor::new(32);
+    be::ok!(fresh.apply(&reply.update), "and it applies to a fresh document")?;
+    be::eq!(fresh.string(), "onetwo".to_string(), "carrying everything the journal now holds")?;
+    Ok(())
+}
+
+/// A session that stops listening is closed alone, after its own queue fills by event count: it drains what it
+/// had buffered and ends, its later calls answer `Closed`, the others hear its `Left` at that moment, and the
+/// room keeps taking edits. Catches unbounded queues and ghost cursors.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_stops_listening_closes_alone_and_the_others_hear_it() -> erris::Result<()> {
+    let f = fixture_with(Limits { queue: 2, ..Limits::default() });
+    let a = join(&f).await;
+    let mut a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let mut b = be::ok!(b, "B joins — and will never read")?;
+    let c = join(&f).await;
+    let mut c = be::ok!(c, "C joins — and reads everything")?;
+
+    let actor = Actor::new(41);
+    for round in 1..=3 {
+        let took = a.edit(actor.typed("tick")).await;
+        be::sure!(took.is_ok(), "the room keeps acknowledging edits while B stops listening (round {round})")?;
+        let event = be::some!(next_within(&mut c).await?, "C receives every edit (round {round})")?;
+        let _update = expect_edit(event)?;
+    }
+    let event = be::some!(next_within(&mut c).await?, "C hears B leave at the moment the room closed it")?;
+    expect_left(event, b.conn())?;
+    let event = be::some!(next_within(&mut a).await?, "and so does the editor")?;
+    expect_left(event, b.conn())?;
+
+    let first = be::some!(next_within(&mut b).await?, "B still holds the first event it buffered")?;
+    let _update = expect_edit(first)?;
+    let second = be::some!(next_within(&mut b).await?, "B still holds the second, and only those two")?;
+    let _update = expect_edit(second)?;
+    let ended = next_within(&mut b).await?;
+    be::sure!(ended.is_none(), "the closed session's stream ends after what it had buffered")?;
+
+    let late = Actor::new(43).typed("late");
+    let refused = b.edit(late).await.err();
+    let closed = matches!(refused, Some(Refusal::Closed));
+    be::sure!(closed, "the closed session is refused Closed")?;
+
+    let took = a.edit(actor.typed("after")).await;
+    be::sure!(took.is_ok(), "the room goes on acknowledging edits")?;
+    let event = be::some!(next_within(&mut c).await?, "and C still receives them all")?;
+    let _update = expect_edit(event)?;
+    Ok(())
+}
+
+/// A queue that overflows by BYTES — long before the event count — closes that one session alone, with the
+/// same `Left` to the others, and the room goes on. Catches an event-count-only queue bound.
+#[tokio::test(start_paused = true)]
+async fn a_session_whose_queue_overflows_in_bytes_closes_alone() -> erris::Result<()> {
+    let f = fixture_with(Limits { queue: 64, queue_bytes: 5_000, ..Limits::default() });
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins, and announces where it is")?;
+    let b = join(&f).await;
+    let mut b = be::ok!(b, "B joins — and will never read")?;
+    let c = join(&f).await;
+    let mut c = be::ok!(c, "C joins — and reads everything")?;
+
+    let big = vec![b'z'; 3_000];
+    let took = a.presence(big.clone()).await;
+    be::sure!(took.is_ok(), "the first fat presence is sent (B queues 3000 bytes, under the limit)")?;
+    let event = be::some!(next_within(&mut c).await?, "C receives the first presence")?;
+    let _payload = expect_presence(event, a.conn())?;
+    let took = a.presence(big).await;
+    be::sure!(took.is_ok(), "the second fat presence is sent too — B's queue passes the byte limit, not the count")?;
+    let event = be::some!(next_within(&mut c).await?, "C receives it")?;
+    let _payload = expect_presence(event, a.conn())?;
+    let event = be::some!(next_within(&mut c).await?, "C hears B leave at that moment")?;
+    expect_left(event, b.conn())?;
+
+    let buffered = be::some!(next_within(&mut b).await?, "B still holds the first presence it buffered")?;
+    let _payload = expect_presence(buffered, a.conn())?;
+    let ended = next_within(&mut b).await?;
+    be::sure!(ended.is_none(), "the byte-closed session's stream ends after what it had buffered")?;
+    let refused = b.presence(b"late".to_vec()).await.err();
+    let closed = matches!(refused, Some(Refusal::Closed));
+    be::sure!(closed, "the byte-closed session is refused Closed")?;
+
+    let actor = Actor::new(41);
+    let took = a.edit(actor.typed("on")).await;
+    be::sure!(took.is_ok(), "the room goes on taking edits")?;
+    let event = be::some!(next_within(&mut c).await?, "and C still receives them")?;
+    let _update = expect_edit(event)?;
+    Ok(())
+}
+
+/// B changes its presence and then leaves while C joins; whichever order the two tasks run in, C never ends
+/// with a presence of B after B's `Left` — its greeting is queued before anything later can fan out to it.
+/// Catches a greeting queued outside the lock.
+#[tokio::test(start_paused = true)]
+async fn a_joiner_is_greeted_before_any_later_presence_or_leave() -> erris::Result<()> {
+    for greet_first in [true, false] {
+        let f = fixture();
+        let a = join(&f).await;
+        let _a = be::ok!(a, "A joins")?;
+        let b = join(&f).await;
+        let b = be::ok!(b, "B joins")?;
+        let b_conn = b.conn();
+        let took = b.presence(b"b1".to_vec()).await;
+        be::sure!(took.is_ok(), "B announces where it is")?;
+
+        let rooms = Arc::clone(&f.rooms);
+        let page = f.page;
+        // The two spawn orders are the two total orders this (current-thread) runtime can force: C joining
+        // first, or B moving and leaving first.
+        let (joiner, mover) = if greet_first {
+            let joiner = tokio::spawn(async move { rooms.join(page, user()).await });
+            let mover = tokio::spawn(async move {
+                let took = b.presence(b"b2".to_vec()).await;
+                be::sure!(took.is_ok(), "B changes where it is")?;
+                drop(b);
+                Ok(())
+            });
+            (joiner, mover)
+        } else {
+            let mover = tokio::spawn(async move {
+                let took = b.presence(b"b2".to_vec()).await;
+                be::sure!(took.is_ok(), "B changes where it is")?;
+                drop(b);
+                Ok(())
+            });
+            let joiner = tokio::spawn(async move { rooms.join(page, user()).await });
+            (joiner, mover)
+        };
+        let joined = be::ok!(within(joiner).await?, "C's join is answered")?;
+        let mut c = be::ok!(joined, "C joins while B moves and leaves")?;
+        let moved = within(mover).await?;
+        let moved = be::ok!(moved, "B's move-and-leave task completes")?;
+        let refused = moved.err();
+        be::sure!(refused.is_none(), "B changed where it is and left in order")?;
+
+        let events = drain(&mut c).await;
+        let left_at = events.iter().rposition(|event| matches!(event, Event::Left { conn } if *conn == b_conn));
+        let last_presence_at =
+            events.iter().rposition(|event| matches!(event, Event::Presence { conn, .. } if *conn == b_conn));
+        let ordered = match (left_at, last_presence_at) {
+            (Some(left), Some(presence)) => presence < left,
+            _ => true,
+        };
+        be::sure!(ordered, "C never ends with a presence of B after B's Left (greet-first = {greet_first})")?;
+    }
+    Ok(())
+}
+
+/// A room holding an edit in flight is not unloaded, not even by every session leaving — and a session
+/// closed for slowness still holds the room through its drop. The newcomer that joins meanwhile lands in the
+/// same room and sees the edit once it stores. Catches unloading a room with an edit in flight.
+#[tokio::test(start_paused = true)]
+async fn an_edit_in_flight_holds_the_room_and_a_newcomer_sees_it() -> erris::Result<()> {
+    let f = fixture_with(Limits { queue: 2, ..Limits::default() });
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let b = be::ok!(b, "B joins — and will stop reading")?;
+    let c = join(&f).await;
+    let c = be::ok!(c, "C joins — and reads everything")?;
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds this page's appends at the journal")?;
+    let actor = Actor::new(11);
+    let editor = tokio::spawn(async move {
+        let update = actor.typed("held");
+        a.edit(update).await
+    });
+    reached_appends(&f, f.page, 1).await?;
+
+    // B announces until A — deep in its append, never reading — fills its little queue and is closed for
+    // slowness; its session value stays alive inside the edit task.
+    for round in 1..=3 {
+        let took = b.presence(format!("p{round}").into_bytes()).await;
+        be::sure!(took.is_ok(), "B keeps announcing (round {round})")?;
+    }
+
+    // Everyone else leaves; the room stands on its live session and its in-flight edit alone.
+    drop(b);
+    drop(c);
+    let d = join(&f).await;
+    let mut d = be::ok!(d, "D joins while the old members are gone and the edit is in flight")?;
+    let one_room = f.journal.loads(f.page) == 1;
+    be::sure!(one_room, "D entered the same room — the room with an edit in flight was never unloaded or reloaded")?;
+
+    drop(gate);
+    let acked = be::ok!(within(editor).await?, "the held edit runs to its end")?;
+    be::sure!(acked.is_ok(), "and is acknowledged")?;
+
+    let mut saw_held = false;
+    for _ in 0..8 {
+        let arrived = timeout(PATIENCE, d.next()).await;
+        match arrived.ok() {
+            Some(Some(event)) => {
+                if expect_edit(event).is_ok() {
+                    saw_held = true;
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    be::sure!(saw_held, "D, who joined while the edit was in flight, receives it after the release")?;
+    Ok(())
+}
+
+/// A join racing the last leave, in both orders that can be forced: afterwards one room serves the page, the
+/// joiner's edit reaches those who come after, and `open_pages()` lists the page once. The leave-before-join
+/// order also closes the old room with a session still inside it — the stale room's removal must never touch
+/// the successor's registry entry. Catches two live rooms for one page.
+#[tokio::test(start_paused = true)]
+async fn a_join_racing_the_last_leave_leaves_one_room() -> erris::Result<()> {
+    // Order one: the joiner is in the room before the last session leaves — the room must stand.
+    {
+        let f = fixture();
+        let a = join(&f).await;
+        let a = be::ok!(a, "A joins")?;
+        let actor = Actor::new(81);
+        let took = a.edit(actor.typed("kept")).await;
+        be::sure!(took.is_ok(), "A's edit is journaled")?;
+        let j = f.rooms.join(f.page, user()).await;
+        let j = be::ok!(j, "J joins while A holds the room")?;
+        drop(a);
+        settled(20).await;
+        let one_load = f.journal.loads(f.page) == 1;
+        be::sure!(one_load, "A's leave unloaded nothing: the room J joined was never replaced")?;
+
+        let early = f.rooms.join(f.page, user()).await;
+        let mut early = be::ok!(early, "E joins before J's edit")?;
+        let actor_j = Actor::new(82);
+        let took = j.edit(actor_j.typed("added")).await;
+        be::sure!(took.is_ok(), "J's edit is acknowledged")?;
+        let event = be::some!(next_within(&mut early).await?, "the edit reaches the session that joined alongside")?;
+        let update = expect_edit(event)?;
+        let witness = Actor::new(83);
+        be::ok!(witness.apply(&update), "and it applies")?;
+        be::eq!(witness.string(), "added".to_string(), "as the text J typed into the page")?;
+
+        let t3 = f.rooms.join(f.page, user()).await;
+        let t3 = be::ok!(t3, "T joins after J's edit")?;
+        let synced = t3.sync(&empty_state()).await;
+        let reply = be::ok!(synced, "T syncs the whole page")?;
+        be::ok!(witness.apply(&reply.update), "the full page applies to the witness")?;
+        be::eq!(witness.string(), "keptadded".to_string(), "so the joiner's edit reached those who come after")?;
+        be::eq!(f.rooms.open_pages(), vec![f.page], "and exactly one room stands for the page")?;
+        drop(j);
+        drop(early);
+        drop(t3);
+        settled(20).await;
+        let gone = f.rooms.open_pages().is_empty();
+        be::sure!(gone, "one room, and it leaves when its people do")?;
+    }
+
+    // Order two: the last session goes first (its room even closes around it), the next join loads behind it.
+    {
+        let f = fixture();
+        let a = join(&f).await;
+        let a = be::ok!(a, "A joins")?;
+        let actor = Actor::new(91);
+        let took = a.edit(actor.typed("kept")).await;
+        be::sure!(took.is_ok(), "A's edit is journaled")?;
+        f.journal.fail_next_append();
+        let doomed = a.edit(actor.typed("doomed")).await.err();
+        let refused = matches!(doomed, Some(Refusal::NotStored(_)));
+        be::sure!(refused, "a failed append closes the room around A")?;
+
+        let gate = be::ok!(f.journal.hold_loads(f.page).await, "the test holds this page's loads at the journal")?;
+        let rooms = Arc::clone(&f.rooms);
+        let page = f.page;
+        let j = tokio::spawn(async move { rooms.join(page, user()).await });
+        reached_loads(&f, f.page, 2).await?;
+        // The last value of the closed room drops while the successor is mid-load; its leave may remove
+        // nothing that is not its own room's.
+        drop(a);
+        settled(50).await;
+        drop(gate);
+        let joined = be::ok!(within(j).await?, "J's join is answered")?;
+        let j = be::ok!(joined, "J opens the page afresh")?;
+        let one_room = f.journal.loads(f.page) == 2;
+        be::sure!(one_room, "the successor loaded once, and the stale room's leave unloaded nothing of it")?;
+
+        let actor_j = Actor::new(92);
+        let took = j.edit(actor_j.typed("added")).await;
+        be::sure!(took.is_ok(), "J's edit is acknowledged")?;
+        let t3 = f.rooms.join(f.page, user()).await;
+        let t3 = be::ok!(t3, "T joins after J's edit")?;
+        let synced = t3.sync(&empty_state()).await;
+        let reply = be::ok!(synced, "T syncs the whole page")?;
+        let witness = Actor::new(93);
+        be::ok!(witness.apply(&reply.update), "and the page applies to a witness")?;
+        be::eq!(witness.string(), "keptadded".to_string(), "with the joiner's edit on top of the journal's page")?;
+        be::eq!(f.rooms.open_pages(), vec![f.page], "and the page is listed once")?;
+        drop(j);
+        drop(t3);
+        settled(20).await;
+        let gone = f.rooms.open_pages().is_empty();
+        be::sure!(gone, "and it leaves when its people do")?;
+    }
+    Ok(())
+}
+
+/// After everyone leaves — including two sessions that closed each other by filling their queues — the
+/// registry is empty: slow-closed sessions still count until dropped, and their drops are what retire the
+/// room. Catches a leaked room.
+#[tokio::test(start_paused = true)]
+async fn nobody_leaves_a_room_behind_not_even_slow_closed_sessions() -> erris::Result<()> {
+    let f = fixture_with(Limits { queue: 1, ..Limits::default() });
+    let slow_one = join(&f).await;
+    let slow_one = be::ok!(slow_one, "the first slow client joins")?;
+    let slow_two = join(&f).await;
+    let slow_two = be::ok!(slow_two, "the second slow client joins")?;
+
+    let took = slow_one.presence(b"x".to_vec()).await;
+    be::sure!(took.is_ok(), "the first announces; it fills the second's one-event queue")?;
+    let took = slow_two.presence(b"y".to_vec()).await;
+    be::sure!(took.is_ok(), "the second announces; the first's queue is now full too")?;
+    let took = slow_one.presence(b"z".to_vec()).await;
+    be::sure!(took.is_ok(), "the first announces again — the second's queue overflows and closes it")?;
+    // The second's `Left` cannot fit the first's full queue either: the first closes as equally deaf, and so
+    // the two slow clients have closed each other out of the room.
+    let refused = slow_two.edit(Vec::new()).await.err();
+    let closed = matches!(refused, Some(Refusal::Closed));
+    be::sure!(closed, "the second is closed to its calls")?;
+    let refused = slow_one.edit(Vec::new()).await.err();
+    let closed = matches!(refused, Some(Refusal::Closed));
+    be::sure!(closed, "the first is closed to its calls by the deaf cascade")?;
+
+    // Both are closed, yet the room stands: closed-for-slowness sessions still count until they are dropped.
+    let open = f.rooms.open_pages();
+    be::eq!(open, vec![f.page], "the room lives as long as its dropped-not-yet session values do")?;
+
+    drop(slow_one);
+    drop(slow_two);
+    settled(20).await;
+    let empty = f.rooms.open_pages().is_empty();
+    be::sure!(empty, "with every session value dropped, no room stands for the page")?;
+    Ok(())
+}
+
+/// Input checks at the doors of `presence` and `sync`: an oversized presence and an oversized state vector
+/// answer `TooLarge`, bytes that are no state vector answer `Malformed`, and a closed room answers `Closed`
+/// to every one of them. Catches missing input checks.
+#[tokio::test(start_paused = true)]
+async fn presences_and_syncs_past_the_limits_or_no_good_are_refused() -> erris::Result<()> {
+    let f = fixture_with(Limits { max_update_bytes: 64, max_presence_bytes: 8, queue: 16, queue_bytes: 1_048_576 });
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let b = be::ok!(b, "B joins")?;
+
+    let refused = b.presence(vec![0_u8; 9]).await.err();
+    let too_large = matches!(refused, Some(Refusal::TooLarge { limit }) if limit == 8);
+    be::sure!(too_large, "a presence past the limit is refused TooLarge naming the limit")?;
+    let took = b.presence(vec![0_u8; 8]).await;
+    be::sure!(took.is_ok(), "a presence at the limit is taken")?;
+
+    let refused = b.sync(&[0xf_u8; 70]).await.err();
+    let too_large = matches!(refused, Some(Refusal::TooLarge { limit }) if limit == 64);
+    be::sure!(too_large, "a state vector past the update limit is refused TooLarge")?;
+    let junk = vec![0xff_u8, 0xff, 0xff, 0xff, 0xff];
+    let refused = b.sync(&junk).await.err();
+    let malformed = matches!(refused, Some(Refusal::Malformed));
+    be::sure!(malformed, "bytes that are no state vector are refused Malformed")?;
+    let synced = b.sync(&empty_state()).await;
+    be::sure!(synced.is_ok(), "a real state vector is answered")?;
+
+    f.journal.fail_next_append();
+    let actor = Actor::new(11);
+    let refused = a.edit(actor.typed("doomed")).await.err();
+    let refused = matches!(refused, Some(Refusal::NotStored(_)));
+    be::sure!(refused, "a failed append closes the room")?;
+    let refused = b.presence(b"x".to_vec()).await.err();
+    let closed = matches!(refused, Some(Refusal::Closed));
+    be::sure!(closed, "presence to a closed room answers Closed")?;
+    let refused = b.sync(&empty_state()).await.err();
+    let closed = matches!(refused, Some(Refusal::Closed));
+    be::sure!(closed, "sync to a closed room answers Closed")?;
+    let refused = b.edit(b"x".to_vec()).await.err();
+    let closed = matches!(refused, Some(Refusal::Closed));
+    be::sure!(closed, "and so does edit")?;
+    Ok(())
+}
+
+// ---- carried over from the crate's first contract, where it still describes this one ----
 
 /// A's edit reaches B as `Event::Edit` and A's own queue stays empty. Catches the sender's echo, and a room
 /// that never broadcasts.
@@ -290,11 +1107,11 @@ async fn a_page_survives_the_room_emptying_and_reloads_from_the_journal() -> err
     drop(b);
     let unloaded = f.rooms.open_pages().is_empty();
     be::sure!(unloaded, "the room unloaded once nobody was in it")?;
-    be::sure!(f.journal.loads() == 1, "the open room loaded the journal exactly once")?;
+    be::sure!(f.journal.loads(f.page) == 1, "the open room loaded the journal exactly once")?;
 
     let c = join(&f).await;
     let c = be::ok!(c, "C joins after everybody left")?;
-    be::sure!(f.journal.loads() == 2, "the fresh join loaded the journal again, exactly once")?;
+    be::sure!(f.journal.loads(f.page) == 2, "the fresh join loaded the journal again, exactly once")?;
 
     let synced = c.sync(&empty_state()).await;
     let reply = be::ok!(synced, "C syncs the whole page")?;
@@ -385,13 +1202,14 @@ async fn bytes_that_are_no_update_are_refused_and_recorded_nowhere() -> erris::R
 /// passes. Catches a missing size check.
 #[tokio::test(start_paused = true)]
 async fn an_update_past_the_size_limit_is_refused_and_stored_nowhere() -> erris::Result<()> {
-    let f = fixture_with(Limits { max_update_bytes: 512, max_presence_bytes: 4_096, queue: 16 });
+    let f = fixture_with(Limits { max_update_bytes: 512, ..Limits::default() });
     let a = join(&f).await;
     let a = be::ok!(a, "A joins")?;
 
     let actor = Actor::new(11);
     let big = actor.typed(&"x".repeat(2_000));
-    be::sure!(big.len() > 512, "the test's update really is past the limit")?;
+    let over = big.len() > 512;
+    be::sure!(over, "the test's update really is past the limit")?;
     let refused = a.edit(big).await.err();
     let too_large = matches!(refused, Some(Refusal::TooLarge { limit }) if limit == 512);
     be::sure!(too_large, "an update past the limit is refused TooLarge naming the limit")?;
@@ -399,7 +1217,8 @@ async fn an_update_past_the_size_limit_is_refused_and_stored_nowhere() -> erris:
     let nothing_stored = f.journal.append_count() == 0;
     be::sure!(nothing_stored, "the refused update never reached the journal")?;
 
-    let small = a.edit(actor.typed("fits")).await;
+    let fits = Actor::new(12).typed("fits");
+    let small = a.edit(fits).await;
     be::sure!(small.is_ok(), "an update within the limit is still taken")?;
     Ok(())
 }
@@ -420,12 +1239,12 @@ async fn a_corrupt_stored_update_fails_the_join_and_leaves_no_room() -> erris::R
 
     let no_room = f.rooms.open_pages().is_empty();
     be::sure!(no_room, "the failed load left no room behind")?;
-    be::sure!(f.journal.loads() == 1, "the failed join loaded the journal once")?;
+    be::sure!(f.journal.loads(f.page) == 1, "the failed join loaded the journal once")?;
 
     f.journal.set_page(f.page, vec![good]);
     let repaired = f.rooms.join(f.page, user()).await;
     let c = be::ok!(repaired, "after the repair the page opens")?;
-    be::sure!(f.journal.loads() == 2, "the next join asks the journal again")?;
+    be::sure!(f.journal.loads(f.page) == 2, "the next join asks the journal again")?;
 
     let synced = c.sync(&empty_state()).await;
     let reply = be::ok!(synced, "C syncs the whole page")?;
@@ -433,69 +1252,6 @@ async fn a_corrupt_stored_update_fails_the_join_and_leaves_no_room() -> erris::R
     be::ok!(fresh.apply(&reply.update), "and it applies to a fresh document")?;
     be::eq!(fresh.string(), "first".to_string(), "the repaired page is the page that was stored")?;
     be::eq!(f.rooms.open_pages(), vec![f.page], "the room stands open now")?;
-    Ok(())
-}
-
-/// Ten joins of one empty room share a single journal load. Catches a load per joiner.
-#[tokio::test(start_paused = true)]
-async fn ten_concurrent_joins_load_an_empty_room_once() -> erris::Result<()> {
-    let f = fixture();
-    let mut handles = Vec::new();
-    for _ in 0..10 {
-        let rooms = Arc::clone(&f.rooms);
-        let page = f.page;
-        handles.push(tokio::spawn(async move { rooms.join(page, user()).await }));
-    }
-    let mut sessions = Vec::new();
-    for handle in handles {
-        let joined = be::ok!(handle.await, "a joining task runs")?;
-        sessions.push(be::ok!(joined, "its join opens the room")?);
-    }
-
-    be::sure!(f.journal.loads() == 1, "ten joins of an empty room load the journal exactly once")?;
-    be::eq!(f.rooms.open_pages(), vec![f.page], "and one room holds them all")?;
-    be::sure!(sessions.len() == 10, "every join got its own session")?;
-    Ok(())
-}
-
-/// A session that stops listening is closed alone, after its own queue fills: its `next` ends on the events it
-/// had already buffered, its later calls answer `Closed`, and the room keeps taking edits for everybody else.
-/// Catches a slow client blocking the room, or the room falling instead of the slow one.
-#[tokio::test(start_paused = true)]
-async fn a_session_that_stops_listening_closes_alone() -> erris::Result<()> {
-    let f = fixture_with(Limits { max_update_bytes: 1_048_576, max_presence_bytes: 4_096, queue: 2 });
-    let a = join(&f).await;
-    let a = be::ok!(a, "A joins")?;
-    let b = join(&f).await;
-    let mut b = be::ok!(b, "B joins — and will never read")?;
-    let c = join(&f).await;
-    let mut c = be::ok!(c, "C joins — and reads everything")?;
-
-    let actor = Actor::new(41);
-    for round in 1..=4 {
-        let took = a.edit(actor.typed("tick")).await;
-        be::sure!(took.is_ok(), "the room keeps acknowledging edits while B stops listening (round {round})")?;
-        let event = be::some!(next_within(&mut c).await?, "C receives every edit (round {round})")?;
-        let _update = expect_edit(event)?;
-    }
-
-    let first = be::some!(next_within(&mut b).await?, "B still holds the first event it buffered")?;
-    let _update = expect_edit(first)?;
-    let second = be::some!(next_within(&mut b).await?, "B still holds the second, and only those two")?;
-    let _update = expect_edit(second)?;
-    let ended = timeout(PATIENCE, b.next()).await;
-    let drained = ended.as_ref().is_ok_and(|event| event.is_none());
-    be::sure!(drained, "the closed session's stream ends after what it had buffered")?;
-
-    let late = actor.typed("late");
-    let refused = b.edit(late).await.err();
-    let closed = matches!(refused, Some(Refusal::Closed));
-    be::sure!(closed, "the closed session is refused Closed")?;
-
-    let took = a.edit(actor.typed("after")).await;
-    be::sure!(took.is_ok(), "the room goes on acknowledging edits")?;
-    let event = be::some!(next_within(&mut c).await?, "and C still receives them all")?;
-    let _update = expect_edit(event)?;
     Ok(())
 }
 
