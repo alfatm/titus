@@ -35,6 +35,7 @@ axum = "0.8"
 base64 = "0.23"
 blake3 = { version = "1.8", default-features = false, features = ["std", "pure"] }
 clap = { version = "4", features = ["derive"] }
+collab = { path = "backend/crates/collab" }
 db = { path = "backend/crates/db" }
 # `serde_json`: envstruct 2.0.0 does not compile without it.
 envstruct = { version = "2.0.0", default-features = false, features = ["serde_json"] }
@@ -45,9 +46,8 @@ generated-api = { path = "backend/crates/generated-api" }
 getrandom = { version = "0.4", features = ["std"] }
 model = { path = "backend/crates/model" }
 oidc = { path = "backend/crates/oidc" }
-parking_lot = { version = "0.12", default-features = false }
-reqwest = { version = "0.13", default-features = false, features = ["form", "rustls-no-provider"] }
-rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+parking_lot = "0.12"
+reqwest = { version = "0.13", default-features = false, features = ["form", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs"] }
@@ -61,3 +61,4 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 treat = { version = "0.28.1", features = ["axum", "rpc-server"] }
 uuid = { version = "1", features = ["v4"] }
+yrs = { version = "0.28", default-features = false }

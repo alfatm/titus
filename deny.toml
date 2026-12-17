@@ -36,12 +36,21 @@ name = "envstruct_derive"
 allow = ["MPL-2.0"]
 
 [advisories]
+# Unmaintained advisories must be seen at any depth in the graph, not only at the workspace edge (cargo-deny's
+# default): the ignore below covers `smallstr`, which arrives only through `yrs`, and under the default it would
+# never be encountered, so the gate would reject the entry instead of proving it still carries its weight.
+unmaintained = "all"
 # Deny on any known vulnerability; an ignore carries a reason and a removal plan.
 # An ignore that matches no advisory in the graph fails the gate: the crate it covered has left, so the entry goes
 # too, rather than staying to silence a later advisory under the same id. cargo-deny's default only warns, which
 # `--log-level error` hides.
 unused-ignored-advisory = "deny"
-ignore = []
+ignore = [
+    # RUSTSEC-2026-0215: `smallstr` is unmaintained (an INFO notice, no known flaw). It arrives only through `yrs`,
+    # which keeps a text item's string in it; every release of `yrs` depends on it. Removal plan: drop the entry
+    # when `yrs` moves off the crate. Id-only: a vulnerability advisory against it still fails.
+    "RUSTSEC-2026-0215",
+]
 
 [sources]
 # crates.io only: unknown registries and git dependencies are denied outright.
