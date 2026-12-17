@@ -1,0 +1,202 @@
+// The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72) minus math spans,
+// date and person chips, comment marks and block-link mentions (the last lives in offidia's ui-block-menu.js, not
+// in the files this lane ports). It is the only file of the model that touches the DOM, and it needs a browser or
+// jsdom at call time; `htmlToText` and `textToHtml` stay DOM-free on purpose.
+
+import { tagEnd } from './caret-map';
+import { validColor } from './schema';
+
+/** offidia's `INLINE_OK` (core-sanitize.js:9). */
+const INLINE_OK = new Set(['B', 'I', 'U', 'S', 'CODE', 'A', 'MARK', 'BR', 'SPAN']);
+
+/** offidia's `RENAME` (core-sanitize.js:10). */
+const RENAME: Readonly<Record<string, string>> = { STRONG: 'B', EM: 'I', STRIKE: 'S', DEL: 'S', INS: 'U' };
+
+/** offidia's `DROP` (core-sanitize.js:11-12): these go away with their whole subtree. */
+const DROP = new Set([
+	'SCRIPT',
+	'STYLE',
+	'IFRAME',
+	'OBJECT',
+	'EMBED',
+	'TEMPLATE',
+	'NOSCRIPT',
+	'META',
+	'LINK',
+	'TITLE',
+	'HEAD',
+	'SVG',
+	'MATH',
+	'CANVAS',
+	'VIDEO',
+	'AUDIO',
+	'IMG',
+	'PICTURE',
+	'INPUT',
+	'TEXTAREA',
+	'SELECT',
+	'BUTTON',
+	'FORM'
+]);
+
+/** offidia's `safeHref` (core-sanitize.js:13-20): keep web/mail/tel/fragment URLs, block `javascript:` and
+ * friends, upgrade a bare `example.com/…` to https, keep relative paths. The value is first normalised the
+ * way the URL parser reads it (tabs and newlines out, surrounding control characters off), because a scheme
+ * can hide them: `java&#9;script:` is `javascript:` to the parser. A backslash anywhere is a slash to the
+ * parser (`\\evil.com` reaches the net), so it is refused outright. */
+export function safeHref(href: string): string | undefined {
+	const v = href.replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
+	if (!v) return undefined;
+	if (v.includes('\\')) return undefined;
+	if (/^(https?:|mailto:|tel:|#)/i.test(v)) return v;
+	if (/^[a-z][\w+.-]*:/i.test(v)) return undefined;
+	if (/^[\w-]+(\.[\w-]+)+(\/|$)/i.test(v)) return 'https://' + v;
+	return v;
+}
+
+function cleanTree(parent: Node): void {
+	for (const child of Array.from(parent.childNodes)) {
+		if (child.nodeType === 3) continue;
+		if (child.nodeType !== 1) {
+			child.remove();
+			continue;
+		}
+		const node = child as Element; // the nodeType checks above leave elements only
+		// compared upper-cased: an element inside foreign content (`<svg><script>`) keeps the source's case
+		const name = node.nodeName.toUpperCase();
+		if (DROP.has(name)) {
+			node.remove();
+			continue;
+		}
+		cleanTree(node);
+		const tag = RENAME[name] ?? name;
+		const href = tag === 'A' ? safeHref(node.getAttribute('href') ?? '') : undefined;
+		const color = tag === 'SPAN' ? validColor(node.getAttribute('data-color')) : undefined;
+		// A page mention (`#p/<id>`) keeps `data-page` only when it matches the href (core-sanitize.js:48).
+		const page =
+			href !== undefined && href.startsWith('#p/') && node.getAttribute('data-page') === href.slice(3)
+				? href.slice(3)
+				: undefined;
+		if (!INLINE_OK.has(tag) || (tag === 'A' && href === undefined) || (tag === 'SPAN' && color === undefined)) {
+			node.replaceWith(...node.childNodes);
+			continue;
+		}
+		// Empty shells left by splitting a block (`<b></b>`) are dropped (core-sanitize.js:53).
+		if (tag !== 'BR' && !node.textContent && !node.querySelector('br')) {
+			node.remove();
+			continue;
+		}
+		// Rebuild the element from nothing but the allowed tag and attributes: everything else is gone. Built in
+		// the node's own (inert) document, never the live page's.
+		const fresh = (node.ownerDocument ?? document).createElement(tag);
+		if (href !== undefined) fresh.setAttribute('href', href);
+		if (color !== undefined) fresh.setAttribute('data-color', color);
+		if (page !== undefined) fresh.setAttribute('data-page', page);
+		fresh.append(...node.childNodes);
+		node.replaceWith(fresh);
+	}
+}
+
+/** The one inert document the parses happen in, made on first use (never the live page's). */
+let inert: Document | undefined;
+
+/**
+ * The canonical inline form of `html` (offidia's `sanitizeInline`, core-sanitize.js:64-72): zero-width spaces
+ * stripped, tags unwrapped, renamed or dropped, links and colours filtered, empty shells removed, a lone `<br>`
+ * collapsed to the empty string. Sanitising its own output again changes nothing.
+ */
+export function sanitizeInline(html: string): string {
+	const src = html.replace(/\u200b/g, '');
+	// The shortcut only where the parse would give the string back unchanged: no tag, no entity, nothing the
+	// serializer escapes (`>`, U+00A0) and no line break (written as `<br>` below).
+	if (!/[<&>\u00a0\r\n]/.test(src)) return src;
+	// Parsed into an inert document, never the live page: in the page, `<img src=x onerror=…>` would load and
+	// run its handler during the parse, before `cleanTree` ever saw it (offidia parses inertly for the same
+	// reason, core-sanitize.js:2).
+	if (inert === undefined) inert = document.implementation.createHTMLDocument('');
+	const root = inert.createElement('div');
+	root.innerHTML = src;
+	cleanTree(root);
+	// A raw line break in a text node shows as one (the blocks are `white-space: pre-wrap`, as offidia's); the
+	// canonical form writes it as `<br>`, the form `textToHtml` gives. Attributes hold none: `safeHref` strips
+	// them and the other two attributes are checked names.
+	const out = root.innerHTML.replace(/\r\n?|\n/g, '<br>');
+	return out === '<br>' ? '' : out;
+}
+
+/** Entities the canonical output of `sanitizeInline` can carry (the HTML serializer escapes `& < > \u{a0}` in
+ * text and `& < "` in attributes); offidia decodes with `textContent`, this decodes the same set by hand so the
+ * function works outside a DOM. */
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+	amp: '&',
+	lt: '<',
+	gt: '>',
+	quot: '"',
+	apos: "'",
+	nbsp: '\u00a0'
+};
+
+/** A numeric character reference decoded the way the HTML spec decodes one: 0, a surrogate and anything
+ * past U+10FFFF (a digit run too long to be a number included) become U+FFFD. The caret map counts the
+ * same value as the one character U+FFFD is, so both walks read a peer's string the same way. */
+function fromCodePoint(cp: number): string {
+	return cp >= 1 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
+}
+
+function decodeEntities(s: string): string {
+	// A body of at most 31 characters, the window the caret map looks in, so the two walks read alike.
+	return s.replace(/&(#[xX][0-9a-fA-F]{1,29}|#\d{1,30}|[a-zA-Z][a-zA-Z0-9]{0,30});/g, (whole, body: string) => {
+		if (body.startsWith('#x') || body.startsWith('#X')) {
+			return fromCodePoint(Number.parseInt(body.slice(2), 16));
+		}
+		if (body.startsWith('#')) {
+			return fromCodePoint(Number.parseInt(body.slice(1), 10));
+		}
+		// `Object.hasOwn`: a peer's `&constructor;` names no entity, and the lookup must not find one
+		// on `Object.prototype`
+		return Object.hasOwn(NAMED_ENTITIES, body) ? NAMED_ENTITIES[body] : whole;
+	});
+}
+
+/** The plain text of an HTML fragment (offidia's `htmlToText`, core-sanitize.js:73-77): `<br>` becomes `\n`,
+ * tags go away, entities decode. One linear scan — a peer's unclosed tag or quote must not make it quadratic
+ * (the tag scan is `tagEnd`'s, shared with the caret map). */
+export function htmlToText(html: string): string {
+	let out = '';
+	let i = 0;
+	while (i < html.length) {
+		if (html[i] === '<') {
+			const end = tagEnd(html, i);
+			if (/^<br[\s/>]/i.test(html.slice(i, end))) out += '\n';
+			i = end;
+			continue;
+		}
+		// the text run up to the next tag, its entities decoded within it: an entity a tag splits
+		// (`&am<b></b>p;`) is no entity, as the browser reads it
+		let run = i;
+		while (run < html.length && html[run] !== '<') run++;
+		out += decodeEntities(html.slice(i, run));
+		i = run;
+	}
+	return out;
+}
+
+/** What the HTML serializer escapes in a text node: `& < >` and U+00A0, and not `"`. */
+const HTML_ESCAPES: Readonly<Record<string, string>> = {
+	'&': '&amp;',
+	'<': '&lt;',
+	'>': '&gt;',
+	'\u00a0': '&nbsp;'
+};
+
+/**
+ * The HTML of a plain string: the exact form `sanitizeInline` gives for the same text — the serializer's
+ * escapes, and each newline standing as the break the editor writes for one (`\n` → `<br>`). A code
+ * block stores its text here, tagless, so a conversion between code and a rich type only has to add or
+ * remove the formatting tags around it and never rewrite the text itself.
+ */
+export function textToHtml(text: string): string {
+	return text
+		.replace(/[&<>\u00a0]/g, (c) => HTML_ESCAPES[c] ?? c)
+		.replace(/\n/g, '<br>');
+}
