@@ -1,0 +1,94 @@
+/**
+ * The caret map between an HTML string and offidia's plain-text offsets (`<br>` counts 0, an entity counts its
+ * decoded text, `caretOffset` in core-caret.js:13-24). The mutations these catch: counting `<br>` as one
+ * character, counting the raw `&amp;` instead of the single character it decodes to, or a boundary rule that
+ * jumps over a tag instead of resting the caret at the end of the text run.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { htmlIndexOfTextOffset, textOffsetOfHtmlIndex } from './caret-map';
+
+describe('caret map round trips', () => {
+	for (const html of [
+		'plain',
+		'a<b>bc</b>d',
+		'a<br>b',
+		'<i><b>x</b></i><br><br>y',
+		'one &amp; two &lt;three&gt;',
+		'&quot;a&quot;<b> &amp;&nbsp;</b>b',
+		'text&#39;quote<br>next'
+	]) {
+		it(`maps every text offset of ${JSON.stringify(html)} back to the same offset`, () => {
+			const total = textOffsetOfHtmlIndex(html, html.length);
+			expect(total).toBeGreaterThan(0);
+			for (let offset = 0; offset <= total; offset++) {
+				const index = htmlIndexOfTextOffset(html, offset);
+				expect(index, `offset ${offset} of ${html}`).toBeGreaterThanOrEqual(0);
+				expect(index, `offset ${offset} of ${html}`).toBeLessThanOrEqual(html.length);
+				expect(textOffsetOfHtmlIndex(html, index), `round trip of offset ${offset} in ${html}`).toBe(
+					offset
+				);
+			}
+		});
+	}
+
+	it('counts a <br> as nothing, resting the caret before it', () => {
+		// text 'abc': the break is between 'a' and 'b' and counts nothing
+		expect(textOffsetOfHtmlIndex('a<br>bc', 2)).toBe(1); // after 'a', before the '<br>' tag
+		expect(htmlIndexOfTextOffset('a<br>bc', 1)).toBe(1); // the caret rests at the end of the run, before the tag
+		expect(textOffsetOfHtmlIndex('a<br>bc', 3)).toBe(1); // anywhere inside the tag: still one
+		expect(htmlIndexOfTextOffset('a<br>bc', 2)).toBe(6); // offset 2 is the end of 'b'
+		expect(htmlIndexOfTextOffset('a<br>bc', 3)).toBe(7); // and 3 the end of 'c'
+	});
+
+	it('counts one character for each entity, never the ampersand code', () => {
+		expect(textOffsetOfHtmlIndex('&amp;', 5)).toBe(1);
+		expect(htmlIndexOfTextOffset('&amp;x', 1)).toBe(5); // the end of the decoded '&', at 'x'
+		expect(textOffsetOfHtmlIndex('&amp;x', 5)).toBe(1);
+		expect(textOffsetOfHtmlIndex('&amp;x', 6)).toBe(2);
+	});
+
+	it('keeps the caret in the text run at a boundary, the way pointAt does', () => {
+		// offset 1 after 'a': the caret sits before the tag, where the browser leaves it (core-caret.js:25-29)
+		expect(htmlIndexOfTextOffset('a<b>b</b>', 1)).toBe(1);
+	});
+
+	it('maps an offset past the text to the end of the string', () => {
+		expect(htmlIndexOfTextOffset('ab', 9)).toBe(2);
+	});
+});
+
+describe('caret map at fixed points', () => {
+	it('counts an entity in the middle of the text as one character', () => {
+		const html = 'ab&amp;cd';
+		expect(htmlIndexOfTextOffset(html, 2)).toBe(2);
+		expect(htmlIndexOfTextOffset(html, 3)).toBe(7);
+		expect(htmlIndexOfTextOffset(html, 4)).toBe(8);
+		expect(textOffsetOfHtmlIndex(html, 7)).toBe(3);
+		expect(textOffsetOfHtmlIndex(html, 9)).toBe(5);
+	});
+
+	it('walks past a bare `&` as one character of text', () => {
+		const html = 'a & b<b>c</b>';
+		expect(htmlIndexOfTextOffset(html, 3)).toBe(3);
+		expect(htmlIndexOfTextOffset(html, 6)).toBe(9);
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(6);
+	});
+
+	it('counts an entity with an unknown name as its five literal characters', () => {
+		// `htmlToText('a&foo;b')` decodes nothing and keeps all seven characters; the map reads it the same
+		const html = 'a&foo;b';
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(7);
+		expect(htmlIndexOfTextOffset(html, 1)).toBe(1);
+		expect(htmlIndexOfTextOffset(html, 2)).toBe(2); // an offset inside it is plain text, not a decoded 1
+		expect(htmlIndexOfTextOffset(html, 6)).toBe(6);
+		expect(textOffsetOfHtmlIndex(html, 2)).toBe(2);
+	});
+
+	it('does not end a tag at a `>` inside a quoted attribute', () => {
+		const html = '<a href="x>y">ab</a>c';
+		expect(htmlIndexOfTextOffset(html, 1)).toBe(15);
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(3);
+	});
+});
