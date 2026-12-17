@@ -1,0 +1,132 @@
+/**
+ * Undo of one's own work only (D-006), grouped offidia's way (core-state.js:52-91). The mutations these catch:
+ * a capture window that swallows a structural change into the typing run or splits the run apart, a step that
+ * carries the caret of its last keystroke instead of the moment before the first, an undo that also reverts a
+ * remote transaction, and redo stacks that survive a new change. Plain node: every string here is plain text,
+ * so the sanitiser never needs a DOM.
+ */
+
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+
+import { PageModel } from './page';
+import type { NewBlock } from './schema';
+import { PageUndo } from './undo';
+import type { Restore } from './undo';
+
+const REMOTE = Symbol('titus.test.remote');
+
+function freshPage(): { doc: Y.Doc; model: PageModel } {
+	const doc = new Y.Doc();
+	return { doc, model: new PageModel(doc) };
+}
+
+const p = (html = ''): NewBlock => ({ type: 'p', indent: 0, html });
+const caret = (id: string, offset = 0): Restore => ({ caret: { id, offset } });
+
+function syncInto(from: Y.Doc, into: Y.Doc): void {
+	Y.applyUpdate(into, Y.encodeStateAsUpdate(from, Y.encodeStateVector(into)), REMOTE);
+}
+
+describe('PageUndo', () => {
+	it('reports nothing to undo or redo when new', () => {
+		const { model } = freshPage();
+		const undo = new PageUndo(model);
+		expect(undo.canUndo()).toBe(false);
+		expect(undo.canRedo()).toBe(false);
+		expect(undo.undo()).toBeUndefined();
+		expect(undo.redo()).toBeUndefined();
+	});
+
+	it('makes a typing run one step and restores the caret from before its first keystroke', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [p()]); // before the undo manager exists: nobody to tell
+		const undo = new PageUndo(model);
+		undo.typing(id, 'h', caret(id, 0));
+		undo.typing(id, 'he', caret(id, 1));
+		undo.typing(id, 'hel', caret(id, 2)); // all within the capture window
+		expect(undo.canUndo()).toBe(true);
+		expect(undo.undo()).toEqual({ caret: { id, offset: 0 } }); // the first `before`, not the last
+		expect(model.block(id)?.html).toBe(''); // one step reverted the whole run
+	});
+
+	it('counts a structural change between two typings as its own step', () => {
+		const { model } = freshPage();
+		const [a, b] = model.insert({}, [p(''), p('')]);
+		const undo = new PageUndo(model);
+		undo.typing(a, 'ab', caret(a, 0));
+		undo.structural(caret(b, 1), () => model.move([b], { before: a }));
+		expect(undo.undo()).toEqual({ caret: { id: b, offset: 1 } });
+		expect(model.blocks().map((x) => x.id)).toEqual([a, b]); // the move is undone
+		expect(model.block(a)?.html).toBe('ab'); // the typing is not
+		expect(undo.undo()).toEqual({ caret: { id: a, offset: 0 } });
+		expect(model.block(a)?.html).toBe(''); // and now the typing is
+	});
+
+	it('leaves another person\'s edit in place when undoing one\'s own', () => {
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [p('')]);
+		syncInto(a.doc, b.doc);
+		const undoA = new PageUndo(a.model);
+
+		undoA.typing(id, 'hello', caret(id, 0)); // A types
+		syncInto(a.doc, b.doc); // it reaches B
+		b.model.setText(id, 'hello world'); // B appends
+		syncInto(b.doc, a.doc); // it lands in A under a remote origin
+
+		expect(undoA.undo()).toEqual({ caret: { id, offset: 0 } });
+		expect(a.model.block(id)?.html).toBe(' world'); // only A's own typing is taken back
+		syncInto(a.doc, b.doc);
+		expect(b.model.block(id)?.html).toBe(' world'); // and the two docs still agree
+	});
+
+	it('returns the same restore on redo and puts the edit back', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [p()]);
+		const undo = new PageUndo(model);
+		undo.typing(id, 'h', caret(id, 0));
+		expect(undo.undo()).toEqual({ caret: { id, offset: 0 } });
+		expect(undo.canRedo()).toBe(true);
+		expect(undo.redo()).toEqual({ caret: { id, offset: 0 } });
+		expect(model.block(id)?.html).toBe('h');
+	});
+
+	it('clears the redo stack when anything new happens', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [p()]);
+		const undo = new PageUndo(model);
+		undo.typing(id, 'one', caret(id, 0));
+		undo.undo();
+		expect(undo.canRedo()).toBe(true);
+		undo.typing(id, 'two', caret(id, 0));
+		expect(undo.canRedo()).toBe(false);
+	});
+
+	it('undoes a block selection step, restoring the selection it carries', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [p('gone?')]);
+		const undo = new PageUndo(model);
+		undo.structural({ selection: [id] }, () => model.remove([id]));
+		expect(model.block(id)).toBeUndefined();
+		expect(undo.undo()).toEqual({ selection: [id] });
+		expect(model.block(id)?.html).toBe('gone?');
+	});
+
+	it('undoes title edits too, carrying no caret for a step made outside it', () => {
+		const { model } = freshPage();
+		const undo = new PageUndo(model);
+		model.setTitle('Hello'); // a direct model call: tracked as local, but it names no caret
+		expect(undo.undo()).toBeNull();
+		expect(model.title()).toBe('');
+	});
+
+	it('stops tracking once destroyed', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [p()]);
+		const undo = new PageUndo(model);
+		undo.destroy();
+		undo.typing(id, 'x', null);
+		expect(undo.canUndo()).toBe(false);
+	});
+});
