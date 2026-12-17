@@ -45,6 +45,7 @@ serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs"] }
 svc = { path = "backend/crates/svc" }
 tempfile = "3"
+testkit = { path = "backend/crates/testkit" }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 tower = "0.5"

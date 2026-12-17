@@ -478,7 +478,9 @@ dependencies = [
  "erris",
  "sqlx",
  "tempfile",
+ "testkit",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
@@ -1800,6 +1802,17 @@ dependencies = [
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "testkit"
+version = "0.1.0"
+dependencies = [
+ "db",
+ "erris",
+ "sqlx",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
