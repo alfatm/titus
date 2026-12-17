@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="darkreader-lock" />
+		<title>Titus</title>
+		<script>
+			// Before the first paint, so a dark page never flashes white: the same choice the theme store makes.
+			(() => {
+				let stored = null;
+				try {
+					stored = localStorage.getItem('titus:theme');
+				} catch {
+					stored = null;
+				}
+				const dark = stored === 'dark' || (stored !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+				document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+			})();
+		</script>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="hover">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

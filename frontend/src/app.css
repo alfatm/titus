@@ -1,0 +1,64 @@
+/* Declares the library's cascade layer before every other, so any rule of this app wins over what `@ui-sdk/*` adds. */
+@import '@ui-sdk/core/layer.css';
+@import 'tailwindcss';
+@import './styles/theme.css';
+
+/*
+ * offidia's base rules from `css/colors.css`, the ones that are not tokens. The rest of that block — `box-sizing` on
+ * everything, the margins on buttons and fields, `font: inherit` and `color: inherit` on a button, `[hidden]` — is
+ * what Tailwind's preflight already states, so repeating it here would only state it twice.
+ */
+html,
+body {
+	margin: 0;
+	height: 100%;
+}
+
+body {
+	background: var(--bg);
+	color: var(--fg);
+	font: 16px/1.5 var(--font);
+	-webkit-font-smoothing: antialiased;
+}
+
+::selection {
+	background: var(--sel);
+}
+
+/*
+ * The app's own frame (offidia's `#app`). `dvh` is the height of the screen as it stands: `100vh` is the height with
+ * a mobile browser's address bar hidden, which leaves the whole document scrolling and a narrow screen's sidebar
+ * pushed up out of view. A browser without `dvh` keeps the `100vh` above it.
+ */
+#app {
+	display: flex;
+	height: 100vh;
+	height: 100dvh;
+	overflow: hidden;
+}
+
+/* The scrollbars offidia draws instead of the platform's (its `css/base.css`). Chromium ignores `::-webkit-scrollbar`
+   on anything that sets the standard `scrollbar-*` properties, so those go to the browsers with no pseudo-elements. */
+@supports selector(::-webkit-scrollbar) {
+	::-webkit-scrollbar {
+		width: 9px;
+		height: 9px;
+	}
+	::-webkit-scrollbar-thumb {
+		background: var(--scroll-thumb);
+		border-radius: 5px;
+	}
+	::-webkit-scrollbar-thumb:hover,
+	::-webkit-scrollbar-thumb:active {
+		background: var(--scroll-thumb-hover);
+	}
+	::-webkit-scrollbar-corner {
+		background: transparent;
+	}
+}
+
+@supports not selector(::-webkit-scrollbar) {
+	:root {
+		scrollbar-color: var(--scroll-thumb) transparent;
+	}
+}

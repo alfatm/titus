@@ -1,0 +1,134 @@
+<!--
+	@component
+	The app's frame, as offidia builds it: the sidebar at the left, the main area beside it, and inside the main area a
+	46px head row and a scroll box holding whatever the route shows.
+
+	Two keys work here, both offidia's: Ctrl with the backslash key (Command on a Mac) shows or hides the sidebar,
+	Ctrl+Shift+L switches the appearance. offidia takes Ctrl+Alt+L for the same flip as well, because Edge hands
+	Ctrl+Shift+L to its own search-and-paste, so that one goes in with it.
+
+	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
+-->
+<script lang="ts">
+	import { PanelLeft } from '@lucide/svelte';
+	import { Button } from '@ui-sdk/svelte/button';
+	import type { Snippet } from 'svelte';
+	import * as m from '#lib/paraglide/messages.js';
+	import { theme } from '#lib/theme/theme.svelte';
+	import Sidebar from './Sidebar.svelte';
+	import { sidebar } from './sidebar.svelte';
+
+	let { children }: { children: Snippet } = $props();
+
+	/** The modifier as offidia's shortcut labels write it: `⌘\\` on a Mac, `Ctrl+\\` elsewhere. */
+	function modifierPrefix(): string {
+		const hardware = navigator.platform || navigator.userAgent;
+		return /Mac|iPhone|iPad/i.test(hardware) ? '⌘' : 'Ctrl+';
+	}
+
+	const sidebarLabel = m.shell_sidebar_toggle({ mod: modifierPrefix() });
+
+	/**
+	 * offidia's global keys. With Shift the letter is read off the physical key, so a keyboard layout cannot change
+	 * what was pressed. With Alt it must be the plain letter itself: where AltGr arrives as Ctrl+Alt, the same key may
+	 * type a character of its own (Polish `ł`), and that is typing, not a shortcut.
+	 */
+	function onWindowKeydown(event: KeyboardEvent): void {
+		const mod = event.ctrlKey || event.metaKey;
+		if (!mod) return;
+		const key = (event.key ?? '').toLowerCase();
+		if (key === '\\' && !event.altKey) {
+			event.preventDefault();
+			sidebar.toggle();
+			return;
+		}
+		const withShift = event.shiftKey && !event.altKey && (event.code === 'KeyL' || key === 'l');
+		const withAlt = event.altKey && !event.shiftKey && key === 'l';
+		if (withShift || withAlt) {
+			event.preventDefault();
+			theme.toggle();
+		}
+	}
+</script>
+
+<svelte:window onkeydown={onWindowKeydown} />
+
+<div id="app">
+	<Sidebar hidden={!sidebar.open} />
+	<main class="main" class:side-hidden={!sidebar.open}>
+		<div class="topbar">
+			<!-- The button floats over the sidebar's head row and the main area alike, offidia's side-toggle. A
+			     `@ui-sdk/svelte` part takes its look from utilities: a class named in this file's own style would say
+			     nothing to an element another component renders. -->
+			<Button
+				class="fixed top-[9px] left-[10px] z-[41] grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--fg)] hover:bg-[color:var(--hover)]"
+				onclick={() => sidebar.toggle()}
+				title={sidebarLabel}
+				aria-label={sidebarLabel}
+				aria-expanded={sidebar.open}
+			>
+				<PanelLeft size={18} />
+			</Button>
+		</div>
+		<div class="scroller">
+			{@render children()}
+		</div>
+	</main>
+</div>
+
+<style>
+	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */
+	.main {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		position: relative;
+	}
+
+	.topbar {
+		height: 46px;
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0 10px;
+		font-size: 14px;
+		user-select: none;
+	}
+
+	/* With the sidebar gone, the head row keeps its left 46px clear of the button that floats there. */
+	.main.side-hidden .topbar {
+		padding-left: 46px;
+	}
+
+	/* The scroll box is a stacking context of its own. offidia's note: without it, a block-level composited video or
+	   iframe can paint over the sidebar and its peeking cover in some browsers. */
+	.scroller {
+		flex: 1;
+		overflow: auto;
+		position: relative;
+		isolation: isolate;
+	}
+
+	/* offidia's narrow screen: the sidebar lies over the page, and the page behind it is dimmed. */
+	@media (max-width: 760px) {
+		.main:not(.side-hidden)::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: 39;
+			background: rgba(15, 15, 15, 0.35);
+		}
+	}
+
+	@media print {
+		.topbar {
+			display: none;
+		}
+
+		.scroller {
+			overflow: visible;
+		}
+	}
+</style>

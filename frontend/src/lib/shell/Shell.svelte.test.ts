@@ -1,0 +1,80 @@
+import { cleanup, render } from '@testing-library/svelte';
+import { createRawSnippet, tick } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import Shell from './Shell.svelte';
+import { sidebar } from './sidebar.svelte';
+import { theme } from '#lib/theme/theme.svelte';
+
+/** The shell with nothing in its main area: the routes that fill it are not the point here. */
+const noContent = createRawSnippet(() => ({ render: () => '<div class="no-content"></div>' }));
+
+/** offidia's global keys: `Ctrl` is the modifier a test presses; the letter or symbol rides with it. */
+function pressCombo(combo: KeyboardEventInit): void {
+	const event = new KeyboardEvent('keydown', { ...combo, ctrlKey: true, cancelable: true });
+	window.dispatchEvent(event);
+}
+
+describe('Shell shortcuts', () => {
+	beforeEach(() => {
+		localStorage.clear();
+		delete document.documentElement.dataset.theme;
+		if (!sidebar.open) sidebar.toggle();
+		theme.set('light');
+		localStorage.clear();
+	});
+
+	afterEach(() => {
+		cleanup();
+	});
+
+	it('Ctrl+\\ hides the sidebar, and shows it again', async () => {
+		const { container } = render(Shell, { props: { children: noContent } });
+		expect(sidebar.open).toBe(true);
+		expect(container.querySelector('.sidebar')?.classList.contains('hidden')).toBe(false);
+
+		pressCombo({ key: '\\', code: 'Backslash' });
+		await tick();
+
+		expect(sidebar.open).toBe(false);
+		expect(container.querySelector('.sidebar')?.classList.contains('hidden')).toBe(true);
+		expect(localStorage.getItem('titus:sidebar')).toBe('false');
+
+		pressCombo({ key: '\\', code: 'Backslash' });
+		await tick();
+
+		expect(sidebar.open).toBe(true);
+		expect(container.querySelector('.sidebar')?.classList.contains('hidden')).toBe(false);
+	});
+
+	it('Ctrl+Alt+L switches the theme too, but not when the key types a letter of its own', async () => {
+		render(Shell, { props: { children: noContent } });
+
+		pressCombo({ key: 'ł', code: 'KeyL', altKey: true });
+		await tick();
+		expect(theme.current).toBe('light');
+
+		pressCombo({ key: 'l', code: 'KeyL', altKey: true });
+		await tick();
+		expect(theme.current).toBe('dark');
+	});
+
+	it('Ctrl+L alone is the browser\'s, not a shortcut here', async () => {
+		render(Shell, { props: { children: noContent } });
+
+		pressCombo({ key: 'l', code: 'KeyL' });
+		await tick();
+		expect(theme.current).toBe('light');
+	});
+
+	it('Ctrl+Shift+L switches the theme', async () => {
+		render(Shell, { props: { children: noContent } });
+		expect(theme.current).toBe('light');
+
+		pressCombo({ key: 'L', code: 'KeyL', shiftKey: true });
+		await tick();
+
+		expect(theme.current).toBe('dark');
+		expect(document.documentElement.dataset.theme).toBe('dark');
+		expect(localStorage.getItem('titus:theme')).toBe('dark');
+	});
+});
