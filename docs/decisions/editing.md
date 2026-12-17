@@ -71,3 +71,32 @@ process's memory.
 
 **Why:** a team's workspace fits one process, and a second one would need a broker between them. The cost: no
 horizontal scaling and a short interruption on restart, during which clients reconnect.
+
+## D-011. A page's blocks are ordered by position, not by an array (2026-12-17)
+
+**Problem:** a page's blocks need an order that survives simultaneous edits: one person may be moving a block
+while another is typing inside it, and two people may insert at the same place at the same moment.
+
+**Decision:** The page keeps its blocks in a shared map keyed by block id — a flat list with indent, as
+offidia knows it, no nested children — and each block's text lives in a mergeable text. The order comes from a
+fractional position key stored on each block, equal positions broken by id; a move rewrites only that key, and
+an insert gets a key drawn between its neighbours'.
+
+**Why:** a move never touches a block's text, so it cannot lose the typing that lands in the moved block at the
+same time, and two inserts at one place settle to a single order on every machine.
+
+**Cost:**
+
+| What happens | What the people see |
+|---|---|
+| Two people insert at the same place at the same moment | Each new block gets its own key, drawn with a random tail, so they land side by side in one order. Two blocks share a key only through someone's own data or a repaired key; the next change that places a block then rewrites their keys — which can take back a move one of them made in between |
+| Keys grow longer when blocks keep landing between the same two neighbours | Nothing; the document grows by a few bytes per block |
+| Two people indent a parent and its child at once | The child can end up two levels deeper than its parent, and stays there until someone fixes it |
+| Someone changes a block's type while another types in it | Every block carries its one shared text from birth, and a change of type between rich text and code only removes formatting tags, so the typing survives it in place and two people changing the same block at once do not duplicate it; a change to a type that shows no text keeps that text in the document, out of sight |
+| One person changes a block to code while another changes it to a rich type, at once | The text survives; when the rich type wins, the formatting the change to code removed (bold, links) is gone from the block, and only the page's history still holds it |
+| Someone deletes a block | The block stays in the page's document, marked as deleted; nothing in version 1 ever removes it, so a page's document only grows |
+| Someone deletes a block that has children | The children stay and attach to the block above |
+
+**Rejected:** a shared array: an element cannot be moved, only removed and reinserted, which drops the text
+carried by the removed element and so loses typing made at the same moment; nested children arrays: not
+offidia's model, and a move across parents loses concurrent typing the same way.
