@@ -37,6 +37,7 @@ fn state_on(pool: &PgPool, base: &str) -> erris::Result<State> {
         session_hours: 2,
         public_url: base.to_string(),
         rooms: crate::caller_tests::closed_rooms(pool)?,
+        sockets: crate::SocketTimings::default(),
     })
 }
 

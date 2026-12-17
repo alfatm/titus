@@ -51,6 +51,7 @@ pub(crate) fn closed_state(public_url: &str) -> erris::Result<State> {
         session_hours: 336,
         public_url: public_url.to_string(),
         rooms: closed_rooms(&pool)?,
+        sockets: crate::SocketTimings::default(),
     })
 }
 

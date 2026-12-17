@@ -5,7 +5,8 @@
 //! database from `testkit`, serve the real router, and speak with `tokio-tungstenite`; they carry
 //! `#[ignore = "database"]` and run under `just test-db`. One test — the session store that cannot
 //! answer — needs no database and runs plain. Nothing here sleeps: every wait is `tokio::time::timeout`
-//! on the next frame.
+//! on the next frame, and where a test must let the socket's shrunk clocks run their course, the window
+//! passes by reading, so a client stays answered.
 
 use crate::{State, router};
 use axum::http::{HeaderValue, Request, StatusCode, header};
@@ -57,6 +58,11 @@ const ACCEPT_EDITS_SQL: &str = "
 /// The router state riding a real test database; the provider is configured but never asked, and the S3
 /// store is aimed at a closed port — these tests seal nothing, they only append.
 fn state_on(pool: &PgPool) -> erris::Result<State> {
+    state_on_timings(pool, crate::SocketTimings::default())
+}
+
+/// The same, with the socket's clocks as `timings` sets them: the liveness tests shrink them.
+fn state_on_timings(pool: &PgPool, sockets: crate::SocketTimings) -> erris::Result<State> {
     let provider = oidc::Provider::configure(oidc::OidcConfig {
         issuer: "http://127.0.0.1:1/oidc".to_string(),
         client_id: "titus".to_string(),
@@ -71,8 +77,26 @@ fn state_on(pool: &PgPool) -> erris::Result<State> {
         session_hours: 1,
         public_url: ORIGIN.to_string(),
         rooms: crate::caller_tests::closed_rooms(pool)?,
+        sockets,
     })
 }
+
+/// The socket's clocks shrunk to test speed: a ping every 50 ms, deafness after 200 ms of silence, a
+/// re-check every 100 ms, and a close handshake that may take 200 ms. A test whose promise the server owes
+/// within these waits must also say so.
+fn quick_timings() -> crate::SocketTimings {
+    crate::SocketTimings {
+        ping_every: Duration::from_millis(50),
+        silent_for: Duration::from_millis(200),
+        recheck_every: Duration::from_millis(100),
+        close_drain: Duration::from_millis(200),
+        ..crate::SocketTimings::default()
+    }
+}
+
+/// How long a liveness test waits for a frame the shrunk clocks make owed: many periods of every one of
+/// them, so only a broken promise misses it.
+const LIVENESS: Duration = Duration::from_secs(2);
 
 /// A signed-in account with a known name, minted as `pages_db_tests` mints one.
 async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
@@ -234,6 +258,30 @@ async fn next_frame(client: &mut Client, who: &str) -> erris::Result<Message> {
     let message = next_message(client, who).await?;
     let message = be::some!(message, "{who}'s socket ended: {who} was owed a frame")?;
     be::ok!(message, "{who}'s socket broke")
+}
+
+/// Read until a message `want` claims, under the deadline `within` — never a sleep to wait for a result.
+/// Everything else (the pings and pongs of a socket that answers its own, and any frame the test has no
+/// interest in) passes. A socket that ends, breaks, or stays silent past the deadline fails with `who`.
+async fn next_until(
+    client: &mut Client,
+    who: &str,
+    within: Duration,
+    want: &dyn Fn(&Message) -> bool,
+) -> erris::Result<Message> {
+    let until = tokio::time::Instant::now() + within;
+    loop {
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        let arrived = tokio::time::timeout(left, client.next()).await;
+        let message = be::ok!(arrived, "{who} gave nothing the test wanted within its wait")?;
+        let message = be::some!(message, "{who}'s socket ended with the wanted frame still owed")?;
+        let message = be::ok!(message, "{who}'s socket broke with the wanted frame still owed")?;
+        // The predicate answers on the borrowed message, which the caller gets back whole.
+        let claimed = want(&message);
+        if claimed {
+            return Ok(message);
+        }
+    }
 }
 
 /// Send one client frame to `client` as a binary message.
@@ -783,5 +831,329 @@ async fn two_edits_from_one_connection_arrive_in_order() -> erris::Result<()> {
         [first.as_slice(), second.as_slice()],
         "the journal's rows keep the order the edits arrived in"
     )?;
+    Ok(())
+}
+
+/// With the socket's clocks shrunk, A joins, announces its caret, and then never reads its socket again —
+/// so it can never answer a ping. The server pings, finds A silent past `silent_for`, and drops it
+/// **without a close frame**: the peer is gone, and a close could not reach it. B, who does read, hears A's
+/// `Left` within 2 s, and A's own socket ends as a death (a broken or ended stream), never as a close.
+///
+/// Mutation this catches: no liveness arm at all, or a ping that is sent while `silent_for` is never
+/// checked — the closed lid whose caret stays on the page for everyone, forever.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_client_that_goes_deaf_is_dropped_and_the_others_hear_its_left() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-deaf").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let state = be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "Deaf").await, "a page")?;
+
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    let mut b = be::ok!(join(addr, page, token, "B").await, "B joins")?;
+
+    be::ok!(send_frame(&mut a, &ClientFrame::Presence(b"caret-at-rest"), "A").await, "A announces its caret")?;
+    let heard = be::ok!(
+        next_until(&mut b, "B", LIVENESS, &|message| matches!(message, Message::Binary(_))).await,
+        "B hears A's caret"
+    )?;
+    let heard = be::ok!(decoded(&heard), "B's event is a frame")?;
+    let a_conn = match heard {
+        ServerFrame::Presence { conn, .. } => conn,
+        other => return Err(erris::report!("B was owed A's `Presence`, got {other:?}")),
+    };
+
+    // From here A reads nothing more. B is owed its `Left` within 2 s — many `silent_for`s of it.
+    let left = be::ok!(
+        next_until(&mut b, "B", LIVENESS, &|message| matches!(message, Message::Binary(_))).await,
+        "B hears the deaf A leave"
+    )?;
+    let left = be::ok!(decoded(&left), "B's event is a frame")?;
+    match left {
+        ServerFrame::Left { conn } => {
+            be::eq!(conn, a_conn, "the `Left` names the deaf A's conn")?;
+        }
+        other => return Err(erris::report!("B was owed A's `Left`, got {other:?}")),
+    }
+
+    // And A is told nothing but its socket's death: the pings that were already in flight arrive first,
+    // and after them the end — tungstenite breaking the stream over a connection closed without a close
+    // handshake, or simply ending. A close frame is what the mutation would earn, and what fails here.
+    let until = tokio::time::Instant::now() + LIVENESS;
+    loop {
+        let left = until.saturating_duration_since(tokio::time::Instant::now());
+        let arrived = tokio::time::timeout(left, a.next()).await;
+        match arrived {
+            StdResult::Err(_silence) => {
+                return Err(erris::report!("the deaf client's socket stood open: the server never dropped it"));
+            }
+            StdResult::Ok(None) => return Ok(()),
+            StdResult::Ok(Some(StdResult::Ok(message))) => {
+                if message.is_ping() || message.is_pong() {
+                    continue; // the server's last asks, buffered while A stood deaf
+                }
+                return Err(erris::report!("the deaf client was handed {message:?} where its socket's death was owed"));
+            }
+            StdResult::Ok(Some(StdResult::Err(_err))) => return Ok(()),
+        }
+    }
+}
+
+/// On quick clocks A reads steadily for five times `silent_for` — every poll takes the server's ping, and
+/// tungstenite answers it with a pong on its own — and A is still in the room at the end: its next edit is
+/// answered `Stored`. The window passes by reading, never by a bare sleep: every poll is bounded and every
+/// outcome but death is a pass.
+///
+/// Mutation this catches: dropping the client on elapsed time alone, regardless of the pongs that answer
+/// every ping — a reader with nothing to send is never a dead peer.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_client_that_answers_every_ping_stays_in_the_room() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-reading").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let timings = quick_timings();
+    let state = be::ok!(state_on_timings(pool, timings), "the state rides the database on quick clocks")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "Reading").await, "a page")?;
+
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+
+    let alive_for = timings.silent_for * 5;
+    let until = tokio::time::Instant::now() + alive_for;
+    while tokio::time::Instant::now() < until {
+        let polled = tokio::time::timeout(timings.ping_every * 3, a.next()).await;
+        match polled {
+            // A quiet window on a clock this fast is the ping still in flight; A stays open regardless.
+            StdResult::Err(_elapsed) => {}
+            StdResult::Ok(None) => return Err(erris::report!("A's socket ended inside its first five `silent_for`s")),
+            StdResult::Ok(Some(message)) => {
+                let message = be::ok!(message, "A's socket broke while it read")?;
+                let dropped = message.is_close();
+                be::sure!(!dropped, "the server closed a client that answered every ping: {message:?}")?;
+            }
+        }
+    }
+
+    // The proof of standing in the room: an edit, answered `Stored`.
+    let update = be::ok!(typed_update("still here"), "a real yrs update")?;
+    be::ok!(send_frame(&mut a, &ClientFrame::Edit(&update), "A").await, "A edits")?;
+    let answer = be::ok!(
+        next_until(&mut a, "A", FRAME_TIMEOUT, &|message| matches!(message, Message::Binary(_))).await,
+        "A's edit is answered"
+    )?;
+    let answer = be::ok!(decoded(&answer), "the answer is a frame")?;
+    be::sure!(matches!(answer, ServerFrame::Stored), "the reading client's edit answers `Stored`: {answer:?}")?;
+    Ok(())
+}
+
+/// On quick clocks the socket re-resolves its session every 100 ms. While the session store cannot answer —
+/// its table renamed out of the way in this test's own throwaway database — the re-checks fail, and close
+/// nothing: A keeps editing and gets `Stored`. With the store answering again, revoking A's session (what
+/// signing out does) brings `4401` within 2 s.
+///
+/// Mutation this catches: `Ok(None)` ignored at the re-check (a revoked session keeps editing for its whole
+/// socket's life), or `Err` closing (a database hiccup throws everyone off the page — D-010 says a member
+/// is never bounced by an outage).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_revoked_session_closes_4401_and_a_store_that_cannot_answer_closes_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-revoked").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let timings = quick_timings();
+    let state = be::ok!(state_on_timings(pool, timings), "the state rides the database on quick clocks")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "Revoked").await, "a page")?;
+
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+
+    // The store made unable to answer the re-check's question. Nothing else the driver does touches
+    // `sessions`, and these tests run in their own throwaway database.
+    let hidden = sqlx::raw_sql("ALTER TABLE sessions RENAME TO collab_test_sessions_hidden;").execute(pool).await;
+    be::ok!(hidden, "the session store is made unable to answer")?;
+
+    // Five re-check periods against the broken store. The window passes by reading — A must answer its
+    // pings through the outage or it would be dropped as deaf before the outage ever proved anything —
+    // and a close frame arriving now is exactly the outage-bouncing failure this leg forbids.
+    let until = tokio::time::Instant::now() + timings.recheck_every * 5;
+    while tokio::time::Instant::now() < until {
+        let polled = tokio::time::timeout(timings.ping_every * 3, a.next()).await;
+        if let StdResult::Ok(Some(message)) = polled {
+            let message = be::ok!(message, "the store's outage broke A's socket")?;
+            let bounced = message.is_close();
+            be::sure!(!bounced, "a store that could not answer closed the socket: {message:?}")?;
+        }
+    }
+    let update = be::ok!(typed_update("through the outage"), "a real yrs update")?;
+    be::ok!(send_frame(&mut a, &ClientFrame::Edit(&update), "A").await, "A edits during the outage")?;
+    let answer = be::ok!(
+        next_until(&mut a, "A", FRAME_TIMEOUT, &|message| matches!(message, Message::Binary(_))).await,
+        "the outage did not stop A's edit"
+    )?;
+    let answer = be::ok!(decoded(&answer), "the answer is a frame")?;
+    be::sure!(matches!(answer, ServerFrame::Stored), "an outage is no reason to refuse A's edit: {answer:?}")?;
+
+    // The store answering again, and the session ended the way signing out ends it.
+    let shown = sqlx::raw_sql("ALTER TABLE collab_test_sessions_hidden RENAME TO sessions;").execute(pool).await;
+    be::ok!(shown, "the session store answers again")?;
+    be::ok!(auth::session::revoke(pool, token).await, "the session is revoked as sign-out revokes it")?;
+
+    let closed = be::ok!(
+        next_until(&mut a, "A", LIVENESS, &|message| matches!(message, Message::Close(_frame))).await,
+        "A is told its session ended"
+    )?;
+    let code = be::ok!(closed_code(&closed), "the end is a close")?;
+    be::eq!(code, 4401, "a revoked session closes `4401` — sign in again")?;
+    Ok(())
+}
+
+/// On quick clocks a page that reaches the trash after the handshake ends the sockets editing it: `4404`
+/// whether the page was trashed itself or hidden under a freshly trashed parent — the very standing the
+/// handshake checked, read again while the socket lives.
+///
+/// Mutation this catches: the page re-check missing — a trashed page keeps a live room, and its ghosts keep
+/// editing a page nobody can open.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_page_that_reached_the_trash_after_the_handshake_closes_4404() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-trashed-page").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let state = be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+
+    // The page itself: trashed under A's open socket.
+    let page = be::ok!(page_under(pool, author, None, "Doomed").await, "a page")?;
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    be::ok!(pages::trash(pool, page, author).await, "the page is trashed under the open socket")?;
+    let closed = be::ok!(
+        next_until(&mut a, "A", LIVENESS, &|message| matches!(message, Message::Close(_frame))).await,
+        "A is told the page is gone"
+    )?;
+    let code = be::ok!(closed_code(&closed), "the end is a close")?;
+    be::eq!(code, 4404, "a page trashed after the handshake closes `4404`")?;
+
+    // A trashed parent hides the child exactly as the handshake's standing check sees it — and closes
+    // the child's socket the same way.
+    let parent = be::ok!(page_under(pool, author, None, "Parent").await, "a parent")?;
+    let child = be::ok!(page_under(pool, author, Some(parent), "Child").await, "a child under it")?;
+    let mut c = be::ok!(join(addr, child, token, "C").await, "C joins the child")?;
+    be::ok!(pages::trash(pool, parent, author).await, "the parent is trashed, hiding the child")?;
+    let closed = be::ok!(
+        next_until(&mut c, "C", LIVENESS, &|message| matches!(message, Message::Close(_frame))).await,
+        "C is told the page is gone"
+    )?;
+    let code = be::ok!(closed_code(&closed), "the end is a close")?;
+    be::eq!(code, 4404, "a page hidden under a trashed parent closes `4404` as well")?;
+    Ok(())
+}
+
+/// A sends `Close` and never reads again — the close reply tungstenite queued is never carried to the end,
+/// and the drain would wait forever. Bound by `close_drain`, it cannot: A's session ends on the timeout and
+/// B, who does read, hears A's `Left` within 2 s. A is kept alive (undropped) all the while: dropping it
+/// would end the TCP connection and let an honest EOF complete the handshake, hiding the deafness here.
+///
+/// Mutation this catches: the drain not wrapped in the timeout — one client that closes its ears mid-
+/// handshake holds its session, and its caret, open until the connection itself dies.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_close_handshake_nobody_answers_is_bounded() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-stubborn-close").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let state = be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "Stubborn").await, "a page")?;
+
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    let mut b = be::ok!(join(addr, page, token, "B").await, "B joins")?;
+
+    be::ok!(send_frame(&mut a, &ClientFrame::Presence(b"caret-about-to-go"), "A").await, "A announces its caret")?;
+    let heard = be::ok!(
+        next_until(&mut b, "B", LIVENESS, &|message| matches!(message, Message::Binary(_))).await,
+        "B hears A's caret"
+    )?;
+    let heard = be::ok!(decoded(&heard), "B's event is a frame")?;
+    let a_conn = match heard {
+        ServerFrame::Presence { conn, .. } => conn,
+        other => return Err(erris::report!("B was owed A's `Presence`, got {other:?}")),
+    };
+
+    // `Close`, and then A stops listening. A's `StreamExt::next` is never polled again.
+    let sent = a.send(Message::Close(None)).await;
+    be::ok!(sent, "A sends its Close")?;
+
+    let left = be::ok!(
+        next_until(&mut b, "B", LIVENESS, &|message| matches!(message, Message::Binary(_))).await,
+        "B hears the stubborn A leave"
+    )?;
+    let left = be::ok!(decoded(&left), "B's event is a frame")?;
+    match left {
+        ServerFrame::Left { conn } => {
+            be::eq!(conn, a_conn, "the bounded drain still names the conn that left")?;
+        }
+        other => return Err(erris::report!("B was owed A's `Left`, got {other:?}")),
+    }
+    drop(a);
+    Ok(())
+}
+
+/// An `Edit` whose body is a real update plus one byte is refused as no update: the socket closes `1007`
+/// and the journal holds no row. The room itself is unharmed — a second connection sends the very same
+/// update, unpadded, and it is `Stored` as one row.
+///
+/// Mutation this catches: `check_update` ignoring whatever trails the update it decoded — journalling junk
+/// behind every edit, up to 1 MiB per keystroke, forever, and a page no client can load.
+#[tokio::test]
+#[ignore = "database"]
+async fn an_update_with_trailing_bytes_closes_1007_and_stores_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-padded").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "Padded").await, "a page")?;
+
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    let update = be::ok!(typed_update("a whole update"), "a real yrs update")?;
+    let mut padded = update.clone();
+    padded.push(0x00);
+    be::ok!(send_frame(&mut a, &ClientFrame::Edit(&padded), "A").await, "A edits with a padded update")?;
+    let closed = be::ok!(
+        next_until(&mut a, "A", FRAME_TIMEOUT, &|message| matches!(message, Message::Close(_frame))).await,
+        "the padded edit is answered"
+    )?;
+    let code = be::ok!(closed_code(&closed), "the answer is a close")?;
+    be::eq!(code, 1007, "an update with one byte after its end closes `1007`")?;
+    let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
+    be::eq!(rows.len(), 0, "the padded update stored nothing")?;
+
+    // The refusal was at the door, not the death of the room: the same bytes, unpadded, store.
+    let mut second = be::ok!(join(addr, page, token, "the second client").await, "a fresh client joins")?;
+    be::ok!(send_frame(&mut second, &ClientFrame::Edit(&update), "the second client").await, "the clean edit is sent")?;
+    let answer = be::ok!(
+        next_until(&mut second, "the second client", FRAME_TIMEOUT, &|message| matches!(message, Message::Binary(_)))
+            .await,
+        "the clean edit is answered"
+    )?;
+    let answer = be::ok!(decoded(&answer), "the answer is a frame")?;
+    be::sure!(matches!(answer, ServerFrame::Stored), "the unpadded update answers `Stored`: {answer:?}")?;
+    let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
+    be::eq!(rows.len(), 1, "and it is the journal's only row")?;
     Ok(())
 }

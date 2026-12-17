@@ -262,6 +262,7 @@ async fn start_answers_a_bounce_page_that_carries_the_browser_to_the_provider() 
         cookies: Cookies::for_public_url(PUBLIC),
         session_hours: 1,
         public_url: PUBLIC.to_string(),
+        sockets: crate::SocketTimings::default(),
     };
 
     let request = be::ok!(get("/v1/auth/start?return_to=/docs/7", None), "the start request builds")?;
