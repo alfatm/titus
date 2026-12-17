@@ -1,6 +1,7 @@
 // The jsdom project (see `vitest.config.ts`): the Sidebar renders and reads its version through the real client.
 import { render, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { api } from '#lib/api';
 import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import Sidebar from './Sidebar.svelte';
 
@@ -42,15 +43,10 @@ describe('Sidebar version title', () => {
 		const client = testQueryClient();
 		const view = renderSidebar(client);
 
-		// Only once the query has failed does the corner show what a failure looks like.
-		await waitFor(() =>
-			expect(
-				client
-					.getQueryCache()
-					.getAll()
-					.map((query) => query.state.status)
-			).toEqual(['error'])
-		);
+		// Only once the version query has failed does the corner show what a failure looks like. (The page
+		// tree in the same sidebar asks the dead wire too; its own failure is not this test's.)
+		const versionKey = api.instanceservice.info.queryOptions().queryKey;
+		await waitFor(() => expect(client.getQueryState(versionKey)?.status).toBe('error'));
 		expect(view.container.querySelector('.ws-name')?.textContent).toBe('Workspace');
 		expect(view.container.querySelector('.ws-name')?.hasAttribute('title')).toBe(false);
 	});
