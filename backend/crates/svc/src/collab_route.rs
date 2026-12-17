@@ -64,7 +64,8 @@ async fn collab(
         tracing::warn!("collab: refused as a cross-site request");
         return StatusCode::FORBIDDEN.into_response();
     }
-    let member = match resolve_member(&state, &headers).await {
+    let resolved = resolve_member(&state, &headers).await;
+    let member = match resolved {
         Ok(member) => member,
         Err(refusal) => return refusal.into_response(),
     };
@@ -154,7 +155,8 @@ async fn drive<J: Journal>(socket: WebSocket, rooms: Arc<Rooms<J>>, page: PageId
                 let inner = err.into_inner();
                 // A message past the size limit ends at the frame header: tungstenite is still Active
                 // there, so the socket can carry a close, and the code is the whole point — the client
-                // must learn `1009`, never `1006`, so it never resends the oversized edit (wire doc).
+                // should learn `1009` rather than `1006`. Best effort: the wire doc puts the guarantee on the client's
+                // own size check.
                 let too_big = is_capacity(&inner);
                 if too_big {
                     close(&mut socket, CLOSE_TOO_BIG, "the message is bigger than this socket carries").await;
@@ -216,9 +218,9 @@ async fn next_step<J: Journal>(socket: &mut WebSocket, session: &mut Session<J>)
     }
 }
 
-/// Whether a broken receive is tungstenite's own refusal of an oversized message: the frame header
-/// promised more bytes than the limits the upgrade was given, so no byte of the body was read and
-/// the socket never reached the room. Only that error deserves the `1009` close.
+/// Whether a broken receive is tungstenite's own refusal of an oversized message: a frame or the
+/// message it belongs to grew past the limits the upgrade was given, so the message never reached the
+/// room. Only that error deserves the `1009` close.
 fn is_capacity(inner: &axum::BoxError) -> bool {
     matches!(
         inner.downcast_ref::<tokio_tungstenite::tungstenite::Error>(),

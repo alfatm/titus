@@ -48,8 +48,9 @@
 //! - a `Presence` payload is at most 4 096 bytes.
 //!
 //! A message past the first limit is refused where it is read: the server closes the connection with
-//! `1009`. An edit refused as too large must never be resent — it is a client bug, and the client
-//! splits the edit instead.
+//! `1009`. That close is best effort — the rest of the message is still arriving, so the connection
+//! may be reset first and the client then sees `1006`. The guarantee is the client's own check: it
+//! never sends a message past these limits, whatever close it saw, and splits an edit that would be.
 //!
 //! # Close codes, and what the client does at each
 //!

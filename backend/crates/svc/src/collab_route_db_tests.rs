@@ -160,7 +160,14 @@ async fn handshake(request: Request<()>) -> erris::Result<Handshake> {
 /// bytes happened to arrive buffered, which is not a thing a test may bet on — so the envelope's `code`
 /// is read here. The request tungstenite built (upgrade headers, key and `Host` included) goes out
 /// byte for byte; a `101` from this probe is itself the failure the caller is looking for.
+/// The probe gives up after 5 s: a handshake that never answers fails the test instead of hanging it.
+/// A chunked body is not decoded; the refusals answer with a `content-length`.
 async fn probe(request: &Request<()>) -> erris::Result<(StatusCode, String)> {
+    let answered = tokio::time::timeout(FRAME_TIMEOUT, probe_once(request)).await;
+    be::ok!(answered, "the probe is answered within 5 s")?
+}
+
+async fn probe_once(request: &Request<()>) -> erris::Result<(StatusCode, String)> {
     let authority = be::some!(request.uri().authority(), "the request names a host")?;
     let addr = be::ok!(authority.as_str().parse::<SocketAddr>(), "the request's host is a socket address")?;
     let mut wire = format!("GET {} HTTP/1.1\r\n", request.uri().path());
@@ -634,8 +641,9 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     // name the room's byte limit, which the room's own `TooLarge` reason does.
     let page = be::ok!(page_under(pool, author, None, "Oversized").await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
-    let sent = a.send(Message::Binary(vec![0_u8; biggest + 2].into())).await;
-    be::ok!(sent, "A sends one byte past the largest message")?;
+    // The send's own answer is not asserted: the server may close before the kernel took the whole
+    // message, which is the very thing this test expects to see answered with a `1009`.
+    let _sent = a.send(Message::Binary(vec![0_u8; biggest + 2].into())).await;
     let closed = be::ok!(next_frame(&mut a, "A").await, "the oversized message is answered")?;
     let (code, reason) = match &closed {
         Message::Close(Some(frame)) => (u16::from(frame.code), frame.reason.to_string()),

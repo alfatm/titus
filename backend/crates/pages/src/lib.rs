@@ -306,8 +306,8 @@ pub enum Standing {
 
 /// Whether the page `id` can be edited now: no row is [`Standing::Missing`], a page marked itself or hidden
 /// under a marked ancestor is [`Standing::Trashed`] — the same visibility rule the tree draws with, read
-/// through [`hidden`] — and anything else is [`Standing::Open`]. Both queries run on one connection,
-/// through [`standing_on`], so no row can leave the table between them.
+/// through [`hidden`] — and anything else is [`Standing::Open`]. It reads outside a transaction, so it
+/// answers for the moment it asked; the transaction-scoped [`ensure_standing`] is the one that holds.
 pub async fn standing(pool: &PgPool, id: PageId) -> erris::Result<Standing> {
     let mut conn = pool.acquire().await?;
     standing_on(&mut conn, id).await
@@ -461,10 +461,8 @@ async fn first_position(
     Ok(row.map(|row| row.get("position")))
 }
 
-/// The standing question, asked of one connection: the existence read and the ancestor walk share the
-/// connection, so a row deleted between them cannot make the page read as [`Standing::Open`] on the
-/// strength of a half-seen moment. The pool read [`standing`] and the transaction-scoped
-/// [`ensure_standing`] are both this.
+/// The standing question, asked of one connection: the existence read, then the ancestor walk. The pool
+/// read [`standing`] and the transaction-scoped [`ensure_standing`] are both this.
 async fn standing_on(conn: &mut PgConnection, id: PageId) -> erris::Result<Standing> {
     let row =
         sqlx::query("SELECT true AS found FROM pages WHERE id = $1").bind(id.0).fetch_optional(&mut *conn).await?;
