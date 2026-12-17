@@ -1,7 +1,8 @@
 //! The co-editing socket against a real PostgreSQL: the handshake's refusals beside the request they admit
 //! — combined wrongness included, so the order of the checks is pinned — a sync, a stored edit and its
 //! fan-out over two joined connections, the message size boundary and the close codes a refused frame
-//! answers with, a journal made to refuse its inserts, and two edits keeping their order. They take a
+//! answers with, a journal made to refuse its inserts, two edits keeping their order, and a server stop
+//! closing the sockets it runs. They take a
 //! database from `testkit`, serve the real router, and speak with `tokio-tungstenite`; they carry
 //! `#[ignore = "database"]` and run under `just test-db`. One test — the session store that cannot
 //! answer — needs no database and runs plain. Nothing here sleeps: every wait is `tokio::time::timeout`
@@ -23,9 +24,11 @@ use std::time::Duration;
 use testkit::Database;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::{MaybeTlsStream, tungstenite};
+use tokio_util::task::TaskTracker;
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
 use yrs::{Doc, GetString, Text, Transact};
@@ -56,13 +59,14 @@ const ACCEPT_EDITS_SQL: &str = "
     DROP FUNCTION collab_test_reject_edits();";
 
 /// The router state riding a real test database; the provider is configured but never asked, and the S3
-/// store is aimed at a closed port — these tests seal nothing, they only append.
-fn state_on(pool: &PgPool) -> erris::Result<State> {
+/// store is aimed at a closed port — these tests seal nothing, they only append. The stop sender comes back
+/// beside it: a test that stops the server flips it, and any test holding it keeps the stop from coming.
+fn state_on(pool: &PgPool) -> erris::Result<(State, watch::Sender<bool>)> {
     state_on_timings(pool, crate::SocketTimings::default())
 }
 
 /// The same, with the socket's clocks as `timings` sets them: the liveness tests shrink them.
-fn state_on_timings(pool: &PgPool, sockets: crate::SocketTimings) -> erris::Result<State> {
+fn state_on_timings(pool: &PgPool, sockets: crate::SocketTimings) -> erris::Result<(State, watch::Sender<bool>)> {
     let provider = oidc::Provider::configure(oidc::OidcConfig {
         issuer: "http://127.0.0.1:1/oidc".to_string(),
         client_id: "titus".to_string(),
@@ -70,15 +74,21 @@ fn state_on_timings(pool: &PgPool, sockets: crate::SocketTimings) -> erris::Resu
         redirect_url: "http://127.0.0.1:5173/v1/auth/callback".to_string(),
         token_endpoint_auth_method: None,
     })?;
-    Ok(State {
-        pool: pool.clone(),
-        provider,
-        cookies: crate::Cookies::for_public_url(ORIGIN),
-        session_hours: 1,
-        public_url: ORIGIN.to_string(),
-        rooms: crate::caller_tests::closed_rooms(pool)?,
-        sockets,
-    })
+    let (stopping_tx, stopping_rx) = watch::channel(false);
+    Ok((
+        State {
+            pool: pool.clone(),
+            provider,
+            cookies: crate::Cookies::for_public_url(ORIGIN),
+            session_hours: 1,
+            public_url: ORIGIN.to_string(),
+            rooms: crate::caller_tests::closed_rooms(pool)?,
+            sockets,
+            stopping: stopping_rx,
+            sockets_live: TaskTracker::new(),
+        },
+        stopping_tx,
+    ))
 }
 
 /// The socket's clocks shrunk to test speed: a ping every 50 ms, deafness after 200 ms of silence, a
@@ -97,6 +107,10 @@ fn quick_timings() -> crate::SocketTimings {
 /// How long a liveness test waits for a frame the shrunk clocks make owed: many periods of every one of
 /// them, so only a broken promise misses it.
 const LIVENESS: Duration = Duration::from_secs(2);
+
+/// How long a stop test waits for the close a stop owes. The stop arm answers between frames at once, so
+/// this is many times the truth of it; only a missing or deaf arm misses within it.
+const STOP_CLOSE: Duration = Duration::from_secs(2);
 
 /// A signed-in account with a known name, minted as `pages_db_tests` mints one.
 async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
@@ -359,7 +373,7 @@ async fn the_handshake_refuses_each_case_beside_the_request_it_admits() -> erris
     let author = be::ok!(member(pool, "collab-handshake").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
 
     let open_page = be::ok!(page_under(pool, author, None, "Open").await, "a standing page")?;
@@ -480,7 +494,7 @@ async fn sync_an_edit_and_catch_up_over_two_sockets() -> erris::Result<()> {
     let author = be::ok!(member(pool, "collab-edit").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Shared").await, "a page for two")?;
 
@@ -573,7 +587,7 @@ async fn presence_reaches_the_others_and_leaving_announces_it() -> erris::Result
     let author = be::ok!(member(pool, "collab-presence").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Caret").await, "a page")?;
 
@@ -629,7 +643,7 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     let author = be::ok!(member(pool, "collab-refusals").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
 
     // A garbage `Edit`: a varint running past the end of the bytes — no Yjs update, refused `Malformed`.
@@ -736,7 +750,7 @@ async fn a_journal_that_refuses_the_edit_closes_4000_and_the_retry_stores() -> e
     let author = be::ok!(member(pool, "collab-journal-failure").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Refusing").await, "a page")?;
 
@@ -795,7 +809,7 @@ async fn two_edits_from_one_connection_arrive_in_order() -> erris::Result<()> {
     let author = be::ok!(member(pool, "collab-order").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Order").await, "a page")?;
 
@@ -850,7 +864,8 @@ async fn a_client_that_goes_deaf_is_dropped_and_the_others_hear_its_left() -> er
     let author = be::ok!(member(pool, "collab-deaf").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
+    let (state, _stopping) =
+        be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Deaf").await, "a page")?;
 
@@ -921,7 +936,7 @@ async fn a_client_that_answers_every_ping_stays_in_the_room() -> erris::Result<(
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
     let timings = quick_timings();
-    let state = be::ok!(state_on_timings(pool, timings), "the state rides the database on quick clocks")?;
+    let (state, _stopping) = be::ok!(state_on_timings(pool, timings), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Reading").await, "a page")?;
 
@@ -972,7 +987,7 @@ async fn a_revoked_session_closes_4401_and_a_store_that_cannot_answer_closes_not
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
     let timings = quick_timings();
-    let state = be::ok!(state_on_timings(pool, timings), "the state rides the database on quick clocks")?;
+    let (state, _stopping) = be::ok!(state_on_timings(pool, timings), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Revoked").await, "a page")?;
 
@@ -1032,7 +1047,8 @@ async fn a_page_that_reached_the_trash_after_the_handshake_closes_4404() -> erri
     let author = be::ok!(member(pool, "collab-trashed-page").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
+    let (state, _stopping) =
+        be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
 
     // The page itself: trashed under A's open socket.
@@ -1077,7 +1093,8 @@ async fn a_close_handshake_nobody_answers_is_bounded() -> erris::Result<()> {
     let author = be::ok!(member(pool, "collab-stubborn-close").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
+    let (state, _stopping) =
+        be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Stubborn").await, "a page")?;
 
@@ -1128,7 +1145,7 @@ async fn an_update_with_trailing_bytes_closes_1007_and_stores_nothing() -> erris
     let author = be::ok!(member(pool, "collab-padded").await, "a signed-in member")?;
     let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
     let token = token.as_str();
-    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
     let page = be::ok!(page_under(pool, author, None, "Padded").await, "a page")?;
 
@@ -1158,5 +1175,128 @@ async fn an_update_with_trailing_bytes_closes_1007_and_stores_nothing() -> erris
     be::sure!(matches!(answer, ServerFrame::Stored), "the unpadded update answers `Stored`: {answer:?}")?;
     let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
     be::eq!(rows.len(), 1, "and it is the journal's only row")?;
+    Ok(())
+}
+
+/// A joins, and the test flips the stop sender: A is answered a close with `1001` within 2 s — the code of
+/// a restart, never a bare reset, so the client can tell a stopping server from a fault and rejoin.
+///
+/// Mutation this catches: the stop arm missing (or deaf) — the process exits under the open socket, the
+/// client sees a connection reset with no code, and cannot tell a restart from a fault.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_stop_closes_an_open_socket_1001() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-stop").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let (state, stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "Stopping").await, "a page")?;
+
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    be::ok!(stopping.send(true), "the stop is sent")?;
+    let closed = be::ok!(
+        next_until(&mut a, "A", STOP_CLOSE, &|message| matches!(message, Message::Close(_frame))).await,
+        "A is told the server is restarting"
+    )?;
+    let code = be::ok!(closed_code(&closed), "the end is a close")?;
+    be::eq!(code, 1001, "a stop closes `1001` — the server is restarting")?;
+    Ok(())
+}
+
+/// The stop came first, and only then does A join: the handshake still admits the socket — it is the driver
+/// that is stopping, not the gate — and the first thing A's socket carries is a close with `1001`. A sends
+/// nothing, so a `Synced` (or any frame) arriving first is the stopped driver reading frames it must not.
+///
+/// Mutation this catches: `changed()` in place of `wait_for` — `changed` waits for the *next* change, which
+/// never comes for a value that is already `true`, and the socket upgraded into the stop stands open.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_socket_upgraded_after_the_stop_closes_1001_at_once() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-stop-upgrade").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let (state, stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "Late").await, "a page")?;
+
+    be::ok!(stopping.send(true), "the stop comes before the join")?;
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins into the stop")?;
+    let arrived = tokio::time::timeout(STOP_CLOSE, a.next()).await;
+    let message = be::ok!(arrived, "A got nothing from the stopped server")?;
+    let message = be::some!(message, "A's socket ended where a close was owed")?;
+    let message = be::ok!(message, "A's socket broke where a close was owed")?;
+    let code = be::ok!(closed_code(&message), "the first thing A gets is the close, not {message:?}")?;
+    be::eq!(code, 1001, "a socket upgraded into the stop closes `1001` at once")?;
+    Ok(())
+}
+
+/// A's edit is journalled and acknowledged before the stop is even sent: `Stored`, then the stop, then the
+/// `1001` close — and the journal holds exactly that edit. This pins the order the module doc promises (a
+/// stop never cuts an edit being journalled); it is not a race test: the flip only comes once the `Stored`
+/// has arrived.
+#[tokio::test]
+#[ignore = "database"]
+async fn an_edit_stored_before_the_stop_keeps_its_row() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-stop-edit").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let (state, stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "LastEdit").await, "a page")?;
+
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    let nothing = empty_state();
+    be::ok!(send_frame(&mut a, &ClientFrame::Sync(&nothing), "A").await, "A syncs empty")?;
+    let answer = be::ok!(next_frame(&mut a, "A").await, "the room answers A's sync")?;
+    let synced = be::ok!(decoded(&answer), "A's answer is a frame")?;
+    let synced_ok = matches!(synced, ServerFrame::Synced { .. });
+    be::sure!(synced_ok, "A is owed `Synced` before any edit: {answer:?}")?;
+
+    let update = be::ok!(typed_update("into the stop"), "a real yrs update")?;
+    be::ok!(send_frame(&mut a, &ClientFrame::Edit(&update), "A").await, "A edits")?;
+    let stored = be::ok!(next_frame(&mut a, "A").await, "A's edit is answered")?;
+    let stored = be::ok!(decoded(&stored), "A's answer is a frame")?;
+    be::sure!(matches!(stored, ServerFrame::Stored), "the edit answers `Stored` before the stop: {stored:?}")?;
+
+    be::ok!(stopping.send(true), "the stop follows the stored edit")?;
+    let closed = be::ok!(
+        next_until(&mut a, "A", STOP_CLOSE, &|message| matches!(message, Message::Close(_frame))).await,
+        "A is told the server is restarting"
+    )?;
+    let code = be::ok!(closed_code(&closed), "the end is a close")?;
+    be::eq!(code, 1001, "the stored edit's socket closes `1001`: {closed:?}")?;
+    let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
+    be::eq!(rows.len(), 1, "the journal holds the edit that came before the stop")?;
+    be::eq!(rows.first().map(Vec::as_slice), Some(update.as_slice()), "the row holds exactly the bytes A sent")?;
+    Ok(())
+}
+
+/// `drain_sockets` is bounded and answers a count: a tracker holding one pending future answers `1` when
+/// its 50 ms bound runs out — the call itself stands under a 2 s timeout, so an unbounded wait fails the
+/// test instead of hanging it — and a tracker whose one future ends answers `0`. No database is anywhere
+/// near this one.
+///
+/// Mutation this catches: the wait unbounded — one driver that will not end hangs the stop forever, and
+/// the process never exits.
+#[tokio::test]
+async fn drain_sockets_answers_within_its_bound() -> erris::Result<()> {
+    let stuck = TaskTracker::new();
+    stuck.spawn(std::future::pending::<()>());
+    let answered = tokio::time::timeout(STOP_CLOSE, crate::drain_sockets(&stuck, Duration::from_millis(50))).await;
+    let left = be::ok!(answered, "drain_sockets did not answer within 2 s — the wait is unbounded")?;
+    be::eq!(left, 1, "the pending driver is the one the bound counted still running")?;
+
+    let ended = TaskTracker::new();
+    ended.spawn(async {});
+    let answered = tokio::time::timeout(STOP_CLOSE, crate::drain_sockets(&ended, Duration::from_millis(50))).await;
+    let left = be::ok!(answered, "drain_sockets did not answer within 2 s — the wait is unbounded")?;
+    be::eq!(left, 0, "a tracker whose one future ended drains to none")?;
     Ok(())
 }

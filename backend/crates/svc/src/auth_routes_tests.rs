@@ -15,6 +15,8 @@ use axum::routing::get as route_get;
 use erris::be;
 use erris::prelude::*;
 use oidc::FlowState;
+use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
 /// The public origin these tests run the router at.
@@ -263,6 +265,8 @@ async fn start_answers_a_bounce_page_that_carries_the_browser_to_the_provider() 
         session_hours: 1,
         public_url: PUBLIC.to_string(),
         sockets: crate::SocketTimings::default(),
+        stopping: watch::channel(false).1,
+        sockets_live: TaskTracker::new(),
     };
 
     let request = be::ok!(get("/v1/auth/start?return_to=/docs/7", None), "the start request builds")?;

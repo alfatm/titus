@@ -19,6 +19,8 @@ use oidc::FlowState;
 use sqlx::PgPool;
 use std::collections::HashMap;
 use testkit::Database;
+use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
 /// The state riding a real database, at the given public origin.
@@ -38,6 +40,8 @@ fn state_on(pool: &PgPool, base: &str) -> erris::Result<State> {
         public_url: base.to_string(),
         rooms: crate::caller_tests::closed_rooms(pool)?,
         sockets: crate::SocketTimings::default(),
+        stopping: watch::channel(false).1,
+        sockets_live: TaskTracker::new(),
     })
 }
 

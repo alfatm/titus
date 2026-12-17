@@ -8,6 +8,8 @@ use axum::http::{Request, StatusCode, header};
 use erris::be;
 use erris::prelude::*;
 use std::sync::Arc;
+use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
 /// The rooms of a [`State`] built over a store nobody listens on: the S3 endpoint is a closed port, and
@@ -52,6 +54,8 @@ pub(crate) fn closed_state(public_url: &str) -> erris::Result<State> {
         public_url: public_url.to_string(),
         rooms: closed_rooms(&pool)?,
         sockets: crate::SocketTimings::default(),
+        stopping: watch::channel(false).1,
+        sockets_live: TaskTracker::new(),
     })
 }
 

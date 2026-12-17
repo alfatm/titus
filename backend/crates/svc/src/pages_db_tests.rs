@@ -11,6 +11,8 @@ use oidc::Profile;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use testkit::Database;
+use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
 /// The router state riding a real test database; the provider is configured but never asked.
@@ -30,6 +32,8 @@ fn state_on(pool: &PgPool) -> erris::Result<State> {
         public_url: "http://127.0.0.1:5173".to_string(),
         rooms: crate::caller_tests::closed_rooms(pool)?,
         sockets: crate::SocketTimings::default(),
+        stopping: watch::channel(false).1,
+        sockets_live: TaskTracker::new(),
     })
 }
 

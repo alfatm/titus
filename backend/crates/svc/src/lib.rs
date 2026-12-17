@@ -36,7 +36,7 @@ use axum::extract::{Request, State as StateExtractor};
 use axum::middleware::Next;
 use axum::response::Response;
 pub use caller::Caller;
-pub use collab_route::SocketTimings;
+pub use collab_route::{SocketTimings, drain_sockets};
 pub use cookies::Cookies;
 use generated_api::generated::{instance_service_router, pages_service_router, session_service_router};
 use sqlx::PgPool;
@@ -60,6 +60,10 @@ pub struct State {
     pub rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>,
     /// How the co-editing socket keeps time — pings, deafness, re-checks, and the join and close budgets.
     pub sockets: SocketTimings,
+    /// Flips to `true` once the server is stopping: every co-editing socket then closes `1001`.
+    pub stopping: tokio::sync::watch::Receiver<bool>,
+    /// Every running co-editing socket driver, so a stop can wait for them to close.
+    pub sockets_live: tokio_util::task::TaskTracker,
 }
 
 /// The services' routes and the sign-in routes, with [`State`] in every request's extensions so

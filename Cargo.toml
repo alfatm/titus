@@ -67,6 +67,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 # The version axum's `ws` feature resolves, pinned so the lock holds one copy beside axum's socket.
 tokio-tungstenite = "0.29"
+tokio-util = { version = "0.7", features = ["rt"] }
 tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
