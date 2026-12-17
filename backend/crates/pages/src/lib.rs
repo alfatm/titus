@@ -306,16 +306,11 @@ pub enum Standing {
 
 /// Whether the page `id` can be edited now: no row is [`Standing::Missing`], a page marked itself or hidden
 /// under a marked ancestor is [`Standing::Trashed`] — the same visibility rule the tree draws with, read
-/// through [`hidden`] — and anything else is [`Standing::Open`].
+/// through [`hidden`] — and anything else is [`Standing::Open`]. Both queries run on one connection,
+/// through [`standing_on`], so no row can leave the table between them.
 pub async fn standing(pool: &PgPool, id: PageId) -> erris::Result<Standing> {
-    let row = sqlx::query("SELECT true AS found FROM pages WHERE id = $1").bind(id.0).fetch_optional(pool).await?;
-    if row.is_none() {
-        return Ok(Standing::Missing);
-    }
-    let mut tx = pool.begin().await?;
-    let hidden = hidden(&mut tx, id).await?;
-    tx.commit().await?;
-    if hidden { Ok(Standing::Trashed) } else { Ok(Standing::Open) }
+    let mut conn = pool.acquire().await?;
+    standing_on(&mut conn, id).await
 }
 
 /// Every page the trash holds — the marked pages, whatever stands over them — newest first.
@@ -466,21 +461,32 @@ async fn first_position(
     Ok(row.map(|row| row.get("position")))
 }
 
+/// The standing question, asked of one connection: the existence read and the ancestor walk share the
+/// connection, so a row deleted between them cannot make the page read as [`Standing::Open`] on the
+/// strength of a half-seen moment. The pool read [`standing`] and the transaction-scoped
+/// [`ensure_standing`] are both this.
+async fn standing_on(conn: &mut PgConnection, id: PageId) -> erris::Result<Standing> {
+    let row =
+        sqlx::query("SELECT true AS found FROM pages WHERE id = $1").bind(id.0).fetch_optional(&mut *conn).await?;
+    if row.is_none() {
+        return Ok(Standing::Missing);
+    }
+    let hidden = hidden(conn, id).await?;
+    let standing = if hidden { Standing::Trashed } else { Standing::Open };
+    Ok(standing)
+}
+
 /// The page a hand is reaching for, standing: absent is [`Error::NotFound`], hidden is [`Error::Trashed`]
 /// — a page buried under a marked ancestor is as out of reach as one marked itself, and the trash hides a
 /// page from every operation but `restore` and `get`. The tree's own writes answer this per transaction;
 /// [`standing`] is the same question asked of the pool.
 async fn ensure_standing(conn: &mut PgConnection, id: PageId) -> erris::Result<()> {
-    let row =
-        sqlx::query("SELECT true AS found FROM pages WHERE id = $1").bind(id.0).fetch_optional(&mut *conn).await?;
-    if row.is_none() {
-        return Err(Error::NotFound(id).into());
+    let standing = standing_on(conn, id).await?;
+    match standing {
+        Standing::Open => Ok(()),
+        Standing::Missing => Err(Error::NotFound(id).into()),
+        Standing::Trashed => Err(Error::Trashed(id).into()),
     }
-    let hidden = hidden(conn, id).await?;
-    if hidden {
-        return Err(Error::Trashed(id).into());
-    }
-    Ok(())
 }
 
 /// Whether `id` hides: marked itself, or standing under a marked ancestor — the tree's visibility rule,
