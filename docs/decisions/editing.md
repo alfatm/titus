@@ -71,3 +71,30 @@ process's memory.
 
 **Why:** a team's workspace fits one process, and a second one would need a broker between them. The cost: no
 horizontal scaling and a short interruption on restart, during which clients reconnect.
+
+## D-011. A page's blocks are ordered by position, not by an array (2026-12-17)
+
+**Problem:** a page's blocks need an order that survives simultaneous edits: one person may be moving a block
+while another is typing inside it, and two people may insert at the same place at the same moment.
+
+**Decision:** The page keeps its blocks in a shared map keyed by block id — a flat list with indent, as
+offidia knows it, no nested children — and each block's text lives in a mergeable text. The order comes from a
+fractional position key stored on each block, equal positions broken by id; a move rewrites only that key, and
+an insert gets a key drawn between its neighbours'.
+
+**Why:** a move never touches a block's text, so it cannot lose the typing that lands in the moved block at the
+same time, and two inserts at one place settle to a single order on every machine.
+
+**Cost:**
+
+| What happens | What the people see |
+|---|---|
+| Two inserts at one place get the same key | Both blocks show, ordered by id; the next local change that places a block rewrites their keys first, so every change carries a few extra key writes |
+| Keys grow longer as blocks are placed between the same two neighbours | Nothing; the document grows by a few bytes per block |
+| Two people indent a parent and its child at once | The child can end up two levels deeper than its parent, and stays there until someone fixes it |
+| Someone deletes a block while another indents under it | The children stay and attach to the block above |
+| The order is a key, not "the nth block" | Nothing; the editor reads the order from the keys |
+
+**Rejected:** a shared array: an element cannot be moved, only removed and reinserted, which drops the text
+carried by the removed element and so loses typing made at the same moment; nested children arrays: not
+offidia's model, and a move across parents loses concurrent typing the same way.
