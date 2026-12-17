@@ -330,8 +330,9 @@ describe('Ctrl+Shift+↑↓', () => {
 	});
 
 	it('on the first block changes nothing and records no step', async () => {
-		// Mutation caught: recording an empty step — the page stays equal, but one Ctrl+Z would
-		// consume nothing and strand the caret.
+		// Mutation caught: recording an empty step. Yjs keeps no undo item for a change-less
+		// transaction, so `canUndo` alone cannot see it; what shows is the typing run it splits — `x`,
+		// the refused move, `y`, and ONE Ctrl+Z must take back `xy` together.
 		let first = '';
 		const ed = setup((model) => {
 			[first] = model.insert({}, [
@@ -350,10 +351,45 @@ describe('Ctrl+Shift+↑↓', () => {
 		]);
 		expect(caretState()).toEqual([first, 1]);
 		expect(ed.undo.canUndo()).toBe(false);
+
+		await user.keyboard('x');
+		await user.keyboard('{Control>}{Shift>}{ArrowUp}{/Shift}{/Control}');
+		await user.keyboard('y');
+		await tick();
+		expect(ed.model.block(first)?.html).toBe('oxyne');
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(ed.model.block(first)?.html).toBe('one'));
 	});
 });
 
 describe('Ctrl+Alt+digit', () => {
+	it('leaves AltGr typing its character: AltGr+7 is `{`, not a toggle', async () => {
+		// Mutation caught: the dispatcher's `altGrText` guard dropped — on a German or Polish layout
+		// AltGr arrives as Ctrl+Alt, so AltGr+7 would turn the block into a toggle and eat the `{`.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const el = ed.txt(a);
+		await focusAt(user, el, 1);
+		const altGr = new KeyboardEvent('keydown', {
+			key: '{',
+			code: 'Digit7',
+			ctrlKey: true,
+			altKey: true,
+			modifierAltGraph: true,
+			bubbles: true,
+			cancelable: true
+		} as KeyboardEventInit);
+		el.dispatchEvent(altGr);
+		await tick();
+		expect(altGr.defaultPrevented).toBe(false);
+		expect(shape(ed.model)).toEqual([['p', 'ab', 0]]);
+		expect(ed.undo.canUndo()).toBe(false);
+	});
+
 	it('turns a p into an h1, the caret at the end', async () => {
 		// Mutation caught: the caret landing at 0 instead of at the end (`offidia`’s `focusText`).
 		const ed = setup();
@@ -404,7 +440,9 @@ describe('Ctrl+Alt+digit', () => {
 	});
 });
 
-describe('altGrText', () => {
+// `KEYS_MAC` reads `navigator.platform`: on a Mac, Ctrl+Alt never types a character, so these answers hold
+// only off it.
+describe.skipIf(/Mac|iPhone|iPad/i.test(navigator.platform))('altGrText', () => {
 	// Mutation caught: the guard flipped or dropped — AltGr’s letter would be eaten as a chord and
 	// never typed, or Ctrl+Alt+key would stop being a chord. Built events, this Chromium (a non-Mac
 	// platform: `KEYS_MAC` reads `navigator.platform` as offidia’s does).

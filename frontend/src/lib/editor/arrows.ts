@@ -43,13 +43,11 @@ function onEdgeLine(el: HTMLElement, dir: -1 | 1): boolean {
 /** The editable to land in: walk `nav.neighbor` in `dir` until an editable is rendered there; up past
  * the first block reaches the title. Undefined at the page's end. */
 function targetEditable(nav: EditorNav, key: string, dir: -1 | 1): HTMLElement | undefined {
-	let cur = key;
-	for (;;) {
-		const next = nav.neighbor(cur, dir);
-		if (next === undefined) break;
+	let next = nav.neighbor(key, dir);
+	while (next !== undefined) {
 		const node = nav.el(next);
 		if (node !== undefined) return node;
-		cur = next;
+		next = nav.neighbor(next, dir);
 	}
 	if (dir === -1) return nav.el('title');
 	return undefined;
@@ -67,7 +65,7 @@ function focusAtX(el: HTMLElement, x: number | null, fromBelow: boolean): void {
 	if (x !== null && rects.length > 0) {
 		const line = fromBelow ? rects[rects.length - 1] : rects[0];
 		const y = line.top + line.height / 2;
-		const pos = document.caretPositionFromPoint(x, y);
+		const pos = caretPositionFromPoint(x, y);
 		const rangeFallback = pos === null ? caretRangeFromPoint(x, y) : null;
 		const node = pos?.offsetNode ?? rangeFallback?.startContainer;
 		const off = pos?.offset ?? rangeFallback?.startOffset ?? 0;
@@ -80,10 +78,24 @@ function focusAtX(el: HTMLElement, x: number | null, fromBelow: boolean): void {
 				sel.removeAllRanges();
 				sel.addRange(r);
 			}
+			// The focus above keeps the page still; a target below the fold is brought into view here.
+			el.scrollIntoView({ block: 'nearest' });
 			return;
 		}
 	}
 	setCaret(el, fromBelow ? (el.textContent ?? '').length : 0);
+	el.scrollIntoView({ block: 'nearest' });
+}
+
+/** `document.caretPositionFromPoint`, where the engine has it (Chromium only from 128, Safari late): an
+ * engine without it answers null, and the `caretRangeFromPoint` fallback takes over. */
+function caretPositionFromPoint(x: number, y: number): CaretPosition | null {
+	const doc = document as Document & {
+		caretPositionFromPoint?: (x: number, y: number) => CaretPosition | null;
+	};
+	const fn = doc.caretPositionFromPoint;
+	if (fn === undefined) return null;
+	return fn.call(doc, x, y);
 }
 
 /** `document.caretRangeFromPoint`, the engine-served form of the point query (Chrome has both). */
@@ -135,7 +147,8 @@ export function arrowHorizontal(
 	const left = event.key === 'ArrowLeft';
 	const code = el.getAttribute('contenteditable') === 'plaintext-only';
 	const off = code ? codeCaretOffset(el) : caretOffset(el);
-	if (off !== (left ? 0 : (code ? readCodeText(el) : (el.textContent ?? '')).length)) return false;
+	const end = code ? readCodeText(el).length : (el.textContent ?? '').length;
+	if (off !== (left ? 0 : end)) return false;
 	const target = targetEditable(nav, key, left ? -1 : 1);
 	if (target === undefined) return false;
 	event.preventDefault();

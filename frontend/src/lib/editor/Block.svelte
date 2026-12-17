@@ -16,9 +16,10 @@
 	only when the caret really sits in this block; the language button and the callout icon only show,
 	their menus come with a later lane.
 
-	Enter, Backspace, Delete and Tab answer through `keys.ts` on the editable's `keydown` — the keys that
-	split, merge and indent, one undo step each, offidia's behaviour as it stands. Arrows between blocks,
-	the remaining Ctrl chords and selection stay with lane E1c.
+	The block keys answer through `keys.ts` on the editable's `keydown`, offidia's behaviour as it stands:
+	Enter, Backspace, Delete and Tab split, merge and indent; the arrows cross into the editable above or
+	below; Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit check, duplicate, move and convert. Every
+	key that changes the page is one undo step. Inline format keys and block selection come later.
 
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
@@ -56,8 +57,8 @@
 	// The page's nav for this block's keys; asked once, while this component initialises.
 	const nav = getEditorNav();
 
-	/** Enter, Backspace, Delete and Tab — the keys that split, merge and indent (`keys.ts`). A handled
-	 * keydown arrives `preventDefault`ed; typing and the undo keys are untouched. */
+	/** The block keys (`keys.ts`). A handled keydown arrives `preventDefault`ed; typing and the undo keys
+	 * are untouched. */
 	function onKeydown(event: KeyboardEvent): void {
 		const node = txt;
 		if (node === null) return;
