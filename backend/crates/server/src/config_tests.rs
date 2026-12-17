@@ -112,8 +112,9 @@ fn the_sign_in_variables_are_required() -> erris::Result<()> {
 }
 
 /// `TITUS_PUBLIC_URL` trims blanks and a trailing slash; it refuses a path, a query, a fragment, a missing
-/// scheme and an empty host. Mutation: accepting `https://host/path` — the cookie scope and the redirect
-/// would silently keep the path.
+/// scheme, an empty host, and anything a browser would write differently in its `Origin` (a default port, a
+/// Unicode host, a trailing dot). Mutation: accepting `https://host/path` — the cookie scope and the redirect
+/// would silently keep the path; accepting `https://host:443` — every browser's sign-out is refused.
 #[test]
 fn the_public_url_is_trimmed_to_its_origin() -> erris::Result<()> {
     for (raw, want) in
@@ -130,6 +131,10 @@ fn the_public_url_is_trimmed_to_its_origin() -> erris::Result<()> {
         "https://host?q=1",
         "https://h/#f",
         "https://two word",
+        "https://titus.example:443",
+        "http://titus.example:80",
+        "https://тайтус.example",
+        "https://titus.example.",
     ] {
         let report = be::err!(Config::from_vars(&vars(&[("TITUS_PUBLIC_URL", bad)])), "{bad} is no origin")?;
         be::sure!(

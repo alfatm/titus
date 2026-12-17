@@ -257,9 +257,10 @@ async fn a_callback_whose_token_carries_another_nonce_is_refused() -> erris::Res
 /// exchange, so only a provider that says yes pins the checks themselves: a dropped check reaches the
 /// sign-in here, and the empty `sessions` and `users` tables are what say none happened.
 ///
-/// Mutation this catches: dropping or weakening any callback check — the state no longer compared to the
-/// cookie, an empty `state` passing against an empty field, an `error` answer still exchanging its code,
-/// an empty code reaching the exchange — each would sign `subject-42` in and mint a session row.
+/// Mutation this catches: dropping or weakening a callback check — the state no longer compared to the
+/// cookie, an empty `state` passing against a cookie with an empty one, an `error` answer still exchanging
+/// its code — each would sign `subject-42` in and mint a session row. The empty-code check is not pinned:
+/// the stand-in, like any provider, refuses to exchange an empty code, so dropping it changes nothing here.
 #[tokio::test]
 #[ignore = "database"]
 async fn every_callback_refusal_holds_against_a_provider_that_would_sign_in() -> erris::Result<()> {
@@ -281,19 +282,31 @@ async fn every_callback_refusal_holds_against_a_provider_that_would_sign_in() ->
     }
     .encode()
     .into_std()?;
+    // A cookie whose own state is empty: only the emptiness check stands between it and a request that
+    // sends no state, or an empty one — the two would otherwise compare equal.
+    let stateless = FlowState {
+        state: String::new(),
+        nonce: "nonce-for-this-flow-only".to_string(),
+        verifier: "verifier-V".to_string(),
+        return_to: "/docs/9".to_string(),
+    }
+    .encode()
+    .into_std()?;
 
-    let cases: [(&str, Option<&str>); 5] = [
+    let cases: [(&str, Option<&str>); 7] = [
         // Every case carries exactly what the stand-in would answer with a token, given the chance.
         ("/v1/auth/callback?state=state-S&code=the-code", None),
         ("/v1/auth/callback?state=state-something-else&code=the-code", Some(&encoded)),
         ("/v1/auth/callback?state=&code=the-code", Some(&encoded)),
         ("/v1/auth/callback?state=state-S&error=access_denied&code=the-code", Some(&encoded)),
         ("/v1/auth/callback?state=state-S", Some(&encoded)),
+        ("/v1/auth/callback?state=&code=the-code", Some(&stateless)),
+        ("/v1/auth/callback?code=the-code", Some(&stateless)),
     ];
     for (uri, cookie) in cases {
         let mut build = Request::builder().uri(uri);
         if let Some(cookie) = cookie {
-            build = build.header(COOKIE, cookie);
+            build = build.header(COOKIE, format!("titus_oidc_flow={cookie}"));
         }
         let request = be::ok!(build.body(Body::empty()), "the callback request builds")?;
         let answer = be::ok!(send(state.clone(), request).await, "the callback answers")?;

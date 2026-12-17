@@ -47,7 +47,8 @@ browser holds the token in an HttpOnly, SameSite=Lax cookie (with the host-prefi
 https). Its lifetime is one configuration value, counted from the sign-in itself rather than from the last
 activity: everyone signs in again once per period, even from a page they never closed. Both ends of the
 sign-in answer a page rather than a redirect, because proxies and TLS-terminating CDNs drop cookies set on
-redirects. Signing out deletes the row.
+redirects. Signing out deletes the row; a sign-out another site sends (the browser says so, or names another
+origin than the install's public address) is refused, so a foreign page cannot sign a member out.
 
 **Why:** a copy of the database then hands out no live session, and sign-out truly ends one. The cost: every
 guarded request reads the session store, a person who stays two lifetimes too long between visits types

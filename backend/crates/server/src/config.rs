@@ -213,6 +213,12 @@ fn resolve_public_url(raw: &str) -> Option<&str> {
     {
         return None;
     }
+    // Written as a browser writes an `Origin`, or sign-out (which compares the two as text) refuses every
+    // browser: no default port, an ASCII host (a Unicode name in its `xn--` form), no trailing dot.
+    let default_port = if scheme_len == 8 { ":443" } else { ":80" };
+    if origin.ends_with(default_port) || !origin.is_ascii() || origin.ends_with('.') {
+        return None;
+    }
     // `checked_add` because the lint wants the sum named, not because a byte offset can overflow here.
     value.get(..scheme_len.checked_add(origin.len())?)
 }

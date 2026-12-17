@@ -331,9 +331,10 @@ fn escape_attr(s: &str) -> String {
     out
 }
 
-/// The body of the 200 "signing in…" page the successful callback answers with; see [`callback`] for why it
-/// is a page. The script reads the target from the DOM — the one place the value is embedded — and the meta
-/// refresh carries the same target for a browser without scripts; the link is not in `<noscript>`, which
+/// The body of the 200 page both ends of the flow answer with — `start` on its way to the provider, the
+/// successful callback on its way back; see [`callback`] for why they are pages. The script reads the target
+/// from the DOM — the one place the value is embedded — and the meta refresh carries the same target for a
+/// browser without scripts; the link is not in `<noscript>`, which
 /// with scripts on is text, not an element `getElementById` can find.
 pub(crate) fn bounce_html(target: &str) -> String {
     let target = escape_attr(target);

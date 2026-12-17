@@ -204,7 +204,8 @@ pub(super) fn check_claims(
             return Err(IdTokenError::NonceMismatch);
         }
     }
-    // The account's link is keyed by `sub`: an empty one would be one identity shared by every such token.
+    // The account is keyed by the issuer and `sub`: an empty `sub` would be one identity shared by every such
+    // token.
     let sub = claim_str(payload, "sub").filter(|sub| !sub.is_empty()).ok_or(IdTokenError::MalformedClaim("sub"))?;
     Ok(VerifiedClaims { sub: sub.to_owned(), claims: payload.as_object().cloned().unwrap_or_default() })
 }

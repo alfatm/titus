@@ -12,7 +12,7 @@ What the server reads, and the commands it answers. The values matching the deve
 | `TITUS_DATABASE_MAX_CONNECTIONS` | `10` | pool size |
 | `TITUS_MIGRATIONS_DIR` | `migrations` | directory of the migration files |
 | `TITUS_LOG_FORMAT` | `text` | `text` or `json` |
-| `TITUS_PUBLIC_URL` | none, required | the origin members reach this install at, `http(s)` with no path — cookies and the sign-in redirect are keyed to it |
+| `TITUS_PUBLIC_URL` | none, required | the origin members reach this install at, `http(s)` with no path, written as a browser writes it (no default port, an ASCII host, no trailing dot) — cookies, the sign-in redirect and the sign-out's same-site check are keyed to it |
 | `TITUS_OIDC_ISSUER` | none, required | the identity provider's issuer URL; its endpoints are found by discovery |
 | `TITUS_OIDC_CLIENT_ID` | none, required | the client id registered at the provider |
 | `TITUS_OIDC_CLIENT_SECRET` | none | the client secret; unset or blank means a public client |
