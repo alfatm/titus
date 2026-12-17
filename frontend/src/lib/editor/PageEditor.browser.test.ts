@@ -23,8 +23,20 @@ function syncInto(from: Y.Doc, into: Y.Doc): void {
 	Y.applyUpdate(into, Y.encodeStateAsUpdate(from, Y.encodeStateVector(into)), REMOTE);
 }
 
-/** A page, the editor over it, and the handles a test reaches through. */
-function mountEditor(): {
+/** The raw string of a block's shared `html` text, written past `PageModel` — what a peer that does not
+ * sanitise (or an old document) can carry. */
+function rawHtml(doc: Y.Doc, id: string, value: string): void {
+	const ytext = doc.getMap<Y.Map<unknown>>('blocks').get(id)?.get('html');
+	if (!(ytext instanceof Y.Text)) throw new Error(`no shared text on ${id}`);
+	doc.transact(() => {
+		ytext.delete(0, ytext.length);
+		ytext.insert(0, value);
+	});
+}
+
+/** A page, the editor over it, and the handles a test reaches through. `prepare` may shape the page
+ * before the editor mounts (a fresh mount then shows what was already stored). */
+function mountEditor(prepare?: (model: PageModel) => void): {
 	doc: Y.Doc;
 	model: PageModel;
 	undo: PageUndo;
@@ -39,6 +51,7 @@ function mountEditor(): {
 } {
 	const doc = new Y.Doc();
 	const model = new PageModel(doc);
+	prepare?.(model);
 	const undo = new PageUndo(model);
 	const container = document.createElement('div');
 	document.body.append(container);
@@ -69,8 +82,8 @@ function mountEditor(): {
 
 const open: ReturnType<typeof mountEditor>[] = [];
 
-function setup(): ReturnType<typeof mountEditor> {
-	const ed = mountEditor();
+function setup(prepare?: (model: PageModel) => void): ReturnType<typeof mountEditor> {
+	const ed = mountEditor(prepare);
 	open.push(ed);
 	return ed;
 }
@@ -159,6 +172,15 @@ describe('rendering', () => {
 		expect(ed.blk(page).textContent?.trim()).toBe(m.editor_hint_page());
 	});
 
+	it('a code block without a lang names it through the message', async () => {
+		// Mutation caught: the language button falling back to the hard-coded English string — the button
+		// then shows untranslated text on every other language.
+		const ed = setup();
+		const [id] = ed.model.insert({}, [{ type: 'code', text: 'x', indent: 0 }]);
+		await tick();
+		expect(ed.blk(id).querySelector('.lang')?.textContent).toBe(m.editor_code_plain());
+	});
+
 	it('an open toggle renders its deeper followers, and a remote close hides them again', async () => {
 		// Mutation caught: `hideBelow` kept inverted (open toggles hiding, closed ones showing).
 		const ed = setup();
@@ -194,6 +216,25 @@ describe('typing', () => {
 		expect(ed.model.block(id)?.html).toBe('abc');
 	});
 
+	it('the model’s html keeps the bold the browser made', async () => {
+		// Mutation caught: reading `textContent` where a rich editable is read — the text alone still
+		// arrived and every other assert passed, while the formatting silently died on the way to the model.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'abc', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		const sel = document.getSelection();
+		const range = document.createRange();
+		range.selectNodeContents(el);
+		sel?.removeAllRanges();
+		sel?.addRange(range);
+		document.execCommand('bold');
+		await tick();
+		expect(ed.model.block(id)?.html ?? '').toContain('<b>');
+	});
+
 	it('a character typed into a code block reaches the model’s plain text', async () => {
 		// Mutation caught: a code editable read as `innerHTML` (the text stored as markup) or the code
 		// branch reading `html` instead of `text`.
@@ -205,6 +246,24 @@ describe('typing', () => {
 		await user.keyboard(';');
 		await tick();
 		expect(ed.model.block(id)?.text).toBe('let a = 1;');
+	});
+
+	it('a code block shows and keeps text that needs HTML escaping', async () => {
+		// Mutation caught: the code path reading `innerHTML` (the stored text then carries the escaped
+		// markup and reads back as `a &lt; b &amp;&amp; c;`), or `firstContent` / `syncContent` writing the
+		// `html` string into a code editable.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'code', text: 'a < b && c', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		expect(el.textContent).toBe('a < b && c');
+		await user.click(el);
+		setCaret(el, 10);
+		await user.keyboard(';');
+		await tick();
+		expect(ed.model.block(id)?.text).toBe('a < b && c;');
+		expect(el.textContent).toBe('a < b && c;');
 	});
 
 	it('the title: typing reaches the model, and undo takes it back with the caret', async () => {
@@ -283,9 +342,36 @@ describe('remote changes', () => {
 		peer.destroy();
 	});
 
-	it('a peer editing another block leaves the focused block’s caret untouched', async () => {
-		// Mutation caught: the remote refresh replacing every editable’s DOM (or focusing one), which
-		// would steal or reset the caret in the block being typed in.
+	it('a remote update on both sides of the caret keeps it after its character', async () => {
+		// Mutation caught: the old prefix/suffix mapping: with edits at both ends nothing matches at the
+		// ends and a caret inside the replaced run fell back to offset 0 — the diff keeps it after the `c`.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'abcdef', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 3); // after the `c` of "abc|def"
+
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
+		const pm = new PageModel(peer);
+		peer.transact(() => {
+			pm.setText(id, 'Xabcdef');
+			pm.setText(id, 'XabcdefY');
+		}); // both ends move, in ONE update
+		syncInto(peer, ed.doc);
+		await tick();
+
+		expect(ed.model.block(id)?.html).toBe('XabcdefY');
+		expect(caretOffset(el)).toBe(4); // still after the `c`, which now sits at index 3
+		expect(document.activeElement).toBe(el);
+		peer.destroy();
+	});
+
+	it('a peer editing another block leaves the focused block’s DOM and caret untouched', async () => {
+		// Mutation caught: the remote refresh dropping its `changed.has(id)` guard and replacing every
+		// editable’s DOM (here: rebuilding block A’s text node, or focusing one and stealing the caret).
 		const ed = setup();
 		const user = userEvent.setup();
 		const [a, b] = ed.model.insert({}, [{ type: 'p', html: 'aaa', indent: 0}, { type: 'p', html: 'bbb', indent: 0}]);
@@ -293,6 +379,7 @@ describe('remote changes', () => {
 		const elA = ed.txt(a);
 		await user.click(elA);
 		setCaret(elA, 1);
+		const nodeA = elA.firstChild as Node; // the text node 'aaa'
 
 		const peer = new Y.Doc();
 		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
@@ -301,14 +388,205 @@ describe('remote changes', () => {
 		await tick();
 
 		expect(ed.txt(b).textContent).toBe('Zbbb');
+		expect(elA.firstChild).toBe(nodeA); // same node: A's editable was not rewritten
 		expect(elA.textContent).toBe('aaa');
 		expect(caretOffset(elA)).toBe(1);
 		expect(document.activeElement).toBe(elA);
 		peer.destroy();
 	});
+
+	it('a peer’s raw HTML is sanitised in the DOM, mounted and fresh', async () => {
+		// Mutation caught: `sanitizeInline` dropped from `syncContent` / `firstContent` — the `img` and
+		// its `onerror` would reach the live DOM and the handler run.
+		const raw = '<img src=x onerror="window.__x=1">ok';
+
+		const ed = setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'start', indent: 0}]);
+		await tick();
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
+		rawHtml(peer, id, raw);
+		syncInto(peer, ed.doc);
+		await tick();
+		const el = ed.txt(id);
+		expect(el.querySelector('img')).toBeNull();
+		expect(el.innerHTML).not.toContain('onerror');
+		expect(el.textContent).toBe('ok');
+		peer.destroy();
+
+		// The same stored string, met for the first time at mount (`firstContent`).
+		let fid = '';
+		const fresh = setup((model) => {
+			const [newId] = model.insert({}, [{ type: 'p', html: 'start', indent: 0}]);
+			rawHtml(model.doc, newId, raw);
+			fid = newId;
+		});
+		await tick();
+		expect(fresh.txt(fid).querySelector('img')).toBeNull();
+		expect(fresh.txt(fid).innerHTML).not.toContain('onerror');
+		expect(fresh.txt(fid).textContent).toBe('ok');
+		expect((window as unknown as Record<string, unknown>).__x).toBeUndefined();
+	});
+
+	it('own typing does not re-render the block’s text node', async () => {
+		// Mutation caught: the `selfEdit` skip dropped — the block re-syncs its own keystroke from the
+		// model and rewrites the editable under the user’s caret.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'ab', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 2);
+		const node = el.firstChild as Node;
+		await user.keyboard('c');
+		await tick();
+		expect(el.textContent).toBe('abc');
+		expect(el.firstChild).toBe(node); // same text node, only its data grew
+	});
+
+	it('own typing does not re-render the title’s text node', async () => {
+		// Mutation caught: the title’s `selfEdit` skip dropped — the keystroke rewrites the h1 it just
+		// typed into (the observable effect: the caret and the element’s children churn every keystroke).
+		const ed = setup();
+		const user = userEvent.setup();
+		await tick();
+		const title = ed.title();
+		await user.click(title);
+		await user.keyboard('ab');
+		await tick();
+		const node = title.firstChild as Node;
+		await user.keyboard('c');
+		await tick();
+		expect(title.textContent).toBe('abc');
+		expect(title.firstChild).toBe(node);
+	});
+});
+
+describe('the DOM shows what the model stored', () => {
+	it('a pasted image is stripped from the DOM, not only from the model', async () => {
+		// Mutation caught: the re-sync of item 2 removed — the model stores the sanitised text while the
+		// DOM keeps the `<img>`, so the screen shows content that is not (and never was) stored.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'ok', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 2);
+		document.execCommand('insertHTML', false, '<img src="data:,">');
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('ok');
+		expect(el.querySelector('img')).toBeNull();
+		expect(el.textContent).toBe('ok');
+	});
+
+	it('the empty-block placeholder returns after the last character is deleted', async () => {
+		// Mutation caught: the same re-sync — Chrome leaves a lone `<br>` in an emptied editable, so the
+		// `.txt:empty` placeholder never comes back even though the model holds `''`.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: '', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		await user.keyboard('a');
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('a');
+		await user.keyboard('{Backspace}');
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('');
+		expect(el.matches(':empty')).toBe(true);
+	});
+
+	it('a composition reaches the model as it types, and a peer’s change mid-composition survives', async () => {
+		// Mutation caught: the old `isComposing` skip — mid-composition the model lagged the DOM, so this
+		// first assert fails; and the peer’s re-sync then rewrote the DOM from the stale model, deleting
+		// the half-typed word on `compositionend`.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'ok', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 2);
+
+		el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+		el.textContent = 'ok日本'; // what the IME has on the line
+		el.dispatchEvent(
+			new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' })
+		);
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('ok日本'); // already in the model, composition open or not
+
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
+		new PageModel(peer).setText(id, 'Aok日本'); // the peer starts the line, mid-composition
+		syncInto(peer, ed.doc);
+		await tick();
+		expect(el.textContent).toBe('Aok日本'); // the DOM re-synced at once, not deferred
+
+		el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('Aok日本'); // composed text AND the peer’s change, both kept
+		peer.destroy();
+	});
 });
 
 describe('undo and redo', () => {
+	it('undo restores the text and the caret into the block the step came from, redo re-applies', async () => {
+		// Mutation caught: `applyRestore` made a no-op (or never finding the editable): the text came
+		// back but the focus stayed in the other block and the offset was nobody’s.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [a, b] = ed.model.insert({}, [{ type: 'p', html: 'ab', indent: 0}, { type: 'p', html: 'zz', indent: 0}]);
+		await tick();
+		const elA = ed.txt(a);
+		await user.click(elA);
+		setCaret(elA, 2);
+		await user.keyboard('abc');
+		await tick();
+		expect(ed.model.block(a)?.html).toBe('ababc');
+
+		await user.click(ed.txt(b)); // the caret lives in B now
+		await user.keyboard('{Control>}z{/Control}');
+		await tick();
+		expect(ed.model.block(a)?.html).toBe('ab');
+		expect(document.activeElement).toBe(elA); // focus pulled back into A
+		expect(caretOffset(elA)).toBe(2);
+
+		await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}'); // redo
+		await tick();
+		expect(ed.model.block(a)?.html).toBe('ababc');
+		expect(document.activeElement).toBe(elA);
+		expect(caretOffset(elA)).toBe(2);
+	});
+
+	it('the title’s undo and redo pull focus back into the title', async () => {
+		// Mutation caught: `applyRestore` made a no-op, or its lookup not finding `[data-edit="title"]`
+		// after the caret was moved into a block.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [b] = ed.model.insert({}, [{ type: 'p', html: 'zz', indent: 0}]);
+		await tick();
+		await user.click(ed.title());
+		await user.keyboard('Notes');
+		await tick();
+		expect(ed.model.title()).toBe('Notes');
+
+		await user.click(ed.txt(b));
+		await user.keyboard('{Control>}z{/Control}');
+		await tick();
+		expect(ed.model.title()).toBe('');
+		expect(document.activeElement).toBe(ed.title());
+		expect(caretOffset(ed.title())).toBe(0);
+
+		await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}'); // redo
+		await tick();
+		expect(ed.model.title()).toBe('Notes');
+		expect(document.activeElement).toBe(ed.title());
+	});
+
 	it('undo after typing restores the text with the caret where it was, and redo re-applies', async () => {
 		// Mutation caught: the typing run’s `before` not captured on the first keystroke’s `beforeinput`
 		// (the caret would land after the run instead of before it), each keystroke its own undo step, or
@@ -340,9 +618,34 @@ describe('undo and redo', () => {
 		expect(caretOffset(el)).toBe(2);
 	});
 
+	it('a format is an undo step of its own, apart from the typing run', async () => {
+		// Mutation caught: the format input written through `undo.typing` — the bold merged into the
+		// typing run and one Ctrl+Z took `ab` back together with the formatting.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: '', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		await user.keyboard('ab');
+		await tick();
+		const sel = document.getSelection();
+		const range = document.createRange();
+		range.selectNodeContents(el);
+		sel?.removeAllRanges();
+		sel?.addRange(range);
+		document.execCommand('bold');
+		await tick();
+		expect(ed.model.block(id)?.html ?? '').toContain('<b>');
+
+		await user.keyboard('{Control>}z{/Control}');
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('ab'); // just the format went back; the typed text stands
+	});
+
 	it('the todo checkbox is one undo step and does not swallow the typing before it', async () => {
 		// Mutation caught: the checkbox routed through `typing` (its change merging into the typing run,
-		// so one undo would take the words back too) or through a plain `model.set` (no undo step at all).
+		// so one undo would take the words back too) or not through `PageUndo` at all (no undo step).
 		const ed = setup();
 		const user = userEvent.setup();
 		const [id] = ed.model.insert({}, [{ type: 'todo', html: 'task', indent: 0}]);
@@ -355,14 +658,40 @@ describe('undo and redo', () => {
 		expect(ed.model.block(id)?.checked).toBe(true);
 		expect(ed.model.block(id)?.html).toBe('taskgo');
 
-		await user.keyboard('{Control>}z{/Control}');
+		await user.click(ed.txt(id)); // focus back in the editable: undo keys answer keystrokes in fields
+		await user.keyboard('{Control>}z{/Control}'); // one step: the click
 		await tick();
 		expect(ed.model.block(id)?.checked).toBeUndefined();
 		expect(ed.model.block(id)?.html).toBe('taskgo');
 
-		await user.keyboard('{Control>}z{/Control}');
+		await user.keyboard('{Control>}z{/Control}'); // then the typing run
 		await tick();
 		expect(ed.model.block(id)?.html).toBe('task');
+	});
+
+	it('a checkbox clicked from another block does not pull the focus there when undone', async () => {
+		// Mutation caught: `structural` always recording offset 0 of its own block — the undo yanked the
+		// caret out of the block being typed in and into the checkbox’s row.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [todo, other] = ed.model.insert({}, [
+			{ type: 'todo', html: 'task', indent: 0 },
+			{ type: 'p', html: 'other', indent: 0 }
+		]);
+		await tick();
+		await user.click(ed.txt(other));
+		await user.keyboard('!'); // a typing step of its own, in `other`
+		await tick();
+		await user.click(ed.blk(todo).querySelector('input[type="checkbox"]') as HTMLElement);
+		await tick();
+		expect(ed.model.block(todo)?.checked).toBe(true);
+
+		await user.click(ed.txt(other)); // caret back in `other`, ready for the undo key
+		await user.keyboard('{Control>}z{/Control}');
+		await tick();
+		expect(ed.model.block(todo)?.checked).toBeUndefined();
+		expect(ed.model.block(other)?.html).toBe('other!'); // the checkbox step did not take the typing
+		expect(document.activeElement).toBe(ed.txt(other)); // and did not drag the focus to the checkbox row
 	});
 
 	it('the toggle marker is one undo step, and its click shows and hides the subtree', async () => {
@@ -385,5 +714,90 @@ describe('undo and redo', () => {
 		await tick();
 		expect(ed.model.block(toggle)?.open).toBe(true);
 		expect(ed.container.querySelector(`.blk[data-id="${kid}"]`)).not.toBeNull();
+	});
+
+	it('Ctrl+Y redoes, Meta+Z undoes, and the native historyUndo input is routed', async () => {
+		// Mutation caught, one per branch: the `y` routing dropped (Ctrl+Y does nothing), `metaKey`
+		// dropped (on Mac nothing undoes), or the `onBeforeInput` guard dropped (the editable’s own
+		// native undo edits the DOM behind the model’s back and the event is not prevented).
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'ab', indent: 0}]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 2);
+		await user.keyboard('c'); // typing run: 'abc'
+		await tick();
+
+		await user.keyboard('{Meta>}z{/Meta}'); // Meta+Z undoes
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('ab');
+
+		await user.keyboard('{Control>}y{/Control}'); // Ctrl+Y redoes
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('abc');
+
+		const native = new InputEvent('beforeinput', {
+			inputType: 'historyUndo',
+			bubbles: true,
+			cancelable: true
+		});
+		const notPrevented = el.dispatchEvent(native);
+		expect(notPrevented).toBe(false); // the editor prevented the native undo
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('ab'); // and routed it to the model
+	});
+
+	it('the undo keys leave a foreign input alone', async () => {
+		// Mutation caught: the target guard in `onKeydown` dropped — the page swallows the keystroke of a
+		// field that is not part of it (its own undo dies) and prevents the event.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'ab', indent: 0}]);
+		await tick();
+		const field = document.createElement('input');
+		ed.container.append(field);
+		await user.click(field);
+		await user.keyboard('hello');
+		expect(ed.model.block(id)?.html).toBe('ab'); // typing in the field never reached the page
+
+		const down = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true });
+		const notPrevented = field.dispatchEvent(down);
+		expect(notPrevented).toBe(true); // the keystroke belongs to the field, not to the page
+		expect(ed.model.block(id)?.html).toBe('ab');
+	});
+});
+
+describe('numbered lists', () => {
+	it('a nested list restarts after its parent’s number moves on', async () => {
+		// Mutation caught: `counters.length = ind + 1` dropped — the stale deeper counter kept counting
+		// and the second nesting showed `b.` where the fresh one starts at `a.`.
+		const ed = setup();
+		const [n1, sub1, n2, sub2] = ed.model.insert({}, [
+			{ type: 'number', html: 'one', indent: 0 },
+			{ type: 'number', html: 'one.a', indent: 1 },
+			{ type: 'number', html: 'two', indent: 0 },
+			{ type: 'number', html: 'two.a', indent: 1 }
+		]);
+		await tick();
+		expect(ed.blk(n1).querySelector('.marker')?.textContent).toBe('1.');
+		expect(ed.blk(sub1).querySelector('.marker')?.textContent).toBe('a.');
+		expect(ed.blk(n2).querySelector('.marker')?.textContent).toBe('2.');
+		expect(ed.blk(sub2).querySelector('.marker')?.textContent).toBe('a.');
+	});
+
+	it('a block between two numbers restarts the count', async () => {
+		// Mutation caught: the reset of a level by any block that is not a `number` dropped — the block
+		// in between was ignored and the second list continued as `2.`.
+		const ed = setup();
+		const [n1, between, n2] = ed.model.insert({}, [
+			{ type: 'number', html: 'one', indent: 0 },
+			{ type: 'p', html: 'between', indent: 0 },
+			{ type: 'number', html: 'again', indent: 0 }
+		]);
+		await tick();
+		expect(ed.blk(n1).querySelector('.marker')?.textContent).toBe('1.');
+		expect(ed.blk(n2).querySelector('.marker')?.textContent).toBe('1.');
 	});
 });
