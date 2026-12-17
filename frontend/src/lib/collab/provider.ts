@@ -53,9 +53,9 @@ export interface CollabOptions {
 	url: string;
 	/** Opens a socket; default `new WebSocket(url)`. */
 	open?: (url: string) => SocketLike;
-	/** Asked after an attempt that closed without ever opening (a refused handshake shows only as a close):
-	 * the next lane answers it from the session and page APIs. Default: always `'retry'`; a `check()`
-	 * that rejects is answered as `'retry'` too. */
+	/** Asked after an attempt that closed without ever opening (a refused handshake shows only as a close);
+	 * the page route answers it from the page tree. Default: always `'retry'`; a `check()` that rejects
+	 * is answered as `'retry'` too. */
 	check?: () => Promise<'retry' | 'signed-out' | 'gone'>;
 	onStatus?: (status: CollabStatus) => void;
 	onPresence?: (conn: bigint, user: string, payload: Uint8Array) => void;
@@ -155,6 +155,8 @@ export class CollabProvider {
 	/** A terminal stop the caller did not ask for: `signed-out`, `gone`, `refused`. No close or timer
 	 * reconnects after it. */
 	private stopped = false;
+	/** Which stop it was: only a `signed-out` one may be resumed. */
+	private stoppedAs: CollabStatus['kind'] | null = null;
 	private destroyed = false;
 	/** Whether an answer of `check()` is on its way; `start()` waits for it like for a socket or a timer. */
 	private checking = false;
@@ -180,6 +182,17 @@ export class CollabProvider {
 	/** Open the first connection. */
 	start(): void {
 		if (this.destroyed || this.stopped || this.socket !== null || this.timer !== null || this.checking) return;
+		this.connect();
+	}
+
+	/** After a `signed-out` stop, once the member has signed in again: connect anew. Every kept edit
+	 * stays kept, so a rejoin over the limit still goes in runs (D-013) rather than as one refused
+	 * difference. Does nothing after any other stop, while running, or once destroyed. */
+	resume(): void {
+		if (this.destroyed || this.stoppedAs !== 'signed-out') return;
+		this.stopped = false;
+		this.stoppedAs = null;
+		this.attempt = 0;
 		this.connect();
 	}
 
@@ -312,6 +325,7 @@ export class CollabProvider {
 	/** A status nothing recovers from on its own. */
 	private stopWith(status: CollabStatus): void {
 		this.stopped = true;
+		this.stoppedAs = status.kind;
 		this.setStatus(status);
 	}
 

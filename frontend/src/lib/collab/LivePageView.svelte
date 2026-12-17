@@ -31,11 +31,15 @@
 	const signInHref = $derived(`/sign-in?return_to=${encodeURIComponent(`/p/${id}`)}`);
 
 	beforeNavigate((navigation) => {
-		const blocked = leaveBlocked(live.unsaved(), navigation.type, () =>
-			confirm(m.page_leave_confirm())
-		);
+		// A hash or a query change keeps this page open: nothing is left, nothing to ask.
+		const stays = navigation.to !== null && navigation.to.url.pathname === navigation.from?.url.pathname;
+		const blocked = leaveBlocked(live.unsaved(), navigation.type, stays, () => confirm(m.page_leave_confirm()));
 		if (blocked) navigation.cancel();
 	});
+
+	/** The statuses that need the reader: only these are announced; `Saving…` / `Saved` on every
+	 * keystroke would drown a screen reader. */
+	const alarm = $derived(['offline', 'signed-out', 'gone', 'refused'].includes(live.status.kind));
 
 	/** The status line's text, one message per status; `refused` names the server's code. */
 	function statusLine(status: CollabStatus): string {
@@ -62,8 +66,9 @@
 	<title>{headTitle}</title>
 </svelte:head>
 
-<p class="status" role="status">
-	{statusLine(live.status)}
+<p class="status" data-status-line>
+	<span>{#if !alarm}{statusLine(live.status)}{/if}</span>
+	<span role="status">{#if alarm}{statusLine(live.status)}{/if}</span>
 	{#if live.status.kind === 'signed-out'}
 		<a class="sign-in" href={signInHref} target="_blank" rel="noopener">{m.signin_button()}</a>
 		<button class="reconnect" type="button" onclick={() => live.reconnect()}>{m.page_reconnect()}</button>

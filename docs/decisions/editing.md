@@ -144,7 +144,10 @@ would lose it.
 follows the document's. The editor appears only once the room has first spoken — an empty editor that fills
 in a second later invites typing the page again — and from then on it stays shown whatever the status.
 Unsaved edits — ones the server has not yet answered that it stored — make leaving warn: closing or
-reloading the tab answers with the browser's own native question, an in-app turn with a yes-or-no prompt.
+reloading the tab answers with the browser's own native question, an in-app turn to another page with a
+yes-or-no prompt; a hash or query change within the page asks nothing. A refusal always counts as unsaved:
+the tab holds something the room will not take. Only the statuses that need the reader (offline,
+signed-out, gone, refused) are announced to a screen reader; saving and saved change on every keystroke.
 
 | Status | What the page shows | Leaving with unsaved edits |
 |---|---|---|
@@ -156,9 +159,10 @@ reloading the tab answers with the browser's own native question, an in-app turn
 | gone | *This page is in the trash or deleted. Edits made here are not saved.* | warns |
 | refused | *The server refused an edit (code …). It stays only in this tab: copy what you need.* | warns |
 
-Reconnecting after a sign-out starts a new connection over **the same** tab document, so whatever the room
-lacks goes again; what the stopped connection carried counts as unsaved until the new one first reports it
-saved. The ask-why-the-open-was-refused question is answered from one plain direct call to the page list,
+Reconnecting after a sign-out resumes the same connection's state: every edit it kept stays kept and
+unsaved until stored, so a rejoin over the limit still goes in runs. A fresh connection would know only
+the document's difference, and one over the limit would be refused. When a socket closes before it ever
+opened, the reason is asked of one plain direct call to the page list,
 never from the page's shared query cache: a cached query failing with "the session is gone" makes the
 session gate take the page down — and the tab's unsaved edits with it. The cost, in full: nothing is kept
 outside the tab, so closing a tab past the warning loses every edit still unsaved at that moment.

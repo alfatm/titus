@@ -214,6 +214,38 @@ describe('the provider', () => {
 		sameState(h);
 	});
 
+	it('resumes after signed-out with every kept edit: a rejoin over the limit still goes in runs', async () => {
+		// Mutations: `resume` dropping or not having the kept edits (a fresh start) — the difference is
+		// over the limit with nothing kept, so the rejoin is refused (1009) and the tab's afternoon can
+		// never be stored; `resume` allowed after another stop or while running — a `gone` page or a
+		// live connection opens a second socket.
+		const h = harness({ roomText: 'x' });
+		const first = live(h);
+		first.serverClose(4401); // the session is over
+		expect(h.statuses.at(-1)).toEqual({ kind: 'signed-out' });
+		const chunk = 'z'.repeat(600_000);
+		for (let piece = 0; piece < 3; piece += 1) {
+			h.doc.transact(() => h.doc.getText('t').insert(h.doc.getText('t').length, chunk), LOCAL);
+		}
+		expect(h.sockets.length).toBe(1); // stopped: nothing reconnects on its own
+		h.provider.resume();
+		h.provider.resume(); // a second call while connecting opens nothing more
+		expect(h.sockets.length).toBe(2);
+		const second = h.last();
+		second.serverOpen();
+		h.handshake(second);
+		expect(h.storeAll(second)).toBe(3);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
+		sameState(h);
+		h.provider.resume(); // running: nothing to resume
+		expect(h.sockets.length).toBe(2);
+
+		const gone = harness({ roomText: 'x' });
+		live(gone).serverClose(4404);
+		gone.provider.resume();
+		expect(gone.sockets.length).toBe(1); // only a signed-out stop resumes
+	});
+
 	it('sends a large rejoin in the longest runs that fit, not one keystroke per Edit', async () => {
 		// Mutation: the head alone sent each time — fifty keystrokes kept before two big pastes would go as
 		// fifty-two `Edit`s (minutes of `saving` on a real afternoon offline), not two.

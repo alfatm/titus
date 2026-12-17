@@ -20,7 +20,7 @@ export type CheckAnswer = 'retry' | 'signed-out' | 'gone';
 /** The page's socket address on this origin; under `vite dev` the `/v1` proxy carries the upgrade. */
 export function collabUrl(id: string, loc: { protocol: string; host: string } = location): string {
 	const secure = loc.protocol === 'https:';
-	return `${secure ? 'wss' : 'ws'}://${loc.host}/v1/collab/${id}`;
+	return `${secure ? 'wss' : 'ws'}://${loc.host}/v1/collab/${encodeURIComponent(id)}`;
 }
 
 /**
@@ -44,13 +44,16 @@ export async function pageCheck(id: string, tree?: () => Promise<{ id: string }[
 }
 
 /**
- * Whether a navigation must be stopped: `type` is SvelteKit's navigation type, `ask` shows the
+ * Whether a navigation must be stopped: `type` is SvelteKit's navigation type, `stays` says the
+ * destination is this same page (a hash or a query change: the page stays open), `ask` shows the
  * confirm. Nothing stops without unsaved edits; a `leave` (tab close, reload, outside link) is
- * cancelled so the browser asks natively; an in-app navigation goes only past the confirm.
+ * cancelled so the browser asks natively; a move within the page goes; any other in-app navigation
+ * goes only past the confirm.
  */
-export function leaveBlocked(unsaved: boolean, type: string, ask: () => boolean): boolean {
+export function leaveBlocked(unsaved: boolean, type: string, stays: boolean, ask: () => boolean): boolean {
 	if (!unsaved) return false;
 	if (type === 'leave') return true;
+	if (stays) return false;
 	return !ask();
 }
 
@@ -82,10 +85,7 @@ export class LivePage {
 	private readonly onTitle = (): void => {
 		this.title = this.titleText.toString();
 	};
-	private provider: CollabProvider;
-	/** An edit the replaced provider held at reconnect: unsaved until the new connection's first
-	 * `synced` (D-013 — the new provider sends the doc's difference over the same doc). */
-	private carried = false;
+	private readonly provider: CollabProvider;
 	private destroyed = false;
 
 	constructor(id: string, deps: LivePageDeps = {}) {
@@ -101,22 +101,17 @@ export class LivePage {
 		this.provider = this.openProvider();
 	}
 
-	/** An edit is unsaved: this connection holds one no `Stored` covered, or a reconnect carried one
-	 * over that the new connection has not yet reported as saved. */
+	/** An edit is unsaved: the provider holds one no `Stored` covered, or the server refused what this
+	 * tab holds (`refused`: the doc has something the room will not take, kept edits or not). */
 	unsaved(): boolean {
-		return this.provider.hasUnsaved() || this.carried;
+		return this.provider.hasUnsaved() || this.status.kind === 'refused';
 	}
 
-	/** Sign in happened elsewhere: start a fresh provider over the same doc. Only the `signed-out`
-	 * stop offers it — every other status recovers (or refuses) on its own. */
+	/** Sign in happened elsewhere: the provider connects again with every edit it kept. Only the
+	 * `signed-out` stop offers it — every other status recovers (or refuses) on its own. */
 	reconnect(): void {
 		if (this.destroyed) return;
-		const signedOut = this.status.kind === 'signed-out';
-		if (!signedOut) return;
-		const held = this.provider.hasUnsaved();
-		this.provider.destroy();
-		if (held) this.carried = true;
-		this.provider = this.openProvider();
+		this.provider.resume();
 	}
 
 	/** Close the page: the provider is destroyed and the title observer removed. Idempotent. */
@@ -129,7 +124,7 @@ export class LivePage {
 
 	// ---- internals ---------------------------------------------------------------------
 
-	/** The provider for this page, started at once. */
+	/** The page's one provider, started at once. */
 	private openProvider(): CollabProvider {
 		const url = collabUrl(this.id, this.deps.loc ?? location);
 		const check = this.deps.check ?? (() => pageCheck(this.id));
@@ -147,7 +142,5 @@ export class LivePage {
 	private onStatus(status: CollabStatus): void {
 		this.status = status;
 		if (status.kind === 'synced' || status.kind === 'saving') this.ready = true;
-		// The room has caught up with this tab: whatever a reconnect carried over is stored now.
-		if (status.kind === 'synced') this.carried = false;
 	}
 }

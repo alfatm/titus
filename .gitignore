@@ -5,6 +5,7 @@
 /frontend/project.inlang/cache/
 /frontend/src/lib/paraglide/
 /frontend/test-results/
+/frontend/.vitest/
 
 # --- Node ---
 node_modules/

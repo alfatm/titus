@@ -4,7 +4,7 @@
  * `#lib/test-support/fake-room`; each test names the mutation it catches.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
@@ -12,6 +12,28 @@ import { clientFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-roo
 import * as m from '#lib/paraglide/messages.js';
 import LivePageView from './LivePageView.svelte';
 import type { CheckAnswer } from './live-page.svelte';
+
+/** The navigation guards the views registered, newest last: SvelteKit's router is not here to call them. */
+const guards = vi.hoisted(() => [] as ((navigation: unknown) => void)[]);
+vi.mock('$app/navigation', () => ({
+	beforeNavigate: (guard: (navigation: unknown) => void) => {
+		guards.push(guard);
+	}
+}));
+
+/** A navigation as SvelteKit hands it to the guard, with `cancel` counted. */
+function navigation(type: string, to: string | null): { cancelled: number; nav: unknown } {
+	const out = { cancelled: 0, nav: {} as unknown };
+	out.nav = {
+		type,
+		from: { url: new URL('https://test.example/p/abc-123') },
+		to: to === null ? null : { url: new URL(to, 'https://test.example') },
+		cancel: () => {
+			out.cancelled += 1;
+		}
+	};
+	return out;
+}
 
 interface View {
 	room: Y.Doc;
@@ -24,6 +46,8 @@ interface View {
 	handshake: (socket: FakeSocket) => void;
 	/** The status line. */
 	status: () => HTMLElement;
+	/** The part of it a screen reader is told about. */
+	announced: () => string;
 	/** The editor's title editable, or null while the editor is not in the DOM. */
 	title: () => HTMLElement | null;
 }
@@ -67,10 +91,11 @@ function mountView(options: { roomText?: string; roomTitle?: string } = {}): Vie
 			socket.serverSend(syncedFrame(room, sync.body));
 		},
 		status: () => {
-			const el = container.querySelector<HTMLElement>('[role="status"]');
+			const el = container.querySelector<HTMLElement>('[data-status-line]');
 			if (el === null) throw new Error('no status line');
 			return el;
 		},
+		announced: () => container.querySelector('[role="status"]')?.textContent?.trim() ?? '',
 		title: () => container.querySelector<HTMLElement>('[data-edit="title"]')
 	};
 	open.push(view);
@@ -99,6 +124,7 @@ describe('the open page', () => {
 		v.handshake(socket);
 		await tick();
 		expect(v.status().textContent).toContain(m.page_status_saved());
+		expect(v.announced()).toBe(''); // `Saved` / `Saving…` change on every keystroke: never announced
 		const title = v.title();
 		expect(title).not.toBeNull();
 		expect(title?.textContent).toBe('Room title');
@@ -116,6 +142,7 @@ describe('the open page', () => {
 		first.serverClose(4404); // the room says: this page is in the trash
 		await tick();
 		expect(gone.status().textContent).toContain(m.page_status_gone());
+		expect(gone.announced()).toBe(m.page_status_gone()); // a stop is announced
 		expect(gone.title()).not.toBeNull(); // once shown, the editor stays shown
 
 		const out = mountView({ roomText: 'x' });
@@ -137,5 +164,48 @@ describe('the open page', () => {
 		expect(button?.textContent).toBe(m.page_reconnect());
 		button?.click();
 		expect(out.sockets.length).toBe(2); // the reconnect opens a new socket over the same page
+	});
+
+	it('leaving warns only with something unsaved, and never for a move within the page', async () => {
+		// Mutations caught: `navigation.cancel()` not called (a leave or a refused confirm goes, and the
+		// tab's edits with it); the guard asking on a quiet tab or on a hash link; `confirm` yes
+		// answered by staying.
+		const v = mountView({ roomText: 'x' });
+		const guard = guards[guards.length - 1];
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await tick();
+		const ask = vi.spyOn(window, 'confirm');
+		try {
+			const quiet = navigation('link', '/p/other');
+			guard(quiet.nav);
+			expect(quiet.cancelled).toBe(0);
+			expect(ask).not.toHaveBeenCalled(); // nothing unsaved: nobody is asked
+
+			socket.serverClose(1007); // refused: the tab holds what the room will not take
+			await tick();
+			const leave = navigation('leave', null);
+			guard(leave.nav);
+			expect(leave.cancelled).toBe(1); // the browser asks natively
+			expect(ask).not.toHaveBeenCalled();
+
+			const hash = navigation('link', '/p/abc-123#below');
+			guard(hash.nav);
+			expect(hash.cancelled).toBe(0); // the page stays open
+			expect(ask).not.toHaveBeenCalled();
+
+			ask.mockReturnValueOnce(false);
+			const stay = navigation('link', '/p/other');
+			guard(stay.nav);
+			expect(stay.cancelled).toBe(1);
+			ask.mockReturnValueOnce(true);
+			const go = navigation('link', '/p/other');
+			guard(go.nav);
+			expect(go.cancelled).toBe(0);
+			expect(ask).toHaveBeenCalledTimes(2);
+		} finally {
+			ask.mockRestore();
+		}
 	});
 });

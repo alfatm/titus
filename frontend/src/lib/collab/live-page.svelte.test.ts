@@ -96,8 +96,8 @@ describe('the live page', () => {
 	it('a local edit stays unsaved until its Stored — queued before the handshake, in flight after it', () => {
 		// Mutations: `hasUnsaved` reading only the edit in flight (one made before the handshake, while
 		// it only waits in the queue, would read as saved), or one `Stored` leaving the flags set. The
-		// edit is made before the handshake so the queue phase exists at all; the sibling test below
-		// catches `hasUnsaved` reading only `unacked` (there the `Synced` diff goes with none kept).
+		// edit is made before the handshake so the queue phase exists at all; the next test catches
+		// `hasUnsaved` reading only `unacked`.
 		const h = harness();
 		const live = h.live;
 		const socket = h.last();
@@ -115,11 +115,37 @@ describe('the live page', () => {
 		expect(live.status.kind).toBe('synced');
 	});
 
-	it('a refused handshake answers signed-out, and the reconnect carries the edit over to the room', async () => {
-		// Mutations: dropping the carried flag — after the reconnect the tab would read as saved while
-		// the new connection has stored nothing of the edit (its `Synced` diff goes with `unacked`
-		// empty, so this is also where `hasUnsaved` reading only `unacked` is caught); or a reconnect
-		// over a fresh doc — the room would never end with the edit.
+	it('a difference the room lacks stays unsaved while it is in flight, though no edit of this tab is kept', () => {
+		// Mutation: `hasUnsaved` reading only `unacked` — a room that lost what it once stored (a
+		// restored backup) gets the difference with `unacked` empty, and the tab reads as saved while
+		// that difference is not stored anywhere yet.
+		const h = harness();
+		const page = h.live;
+		const first = h.last();
+		page.doc.transact(() => page.doc.getText('t').insert(0, 'stored once'), LOCAL);
+		first.serverOpen();
+		h.handshake(first);
+		Y.applyUpdate(h.room, clientFrame(first.sent[1]).body, 'room');
+		first.serverSend(STORED);
+		expect(page.unsaved()).toBe(false);
+
+		first.serverClose(1006);
+		vi.advanceTimersByTime(60_000); // the retry opens
+		const second = h.last();
+		expect(second).not.toBe(first);
+		second.serverOpen();
+		const empty = new Y.Doc(); // the room answering now holds nothing
+		second.serverSend(syncedFrame(empty, clientFrame(second.sent[0]).body));
+		expect(clientFrame(second.sent[1]).tag).toBe(1); // the whole doc goes as the difference
+		expect(page.unsaved()).toBe(true);
+		second.serverSend(STORED);
+		expect(page.unsaved()).toBe(false);
+	});
+
+	it('a refused handshake answers signed-out, and the reconnect resumes with the edit kept', async () => {
+		// Mutations: a reconnect that starts a fresh provider — it knows no kept edit, so the tab reads
+		// as saved before anything is stored (and a rejoin over the limit would be refused, not sent in
+		// runs); a reconnect over a fresh doc — the room would never end with the edit.
 		const h = harness({ check: async () => 'signed-out' as const });
 		const page = h.live;
 		page.doc.transact(() => page.doc.getText('t').insert(0, 'keep me'), LOCAL);
@@ -131,9 +157,10 @@ describe('the live page', () => {
 		expect(page.unsaved()).toBe(true);
 
 		page.reconnect();
-		expect(h.sockets.length).toBe(2); // a new provider over the same doc
+		page.reconnect(); // a second click while connecting opens nothing more
+		expect(h.sockets.length).toBe(2); // the same provider, a new socket
 		const second = h.last();
-		expect(page.unsaved()).toBe(true); // carried: unsaved until the new connection first reports synced
+		expect(page.unsaved()).toBe(true); // the kept edit stays unsaved until its `Stored`
 		second.serverOpen();
 		h.handshake(second); // the diff carrying the edit is in flight
 		expect(page.unsaved()).toBe(true);
@@ -144,6 +171,17 @@ describe('the live page', () => {
 		expect(page.unsaved()).toBe(false);
 		expect(page.status.kind).toBe('synced');
 		expect(h.room.getText('t').toString()).toBe('keep me'); // the room ends with the edit
+	});
+
+	it('a refusal counts as unsaved, kept edits or not', () => {
+		// Mutation: `unsaved` reading the kept edits alone — a room that refuses what this tab holds
+		// would let the tab close quietly while its line says "copy what you need".
+		const h = harness({ roomText: 'x' });
+		const socket = live(h);
+		expect(h.live.unsaved()).toBe(false);
+		socket.serverClose(1007); // the server will not take these bytes
+		expect(h.live.status.kind).toBe('refused');
+		expect(h.live.unsaved()).toBe(true);
 	});
 
 	it('reconnect opens no socket in any other status', () => {
@@ -204,19 +242,22 @@ describe('the plain answers', () => {
 		expect(await pageCheck('a', async () => { throw new TypeError('network down'); })).toBe('retry');
 	});
 
-	it('leaveBlocked: quiet when saved, native for leave, the confirm for anything else', () => {
-		// Mutations: the guard dropped (leaving silently loses edits) or `ask` reached on a quiet tab
-		// and on a leave (a dialog where the browser asks better, and no dialog answers a close);
-		// `confirm` yes answering 'stay' would trap the tab.
+	it('leaveBlocked: quiet when saved or staying, native for leave, the confirm for anything else', () => {
+		// Mutations: the guard dropped (leaving silently loses edits) or `ask` reached on a quiet tab,
+		// on a leave (a dialog where the browser asks better, and no dialog answers a close) or on a
+		// move within the page (a prompt for a hash link); `confirm` yes answering 'stay' would trap
+		// the tab.
 		const refused = { calls: 0, ask: () => { refused.calls += 1; return false; } };
 		const agreed = { calls: 0, ask: () => { agreed.calls += 1; return true; } };
-		expect(leaveBlocked(false, 'link', agreed.ask)).toBe(false);
+		expect(leaveBlocked(false, 'link', false, agreed.ask)).toBe(false);
 		expect(agreed.calls).toBe(0); // nothing unsaved — nobody is asked
-		expect(leaveBlocked(true, 'leave', refused.ask)).toBe(true);
+		expect(leaveBlocked(true, 'leave', false, refused.ask)).toBe(true);
 		expect(refused.calls).toBe(0); // a leave: the browser asks natively
-		expect(leaveBlocked(true, 'goto', refused.ask)).toBe(true);
+		expect(leaveBlocked(true, 'link', true, refused.ask)).toBe(false);
+		expect(refused.calls).toBe(0); // a hash or query change: the page stays open
+		expect(leaveBlocked(true, 'goto', false, refused.ask)).toBe(true);
 		expect(refused.calls).toBe(1); // an in-app navigation the confirm refused
-		expect(leaveBlocked(true, 'popstate', agreed.ask)).toBe(false);
+		expect(leaveBlocked(true, 'popstate', false, agreed.ask)).toBe(false);
 		expect(agreed.calls).toBe(1); // the confirm said yes — go
 	});
 
@@ -225,5 +266,6 @@ describe('the plain answers', () => {
 		// upgrade, or `wss:` never reaches a plain origin), the host or the path drifting.
 		expect(collabUrl('abc-123', { protocol: 'http:', host: 'wiki.test' })).toBe('ws://wiki.test/v1/collab/abc-123');
 		expect(collabUrl('abc-123', { protocol: 'https:', host: 'wiki.test' })).toBe('wss://wiki.test/v1/collab/abc-123');
+		expect(collabUrl('a/b?c', { protocol: 'https:', host: 'wiki.test' })).toBe('wss://wiki.test/v1/collab/a%2Fb%3Fc');
 	});
 });
