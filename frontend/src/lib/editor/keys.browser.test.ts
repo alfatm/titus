@@ -795,9 +795,8 @@ describe('Tab', () => {
 describe('code', () => {
 	it('Enter on an indented middle line copies that line’s own indent', async () => {
 		// Mutation caught: Enter dropping the indent (a bare `\n`) or taking it from another line —
-		// the new line must carry the two spaces the caret’s own line starts with. The stored text is
-		// read through `readCodeText`; the caret is measured by `caretOffset`, which — like the DOM —
-		// sees the inserted break as a `<br>`, no character.
+		// the new line must carry the two spaces the caret’s own line starts with, and the caret lands
+		// after them: 8 + the break + the indent.
 		const ed = setup();
 		const user = userEvent.setup();
 		const [a] = ed.model.insert({}, [{ type: 'code', text: 'aa\n  b=1\ncc', indent: 0 }]);
@@ -805,7 +804,7 @@ describe('code', () => {
 		await focusAt(user, ed.txt(a), 8); // the end of `  b=1`, mid-text
 		const was = state(ed);
 		await user.keyboard('{Enter}');
-		await pinned(ed, user, was, [['code', 'aa\n  b=1\n  \ncc', 0]], [a, 10]);
+		await pinned(ed, user, was, [['code', 'aa\n  b=1\n  \ncc', 0]], [a, 11]);
 	});
 
 	it('Enter on an empty middle line adds no extra break', async () => {
@@ -818,7 +817,7 @@ describe('code', () => {
 		await focusAt(user, ed.txt(a), 2); // the empty line: right after the first `\n`
 		const was = state(ed);
 		await user.keyboard('{Enter}');
-		await pinned(ed, user, was, [['code', 'a\n\n\nb', 0]], [a, 2]);
+		await pinned(ed, user, was, [['code', 'a\n\n\nb', 0]], [a, 3]);
 	});
 
 	it('Enter with the caret inside the indent copies the indent only up to the caret', async () => {
@@ -831,14 +830,13 @@ describe('code', () => {
 		await focusAt(user, ed.txt(a), 2); // inside the four-space indent
 		const was = state(ed);
 		await user.keyboard('{Enter}');
-		await pinned(ed, user, was, [['code', '  \n    x', 0]], [a, 4]);
+		await pinned(ed, user, was, [['code', '  \n    x', 0]], [a, 5]);
 	});
 
 	it('Enter and Tab mid-text put the caret back where the key arrived, not after the insert', async () => {
 		// Mutation caught: the keystroke recording its undo anchor at the caret AFTER the insert —
-		// Chrome fires no `beforeinput` for the script `execCommand`, so without the keydown capture
-		// `Ctrl+Z` clamps the restored caret behind the inserted text (to 2 here, not 1). Mid-text
-		// matters: an end-of-text caret clamps onto the right offset by coincidence.
+		// `Ctrl+Z` would put the caret behind the inserted text (3 or 2 here, not 1). Mid-text matters:
+		// an end-of-text caret clamps onto the right offset by coincidence.
 		const ed = setup();
 		const user = userEvent.setup();
 		const [a] = ed.model.insert({}, [{ type: 'code', text: 'ab', indent: 0 }]);
@@ -855,10 +853,7 @@ describe('code', () => {
 		await focusAt(user2, ed2.txt(c), 1); // a|b
 		const wasEnter = state(ed2);
 		await user2.keyboard('{Enter}');
-		// The inserted break is a `<br>` in the DOM: `caretOffset` counts no character in it, so the
-		// caret reads as 1 right where the key arrived. The Tab half above is what catches the
-		// mutation: the buggy anchor would restore to 2 there, not 1.
-		await pinned(ed2, user2, wasEnter, [['code', 'a\nb', 0]], [c, 1]);
+		await pinned(ed2, user2, wasEnter, [['code', 'a\nb', 0]], [c, 2]);
 	});
 
 	it('Shift+Enter leaves the code: a p directly after the block, before its deeper row', async () => {

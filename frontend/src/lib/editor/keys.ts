@@ -9,7 +9,7 @@
 // offidia's Shift+Enter zero-width-space trick for an empty last line (:120-137) is not ported: the
 // model would store the ZWSP. A Shift+Enter in a rich block stays the browser's line break.
 
-import { caretAtEnd, caretAtStart, caretOffset, codeOffsetAt, readCodeText } from './caret';
+import { caretAtEnd, caretAtStart, caretOffset, codeOffsetAt, readCodeText, setCaret } from './caret';
 import type { PageModel } from './model/page';
 import { MAX_INDENT, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
@@ -108,23 +108,9 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 			return true;
 		}
 		// offidia :117 with `codeInsert` (code-highlight.js:145-153) — Enter in code is a newline plus
-		// the current line's own indentation: from the line's start to the caret, spaces and tabs
-		// only. The text and the caret are read by `readCodeText` and `codeOffsetAt`, which agree on
-		// every character — the browser can hold the code's lines in `<br>`s and `<div>`s that a plain
-		// `Range.toString` would not count. The keystroke's `input` stores it through the typing path,
-		// so it merges with the typing run; `preventDefault` must follow the command — before it,
-		// Chrome runs no command at all.
-		const text = readCodeText(el);
-		const sel = document.getSelection();
-		const cur = sel !== null && sel.rangeCount > 0 ? sel.getRangeAt(0) : undefined;
-		let x = text.length;
-		if (cur !== undefined && el.contains(cur.startContainer)) {
-			x = Math.min(text.length, codeOffsetAt(el, cur.startContainer, cur.startOffset));
-		}
-		const lineStart = text.lastIndexOf('\n', x - 1) + 1;
-		const indent = /^[ \t]*/.exec(text.slice(lineStart, x))?.[0] ?? '';
-		document.execCommand('insertText', false, '\n' + indent);
+		// the current line's own indentation, from the line's start to the caret, spaces and tabs only.
 		event.preventDefault();
+		codeInsert(ctx, '\n', true);
 		return true;
 	}
 	if (event.shiftKey) return false; // the browser's line break stands; the ZWSP trick is not ported
@@ -277,12 +263,39 @@ function onDelete(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	return true;
 }
 
+/**
+ * Put `s` (plus, with `withIndent`, the current line's leading spaces and tabs up to the caret) in place of
+ * the code selection, as offidia's `codeInsert` (code-highlight.js:145-165) does: the text and the caret
+ * are written here, not left to the browser, which would break the lines into `<br>`s and `<div>`s — the
+ * code DOM stays one text node, so every caret offset counts a newline as the character it is stored
+ * as. The step is typing, anchored at the caret from before the insert.
+ */
+function codeInsert(ctx: KeyCtx, s: string, withIndent: boolean): void {
+	const { undo, id, el } = ctx;
+	const text = readCodeText(el);
+	const sel = document.getSelection();
+	const cur = sel !== null && sel.rangeCount > 0 ? sel.getRangeAt(0) : undefined;
+	let x = text.length;
+	let y = text.length;
+	if (cur !== undefined && el.contains(cur.startContainer) && el.contains(cur.endContainer)) {
+		x = Math.min(text.length, codeOffsetAt(el, cur.startContainer, cur.startOffset));
+		y = Math.min(text.length, codeOffsetAt(el, cur.endContainer, cur.endOffset));
+	}
+	const lineStart = text.lastIndexOf('\n', x - 1) + 1;
+	const indent = withIndent ? (/^[ \t]*/.exec(text.slice(lineStart, x))?.[0] ?? '') : '';
+	const inserted = s + indent;
+	const next = text.slice(0, x) + inserted + text.slice(y);
+	el.textContent = next;
+	setCaret(el, x + inserted.length);
+	undo.typing(id, next, { caret: { id, offset: x } });
+}
+
 function onTab(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	if (v.type === 'code') {
 		// offidia :240 — Tab indents code by hand (two spaces); Shift+Tab does nothing, but the key is
-		// swallowed all the same. `preventDefault` follows the command, as with Enter.
-		if (!event.shiftKey) document.execCommand('insertText', false, '  ');
+		// swallowed all the same.
 		event.preventDefault();
+		if (!event.shiftKey) codeInsert(ctx, '  ', false);
 		return true;
 	}
 	const { model, id, el } = ctx;

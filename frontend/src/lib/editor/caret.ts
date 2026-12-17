@@ -263,6 +263,16 @@ export function readCodeText(el: HTMLElement): string {
 	return out;
 }
 
+/** The caret of a code editable as an offset into `readCodeText(el)` — a `<br>` or a `<div>` line counts as
+ * the `\n` it reads as; 0 when the selection is not inside `el`. */
+export function codeCaretOffset(el: HTMLElement): number {
+	const sel = document.getSelection();
+	if (!sel || sel.rangeCount === 0) return 0;
+	const range = sel.getRangeAt(0);
+	if (!el.contains(range.startContainer)) return 0;
+	return Math.min(readCodeText(el).length, codeOffsetAt(el, range.startContainer, range.startOffset));
+}
+
 /**
  * The offset of the point (`node`, `offset`) inside a code editable, counted by `readCodeText`'s own
  * rules (offidia's `codeOffsetAt`, code-highlight.js:112-124): the range from the element's start to
