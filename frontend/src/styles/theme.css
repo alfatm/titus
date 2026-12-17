@@ -1,0 +1,131 @@
+/**
+ * The design tokens, ported from offidia's `css/base.css` and `css/colors.css`: every colour, shadow and font the
+ * shell and the later editor lanes reach for is named here, under the same names and with the same values offidia
+ * gives them. `--bg`, `--fg`, `--line`, `--side`, `--hover`, `--press` and the rest are what make the app look like
+ * offidia; a token this file's own shell does not use yet (the text and background palettes `--t-*` and `--b-*`, the
+ * code, callout and mark grounds) belongs to the blocks that read them, and is ported whole rather than trimmed.
+ *
+ * Two things differ from the source, both on purpose:
+ *
+ * - **The dark theme hangs on `:root[data-theme="dark"]`, not on `@media (prefers-color-scheme: dark)`.** The choice
+ *   is the person's and lives in this browser (`lib/theme/theme.svelte.ts`), which stamps the attribute on `<html>`:
+ *   the OS preference only picks the first value. offidia rewrites its stylesheet's media conditions at runtime to
+ *   get the same; an attribute is the same switch with no stylesheet surgery.
+ * - **No `html:lang(ja)` and `html:lang(zh)` font stacks.** Titus speaks English and Russian (docs/PRODUCT.md), so
+ *   the Han and Kana stacks offidia carries for its other languages have nothing here to style.
+ *
+ * `@theme` (Tailwind 4's CSS-first config) is deliberately absent: these are offidia's custom properties, and the
+ * components read them as `var(--…)`. Tailwind is here for its preflight and for utilities with an explicit value.
+ */
+
+:root {
+	/* Surfaces, text and hairlines (offidia base.css). */
+	--bg: #fff;
+	--fg: #37352f;
+	--muted: #787774;
+	--faint: #a5a49f;
+	--line: #e9e9e7;
+	--side: #f7f7f5;
+
+	/* The two states of a control at rest, and the accent that stands for "this one". */
+	--hover: rgba(55, 53, 47, 0.08);
+	--press: rgba(55, 53, 47, 0.16);
+	--accent: #2383e2;
+	--sel: rgba(35, 131, 226, 0.16);
+
+	/* The scrollbars offidia draws in place of the platform's. */
+	--scroll-thumb: #c8c7c4;
+	--scroll-thumb-hover: #aaa9a6;
+
+	/* Grounds and marks the blocks paint with. */
+	--code-bg: #f7f6f3;
+	--callout: #f1f1ef;
+	--mark: #fbecaa;
+	--danger: #e03e3e;
+	--ok: #448361;
+	--warn: #cb6c1d;
+
+	/* What floats over the page: menus, popups, the peeking sidebar. */
+	--shadow:
+		0 0 0 1px rgba(15, 15, 15, 0.05), 0 3px 6px rgba(15, 15, 15, 0.1), 0 9px 24px rgba(15, 15, 15, 0.2);
+
+	/* Text. The stacks are offidia's, so the app takes the shape of the platform's UI font. */
+	--font:
+		ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Malgun Gothic', 'Apple SD Gothic Neo',
+		'Noto Sans KR', sans-serif;
+	--mono: ui-monospace, SFMono-Regular, Consolas, 'D2Coding', 'Liberation Mono', monospace;
+
+	color-scheme: light;
+}
+
+/* The page palette's text and background pairs (offidia colors.css), which the block colour menu hands out by name. */
+:root {
+	--t-gray: #787774;
+	--t-brown: #9f6b53;
+	--t-orange: #d9730d;
+	--t-yellow: #cb912f;
+	--t-green: #448361;
+	--t-blue: #337ea9;
+	--t-purple: #9065b0;
+	--t-pink: #c14c8a;
+	--t-red: #d44c47;
+	--b-gray: #f1f1ef;
+	--b-brown: #f4eeee;
+	--b-orange: #fbecdd;
+	--b-yellow: #fbf3db;
+	--b-green: #edf3ec;
+	--b-blue: #e7f3f8;
+	--b-purple: #f6f3f9;
+	--b-pink: #faf1f5;
+	--b-red: #fdebec;
+}
+
+:root[data-theme='dark'] {
+	--bg: #191919;
+	--fg: #e3e2e0;
+	--muted: #9b9a97;
+	--faint: #6f6e69;
+	--line: #2f2f2f;
+	--side: #202020;
+
+	--hover: rgba(255, 255, 255, 0.06);
+	--press: rgba(255, 255, 255, 0.12);
+	--accent: #529cca;
+	--sel: rgba(82, 156, 202, 0.28);
+
+	--scroll-thumb: #484847;
+	--scroll-thumb-hover: #60605e;
+
+	--code-bg: #252525;
+	--callout: #262626;
+	--mark: #5a4a12;
+	--danger: #ff7369;
+	--ok: #4dab9a;
+	--warn: #ffa344;
+
+	--shadow:
+		0 0 0 1px rgba(255, 255, 255, 0.08), 0 3px 6px rgba(0, 0, 0, 0.3), 0 9px 24px rgba(0, 0, 0, 0.45);
+
+	color-scheme: dark;
+}
+
+:root[data-theme='dark'] {
+	--t-gray: #9b9b9b;
+	--t-brown: #ba856f;
+	--t-orange: #c77d48;
+	--t-yellow: #ca9849;
+	--t-green: #529e72;
+	--t-blue: #5e87c9;
+	--t-purple: #9d68d3;
+	--t-pink: #d15796;
+	--t-red: #df5452;
+	--b-gray: #2f2f2f;
+	--b-brown: #4a3228;
+	--b-orange: #5c3b23;
+	--b-yellow: #564328;
+	--b-green: #243d30;
+	--b-blue: #143a4e;
+	--b-purple: #3c2d49;
+	--b-pink: #4e2c3c;
+	--b-red: #522e2a;
+}

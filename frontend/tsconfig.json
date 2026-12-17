@@ -1,0 +1,28 @@
+{
+	"extends": "$app/tsconfig",
+	// `src` only, unlike the reference app's `["src", "test", "*"]`: the two config files and the node scripts under
+	// `scripts/` reach for `node:` builtins, whose types this app does not carry. They run for real in `build`, `dev`
+	// and `test`, where Vite and Vitest read them.
+	"include": ["src"],
+	// paraglide writes its output into `src/lib/paraglide`, and with it a `server.js` for a render this app never does
+	// (`ssr = false`). It asks for Node's `async_hooks`, whose types this app does not carry, so it stays out of the
+	// checked graph; `messages.js` and `runtime.js`, which the app does import, do not.
+	"exclude": ["src/lib/paraglide/server.js"],
+	"compilerOptions": {
+		"allowJs": true,
+		"checkJs": true,
+		"esModuleInterop": true,
+		"forceConsistentCasingInFileNames": true,
+		"resolveJsonModule": true,
+		"skipLibCheck": true,
+		"sourceMap": true,
+		"strict": true,
+		"moduleResolution": "bundler",
+		// `#lib/*` is package.json's subpath import (SvelteKit 3 removed the `$lib` module), which Vite resolves with
+		// the extension left off, as the code writes it. TypeScript maps an `imports` target to that exact file, so the
+		// pattern is repeated here: `paths` try the extensions.
+		"paths": { "#lib/*": ["./src/lib/*"] }
+	}
+	// `$app/tsconfig` is the config `svelte-kit sync` writes into node_modules;
+	// include lives here, as SvelteKit's own template sets it.
+}

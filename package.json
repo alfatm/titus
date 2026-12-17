@@ -1,0 +1,17 @@
+{
+	"name": "titus",
+	"private": true,
+	"version": "0.0.0",
+	"description": "Titus — self-hosted page workspace: a SvelteKit frontend (frontend/), a Rust server to come",
+	"license": "MIT",
+	"engines": {
+		"node": ">=20",
+		"pnpm": ">=12"
+	},
+	"packageManager": "pnpm@12.22.0",
+	"scripts": {
+		"build:frontend": "pnpm --filter=\"./frontend\" build",
+		"dev:frontend": "pnpm --filter=\"./frontend\" dev",
+		"test": "pnpm --filter=\"./frontend\" test"
+	}
+}
