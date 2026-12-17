@@ -101,3 +101,35 @@ same time, and two inserts at one place settle to a single order on every machin
 **Rejected:** a shared array: an element cannot be moved, only removed and reinserted, which drops the text
 carried by the removed element and so loses typing made at the same moment; nested children arrays: not
 offidia's model, and a move across parents loses concurrent typing the same way.
+
+## D-013. The browser resends by state-vector diff after every rejoin (2026-12-17)
+
+**Problem:** an edit made in a tab must survive a dropped connection, a server restart and a long outage, but
+after a connection ends with an edit unacknowledged, the tab cannot know whether the server stored that edit:
+the server stores before acknowledging, yet it can die between storing and closing the line.
+
+**Decision:** Derived (never lose an edit). The shared document in the tab is the queue: every local edit joins
+it the moment it is made, and nothing the provider cannot send is ever dropped from it. After every handshake
+the server states what the room holds, and the tab sends back exactly what the room lacks, as one update; that
+resend covers every lost or unacknowledged edit, because the document still holds all of it. At most one update
+is in flight at a time, and the next goes only when the server answers that it stored the last.
+
+**Why:** the rule needs no knowledge of what the server kept — resending bytes it already has is harmless,
+which Yjs absorbs. The cost: a reconnect may send bytes the server already holds, and a single change over the
+server's 1 MiB limit can never be saved: the provider stops, refuses it, and the tab keeps it, out of reach of
+the room until the person changes it into pieces that fit. What the tab shows is exactly this contract:
+
+| Status | What it means |
+|---|---|
+| connecting | opening, or waiting for the room to state what it holds |
+| synced | live, and nothing waits to be stored |
+| saving | live, and an edit is in flight or queued behind one |
+| offline | between attempts, and how long the next wait is |
+| signed-out | stopped: sign in again |
+| gone | stopped: the page is in the trash or deleted |
+| refused | stopped: the server will not take these bytes, or they are over a limit |
+
+**Rejected:** a resend queue kept across connections: an update merged into a queued one while the line was
+down can be missed by the queue yet is present in every diff the document yields, and a second copy of the
+edits outside the document is a second thing to keep true.
+
