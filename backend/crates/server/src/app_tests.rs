@@ -51,6 +51,8 @@ fn closed_port_state() -> erris::Result<svc::State> {
         session_hours: 336,
         public_url: "http://127.0.0.1:5173".to_string(),
         sockets: svc::SocketTimings::default(),
+        stopping: tokio::sync::watch::channel(false).1,
+        sockets_live: Default::default(),
     })
 }
 
