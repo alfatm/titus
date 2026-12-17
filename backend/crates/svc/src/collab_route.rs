@@ -23,7 +23,9 @@
 //! session ended by sign-out or expiry closes `4401`, a page trashed or deleted since the handshake closes
 //! `4404`, and a store that cannot answer — or answers slower than [`RECHECK_LIMIT`] — closes nothing
 //! (D-010). The drain after a client's `Close` is bounded by `close_drain`, so a close reply that cannot be
-//! written (the pipe to a dead peer full) cannot hold the session open.
+//! written (the pipe to a dead peer full) cannot hold the session open. And one arm waits for the server's
+//! stop: once it comes, the next frame boundary closes `1001` — an edit being journalled finishes and gets
+//! its `Stored` before the close.
 
 use crate::auth_routes::cross_site;
 use crate::{State, caller};
@@ -40,6 +42,8 @@ use model::journal::Journal;
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 /// How the co-editing socket keeps time; the defaults are the product's, tests shrink them.
@@ -72,6 +76,8 @@ impl Default for SocketTimings {
     }
 }
 
+/// Going away: the server is restarting — the client rejoins after a short wait, then `Sync`.
+const CLOSE_GOING_AWAY: u16 = 1001;
 /// Protocol error: the message is no frame of this wire (a [`collab::WireError`] on decode).
 const CLOSE_PROTOCOL: u16 = 1002;
 /// Unsupported data: a `Text` message arrived on a socket that carries binary frames only.
@@ -141,9 +147,18 @@ async fn collab(
     let rooms = Arc::clone(&state.rooms);
     let pool = state.pool.clone();
     let timings = state.sockets;
-    ws.max_message_size(limit)
-        .max_frame_size(limit)
-        .on_upgrade(move |socket| drive(socket, rooms, page, member.id, pool, token, timings))
+    let stopping = state.stopping.clone();
+    let recheck = Recheck { pool, token };
+    // Counted from the handshake, not from the upgrade: axum runs the upgrade callback in a task of its own
+    // once the HTTP connection has handed the socket off, and a stop in between would find the count at
+    // zero and leave this socket to a reset instead of its `1001`.
+    let tracked = state.sockets_live.token();
+    ws.max_message_size(limit).max_frame_size(limit).on_upgrade(move |socket| {
+        async move {
+            drive(socket, rooms, page, member.id, recheck, timings, stopping).await;
+            drop(tracked);
+        }
+    })
 }
 
 /// The signed-in member behind a request's session cookie, resolved exactly as `Caller::from_parts` resolves
@@ -174,19 +189,28 @@ async fn resolve_member(state: &State, headers: &HeaderMap) -> Result<(auth::Mem
     }
 }
 
+/// What the driver re-checks between frames, and with what: the store to ask and the session whose
+/// standing to ask about. The re-checks are their only use on a live socket, so they ride the driver as
+/// one.
+struct Recheck {
+    pool: PgPool,
+    token: String,
+}
+
 /// One connection's whole life: join the page's room, then carry frames both ways until either end ends,
-/// the client goes deaf, or a re-check finds its session or its page gone. Dropping the session on the way
-/// out is what leaves the room.
+/// the client goes deaf, a re-check finds its session or its page gone, or the server stops. Dropping the
+/// session on the way out is what leaves the room.
 async fn drive<J: Journal>(
     socket: WebSocket,
     rooms: Arc<Rooms<J>>,
     page: PageId,
     user: UserId,
-    pool: PgPool,
-    token: String,
+    recheck: Recheck,
     timings: SocketTimings,
+    stopping: watch::Receiver<bool>,
 ) {
     let mut socket = socket;
+    let mut stopping = stopping;
     let joined = tokio::time::timeout(timings.join_timeout, rooms.join(page, user)).await;
     let session = match joined {
         Err(_elapsed) => {
@@ -218,8 +242,10 @@ async fn drive<J: Journal>(
     let mut last_seen = tokio::time::Instant::now();
     // The loop stands over the sources and ends by `return`: either socket ending, the room closing for
     // this session, any send that failed — a connection that cannot be written is gone — the client gone
-    // deaf, or a re-check that found the session or the page gone.
-    while let Some(step) = next_step(&mut socket, &mut session, &mut pings, &mut rechecks, &mut last_seen).await {
+    // deaf, a re-check that found the session or the page gone, or the server's stop.
+    while let Some(step) =
+        next_step(&mut socket, &mut session, &mut pings, &mut rechecks, &mut last_seen, &mut stopping).await
+    {
         match step {
             Step::Client(Err(err)) => {
                 let inner = err.into_inner();
@@ -281,16 +307,24 @@ async fn drive<J: Journal>(
             // The re-check tick: the session must still stand, and the page still be open. It runs
             // between frames, like every arm: an edit in flight is never cut by it.
             Step::Recheck => {
-                let ended = recheck_session(&pool, &token, user).await;
+                let ended = recheck_session(&recheck, user).await;
                 if ended {
                     close(&mut socket, CLOSE_SESSION, "the session ended; sign in again").await;
                     return;
                 }
-                let gone = recheck_page(&pool, page).await;
+                let gone = recheck_page(&recheck, page).await;
                 if gone {
                     close(&mut socket, CLOSE_PAGE, "the page is gone").await;
                     return;
                 }
+            }
+            // The server is stopping — or its stop sender is gone, and a server whose stop sender is
+            // gone is going away too. Either way the client hears a code, never a reset; the close
+            // falls between frames, like every arm, so an edit just journalled already has its
+            // `Stored`.
+            Step::Stopping => {
+                close(&mut socket, CLOSE_GOING_AWAY, "the server is restarting").await;
+                return;
             }
         }
     }
@@ -304,8 +338,8 @@ const RECHECK_LIMIT: Duration = Duration::from_secs(5);
 
 /// Whether this socket's session has ended since the handshake: `true` asks for the `4401` close. A store
 /// that cannot answer is never a sign-out (D-010): the socket stays.
-async fn recheck_session(pool: &PgPool, token: &str, user: UserId) -> bool {
-    let answered = tokio::time::timeout(RECHECK_LIMIT, auth::session::resolve(pool, token)).await;
+async fn recheck_session(recheck: &Recheck, user: UserId) -> bool {
+    let answered = tokio::time::timeout(RECHECK_LIMIT, auth::session::resolve(&recheck.pool, &recheck.token)).await;
     let Ok(resolved) = answered else {
         tracing::warn!("collab re-check: the session store did not answer in time; the socket stays");
         return false;
@@ -322,8 +356,8 @@ async fn recheck_session(pool: &PgPool, token: &str, user: UserId) -> bool {
 
 /// Whether this socket's page has gone — trashed (itself, or hidden under a trashed ancestor) or deleted.
 /// A page whose standing cannot be read is not a page that is gone: the socket stays.
-async fn recheck_page(pool: &PgPool, page: PageId) -> bool {
-    let answered = tokio::time::timeout(RECHECK_LIMIT, pages::standing(pool, page)).await;
+async fn recheck_page(recheck: &Recheck, page: PageId) -> bool {
+    let answered = tokio::time::timeout(RECHECK_LIMIT, pages::standing(&recheck.pool, page)).await;
     let Ok(standing) = answered else {
         tracing::warn!(page = %page, "collab re-check: the page's standing did not answer in time; the socket stays");
         return false;
@@ -338,8 +372,8 @@ async fn recheck_page(pool: &PgPool, page: PageId) -> bool {
     }
 }
 
-/// What the driver has to answer this round: what the client sent, what the room sent, or what a clock
-/// struck.
+/// What the driver has to answer this round: what the client sent, what the room sent, what a clock
+/// struck, or the server's stop.
 enum Step {
     /// One message from the client, or the receive error that broke the socket. The socket simply
     /// ending is not a step: it is [`next_step`] answering `None`, which ends the loop.
@@ -350,18 +384,21 @@ enum Step {
     Ping,
     /// The re-check clock struck: the session and the page, again.
     Recheck,
+    /// The server stopped, or its stop sender is gone — a server going away either way.
+    Stopping,
 }
 
 /// The next thing this connection must answer; `None` once the socket ends. Every arm is cancel-safe —
 /// `WebSocket::recv` reads through tungstenite's internally buffered stream, `Session::next` is an
-/// `mpsc::Receiver::recv`, documented as such, and so is `Interval::tick` — so dropping the loser of a
-/// round loses nothing, and the select may freely race all four.
+/// `mpsc::Receiver::recv`, documented as such, and so are `Interval::tick` and `watch::Receiver::wait_for`
+/// — so dropping the loser of a round loses nothing, and the select may freely race all five.
 async fn next_step<J: Journal>(
     socket: &mut WebSocket,
     session: &mut Session<J>,
     pings: &mut tokio::time::Interval,
     rechecks: &mut tokio::time::Interval,
     last_seen: &mut tokio::time::Instant,
+    stopping: &mut watch::Receiver<bool>,
 ) -> Option<Step> {
     tokio::select! {
         message = socket.recv() => {
@@ -374,6 +411,12 @@ async fn next_step<J: Journal>(
         _tick = pings.tick() => Some(Step::Ping),
         _tick = rechecks.tick() => Some(Step::Recheck),
         event = session.next() => Some(Step::Room(event)),
+        // `wait_for` answers at once when the value is already true, so a socket upgraded during the
+        // stop is closed too; `Err` is the sender gone, which closes the same way.
+        stopped = stopping.wait_for(|stop| *stop) => {
+            drop(stopped); // the value's read lock: nothing past "stopping" is read from it
+            Some(Step::Stopping)
+        }
     }
 }
 
@@ -501,4 +544,19 @@ async fn close_for_refusal(socket: &mut WebSocket, refusal: collab::Refusal) {
 async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
     let frame = axum::extract::ws::CloseFrame { code, reason: reason.into() };
     socket.send(Message::Close(Some(frame))).await.ok();
+}
+
+/// Close the tracker and wait at most `within` for every tracked socket driver to end. Answers how many
+/// were still running when the wait ran out (0 when all ended).
+pub async fn drain_sockets(live: &TaskTracker, within: Duration) -> usize {
+    // A tracker's wait ends only once it is closed and its count is zero; a driver whose handshake is
+    // still under way holds the count up until its socket closes.
+    live.close();
+    let ended = tokio::time::timeout(within, live.wait()).await;
+    match ended {
+        Ok(()) => 0,
+        // The bound ran out: the answer is the count still running, and those sockets die with the
+        // process — their clients resend what got no `Stored`.
+        Err(_elapsed) => live.len(),
+    }
 }

@@ -8,12 +8,17 @@ use erris::prelude::*;
 use erris::report;
 use sqlx::PgPool;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::watch;
 
 /// The name of the one command that closes a gap the gate reports.
 const MIGRATE_UP: &str = "titus-server migrate up";
+
+/// How long a stop waits for the open co-editing sockets to close themselves. Sockets still open then are
+/// cut when the process exits, and their clients resend what got no `Stored` (D-008).
+const SOCKET_DRAIN: Duration = Duration::from_secs(10);
 
 /// The app's one router: the API services beside the database probe.
 pub(crate) fn router(state: svc::State) -> Router {
@@ -40,6 +45,9 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let store = Arc::new(s3store::S3Store::new(&config.s3)?);
     let journal = Arc::new(journal::PgJournal::new(pool.clone(), store, journal::SealLimits::default()));
     let rooms = Arc::new(collab::Rooms::new(Arc::clone(&journal), collab::Limits::default()));
+    // The stop signal every co-editing socket watches, and the tracker holding the running drivers, of
+    // which the serve below keeps a clone to wait on.
+    let (stopping_tx, stopping_rx) = watch::channel(false);
     let state = svc::State {
         pool,
         provider,
@@ -48,7 +56,10 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
         public_url: config.public_url,
         rooms,
         sockets: svc::SocketTimings::default(),
+        stopping: stopping_rx,
+        sockets_live: Default::default(),
     };
+    let sockets_live = state.sockets_live.clone();
     let listener = TcpListener::bind(&config.listen).await.wrap_report(format_args!("binding {}", config.listen))?;
     let addr = listener.local_addr().wrap_report(format_args!("reading the bound address"))?;
     // Both stop listeners are installed before serving, so no signal can arrive between the bind and the race.
@@ -62,7 +73,22 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let (stop_tx, stop_rx) = watch::channel(false);
     let sealing = tokio::spawn(crate::seal::run(journal, config.seal_interval, stop_rx));
     tracing::info!(%addr, "titus-server listening");
-    let served = axum::serve(listener, app).with_graceful_shutdown(stop(interrupt, terminate)).await;
+    let served = axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            stop(interrupt, terminate).await;
+            // The sockets' turn: every driver then closes `1001` between its frames. No receiver left
+            // means no socket is open, so the send's result answers nothing.
+            stopping_tx.send(true).ok();
+        })
+        .await;
+    // The sockets before the seal: their last edits are what the seal should then find.
+    let left = svc::drain_sockets(&sockets_live, SOCKET_DRAIN).await;
+    if left > 0 {
+        tracing::warn!(
+            left,
+            "sockets still open when the drain ran out: they die with the process; clients resend what got no `Stored`"
+        );
+    }
     stop_tx.send(true).ok();
     let joined = sealing.await;
     if let std::result::Result::Err(err) = joined {

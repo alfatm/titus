@@ -59,6 +59,7 @@
 //! | `4000` | rejoin: a new connection, then `Sync` |
 //! | `4401` | sign in again; do not rejoin with this session |
 //! | `4404` | leave the page; it is in the trash or gone |
+//! | `1001` | the server is restarting: rejoin after a short wait, then `Sync` |
 //! | `1013` | retry later |
 //! | `1007` / `1009` / `1002` / `1003` | a client bug: do not retry the same bytes |
 //! | `1011` | a server fault: retry later |
