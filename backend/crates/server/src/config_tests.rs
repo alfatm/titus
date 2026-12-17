@@ -1,7 +1,7 @@
 //! Unit tests for [`crate::config`]: the required variable and the documented defaults, parsed over fixed variable
 //! sets.
 
-use crate::config::{Config, DEFAULT_LISTEN, DEFAULT_MIGRATIONS_DIR, LogFormat};
+use crate::config::{Config, LogFormat};
 use envstruct::EnvVars;
 use erris::be;
 use erris::prelude::*;
@@ -25,9 +25,9 @@ fn a_config_without_the_database_url_is_refused() -> erris::Result<()> {
 #[test]
 fn the_defaults_are_the_documented_table() -> erris::Result<()> {
     let config = be::ok!(Config::from_vars(&EnvVars::from([("TITUS_DATABASE_URL", URL)])), "the URL is enough")?;
-    be::eq!(&config.listen, DEFAULT_LISTEN)?;
+    be::eq!(&config.listen, "127.0.0.1:5300")?;
     be::eq!(config.database.max_connections, 10)?;
-    be::eq!(&config.migrations_dir, &std::path::PathBuf::from(DEFAULT_MIGRATIONS_DIR))?;
+    be::eq!(&config.migrations_dir, &std::path::PathBuf::from("migrations"))?;
     be::eq!(config.log_format, LogFormat::Text)?;
     be::eq!(&config.database.url, URL)?;
     Ok(())

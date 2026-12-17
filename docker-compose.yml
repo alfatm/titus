@@ -3,7 +3,7 @@
 #
 #   just db-up        the database alone
 #   docker compose up -d             the database, the object store and the OIDC provider together
-#   just db-reset     destroy the volumes and start the database fresh
+#   just db-reset     destroy every volume (database and object store) and start the database fresh
 #
 # Every image tag is pinned. The object store is Silo, the maintained fork of archived MinIO Community: the
 # `minio/minio` and `minio/mc` repositories were deleted from Docker Hub in September 2026 and their Quay copies

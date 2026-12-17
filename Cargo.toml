@@ -28,17 +28,18 @@ unwrap_used = "deny"
 double_negations = "deny"
 
 [workspace.dependencies]
-axum = { version = "0.8", features = ["ws"] }
+axum = "0.8"
 blake3 = { version = "1.8", default-features = false, features = ["std", "pure"] }
 clap = { version = "4", features = ["derive"] }
 db = { path = "backend/crates/db" }
-envstruct = { version = "2.0.0", default-features = false, features = ["serde_json", "bytesize", "jiff"] }
+# `serde_json`: envstruct 2.0.0 does not compile without it.
+envstruct = { version = "2.0.0", default-features = false, features = ["serde_json"] }
 erris = { version = "4.2.0", default-features = false, features = ["span", "tracked"] }
-serde_json = { version = "1", features = ["preserve_order"] }
-sqlx = { version = "0.9.1", default-features = false, features = ["chrono", "json", "macros", "postgres", "runtime-tokio", "tls-rustls-aws-lc-rs", "uuid"] }
+serde_json = "1"
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs"] }
 tempfile = "3"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "io-util", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }

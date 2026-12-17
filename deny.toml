@@ -12,9 +12,6 @@ allow = [
     "ISC",
     "Unicode-3.0",
     "Zlib",
-    # For crates such as `quoted_printable` (MIME quoted-printable encoding) — OSI-approved, even more permissive
-    # than MIT (effectively public domain).
-    "0BSD",
 ]
 
 # webpki-roots is data (the Mozilla root CA list), not code, so the license is scoped to this one crate.
@@ -33,18 +30,12 @@ name = "envstruct_derive"
 allow = ["MPL-2.0"]
 
 [advisories]
-# Deny on any known vulnerability; each ignore below carries a reason and a removal plan.
+# Deny on any known vulnerability; an ignore carries a reason and a removal plan.
 # An ignore that matches no advisory in the graph fails the gate: the crate it covered has left, so the entry goes
 # too, rather than staying to silence a later advisory under the same id. cargo-deny's default only warns, which
 # `--log-level error` hides.
 unused-ignored-advisory = "deny"
-ignore = [
-    # RUSTSEC-2026-0543: `chrono` is unmaintained (an INFO notice, no known flaw). It arrives through sqlx's `chrono`
-    # feature, which the workspace's sqlx feature set carries. Removal plan: drop the entry when
-    # the sqlx feature set moves off chrono (to `jiff`), which any later lane that touches time types will do.
-    # Id-only: a vulnerability advisory against it still fails.
-    "RUSTSEC-2026-0543",
-]
+ignore = []
 
 [sources]
 # crates.io only: unknown registries and git dependencies are denied outright.

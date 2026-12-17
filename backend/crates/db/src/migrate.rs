@@ -8,8 +8,10 @@
 //! `run`'s boot too) refuses a database whose recorded history is not the directory's: a recorded version no file
 //! carries ([`Error::MigrationMissing`]), or an applied file whose content changed ([`Error::MigrationChanged`]). An
 //! edit in place would otherwise be skipped as applied, and the database would run on a schema the files no longer
-//! describe. No entry point alters the table beyond its own bookkeeping, so a server whose role does not own it
-//! still starts.
+//! describe.
+//!
+//! Two runs at once do not collide: each file's transaction takes one advisory lock and looks again for its version,
+//! so the run that waited skips what the other applied.
 //!
 //! Every entry point refuses a PostgreSQL older than [`MIN_SERVER_VERSION_NUM`].
 
@@ -49,6 +51,9 @@ pub enum Error {
          file was edited or the history squashed since; reset the database, or run the build it came from"
     )]
     MigrationChanged { file: String, version: i64 },
+    /// Two files in the migrations directory with one version: only one of them could ever be applied.
+    #[error("migration files `{first}` and `{second}` both carry version {version}; renumber one of them")]
+    DuplicateVersion { first: String, second: String, version: i64 },
     /// The server is older than [`MIN_SERVER_VERSION_NUM`]; both in `server_version_num` form.
     #[error(
         "PostgreSQL {} is too old: titus runs on PostgreSQL {} or newer; upgrade the database server",
@@ -173,6 +178,9 @@ fn check_history(dir: &Path, recorded: &[(i64, String)]) -> erris::Result<()> {
     Ok(())
 }
 
+/// The advisory lock key every migrating transaction takes: an arbitrary constant, the same in every run.
+const MIGRATE_LOCK: i64 = 0x7469_7475_735f_6d67;
+
 async fn apply(conn: &mut PgConnection, dir: &Path) -> erris::Result<usize> {
     ensure_schema_migrations_table(conn).await?;
 
@@ -195,6 +203,17 @@ async fn apply(conn: &mut PgConnection, dir: &Path) -> erris::Result<usize> {
         let checksum = checksum(sql.as_bytes());
         // Each migration file runs whole in a transaction this engine opens and commits on its own connection.
         let mut tx = conn.begin().await?;
+        // Another run may be applying this very file: wait for it, then look again before running the script.
+        sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(MIGRATE_LOCK).execute(&mut *tx).await?;
+        let taken: Option<i64> = sqlx::query_scalar("SELECT version FROM schema_migrations WHERE version = $1")
+            .bind(version)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if taken.is_some() {
+            tx.rollback().await?;
+            applied_set.insert(version);
+            continue;
+        }
         // The boot message is this chain: it names the file whose statement failed.
         let ran = sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await;
         ran.wrap_report(format_args!("applying migration {file}"))?;
@@ -212,7 +231,8 @@ async fn apply(conn: &mut PgConnection, dir: &Path) -> erris::Result<usize> {
     Ok(applied_now)
 }
 
-/// The `.sql` files in `dir`, in filename order (zero-padded numbers sort as their values).
+/// The `.sql` files in `dir`, in filename order (zero-padded numbers sort as their values); refuses a name without
+/// a version and two names with one version.
 pub(crate) fn migration_files(dir: &Path) -> erris::Result<Vec<String>> {
     let mut files = Vec::new();
     let listed = std::fs::read_dir(dir).wrap_report(format_args!("listing the migrations in {}", dir.display()))?;
@@ -224,6 +244,16 @@ pub(crate) fn migration_files(dir: &Path) -> erris::Result<Vec<String>> {
         }
     }
     files.sort();
+    let mut last: Option<(i64, &String)> = None;
+    for file in &files {
+        let version = version_of(file)?;
+        if let Some((seen, first)) = last
+            && seen == version
+        {
+            return Err(Error::DuplicateVersion { first: first.clone(), second: file.clone(), version }.into());
+        }
+        last = Some((version, file));
+    }
     Ok(files)
 }
 

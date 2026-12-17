@@ -45,7 +45,7 @@ fn version_of_reads_the_number_prefix_and_refuses_a_name_without_one() -> erris:
 #[test]
 fn migration_files_lists_only_sql_files_in_filename_order() -> erris::Result<()> {
     let dir = be::ok!(tempfile::tempdir(), "a scratch directory of migration names")?;
-    for name in ["00010_page.sql", "00003_rename.sql", "00001_init.sql", "notes.txt"] {
+    for name in ["00003_rename.sql", "00010_page.sql", "00001_init.sql", "notes.txt"] {
         std::fs::write(dir.path().join(name), "")?;
     }
     let files = be::ok!(migration_files(dir.path()), "the listing of the scratch directory")?;
@@ -57,5 +57,20 @@ fn migration_files_lists_only_sql_files_in_filename_order() -> erris::Result<()>
         be::sure!(version > last, "filename order is version order")?;
         last = version;
     }
+    Ok(())
+}
+
+#[test]
+fn two_files_with_one_version_are_refused() -> erris::Result<()> {
+    let dir = be::ok!(tempfile::tempdir(), "a scratch directory of migration names")?;
+    for name in ["00001_init.sql", "00002_pages.sql", "00002_users.sql"] {
+        std::fs::write(dir.path().join(name), "")?;
+    }
+    let refused = be::err!(migration_files(dir.path()), "one version in two files is no history")?;
+    be::sure!(
+        matches!(refused.unwrap_ref::<Error>(), Some(Error::DuplicateVersion { first, second, version: 2 })
+            if first == "00002_pages.sql" && second == "00002_users.sql"),
+        "the refusal names both files and the version"
+    )?;
     Ok(())
 }

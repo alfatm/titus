@@ -1,4 +1,5 @@
-# The tools the justfile calls, at the versions this checkout is checked with; `mise install` installs them.
+# The tools the checks of this repository run on, the client's and the API generator included, at the versions this
+# checkout is checked with; `mise install` installs them.
 # The Rust toolchain is not pinned here: the environment pins it.
 [tools]
 "cargo:graphql-rpcgen" = "0.17.2"

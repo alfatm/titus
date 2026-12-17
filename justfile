@@ -25,7 +25,7 @@ test *args:
 db-up:
     docker compose up -d postgres
 
-# Destroy the database volume, start it fresh and apply the schema.
+# Destroy every development volume (the database and the object store), start the database fresh and apply the schema.
 db-reset:
     docker compose down -v
     docker compose up -d postgres
