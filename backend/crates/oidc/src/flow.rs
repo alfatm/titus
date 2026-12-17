@@ -32,7 +32,7 @@ pub(crate) fn challenge_s256(verifier: &str) -> String {
 }
 
 /// The values the flow carries from the start redirect to the callback, as one cookie value.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct FlowState {
     /// The `state` the provider echoes back; the callback checks it against the cookie value.
     pub state: String,
@@ -42,6 +42,18 @@ pub struct FlowState {
     pub verifier: String,
     /// Where to send the browser after a successful sign-in; empty when no page asked to return.
     pub return_to: String,
+}
+
+// Hand-written: the verifier and the nonce are what make a stolen code useless; no `{:?}` in a log may print them.
+impl std::fmt::Debug for FlowState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FlowState")
+            .field("state", &self.state)
+            .field("nonce", &"<redacted>")
+            .field("verifier", &"<redacted>")
+            .field("return_to", &self.return_to)
+            .finish()
+    }
 }
 
 impl FlowState {

@@ -39,8 +39,7 @@ pub use jwks::{JWKS_TTL_SECS, JwksSet, MIN_REFRESH_SECS};
 pub use profile::{Profile, ProfileError};
 pub use provider::{ClientAuth, OidcConfig, Provider};
 
-/// Strict unpadded base64url (RFC 7515 §2): padded or off-alphabet input is `None`. `pub` so a caller reading a
-/// token's parts does it with the same strictness as the verifier.
-pub fn decode_b64(input: &str) -> Option<Vec<u8>> {
+/// Strict unpadded base64url (RFC 7515 §2): padded or off-alphabet input is `None`.
+pub(crate) fn decode_b64(input: &str) -> Option<Vec<u8>> {
     URL_SAFE_NO_PAD.decode(input).ok()
 }

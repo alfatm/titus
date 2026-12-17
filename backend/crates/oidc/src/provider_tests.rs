@@ -31,12 +31,11 @@ fn refused(body: &str) -> erris::Result<Option<ProviderRefusal>> {
 }
 
 #[test]
-fn a_successful_answer_yields_both_tokens() -> erris::Result<()> {
+fn a_successful_answer_yields_the_id_token() -> erris::Result<()> {
     let exchange = tokens(
         r#"{"id_token":"id-1","access_token":"at-1","token_type":"Bearer","expires_in":3599,"scope":"openid"}"#,
     )?;
     assert_eq!(exchange.id_token, "id-1");
-    assert_eq!(exchange.access_token.as_deref(), Some("at-1"));
     Ok(())
 }
 
@@ -44,7 +43,6 @@ fn a_successful_answer_yields_both_tokens() -> erris::Result<()> {
 fn an_answer_without_access_token_is_legal() -> erris::Result<()> {
     let exchange = tokens(r#"{"id_token":"id-1"}"#)?;
     assert_eq!(exchange.id_token, "id-1");
-    assert_eq!(exchange.access_token.as_ref(), None);
     Ok(())
 }
 
@@ -124,10 +122,9 @@ fn a_failed_exchange_and_its_debug_carry_no_secret_or_token() {
         assert!(!debug.contains(id_token), "Debug leaked the id_token: {debug}");
     }
 
-    let exchange = TokenExchange { id_token: id_token.into(), access_token: Some("at-live-1".into()) };
+    let exchange = TokenExchange { id_token: id_token.into() };
     let debug = format!("{exchange:?}");
     assert!(!debug.contains(id_token), "Debug leaked the id_token: {debug}");
-    assert!(!debug.contains("at-live-1"), "Debug leaked the access token: {debug}");
 }
 
 /// The words the `#[error]` gets from `ProviderRefusal::words`, each shape as the hand-written `Display` said it.
@@ -154,17 +151,6 @@ fn a_client_auth_method_parses_from_its_registry_spelling_only() {
     }
 }
 
-/// Installs the aws-lc-rs rustls provider once per test process. The HTTP client is built with reqwest's
-/// `rustls-no-provider` backend, which refuses to build a `Client` before a process-wide default exists; production
-/// installs it at boot, a test process installs it here.
-fn install_crypto_provider() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        // An `Err` means a provider is already installed, which serves as well.
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    });
-}
-
 /// The provider's HTTP client follows no redirect: a token endpoint answering 302 is refused where it stands, not
 /// followed, so the code, the verifier and the client credentials never leave the configured token endpoint. The
 /// stand-in redirects `/token` to `/not-the-token-endpoint`, which would hand out a token worth reaching and
@@ -175,7 +161,6 @@ fn install_crypto_provider() {
 async fn a_token_endpoint_that_redirects_is_refused_not_followed() -> erris::Result<()> {
     use std::sync::Arc;
 
-    install_crypto_provider();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
     let followed = Arc::new(std::sync::atomic::AtomicBool::new(false));

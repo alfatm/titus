@@ -54,7 +54,7 @@ fn the_valid_rs256_token_is_accepted() -> erris::Result<()> {
     let set = key_set(&fx)?;
     let claims = accepted(verify_id_token_at(&set, &expected(), fixture_jws(&fx, "rs256")?, NOW))?;
     assert_eq!(claims.sub, "rsa-subject-1");
-    let profile = Profile::from_claims(&claims.claims)?;
+    let profile = Profile::from_verified(&claims)?;
     assert_eq!(profile.email.as_deref(), Some("rsa@example.com"));
     Ok(())
 }
@@ -65,7 +65,7 @@ fn the_valid_es256_token_is_accepted() -> erris::Result<()> {
     let set = key_set(&fx)?;
     let claims = accepted(verify_id_token_at(&set, &expected(), fixture_jws(&fx, "es256")?, NOW))?;
     assert_eq!(claims.sub, "ec-subject-1");
-    let profile = Profile::from_claims(&claims.claims)?;
+    let profile = Profile::from_verified(&claims)?;
     assert_eq!(profile.email.as_deref(), Some("ec@example.com"));
     Ok(())
 }

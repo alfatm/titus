@@ -51,7 +51,7 @@ fn build_client() -> erris::Result<reqwest::Client> {
 ///
 /// `PartialEq` lets a reload keep the running provider (its caches and remembered auth style) when the
 /// configuration came out unchanged.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct OidcConfig {
     pub issuer: String,
     pub client_id: String,
@@ -60,6 +60,19 @@ pub struct OidcConfig {
     /// How a confidential client sends its secret, over whatever the discovery document offers. `None`: the
     /// discovery decides, and a probe when it names no method.
     pub token_endpoint_auth_method: Option<ClientAuth>,
+}
+
+// Hand-written: the client secret is a credential that no `{:?}` in a log may print.
+impl std::fmt::Debug for OidcConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OidcConfig")
+            .field("issuer", &self.issuer)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &self.client_secret.as_ref().map(|_| "<redacted>"))
+            .field("redirect_url", &self.redirect_url)
+            .field("token_endpoint_auth_method", &self.token_endpoint_auth_method)
+            .finish()
+    }
 }
 
 /// How a confidential client carries its secret to the token endpoint, spelled as the registry of OAuth client
@@ -103,20 +116,17 @@ pub struct Provider {
     probed_auth: Arc<Mutex<Option<ClientAuth>>>,
 }
 
-/// What the token endpoint handed back. `access_token` may be withheld; the sign-in reads the ID token alone.
+/// What the token endpoint handed back that the sign-in reads: the ID token alone. An access token, when sent, is
+/// not kept: nothing here calls the provider on the member's behalf.
 #[derive(Clone)]
 pub struct TokenExchange {
     pub id_token: String,
-    pub access_token: Option<String>,
 }
 
-// Hand-written: both fields are live credentials that no `{:?}` in a log may print.
+// Hand-written: the ID token is a live credential that no `{:?}` in a log may print.
 impl std::fmt::Debug for TokenExchange {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TokenExchange")
-            .field("id_token", &"<redacted>")
-            .field("access_token", &self.access_token.is_some().then_some("<redacted>"))
-            .finish()
+        f.debug_struct("TokenExchange").field("id_token", &"<redacted>").finish()
     }
 }
 
@@ -358,11 +368,12 @@ impl Provider {
         let client = self.client.clone();
         let url = self.discovery_url.clone();
         let expected = self.config.issuer.clone();
+        let fetched_over_tls = url.starts_with("https://");
         self.discovery
             .get(
                 now,
                 async move || fetch_body(&client, &url).await.track(),
-                move |json| Discovery::from_json(json, &expected),
+                move |json| Discovery::from_json(json, &expected, fetched_over_tls),
             )
             .await
             .track()
@@ -428,7 +439,7 @@ pub(super) fn basic_credentials(client_id: &str, client_secret: &str) -> String 
 }
 
 /// Parses the token endpoint's answer: an error object is [`Exchanged::Refused`]; otherwise a non-empty `id_token` is
-/// required and `access_token` is optional.
+/// required and anything else is ignored.
 pub(super) fn parse_token_response(body: &str) -> erris::Result<Exchanged> {
     let value: serde_json::Value = serde_json::from_str(body).ok_or_report_with(|| ExchangeError::NotJson)?;
     let obj = value
@@ -451,12 +462,5 @@ pub(super) fn parse_token_response(body: &str) -> erris::Result<Exchanged> {
         .ok_or(ExchangeError::MissingIdToken)?
         .to_string();
 
-    Ok(Exchanged::Tokens(TokenExchange {
-        id_token,
-        access_token: obj
-            .get("access_token")
-            .and_then(serde_json::Value::as_str)
-            .filter(|token| !token.trim().is_empty())
-            .map(String::from),
-    }))
+    Ok(Exchanged::Tokens(TokenExchange { id_token }))
 }

@@ -4,7 +4,6 @@
 // The stand-in provider runs in a background task with no subscriber; stderr is the test's own output.
 #![expect(clippy::disallowed_macros)]
 
-use crate::install_crypto_provider;
 use axum::Router;
 use axum::body::Bytes;
 use axum::http::header::AUTHORIZATION;
@@ -136,7 +135,6 @@ fn record(seen: &Seen, headers: &HeaderMap, body: &Bytes) -> (Option<String>, Ha
 
 #[tokio::test]
 async fn a_confidential_client_exchanges_over_basic() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "p@ss w0rd+/="; // `+`, `/`, `=`, a space: what Basic must percent-encode
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -176,7 +174,6 @@ async fn a_confidential_client_exchanges_over_basic() -> erris::Result<()> {
 
     let exchange = tokens(provider.exchange_code(CODE, VERIFIER).await?)?;
     assert_eq!(exchange.id_token, "id-live-1");
-    assert_eq!(exchange.access_token.as_deref(), Some("at-live-1"));
 
     let guard = seen.lock();
     assert_eq!(guard.len(), 1, "Basic worked, so there must be exactly one request");
@@ -201,7 +198,6 @@ async fn a_confidential_client_exchanges_over_basic() -> erris::Result<()> {
 
 #[tokio::test]
 async fn a_401_on_basic_retries_once_with_the_secret_in_the_form() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -267,14 +263,13 @@ async fn a_401_on_basic_retries_once_with_the_secret_in_the_form() -> erris::Res
 
 #[tokio::test]
 async fn a_public_client_sends_client_id_in_the_form_without_basic() -> erris::Result<()> {
-    install_crypto_provider();
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
     let (listener, base) = bind_base().await?;
     let seen_in_handler = seen.clone();
 
-    // The answer omits access_token, which is legal.
+    // The answer omits access_token, which is legal: only the ID token is read.
     let token_route = post(move |headers: HeaderMap, body: Bytes| {
         let seen = seen_in_handler.clone();
         async move {
@@ -300,7 +295,6 @@ async fn a_public_client_sends_client_id_in_the_form_without_basic() -> erris::R
 
     let exchange = tokens(provider.exchange_code(CODE, VERIFIER).await?)?;
     assert_eq!(exchange.id_token, "id-live-3");
-    assert_eq!(exchange.access_token.as_ref(), None);
 
     let guard = seen.lock();
     assert_eq!(guard.len(), 1, "no retry for a public client");
@@ -318,7 +312,6 @@ async fn a_public_client_sends_client_id_in_the_form_without_basic() -> erris::R
 
 #[tokio::test]
 async fn a_400_on_basic_retries_once_with_the_secret_in_the_form() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -351,7 +344,6 @@ async fn a_400_on_basic_retries_once_with_the_secret_in_the_form() -> erris::Res
 
     let exchange = tokens(provider.exchange_code(CODE, VERIFIER).await?)?;
     assert_eq!(exchange.id_token, "id-live-4");
-    assert_eq!(exchange.access_token.as_deref(), Some("at-live-4"));
 
     let guard = seen.lock();
     assert_eq!(guard.len(), 2, "a 400 under Basic must earn exactly one form retry");
@@ -371,7 +363,6 @@ async fn a_400_on_basic_retries_once_with_the_secret_in_the_form() -> erris::Res
 
 #[tokio::test]
 async fn a_second_exchange_goes_straight_to_the_remembered_style() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -443,7 +434,6 @@ fn post_only_token_route(seen: &Seen, secret: &str, id_token: &'static str) -> a
 
 #[tokio::test]
 async fn a_discovery_naming_only_client_secret_post_sends_the_form_first() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -468,7 +458,6 @@ async fn a_discovery_naming_only_client_secret_post_sends_the_form_first() -> er
 
 #[tokio::test]
 async fn a_5xx_from_the_token_endpoint_is_not_retried_with_the_other_style() -> erris::Result<()> {
-    install_crypto_provider();
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
@@ -494,7 +483,6 @@ async fn a_5xx_from_the_token_endpoint_is_not_retried_with_the_other_style() -> 
 
 #[tokio::test]
 async fn the_configured_method_wins_over_the_discovery() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -520,7 +508,6 @@ async fn the_configured_method_wins_over_the_discovery() -> erris::Result<()> {
 
 #[tokio::test]
 async fn a_discovery_naming_both_methods_still_probes_for_the_clients_own() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -552,7 +539,6 @@ async fn a_discovery_naming_both_methods_still_probes_for_the_clients_own() -> e
 
 #[tokio::test]
 async fn a_discovery_naming_one_method_is_final_on_its_refusal() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -576,7 +562,6 @@ async fn a_discovery_naming_one_method_is_final_on_its_refusal() -> erris::Resul
 
 #[tokio::test]
 async fn a_refused_grant_is_not_retried_and_is_the_error_reported() -> erris::Result<()> {
-    install_crypto_provider();
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
     let seen: Seen = Arc::new(Mutex::new(Vec::new()));
@@ -606,7 +591,6 @@ async fn a_refused_grant_is_not_retried_and_is_the_error_reported() -> erris::Re
 
 #[tokio::test]
 async fn a_discovery_naming_neither_method_sends_no_secret() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
 
@@ -645,7 +629,6 @@ fn assert_no_secret_in(report: Option<&Report>, secrets: &[&str]) -> erris::Resu
 
 #[tokio::test]
 async fn a_refused_exchange_over_basic_keeps_no_credential_in_its_report() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t-basic-7f2c";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
     let (listener, base) = bind_base().await?;
@@ -665,7 +648,6 @@ async fn a_refused_exchange_over_basic_keeps_no_credential_in_its_report() -> er
 
 #[tokio::test]
 async fn an_unreachable_token_endpoint_keeps_no_credential_in_its_report() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t-basic-7f2c";
     let redirect_uri = format!("{ISSUER}/realms/titus/callback");
     // Take a port and free it again: the token endpoint there refuses the connection.
@@ -684,7 +666,6 @@ async fn an_unreachable_token_endpoint_keeps_no_credential_in_its_report() -> er
 
 #[tokio::test]
 async fn a_token_answer_that_is_not_utf8_keeps_no_token_in_its_report() -> erris::Result<()> {
-    install_crypto_provider();
     let secret = "s3cr3t-basic-7f2c";
     let id_token = "id-live-utf8-91ab";
     let access_token = "at-live-utf8-37cd";

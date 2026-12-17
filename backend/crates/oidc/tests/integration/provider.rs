@@ -5,7 +5,6 @@
 // The stand-in provider runs in a background task with no subscriber; stderr is the test's own output.
 #![expect(clippy::disallowed_macros)]
 
-use crate::install_crypto_provider;
 use axum::Router;
 use axum::routing::get;
 use erris::prelude::*;
@@ -120,7 +119,6 @@ fn start_provider(
 
 #[tokio::test]
 async fn the_provider_walks_the_full_chain_over_a_real_socket() -> erris::Result<()> {
-    install_crypto_provider();
     let fx: serde_json::Value = serde_json::from_str(FIXTURES)?;
     let jwks = fx.get("jwks").cloned().ok_or_report("the fixtures carry no JWKS")?;
     let raw_token = entry_token(&fx, "rs256")?;
@@ -144,7 +142,7 @@ async fn the_provider_walks_the_full_chain_over_a_real_socket() -> erris::Result
         return Err(erris::report!("the token must be accepted: {verdict:?}"));
     };
     assert_eq!(claims.sub, "rsa-subject-1");
-    let profile = Profile::from_claims(&claims.claims)?;
+    let profile = Profile::from_verified(&claims)?;
     assert_eq!(profile.email.as_deref(), Some("rsa@example.com"));
     assert_eq!(profile.email_verified, Some(true));
     assert_eq!(profile.name.as_deref(), Some("Rsa Subject"));
@@ -154,7 +152,6 @@ async fn the_provider_walks_the_full_chain_over_a_real_socket() -> erris::Result
 
 #[tokio::test]
 async fn a_dead_discovery_after_success_serves_the_stale_document() -> erris::Result<()> {
-    install_crypto_provider();
     let fx: serde_json::Value = serde_json::from_str(FIXTURES)?;
     let jwks = fx.get("jwks").cloned().ok_or_report("the fixtures carry no JWKS")?;
     let raw_token = entry_token(&fx, "rs256")?;
@@ -182,7 +179,6 @@ async fn a_dead_discovery_after_success_serves_the_stale_document() -> erris::Re
 
 #[tokio::test]
 async fn a_first_discovery_failure_reaches_the_caller_and_the_next_attempt_retries() -> erris::Result<()> {
-    install_crypto_provider();
     // Take a port and free it again: connections to it are refused.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
@@ -213,7 +209,6 @@ async fn a_first_discovery_failure_reaches_the_caller_and_the_next_attempt_retri
 /// Mutation this catches: the cap dropped from `read_capped` — the body is read whole and refused as bad JSON.
 #[tokio::test]
 async fn an_oversized_discovery_answer_is_refused_at_the_cap() -> erris::Result<()> {
-    install_crypto_provider();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
     let oversized = "x".repeat(MAX_PROVIDER_BODY_BYTES + 1);

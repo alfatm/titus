@@ -131,3 +131,20 @@ fn authorization_url_uses_a_single_question_mark() -> erris::Result<()> {
     assert!(with_query.contains("authorize?realm=titus&response_type=code"), "the separator must be `&`: {with_query}");
     Ok(())
 }
+
+/// `{:?}` of the flow state and of the configuration never prints the verifier, the nonce or the client secret:
+/// either lands in a log line sooner or later. Mutation: deriving `Debug` on either again.
+#[test]
+fn debug_hides_the_verifier_the_nonce_and_the_secret() -> erris::Result<()> {
+    let flow = FlowState::returning_to("/p")?;
+    let debug = format!("{flow:?}");
+    assert!(!debug.contains(&flow.verifier), "Debug leaked the verifier: {debug}");
+    assert!(!debug.contains(&flow.nonce), "Debug leaked the nonce: {debug}");
+
+    let secret = "s3cret-client-value";
+    let config = OidcConfig { client_secret: Some(secret.into()), ..config() };
+    let debug = format!("{config:?}");
+    assert!(!debug.contains(secret), "Debug leaked the client secret: {debug}");
+    assert!(debug.contains("titus-client"), "the rest stays readable: {debug}");
+    Ok(())
+}

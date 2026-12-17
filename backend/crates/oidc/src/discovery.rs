@@ -40,6 +40,10 @@ pub enum DiscoveryError {
     /// A required endpoint field is not an `http(s)://` URL; only the scheme is checked, the parse is `reqwest`'s.
     #[error("discovery: `{0}` is not an absolute http(s) URL")]
     NotAUrl(&'static str),
+    /// An endpoint is plain `http` in a document fetched over `https`: the code, the client secret and the key set
+    /// would travel unencrypted on the word of a document that came over TLS.
+    #[error("discovery: `{0}` is plain http in a document fetched over https")]
+    InsecureEndpoint(&'static str),
     /// The document's `issuer` is not the configured issuer, exactly.
     #[error("discovery: issuer mismatch (configured `{expected}`, document `{found}`)")]
     IssuerMismatch {
@@ -52,7 +56,9 @@ pub enum DiscoveryError {
 
 impl Discovery {
     /// Parses and validates a discovery document against the configured issuer; other fields are ignored.
-    pub(crate) fn from_json(json: &str, expected_issuer: &str) -> erris::Result<Self> {
+    /// `fetched_over_tls`: the document came over `https` (in production its URL is the issuer's), so every endpoint
+    /// it names must be `https` too.
+    pub(crate) fn from_json(json: &str, expected_issuer: &str, fetched_over_tls: bool) -> erris::Result<Self> {
         let value: serde_json::Value = serde_json::from_str(json).ok_or_report_with(|| DiscoveryError::NotJson)?;
         let obj = value
             .as_object()
@@ -66,9 +72,9 @@ impl Discovery {
         }
         Ok(Self {
             issuer,
-            authorization_endpoint: url_field(obj, "authorization_endpoint")?,
-            token_endpoint: url_field(obj, "token_endpoint")?,
-            jwks_uri: url_field(obj, "jwks_uri")?,
+            authorization_endpoint: url_field(obj, "authorization_endpoint", fetched_over_tls)?,
+            token_endpoint: url_field(obj, "token_endpoint", fetched_over_tls)?,
+            jwks_uri: url_field(obj, "jwks_uri", fetched_over_tls)?,
             token_endpoint_auth_methods: list_field(obj, "token_endpoint_auth_methods_supported"),
         })
     }
@@ -93,11 +99,16 @@ fn string_field(obj: &serde_json::Map<String, serde_json::Value>, name: &'static
     Ok(value.to_string())
 }
 
-/// A required endpoint field starting with `http://` or `https://` (local providers run on plain `http` in dev).
-fn url_field(obj: &serde_json::Map<String, serde_json::Value>, name: &'static str) -> erris::Result<String> {
+/// A required endpoint field starting with `https://`, or with `http://` only when the document itself came over
+/// plain `http` (a local provider in development).
+fn url_field(obj: &serde_json::Map<String, serde_json::Value>, name: &'static str, tls: bool) -> erris::Result<String> {
     let raw = string_field(obj, name)?;
-    if !(raw.starts_with("https://") || raw.starts_with("http://")) {
+    let plain = raw.starts_with("http://");
+    if !(raw.starts_with("https://") || plain) {
         return Err(Report::from_error(DiscoveryError::NotAUrl(name)));
+    }
+    if tls && plain {
+        return Err(Report::from_error(DiscoveryError::InsecureEndpoint(name)));
     }
     Ok(raw)
 }

@@ -26,12 +26,12 @@ fn render(m: Map<String, Value>) -> String {
 
 /// The refusal a document drew, read back from the report; `None` when it parsed or failed some other way.
 fn refusal(json: &str) -> Option<DiscoveryError> {
-    Discovery::from_json(json, ISSUER).err()?.unwrap_ref::<DiscoveryError>().cloned()
+    Discovery::from_json(json, ISSUER, true).err()?.unwrap_ref::<DiscoveryError>().cloned()
 }
 
 #[test]
 fn a_valid_document_parses_and_ignores_userinfo_endpoint() -> erris::Result<()> {
-    let doc = Discovery::from_json(&render(base()), ISSUER)?;
+    let doc = Discovery::from_json(&render(base()), ISSUER, true)?;
     assert_eq!(doc.issuer, ISSUER);
     assert_eq!(doc.authorization_endpoint, format!("{ISSUER}/realms/titus/authorize"));
     assert!(doc.authorization_endpoint.starts_with("https://"));
@@ -75,7 +75,7 @@ fn a_trailing_slash_on_the_issuer_is_still_a_mismatch() {
     // The other direction: a configured issuer with the slash does not forgive a document without it.
     let mut m = base();
     m.insert("issuer".into(), Value::from(ISSUER));
-    let refused = Discovery::from_json(&render(m), &format!("{ISSUER}/")).err();
+    let refused = Discovery::from_json(&render(m), &format!("{ISSUER}/"), true).err();
     assert!(
         refused
             .as_ref()
@@ -124,10 +124,31 @@ fn endpoints_must_be_absolute_http_or_https() {
             "`{value}` must be refused"
         );
     }
-    // A local development provider on plain http is legal.
+}
+
+/// A document fetched over https names https endpoints only; one fetched over plain http (a local provider in
+/// development) may name plain http ones. Mutation: dropping the scheme check lets a document that came over TLS
+/// send the code and the secret in the clear.
+#[test]
+fn a_document_fetched_over_https_refuses_plain_http_endpoints() -> erris::Result<()> {
+    for field in ["authorization_endpoint", "token_endpoint", "jwks_uri"] {
+        let mut m = base();
+        m.insert(field.into(), Value::from("http://idp.example.com/plain"));
+        let refused = refusal(&render(m));
+        assert!(
+            matches!(refused, Some(DiscoveryError::InsecureEndpoint(name)) if name == field),
+            "`{field}` over http: {refused:?}"
+        );
+    }
+
+    let local = "http://127.0.0.1:5556/dex";
     let mut m = base();
-    m.insert("jwks_uri".into(), Value::from("http://127.0.0.1:8080/keys"));
-    assert!(Discovery::from_json(&render(m), ISSUER).is_ok(), "plain http for a local provider must pass");
+    m.insert("issuer".into(), Value::from(local));
+    m.insert("jwks_uri".into(), Value::from(format!("{local}/keys")));
+    m.insert("token_endpoint".into(), Value::from(format!("{local}/token")));
+    m.insert("authorization_endpoint".into(), Value::from(format!("{local}/auth")));
+    Discovery::from_json(&render(m), local, false)?;
+    Ok(())
 }
 
 #[test]
@@ -145,12 +166,12 @@ fn the_extra_fields_are_ignored() {
     let mut m = base();
     m.insert("introspection_endpoint".into(), Value::from("https://idp.example.com/introspect"));
     m.insert("scopes_supported".into(), Value::from(vec![Value::from("openid")]));
-    assert!(Discovery::from_json(&render(m), ISSUER).is_ok(), "extra fields must be ignored");
+    assert!(Discovery::from_json(&render(m), ISSUER, true).is_ok(), "extra fields must be ignored");
 }
 
 #[test]
 fn the_token_endpoint_auth_methods_are_read_as_listed_and_absent_is_none() -> erris::Result<()> {
-    let doc = Discovery::from_json(&render(base()), ISSUER)?;
+    let doc = Discovery::from_json(&render(base()), ISSUER, true)?;
     assert_eq!(doc.token_endpoint_auth_methods, None, "an absent list is not the spec's implied Basic");
 
     let mut m = base();
@@ -158,7 +179,7 @@ fn the_token_endpoint_auth_methods_are_read_as_listed_and_absent_is_none() -> er
         "token_endpoint_auth_methods_supported".into(),
         Value::from(vec!["client_secret_post", "private_key_jwt"]),
     );
-    let doc = Discovery::from_json(&render(m), ISSUER)?;
+    let doc = Discovery::from_json(&render(m), ISSUER, true)?;
     assert_eq!(
         doc.token_endpoint_auth_methods,
         Some(vec!["client_secret_post".to_string(), "private_key_jwt".to_string()])
@@ -171,7 +192,7 @@ fn a_token_endpoint_auth_methods_field_that_is_not_a_list_of_strings_reads_as_ab
     for bad in [Value::from("client_secret_post"), serde_json::json!(["client_secret_post", 7])] {
         let mut m = base();
         m.insert("token_endpoint_auth_methods_supported".into(), bad.clone());
-        let doc = Discovery::from_json(&render(m), ISSUER)?;
+        let doc = Discovery::from_json(&render(m), ISSUER, true)?;
         assert_eq!(doc.token_endpoint_auth_methods, None, "`{bad}` must not refuse the document");
     }
     Ok(())
