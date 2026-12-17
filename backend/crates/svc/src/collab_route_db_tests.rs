@@ -1,6 +1,7 @@
 //! The co-editing socket against a real PostgreSQL: the handshake's refusals beside the request they admit
 //! — combined wrongness included, so the order of the checks is pinned — a sync, a stored edit and its
-//! fan-out over two joined connections, the message size boundary and the close codes a refused frame
+//! fan-out over two joined connections, a title typed over the socket and its copy appearing in the tree,
+//! the message size boundary and the close codes a refused frame
 //! answers with, a journal made to refuse its inserts, two edits keeping their order, and a server stop
 //! closing the sockets it runs. They take a
 //! database from `testkit`, serve the real router, and speak with `tokio-tungstenite`; they carry
@@ -349,9 +350,10 @@ fn typed_update(what: &str) -> erris::Result<Vec<u8>> {
     Ok(txn.encode_update_v1())
 }
 
-/// The page `author` made under `parent` (none: the top level), standing.
-async fn page_under(pool: &PgPool, author: UserId, parent: Option<PageId>, title: &str) -> erris::Result<PageId> {
-    let page = be::ok!(pages::create(pool, author, parent, None, title).await, "the page is made")?;
+/// The page `author` made under `parent` (none: the top level), standing and untitled — a page's title is
+/// typed in its document, not at its making (D-014).
+async fn page_under(pool: &PgPool, author: UserId, parent: Option<PageId>) -> erris::Result<PageId> {
+    let page = be::ok!(pages::create(pool, author, parent, None).await, "the page is made")?;
     Ok(page.id)
 }
 
@@ -376,11 +378,11 @@ async fn the_handshake_refuses_each_case_beside_the_request_it_admits() -> erris
     let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
 
-    let open_page = be::ok!(page_under(pool, author, None, "Open").await, "a standing page")?;
-    let trashed = be::ok!(page_under(pool, author, None, "Trashed").await, "a page for the trash")?;
+    let open_page = be::ok!(page_under(pool, author, None).await, "a standing page")?;
+    let trashed = be::ok!(page_under(pool, author, None).await, "a page for the trash")?;
     be::ok!(pages::trash(pool, trashed, author).await, "and it is trashed")?;
-    let parent = be::ok!(page_under(pool, author, None, "Parent").await, "a parent")?;
-    let hidden = be::ok!(page_under(pool, author, Some(parent), "Hidden").await, "a child under it")?;
+    let parent = be::ok!(page_under(pool, author, None).await, "a parent")?;
+    let hidden = be::ok!(page_under(pool, author, Some(parent)).await, "a child under it")?;
     be::ok!(pages::trash(pool, parent, author).await, "the parent is trashed, the child hides")?;
     let nowhere = PageId::generate();
 
@@ -496,7 +498,7 @@ async fn sync_an_edit_and_catch_up_over_two_sockets() -> erris::Result<()> {
     let token = token.as_str();
     let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Shared").await, "a page for two")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page for two")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let mut b = be::ok!(join(addr, page, token, "B").await, "B joins")?;
@@ -573,6 +575,54 @@ async fn sync_an_edit_and_catch_up_over_two_sockets() -> erris::Result<()> {
     Ok(())
 }
 
+/// A state vector (v1) of a client typing `what` into a fresh page's `title` root — the root the web editor
+/// keeps the page title in (D-014).
+fn typed_title(what: &str) -> erris::Result<Vec<u8>> {
+    let doc = Doc::new();
+    let title = doc.get_or_insert_text("title");
+    let mut txn = doc.transact_mut();
+    title.push(&mut txn, what);
+    Ok(txn.encode_update_v1())
+}
+
+/// Typing into the document's `title` over the co-editing socket is stored like any other text — and the
+/// tree answers the copy the journal wrote with that very edit, in the transaction that acknowledged it
+/// (D-014): the next reader of the page sees the name the typer typed.
+///
+/// Mutation this catches: the room not reading the title around the apply (the socket answers `Stored`
+/// while the tree keeps showing the old title); the copy written after the commit instead of inside the
+/// transaction (a refusal would still rename, an acknowledgement would miss the rename); the title copy
+/// reaching the tree undecorated by the copy's rule.
+#[tokio::test]
+#[ignore = "database"]
+async fn typing_the_title_over_the_socket_names_the_page_in_the_tree() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-title").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None).await, "an untitled page")?;
+    let made = be::ok!(pages::get(pool, page).await, "the tree answers the page");
+    be::eq!(be::ok!(made, "and it is untitled")?.title.as_str(), "", "no one has named it")?;
+
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    let update = be::ok!(typed_title("Renamed by hand"), "a real yrs title edit")?;
+    be::ok!(send_frame(&mut a, &ClientFrame::Edit(&update), "A").await, "A types the title")?;
+    let answer = be::ok!(next_frame(&mut a, "A").await, "the edit is answered")?;
+    let answer = be::ok!(decoded(&answer), "the answer is a frame")?;
+    be::sure!(matches!(answer, ServerFrame::Stored), "the title edit answers `Stored`: {answer:?}")?;
+
+    let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
+    be::eq!(rows.len(), 1, "the acknowledged edit sits in the journal as one row")?;
+    be::eq!(rows.first().map(Vec::as_slice), Some(update.as_slice()), "the row holds exactly the bytes A sent")?;
+
+    let named = be::ok!(pages::get(pool, page).await, "the tree answers the page again")?;
+    be::eq!(named.title.as_str(), "Renamed by hand", "the tree shows the copy the edit stored with it")?;
+    Ok(())
+}
+
 /// Presence travels from one connection to the others with its author's user id, and when the author
 /// closes, the others hear it `Left` under the very same conn id it first appeared under.
 ///
@@ -589,7 +639,7 @@ async fn presence_reaches_the_others_and_leaving_announces_it() -> erris::Result
     let token = token.as_str();
     let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Caret").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let mut b = be::ok!(join(addr, page, token, "B").await, "B joins")?;
@@ -647,7 +697,7 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     let addr = be::ok!(serve(&state).await, "the router is served")?;
 
     // A garbage `Edit`: a varint running past the end of the bytes — no Yjs update, refused `Malformed`.
-    let page = be::ok!(page_under(pool, author, None, "Garbage").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let garbage = vec![0xff_u8, 0xff, 0xff, 0xff, 0xff];
     be::ok!(send_frame(&mut a, &ClientFrame::Edit(&garbage), "A").await, "A edits with garbage")?;
@@ -658,7 +708,7 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     be::eq!(rows.len(), 0, "the garbage stored nothing")?;
 
     // A `Text` message: the socket carries binary frames only.
-    let page = be::ok!(page_under(pool, author, None, "Text").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let sent = a.send(Message::Text("sync, but in prose".into())).await;
     be::ok!(sent, "A sends a text message")?;
@@ -669,7 +719,7 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     be::eq!(rows.len(), 0, "the text message stored nothing")?;
 
     // An unknown tag: no frame of this direction.
-    let page = be::ok!(page_under(pool, author, None, "Tag").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let sent = a.send(Message::Binary(vec![0x09_u8, 1, 2, 3].into())).await;
     be::ok!(sent, "A sends tag 0x09")?;
@@ -683,7 +733,7 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     // is admitted by the WebSocket layer and answered by the room. Its body is a varint prefix that
     // demands more blocks than any message holds, so the room refuses `Malformed`; a body that decoded
     // would turn this into a stored edit, and no 1 MiB of anything belongs in a journal.
-    let page = be::ok!(page_under(pool, author, None, "Boundary").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let biggest = collab::Limits::default().max_update_bytes;
     let mut body = vec![0xff_u8; 5];
@@ -702,7 +752,7 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     // One byte past it: tungstenite refuses at the frame header and the driver closes `1009` — a code,
     // never a silent `1006`. The room never saw it, and says so: the socket layer's reason does not
     // name the room's byte limit, which the room's own `TooLarge` reason does.
-    let page = be::ok!(page_under(pool, author, None, "Oversized").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     // The send's own answer is not asserted: the server may close before the kernel took the whole
     // message, which is the very thing this test expects to see answered with a `1009`.
@@ -722,7 +772,7 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     // A `Presence` one byte past the room's payload limit: the room's `TooLarge`, which maps to `1009`.
     // The one path to `1009` that runs through the room — the message itself is well inside the
     // socket's largest message.
-    let page = be::ok!(page_under(pool, author, None, "Loud").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let payload = vec![7_u8; 4_097];
     be::ok!(send_frame(&mut a, &ClientFrame::Presence(&payload), "A").await, "A announces a huge caret")?;
@@ -752,7 +802,7 @@ async fn a_journal_that_refuses_the_edit_closes_4000_and_the_retry_stores() -> e
     let token = token.as_str();
     let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Refusing").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let raised = sqlx::raw_sql(REJECT_EDITS_SQL).execute(pool).await;
     be::ok!(raised, "the journal is made to refuse its inserts")?;
@@ -811,7 +861,7 @@ async fn two_edits_from_one_connection_arrive_in_order() -> erris::Result<()> {
     let token = token.as_str();
     let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Order").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let mut b = be::ok!(join(addr, page, token, "B").await, "B joins")?;
@@ -867,7 +917,7 @@ async fn a_client_that_goes_deaf_is_dropped_and_the_others_hear_its_left() -> er
     let (state, _stopping) =
         be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Deaf").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let mut b = be::ok!(join(addr, page, token, "B").await, "B joins")?;
@@ -938,7 +988,7 @@ async fn a_client_that_answers_every_ping_stays_in_the_room() -> erris::Result<(
     let timings = quick_timings();
     let (state, _stopping) = be::ok!(state_on_timings(pool, timings), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Reading").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
 
@@ -989,7 +1039,7 @@ async fn a_revoked_session_closes_4401_and_a_store_that_cannot_answer_closes_not
     let timings = quick_timings();
     let (state, _stopping) = be::ok!(state_on_timings(pool, timings), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Revoked").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
 
@@ -1052,7 +1102,7 @@ async fn a_page_that_reached_the_trash_after_the_handshake_closes_4404() -> erri
     let addr = be::ok!(serve(&state).await, "the router is served")?;
 
     // The page itself: trashed under A's open socket.
-    let page = be::ok!(page_under(pool, author, None, "Doomed").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     be::ok!(pages::trash(pool, page, author).await, "the page is trashed under the open socket")?;
     let closed = be::ok!(
@@ -1064,8 +1114,8 @@ async fn a_page_that_reached_the_trash_after_the_handshake_closes_4404() -> erri
 
     // A trashed parent hides the child exactly as the handshake's standing check sees it — and closes
     // the child's socket the same way.
-    let parent = be::ok!(page_under(pool, author, None, "Parent").await, "a parent")?;
-    let child = be::ok!(page_under(pool, author, Some(parent), "Child").await, "a child under it")?;
+    let parent = be::ok!(page_under(pool, author, None).await, "a parent")?;
+    let child = be::ok!(page_under(pool, author, Some(parent)).await, "a child under it")?;
     let mut c = be::ok!(join(addr, child, token, "C").await, "C joins the child")?;
     be::ok!(pages::trash(pool, parent, author).await, "the parent is trashed, hiding the child")?;
     let closed = be::ok!(
@@ -1096,7 +1146,7 @@ async fn a_close_handshake_nobody_answers_is_bounded() -> erris::Result<()> {
     let (state, _stopping) =
         be::ok!(state_on_timings(pool, quick_timings()), "the state rides the database on quick clocks")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Stubborn").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let mut b = be::ok!(join(addr, page, token, "B").await, "B joins")?;
@@ -1147,7 +1197,7 @@ async fn an_update_with_trailing_bytes_closes_1007_and_stores_nothing() -> erris
     let token = token.as_str();
     let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Padded").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let update = be::ok!(typed_update("a whole update"), "a real yrs update")?;
@@ -1193,7 +1243,7 @@ async fn a_stop_closes_an_open_socket_1001() -> erris::Result<()> {
     let token = token.as_str();
     let (state, stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Stopping").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     be::ok!(stopping.send(true), "the stop is sent")?;
@@ -1223,7 +1273,7 @@ async fn a_socket_upgraded_after_the_stop_closes_1001_at_once() -> erris::Result
     let token = token.as_str();
     let (state, stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "Late").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     be::ok!(stopping.send(true), "the stop comes before the join")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins into the stop")?;
@@ -1250,7 +1300,7 @@ async fn an_edit_stored_before_the_stop_keeps_its_row() -> erris::Result<()> {
     let token = token.as_str();
     let (state, stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
     let addr = be::ok!(serve(&state).await, "the router is served")?;
-    let page = be::ok!(page_under(pool, author, None, "LastEdit").await, "a page")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a page")?;
 
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let nothing = empty_state();

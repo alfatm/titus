@@ -96,7 +96,7 @@ pub struct Page {
     pub parent_id: Option<uuid::Uuid>,
     /// The key ordering this page among its siblings. Opaque to the web: assigned by the server alone.
     pub position: String,
-    /// The title, trimmed; empty until someone names the page.
+    /// The title, trimmed; what the tree shows. A page starts untitled, and its title is typed in the page and copied here.
     pub title: String,
     /// The icon: a short mark to show beside the title, when one is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -125,8 +125,6 @@ pub struct PageCreateInput {
     /// The sibling to stand behind, a child of `parent_id`; absent means first among the siblings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_id: Option<uuid::Uuid>,
-    /// The title, trimmed; empty is allowed, and five hundred characters is the most.
-    pub title: String,
 }
 
 /// How to send one page to the trash.
@@ -173,15 +171,6 @@ pub struct PageSetPlaceInput {
     pub after_id: Option<uuid::Uuid>,
 }
 
-/// How to name a page anew.
-#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
-pub struct PageSetTitleInput {
-    /// The page's id.
-    pub id: uuid::Uuid,
-    /// The new title, whole; whitespace around it is trimmed away.
-    pub title: String,
-}
-
 /// A page in the trash, with the mark that holds it there.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct TrashedPage {
@@ -209,7 +198,6 @@ pub struct TrashedPage {
     PagesServiceCreateCodes := {
         #[code("not_found")] NotFound,
         #[code("page_trashed")] PageTrashed,
-        #[code("title_too_long")] TitleTooLong,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -254,15 +242,6 @@ pub struct TrashedPage {
         #[code("not_found")] NotFound,
         #[code("page_cycle")] PageCycle,
         #[code("page_trashed")] PageTrashed,
-        #[code("invalid_body")] InvalidBody,
-        #[undeclared] #[code("internal_error")] InternalError,
-    }
-    /// Error codes `PagesService.setTitle` may answer with.
-    #[skip(Display)]
-    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
-    PagesServiceSetTitleCodes := {
-        #[code("not_found")] NotFound,
-        #[code("title_too_long")] TitleTooLong,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -376,13 +355,6 @@ pub mod operations {
             id: "pagesservice_restore",
             method: "POST",
             path: "/v1/api/pages/page/restore",
-            kind: Kind::Mutation,
-            auth: Auth::Session,
-        },
-        Operation {
-            id: "pagesservice_settitle",
-            method: "POST",
-            path: "/v1/api/pages/page/title/set",
             kind: Kind::Mutation,
             auth: Auth::Session,
         },

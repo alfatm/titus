@@ -45,11 +45,13 @@ async fn instance_service_info<S: InstanceServiceService>(::axum::extract::State
     Ok(Rt::respond(result))
 }
 
-/// The page tree: create, rename, nest, reorder, trash and restore. Every signed-in member does all of it —
+/// The page tree: create, nest, reorder, trash and restore. Every signed-in member does all of it —
 /// Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
 /// created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
 /// and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
-/// API carries no counterpart of, ever removes one (D-002, D-012).
+/// API carries no counterpart of, ever removes one (D-002, D-012). No operation here renames a page: a page's
+/// title lives in the page's document, typed there and co-edited like any text, and the tree only keeps the
+/// copy the server makes of it (D-014).
 #[::async_trait::async_trait]
 pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// The caller, resolved from the request before a guarded operation runs.
@@ -58,7 +60,7 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// is the implementation's, and it lives above this one.
     type Ctx: FromRequestContext;
 
-    /// A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page records the caller as its creator.
+    /// A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator.
     async fn create(&self, ctx: &Self::Ctx, input: PageCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateCodes>>;
 
     /// Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes.
@@ -76,9 +78,6 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing.
     async fn set_place(&self, ctx: &Self::Ctx, input: PageSetPlaceInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetPlaceCodes>>;
 
-    /// The page's title, whole; whitespace around it is trimmed away.
-    async fn set_title(&self, ctx: &Self::Ctx, input: PageSetTitleInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetTitleCodes>>;
-
     /// Every page the trash holds, newest trashing first.
     async fn trash(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<TrashedPage>>, ::treat::ApiError<PagesServiceTrashCodes>>;
 
@@ -95,7 +94,6 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
         .route("/v1/api/pages/page/icon/set", ::axum::routing::post(pages_service_set_icon::<S>))
         .route("/v1/api/pages/page/place/set", ::axum::routing::post(pages_service_set_place::<S>))
-        .route("/v1/api/pages/page/title/set", ::axum::routing::post(pages_service_set_title::<S>))
         .route("/v1/api/pages/trash", ::axum::routing::post(pages_service_trash::<S>))
         .route("/v1/api/pages/tree", ::axum::routing::post(pages_service_tree::<S>))
         .with_state(service)
@@ -134,12 +132,6 @@ async fn pages_service_set_icon<S: PagesServiceService>(::axum::extract::State(s
 async fn pages_service_set_place<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.set_place(&ctx, input).await;
-    Ok(Rt::respond(result))
-}
-
-async fn pages_service_set_title<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
-    let input = Rt::json_input(request).await?;
-    let result = service.set_title(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 
