@@ -1403,6 +1403,45 @@ async fn sync_from_a_state_that_has_everything_changes_nothing() -> erris::Resul
     Ok(())
 }
 
+/// A `Synced` update carries the room's whole delete set even to a session whose state vector already holds
+/// every struct. The browser leans on this after every rejoin to tell whether the room holds its deletions
+/// (D-013); without it, every open of a page that ever held one would send an edit. Catches a `sync` reply
+/// trimming the delete set to the delta the state vector lacks.
+#[tokio::test(start_paused = true)]
+async fn a_sync_from_the_room_s_own_state_still_carries_the_room_s_whole_delete_set() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let b = be::ok!(b, "B joins")?;
+
+    let actor = Actor::new(11);
+    let stored = a.edit(actor.typed("hello world")).await;
+    be::sure!(stored.is_ok(), "the room stores an insertion")?;
+    // The same actor deletes: an update whose whole content is a delete set, as any deletion is.
+    let deletion = {
+        let mut txn = actor.doc.transact_mut();
+        actor.text.remove_range(&mut txn, 0, 6);
+        txn.encode_update_v1()
+    };
+    let stored = a.edit(deletion).await;
+    be::sure!(stored.is_ok(), "the room stores a deletion")?;
+
+    let synced = b.sync(&empty_state()).await;
+    let whole = be::ok!(synced, "B syncs and now holds everything the room has")?;
+    let synced = b.sync(&whole.state).await;
+    let again = be::ok!(synced, "B syncs again with the room's own state vector")?;
+
+    let decoded = Update::decode_v1(&again.update).wrap_report(format_args!("the answer is a well-formed update"))?;
+    let blocks = decoded.state_vector();
+    be::sure!(blocks.is_empty(), "a state that holds every struct is sent no structs")?;
+    let deletions = decoded.delete_set();
+    be::sure!(!deletions.is_empty(), "the answer still carries the room's delete set")?;
+    let full = Update::decode_v1(&whole.update).wrap_report(format_args!("the full answer is a well-formed update"))?;
+    be::eq!(deletions, full.delete_set(), "and all of it: the same delete set a sync from nothing gets")?;
+    Ok(())
+}
+
 /// A sync that waited behind an append the journal then refused is answered `Closed`, never from the document
 /// that holds the unstored edit. Catches a sync that does not look again once it has the edit lock.
 #[tokio::test(start_paused = true)]
