@@ -5,7 +5,7 @@
 //! as plain strings. The integer part opens with a head — `a`–`z` for positive, `A`–`Z` for negative — whose
 //! distance from the middle of the alphabet says how many characters the integer part has; the first key is
 //! `a0`, the key before it is `Zz`. A key between two siblings exists wherever two keys differ as strings, so
-//! between any two there is always a third, and a fresh page between neighbours needs no lock on them.
+//! between any two there is always a third.
 //!
 //! Port of `generateKeyBetween(a, b)` from <https://github.com/rocicorp/fractional-indexing> (CC0 1.0): the
 //! fixed base-62 alphabet with `A-Z`/`a-z` heads, which is the library's default form. The port differs in one
@@ -86,12 +86,9 @@ pub fn key_between(before: Option<&str>, after: Option<&str>) -> Result<String, 
         });
     }
     let key = between(before.as_deref(), after.as_deref())?;
-    // Every byte of a generated key comes from `DIGITS` or `HEADS`, both ASCII; the refusal stands as the
-    // guard against a future alphabet reaching outside them, never as an expected answer.
-    match String::from_utf8(key) {
-        Ok(text) => Ok(text),
-        Err(_) => Err(PositionError::Malformed("the generated key is not text".to_owned())),
-    }
+    // Every byte a generated key carries comes from `DIGITS` or `HEADS`, both ASCII: each byte stands for
+    // its own character, so the text is built from the bytes directly.
+    Ok(key.into_iter().map(char::from).collect())
 }
 
 /// The bytes of a valid key, or [`PositionError::Malformed`].
