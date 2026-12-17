@@ -2,12 +2,14 @@
 //! members live above, in `svc`.
 //!
 //! One tree for the whole workspace (D-012): a page hangs under a parent or stands at the top, and siblings
-//! order by [`model::position`] keys, so an insert between two siblings touches no other row. The web never
-//! deletes a page: [`trash`] marks one and its whole subtree drops out of [`tree`]; [`restore`] clears the
-//! mark, and when the page's parent is itself still in the trash, the page comes back at the top level rather
-//! than invisible under a parent nobody can see. Every tree change takes one transaction-scoped advisory lock
-//! over the whole tree, so concurrent creates after the same sibling cannot take the same position and
-//! concurrent crossing moves cannot build a cycle.
+//! order by [`model::position`] keys, so an insert between two siblings touches no other row. A trashed
+//! sibling keeps its seat in the row — the neighbours a create or move counts include the trashed — so a
+//! restore comes back between the same neighbours. The web never deletes a page: [`trash`] marks one and its
+//! whole subtree drops out of [`tree`]; [`restore`] clears the mark, and when any ancestor of the page is
+//! still in the trash, the page comes back at the top level rather than invisible under a parent nobody
+//! can see. Every tree change takes one transaction-scoped advisory lock over the whole tree, so concurrent
+//! creates after the same sibling cannot take the same position and concurrent crossing moves cannot build
+//! a cycle.
 //!
 //! Failures travel as [`erris::Report`] carrying the typed [`Error`] underneath, the way the journal's do:
 //! the layers above read the kind with `unwrap_ref` and answer the wire code for it.
@@ -43,9 +45,14 @@ pub enum Error {
     /// A move whose new parent is the page itself or one of its own descendants.
     #[error("a page cannot be moved under itself or under its own descendant")]
     Cycle,
-    /// The page is in the trash, where the operation cannot reach it.
+    /// The page is in the trash — marked itself or hidden under a marked ancestor — where the operation
+    /// cannot reach it.
     #[error("page {0} is in the trash")]
     Trashed(PageId),
+    /// An `after` page that exists but is not a child of the parent the operation named: the place it
+    /// stands in is not the row the new page is joining.
+    #[error("page {0} is not a child of the parent named")]
+    NotASibling(PageId),
     /// A title longer than [`TITLE_MAX_CHARS`] characters, trimmed.
     #[error("a title may not exceed {TITLE_MAX_CHARS} characters")]
     TitleTooLong,
@@ -91,7 +98,7 @@ pub async fn tree(pool: &PgPool) -> erris::Result<Vec<Page>> {
              SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
          )
          SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
-                (extract(epoch FROM p.created_at) * 1000)::bigint AS created_at_ms
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms
          FROM pages p
          JOIN visible v ON v.id = p.id
          JOIN users c ON c.id = p.created_by
@@ -112,7 +119,8 @@ pub async fn get(pool: &PgPool, id: PageId) -> erris::Result<Page> {
 }
 
 /// A new page under `parent` — the top level when `parent` is none — standing after the sibling `after`, or
-/// first among the siblings when `after` is none. The parent must exist and stand outside the trash.
+/// first among the siblings when `after` is none. The parent must exist and stand clear of the trash with
+/// its whole ancestry; the `after` sibling must be a child of that parent and must stand too.
 pub async fn create(
     pool: &PgPool,
     by: UserId,
@@ -127,7 +135,11 @@ pub async fn create(
     if let Some(parent_id) = parent {
         standing(&mut tx, parent_id).await?;
     }
-    let position = position_for(&mut tx, parent, after, id).await?;
+    let placement = position_for(&mut tx, parent, after, id).await?;
+    // A page not yet written cannot already stand in the row, so the no-op answer is impossible here.
+    let Some(position) = placement else {
+        return Err(erris::report!("a page not yet written cannot already stand in a row"));
+    };
     sqlx::query("INSERT INTO pages (id, parent_id, position, title, created_by) VALUES ($1, $2, $3, $4, $5)")
         .bind(id.0)
         .bind(parent.map(|parent_id| parent_id.0))
@@ -158,8 +170,11 @@ pub async fn rename(pool: &PgPool, id: PageId, title: &str) -> erris::Result<()>
     Ok(())
 }
 
-/// The page's icon, whole: none clears it. An icon is a short mark, refused past [`ICON_MAX_BYTES`] bytes.
+/// The page's icon, whole: none clears it, and so does one that is empty after trimming — a mark of nothing
+/// is no mark. An icon is a short mark, refused past [`ICON_MAX_BYTES`] bytes.
 pub async fn set_icon(pool: &PgPool, id: PageId, icon: Option<&str>) -> erris::Result<()> {
+    // An icon that is empty once trimmed is no icon at all: the slot is cleared, stored NULL.
+    let icon = icon.filter(|icon| !icon.trim().is_empty());
     if let Some(icon) = icon
         && icon.len() > ICON_MAX_BYTES
     {
@@ -174,7 +189,10 @@ pub async fn set_icon(pool: &PgPool, id: PageId, icon: Option<&str>) -> erris::R
 
 /// Move the page to stand under `parent` — the top level when none — after the sibling `after`, or first
 /// among the new siblings when `after` is none. Refused as [`Error::Cycle`] when the new parent is the page
-/// itself or one of its own descendants: the tree stays a tree.
+/// itself or one of its own descendants: the tree stays a tree. An `after` that is not a child of the named
+/// parent is refused as [`Error::NotASibling`] — the page to stand behind must stand in the row being
+/// joined; standing after itself, where it already stands, asks nothing of the tree and answers the calm
+/// success of a no-op.
 pub async fn move_to(pool: &PgPool, id: PageId, parent: Option<PageId>, after: Option<PageId>) -> erris::Result<()> {
     let mut tx = pool.begin().await?;
     lock_tree(&mut tx).await?;
@@ -186,7 +204,12 @@ pub async fn move_to(pool: &PgPool, id: PageId, parent: Option<PageId>, after: O
             return Err(Error::Cycle.into());
         }
     }
-    let position = position_for(&mut tx, parent, after, id).await?;
+    let placement = position_for(&mut tx, parent, after, id).await?;
+    let Some(position) = placement else {
+        // Asked to stand after itself, where it already stands: the row it is in does not change.
+        tx.commit().await?;
+        return Ok(());
+    };
     sqlx::query("UPDATE pages SET parent_id = $2, position = $3 WHERE id = $1")
         .bind(id.0)
         .bind(parent.map(|parent_id| parent_id.0))
@@ -199,35 +222,35 @@ pub async fn move_to(pool: &PgPool, id: PageId, parent: Option<PageId>, after: O
 
 /// Send the page to the trash: only the page itself is marked, and its whole subtree hides with it — every
 /// child stays exactly where it was, coming back the moment the mark clears. A page already in the trash
-/// answers [`Error::Trashed`].
+/// answers [`Error::Trashed`]. The mark waits on the tree lock like every other tree change, so the read
+/// and the write see one moment: no second trash can slip between them.
 pub async fn trash(pool: &PgPool, id: PageId, by: UserId) -> erris::Result<()> {
-    let outcome =
-        sqlx::query("UPDATE pages SET trashed_at = now(), trashed_by = $2 WHERE id = $1 AND trashed_at IS NULL")
-            .bind(id.0)
-            .bind(by.0)
-            .execute(pool)
-            .await?;
-    if outcome.rows_affected() == 0 {
-        let row = sqlx::query("SELECT trashed_at IS NOT NULL AS trashed FROM pages WHERE id = $1")
-            .bind(id.0)
-            .fetch_optional(pool)
-            .await?;
-        let Some(row) = row else {
-            return Err(Error::NotFound(id).into());
-        };
-        let trashed: bool = row.get("trashed");
-        if trashed {
-            return Err(Error::Trashed(id).into());
-        }
-        // The row stands although this update matched nothing: a trash raced between the update and the read
-        // and landed — which is exactly the answer this call promises.
+    let mut tx = pool.begin().await?;
+    lock_tree(&mut tx).await?;
+    let row = sqlx::query("SELECT trashed_at IS NOT NULL AS trashed FROM pages WHERE id = $1")
+        .bind(id.0)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some(row) = row else {
+        return Err(Error::NotFound(id).into());
+    };
+    let trashed: bool = row.get("trashed");
+    if trashed {
+        return Err(Error::Trashed(id).into());
     }
+    sqlx::query("UPDATE pages SET trashed_at = now(), trashed_by = $2 WHERE id = $1")
+        .bind(id.0)
+        .bind(by.0)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     Ok(())
 }
 
-/// Clear the trash's mark. When the page's parent is itself still in the trash, the page comes back at the
-/// top level — under its parent it would hide again, invisible to the very list that restored it. A page
-/// that stands already answers `Ok`: it stands, which is what a restore promises.
+/// Clear the trash's mark. When the page's parent is hidden — marked itself or buried under a marked
+/// ancestor — the page comes back at the top level: under that parent it would hide again, invisible to
+/// the very list that restored it. A page that stands already answers `Ok`: it stands, which is what a
+/// restore promises.
 pub async fn restore(pool: &PgPool, id: PageId) -> erris::Result<()> {
     let mut tx = pool.begin().await?;
     lock_tree(&mut tx).await?;
@@ -244,17 +267,11 @@ pub async fn restore(pool: &PgPool, id: PageId) -> erris::Result<()> {
         return Ok(());
     }
     let parent: Option<uuid::Uuid> = row.get("parent_id");
-    let mut parent_trashed = false;
+    let mut parent_hidden = false;
     if let Some(parent_id) = parent {
-        let parent_row = sqlx::query("SELECT trashed_at IS NOT NULL AS trashed FROM pages WHERE id = $1")
-            .bind(parent_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-        // A missing parent row is foreign-key news, not the page's: treated as standing, and the tree is
-        // what the foreign key says it is.
-        parent_trashed = parent_row.is_some_and(|row| row.get("trashed"));
+        parent_hidden = hidden(&mut tx, PageId(parent_id)).await?;
     }
-    if parent_trashed {
+    if parent_hidden {
         let first = first_position(&mut tx, None, id).await?;
         let position = key_between(None, first.as_deref())?;
         sqlx::query(
@@ -278,9 +295,9 @@ pub async fn restore(pool: &PgPool, id: PageId) -> erris::Result<()> {
 pub async fn trashed(pool: &PgPool) -> erris::Result<Vec<TrashedPage>> {
     let rows = sqlx::query(
         "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
-                (extract(epoch FROM p.created_at) * 1000)::bigint AS created_at_ms,
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 p.trashed_by, t.name AS trashed_by_name,
-                (extract(epoch FROM p.trashed_at) * 1000)::bigint AS trashed_at_ms
+                (floor(extract(epoch FROM p.trashed_at) * 1000))::bigint AS trashed_at_ms
          FROM pages p
          JOIN users c ON c.id = p.created_by
          JOIN users t ON t.id = p.trashed_by
@@ -311,7 +328,7 @@ where
 {
     let row = sqlx::query(
         "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
-                (extract(epoch FROM p.created_at) * 1000)::bigint AS created_at_ms
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms
          FROM pages p
          JOIN users c ON c.id = p.created_by
          WHERE p.id = $1",
@@ -348,40 +365,49 @@ fn key_between(before: Option<&str>, after: Option<&str>) -> erris::Result<Strin
     }
 }
 
-/// Where a page joining `parent`'s row stands: after the standing sibling `after` — between it and whoever
-/// follows among the parent's standing children — or first among them when `after` is none. `own_place` is
-/// the page being created or moved, whose own current spot in the row is no neighbour to place itself
-/// against. A trashed sibling is no neighbour either: the row being ordered is the one members can see.
+/// Where a page joining `parent`'s row stands: after the sibling `after` — between it and whoever follows
+/// in the parent's row — or first among the siblings when `after` is none. `own_place` is the page being
+/// created or moved, whose own current spot in the row is no neighbour to place itself against. The row
+/// being counted includes the trashed: a trashed sibling keeps its seat, so a page restored from the trash
+/// comes back between the same neighbours. `Ok(None)` is the no-op: a page asked to stand after itself,
+/// where it already stands.
 async fn position_for(
     conn: &mut PgConnection,
     parent: Option<PageId>,
     after: Option<PageId>,
     own_place: PageId,
-) -> erris::Result<String> {
+) -> erris::Result<Option<String>> {
     if let Some(after_id) = after {
         if after_id == own_place {
-            // Placing a page directly after itself: the same self-reference a move under itself is.
-            return Err(Error::Cycle.into());
+            let stands_under = parent_of(conn, own_place).await?;
+            if stands_under == parent {
+                // Placed after itself, under the parent it already hangs from: nothing moves.
+                return Ok(None);
+            }
+            return Err(Error::NotASibling(after_id).into());
         }
-        let row = sqlx::query(
-            "SELECT position, trashed_at IS NOT NULL AS trashed
-             FROM pages WHERE id = $1 AND parent_id IS NOT DISTINCT FROM $2",
-        )
-        .bind(after_id.0)
-        .bind(parent.map(|parent_id| parent_id.0))
-        .fetch_optional(&mut *conn)
-        .await?;
+        let row = sqlx::query("SELECT parent_id, position FROM pages WHERE id = $1")
+            .bind(after_id.0)
+            .fetch_optional(&mut *conn)
+            .await?;
         let Some(row) = row else {
             return Err(Error::NotFound(after_id).into());
         };
-        let trashed: bool = row.get("trashed");
-        if trashed {
+        let stands_under: Option<PageId> = row.get::<Option<uuid::Uuid>, _>("parent_id").map(PageId);
+        let under_named = stands_under == parent;
+        if !under_named {
+            // The page stands, but in another parent's row — it is no neighbour of this one.
+            return Err(Error::NotASibling(after_id).into());
+        }
+        let hidden = hidden(conn, after_id).await?;
+        if hidden {
             return Err(Error::Trashed(after_id).into());
         }
         let after_position: String = row.get("position");
         let next = sqlx::query(
             "SELECT position FROM pages
-             WHERE parent_id IS NOT DISTINCT FROM $1 AND id <> $2 AND trashed_at IS NULL AND position > $3
+             WHERE (($1::uuid IS NULL AND parent_id IS NULL) OR parent_id = $1)
+               AND id <> $2 AND position > $3
              ORDER BY position LIMIT 1",
         )
         .bind(parent.map(|parent_id| parent_id.0))
@@ -390,14 +416,17 @@ async fn position_for(
         .fetch_optional(&mut *conn)
         .await?;
         let next_position: Option<String> = next.map(|row| row.get("position"));
-        return key_between(Some(&after_position), next_position.as_deref());
+        let key = key_between(Some(&after_position), next_position.as_deref())?;
+        return Ok(Some(key));
     }
     let first = first_position(conn, parent, own_place).await?;
-    key_between(None, first.as_deref())
+    let key = key_between(None, first.as_deref())?;
+    Ok(Some(key))
 }
 
-/// The position of the first standing child of `parent`, the page being placed left out; `None` when the row
-/// is empty, which puts the new page at the head with nothing beside it.
+/// The position of the first child of `parent` — the trashed counted, for they keep their seats — the page
+/// being placed left out; `None` when the row is empty, which puts the new page at the head with nothing
+/// beside it.
 async fn first_position(
     conn: &mut PgConnection,
     parent: Option<PageId>,
@@ -405,7 +434,7 @@ async fn first_position(
 ) -> erris::Result<Option<String>> {
     let row = sqlx::query(
         "SELECT position FROM pages
-         WHERE parent_id IS NOT DISTINCT FROM $1 AND id <> $2 AND trashed_at IS NULL
+         WHERE (($1::uuid IS NULL AND parent_id IS NULL) OR parent_id = $1) AND id <> $2
          ORDER BY position LIMIT 1",
     )
     .bind(parent.map(|parent_id| parent_id.0))
@@ -415,21 +444,47 @@ async fn first_position(
     Ok(row.map(|row| row.get("position")))
 }
 
-/// The page a hand is reaching for, standing: absent is [`Error::NotFound`], trashed is [`Error::Trashed`] —
-/// the trash hides a page from every operation but `restore` and `get`.
+/// The page a hand is reaching for, standing: absent is [`Error::NotFound`], hidden is [`Error::Trashed`]
+/// — a page buried under a marked ancestor is as out of reach as one marked itself, and the trash hides a
+/// page from every operation but `restore` and `get`.
 async fn standing(conn: &mut PgConnection, id: PageId) -> erris::Result<()> {
-    let row = sqlx::query("SELECT trashed_at IS NOT NULL AS trashed FROM pages WHERE id = $1")
-        .bind(id.0)
-        .fetch_optional(&mut *conn)
-        .await?;
-    let Some(row) = row else {
+    let row =
+        sqlx::query("SELECT true AS found FROM pages WHERE id = $1").bind(id.0).fetch_optional(&mut *conn).await?;
+    if row.is_none() {
         return Err(Error::NotFound(id).into());
-    };
-    let trashed: bool = row.get("trashed");
-    if trashed {
+    }
+    let hidden = hidden(conn, id).await?;
+    if hidden {
         return Err(Error::Trashed(id).into());
     }
     Ok(())
+}
+
+/// Whether `id` hides: marked itself, or standing under a marked ancestor — the tree's visibility rule,
+/// walked upward from the page. `UNION` deduplicates, so even a broken row cannot spin the walk, and a
+/// page the table never saw hides nothing and answers false.
+async fn hidden(conn: &mut PgConnection, id: PageId) -> erris::Result<bool> {
+    let row = sqlx::query(
+        "WITH RECURSIVE up AS (
+             SELECT id, parent_id, trashed_at IS NOT NULL AS trashed FROM pages WHERE id = $1
+             UNION
+             SELECT p.id, p.parent_id, p.trashed_at IS NOT NULL
+             FROM pages p JOIN up ON p.id = up.parent_id
+         )
+         SELECT true AS hidden FROM up WHERE trashed LIMIT 1",
+    )
+    .bind(id.0)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(row.is_some_and(|row| row.get("hidden")))
+}
+
+/// The parent the page hangs from, none when it stands at the top. A page the table never saw answers
+/// none too; the caller that must know it exists has already read it.
+async fn parent_of(conn: &mut PgConnection, id: PageId) -> erris::Result<Option<PageId>> {
+    let row = sqlx::query("SELECT parent_id FROM pages WHERE id = $1").bind(id.0).fetch_optional(&mut *conn).await?;
+    let parent = row.and_then(|row| row.get::<Option<uuid::Uuid>, _>("parent_id")).map(PageId);
+    Ok(parent)
 }
 
 /// Whether `candidate` is `id` itself or one of its descendants: walking the new parent's ancestors to the

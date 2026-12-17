@@ -65,6 +65,7 @@ fn classify_names_the_code_each_refusal_earns() -> erris::Result<()> {
         (pages::Error::NotFound(id), ErrorCode::not_found, "does not exist"),
         (pages::Error::Cycle, ErrorCode::page_cycle, "descendant"),
         (pages::Error::Trashed(id), ErrorCode::page_trashed, "trash"),
+        (pages::Error::NotASibling(id), ErrorCode::not_found, "not a child of the parent named"),
         (pages::Error::TitleTooLong, ErrorCode::title_too_long, "500"),
         (pages::Error::IconTooLong, ErrorCode::icon_too_long, "32"),
     ];

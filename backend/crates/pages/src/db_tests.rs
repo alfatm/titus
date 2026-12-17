@@ -178,6 +178,166 @@ async fn restore_under_a_trashed_parent_lands_at_the_top_level() -> erris::Resul
     Ok(())
 }
 
+/// A trashed sibling keeps its seat: a page created beside the gap does not take the hidden sibling's key,
+/// and the restore comes back between the same neighbours. Under P stand A, X, B; X goes to the trash; Y
+/// joins after A; X is restored — four siblings, four distinct keys, the row ordered A first and B last.
+///
+/// Mutation this catches: the neighbour queries skipping the trashed — Y would draw X's key, and either
+/// the unique index refuses the create or, without it, X's restore lands two siblings on one position.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_trashed_sibling_keeps_its_seat() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "author").await, "a member")?;
+
+    let parent = be::ok!(pages::create(pool, author, None, None, "Parent").await, "a parent")?;
+    let a = be::ok!(pages::create(pool, author, Some(parent.id), None, "A").await, "a child")?;
+    let x = be::ok!(pages::create(pool, author, Some(parent.id), Some(a.id), "X").await, "a child after A")?;
+    let b = be::ok!(pages::create(pool, author, Some(parent.id), Some(x.id), "B").await, "a child after X")?;
+
+    be::ok!(pages::trash(pool, x.id, author).await, "X goes to the trash")?;
+    let y = be::ok!(pages::create(pool, author, Some(parent.id), Some(a.id), "Y").await, "Y joins after A")?;
+    be::ok!(pages::restore(pool, x.id).await, "X comes back")?;
+
+    let seats: std::collections::HashSet<&str> = [&a, &x, &b, &y].iter().map(|page| page.position.as_str()).collect();
+    be::eq!(seats.len(), 4, "four siblings, four distinct keys — X kept its seat")?;
+    let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
+    let row: Vec<&str> =
+        tree.iter().filter(|page| page.parent_id == Some(parent.id)).map(|page| page.title.as_str()).collect();
+    be::eq!(
+        row.as_slice(),
+        ["A", "Y", "X", "B"],
+        "the row stands in a fixed order: A first, B last, X back between Y and B"
+    )?;
+    Ok(())
+}
+
+/// Restoring walks every ancestor, not just the direct parent's mark: A hides under a trashed grandparent
+/// would read as lost data, so a page whose parent is hidden comes back at the top level. A > B > C: C is
+/// marked, then A is marked — B stands but hides under A; restoring C lifts it to the top level.
+///
+/// Mutation this catches: restore checking only the direct parent's mark — B is unmarked, so C "comes back"
+/// under B and hides under the trashed A, answering `get` but standing in no tree.
+#[tokio::test]
+#[ignore = "database"]
+async fn restore_under_a_hidden_ancestor_lands_at_the_top_level() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "author").await, "a member")?;
+
+    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a top-level page")?;
+    let b = be::ok!(pages::create(pool, author, Some(a.id), None, "B").await, "its child")?;
+    let c = be::ok!(pages::create(pool, author, Some(b.id), None, "C").await, "its grandchild")?;
+    be::ok!(pages::trash(pool, c.id, author).await, "C is marked")?;
+    be::ok!(pages::trash(pool, a.id, author).await, "A is marked too, hiding B and what stands under it")?;
+
+    be::ok!(pages::restore(pool, c.id).await, "restore C while its parent B stands under the trashed A")?;
+    let risen = be::ok!(pages::get(pool, c.id).await, "C reads back")?;
+    be::eq!(risen.parent_id, None, "C comes back at the top level, not under a parent nobody can see")?;
+    let row = be::ok!(by_id(pool).await, "the tree answers")?;
+    be::sure!(row.contains_key(&c.id), "and C stands in the tree")?;
+    be::sure!(!row.contains_key(&b.id), "B still hides under the trashed A")?;
+    Ok(())
+}
+
+/// A parent the tree never shows is no place to hang a page: `standing` walks every ancestor, so a parent
+/// that stands unmarked while its own parent is trashed is refused as trashed too — for a create and for a
+/// move alike.
+///
+/// Mutation this catches: the standing check reading only the direct parent's mark — the page would hang
+/// under a parent that shows nowhere, data that exists and is invisible.
+#[tokio::test]
+#[ignore = "database"]
+async fn reaching_under_a_hidden_parent_is_refused_as_trashed() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "author").await, "a member")?;
+
+    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a top-level page")?;
+    let b = be::ok!(pages::create(pool, author, Some(a.id), None, "B").await, "its child")?;
+    let c = be::ok!(pages::create(pool, author, None, None, "C").await, "a top-level page to move")?;
+    be::ok!(pages::trash(pool, a.id, author).await, "A is marked; B stands but hides")?;
+
+    let outcome = pages::create(pool, author, Some(b.id), None, "Nope").await.into_std();
+    let report = be::err!(outcome, "creating under the hidden B is refused")?;
+    be::sure!(
+        refused_as(&report, |err| matches!(err, pages::Error::Trashed(id) if *id == b.id)),
+        "as trashed, naming the parent"
+    )?;
+    let outcome = pages::move_to(pool, c.id, Some(b.id), None).await.into_std();
+    let report = be::err!(outcome, "moving under the hidden B is refused too")?;
+    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::Trashed(id) if *id == b.id)), "the same way")?;
+    Ok(())
+}
+
+/// Moving a page after itself, under the parent it already hangs from, asks it to stand where it stands: a
+/// no-op that succeeds and changes nothing — no refusal, no fresh key, no moved row.
+///
+/// Mutation this catches: treating after-itself as the old self-reference refusal — the "no change" reorder
+/// a web client sends would fail; or letting it draw a fresh key — the stored position moves although the
+/// call promised nothing moves.
+#[tokio::test]
+#[ignore = "database"]
+async fn move_after_itself_under_its_parent_is_a_no_op() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "author").await, "a member")?;
+
+    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a page")?;
+    let b = be::ok!(pages::create(pool, author, None, Some(a.id), "B").await, "a page after it")?;
+
+    be::ok!(pages::move_to(pool, b.id, None, Some(b.id)).await, "standing after itself answers success")?;
+    let kept = be::ok!(pages::get(pool, b.id).await, "B reads back")?;
+    be::eq!(kept.position, b.position, "its key is the key it had — nothing was redrawn")?;
+    be::eq!(kept.parent_id, None, "and it hangs where it hung")?;
+    let row = be::ok!(titles(pool).await, "the tree answers")?;
+    be::eq!(
+        row.iter().map(|(_, title)| title.as_str()).collect::<Vec<_>>(),
+        vec!["A", "B"],
+        "the row stands as it stood"
+    )?;
+
+    let child = be::ok!(pages::create(pool, author, Some(a.id), None, "Child").await, "a child of A")?;
+    be::ok!(pages::move_to(pool, child.id, Some(a.id), Some(child.id)).await, "under a parent, the same no-op")?;
+    let kept = be::ok!(pages::get(pool, child.id).await, "the child reads back")?;
+    be::eq!(kept.position, child.position, "its key stands")?;
+    Ok(())
+}
+
+/// An `after` page that exists but stands in another parent's row is refused as not a sibling — including
+/// the page itself offered as its own neighbour under a different parent. The id is there; what is wrong is
+/// where it stands, and the refusal says so.
+///
+/// Mutation this catches: folding the parent check into the id lookup — a real page under another parent
+/// would answer the plain "does not exist" and send the web hunting for an id that stands fine.
+#[tokio::test]
+#[ignore = "database"]
+async fn an_after_under_another_parent_is_refused_as_not_a_sibling() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "author").await, "a member")?;
+
+    let parent = be::ok!(pages::create(pool, author, None, None, "Parent").await, "a parent")?;
+    let child = be::ok!(pages::create(pool, author, Some(parent.id), None, "Child").await, "its child")?;
+
+    let outcome = pages::create(pool, author, None, Some(child.id), "Top").await.into_std();
+    let report = be::err!(outcome, "creating at the top level after a parent's child is refused")?;
+    be::sure!(
+        refused_as(&report, |err| matches!(err, pages::Error::NotASibling(id) if *id == child.id)),
+        "as not a sibling, naming the after page"
+    )?;
+
+    let mover = be::ok!(pages::create(pool, author, None, None, "Mover").await, "a top-level page")?;
+    let outcome = pages::move_to(pool, mover.id, Some(parent.id), Some(mover.id)).await.into_std();
+    let report = be::err!(outcome, "moving into Parent after itself is refused")?;
+    be::sure!(
+        refused_as(&report, |err| matches!(err, pages::Error::NotASibling(id) if *id == mover.id)),
+        "like any after that is no child of the new parent"
+    )?;
+    Ok(())
+}
+
 /// A move under the page's own descendant is refused as a cycle — and as one is a move under itself — with
 /// the tree left exactly as it stood: a page cannot be its own grandparent.
 ///
@@ -248,12 +408,14 @@ async fn move_reorders_and_reparents() -> erris::Result<()> {
 }
 
 /// Twenty members dropping a page each after the very same sibling, all at once: every one of them stands,
-/// every one takes a position of its own, and the tree shows all twenty-one in order behind the sibling.
-/// The tree's advisory lock is what serialises the twenty reads of "who follows my sibling here".
+/// every one takes a position of its own, and the tree shows all twenty-one in order behind the sibling —
+/// the sibling's row listed in position order. The tree's advisory lock is what serialises the twenty reads
+/// of "who follows my sibling here".
 ///
 /// Mutation this catches: dropping the advisory lock — concurrent creates all read the same following
 /// sibling, generate the same key between the same pair, and the positions collide; a lock too weak (a row
-/// lock where a gap is read) fails the same way.
+/// lock where a gap is read) fails the same way; dropping the tree's `ORDER BY position` — the twenty
+/// answer in some order that is not the row's.
 #[tokio::test]
 #[ignore = "database"]
 async fn twenty_concurrent_creates_after_one_sibling_take_twenty_positions() -> erris::Result<()> {
@@ -284,6 +446,10 @@ async fn twenty_concurrent_creates_after_one_sibling_take_twenty_positions() -> 
     be::eq!(head_of_row.1.as_str(), "Sibling", "the sibling keeps the head of the row")?;
     let late: Vec<&str> = row.iter().skip(1).map(|(_, title)| title.as_str()).collect();
     be::eq!(late.len(), 20, "all twenty stand behind it")?;
+    let mut ordered: Vec<&pages::Page> = created.iter().collect();
+    ordered.sort_by_key(|page| page.position.as_str());
+    let expected: Vec<&str> = ordered.iter().map(|page| page.title.as_str()).collect();
+    be::eq!(late.as_slice(), expected.as_slice(), "the tree lists the twenty in position order")?;
     for page in &created {
         be::sure!(page.position > sibling.position, "each late page sorts after the sibling it followed")?;
     }
@@ -436,11 +602,13 @@ async fn the_creator_is_recorded_and_shown_by_name() -> erris::Result<()> {
     Ok(())
 }
 
-/// The icon: kept to thirty-two bytes or refused, cleared with none. The limit is in bytes, so a page can
-/// carry eight crab emojis or thirty-two letters, and nine crabs do not fit.
+/// The icon: kept to thirty-two bytes or refused, cleared with none, and cleared too by one that is empty
+/// after trimming — a mark of nothing is no mark. The limit is in bytes, so a page can carry eight crab
+/// emojis or thirty-two letters, and nine crabs do not fit.
 ///
 /// Mutation this catches: counting characters instead of bytes — a thirty-three-byte emoji icon would slip
-/// past; `None` treated as a refusal — there would be no way to clear an icon.
+/// past; `None` treated as a refusal — there would be no way to clear an icon; a whitespace-only icon
+/// stored whole — the web would draw an empty chip beside the title.
 #[tokio::test]
 #[ignore = "database"]
 async fn an_icon_fits_thirty_two_bytes_or_is_refused() -> erris::Result<()> {
@@ -461,16 +629,21 @@ async fn an_icon_fits_thirty_two_bytes_or_is_refused() -> erris::Result<()> {
     be::ok!(pages::set_icon(pool, page.id, None).await, "none clears it")?;
     let page = be::ok!(pages::get(pool, page.id).await, "the page reads back")?;
     be::eq!(page.icon, None, "gone")?;
+
+    be::ok!(pages::set_icon(pool, page.id, Some("🌿")).await, "a small icon stands again")?;
+    be::ok!(pages::set_icon(pool, page.id, Some("  ")).await, "spaces are no icon")?;
+    let page = be::ok!(pages::get(pool, page.id).await, "the page reads back")?;
+    be::eq!(page.icon, None, "the empty-after-trimming mark cleared the slot, not filled it")?;
     Ok(())
 }
 
 /// A second trash of the same page is refused as trashed, a restore of a standing page answers the calm
-/// `Ok` — it stands, which is what a restore promises — and the trash lists the marked pages, newest first
-/// whenever the marks are distinguishable at the database's clock.
+/// `Ok` — it stands, which is what a restore promises — and the trash lists the marked pages newest first:
+/// the page trashed later leads the list, asserted by id, always.
 ///
 /// Mutation this catches: trash overwriting the first mark's trasher — the member who sent it would vanish
 /// from the trash; the trash listing every page hidden by an ancestor rather than the marked ones — the
-/// list would show pages nobody ever trashed.
+/// list would show pages nobody ever trashed; an `ASC` order — the oldest trashing would lead the list.
 #[tokio::test]
 #[ignore = "database"]
 async fn the_trash_marks_once_and_lists_marked_pages_newest_first() -> erris::Result<()> {
@@ -493,11 +666,6 @@ async fn the_trash_marks_once_and_lists_marked_pages_newest_first() -> erris::Re
     let list = be::ok!(pages::trashed(pool).await, "the trash answers")?;
     be::eq!(list.len(), 2, "both marked pages")?;
     let ids: Vec<PageId> = list.iter().map(|entry| entry.page.id).collect();
-    be::sure!(ids.contains(&first.id) && ids.contains(&second.id), "listed")?;
-    if let (Some(newest), Some(older)) = (list.first(), list.get(1))
-        && newest.trashed_at_ms != older.trashed_at_ms
-    {
-        be::sure!(newest.trashed_at_ms > older.trashed_at_ms, "newest first")?;
-    }
+    be::eq!(ids.as_slice(), [second.id, first.id], "newest first: the later trashing leads the list")?;
     Ok(())
 }

@@ -187,6 +187,9 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         Some(pages::Error::Trashed(id)) => {
             error_and_message(ErrorCode::page_trashed, format!("page {id} is in the trash; restore it first"))
         }
+        Some(pages::Error::NotASibling(id)) => {
+            error_and_message(ErrorCode::not_found, format!("page {id} is not a child of the parent named"))
+        }
         Some(pages::Error::TitleTooLong) => {
             error_and_message(ErrorCode::title_too_long, "a title may not exceed 500 characters")
         }

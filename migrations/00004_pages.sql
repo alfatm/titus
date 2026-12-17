@@ -21,4 +21,5 @@ CREATE TABLE pages (
     CHECK ((trashed_at IS NULL) = (trashed_by IS NULL)),
     CHECK (parent_id IS DISTINCT FROM id)
 );
-CREATE INDEX pages_parent ON pages (parent_id, position);
+-- Two siblings never share a key: a bug that would hand them one fails here instead of scrambling the order.
+CREATE UNIQUE INDEX pages_parent ON pages (parent_id, position) NULLS NOT DISTINCT;
