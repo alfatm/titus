@@ -3,3 +3,4 @@
 pub mod id;
 pub mod journal;
 pub mod position;
+pub mod title;
