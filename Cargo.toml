@@ -1,0 +1,47 @@
+[workspace]
+members = ["backend/crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.1.0"
+
+[workspace.lints.clippy]
+enum_glob_use = "deny"
+expect_used = "deny"
+fallible_impl_from = "deny"
+get_unwrap = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+perf = { level = "deny", priority = -1 }
+string_slice = "deny"
+todo = "deny"
+unchecked_time_subtraction = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unused_async = "deny"
+unwrap_used = "deny"
+
+[workspace.lints.rust]
+double_negations = "deny"
+
+[workspace.dependencies]
+axum = "0.8"
+blake3 = { version = "1.8", default-features = false, features = ["std", "pure"] }
+clap = { version = "4", features = ["derive"] }
+db = { path = "backend/crates/db" }
+# `serde_json`: envstruct 2.0.0 does not compile without it.
+envstruct = { version = "2.0.0", default-features = false, features = ["serde_json"] }
+erris = { version = "4.2.0", default-features = false, features = ["span", "tracked"] }
+model = { path = "backend/crates/model" }
+serde_json = "1"
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tower = "0.5"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1", features = ["v4"] }

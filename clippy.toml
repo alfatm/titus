@@ -1,0 +1,36 @@
+# Workspace-wide bans. A mistyped path disarms its rule without failing lint.
+
+disallowed-methods = [
+    # Environment reads. Configuration comes through envstruct in `server`'s config module.
+    { path = "std::env::var", reason = "the environment is read once, by the server's config module; pass the value in" },
+    { path = "std::env::var_os", reason = "the environment is read once, by the server's config module; pass the value in" },
+    { path = "std::env::vars", reason = "the environment is read once, by the server's config module; pass the value in" },
+    { path = "std::env::set_var", reason = "the process environment is shared, unsynchronised state; pass the value in" },
+    { path = "std::env::temp_dir", reason = "the OS temp dir is often tmpfs, that is RAM; a file of the workspace belongs under a directory the configuration names" },
+
+    # `erris::Result` is `TrackedResult`, a type of its own: `unwrap_used` and `expect_used` see only std's `Result`.
+    { path = "erris::tracked::TrackedResult::unwrap", reason = "a panic is no error value: hand the result on with `?`, or in a test use `erris::be::ok!`" },
+    { path = "erris::tracked::TrackedResult::expect", reason = "a panic is no error value: hand the result on with `?`, or in a test use `erris::be::ok!`" },
+    { path = "erris::tracked::TrackedResult::unwrap_err", reason = "a panic is no error value: in a test take the error with `erris::be::err!`" },
+    { path = "erris::tracked::TrackedResult::expect_err", reason = "a panic is no error value: in a test take the error with `erris::be::err!`" },
+
+    # A cause travels as a link of the report, never as text: formatting it into a message drops its chain and hops.
+    { path = "std::result::Result::map_err", reason = "an antipattern: its closure replaces the error instead of putting context on top, decides the answer off the failing step's line and records no hop; add context with `wrap_report` / `wrap_report_with`, or `?` alone" },
+    { path = "erris::tracked::TrackedResult::map_err", reason = "an antipattern: its closure replaces the error instead of putting context on top, decides the answer off the failing step's line and records no hop; add context with `wrap_report` / `wrap_report_with`, or `?` alone" },
+    # A report's links are what happened; a layer says something new by adding a link on top, never by rewriting one.
+    { path = "erris::ReportError::unwrap_mut", reason = "a link of a report is never rewritten: add context on top with `wrap_report` / `wrap_report_with(|| ..)`" },
+
+    # Calls that panic where a builder beside them answers the same failure as an error.
+    { path = "reqwest::Client::new", reason = "panics when the TLS backend cannot start (no crypto provider); build with `reqwest::Client::builder()` and answer its error" },
+    { path = "std::thread::spawn", reason = "panics when the OS refuses a thread; spawn with `std::thread::Builder::new().spawn(..)` and answer its error" },
+]
+
+disallowed-macros = [
+    { path = "std::println", reason = "server output is a log line: use tracing; only a CLI's result goes to stdout" },
+    { path = "std::eprintln", reason = "server output is a log line: use tracing; only a CLI's result, or a process with no subscriber, writes to stderr" },
+]
+
+disallowed-types = [
+    { path = "std::sync::Mutex", reason = "use parking_lot::Mutex: poisoning buys nothing here, and a panic inside a critical section is linted out anyway" },
+    { path = "std::sync::RwLock", reason = "use parking_lot::RwLock: poisoning buys nothing here, and a panic inside a critical section is linted out anyway" },
+]

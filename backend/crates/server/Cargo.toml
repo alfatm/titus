@@ -1,0 +1,32 @@
+[package]
+name = "server"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+name = "titus"
+path = "src/lib.rs"
+
+[[bin]]
+name = "titus-server"
+path = "src/main.rs"
+
+[dependencies]
+axum = { workspace = true }
+clap = { workspace = true }
+db = { workspace = true }
+envstruct = { workspace = true }
+erris = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true }
+
+[lints]
+workspace = true

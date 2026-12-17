@@ -1,0 +1,16 @@
+//! The Titus server: the CLI ([`cli`]) over one process — configuration, logging, the migration gate, the HTTP
+//! router. The library is the test surface; [`cli::run`] is what the `titus-server` binary calls.
+
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
+mod app;
+pub mod cli;
+pub(crate) mod config;
+#[cfg(test)]
+mod config_tests;
+pub(crate) mod health;
+#[cfg(test)]
+mod health_tests;
+mod logging;
+
+pub(crate) use config::Config;
