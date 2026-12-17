@@ -50,6 +50,21 @@ pub struct InstanceInfo {
     pub version: String,
 }
 
+/// A member of the workspace: whoever signed in, as the sign-in last saw them.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct Member {
+    /// The member's id, stable across sign-ins.
+    pub id: uuid::Uuid,
+    /// The display name the identity provider sent at the last sign-in.
+    pub name: String,
+    /// The email the identity provider sent at the last sign-in, when it sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// The avatar URL the identity provider sent at the last sign-in, when it sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_url: Option<String>,
+}
+
 // Each set is one operation's `@throws`, plus the codes the runtime emits
 // before the operation runs. Anything else is a compile error at the handler.
 ::error_set::error_set! {
@@ -57,6 +72,13 @@ pub struct InstanceInfo {
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     InstanceServiceInfoCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `SessionService.whoami` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    SessionServiceWhoamiCodes := {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -109,6 +131,13 @@ pub mod operations {
             path: "/v1/api/instance/info",
             kind: Kind::Query,
             auth: Auth::Public,
+        },
+        Operation {
+            id: "sessionservice_whoami",
+            method: "POST",
+            path: "/v1/api/session/whoami",
+            kind: Kind::Query,
+            auth: Auth::Session,
         },
     ];
 
