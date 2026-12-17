@@ -19,8 +19,9 @@ use tokio::sync::watch;
 /// A member to author edits: every test inserts its own `users` row, because `edits` demands one.
 async fn member(pool: &PgPool) -> erris::Result<UserId> {
     let author = UserId::generate();
-    sqlx::query("INSERT INTO users (id, oidc_subject, name) VALUES ($1, $2, $3)")
+    sqlx::query("INSERT INTO users (id, oidc_issuer, oidc_subject, name) VALUES ($1, $2, $3, $4)")
         .bind(author.0)
+        .bind("http://issuer.test")
         .bind(format!("subject-{author}"))
         .bind("A member")
         .execute(pool)

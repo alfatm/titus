@@ -30,6 +30,7 @@ double_negations = "deny"
 [workspace.dependencies]
 api-types = { path = "backend/crates/api-types" }
 async-trait = "0.1"
+auth = { path = "backend/crates/auth" }
 aws-credential-types = "1"
 aws-lc-rs = "1.19"
 aws-sdk-s3 = { version = "1", default-features = false, features = ["http-1x", "rt-tokio"] }
@@ -66,5 +67,5 @@ tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 treat = { version = "0.28.1", features = ["axum", "rpc-server"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["serde", "v4"] }
 yrs = { version = "0.28", default-features = false }

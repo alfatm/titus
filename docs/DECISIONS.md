@@ -25,5 +25,5 @@ The register of decisions in force: what was settled, why, and what it costs. On
 
 | File | Covers |
 |---|---|
-| [decisions/product.md](decisions/product.md) | scope, members and the maintainer, languages |
+| [decisions/product.md](decisions/product.md) | scope, members and the maintainer, sign-in and sessions, languages |
 | [decisions/editing.md](decisions/editing.md) | the editor, co-editing, history and where edits are kept |

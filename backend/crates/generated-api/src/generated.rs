@@ -5,12 +5,24 @@ pub use api_types::generated::*;
 // What implementing a service trait names — the envelope and everything that
 // builds one, the refusal, the context contract, the stream and body types —
 // re-exported so it takes a single import.
-pub use ::treat::rpc::server::Refusal;
+pub use ::treat::rpc::server::{Refusal, ResolveContext};
 pub use ::treat::{ApiError, ApiResponse, ErrorMessage, error, error_and_message, failure, success};
 
 /// The runtime's helpers — reading an input, answering with a result — for
 /// this API's registry: `treat::rpc::Runtime`, named once.
 type Rt = ::treat::rpc::Runtime<ErrorCode>;
+
+/// What the project's request context does beyond resolving the caller
+/// ([`treat::rpc::server::ResolveContext`]): the access checks this API's
+/// `@auth` declares.
+///
+/// The generator names this contract and the project's own context type
+/// implements it, so resolving a session — the cookie, the exchange with
+/// whoever issues it, the user lookup — stays on the project's side: none of
+/// it is describable in a schema. Named for what it does rather than for what
+/// it holds, so it does not collide with the type that satisfies it, which is
+/// often called `RequestContext` itself.
+pub trait FromRequestContext: ::treat::rpc::server::ResolveContext {}
 
 /// The instance: what this install is, answered to anyone. Public because the web shell reads it before any session
 /// exists; a service that needs a member says `@auth(require: session)` (docs/API-STYLE.md).
@@ -30,5 +42,32 @@ pub fn instance_service_router<S: InstanceServiceService>(service: S) -> ::axum:
 async fn instance_service_info<S: InstanceServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     Rt::no_input(request).await?;
     let result = service.info().await;
+    Ok(Rt::respond(result))
+}
+
+/// The caller's own session: who the sign-in behind a request belongs to. Session-guarded through and through —
+/// without a live session cookie not even this one answer is given (docs/API-STYLE.md).
+#[::async_trait::async_trait]
+pub trait SessionServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// The member behind the caller's session: what a signed-in browser is called and how it looks.
+    async fn whoami(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Member>, ::treat::ApiError<SessionServiceWhoamiCodes>>;
+}
+
+/// Axum router for the `SessionService` service.
+pub fn session_service_router<S: SessionServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/session/whoami", ::axum::routing::post(session_service_whoami::<S>))
+        .with_state(service)
+}
+
+async fn session_service_whoami<S: SessionServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.whoami(&ctx).await;
     Ok(Rt::respond(result))
 }

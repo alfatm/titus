@@ -83,6 +83,7 @@ dependencies = [
  "error_set",
  "serde",
  "treat",
+ "uuid",
 ]
 
 [[package]]
@@ -136,6 +137,22 @@ name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+
+[[package]]
+name = "auth"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "blake3",
+ "erris",
+ "getrandom 0.4.4",
+ "model",
+ "oidc",
+ "sqlx",
+ "testkit",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "autocfg"
@@ -2459,6 +2476,7 @@ dependencies = [
  "db",
  "envstruct",
  "erris",
+ "oidc",
  "serde_json",
  "sqlx",
  "svc",
@@ -2790,12 +2808,21 @@ name = "svc"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "auth",
+ "aws-lc-rs",
  "axum",
+ "base64 0.23.1",
+ "db",
  "erris",
  "generated-api",
+ "model",
+ "oidc",
  "serde_json",
+ "sqlx",
+ "testkit",
  "tokio",
  "tower",
+ "tracing",
 ]
 
 [[package]]
@@ -3297,6 +3324,7 @@ checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",
+ "serde_core",
  "wasm-bindgen",
 ]
 

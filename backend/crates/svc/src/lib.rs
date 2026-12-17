@@ -1,16 +1,65 @@
 //! The hand-written services behind the generated API: one module per SDL service under `api/`, and [`router`],
 //! the API half of the app's router. A service holds what it needs to answer; the generated router mounts it.
+//!
+//! Beside the services stand the sign-in routes ([`auth_routes`]): plain axum handlers, not in the SDL, because
+//! a browser navigation is not an RPC operation. Everything shares one [`State`], which reaches the caller
+//! resolver through a request extension — the generated handlers take no state of their own.
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+mod auth_routes;
+#[cfg(test)]
+mod auth_routes_db_tests;
+#[cfg(test)]
+mod auth_routes_tests;
+mod caller;
+#[cfg(test)]
+mod caller_tests;
+mod cookies;
 mod instance;
 #[cfg(test)]
 mod instance_tests;
+mod session;
+#[cfg(test)]
+mod session_db_tests;
 
 use axum::Router;
-use generated_api::generated::instance_service_router;
+use axum::extract::{Request, State as StateExtractor};
+use axum::middleware::Next;
+use axum::response::Response;
+pub use caller::Caller;
+pub use cookies::Cookies;
+use generated_api::generated::{instance_service_router, session_service_router};
+use sqlx::PgPool;
 
-/// The services' routes, for the app to merge beside its own.
-pub fn router() -> Router {
-    Router::new().merge(instance_service_router(instance::Instance))
+/// Everything the services and the sign-in routes need. Built once at boot, cloned onto every request that
+/// asks — it holds only shareable handles.
+#[derive(Clone)]
+pub struct State {
+    pub pool: PgPool,
+    pub provider: oidc::Provider,
+    /// The cookie names and flags, decided once from the public URL.
+    pub cookies: Cookies,
+    /// How long a minted session lives, from `TITUS_SESSION_HOURS`.
+    pub session_hours: u32,
+    /// The install's public origin, no trailing slash: the sign-out compares a request's `Origin`
+    /// against it, as everything else on the install is keyed to it.
+    pub public_url: String,
+}
+
+/// The services' routes and the sign-in routes, with [`State`] in every request's extensions so
+/// [`Caller::from_parts`] can reach it.
+pub fn router(state: State) -> Router {
+    Router::new()
+        .merge(instance_service_router(instance::Instance))
+        .merge(session_service_router(session::Session))
+        .merge(auth_routes::router(state.clone()))
+        .layer(axum::middleware::from_fn_with_state(state, inject_state))
+}
+
+/// Puts [`State`] into the request extensions for [`Caller`], which the generated context contract resolves
+/// without a state of its own.
+async fn inject_state(StateExtractor(state): StateExtractor<State>, mut req: Request, next: Next) -> Response {
+    req.extensions_mut().insert(state);
+    next.run(req).await
 }
