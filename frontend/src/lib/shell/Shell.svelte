@@ -7,12 +7,10 @@
 	Ctrl+Shift+L switches the appearance. offidia takes Ctrl+Alt+L for the same flip as well, because Edge hands
 	Ctrl+Shift+L to its own search-and-paste, so that one goes in with it.
 
-	The sidebar leaves the tree rather than being hidden beside it: what it would hold arrives with a later lane, and a
-	column that is gone should not stay in the tab order. offidia keeps it mounted for the width drag and the peek on
-	hover, which arrive with those.
+	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
 -->
 <script lang="ts">
-	import { PanelLeftClose, PanelLeftOpen } from '@lucide/svelte';
+	import { PanelLeft } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -22,31 +20,31 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	/** Names the modifier the way the keyboard under this browser names it, as offidia's shortcut labels do. */
-	function modifierKey(): string {
+	/** The modifier as offidia's shortcut labels write it: `⌘\\` on a Mac, `Ctrl+\\` elsewhere. */
+	function modifierPrefix(): string {
 		const hardware = navigator.platform || navigator.userAgent;
-		return /Mac|iPhone|iPad/i.test(hardware) ? '⌘' : 'Ctrl';
+		return /Mac|iPhone|iPad/i.test(hardware) ? '⌘' : 'Ctrl+';
 	}
 
-	const sidebarLabel = m.shell_sidebar_toggle({ mod: modifierKey() });
+	const sidebarLabel = m.shell_sidebar_toggle({ mod: modifierPrefix() });
 
 	/**
-	 * offidia's global branching: the modifier alone, never with AltGr (a `Ctrl+Alt` pair types a character instead of
-	 * asking for a shortcut), and the physical key for the letter, so neither a Shift nor a keyboard that is mid-input
-	 * can change what was pressed.
+	 * offidia's global keys. With Shift the letter is read off the physical key, so a keyboard layout cannot change
+	 * what was pressed. With Alt it must be the plain letter itself: where AltGr arrives as Ctrl+Alt, the same key may
+	 * type a character of its own (Polish `ł`), and that is typing, not a shortcut.
 	 */
 	function onWindowKeydown(event: KeyboardEvent): void {
 		const mod = event.ctrlKey || event.metaKey;
-		if (!mod || event.altKey) return;
+		if (!mod) return;
 		const key = (event.key ?? '').toLowerCase();
-		if (key === '\\') {
+		if (key === '\\' && !event.altKey) {
 			event.preventDefault();
 			sidebar.toggle();
 			return;
 		}
-		const themeKey = event.code === 'KeyL' || key === 'l';
-		const flipsTheme = (event.shiftKey || event.altKey) && themeKey;
-		if (flipsTheme) {
+		const withShift = event.shiftKey && !event.altKey && (event.code === 'KeyL' || key === 'l');
+		const withAlt = event.altKey && !event.shiftKey && key === 'l';
+		if (withShift || withAlt) {
 			event.preventDefault();
 			theme.toggle();
 		}
@@ -56,26 +54,20 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <div id="app">
-	{#if sidebar.open}
-		<Sidebar />
-	{/if}
+	<Sidebar hidden={!sidebar.open} />
 	<main class="main" class:side-hidden={!sidebar.open}>
 		<div class="topbar">
 			<!-- The button floats over the sidebar's head row and the main area alike, offidia's side-toggle. A
 			     `@ui-sdk/svelte` part takes its look from utilities: a class named in this file's own style would say
 			     nothing to an element another component renders. -->
 			<Button
-				class="fixed top-[9px] left-[10px] z-[41] grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--muted)] hover:bg-[color:var(--hover)] hover:text-[color:var(--fg)]"
+				class="fixed top-[9px] left-[10px] z-[41] grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--fg)] hover:bg-[color:var(--hover)]"
 				onclick={() => sidebar.toggle()}
 				title={sidebarLabel}
 				aria-label={sidebarLabel}
 				aria-expanded={sidebar.open}
 			>
-				{#if sidebar.open}
-					<PanelLeftClose size={18} strokeWidth={1.75} />
-				{:else}
-					<PanelLeftOpen size={18} strokeWidth={1.75} />
-				{/if}
+				<PanelLeft size={18} />
 			</Button>
 		</div>
 		<div class="scroller">
@@ -102,6 +94,7 @@
 		gap: 6px;
 		padding: 0 10px;
 		font-size: 14px;
+		user-select: none;
 	}
 
 	/* With the sidebar gone, the head row keeps its left 46px clear of the button that floats there. */
@@ -116,5 +109,26 @@
 		overflow: auto;
 		position: relative;
 		isolation: isolate;
+	}
+
+	/* offidia's narrow screen: the sidebar lies over the page, and the page behind it is dimmed. */
+	@media (max-width: 760px) {
+		.main:not(.side-hidden)::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			z-index: 39;
+			background: rgba(15, 15, 15, 0.35);
+		}
+	}
+
+	@media print {
+		.topbar {
+			display: none;
+		}
+
+		.scroller {
+			overflow: visible;
+		}
 	}
 </style>

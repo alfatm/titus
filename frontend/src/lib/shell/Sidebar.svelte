@@ -14,11 +14,13 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { theme } from '#lib/theme/theme.svelte';
 
+	let { hidden = false }: { hidden?: boolean } = $props();
+
 	let dark = $derived(theme.current === 'dark');
 	let switchLabel = $derived(dark ? m.shell_theme_switch_light() : m.shell_theme_switch_dark());
 </script>
 
-<aside class="sidebar" aria-label={m.shell_sidebar_label()}>
+<aside class="sidebar" class:hidden aria-label={m.shell_sidebar_label()}>
 	<div class="side-header"></div>
 	<div class="side-scroll">
 		<p class="side-empty">{m.shell_pages_empty()}</p>
@@ -27,15 +29,15 @@
 		<span class="ws-name">{m.shell_workspace_name()}</span>
 		<div class="ws-actions">
 			<Button
-				class="grid h-7 w-[26px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--muted)] hover:bg-[color:var(--hover)] hover:text-[color:var(--fg)]"
+				class="grid h-7 w-[26px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--muted)] hover:bg-[color:var(--hover)]"
 				onclick={() => theme.toggle()}
 				title={switchLabel}
 				aria-label={switchLabel}
 			>
 				{#if dark}
-					<Sun size={16} strokeWidth={1.75} />
+					<Sun size={16} />
 				{:else}
-					<Moon size={16} strokeWidth={1.75} />
+					<Moon size={16} />
 				{/if}
 			</Button>
 		</div>
@@ -54,6 +56,27 @@
 		flex-direction: column;
 		min-height: 0;
 		font-size: 14px;
+		user-select: none;
+	}
+
+	.sidebar.hidden {
+		display: none;
+	}
+
+	@media (max-width: 760px) {
+		.sidebar {
+			position: absolute;
+			z-index: 40;
+			height: 100%;
+			max-width: calc(100vw - 48px);
+			box-shadow: var(--shadow);
+		}
+	}
+
+	@media print {
+		.sidebar {
+			display: none;
+		}
 	}
 
 	/* The head row: 46px, with the left 46px kept clear for the sidebar button that floats over it. */

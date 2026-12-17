@@ -3,7 +3,7 @@
 
 	"shell_workspace_name": "Workspace",
 	"shell_sidebar_label": "Navigation",
-	"shell_sidebar_toggle": "Sidebar ({mod}+\\)",
+	"shell_sidebar_toggle": "Sidebar ({mod}\\)",
 	"shell_pages_empty": "No pages yet",
 	"shell_theme_switch_light": "Switch to light theme",
 	"shell_theme_switch_dark": "Switch to dark theme"

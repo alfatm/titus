@@ -30,20 +30,40 @@ describe('Shell shortcuts', () => {
 	it('Ctrl+\\ hides the sidebar, and shows it again', async () => {
 		const { container } = render(Shell, { props: { children: noContent } });
 		expect(sidebar.open).toBe(true);
-		expect(container.querySelector('.sidebar')).not.toBeNull();
+		expect(container.querySelector('.sidebar')?.classList.contains('hidden')).toBe(false);
 
 		pressCombo({ key: '\\', code: 'Backslash' });
 		await tick();
 
 		expect(sidebar.open).toBe(false);
-		expect(container.querySelector('.sidebar')).toBeNull();
+		expect(container.querySelector('.sidebar')?.classList.contains('hidden')).toBe(true);
 		expect(localStorage.getItem('titus:sidebar')).toBe('false');
 
 		pressCombo({ key: '\\', code: 'Backslash' });
 		await tick();
 
 		expect(sidebar.open).toBe(true);
-		expect(container.querySelector('.sidebar')).not.toBeNull();
+		expect(container.querySelector('.sidebar')?.classList.contains('hidden')).toBe(false);
+	});
+
+	it('Ctrl+Alt+L switches the theme too, but not when the key types a letter of its own', async () => {
+		render(Shell, { props: { children: noContent } });
+
+		pressCombo({ key: 'ł', code: 'KeyL', altKey: true });
+		await tick();
+		expect(theme.current).toBe('light');
+
+		pressCombo({ key: 'l', code: 'KeyL', altKey: true });
+		await tick();
+		expect(theme.current).toBe('dark');
+	});
+
+	it('Ctrl+L alone is the browser\'s, not a shortcut here', async () => {
+		render(Shell, { props: { children: noContent } });
+
+		pressCombo({ key: 'l', code: 'KeyL' });
+		await tick();
+		expect(theme.current).toBe('light');
 	});
 
 	it('Ctrl+Shift+L switches the theme', async () => {

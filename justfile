@@ -35,3 +35,15 @@ db-reset:
 dev: db-up
     cargo run -p server -- migrate up
     cargo run -p server -- run
+
+# Install the web client's packages as the lockfile names them.
+frontend-install:
+    pnpm install --frozen-lockfile
+
+# The web client's checks: translations in parity, types, Svelte.
+frontend-check:
+    pnpm --filter ./frontend run check
+
+# The web client's unit tests; pass vitest arguments to select.
+frontend-test *args:
+    pnpm --filter ./frontend run test {{args}}
