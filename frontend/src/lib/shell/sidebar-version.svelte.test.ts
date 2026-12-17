@@ -31,7 +31,12 @@ describe('Sidebar version title', () => {
 	});
 
 	it('names the server version once the query answers', async () => {
-		fetchStub.mockImplementation(async () => envelope({ data: { version: '0.1.0' } }));
+		// The page tree's query rides the same stub: its path answers an empty tree, every other the version.
+		fetchStub.mockImplementation(async (url: unknown) =>
+			String(url).endsWith('/v1/api/pages/tree')
+				? envelope({ data: [] })
+				: envelope({ data: { version: '0.1.0' } })
+		);
 		const view = renderSidebar();
 
 		await waitFor(() => expect(view.container.querySelector('.ws-name')?.getAttribute('title')).toBe('Titus 0.1.0'));

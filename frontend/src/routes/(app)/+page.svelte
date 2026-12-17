@@ -5,12 +5,19 @@
 
 	// The same tree query the sidebar reads: this column only needs to know whether any page stands.
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
-	const hasPages = $derived(Array.isArray(tree.data) && tree.data.length > 0);
+	const hasPages = $derived((tree.data ?? []).length > 0);
 </script>
 
-<!-- offidia's reading column: with pages it points at the tree in the sidebar, and with none it says so. -->
+<!-- offidia's reading column: it answers the tree query the same way the sidebar does — nothing while the
+     answer is on its way, the failure and a way back when it failed, and the point at the tree once pages
+     stand; with none yet, it says so. -->
 <article class="page">
-	{#if hasPages}
+	{#if tree.isPending}
+		<!-- The answer is still on its way: a column that promised pages it does not have yet is a lie. -->
+	{:else if tree.isError}
+		<p class="empty">{m.tree_load_failed()}</p>
+		<button class="retry" type="button" onclick={() => void tree.refetch()}>{m.session_try_again()}</button>
+	{:else if hasPages}
 		<p class="empty">{m.home_pick_page()}</p>
 	{:else}
 		<p class="empty">{m.shell_pages_empty()}</p>
@@ -31,5 +38,23 @@
 		font-size: 13.5px;
 		text-align: center;
 		line-height: 1.6;
+	}
+
+	/* The way back from a failed answer: a small button under the line it answers for, centred alike. */
+	.retry {
+		display: block;
+		margin: 0 auto;
+		padding: 2px 10px;
+		font: inherit;
+		font-size: 13.5px;
+		color: var(--fg);
+		background: var(--hover);
+		border: 0;
+		border-radius: 5px;
+		cursor: pointer;
+	}
+
+	.retry:hover {
+		background: var(--press);
 	}
 </style>

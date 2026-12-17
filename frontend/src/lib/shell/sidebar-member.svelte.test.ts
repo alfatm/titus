@@ -40,7 +40,12 @@ const release: Array<() => void> = [];
 describe('Sidebar member row', () => {
 	beforeEach(() => {
 		infoFetch.mockReset();
-		infoFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: { version: '0.1.0' } }) } as Response);
+		// The page tree's query rides the same stub: its path answers an empty tree, every other the version.
+		infoFetch.mockImplementation((url: unknown) =>
+			String(url).endsWith('/v1/api/pages/tree')
+				? ({ ok: true, status: 200, json: async () => ({ data: [] }) } as Response)
+				: ({ ok: true, status: 200, json: async () => ({ data: { version: '0.1.0' } }) } as Response)
+		);
 		signOutFetch.mockReset();
 		gotoStub.mockReset();
 		vi.stubGlobal('fetch', signOutFetch);

@@ -1,7 +1,7 @@
 <!--
 	@component
 	The left column, as offidia's sidebar: its own tone edged by a hairline, a head row at the top that stands where the
-	fixed sidebar button of `Shell.svelte` sits, a scrolling middle that will hold the page tree, and the workspace name
+	fixed sidebar button of `Shell.svelte` sits, a scrolling middle that holds the page tree, and the workspace name
 	at the bottom, over a hairline of its own.
 
 	The middle is the page tree: the *Pages* head and its rows, in `PageTree`. The buttons at the foot are the

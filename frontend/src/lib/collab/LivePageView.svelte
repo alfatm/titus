@@ -31,11 +31,12 @@
 	const releaseUnsaved = holdUnsaved(() => live.unsaved());
 	const releaseSignedIn = onSignedInAgain(() => live.reconnect());
 
-	// The tree's row for this page shows the title as typed here, before the server's copy catches up: this
-	// view names its page on mount and keeps the title equal to the live document's.
-	// svelte-ignore state_referenced_locally
-	openTitle.id = id;
+	// The tree's row for this page shows the title as typed here, before the server's copy catches up — but
+	// only once the document has arrived: until the first sync the live title is empty, and the row is
+	// better off keeping the server's copy than flashing *Untitled*.
 	$effect(() => {
+		if (!live.ready) return;
+		openTitle.id = id;
 		openTitle.title = live.title;
 	});
 

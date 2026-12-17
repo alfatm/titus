@@ -1,13 +1,16 @@
 <!--
 	@component
 	The page tree in the sidebar's middle: offidia's section head (*Pages* and its hover `+`) over one row per
-	page, as `.tnode`s — the fold toggle, the icon, the title, and the hover actions that add a page inside or
-	send one to the trash. The order and nesting are the server's `tree` answer; a page whose parent is absent
-	from it is not drawn.
+	page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its `::after` stretched over
+	the whole row), and the hover actions that add a page inside or send one to the trash. The order and
+	nesting are the server's `tree` answer; a page whose parent is absent from it is not drawn. While that
+	answer is on its way the head stands alone; one that failed names itself and offers *Try again*, and only
+	an answered empty tree says *No pages yet*.
 
-	Folds are this browser's (`titus:expanded`); opening a page unfolds its ancestors, offidia's
-	`expandAncestors`, so the open row stands visible. The open page's row is `.on`, and its title is the live
-	one from the editor (`openTitle`) until the server's copy catches up.
+	Folds are this browser's (`titus:expanded`); every arrival at a page unfolds its ancestors, offidia's
+	`expandAncestors`, so the open row stands visible again even after a fold by hand. The open page's row is
+	`.on`, and once the editor's document has synced its title is the live one from there (`openTitle`) until
+	the server's copy catches up.
 
 	Every mutation goes through TanStack, so a failed one reaches the session gate's watcher and changes
 	nothing on screen; on success the tree query is invalidated and refetched. Trashing needs no confirm: the
@@ -16,6 +19,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { untrack } from 'svelte';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { ChevronRight, FileText, Plus, Trash2 } from '@lucide/svelte';
 	import { api } from '#lib/api';
@@ -31,13 +35,11 @@
 	const trashPage = createMutation(() => api.pagesservice.delete.mutationOptions());
 	const queryClient = useQueryClient();
 
-	/** The tree's pages, in the server's order. An answer that is not a list reads as no pages at all. */
+	/** The tree's pages, in the server's order; no answer yet is no pages to draw. */
 	const pages: TreePage[] = $derived(
-		Array.isArray(tree.data)
-			? tree.data.map((one: Page): TreePage => {
-					return { id: one.id, parentId: one.parent_id ?? null, title: one.title, icon: one.icon ?? null };
-				})
-			: []
+		(tree.data ?? []).map((one: Page): TreePage => {
+			return { id: one.id, parentId: one.parent_id ?? null, title: one.title, icon: one.icon ?? null };
+		})
 	);
 	const expanded = $derived.by(() => {
 		const ids = new Set<string>();
@@ -49,16 +51,24 @@
 	/** The page open in the editor, from the route; null on every route that shows no page. */
 	const openId = $derived(page.params.id ?? null);
 
-	// offidia's `expandAncestors`: arriving at a page unfolds the rows above it. Once a page has had its
-	// ancestors unfolded it is left alone — folding one by hand afterwards must not snap back open.
-	let unfoldedFor: string | null = null;
+	// offidia's `expandAncestors`: every arrival at a page unfolds the rows above it — afresh on each
+	// arrival, so the way Back to a page unfolds it again after a fold by hand. The unfold waits for the
+	// tree to hold the page, and once it has run the page is left alone while you stay on it: folding an
+	// ancestor by hand must not snap back open.
+	let arrivedFor: string | null = null;
+	let unfolded = false;
 	$effect(() => {
 		const id = openId;
-		if (id === null) return;
-		const ancestors = ancestorIds(pages, id);
-		if (ancestors.length === 0 || unfoldedFor === id) return;
-		unfoldedFor = id;
-		folds.openAll(ancestors);
+		if (id !== arrivedFor) {
+			arrivedFor = id;
+			unfolded = false;
+		}
+		if (unfolded || id === null) return;
+		const held = pages.some((one) => one.id === id);
+		if (!held) return;
+		// `openAll` reads the stored folds; it is not this effect's business to watch them.
+		untrack(() => folds.openAll(ancestorIds(pages, id)));
+		unfolded = true;
 	});
 
 	function refreshTree(): void {
@@ -118,12 +128,6 @@
 		const title = openTitle.id === row.page.id ? openTitle.title : row.page.title;
 		return title === '' ? m.editor_ph_title() : title;
 	}
-
-	/** Enter on the row itself opens the page; a key aimed at one of its buttons is that button's business. */
-	function onRowKey(event: KeyboardEvent, id: string): void {
-		if (event.target !== event.currentTarget || event.key !== 'Enter') return;
-		void goto(`/p/${id}`);
-	}
 </script>
 
 <div class="side-label">
@@ -133,36 +137,33 @@
 			type="button"
 			title={m.tree_new_page()}
 			aria-label={m.tree_new_page()}
+			disabled={createPage.isPending}
 			onclick={() => void newPage()}
 		>
 			<Plus size={16} />
 		</button>
 	</span>
 </div>
-{#if rows.length === 0}
+{#if tree.isPending}
+	<!-- The answer is still on its way: the head stands alone, promising no tree and no emptiness. -->
+{:else if tree.isError}
+	<p class="side-empty">{m.tree_load_failed()}</p>
+	<button class="retry" type="button" onclick={() => void tree.refetch()}>{m.session_try_again()}</button>
+{:else if rows.length === 0}
 	<p class="side-empty">{m.shell_pages_empty()}</p>
 {:else}
 	{#each rows as row (row.page.id)}
-		<div
-			class="tnode"
-			class:on={row.page.id === openId}
-			data-id={row.page.id}
-			style:--d={row.depth}
-			role="button"
-			tabindex="0"
-			onclick={() => void goto(`/p/${row.page.id}`)}
-			onkeydown={(event) => onRowKey(event, row.page.id)}
-		>
+		<div class="tnode" class:on={row.page.id === openId} data-id={row.page.id} style:--d={row.depth}>
 			{#if row.hasChildren}
 				<!-- The fold stands where offidia's `.tw` sits: a click folds or unfolds, and opens nothing. -->
 				<button
 					class="tw"
 					class:open={row.open}
 					type="button"
-					onclick={(event) => {
-						event.stopPropagation();
-						folds.toggle(row.page.id);
-					}}
+					aria-expanded={row.open}
+					title={row.open ? m.tree_collapse() : m.tree_expand()}
+					aria-label={row.open ? m.tree_collapse() : m.tree_expand()}
+					onclick={() => folds.toggle(row.page.id)}
 				>
 					<ChevronRight size={12} />
 				</button>
@@ -174,16 +175,18 @@
 			{:else}
 				<span class="ti default-icon"><FileText size={16} /></span>
 			{/if}
-			<span class="tt">{rowTitle(row)}</span>
+			<!-- The title is the row's one destination: its `::after` covers the whole row, so a click
+			     anywhere opens the page, and Enter, a new-tab click and SvelteKit's own handling come free. -->
+			<a class="tt" href="/p/{row.page.id}" aria-current={row.page.id === openId ? 'page' : undefined}>
+				{rowTitle(row)}
+			</a>
 			<span class="ta">
 				<button
 					type="button"
 					title={m.tree_add_inside()}
 					aria-label={m.tree_add_inside()}
-					onclick={(event) => {
-						event.stopPropagation();
-						void addInside(row.page);
-					}}
+					disabled={createPage.isPending}
+					onclick={() => void addInside(row.page)}
 				>
 					<Plus size={16} />
 				</button>
@@ -191,10 +194,7 @@
 					type="button"
 					title={m.tree_move_to_trash()}
 					aria-label={m.tree_move_to_trash()}
-					onclick={(event) => {
-						event.stopPropagation();
-						void moveToTrash(row.page);
-					}}
+					onclick={() => void moveToTrash(row.page)}
 				>
 					<Trash2 size={16} />
 				</button>
@@ -260,20 +260,43 @@
 		color: var(--muted);
 	}
 
-	.sl-a button:hover,
-	.tnode .ta button:hover {
+	.sl-a button:hover {
 		background: var(--press);
 		color: var(--fg);
 	}
 
-	/* An empty section, in the tone offidia gives a line that names nothing to click. */
+	/* offidia's row buttons change only their background on hover. */
+	.tnode .ta button:hover {
+		background: var(--press);
+	}
+
+	/* An empty section, or one whose answer failed, in the tone offidia gives a line that names nothing
+	   to click; the failed one is followed by a small way back. */
 	.side-empty {
 		padding: 8px;
 		color: var(--faint);
 	}
 
-	/* One page: 30px tall, indented one step of 14px per depth, in the tree's muted text. */
+	.retry {
+		margin: 0 8px;
+		padding: 2px 10px;
+		font: inherit;
+		font-size: 12px;
+		color: var(--fg);
+		background: var(--hover);
+		border: 0;
+		border-radius: 5px;
+		cursor: pointer;
+	}
+
+	.retry:hover {
+		background: var(--press);
+	}
+
+	/* One page: 30px tall, indented one step of 14px per depth, in the tree's muted text. The row is the
+	   title's link's picture: the anchor's `::after` covers it, so this is the box the link answers for. */
 	.tnode {
+		position: relative;
 		display: flex;
 		align-items: center;
 		gap: 2px;
@@ -297,6 +320,8 @@
 	}
 
 	.tnode .tw {
+		position: relative; /* above the title link's `::after`, so its own clicks stay its own */
+		z-index: 1;
 		width: 20px;
 		height: 20px;
 		flex: none;
@@ -309,16 +334,26 @@
 		font-size: 10px;
 		color: var(--faint);
 		cursor: pointer;
-		/* The fold turning: the chevron inside the slot takes the turn with it, as offidia's does. */
-		transition: transform 0.16s ease;
 	}
 
 	.tnode .tw:hover {
 		background: var(--press);
 	}
 
-	.tnode .tw.open {
+	/* The fold turning: the chevron inside the slot takes the turn, as offidia's `.icn` does — off the
+	   button, so the hover square stands still, and off entirely for a reader who asked for less motion. */
+	.tnode .tw :global(svg) {
+		transition: transform 0.16s ease;
+	}
+
+	.tnode .tw.open :global(svg) {
 		transform: rotate(90deg);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.tnode .tw :global(svg) {
+			transition: none;
+		}
 	}
 
 	.tnode .ti {
@@ -332,15 +367,27 @@
 		color: var(--muted);
 	}
 
+	/* The title is the row's link: the row's own text, no anchor's colours, and a `::after` stretched
+	   over the whole row so a click anywhere on it opens the page. */
 	.tnode .tt {
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		color: inherit;
+		text-decoration: none;
+	}
+
+	.tnode .tt::after {
+		content: '';
+		position: absolute;
+		inset: 0;
 	}
 
 	.tnode .ta {
+		position: relative; /* above the title link's `::after`, so the actions answer their own clicks */
+		z-index: 1;
 		display: flex;
 		gap: 2px;
 		opacity: 0;
