@@ -21,6 +21,9 @@
 //! | `0x03` | `Left` | `u64` conn id |
 //! | `0x04` | `Stored` | empty: the client's last `Edit` is stored (the client sends its next edit only after this) |
 //!
+//! A `Synced` update carries the room's whole delete set, so a client can tell whether the room holds its
+//! deletions.
+//!
 //! A frame is exact: what a frame does not name as taking "the rest" must match its length byte for
 //! byte, so extra bytes after a `Left` or a `Stored` are [`WireError::Truncated`], and so is a length
 //! prefix that promises more than the message holds. Decoding never panics: it reads through
