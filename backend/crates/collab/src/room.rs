@@ -52,7 +52,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use tokio::sync::{mpsc, watch};
-use yrs::updates::decoder::Decode;
+use yrs::encoding::read::Cursor;
+use yrs::updates::decoder::{Decode, Decoder, DecoderV1};
 use yrs::updates::encoder::Encode;
 use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
 
@@ -899,14 +900,34 @@ impl<J: Journal> Drop for JoinGuard<J> {
     }
 }
 
-/// Whether these bytes are a well-formed Yjs update (v1). Nothing of the decoded form outlives this call.
+/// Whether these bytes are exactly one well-formed Yjs update (v1): a whole update, and nothing after its
+/// end. Bytes trailing the update are as malformed as bytes failing to parse it — a client that sends an
+/// update plus junk has produced no update a reader will ever rebuild, and the junk must not be journalled.
+/// Nothing of the decoded form outlives this call.
 fn check_update(update: &[u8]) -> Result<(), Refusal> {
-    let decoded = Update::decode_v1(update);
+    let mut decoder = DecoderV1::new(Cursor::new(update));
+    let decoded = Update::decode(&mut decoder);
     let malformed = decoded.is_err();
     if malformed {
         return Err(Refusal::Malformed);
     }
+    let trailing = holds_trailing_bytes(&mut decoder);
+    if trailing {
+        return Err(Refusal::Malformed);
+    }
     Ok(())
+}
+
+/// Whether `decoder`'s cursor still holds bytes past what was decoded. Once a decoder owns the cursor, yrs
+/// 0.28 hands its unread tail back only through `Decoder::read_to_end`, which returns exactly the bytes the
+/// cursor has not consumed — so a non-empty rest is `has_content` answered, without a re-encode.
+fn holds_trailing_bytes<D: Decoder>(decoder: &mut D) -> bool {
+    let rest = decoder.read_to_end();
+    match rest {
+        Ok(bytes) => !bytes.is_empty(),
+        // A decoder that cannot even say what it has left has not earned the trust of `Ok`.
+        Err(_err) => true,
+    }
 }
 
 /// One client's place in a page's room. Dropping it leaves the room: the others get [`Event::Left`] (unless it
@@ -941,11 +962,17 @@ impl<J: Journal> Session<J> {
         if client_state.len() > self.room.limits.max_update_bytes {
             return Err(Refusal::TooLarge { limit: self.room.limits.max_update_bytes });
         }
-        let decoded = StateVector::decode_v1(client_state);
+        let mut decoder = DecoderV1::new(Cursor::new(client_state));
+        let decoded = StateVector::decode(&mut decoder);
         let wanted = match decoded {
             Ok(wanted) => wanted,
-            Err(_) => return Err(Refusal::Malformed),
+            Err(_err) => return Err(Refusal::Malformed),
         };
+        // The same rule as [`check_update`]'s: a state vector with bytes after its end is no state vector.
+        let trailing = holds_trailing_bytes(&mut decoder);
+        if trailing {
+            return Err(Refusal::Malformed);
+        }
         let _edit = self.room.edit_lock.lock().await;
         // The edit this sync waited behind may have closed the room, leaving a document the journal does not
         // vouch for: answer from it never.
