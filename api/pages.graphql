@@ -1,0 +1,167 @@
+"""
+The page tree: create, rename, nest, reorder, trash and restore. Every signed-in member does all of it —
+Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
+created it, for showing, never for deciding. The web never deletes a page for good: `trash` hides a page
+and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
+API carries no counterpart of, ever removes one (D-002, D-012).
+"""
+type PagesService @service @version(n: 1) @auth(require: session) {
+    "Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first."
+    tree: [Page!]!
+        @query
+        @rpc(path: "/api/pages/tree")
+        @throws(codes: [])
+
+    "One page by id. A trashed page answers too — the trash links straight to what it holds."
+    get(input: PageGetInput!): Page!
+        @query
+        @rpc(path: "/api/pages/get")
+        @throws(codes: ["not_found"])
+
+    "A new page under `parentId` — at the top level when it is absent — standing after the sibling `afterId`, or first among the siblings when it is absent. The page records the caller as its creator."
+    create(input: PageCreateInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/create")
+        @throws(codes: ["not_found", "page_trashed", "title_too_long"])
+
+    "The page's title, whole; whitespace around it is trimmed away."
+    rename(input: PageRenameInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/rename")
+        @throws(codes: ["not_found", "title_too_long"])
+
+    "The page's icon, whole; absent clears it."
+    setIcon(input: PageSetIconInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/set-icon")
+        @throws(codes: ["not_found", "icon_too_long"])
+
+    "Move the page to stand under `parentId` — at the top level when it is absent — after the sibling `afterId`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant."
+    move(input: PageMoveInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/move")
+        @throws(codes: ["not_found", "page_cycle", "page_trashed"])
+
+    "Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes."
+    trash(input: PageTrashInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/trash")
+        @throws(codes: ["not_found", "page_trashed"])
+
+    "Bring the page out of the trash. When its parent is itself still trashed, the page comes back at the top level rather than invisible under it; restoring a page that stands already answers the page."
+    restore(input: PageRestoreInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/restore")
+        @throws(codes: ["not_found"])
+
+    "Every page the trash holds, newest trashing first."
+    trashList: [TrashedPage!]!
+        @query
+        @rpc(path: "/api/pages/trash-list")
+        @throws(codes: [])
+}
+
+"""A page: one node of the workspace tree."""
+type Page {
+    "The page's id, stable for its whole life — through the trash and back."
+    id: UUID!
+
+    "The parent, absent for a page standing at the top of the tree."
+    parentId: UUID
+
+    "The key ordering this page among its siblings. Opaque to the web: assigned by the server alone."
+    position: String!
+
+    "The title, trimmed; empty until someone names the page."
+    title: String!
+
+    "The icon: a short mark to show beside the title, when one is set."
+    icon: String
+
+    "The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything."
+    createdBy: PageAuthor!
+
+    "When the page was created, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`."
+    createdAt: String!
+}
+
+"""The member as the page tree shows them: enough to say who made, or trashed, a page."""
+type PageAuthor {
+    "The member's id, stable across sign-ins."
+    id: UUID!
+
+    "The display name the member's last sign-in carried."
+    name: String!
+}
+
+"""A page in the trash, with the mark that holds it there."""
+type TrashedPage {
+    "The page itself, as it stands in the trash."
+    page: Page!
+
+    "The member who sent it to the trash."
+    trashedBy: PageAuthor!
+
+    "When it was trashed, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`."
+    trashedAt: String!
+}
+
+"How to name one page."
+input PageGetInput {
+    "The page's id."
+    id: UUID!
+}
+
+"How to make a page."
+input PageCreateInput {
+    "The parent to hang the page under; absent means the top level."
+    parentId: UUID
+
+    "The sibling to stand behind; absent means first among the siblings."
+    afterId: UUID
+
+    "The title, trimmed; empty is allowed, and five hundred characters is the most."
+    title: String!
+}
+
+"How to name a page anew."
+input PageRenameInput {
+    "The page's id."
+    id: UUID!
+
+    "The new title, whole; whitespace around it is trimmed away."
+    title: String!
+}
+
+"How to set a page's icon."
+input PageSetIconInput {
+    "The page's id."
+    id: UUID!
+
+    "The icon, whole; absent clears it. Thirty-two bytes at most."
+    icon: String
+}
+
+"How to move a page."
+input PageMoveInput {
+    "The page to move."
+    id: UUID!
+
+    "The new parent; absent means the top level."
+    parentId: UUID
+
+    "The sibling to stand behind in the new row; absent means first. It must be a child of the new parent."
+    afterId: UUID
+}
+
+"How to send one page to the trash."
+input PageTrashInput {
+    "The page's id."
+    id: UUID!
+}
+
+"How to bring one page out of the trash."
+input PageRestoreInput {
+    "The page's id."
+    id: UUID!
+}
