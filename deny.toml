@@ -19,6 +19,12 @@ allow = [
 name = "webpki-roots"
 allow = ["CDLA-Permissive-2.0"]
 
+# `webpki-root-certs` is that same crate under its newer name, the Mozilla root CA list: data, not code, so the
+# license is scoped to this one crate as well. It rides in on the rustls TLS stack reqwest builds on.
+[[licenses.exceptions]]
+name = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 # `envstruct` and its derive crate are MPL-2.0, not in the blanket allow list above. Scoped to these two crates only,
 # not a global MPL-2.0 allow — no other dependency has been reviewed under it.
 [[licenses.exceptions]]

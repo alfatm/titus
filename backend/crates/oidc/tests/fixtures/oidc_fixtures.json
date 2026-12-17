@@ -1,0 +1,64 @@
+{
+  "alg_none": "eyJhbGciOiJub25lIiwia2lkIjoicnNhLWtleS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJ0aXR1cy1jbGllbnQiLCJlbWFpbCI6InJzYUBleGFtcGxlLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjE3ODkwMDM2MDAsImlhdCI6MTc4OTAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAuZXhhbXBsZS5jb20iLCJuYW1lIjoiUnNhIFN1YmplY3QiLCJub25jZSI6Im4tMFM2X1d6QTJNaiIsInBpY3R1cmUiOiJodHRwczovL2lkcC5leGFtcGxlLmNvbS9hdmF0YXIvcnNhLTEiLCJzdWIiOiJyc2Etc3ViamVjdC0xIn0.",
+  "aud": "titus-client",
+  "es256": {
+    "email": "ec@example.com",
+    "jwk": {
+      "alg": "ES256",
+      "crv": "P-256",
+      "kid": "ec-key-1",
+      "kty": "EC",
+      "use": "sig",
+      "x": "EunscDqTmqd5xXeuuMlDjIy4_Qhe1zt671iwGMbtT5A",
+      "y": "KroifUMfpULu57m_L76_JyZC7dBQQAzOMmD0sgQ1cHg"
+    },
+    "kid": "ec-key-1",
+    "sub": "ec-subject-1",
+    "token": "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjLWtleS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJ0aXR1cy1jbGllbnQiLCJlbWFpbCI6ImVjQGV4YW1wbGUuY29tIiwiZW1haWxfdmVyaWZpZWQiOnRydWUsImV4cCI6MTc4OTAwMzYwMCwiaWF0IjoxNzg5MDAwMDAwLCJpc3MiOiJodHRwczovL2lkcC5leGFtcGxlLmNvbSIsIm5vbmNlIjoibi0wUzZfV3pBMk1qIiwic3ViIjoiZWMtc3ViamVjdC0xIn0.3IDkS1P77p-fIPOmPliE-7VOUkYSAz-wAnBmg0pmPK0GMS2iixEmUFoU3wcGe9xBd6lwYNHLzl_z2KtFDy_v3w"
+  },
+  "exp": 1789003600,
+  "hs256_confusion": "eyJhbGciOiJIUzI1NiIsImtpZCI6InJzYS1rZXktMSIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJ0aXR1cy1jbGllbnQiLCJlbWFpbCI6InJzYUBleGFtcGxlLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjE3ODkwMDM2MDAsImlhdCI6MTc4OTAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAuZXhhbXBsZS5jb20iLCJuYW1lIjoiUnNhIFN1YmplY3QiLCJub25jZSI6Im4tMFM2X1d6QTJNaiIsInBpY3R1cmUiOiJodHRwczovL2lkcC5leGFtcGxlLmNvbS9hdmF0YXIvcnNhLTEiLCJzdWIiOiJyc2Etc3ViamVjdC0xIn0.X-x32ELgpFZSlE5helzIjxTCfJ_JnU7GIPlcfZMJl0Y",
+  "iat": 1789000000,
+  "iss": "https://idp.example.com",
+  "jwks": {
+    "keys": [
+      {
+        "alg": "RS256",
+        "e": "AQAB",
+        "kid": "rsa-key-1",
+        "kty": "RSA",
+        "n": "4S0InXJVBDIeMPLr5iVzwilsaFTooleC0Zvb5p1kScjTHY2TrhIMCpB23-yxVhE7ZuaD4BMRcekxZhqNZEsWyWLYz-3WKEPbpP-P8qHm7wF_tmlW8-zUXGBHFAc1CLBjw3ug5wdq8gUFVOXuv_xxuEGk010RXenBqAfUFDPvY6X9aMMrmNPhzfHKCqyQscHu61PVpoAn4UO0tCVkuT1h6XrFYf9GVggDmZKoPtdrRvgrRXur5gSdc2ct4AxL8yeS4G1oHjCz5EF0vzjtnEU01OIM_XJSJF8fWyjnIfx6ZC1VbDIAXd0abUvQsTbdc8RxrgHrUc6XmnCtjxo39KVlww",
+        "use": "sig"
+      },
+      {
+        "alg": "ES256",
+        "crv": "P-256",
+        "kid": "ec-key-1",
+        "kty": "EC",
+        "use": "sig",
+        "x": "EunscDqTmqd5xXeuuMlDjIy4_Qhe1zt671iwGMbtT5A",
+        "y": "KroifUMfpULu57m_L76_JyZC7dBQQAzOMmD0sgQ1cHg"
+      }
+    ]
+  },
+  "nonce": "n-0S6_WzA2Mj",
+  "rs256": {
+    "email": "rsa@example.com",
+    "jwk": {
+      "alg": "RS256",
+      "e": "AQAB",
+      "kid": "rsa-key-1",
+      "kty": "RSA",
+      "n": "4S0InXJVBDIeMPLr5iVzwilsaFTooleC0Zvb5p1kScjTHY2TrhIMCpB23-yxVhE7ZuaD4BMRcekxZhqNZEsWyWLYz-3WKEPbpP-P8qHm7wF_tmlW8-zUXGBHFAc1CLBjw3ug5wdq8gUFVOXuv_xxuEGk010RXenBqAfUFDPvY6X9aMMrmNPhzfHKCqyQscHu61PVpoAn4UO0tCVkuT1h6XrFYf9GVggDmZKoPtdrRvgrRXur5gSdc2ct4AxL8yeS4G1oHjCz5EF0vzjtnEU01OIM_XJSJF8fWyjnIfx6ZC1VbDIAXd0abUvQsTbdc8RxrgHrUc6XmnCtjxo39KVlww",
+      "use": "sig"
+    },
+    "kid": "rsa-key-1",
+    "sub": "rsa-subject-1",
+    "token": "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS1rZXktMSIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJ0aXR1cy1jbGllbnQiLCJlbWFpbCI6InJzYUBleGFtcGxlLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjE3ODkwMDM2MDAsImlhdCI6MTc4OTAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAuZXhhbXBsZS5jb20iLCJuYW1lIjoiUnNhIFN1YmplY3QiLCJub25jZSI6Im4tMFM2X1d6QTJNaiIsInBpY3R1cmUiOiJodHRwczovL2lkcC5leGFtcGxlLmNvbS9hdmF0YXIvcnNhLTEiLCJzdWIiOiJyc2Etc3ViamVjdC0xIn0.viXHtFevrtepeZTbnjbENWYWyYrDTQyg9dav2Vl67tJcG1bVlAQ1b481jZEDhrQNKPbYwRhLYZ8iFwNIrrTfbDMyRCPL_aUT0hMuuG55NwCcA8Q-uw6dGIbnWSt_RSME1DnbjhfFzaeccmcz1dBo8aKgSg1fhafQFjWxyz3_R-vZPc5z3mTH3eAO0k9nSbyNJn9NnwnaLQsTdlcuseSD7HiUwgBOO19OGzsGkMAed4Tr2aq8hD2xcRqG4ZRI5yejvPGi_3fTQDP6T4aurDV35fGkNQxPmIUnDCyGrJS6YT7Yn7NixjTJIbLQOeTo7uH7j3zlgvojyZp0SD0QTaEewA"
+  },
+  "rs256_expired": "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS1rZXktMSIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJ0aXR1cy1jbGllbnQiLCJlbWFpbCI6InJzYUBleGFtcGxlLmNvbSIsImV4cCI6MTc4OTAwMDAxMCwiaWF0IjoxNzg5MDAwMDAwLCJpc3MiOiJodHRwczovL2lkcC5leGFtcGxlLmNvbSIsIm5vbmNlIjoibi0wUzZfV3pBMk1qIiwic3ViIjoicnNhLXN1YmplY3QtMSJ9.R2lDjVJNLJ_iosFsd3aXYwo_HYT0NZhi3QFfNDu4UEpGXn79GlfZZczcYlND3uhrqiSj-uCO4jIFQtWyevCYdbZ7_sV4VQtLG1UVGy2dkp0BJo02fhKis22gzdAVq1yj3bZ8mD1PYwexuzs7JN7uiAof8PTg0t_tAifvfnB9rBOw5zz0xFf8We-VhQGYoBYIonQcV8RhNNQeagrmgmXSQOpYtoLyoTsqTKIL-1Yz_386ecLBmM_lyvwYOXqQ6LzpygxDOdFyvKkwSw4dKKz6ICUSpESERk_Yn5hhwqOV2hq_ix4M1DQDqth6XjbvCKnPpf7M1FBzvhmPkKoTGI4qbw",
+  "rs256_tampered": "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS1rZXktMSIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJ0aXR1cy1jbGllbnQiLCJlbWFpbCI6ImF0dGFja2VyQGV4YW1wbGUuY29tIiwiZW1haWxfdmVyaWZpZWQiOnRydWUsImV4cCI6MTc4OTAwMzYwMCwiaWF0IjoxNzg5MDAwMDAwLCJpc3MiOiJodHRwczovL2lkcC5leGFtcGxlLmNvbSIsIm5hbWUiOiJSc2EgU3ViamVjdCIsIm5vbmNlIjoibi0wUzZfV3pBMk1qIiwicGljdHVyZSI6Imh0dHBzOi8vaWRwLmV4YW1wbGUuY29tL2F2YXRhci9yc2EtMSIsInN1YiI6InJzYS1zdWJqZWN0LTEifQ.viXHtFevrtepeZTbnjbENWYWyYrDTQyg9dav2Vl67tJcG1bVlAQ1b481jZEDhrQNKPbYwRhLYZ8iFwNIrrTfbDMyRCPL_aUT0hMuuG55NwCcA8Q-uw6dGIbnWSt_RSME1DnbjhfFzaeccmcz1dBo8aKgSg1fhafQFjWxyz3_R-vZPc5z3mTH3eAO0k9nSbyNJn9NnwnaLQsTdlcuseSD7HiUwgBOO19OGzsGkMAed4Tr2aq8hD2xcRqG4ZRI5yejvPGi_3fTQDP6T4aurDV35fGkNQxPmIUnDCyGrJS6YT7Yn7NixjTJIbLQOeTo7uH7j3zlgvojyZp0SD0QTaEewA",
+  "rs256_unknown_kid": "eyJhbGciOiJSUzI1NiIsImtpZCI6InVua25vd24ta2lkIiwidHlwIjoiSldUIn0.eyJhdWQiOiJ0aXR1cy1jbGllbnQiLCJlbWFpbCI6InJzYUBleGFtcGxlLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjE3ODkwMDM2MDAsImlhdCI6MTc4OTAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAuZXhhbXBsZS5jb20iLCJuYW1lIjoiUnNhIFN1YmplY3QiLCJub25jZSI6Im4tMFM2X1d6QTJNaiIsInBpY3R1cmUiOiJodHRwczovL2lkcC5leGFtcGxlLmNvbS9hdmF0YXIvcnNhLTEiLCJzdWIiOiJyc2Etc3ViamVjdC0xIn0.NnnWM8p5uJjm8ZjJi-4Iio_oScDegKWJLiyc5oZ1PT4XP_ekTdDgt_r157vrm4TGiJ5jWENBxy5TwgphlUjZTWGKRL0L7EO9lkrywOBPxuFbo5MkiBAwPno1duHyETVY2RULocZGhHwbOKPRQzPUqCR6sRNTOjJUNUEYIdZR743U-oI2hw3K4f_pwUuDQWiEx7zelVw_1aeLweNh2Z-BG6GAs_olrYdBhU2DxXH8XQJd4gYOlVTouVjXWypdin8nvI5cPCqyrx3O0uVt5Grumv_5y4O0clRkKk4bQzVEETtXbyzu4kJnDeRDRgFIsr97gulJtmUdz7JfYPc_eFvPTg",
+  "rs256_wrong_aud": "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS1rZXktMSIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJzb21lb25lLWVsc2UiLCJlbWFpbCI6InJzYUBleGFtcGxlLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjE3ODkwMDM2MDAsImlhdCI6MTc4OTAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAuZXhhbXBsZS5jb20iLCJuYW1lIjoiUnNhIFN1YmplY3QiLCJub25jZSI6Im4tMFM2X1d6QTJNaiIsInBpY3R1cmUiOiJodHRwczovL2lkcC5leGFtcGxlLmNvbS9hdmF0YXIvcnNhLTEiLCJzdWIiOiJyc2Etc3ViamVjdC0xIn0.Erav_So2Iqaye8bLrqqt6fq7PSZbWfKznAm1YR06atIJoTxh8UkqYQhAIkZPbw993snms1aSrbUmaTB8rz32IviwGIr7KeEte7R78Rw1PmTdyZd_Mc3rK10mMuQUHNOiRo4xcA0kIC688E2bP30F4E9sRwudd1Px1Hm8rS0WIVWHAUeSUPgs0y8TB2qEaqdPQiXp0Ph5IlXusYX7KYxb2IU3yjbNVGWq51wr545QtVWm6Z7Er8Zh-NzGVjEK72QB4x9WEObtVwa14Sa7_u3ncs05sTW1HLvqK27LIrHlH6TI0ZVuEuGI4T_K6yCWSkhDPPbB9aEMiUQem5FnD8YQ2A",
+  "rs256_wrong_iss": "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYS1rZXktMSIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJ0aXR1cy1jbGllbnQiLCJlbWFpbCI6InJzYUBleGFtcGxlLmNvbSIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjE3ODkwMDM2MDAsImlhdCI6MTc4OTAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9ldmlsLmV4YW1wbGUuY29tIiwibmFtZSI6IlJzYSBTdWJqZWN0Iiwibm9uY2UiOiJuLTBTNl9XekEyTWoiLCJwaWN0dXJlIjoiaHR0cHM6Ly9pZHAuZXhhbXBsZS5jb20vYXZhdGFyL3JzYS0xIiwic3ViIjoicnNhLXN1YmplY3QtMSJ9.tY-upgW9xKyzSGvz6-Vw_pE5tD805FAHX34nC83U3aAegd7krTCkucYACNenvB4ehBRk27LdgwtQg9tQbO00Rl3Q0bv_2j5_1iN4QP68s7qZ-Lqpzkj9puOto8lbYNHyCmztTiXI9rwFFVtcUcx4QBHLgsQvn8e3UDCH5lIvcdxeSxRFofJpFSk6uHWSF5SD-3_gGZ38ZIrdCwUxvHfBBccCgfAQD5Rv2UVlS6V-GQjlc7OG9jO5MzjW7BZiBIwexTZJXGjgBOE5Fo0vKk-sACcRUiFTEfEvCJRZr2i3S-OsjfnLBApHrvXNHCfDu50gYuEZEEihfOMxteS6NZRgWQ"
+}
