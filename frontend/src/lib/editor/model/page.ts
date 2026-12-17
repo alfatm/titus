@@ -7,9 +7,11 @@
 // re-keying an invalid one, and the next local change that places a block re-keys such twins first (the same
 // keys on every client), which can take back a move one of them made in between.
 //
-// Every text-bearing block — the rich types and `code` — keeps its text in the one `Y.Text` under `html`, a
-// code block's stored as escaped plain text; changing a block's type rewrites that text in place and never
-// deletes it, so typing that lands in the block at that moment merges instead of being lost. `remove` marks
+// Every block — of every type, even one that shows no text — carries its one shared text, a `Y.Text`
+// under `html`, from birth. A code block's holds the same rich form the rich types do, with the
+// formatting tags left out; going to code only deletes those tags and any other type change writes no
+// text at all, so typing that lands in the block at that moment merges instead of being lost, and two
+// people changing the same block at once write the same deletes. `remove` marks
 // the block `deleted` instead of deleting its entry, and a marked block reads as absent everywhere until an
 // undo takes the mark back — bringing with it any typing a peer put into the block meanwhile. A local edit is
 // applied as one delete plus one insert (text-diff.ts), so concurrent typing merges by character. `insert` and
@@ -29,7 +31,8 @@
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import * as Y from 'yjs';
 
-import { codeToHtml, htmlToText, sanitizeInline, textToHtml } from './sanitize';
+import { tagEnd } from './caret-map';
+import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
 import { BLOCK_TYPES, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
 import type { BlockType, BlockView, NewBlock } from './schema';
@@ -81,6 +84,30 @@ const CONVERTED_FIELDS: readonly string[] = [
 
 const isHeading = (t: string): boolean => t === 'h1' || t === 'h2' || t === 'h3';
 
+/** The keys `duplicate` copies: everything a block may hold except the id (its entry's key) and
+ * `deleted`. `pos` is the freshly drawn one, set with the rest; `html` becomes a new shared text; and a
+ * key holding anything but a string, number or boolean — a peer's shared type — copies nothing, so no
+ * shared type ever ends up under two blocks. */
+const COPY_KEYS: readonly string[] = [
+	'pos',
+	'type',
+	'indent',
+	'checked',
+	'open',
+	'toggle',
+	'lang',
+	'wrap',
+	'icon',
+	'color',
+	'src',
+	'name',
+	'size',
+	'width',
+	'align',
+	'page',
+	'html'
+];
+
 function strField(m: YBlock, key: string): string | undefined {
 	const v = m.get(key);
 	return typeof v === 'string' && v !== '' ? v : undefined;
@@ -99,8 +126,8 @@ function trueField(m: YBlock, key: string): boolean | undefined {
 /** The shape a `lang` may have; anything a peer wrote outside it reads as none. */
 const LANG_OK = /^[\w#+.-]{1,32}$/;
 
-/** The block's one shared text under `html`, created empty when it has none (every text-bearing type —
- * the rich ones and `code` — writes its text there and only there). */
+/** The block's one shared text under `html`. Every block is created with one; the creation path here
+ * only repairs a peer's block that lacks it. */
 function htmlOf(m: YBlock): Y.Text {
 	const t = m.get('html');
 	if (t instanceof Y.Text) return t;
@@ -238,15 +265,16 @@ export class PageModel {
 
 	/**
 	 * The new text of a block: the inline HTML for a rich block (sanitised first), the plain text for a
-	 * code block (escaped on the way in). Applied to the block's one shared text as the difference from
-	 * the current string, so a concurrent edit in the same block merges by character.
+	 * code block, which is stored in the same tagless rich form the sanitiser writes. Applied to the
+	 * block's one shared text as the difference from the current string, so a concurrent edit in the
+	 * same block merges by character.
 	 */
 	setText(id: string, next: string): void {
 		this.doc.transact(() => {
 			const m = this.live(id);
 			if (m === undefined) return;
 			const code = blockType(m) === 'code';
-			applyStringDiff(htmlOf(m), code ? codeToHtml(next) : sanitizeInline(next));
+			applyStringDiff(htmlOf(m), code ? textToHtml(next) : sanitizeInline(next));
 		}, LOCAL);
 	}
 
@@ -277,19 +305,20 @@ export class PageModel {
 	}
 
 	/**
-	 * Change the type of a block, offidia's `convertBlock` (edit-block-ops.js:7-30) without columns: rich to
-	 * rich keeps the HTML; to and from code passes through plain text (`htmlToText` / `textToHtml`); the old
-	 * type's fields are dropped; a callout gets `💡`; a toggle starts open; toggle-headings keep `toggle` and
-	 * `open` between heading types. The text is the block's one shared `Y.Text`, rewritten in place and
-	 * never deleted, so typing that lands at the same moment merges; going to a non-text type writes no
-	 * text and simply keeps the one it has out of sight.
+	 * Change the type of a block, offidia's `convertBlock` (edit-block-ops.js:7-30) without columns:
+	 * rich to rich writes nothing; going to code only deletes the formatting tags around the text, and
+	 * coming back from code writes nothing because a code block's text is stored in that same tagless
+	 * form; the old type's fields are dropped; a callout gets `💡`; a toggle starts open;
+	 * toggle-headings keep `toggle` and `open` between heading types. The text is the block's one
+	 * shared `Y.Text`, carried through every type change and never deleted, so typing that lands at the
+	 * same moment merges and two people changing the same block at once delete the same tags; going to
+	 * or from a non-text type writes no text and simply keeps the one it has out of sight.
 	 */
 	convert(id: string, type: BlockType): void {
 		this.doc.transact(() => {
 			const m = this.live(id);
 			if (m === undefined) return;
-			const from: string = blockType(m);
-			const fromCode = from === 'code';
+			const from = blockType(m);
 			const isToggle = from === 'toggle' || (m.get('toggle') === true && isHeading(from));
 			const wasOpen = m.get('open') === true;
 			const keepToggle = isToggle && isHeading(from) && isHeading(type);
@@ -299,18 +328,7 @@ export class PageModel {
 				m.set('toggle', true);
 				if (wasOpen) m.set('open', true);
 			}
-			if (TEXT_TYPES.has(type) || type === 'code') {
-				// A text type arriving at the other text kind rewrites the shared text between the two forms;
-				// rich to rich and code to code write nothing. From a non-text type the stored text is taken
-				// as the HTML a rich block would hold.
-				const y = htmlOf(m);
-				const cur = y.toString();
-				if (fromCode && TEXT_TYPES.has(type)) {
-					applyStringDiff(y, textToHtml(htmlToText(cur)));
-				} else if (!fromCode && type === 'code') {
-					applyStringDiff(y, codeToHtml(htmlToText(cur)));
-				}
-			}
+			if (TEXT_TYPES.has(from) && type === 'code') this.stripFormatting(htmlOf(m));
 			if (type === 'callout') m.set('icon', '💡');
 			if (type === 'toggle') m.set('open', true);
 		}, LOCAL);
@@ -349,7 +367,8 @@ export class PageModel {
 	/**
 	 * Copy a block with its subtree just after it, with fresh ids; returns the id of the copied block
 	 * ('' when there is nothing to copy). Text is copied character by character (offidia's
-	 * `duplicateBlock`, edit-block-ops.js:60-65).
+	 * `duplicateBlock`, edit-block-ops.js:60-65), and only the block's known fields travel: a shared
+	 * type a peer put under some key stays with the block it belongs to.
 	 */
 	duplicate(id: string): string {
 		let copyId = '';
@@ -368,12 +387,20 @@ export class PageModel {
 				if (!src) return;
 				const fresh = new Y.Map<unknown>();
 				this.blocksMap.set(k === 0 ? copyId : crypto.randomUUID(), fresh);
-				src.forEach((v, key) => {
-					// the copy starts alive and somewhere else: neither the place nor a delete mark travels
-					if (key === 'pos' || key === 'deleted') return;
-					fresh.set(key, v instanceof Y.Text ? new Y.Text(v.toString()) : v);
-				});
-				fresh.set('pos', positions[k]);
+				// the copy starts alive and somewhere else: only the known fields travel, `pos` as the
+				// fresh key drawn for it and the text as its own new `Y.Text`
+				for (const key of COPY_KEYS) {
+					if (key === 'pos') {
+						fresh.set('pos', positions[k]);
+						continue;
+					}
+					const v = src.get(key);
+					if (key === 'html') {
+						if (v instanceof Y.Text) fresh.set(key, new Y.Text(v.toString()));
+					} else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+						fresh.set(key, v);
+					}
+				}
 			});
 		}, LOCAL);
 		return copyId;
@@ -541,6 +568,38 @@ export class PageModel {
 		return view;
 	}
 
+	/** Turn the rich text of `y` into the stored form of a code block by deleting every formatting tag —
+	 * each one its own delete, from the last to the first, so a peer converting the same block at once
+	 * deletes the very same ranges and a typist's characters only move around the deletes. Two things a
+	 * tag walk cannot write: a peer's embed, whose presence the string does not show and whose indexes
+	 * the string cannot name, and entities outside the canonical set the serializer writes; both go
+	 * through one whole-string diff instead. Runs inside the caller's transaction. */
+	private stripFormatting(y: Y.Text): void {
+		const cur = y.toString();
+		if (y.length !== cur.length) {
+			applyStringDiff(y, textToHtml(htmlToText(cur)));
+			return;
+		}
+		const tags: Array<[number, number]> = [];
+		let i = 0;
+		while (i < cur.length) {
+			if (cur[i] !== '<') {
+				i++;
+				continue;
+			}
+			const end = tagEnd(cur, i);
+			if (!/^<br[\s/>]/i.test(cur.slice(i, end))) tags.push([i, end]);
+			i = end;
+		}
+		for (let k = tags.length - 1; k >= 0; k--) {
+			const [start, end] = tags[k];
+			y.delete(start, end - start);
+		}
+		const left = y.toString();
+		const canonical = textToHtml(htmlToText(left));
+		if (left !== canonical) applyStringDiff(y, canonical);
+	}
+
 	private createBlock(id: string, nb: NewBlock, pos: string): void {
 		const m = new Y.Map<unknown>();
 		this.blocksMap.set(id, m);
@@ -550,9 +609,14 @@ export class PageModel {
 		const indent = Math.max(0, Math.min(MAX_INDENT, Math.floor(nb.indent ?? 0)));
 		if (indent > 0) m.set('indent', indent);
 		if (type === 'code') {
-			m.set('html', new Y.Text(codeToHtml(nb.text ?? '')));
+			m.set('html', new Y.Text(textToHtml(nb.text ?? '')));
 		} else if (TEXT_TYPES.has(type)) {
 			m.set('html', new Y.Text(sanitizeInline(nb.html ?? '')));
+		} else {
+			// even a type that shows no text carries its shared text from birth, so converting such a
+			// block to a text type never creates one and two people converting at once share it from
+			// the first insert
+			m.set('html', new Y.Text());
 		}
 		if (nb.checked) m.set('checked', true);
 		if (nb.open) m.set('open', true);
@@ -570,7 +634,6 @@ export class PageModel {
 		if (nb.align === 'center' || nb.align === 'right') m.set('align', nb.align);
 		if (nb.page) m.set('page', nb.page);
 	}
-
 
 	private reposition(ids: string[], prev: string | null, next: string | null): void {
 		const positions = drawKeys(prev, next, ids.length);

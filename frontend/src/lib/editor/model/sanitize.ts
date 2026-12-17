@@ -1,7 +1,7 @@
 // The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72) minus math spans,
 // date and person chips, comment marks and block-link mentions (the last lives in offidia's ui-block-menu.js, not
 // in the files this lane ports). It is the only file of the model that touches the DOM, and it needs a browser or
-// jsdom at call time; `htmlToText`, `textToHtml` and `codeToHtml` stay DOM-free on purpose.
+// jsdom at call time; `htmlToText` and `textToHtml` stay DOM-free on purpose.
 
 import { tagEnd } from './caret-map';
 import { validColor } from './schema';
@@ -131,17 +131,24 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
 	nbsp: '\u00a0'
 };
 
+/** A numeric character reference decoded the way the HTML spec decodes one: 0, a surrogate and anything
+ * past U+10FFFF (a digit run too long to be a number included) become U+FFFD. The caret map counts the
+ * same value as the one character U+FFFD is, so both walks read a peer's string the same way. */
+function fromCodePoint(cp: number): string {
+	return cp >= 1 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
+}
+
 function decodeEntities(s: string): string {
 	return s.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (whole, body: string) => {
 		if (body.startsWith('#x') || body.startsWith('#X')) {
-			const cp = Number.parseInt(body.slice(2), 16);
-			return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : whole;
+			return fromCodePoint(Number.parseInt(body.slice(2), 16));
 		}
 		if (body.startsWith('#')) {
-			const cp = Number.parseInt(body.slice(1), 10);
-			return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : whole;
+			return fromCodePoint(Number.parseInt(body.slice(1), 10));
 		}
-		return NAMED_ENTITIES[body] ?? whole;
+		// `Object.hasOwn`: a peer's `&constructor;` names no entity, and the lookup must not find one
+		// on `Object.prototype`
+		return Object.hasOwn(NAMED_ENTITIES, body) ? NAMED_ENTITIES[body] : whole;
 	});
 }
 
@@ -167,24 +174,22 @@ export function htmlToText(html: string): string {
 	return decodeEntities(out);
 }
 
+/** What the HTML serializer escapes in a text node: `& < >` and U+00A0, and not `"`. */
 const HTML_ESCAPES: Readonly<Record<string, string>> = {
 	'&': '&amp;',
 	'<': '&lt;',
 	'>': '&gt;',
-	'"': '&quot;'
+	'\u00a0': '&nbsp;'
 };
 
-/** The stored HTML of a code block: only `&`, `<` and `>` are escaped and newlines stay as they are, so
- * `htmlToText(codeToHtml(s)) === s` for every `s` — the plain text a code block holds survives the trip into
- * the shared `html` text and back unchanged. */
-export function codeToHtml(text: string): string {
-	return text.replace(/[&<>]/g, (c) => HTML_ESCAPES[c] ?? c);
-}
-
-/** The HTML of a plain string, as offidia's `convertBlock` builds it going into a rich block
- * (edit-block-ops.js:10): `escapeHtml` (core-base.js:42) plus `\n` → `<br>`. */
+/**
+ * The HTML of a plain string: the exact form `sanitizeInline` gives for the same text — the serializer's
+ * escapes, and each newline standing as the break the editor writes for one (`\n` → `<br>`). A code
+ * block stores its text here, tagless, so a conversion between code and a rich type only has to add or
+ * remove the formatting tags around it and never rewrite the text itself.
+ */
 export function textToHtml(text: string): string {
 	return text
-		.replace(/[&<>"]/g, (c) => HTML_ESCAPES[c] ?? c)
+		.replace(/[&<>\u00a0]/g, (c) => HTML_ESCAPES[c] ?? c)
 		.replace(/\n/g, '<br>');
 }

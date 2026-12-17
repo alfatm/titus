@@ -89,6 +89,18 @@ describe('applyStringDiff', () => {
 		const ops = ytext.toDelta() as Array<{ insert?: unknown }>;
 		expect(ops.some((op) => typeof op.insert === 'object')).toBe(true); // the embed is intact
 	});
+
+	it('keeps an embed that sits exactly where the edit starts', () => {
+		// the mutation: mapping the start of the change to the position *before* an embed standing at
+		// that boundary — the delete then starts at the embed and cuts it out of the block
+		const doc = new Y.Doc();
+		const ytext = starting(doc, 'html', 'abcd');
+		doc.transact(() => ytext.insertEmbed(2, { x: 1 })); // string 'abcd', the embed after 'b'
+		doc.transact(() => applyStringDiff(ytext, 'abXd')); // the 'c' becomes an 'X'
+		expect(ytext.toString()).toBe('abXd');
+		const ops = ytext.toDelta() as Array<{ insert?: unknown }>;
+		expect(ops.filter((op) => typeof op.insert === 'object')).toHaveLength(1);
+	});
 });
 
 /** One person's keystroke: the whole-string edit their editor would send. */

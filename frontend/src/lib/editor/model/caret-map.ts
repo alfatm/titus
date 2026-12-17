@@ -15,21 +15,29 @@ const NAMED_ENTITY_LENGTHS: Readonly<Record<string, number>> = {
 	nbsp: 1
 };
 
-/** Decoded length in UTF-16 units of the entity that starts at `i` (`&` … `;`), or 0 if there is none. */
+/** Whether `cp` is a code point the HTML spec decodes to itself: 0, a surrogate and anything past
+ * U+10FFFF decode to U+FFFD, which counts 1 here exactly as `decodeEntities` in sanitize.ts turns it
+ * into one character — the two walks always read a string the same way. */
+const isCodePoint = (cp: number): boolean => cp >= 1 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff);
+
+/** Decoded length in UTF-16 units of the entity that starts at `i` (`&` … `;`), or 0 if there is none.
+ * The `;` is looked for within the next 34 characters only, so a peer's page of bare `&` costs a fixed
+ * window per character instead of a scan to the end of the string. */
 function entityLengthAt(html: string, i: number): number {
-	const end = html.indexOf(';', i);
-	if (end < 0 || end - i > 32) return 0;
-	const body = html.slice(i + 1, end);
-	const named = NAMED_ENTITY_LENGTHS[body];
+	const win = html.slice(i, i + 34);
+	const semi = win.indexOf(';');
+	if (semi < 0 || semi > 32) return 0;
+	const body = win.slice(1, semi);
 	if (/^#x[0-9a-fA-F]+$/.test(body) || /^#\d+$/.test(body)) {
 		const cp = /^#x/i.test(body)
 			? Number.parseInt(body.slice(2), 16)
 			: Number.parseInt(body.slice(1), 10);
-		return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp).length : 1;
+		return isCodePoint(cp) ? String.fromCodePoint(cp).length : 1;
 	}
-	// a known name counts its decoded character; an unknown one (`&foo;`) decodes to nothing and counts 0,
-	// so both walks keep it as literal text — the reading `htmlToText` gives it
-	return named ?? 0;
+	// a known name counts its decoded character; an unknown one (`&foo;`, and `&constructor;` — the
+	// lookup never reaches the prototype) decodes to nothing and counts 0, so both walks keep it as
+	// literal text — the reading `htmlToText` gives it
+	return Object.hasOwn(NAMED_ENTITY_LENGTHS, body) ? NAMED_ENTITY_LENGTHS[body] : 0;
 }
 
 /**

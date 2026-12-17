@@ -37,18 +37,20 @@ export function applyStringDiff(ytext: Y.Text, next: string): void {
 	if (endNext > start) ytext.insert(yStart, next.slice(start, endNext));
 }
 
-/** The `Y.Text` index of the `index`-th character of `ytext.toString()`: a string insert advances both the
- * string and the `Y.Text`, an embed only the `Y.Text`. */
+/** The `Y.Text` index of the `index`-th character of `ytext.toString()`, or the text's length when
+ * `index` is the string's length: a string insert advances both the string and the `Y.Text`, an embed
+ * only the `Y.Text`. An embed sitting exactly at a boundary counts as before the character that follows
+ * it in the string, so an edit that starts right behind an embed starts after it and its delete cannot
+ * cut the embed out. */
 function yIndexOf(ytext: Y.Text, index: number): number {
 	let seen = 0;
 	let at = 0;
 	for (const op of ytext.toDelta()) {
 		if (typeof op.insert === 'string') {
-			if (index <= seen + op.insert.length) return at + (index - seen);
+			if (index < seen + op.insert.length) return at + (index - seen);
 			seen += op.insert.length;
 			at += op.insert.length;
 		} else {
-			if (index <= seen) return at;
 			at += 1;
 		}
 	}

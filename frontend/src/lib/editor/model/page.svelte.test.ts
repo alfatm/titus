@@ -674,4 +674,116 @@ describe('concurrent edits and a peer\'s data', () => {
 		}, REMOTE);
 		expect(model.block(id)).toMatchObject({ lang: 'ts', size: 1024, width: 640 });
 	});
+
+	it('shares one text between two people turning a divider into text at once', () => {
+		// the mutation: `createBlock` giving only text types an `html` — each side repairs the divider's
+		// missing text with its own fresh `Y.Text`, one creation wins the map key, and the other
+		// person's typing is stranded in the orphan
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [{ type: 'divider', indent: 0 }]);
+		syncInto(a.doc, b.doc);
+
+		a.model.convert(id, 'p');
+		a.model.setText(id, 'from A');
+		b.model.convert(id, 'p');
+		b.model.setText(id, 'from B');
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		for (const { model } of [a, b]) {
+			expect(model.block(id)?.type).toBe('p');
+			const html = model.block(id)?.html ?? '';
+			expect(html).toContain('from A');
+			expect(html).toContain('from B');
+		}
+	});
+
+	it('converges two people converting one block to code at the same moment', () => {
+		// the mutation: one-span rewrite of the changed region — both sides rewrite the whole middle,
+		// the merge keeps both rewrites and the text comes out 'xyyyyz'
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [p('x<b>yy</b>z')]);
+		syncInto(a.doc, b.doc);
+
+		a.model.convert(id, 'code');
+		b.model.convert(id, 'code');
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		for (const { model } of [a, b]) expect(model.block(id)?.text).toBe('xyyz');
+	});
+
+	it('writes no text when two people change one code block’s type at once', () => {
+		// the mutation: code stored with literal newlines and a conversion rewriting them to `<br>` —
+		// both sides insert their break at the same place and the block ends 'a<br><br>b'
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [{ type: 'code', indent: 0, text: 'a\nb' }]);
+		syncInto(a.doc, b.doc);
+
+		a.model.convert(id, 'p');
+		b.model.convert(id, 'quote');
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		for (const { model } of [a, b]) {
+			const view = model.block(id);
+			expect(view?.html).toBe('a<br>b'); // whichever type won, the shared text holds one break
+		}
+	});
+
+	it('keeps typing that lands while the block converts to code', () => {
+		// the tag deletes and the typed character merge by character: 'Q' survives between the deletes
+		// of `<b>` and `</b>`
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [p('ab<b>LONG</b>cd')]);
+		syncInto(a.doc, b.doc);
+
+		a.model.convert(id, 'code');
+		b.model.setText(id, 'ab<b>LOQNG</b>cd'); // person B types a 'Q' after 'LO'
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		for (const { model } of [a, b]) expect(model.block(id)?.text).toBe('abLOQNGcd');
+	});
+
+	it('keeps the stored form through a divider, and a code block’s quotes unescaped', () => {
+		const { model } = freshPage();
+		const [id] = model.insert({}, [{ type: 'code', indent: 0, text: 'a\nb' }]);
+		model.convert(id, 'divider');
+		model.convert(id, 'p');
+		expect(model.block(id)?.html).toBe('a<br>b'); // the rich form it was born in, untouched
+		const [q] = model.insert({}, [{ type: 'code', indent: 0, text: 'say "hi"' }]);
+		model.convert(q, 'p');
+		expect(model.block(q)?.html).toBe('say "hi"'); // no `&quot;` — the serializer does not write one
+	});
+
+	it('duplicates a block whose fields a peer filled with shared types', () => {
+		// the mutation: copying every stored value verbatim — the peer's shared type is set under the
+		// copy too, which takes it away from the block it belongs to or throws
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [p('text')]);
+		doc.transact(() => {
+			const m = doc.getMap<Y.Map<unknown>>('blocks').get(id) as Y.Map<unknown>;
+			const peerMap = new Y.Map<string>();
+			peerMap.set('peer', 'data');
+			const peerArray = new Y.Array<string>();
+			peerArray.push(['peer', 'data']);
+			m.set('icon', peerMap);
+			m.set('whatever', peerArray);
+		}, REMOTE);
+
+		const copy = model.duplicate(id);
+		expect(copy).toBeTruthy();
+		const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+		const fresh = blocks.get(copy) as Y.Map<unknown>;
+		expect(typeof fresh.get('pos')).toBe('string'); // it has a place like any block
+		expect(fresh.has('icon')).toBe(false); // shared types do not travel
+		expect(fresh.has('whatever')).toBe(false);
+		expect(model.block(copy)?.html).toBe('text'); // and it reads as a copy of the block
+		expect(blocks.get(id)?.get('icon')).toBeInstanceOf(Y.Map); // the peer's map stayed where it was
+	});
 });

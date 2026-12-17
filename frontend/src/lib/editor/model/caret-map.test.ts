@@ -91,4 +91,31 @@ describe('caret map at fixed points', () => {
 		expect(htmlIndexOfTextOffset(html, 1)).toBe(15);
 		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(3);
 	});
+
+	it('counts an invalid code point as the one U+FFFD htmlToText decodes', () => {
+		// the mutation: an out-of-range or reserved numeric entity kept as literal text here while
+		// htmlToText decodes it to one U+FFFD — the two walks disagree on every offset behind it
+		const html = 'a&#0;b';
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(3);
+		expect(textOffsetOfHtmlIndex(html, 6)).toBe(3);
+		expect(htmlIndexOfTextOffset(html, 3)).toBe(6);
+	});
+
+	it('counts a known name from the table and never reaches the prototype', () => {
+		// the mutation: `NAMED_ENTITY_LENGTHS[body] ?? 0`, where `&constructor;` finds the constructor
+		// on the prototype where the table holds no entity
+		const html = 'a&constructor;b';
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(15);
+		expect(htmlIndexOfTextOffset(html, 7)).toBe(7); // every character is literal text: offset equals index
+	});
+
+	it('searches for the `;` of an entity in a bounded window', () => {
+		// the mutation: `html.indexOf(';', i)` to the end of the string — 200 000 bare `&` make that
+		// walk quadratic and grind for minutes
+		const html = '&'.repeat(200_000);
+		const t0 = performance.now();
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(200_000);
+		expect(htmlIndexOfTextOffset(html, 200_000)).toBe(200_000);
+		expect(performance.now() - t0).toBeLessThan(200);
+	});
 });

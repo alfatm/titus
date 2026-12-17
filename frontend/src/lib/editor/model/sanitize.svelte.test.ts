@@ -6,7 +6,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { codeToHtml, htmlToText, safeHref, sanitizeInline, textToHtml } from './sanitize';
+import { htmlToText, safeHref, sanitizeInline, textToHtml } from './sanitize';
 
 describe('sanitizeInline', () => {
 	it('renames the formatting tags offidia maps onto its own set', () => {
@@ -143,8 +143,8 @@ describe('htmlToText and textToHtml', () => {
 		expect(ms).toBeLessThan(200);
 	});
 
-	it('escapes and turns a newline into a break', () => {
-		expect(textToHtml('a&<>"b\nc')).toBe('a&amp;&lt;&gt;&quot;b<br>c');
+	it('escapes the serializer’s set, never a quote, and turns a newline into a break', () => {
+		expect(textToHtml('a&<>"b\u00a0c\nd')).toBe('a&amp;&lt;&gt;"b&nbsp;c<br>d');
 	});
 
 	it('round-trips plain text through the HTML form', () => {
@@ -152,24 +152,34 @@ describe('htmlToText and textToHtml', () => {
 		expect(htmlToText(textToHtml(plain))).toBe(plain);
 	});
 
-	it('codeToHtml keeps newlines and quotes and is undone exactly by htmlToText', () => {
-		expect(codeToHtml('a<b>&"c\nd')).toBe('a&lt;b&gt;&amp;"c\nd');
+	it('writes exactly the canonical form sanitizeInline gives for the same text', () => {
+		// what a code block stores must be the string `sanitizeInline` would have written for the same
+		// text, so converting out of code never has to rewrite anything around it. `stripTags` removes
+		// the formatting tags a rich input can keep and leaves the `<br>`s and entities as they stand.
+		const stripTags = (html: string): string => html.replace(/<(?!\/?br\b)[^>]*>/gi, '');
 		const samples = [
-			'',
-			'plain',
-			'a & b',
-			'<tag>',
-			'&lt;already&gt;',
-			'&nbsp;',
-			'a\nb\nc\n',
-			'let a = 1;\nif (a < 2 && a > 0) {"<b>";}\n',
-			'"quotes" and \'apostrophes\'',
-			'emoji 🎉 <embed>',
-			'&#39; numeric-looking &#x3A; too'
+			'Tom & Jerry',
+			'a &amp; b <c> \u00a0 "q"',
+			'x > y and <b>bold & kept</b> &nbsp;\u00a0',
+			'"<a href=\'https://ok.example?a=1&amp;b=2\'>l</a>"',
+			'line 1<br>line 2\u00a0<br>',
+			'<i>a</i>&gt;\u00a0<br><b>b</b>"c"'
 		];
 		for (const s of samples) {
-			expect(htmlToText(codeToHtml(s)), `round trip of ${JSON.stringify(s)}`).toBe(s);
+			const canonical = sanitizeInline(s);
+			expect(textToHtml(htmlToText(canonical)), `canonical form of ${JSON.stringify(s)}`).toBe(
+				stripTags(canonical)
+			);
 		}
+	});
+
+	it('never reaches the prototype and decodes an invalid code point to U+FFFD', () => {
+		// the mutations: `NAMED_ENTITIES[body] ?? whole`, where a peer's `&constructor;` finds
+		// `Object.prototype` instead of no entity, and an out-of-range or reserved numeric entity kept
+		// whole while the caret map counted it as one character, so the two walks disagreed
+		expect(htmlToText('a&constructor;b')).toBe('a&constructor;b');
+		expect(htmlToText('a&#0;b')).toBe('a\ufffdb');
+		expect(htmlToText('&#xD800;&#1114112;')).toBe('\ufffd\ufffd');
 	});
 });
 

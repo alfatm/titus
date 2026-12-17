@@ -92,7 +92,7 @@ same time, and two inserts at one place settle to a single order on every machin
 | Two people insert at the same place at the same moment | Each new block gets its own key, drawn with a random tail, so they land side by side in one order. Two blocks share a key only through someone's own data or a repaired key; the next change that places a block then rewrites their keys — which can take back a move one of them made in between |
 | Keys grow longer when blocks keep landing between the same two neighbours | Nothing; the document grows by a few bytes per block |
 | Two people indent a parent and its child at once | The child can end up two levels deeper than its parent, and stays there until someone fixes it |
-| Someone changes a block's type while another types in it | The text is one shared string that the change only rewrites, so the typing survives the change; a change to a type that shows no text keeps that text in the document, out of sight |
+| Someone changes a block's type while another types in it | Every block carries its one shared text from birth, and a change of type between rich text and code only removes formatting tags, so the typing survives it in place and two people changing the same block at once do not duplicate it; a change to a type that shows no text keeps that text in the document, out of sight |
 | Someone deletes a block | The block stays in the page's document, marked as deleted; nothing in version 1 ever removes it, so a page's document only grows |
 | Someone deletes a block that has children | The children stay and attach to the block above |
 
