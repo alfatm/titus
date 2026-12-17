@@ -139,8 +139,7 @@ async fn the_callback_signs_in_against_a_provider_that_really_signs_tokens() -> 
     let nonce = "nonce-for-this-flow-only";
     let verifier = "verifier-V";
 
-    let stand_in =
-        be::ok!(stand_in_provider(&key, &public, state_value, nonce, now).await, "the stand-in provider is serving")?;
+    let stand_in = be::ok!(stand_in_provider(&key, &public, nonce, now).await, "the stand-in provider is serving")?;
 
     let state = be::ok!(state_on(database.pool(), &stand_in.base), "the state rides the test database")?;
 
@@ -218,10 +217,8 @@ async fn a_callback_whose_token_carries_another_nonce_is_refused() -> erris::Res
     let now = oidc::token::now_seconds();
 
     // The provider's token names a nonce the flow cookie does not carry.
-    let stand_in = be::ok!(
-        stand_in_provider(&key, &public, "state-S", "nonce-of-another-browser", now).await,
-        "the stand-in serves"
-    )?;
+    let stand_in =
+        be::ok!(stand_in_provider(&key, &public, "nonce-of-another-browser", now).await, "the stand-in serves")?;
     let state = be::ok!(state_on(database.pool(), &stand_in.base), "the state rides")?;
     let flow = FlowState {
         state: "state-S".to_string(),
@@ -249,19 +246,12 @@ struct StandIn {
     _server: tokio::task::JoinHandle<()>,
 }
 
-async fn stand_in_provider(
-    key: &EcdsaKeyPair,
-    public: &[u8],
-    state_value: &str,
-    nonce: &str,
-    now: u64,
-) -> erris::Result<StandIn> {
+async fn stand_in_provider(key: &EcdsaKeyPair, public: &[u8], nonce: &str, now: u64) -> erris::Result<StandIn> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
 
     let jwks = jwks_document(public)?;
     let id_token = signed_id_token(key, &base, nonce, now)?;
-    let _ = state_value;
 
     let document = serde_json::json!({
         "issuer": base,

@@ -23,7 +23,7 @@ mod session;
 #[cfg(test)]
 mod session_db_tests;
 
-pub use auth_routes::safe_return_to;
+pub(crate) use auth_routes::safe_return_to;
 use axum::Router;
 use axum::extract::{Request, State as StateExtractor};
 use axum::middleware::Next;
