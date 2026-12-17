@@ -19,10 +19,7 @@ export function holdUnsaved(read: () => boolean): () => void {
 
 /** Whether any registered page holds an unsaved edit now. */
 export function anyUnsaved(): boolean {
-	for (const read of holders) {
-		if (read()) return true;
-	}
-	return false;
+	return [...holders].some((read) => read());
 }
 
 /** Registers a callback for "the member is signed in again"; returns the release. */

@@ -70,6 +70,10 @@ taking the page down when the session ends takes the edit down with it, past any
 page is held, the tab shows a member whose session is over, and its calls fail until the person signs in
 again.
 
+**Rejected:** taking the page down as before — the unsaved edit goes with it; keeping edits in the browser's
+own storage — a new store, and data left behind on shared machines; the leave warning alone — taking a page
+down is not a navigation, and passes the warning by.
+
 ## D-012. The tree orders itself with fractional keys; the trash only hides (2026-12-17)
 
 **Problem:** members must be able to create, reorder, nest and trash pages without two of them fighting over

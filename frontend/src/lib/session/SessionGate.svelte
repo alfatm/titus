@@ -140,11 +140,23 @@
 		line-height: 1.6;
 	}
 
-	/* offidia's faint tone again: one quiet line above the page that holds unsaved edits. */
+	/* A strip floating at the foot of the window, over the page it holds: the app frame is exactly the
+	   viewport high, so anything in the flow would push it past the bottom; the top-left corner is the
+	   sidebar toggle's. */
 	.held {
+		position: fixed;
+		bottom: 16px;
+		left: 50%;
+		z-index: 50;
+		transform: translateX(-50%);
+		max-width: min(640px, calc(100vw - 32px));
 		margin: 0;
-		padding: 8px 12px;
-		color: var(--faint);
+		padding: 8px 14px;
+		color: var(--fg);
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: var(--shadow);
 		font-size: 13.5px;
 		text-align: center;
 		line-height: 1.6;

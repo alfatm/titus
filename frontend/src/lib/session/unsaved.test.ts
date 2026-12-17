@@ -22,6 +22,7 @@ describe('unsaved registry', () => {
 		const releaseQuiet = holdUnsaved(() => quiet);
 		releases.push(releaseQuiet);
 		const releaseDirty = holdUnsaved(() => dirty);
+		releases.push(releaseDirty);
 
 		expect(anyUnsaved()).toBe(false);
 		dirty = true;
@@ -30,6 +31,7 @@ describe('unsaved registry', () => {
 		expect(anyUnsaved()).toBe(false);
 
 		const releaseLater = holdUnsaved(() => true);
+		releases.push(releaseLater);
 		releaseDirty();
 		releaseDirty(); // a second call removes nothing else: the read registered after it still answers
 		expect(anyUnsaved()).toBe(true);

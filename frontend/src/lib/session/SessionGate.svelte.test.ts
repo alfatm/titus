@@ -178,11 +178,19 @@ describe('SessionGate', () => {
 		const { client, view } = await signedIn();
 		holdPage(true);
 		refuseWith(401, 'unauthorized');
+		// Every node taken out of the gate while the refusal lands: the children must not be among them,
+		// not even for a tick.
+		const removed: Node[] = [];
+		const watch = new MutationObserver((records) => records.forEach((r) => removed.push(...r.removedNodes)));
+		watch.observe(view.container, { childList: true, subtree: true });
 		await client.refetchQueries();
-
-		// The refusal is answered and the children did not go down once: they never come down.
-		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
 		await waitFor(() => expect(view.container.querySelector('.held')).not.toBeNull());
+		watch.disconnect();
+		const probeRemoved = removed.filter(
+			(node) => node instanceof Element && (node.matches('.member-probe') || node.querySelector('.member-probe') !== null)
+		);
+		expect(probeRemoved).toHaveLength(0);
+		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
 		expect(view.container.querySelector('.held')?.getAttribute('role')).toBe('alert');
 		const link = view.container.querySelector('.held a');
 		expect(link?.getAttribute('href')).toBe('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1');
@@ -215,8 +223,11 @@ describe('SessionGate', () => {
 		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
 		await waitFor(() => expect(again).toBe(1));
 
-		await client.refetchQueries(); // a later member answer calls the callback no further time
-		await waitFor(() => expect(fetchStub).toHaveBeenCalledTimes(5));
+		// A later, changed member answer (a rename) calls the callback no further time: the hold was lifted
+		// once and for all.
+		answerWith({ id: 'm1', name: 'Ada King' });
+		await client.refetchQueries();
+		await waitFor(() => expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada King'));
 		expect(again).toBe(1);
 	});
 

@@ -10,6 +10,7 @@ import * as Y from 'yjs';
 
 import { clientFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import * as m from '#lib/paraglide/messages.js';
+import { anyUnsaved } from '#lib/session/unsaved';
 import LivePageView from './LivePageView.svelte';
 import type { CheckAnswer } from './live-page.svelte';
 
@@ -207,5 +208,23 @@ describe('the open page', () => {
 		} finally {
 			ask.mockRestore();
 		}
+	});
+
+	it('a closed page stops answering for unsaved edits', async () => {
+		// Mutation caught: the view not releasing its registration — a closed page that held an edit
+		// keeps the session gate holding forever, and sign-out asks about a page that is gone.
+		const v = mountView({ roomText: 'x' });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await tick();
+		socket.serverClose(1007); // refused: the tab holds what the room will not take
+		await tick();
+		expect(anyUnsaved()).toBe(true);
+		const index = open.indexOf(v);
+		open.splice(index, 1);
+		await unmount(v.app);
+		v.container.remove();
+		expect(anyUnsaved()).toBe(false);
 	});
 });
