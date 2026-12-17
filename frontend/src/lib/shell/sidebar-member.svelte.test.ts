@@ -66,6 +66,26 @@ describe('Sidebar member row', () => {
 		expect(view.container.querySelector('.member-name')?.textContent).toBe('Grace Hopper');
 	});
 
+	it('gives way to the initial when the picture fails to load', async () => {
+		// Mutation: a dead picture address paints a broken image in the member's place.
+		const view = renderSidebar();
+		const avatar = view.container.querySelector<HTMLImageElement>('img.avatar');
+		await fireEvent.error(avatar as HTMLImageElement);
+
+		expect(view.container.querySelector('img')).toBeNull();
+		expect(view.container.querySelector('.initial')?.textContent).toBe('A');
+	});
+
+	it('takes a whole emoji for the initial, and a mark for a blank name', () => {
+		// Mutation: the initial is the first UTF-16 unit — half an emoji, a broken glyph — or a blank name
+		// leaves an empty circle.
+		const emoji = renderSidebar(testQueryClient(), { id: 'm3', name: '🦊 Fox' });
+		expect(emoji.container.querySelector('.initial')?.textContent).toBe('🦊');
+		cleanup();
+		const blank = renderSidebar(testQueryClient(), { id: 'm4', name: '  ' });
+		expect(blank.container.querySelector('.initial')?.textContent).toBe('?');
+	});
+
 	it('signs out once, forgets every answer, and stands at the sign-in page', async () => {
 		// Mutation: sign-out navigates without clearing the cache (whose next visitor inherits this one's
 		// answers), clears without navigating, or fires its POST at a path that is not the server's.
@@ -76,6 +96,7 @@ describe('Sidebar member row', () => {
 
 		await fireEvent.click(view.getByRole('button', { name: 'Sign out' }));
 
+		expect(signOutFetch).toHaveBeenCalledTimes(1);
 		expect(signOutFetch).toHaveBeenCalledWith('/v1/auth/sign-out', { method: 'POST' });
 		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in'));
 		await waitFor(() => expect(client.getQueryData(['an answer'])).toBeUndefined());

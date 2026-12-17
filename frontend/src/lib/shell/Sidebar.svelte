@@ -10,8 +10,8 @@
 	while the answer is unknown or failed, it carries none — a missing version is not worth a broken corner.
 
 	The member row above the workspace belongs to the session gate: the sidebar under it shows who is signed in,
-	and a sign-out POST ends that session at the server. The row renders only where a member is known — a sidebar
-	standing over no gate has none to show, a state this build reaches only from tests.
+	and a sign-out POST ends that session at the server. The row follows the gate's latest answer, and drops out
+	for the moment sign-out clears the cache while the gate takes the page down.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
@@ -28,10 +28,14 @@
 	let dark = $derived(theme.current === 'dark');
 	let switchLabel = $derived(dark ? m.shell_theme_switch_light() : m.shell_theme_switch_dark());
 
-	// Read once, while the component initialises (context is only readable then): the gate mounts its children
-	// only with the answer in hand, so the member is the whole story from here on.
-	const member = useMember();
-	const initial = member ? member.name.slice(0, 1).toUpperCase() : '';
+	// The context is only readable while the component initialises; its `member` is read where it renders, so a
+	// refetched name or picture shows.
+	const session = useMember();
+	let member = $derived(session.member);
+	// The first character, a whole emoji included; a blank name still shows a mark rather than an empty circle.
+	let initial = $derived(Array.from(member?.name.trim() ?? '')[0]?.toUpperCase() ?? '?');
+	// A picture that fails to load gives way to the initial, not a broken image; a new address gets its own try.
+	let failedPicture = $state<string | null | undefined>();
 
 	// The public answer of the instance this shell runs against; a failed query leaves `data` unset, which is the
 	// same look as "not answered yet": no title.
@@ -53,7 +57,12 @@
 	async function signOut(): Promise<void> {
 		try {
 			const response = await fetch('/v1/auth/sign-out', { method: 'POST' });
-			if (!response.ok) return;
+			if (!response.ok) {
+				// Nothing for the member to act on, but a trace for whoever looks: a 403 here usually means the
+				// page's origin is not the one the server is configured with.
+				console.warn(`sign-out refused: ${response.status}`);
+				return;
+			}
 		} catch {
 			return;
 		}
@@ -69,8 +78,14 @@
 	</div>
 	{#if member}
 		<div class="member">
-			{#if member.picture_url}
-				<img class="avatar" src={member.picture_url} alt="" referrerpolicy="no-referrer" />
+			{#if member.picture_url && member.picture_url !== failedPicture}
+				<img
+					class="avatar"
+					src={member.picture_url}
+					alt=""
+					referrerpolicy="no-referrer"
+					onerror={() => (failedPicture = member?.picture_url)}
+				/>
 			{:else}
 				<span class="avatar initial" aria-hidden="true">{initial}</span>
 			{/if}

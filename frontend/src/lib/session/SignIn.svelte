@@ -11,15 +11,19 @@
 	import { Button } from '@ui-sdk/svelte/button';
 	import * as m from '#lib/paraglide/messages.js';
 
+	/** The server's cap on `return_to`. */
+	const RETURN_TO_MAX_BYTES = 2048;
+
 	/**
-	 * The page's own `return_to`, when it is a path that stays on this origin: one leading slash, and no second
-	 * slash, backslash or control character after it. `//host` and `/\host` are what an authority would start
-	 * with — a browser reading either would leave this origin for the host the parameter names — and a control
-	 * character truncates or scrambles the URL the browser builds. Anything else is not a path here: `/`.
+	 * The page's own `return_to`, by the server's rule: one leading slash and no second one after it, no
+	 * backslash anywhere, no control character, at most 2048 bytes. `//host` and `/\host` are what an authority
+	 * would start with — a browser reading either would leave this origin — and a control character truncates
+	 * or scrambles the URL the browser builds. Anything else is not a path here: `/`. The server checks the same
+	 * again; this only keeps a value it would refuse from making the trip.
 	 */
 	function safeReturnTo(value: string | null): string {
-		if (value === null) return '/';
-		if (!value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return '/';
+		if (value === null || new TextEncoder().encode(value).length > RETURN_TO_MAX_BYTES) return '/';
+		if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
 		// eslint-disable-next-line no-control-regex -- the characters this rule exists for are the control ones.
 		if (/[\u0000-\u001f\u007f]/.test(value)) return '/';
 		return value;

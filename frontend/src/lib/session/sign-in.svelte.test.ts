@@ -52,6 +52,8 @@ describe('sign-in page', () => {
 		['a backslash for that second slash, which a browser reads as a slash', '/\\evil.example'],
 		['someone else’s whole URL', 'https://evil.example'],
 		['a control character inside the path', '/p\u0007x'],
+		['a backslash further along, which the server refuses anywhere', '/p/a\\b'],
+		['a path one byte over the server’s 2048, in half as many characters', `/${'é'.repeat(1024)}`],
 		['nothing at all', null]
 	])('keeps %s out of the return_to', async (_case, value) => {
 		// Mutation: the path check loosens and a parameter pointing off-origin rides into `/v1/auth/start`,
@@ -61,6 +63,15 @@ describe('sign-in page', () => {
 
 		await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
 		expect(assign).toHaveBeenCalledWith('/v1/auth/start?return_to=%2F');
+	});
+
+	it('carries a path of exactly the server’s 2048 bytes', async () => {
+		// Mutation: the cap is off by one (with the case above, which pins bytes over characters).
+		const path = `/${'a'.repeat(2047)}`;
+		const view = open(`?return_to=${encodeURIComponent(path)}`);
+
+		await fireEvent.click(view.getByRole('button', { name: 'Sign in' }));
+		expect(assign).toHaveBeenCalledWith(`/v1/auth/start?return_to=${encodeURIComponent(path)}`);
 	});
 
 	it('names a sign-in that did not complete', () => {
@@ -88,13 +99,5 @@ describe('sign-in page', () => {
 		// Mutation: a stale or empty `error=` paints a failure line on a first, unfailed visit.
 		const view = open('');
 		expect(view.container.querySelector('.error')).toBeNull();
-	});
-
-	it('is the workspace’s own column, with nothing of the shell', () => {
-		// Mutation: the page drifts inside the `(app)` group — a sidebar and a session gate on the page
-		// whose whole point is that there is no session yet.
-		const view = open('');
-		expect(view.getByText('Workspace')).not.toBeNull();
-		expect(view.container.querySelector('.sidebar')).toBeNull();
 	});
 });

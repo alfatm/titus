@@ -8,7 +8,8 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import QueryClientWrapper from '#lib/test-support/QueryClientWrapper.svelte';
+import { api } from '#lib/api';
+import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import SessionGateProbe from '#lib/test-support/SessionGateProbe.svelte';
 import SessionGate from './SessionGate.svelte';
 
@@ -40,8 +41,17 @@ function refuseWith(status: number, code: string): void {
 	} as Response);
 }
 
-function renderGate() {
-	return render(SessionGate, { props: { children: gated } }, { wrapper: QueryClientWrapper });
+function renderGate(client = testQueryClient()) {
+	return render(SessionGate, { props: { children: gated } }, { wrapper: QueryClientWrapper, wrapperProps: { client } });
+}
+
+/** The gate, signed in as Ada, with the cache it answered into. */
+async function signedIn() {
+	answerWith({ id: 'm1', name: 'Ada Lovelace' });
+	const client = testQueryClient();
+	const view = render(SessionGateProbe, {}, { wrapper: QueryClientWrapper, wrapperProps: { client } });
+	await waitFor(() => expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace'));
+	return { client, view };
 }
 
 describe('SessionGate', () => {
@@ -116,6 +126,48 @@ describe('SessionGate', () => {
 		await tick();
 		await tick();
 		expect(view.container.querySelectorAll('*')).toHaveLength(0);
+	});
+
+	it('keeps the page up when a later refetch fails for any reason but the session', async () => {
+		// Mutation: the children hang on `status === 'success'` — a reconnect refetch that meets a 503 takes
+		// down the page, and whatever was open in it, over a blip.
+		const { client, view } = await signedIn();
+		refuseWith(503, 'internal_error');
+		await client.refetchQueries();
+
+		await waitFor(() => expect(client.getQueryState(api.sessionservice.whoami.queryOptions().queryKey)?.status).toBe('error'));
+		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
+		expect(view.container.querySelector('.line')).toBeNull();
+		expect(gotoStub).not.toHaveBeenCalled();
+	});
+
+	it('follows a refetched member', async () => {
+		// Mutation: the member is read once at mount — a renamed member keeps the old name until a reload.
+		const { client, view } = await signedIn();
+		answerWith({ id: 'm1', name: 'Ada King' });
+		await client.refetchQueries();
+
+		await waitFor(() => expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada King'));
+	});
+
+	it('sends the browser to sign in when a later refetch finds the session gone', async () => {
+		// Mutation: kept data outranks an `unauthorized` answer — the page stays up for a stranger.
+		const { client, view } = await signedIn();
+		refuseWith(401, 'unauthorized');
+		await client.refetchQueries();
+
+		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replaceState: true }));
+		expect(view.container.querySelector('.member-probe')).toBeNull();
+	});
+
+	it('asks whoami again when another call answers unauthorized', async () => {
+		// Mutation: only whoami's own answer is read — a session that expired mid-use leaves the page up while
+		// every other call fails.
+		const { client } = await signedIn();
+		refuseWith(401, 'unauthorized');
+		await client.fetchQuery(api.instanceservice.info.queryOptions()).catch(() => undefined);
+
+		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replaceState: true }));
 	});
 
 	it('renders nothing while a refused browser travels to the sign-in page', async () => {

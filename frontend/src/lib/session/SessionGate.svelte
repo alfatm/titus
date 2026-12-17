@@ -9,14 +9,15 @@
 	- Anything else arrives: that is the server failing, not the session, and signing in again would not move it.
 	  A line in offidia's empty-state tone says so, and the button under it asks the same question again.
 
-	The branches read the query's own status, and the failure branch re-reads its error code while it shows: a
-	session that died between one answer and the next must send the browser to the sign-in page, and an
-	`unauthorized` answer says nothing even where a line about it could be read as the server's refusal.
+	Once a member has arrived, a later failed refetch (a dropped connection, a 503) keeps the children up with the
+	member they had: taking the page down over a blip would throw away whatever is open in it. Only an
+	`unauthorized` answer, to `whoami` or to any other call, ends the page — any other call answering
+	`unauthorized` makes the gate ask `whoami` again, so a session that expired mid-use reaches the sign-in page.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { createQuery } from '@tanstack/svelte-query';
+	import { createQuery, hashKey, useQueryClient } from '@tanstack/svelte-query';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -24,8 +25,8 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	// One query, mounted here, asked once: its options carry `retry: false`, so nobody asks behind the gate's back.
 	const whoami = createQuery(() => whoamiOptions());
+	const queryClient = useQueryClient();
 
 	// The gate hands its member down before the answer exists: children mount only once it is there, and the
 	// getter reads whatever the query holds at the moment someone asks.
@@ -34,7 +35,29 @@
 	// A failure is the session's own story only when it says `unauthorized`; anything else — `internal_error`,
 	// a transport fault — is a line the sign-in page has no power over.
 	let refused = $derived(noSession(whoami.error));
-	let unreachable = $derived(whoami.status === 'error' && refused === null);
+	let signedIn = $derived(whoami.data !== undefined && refused === null);
+	let unreachable = $derived(whoami.data === undefined && whoami.status === 'error' && refused === null);
+
+	// Any other call answering `unauthorized` means the session may have died: ask `whoami`, whose answer decides.
+	// `whoami`'s own failures are left out — they are already the gate's to read, and re-asking would loop.
+	$effect(() => {
+		const own = hashKey(whoamiOptions().queryKey);
+		const recheck = (error: unknown): void => {
+			if (noSession(error) !== null) void whoami.refetch();
+		};
+		const offQueries = queryClient.getQueryCache().subscribe((event) => {
+			if (event.type === 'updated' && event.action.type === 'error' && event.query.queryHash !== own) {
+				recheck(event.action.error);
+			}
+		});
+		const offMutations = queryClient.getMutationCache().subscribe((event) => {
+			if (event.type === 'updated' && event.action.type === 'error') recheck(event.action.error);
+		});
+		return () => {
+			offQueries();
+			offMutations();
+		};
+	});
 
 	// No session: off to the sign-in page, with this very address for the way back. `replaceState` — the gate
 	// was never a place anyone could return to. While the browser travels, the gate renders nothing.
@@ -47,7 +70,7 @@
 	});
 </script>
 
-{#if whoami.status === 'success'}
+{#if signedIn}
 	{@render children()}
 {:else if unreachable}
 	<div class="unreachable">

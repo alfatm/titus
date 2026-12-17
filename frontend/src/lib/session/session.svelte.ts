@@ -9,17 +9,10 @@ import { RpcError, type Member } from '#lib/api/generated';
 
 const MEMBER_KEY = Symbol('titus:session-member');
 
-/** Why the gate stopped at `unauthorized`: a typed answer, so the gate tests `error.is('unauthorized')`. */
-export const NO_SESSION_MESSAGE = 'No live session stands behind this browser.';
-
-/** The `whoami` query's options: the generated key and fetcher, asked once — `retry: false`. */
+/** The `whoami` query's options. The app's default retry stands: an `RpcError`, `unauthorized` included, is an
+ * answer and is not asked again; one dropped connection is, so a blip at load does not paint the failure line. */
 export function whoamiOptions() {
-	return {
-		...api.sessionservice.whoami.queryOptions(),
-		// One question, one answer: every code, `unauthorized` included, is an answer, and asking the server
-		// again would not move it. Where a re-ask is wanted, the person makes it with the gate's own button.
-		retry: false
-	};
+	return api.sessionservice.whoami.queryOptions();
 }
 
 /** The one whoami failure worth naming, out of everything the call can throw. */
@@ -29,7 +22,8 @@ export function noSession(error: unknown): RpcError | null {
 
 /** What the gate hands down: an accessor, not a snapshot — see `provideMember`. */
 export interface MemberContext {
-	/** The member the gate's query answered with — none while it has not answered, or where no gate stands above. */
+	/** The member the gate's latest answer names. None only in the moment the cache is cleared at sign-out, as
+	 * the gate takes its children down. */
 	readonly member: Member | undefined;
 }
 
@@ -45,16 +39,14 @@ export function provideMember(read: () => Member | undefined): void {
 	} satisfies MemberContext);
 }
 
-/** The member the gate above this component answers with, or none where no gate stands above. */
-export function useMember(): Member | undefined {
-	return getContext<MemberContext | undefined>(MEMBER_KEY)?.member;
-}
-
-/** The current member, for code that only ever renders under the gate; called outside it is a bug, not a state. */
-export function getMember(): Member {
-	const member = useMember();
-	if (member === undefined) {
-		throw new Error('getMember() was called outside the session gate');
+/**
+ * The gate's member, for a component under the gate: read `.member` where it renders (or in a `$derived`), so a
+ * refetched name or picture shows. Called while the component initialises; outside a gate it is a bug, not a state.
+ */
+export function useMember(): MemberContext {
+	const context = getContext<MemberContext | undefined>(MEMBER_KEY);
+	if (context === undefined) {
+		throw new Error('useMember() was called outside the session gate');
 	}
-	return member;
+	return context;
 }
