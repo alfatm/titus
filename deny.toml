@@ -3,11 +3,15 @@
 # Only licenses in the `allow` list below are accepted. Every section spells out the cargo-deny defaults it relies on,
 # so a future default change cannot silently relax the gate.
 
+[graph]
+# The gate checks the graph the project ships: Linux binaries. Other targets' subgraphs (the wasm-only root CA list
+# under reqwest's platform verifier) never enter the checks.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+
 [licenses]
 allow = [
     "MIT",
     "Apache-2.0",
-    "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
     "Unicode-3.0",
