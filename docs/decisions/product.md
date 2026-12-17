@@ -94,3 +94,27 @@ make an ordinary drag fail on the timing of someone else's; marking the whole su
 mark per trashed page says who and when exactly once, and hiding children is a rule of the read, not a
 rewrite of every row below; deleting outright on a trash — the trash must stay reversible by any member,
 and a page removed by one click is the lost data this decision exists to prevent.
+
+## D-014. A page's title lives in its document; the tree keeps a copy (2026-12-17)
+
+**Problem:** a page had two titles and nothing joined them: the tree's, which the tree and later search
+read, and the document's, which the editor edits — co-edited, undone and kept in history like the rest of
+the page's text. A title set through the tree never reached the page, and a title typed in the page never
+reached the tree.
+
+**Decision:** Owner decision. The document's title is the truth: it lives in the page, is co-edited and
+kept in history like any text. The server copies it into the tree with the edit that changed it, the copy
+written in the very transaction that stores the edit, so the tree never shows a title the journal does not
+hold, nor misses one it does. No API renames a page; a page is created untitled and its title is typed in
+the page.
+
+**Why:** one source of truth ends the drift: a rename typed while editing is co-edited, undoable, in the
+page's history, and stands in the tree the moment the edit is acknowledged — no second write for a client
+to lose or race. The cost: the tree's copy is cut at five hundred characters while the document keeps the
+whole title; the server reads the title around every edit (two string reads under the document lock the
+edit already holds); and a fresh page stands nameless until someone types one.
+
+**Rejected:** the title in the tree's database alone — the page's title would have no live co-editing and
+no history, and a rename through an API would stand apart from the document every editor treats as the
+page; both titles kept, the client writing both to keep them in step — two writes drift apart when one is
+made offline, when a tab dies between them, or when two tabs race.
