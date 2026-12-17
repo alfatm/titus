@@ -1,0 +1,29 @@
+# Decisions
+
+The register of decisions in force: what was settled, why, and what it costs. One file per topic under
+[`decisions/`](decisions/); each entry keeps its number `D-NNN`.
+
+- An entry states the decision as it stands today; a change edits it in place, and history lives in git.
+- Add one when you settle something a later reader would otherwise re-decide. Take the next free number.
+- An entry is short and does not describe the mechanism: the code holds that.
+- The label that opens a Decision says whose it is: `Owner decision`, `Derived (<principle of PRODUCT.md>)`, or none
+  for an engineering choice that may be proposed against freely.
+
+```markdown
+## D-NNN. Title (YYYY-MM-DD)
+
+**Problem:** what was being solved.
+
+**Decision:** its label, then the decision as it stands.
+
+**Why:** the reasons and the trade-off: what it costs.
+
+**Rejected:** the alternatives considered and why they lost.
+```
+
+## Topics
+
+| File | Covers |
+|---|---|
+| [decisions/product.md](decisions/product.md) | scope, members and the maintainer, languages |
+| [decisions/editing.md](decisions/editing.md) | the editor, co-editing, history and where edits are kept |

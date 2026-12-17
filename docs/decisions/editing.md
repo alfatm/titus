@@ -1,0 +1,73 @@
+# Decisions: editing
+
+## D-004. The editor is offidia's, ported, not replaced (2026-12-17)
+
+**Problem:** co-editing is easiest on an editor built for it, and offidia's is not: a block's text is one HTML string.
+
+**Decision:** Owner decision. offidia's editor is ported to Svelte as it is: its block model, its handling of keys,
+caret and paste, its menus and its look. Its tests are the specification of that behaviour.
+
+**Why:** the behaviour of the editor is the most valuable thing in offidia, and the alternatives are neither as
+good-looking nor as ergonomic. The cost: Titus maintains its own `contenteditable` editor.
+
+**Rejected:** ProseMirror with Yjs (co-editing for free, but another editor's behaviour); BlockSuite (the same
+loss, and it is not Svelte).
+
+## D-005. Two people in one block merge by character (2026-12-17)
+
+**Problem:** with a block's text as one string, the later of two concurrent writers erases the other's typing.
+
+**Decision:** Owner decision. A block's text stays the HTML string the editor works on, and is kept in a mergeable
+text: an edit is sent as the difference between the old string and the new, so concurrent typing in one block is
+kept on both sides. The result passes the same sanitiser as pasted text.
+
+**Why:** the editor does not change, and the one real weakness of block-level co-editing goes. The cost: two people
+changing formatting at the same place can produce markup the sanitiser has to repair, and the caret has to be put
+back when someone else's edit lands in the block being typed in.
+
+**Rejected:** the whole string, last writer wins: simplest, and loses typing on every keystroke of the other.
+
+## D-006. Undo is each person's own (2026-12-17)
+
+**Problem:** offidia undoes by restoring a snapshot of the whole document, which would undo the others' edits too.
+
+**Decision:** Derived (never lose an edit). Undo and redo take back only the edits of the person pressing the key.
+
+**Why:** for one person alone it behaves as offidia's; with two, nobody's work is undone by somebody else.
+
+## D-007. Every edit is kept; history reads as versions (2026-12-17)
+
+**Problem:** offidia keeps whole-page snapshots and thins them out by itself; Titus must not delete on its own.
+
+**Decision:** Owner decision. Every edit is kept with its author and time and is never removed automatically. The
+history of a page shows versions the way Notion does: edits grouped by a pause in editing and by who took part. A
+version can be opened, compared with the present and restored; restoring adds a new version and removes none. Only
+the maintainer's tool shortens history.
+
+**Why:** with every edit kept, a finer view (any moment inside a version) can be added later without changing what
+is stored. The cost: storage grows with every keystroke until the maintainer prunes.
+
+**Rejected:** snapshots at intervals: what happened between two of them is gone for good.
+
+## D-008. An edit is stored before it is acknowledged; old edits move to S3 (2026-12-17)
+
+**Problem:** page data belongs in S3, but S3 cannot append, and edits arrive many times a second.
+
+**Decision:** Derived (never lose an edit). An edit is written to PostgreSQL before the client is told it was
+taken. The older part of a page's edits is sealed into immutable objects in S3; PostgreSQL keeps their index and
+the newest edits.
+
+**Why:** a restart or a crash loses nothing that was acknowledged, and the database does not grow with the history.
+The cost: a page is loaded from two places.
+
+**Rejected:** edits held in memory and flushed to S3 at intervals: a crash loses the interval.
+
+## D-009. One server process, one workspace (2026-12-17)
+
+**Problem:** co-editing needs everyone on a page to meet in one place.
+
+**Decision:** An install runs one server process and holds one workspace; the people on a page meet in that
+process's memory.
+
+**Why:** a team's workspace fits one process, and a second one would need a broker between them. The cost: no
+horizontal scaling and a short interruption on restart, during which clients reconnect.

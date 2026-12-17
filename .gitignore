@@ -1,0 +1,24 @@
+# --- Build outputs ---
+/target/
+/frontend/build/
+/frontend/.svelte-kit/
+/frontend/project.inlang/cache/
+/frontend/src/lib/paraglide/
+/frontend/test-results/
+
+# --- Node ---
+node_modules/
+.pnpm-store/
+*.log
+
+# --- IDE and agents ---
+.vscode/
+.idea/
+*.swp
+*~
+.claude
+.qwen
+
+# --- Env and local data ---
+.env
+/data/

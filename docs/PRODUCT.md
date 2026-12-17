@@ -1,0 +1,47 @@
+# Product
+
+## What Titus is
+
+A workspace of pages one team writes together. One install is one workspace. It stays small: a feature enters only
+when the team misses it, and a feature that offidia has is not thereby a feature Titus needs.
+
+## Principles
+
+Where two of them disagree, the earlier one wins.
+
+| Principle | Means |
+|---|---|
+| Never lose an edit | an edit is acknowledged only once it is stored; on doubt the server refuses instead of dropping or overwriting; nothing is deleted automatically |
+| The editor behaves as offidia's | typing, shortcuts, menus, block handling and the look are offidia's; a departure needs a reason |
+| Everyone edits everything | no permissions, no roles in the web app; a page records who made it and every edit records who made it |
+| Simple before complete | one server process, one workspace, no feature flags, no compatibility code before the first install |
+
+## Who does what
+
+| Who | Reaches Titus through | May |
+|---|---|---|
+| A member | the web app, signed in through the organisation's OIDC provider | read and edit every page, move pages to the trash and back, restore any version |
+| The maintainer | the command line, with access to the database and the object store | delete history and empty the trash; nothing in the web app deletes for good |
+
+## The first version
+
+| Holds | Leaves out, for a later wave |
+|---|---|
+| a page tree: create, rename, move, trash, restore | databases and their views |
+| blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files | Mermaid diagrams, equations, synced blocks, buttons, embeds |
+| links between pages | comments, page templates |
+| live co-editing with the others' cursors | the AI chat |
+| history of every page: who changed what and when, compare, restore | imports from other tools |
+| search over titles and text | reminders and the inbox |
+| export of a page to Markdown | |
+| English and Russian | the other languages of offidia |
+
+Not carried over from offidia at all, because the server replaces them: saving into the HTML file, WebDAV, Dropbox
+and Google Drive saving, the self-update and the mobile wrapper.
+
+## Where things are kept
+
+| What | Where | Why there |
+|---|---|---|
+| members, the page tree, the index of history, the newest edits of each page | PostgreSQL | small, transactional, queried |
+| page content, sealed history, images and files | S3 | large, immutable once written |
