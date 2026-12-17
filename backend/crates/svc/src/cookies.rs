@@ -87,15 +87,23 @@ impl Cookies {
     }
 }
 
-/// The value of the cookie `name` out of the `Cookie` header, if any. axum carries no cookie parser, and
-/// splitting on `;` and `=` is the whole of what a cookie jar sends back.
+/// The value of the cookie `name` out of the request's `Cookie` headers, if any. axum carries no cookie
+/// parser, and splitting on `;` and `=` is the whole of what a cookie jar sends back.
+///
+/// Every `Cookie` header counts — several headers together are the one jar — and each pair is read from
+/// bytes: a pair that is not valid UTF-8 skips itself while the search moves on, so a foreign cookie
+/// carrying a non-ASCII byte can neither take its header down nor hide the cookie that rides beside it.
 pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
-    headers
-        .get(header::COOKIE)?
-        .to_str()
-        .ok()?
-        .split(';')
-        .filter_map(|pair| pair.split_once('='))
-        .find(|(key, _)| key.trim() == name)
-        .map(|(_, value)| value.trim().to_string())
+    headers.get_all(header::COOKIE).iter().flat_map(|header| header.as_bytes().split(|byte| *byte == b';')).find_map(
+        |pair| {
+            // `splitn`, not `split_once`: the pair's first `=` divides, everything after it is the value.
+            let mut parts = pair.splitn(2, |byte| *byte == b'=');
+            let key = parts.next()?.trim_ascii();
+            let value = parts.next()?.trim_ascii();
+            if key != name.as_bytes() {
+                return None;
+            }
+            std::str::from_utf8(value).ok().map(str::to_string)
+        },
+    )
 }

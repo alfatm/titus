@@ -8,8 +8,8 @@ use crate::caller_tests::closed_state;
 use crate::{Cookies, State, safe_return_to};
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::{HeaderMap, HeaderName, StatusCode};
 use axum::http::header::{self, COOKIE, LOCATION};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::get as route_get;
 use erris::be;
@@ -139,6 +139,61 @@ fn the_cookie_builders_differ_from_the_plain_ones_only_by_prefix_and_secure() ->
     )?;
     be::eq!(Cookies::for_public_url("http://titus.example").session_name(), "titus_session", "http is not secure")?;
     be::eq!(Cookies::for_public_url("htt").session_name(), "titus_session", "a short URL is simply not https")?;
+    Ok(())
+}
+
+/// Every `Cookie` header is the jar, and a pair that is not valid UTF-8 skips itself instead of taking
+/// its header down: the session cookie riding in a second `Cookie` header is found, and a non-ASCII pair
+/// beside it — one `to_str` of the whole header would refuse that header — does not hide it.
+///
+/// Mutation this catches: reading `get` instead of `get_all` — a jar that splits its cookies over two
+/// headers is signed out mid-flight; or converting a header to text whole — one foreign cookie with a
+/// non-ASCII byte erases the session cookie sharing its header, and the person is anonymously bounced.
+#[test]
+fn every_cookie_header_is_the_jar_and_one_bad_pair_skips_itself() -> erris::Result<()> {
+    let cookies = Cookies::for_public_url(PUBLIC);
+
+    // The session cookie beside a pair whose value is not valid UTF-8: as text the header is unreadable.
+    let mut together = HeaderMap::new();
+    together.append(
+        COOKIE,
+        be::ok!(HeaderValue::from_bytes(b"junk=\xff\xfe; titus_session=tok3n"), "the first header builds")?,
+    );
+    be::eq!(cookies.session_value(&together).as_deref(), Some("tok3n"), "the bad pair skips itself, not the cookie")?;
+
+    // The session cookie only in a second `Cookie` header; the first carries a corrupt pair alone.
+    let mut split = HeaderMap::new();
+    split.append(COOKIE, be::ok!(HeaderValue::from_bytes(b"junk=\xff\xfe"), "the corrupt header builds")?);
+    split.append(COOKIE, HeaderValue::from_static("titus_oidc_flow=v1; titus_session=tok4n"));
+    be::eq!(cookies.session_value(&split).as_deref(), Some("tok4n"), "the second header is the jar too")?;
+    be::eq!(cookies.flow_value(&split).as_deref(), Some("v1"), "and the flow cookie is read from it as well")?;
+
+    // An unknown pair that is not text never ends the search either: the cookie after it still answers.
+    let mut after = HeaderMap::new();
+    after
+        .append(COOKIE, be::ok!(HeaderValue::from_bytes(b"other=\xc3\x28; titus_session=tok5n"), "the header builds")?);
+    be::eq!(cookies.session_value(&after).as_deref(), Some("tok5n"), "a corrupt unknown pair hides nothing")?;
+    Ok(())
+}
+
+/// The cookie-name guard in its https direction: an install at an https public URL reads only the
+/// `__Host-` names — a plain `titus_session` cookie, which a sibling domain can plant, names no session
+/// there; the prefixed one does.
+///
+/// Mutation this catches: reading either name on either install — the sibling-domain cookie planted as
+/// `titus_session` would open the API on an install that promised to read only its prefixed name.
+#[test]
+fn the_https_install_reads_only_the_prefixed_cookie_names() -> erris::Result<()> {
+    let https = Cookies::for_public_url("https://titus.example");
+    let mut plain = HeaderMap::new();
+    plain.append(COOKIE, HeaderValue::from_static("titus_session=tok3n; titus_oidc_flow=v1"));
+    be::none!(https.session_value(&plain).as_deref(), "the plain session name is not the https install's")?;
+    be::none!(https.flow_value(&plain).as_deref(), "nor is the plain flow name")?;
+
+    let mut prefixed = HeaderMap::new();
+    prefixed.append(COOKIE, HeaderValue::from_static("__Host-titus_session=tok3n; __Host-titus_oidc_flow=v1"));
+    be::eq!(https.session_value(&prefixed).as_deref(), Some("tok3n"), "the prefixed session name is")?;
+    be::eq!(https.flow_value(&prefixed).as_deref(), Some("v1"), "and so is the prefixed flow name")?;
     Ok(())
 }
 
