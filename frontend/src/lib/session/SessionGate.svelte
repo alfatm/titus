@@ -5,7 +5,8 @@
 
 	- The member arrives: it goes down through context (`session.svelte.ts`) and the children render.
 	- `unauthorized` arrives: no session stands behind this browser, so it is sent to the sign-in page, with the
-	  address it came to the gate on kept in `return_to` for the way back.
+	  address it came to the gate on kept in `return_to` for the way back — unless a page open under the gate
+	  holds an unsaved edit: then the gate holds instead (below).
 	- Anything else arrives: that is the server failing, not the session, and signing in again would not move it.
 	  A line in offidia's empty-state tone says so, and the button under it asks the same question again.
 
@@ -13,6 +14,12 @@
 	member they had: taking the page down over a blip would throw away whatever is open in it. Only an
 	`unauthorized` answer, to `whoami` or to any other call, ends the page — any other call answering
 	`unauthorized` makes the gate ask `whoami` again, so a session that expired mid-use reaches the sign-in page.
+
+	An `unauthorized` answer with an unsaved edit in the tab holds the page instead of ending it: an edit the
+	server has not stored lives only in this tab, and unmounting would throw it away with no warning. The
+	children stay up with the member they had, under a banner that asks the person to sign in in a new tab; the
+	banner's button asks `whoami` again, and when a member answers, every page that held edits is told to send
+	them. Another `unauthorized` while held keeps holding — the sign-in in the other tab may still be on its way.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
@@ -21,6 +28,7 @@
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { anyUnsaved, signedInAgain } from './unsaved';
 	import { noSession, provideMember, whoamiOptions } from './session.svelte';
 
 	let { children }: { children: Snippet } = $props();
@@ -37,6 +45,29 @@
 	let refused = $derived(noSession(whoami.error));
 	let signedIn = $derived(whoami.data !== undefined && refused === null);
 	let unreachable = $derived(whoami.data === undefined && whoami.status === 'error' && refused === null);
+
+	// The way the sign-in link and the redirect take this very address for the return.
+	const returnTo = $derived(
+		`/sign-in?return_to=${encodeURIComponent(page.url.pathname + page.url.search)}`
+	);
+
+	// The hold, decided the moment an `unauthorized` answer lands: `$derived`, not an effect that acts after
+	// the render, so a page with unsaved edits never unmounts for a tick in between. `held` is sticky while
+	// the gate holds: a page that lets go of its edit mid-hold keeps the page up until a member answers.
+	let held = $state(false);
+	let holding = $derived(refused !== null && whoami.data !== undefined && (held || anyUnsaved()));
+	$effect(() => {
+		if (holding) held = true;
+	});
+
+	// Signed in again (the banner's button asked, and a member answered): the hold is over, and the pages that
+	// held edits are told to send them — once, not on every later answer.
+	$effect(() => {
+		if (held && whoami.data !== undefined && refused === null) {
+			held = false;
+			signedInAgain();
+		}
+	});
 
 	// Any other call answering `unauthorized` means the session may have died: ask `whoami`, whose answer decides.
 	// `whoami`'s own failures are left out — they are already the gate's to read, and re-asking would loop.
@@ -59,18 +90,23 @@
 		};
 	});
 
-	// No session: off to the sign-in page, with this very address for the way back. `replaceState` — the gate
-	// was never a place anyone could return to. While the browser travels, the gate renders nothing.
+	// No session, and nothing unsaved to keep: off to the sign-in page, with this very address for the way
+	// back. `replaceState` — the gate was never a place anyone could return to. While the browser travels, the
+	// gate renders nothing. While the tab holds an unsaved edit the banner stands in its place instead.
 	$effect(() => {
-		if (refused) {
-			void goto(`/sign-in?return_to=${encodeURIComponent(page.url.pathname + page.url.search)}`, {
-				replaceState: true
-			});
-		}
+		if (refused && !holding) void goto(returnTo, { replaceState: true });
 	});
 </script>
 
-{#if signedIn}
+{#if holding}
+	<p class="held" role="alert">
+		{m.session_ended_held()}
+		<a class="again-link" href={returnTo} target="_blank" rel="noopener">{m.signin_button()}</a>
+		<button class="again" type="button" onclick={() => void whoami.refetch()}>{m.session_signed_in_again()}</button>
+	</p>
+{/if}
+
+{#if signedIn || holding}
 	{@render children()}
 {:else if unreachable}
 	<div class="unreachable">
@@ -102,5 +138,44 @@
 		font-size: 13.5px;
 		text-align: center;
 		line-height: 1.6;
+	}
+
+	/* A strip floating at the foot of the window, over the page it holds: the app frame is exactly the
+	   viewport high, so anything in the flow would push it past the bottom; the top-left corner is the
+	   sidebar toggle's. */
+	.held {
+		position: fixed;
+		bottom: 16px;
+		left: 50%;
+		z-index: 50;
+		transform: translateX(-50%);
+		max-width: min(640px, calc(100vw - 32px));
+		margin: 0;
+		padding: 8px 14px;
+		color: var(--fg);
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: var(--shadow);
+		font-size: 13.5px;
+		text-align: center;
+		line-height: 1.6;
+	}
+
+	.again-link {
+		margin-inline-start: 8px;
+		color: inherit;
+		text-decoration: underline;
+	}
+
+	.again {
+		margin-inline-start: 8px;
+		padding: 2px 10px;
+		font: inherit;
+		color: var(--fg);
+		background: var(--hover);
+		border: none;
+		border-radius: 5px;
+		cursor: pointer;
 	}
 </style>

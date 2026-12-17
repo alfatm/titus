@@ -12,6 +12,7 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
+	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
@@ -22,7 +23,17 @@
 	// this view under `{#key}` — and the deps stand for the life of the connection.
 	// svelte-ignore state_referenced_locally
 	const live = new LivePage(id, deps);
-	onDestroy(() => live.destroy());
+
+	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
+	// instead of taking it down, and it reconnects (a `reconnect()` that does nothing unless the page stopped
+	// `signed-out`) once the member is signed in again. Both answers are released when the view is destroyed.
+	const releaseUnsaved = holdUnsaved(() => live.unsaved());
+	const releaseSignedIn = onSignedInAgain(() => live.reconnect());
+	onDestroy(() => {
+		live.destroy();
+		releaseUnsaved();
+		releaseSignedIn();
+	});
 
 	/** The tab's title: the document's, or the placeholder while it is empty, kept live. */
 	const headTitle = $derived(live.title === '' ? m.editor_ph_title() : live.title);

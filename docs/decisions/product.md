@@ -59,6 +59,21 @@ impossible; password accounts of Titus's own — the owner chose single sign-in 
 e-mail — there is no account to link before the first sign-in, and a provider that lets people set their own
 e-mail would hand accounts to whoever types one.
 
+**An ended session and unsaved edits.** Owner decision. When the session ends while an open page still holds
+an edit the server has not stored, the page stays on screen instead of being taken to the sign-in page: a
+banner above it says the session has ended and asks the person to sign in in a new tab and come back; once
+the member is signed in again, the page sends its edits. Signing out from a tab that holds such an edit is
+asked for first, and a "no" changes nothing.
+
+**Why:** an edit the server has not stored lives only in that browser tab — nothing is kept offline — so
+taking the page down when the session ends takes the edit down with it, past any way back. The cost: while a
+page is held, the tab shows a member whose session is over, and its calls fail until the person signs in
+again.
+
+**Rejected:** taking the page down as before — the unsaved edit goes with it; keeping edits in the browser's
+own storage — a new store, and data left behind on shared machines; the leave warning alone — taking a page
+down is not a navigation, and passes the warning by.
+
 ## D-012. The tree orders itself with fractional keys; the trash only hides (2026-12-17)
 
 **Problem:** members must be able to create, reorder, nest and trash pages without two of them fighting over

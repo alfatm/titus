@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api';
 import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import SessionGateProbe from '#lib/test-support/SessionGateProbe.svelte';
+import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 import SessionGate from './SessionGate.svelte';
 
 const fetchStub = vi.hoisted(() => vi.fn());
@@ -28,6 +29,15 @@ vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/p/abc?x=1'
 
 /** What the gate's children look like to this test: a line, present or absent. */
 const gated = createRawSnippet(() => ({ render: () => '<p class="gated">behind the gate</p>' }));
+
+// The `#lib/session/unsaved` module stays real here: a page registers through `holdUnsaved` and `onSignedInAgain`
+// exactly as the live view does. `release` records each so the `afterEach` lets go of everything a test
+// registered — the registry is module state, and a leftover entry would hold a later test's gate.
+const release: Array<() => void> = [];
+
+function holdPage(unsaved: boolean): void {
+	release.push(holdUnsaved(() => unsaved));
+}
 
 function answerWith(member: Record<string, unknown>): void {
 	fetchStub.mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: member }) } as Response);
@@ -61,6 +71,7 @@ describe('SessionGate', () => {
 	});
 
 	afterEach(() => {
+		for (const off of release.splice(0)) off();
 		cleanup();
 	});
 
@@ -158,6 +169,66 @@ describe('SessionGate', () => {
 
 		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1', { replaceState: true }));
 		expect(view.container.querySelector('.member-probe')).toBeNull();
+	});
+
+	it('holds a page that waits on an unsaved edit, banner over it instead of a redirect', async () => {
+		// Mutation: holding dropped — the children unmount and the unsaved edit in them is gone; holding
+		// decided in an effect after the render — the children are already down for a tick, which is the
+		// same loss; the sign-in link loses `target="_blank"` — signing in replaces the page it must keep.
+		const { client, view } = await signedIn();
+		holdPage(true);
+		refuseWith(401, 'unauthorized');
+		// Every node taken out of the gate while the refusal lands: the children must not be among them,
+		// not even for a tick.
+		const removed: Node[] = [];
+		const watch = new MutationObserver((records) => records.forEach((r) => removed.push(...r.removedNodes)));
+		watch.observe(view.container, { childList: true, subtree: true });
+		await client.refetchQueries();
+		await waitFor(() => expect(view.container.querySelector('.held')).not.toBeNull());
+		watch.disconnect();
+		const probeRemoved = removed.filter(
+			(node) => node instanceof Element && (node.matches('.member-probe') || node.querySelector('.member-probe') !== null)
+		);
+		expect(probeRemoved).toHaveLength(0);
+		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
+		expect(view.container.querySelector('.held')?.getAttribute('role')).toBe('alert');
+		const link = view.container.querySelector('.held a');
+		expect(link?.getAttribute('href')).toBe('/sign-in?return_to=%2Fp%2Fabc%3Fx%3D1');
+		expect(link?.getAttribute('target')).toBe('_blank');
+		expect(gotoStub).not.toHaveBeenCalled();
+	});
+
+	it('keeps holding through another refusal, and the sign-in answer sends the held page again', async () => {
+		// Mutation: the second refusal navigates — the page dies while the person is still signing in in
+		// the new tab; the banner's button refetches nothing — the hold can never lift; `signedInAgain`
+		// not called, or called on every member answer — a page that reconnects once per `whoami`.
+		const { client, view } = await signedIn();
+		holdPage(true);
+		let again = 0;
+		release.push(onSignedInAgain(() => (again += 1)));
+		refuseWith(401, 'unauthorized');
+		await client.refetchQueries();
+
+		const button = await waitFor(() => view.getByRole('button', { name: 'I have signed in' }));
+		await fireEvent.click(button);
+		// The sign-in in the other tab has not happened yet: the same answer, and the hold stays.
+		await waitFor(() => expect(fetchStub).toHaveBeenCalledTimes(3));
+		expect(gotoStub).not.toHaveBeenCalled();
+		expect(view.container.querySelector('.held')).not.toBeNull();
+		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
+
+		answerWith({ id: 'm1', name: 'Ada Lovelace' });
+		await fireEvent.click(button);
+		await waitFor(() => expect(view.container.querySelector('.held')).toBeNull());
+		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
+		await waitFor(() => expect(again).toBe(1));
+
+		// A later, changed member answer (a rename) calls the callback no further time: the hold was lifted
+		// once and for all.
+		answerWith({ id: 'm1', name: 'Ada King' });
+		await client.refetchQueries();
+		await waitFor(() => expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada King'));
+		expect(again).toBe(1);
 	});
 
 	it('asks whoami again when another call answers unauthorized', async () => {
