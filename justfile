@@ -32,8 +32,8 @@ test *args:
 
 # The tests that need a database: starts the test server, then runs the `#[ignore = "database"]` tests against it.
 # Pass nextest arguments to select, e.g. `just test-db -p db`; a bare `just test-db` is refused by just itself,
-# so an empty selection cannot silently run every ignored test. A selection holding no database test at all
-# (`just test-db -p testkit`) passes rather than errors — those tests ran under plain `just test`.
+# so an empty selection cannot silently run every ignored test, and a selection that matches no database test
+# fails instead of passing on nothing.
 test-db +args:
     docker compose --profile test up -d --wait postgres-test
     TITUS_TEST_DATABASE_URL=postgres://titus:titus_test_password@127.0.0.1:5434/postgres cargo nextest run --run-ignored ignored-only {{args}}

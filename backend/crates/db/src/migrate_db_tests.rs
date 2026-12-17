@@ -80,24 +80,28 @@ async fn two_files_apply_in_order_and_a_second_run_applies_nothing() -> erris::R
 
 #[tokio::test]
 #[ignore = "database"]
-async fn a_file_whose_second_statement_fails_applies_nothing_of_itself() -> erris::Result<()> {
+async fn a_file_whose_record_fails_applies_nothing_of_itself() -> erris::Result<()> {
     let dir = be::ok!(tempfile::tempdir(), "a scratch migrations directory")?;
-    // The second statement fails on a table that does not exist; the first stands or falls with the file.
+    // The file's own statements succeed; the engine's record of it is refused by a trigger the file installs. Only
+    // a transaction over both takes the file's table back: the server alone would have kept it.
     write_migrations(
         dir.path(),
         &[(
             "00001_split.sql",
             "CREATE TABLE half_first (id integer); \
-             CREATE TABLE half_second (id integer REFERENCES absent_table (id));",
+             CREATE FUNCTION refuse_record() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN RAISE EXCEPTION 'no record'; END $$; \
+             CREATE TRIGGER refuse_record BEFORE INSERT ON schema_migrations \
+             FOR EACH ROW EXECUTE FUNCTION refuse_record();",
         )],
     )?;
     let database = Database::empty().await?;
     let pool = database.pool();
 
-    let refused = be::err!(migrate(pool, dir.path()).await, "the file whose second statement must fail")?;
+    let refused = be::err!(migrate(pool, dir.path()).await, "the file whose record is refused")?;
     drop(refused);
     let half = be::ok!(table_exists(pool, "half_first").await, "asking after the failed file")?;
-    be::sure!(!half, "the statement before the failure is rolled back with the whole file")?;
+    be::sure!(!half, "the file's own table goes with the record that failed")?;
     let recorded = be::ok!(version_recorded(pool, 1).await, "asking the record after the failed file")?;
     be::sure!(!recorded, "a file that applied nothing records no version")?;
     Ok(())

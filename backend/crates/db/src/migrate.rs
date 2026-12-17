@@ -10,8 +10,9 @@
 //! edit in place would otherwise be skipped as applied, and the database would run on a schema the files no longer
 //! describe.
 //!
-//! Two runs at once do not collide: each file's transaction takes one advisory lock and looks again for its version,
-//! so the run that waited skips what the other applied.
+//! Two runs at once do not collide: making the engine's own table and applying each file happen under one advisory
+//! lock, and a file's transaction looks again for its version, so the run that waited skips what the other applied.
+//! A `status` waits out the file a run is applying and reports it applied.
 //!
 //! Every entry point refuses a PostgreSQL older than [`MIN_SERVER_VERSION_NUM`].
 
@@ -113,7 +114,7 @@ pub struct Status {
     pub pending: Vec<String>,
 }
 
-/// Reports [`Status`] without applying anything; the only write is the idempotent `CREATE TABLE IF NOT EXISTS`, so a
+/// Reports [`Status`] without applying anything; the only write is the engine's own table, made when absent, so a
 /// fresh database answers "everything pending" rather than an error.
 pub async fn status(pool: &PgPool, dir: &Path) -> erris::Result<Status> {
     let mut conn = pool.acquire().await?;

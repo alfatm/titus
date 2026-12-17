@@ -83,7 +83,7 @@ impl Drop for Database {
     /// reported, never panicked: the test has already given its verdict, and the tmpfs server forgets everything
     /// with the container anyway.
     fn drop(&mut self) {
-        let dropping = Dropping::start(&self.server_url, &self.name, self.pool.clone());
+        let dropping = Dropping::start(&self.server_url, &self.name);
         let in_runtime = tokio::runtime::Handle::try_current();
         if in_runtime.is_err() {
             dropping.wait();
@@ -94,10 +94,12 @@ impl Drop for Database {
         // libtest joins a test's thread only after its runtime is gone and before the process exits, so the wait
         // runs when there is nothing left to freeze and the drop still finishes.
         let mut unqueued = Some(dropping);
-        let queued = PENDING_DROPS.try_with(|pending| {
-            pending.0.borrow_mut().extend(unqueued.take());
-        });
-        let _ = queued;
+        // A thread already tearing its locals down refuses the queue; the wait then runs here, below.
+        PENDING_DROPS
+            .try_with(|pending| {
+                pending.0.borrow_mut().extend(unqueued.take());
+            })
+            .ok();
         let not_queued = unqueued.take();
         if let Some(dropping) = not_queued {
             dropping.wait();
@@ -129,7 +131,7 @@ struct Dropping {
 }
 
 impl Dropping {
-    fn start(server_url: &str, name: &str, pool: PgPool) -> Self {
+    fn start(server_url: &str, name: &str) -> Self {
         let server_url = server_url.to_owned();
         let name = name.to_owned();
         // Ours, `[a-z0-9_]` (`database_name`), so safe to splice into the statement, which takes no parameter.
@@ -137,7 +139,6 @@ impl Dropping {
         let thread = std::thread::Builder::new().spawn(move || -> std::result::Result<(), erris::Report> {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
             runtime.block_on(async move {
-                pool.close().await;
                 let admin = PgPoolOptions::new().max_connections(1).connect(&server_url).await?;
                 let dropped = sqlx::query(AssertSqlSafe(statement)).execute(&admin).await;
                 admin.close().await;
@@ -208,16 +209,36 @@ fn database_name() -> String {
     format!("{DB_PREFIX}{}", uuid::Uuid::new_v4().simple())
 }
 
-/// Whether two PostgreSQL URLs name one server, for the refusal of the development server: equal host and equal
-/// port, credentials and database left out. A URL that does not parse names no server.
+/// Whether two PostgreSQL URLs name one server, for the refusal of the development server: equal ports, and hosts
+/// that are equal or of which either is this machine under any of its names (`localhost`, a loopback address, a
+/// socket), credentials and database left out. A URL that does not parse names no server.
 pub(crate) fn same_server(a: &str, b: &str) -> bool {
     let server = |url: &str| {
         let options: PgConnectOptions = url.parse().ok()?;
-        Some((options.get_host().to_ascii_lowercase(), options.get_port()))
+        let host = options.get_host().to_ascii_lowercase();
+        let local = options.get_socket().is_some() || is_this_machine(&host);
+        Some((host, local, options.get_port()))
     };
     match (server(a), server(b)) {
-        (Some(left), Some(right)) => left == right,
+        (Some((left, left_local, left_port)), Some((right, right_local, right_port))) => {
+            left_port == right_port && (left == right || (left_local && right_local))
+        }
         _ => false,
+    }
+}
+
+/// Whether a PostgreSQL host names this machine: see [`same_server`].
+fn is_this_machine(host: &str) -> bool {
+    if host == "localhost" || host.ends_with(".localhost") || host.starts_with('/') || host.starts_with("%2f") {
+        return true;
+    }
+    let address = host.trim_start_matches('[').trim_end_matches(']');
+    match address.parse::<std::net::IpAddr>() {
+        std::result::Result::Ok(std::net::IpAddr::V4(v4)) => v4.is_loopback() || v4.is_unspecified(),
+        std::result::Result::Ok(std::net::IpAddr::V6(v6)) => {
+            v6.is_loopback() || v6.is_unspecified() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+        }
+        std::result::Result::Err(_) => false,
     }
 }
 
