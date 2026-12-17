@@ -20,7 +20,7 @@ CREATE TABLE edits (
     page_id   uuid        NOT NULL,
     seq       bigint      NOT NULL CHECK (seq > 0),
     author_id uuid        NOT NULL REFERENCES users (id),
-    at        timestamptz NOT NULL DEFAULT now(),
+    at        timestamptz NOT NULL,
     payload   bytea       NOT NULL,
     PRIMARY KEY (page_id, seq)
 );

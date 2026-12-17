@@ -31,6 +31,9 @@ pub enum Error {
     /// The index names an object the store does not have.
     #[error("page {page}: the index names segment object `{object_key}`, which the store does not have")]
     SegmentMissing { page: PageId, object_key: String },
+    /// The walk ended before the page's head: edits the head says were stored are in neither place.
+    #[error("page {page}: the history ends at sequence {through}, but the page's head says {head} edits were stored")]
+    Truncated { page: PageId, head: i64, through: i64 },
     /// An object's bytes are not what was sealed (checksum or framing).
     #[error("page {page}: segment object `{object_key}` does not hold what was sealed into it")]
     SegmentCorrupt { page: PageId, object_key: String },
@@ -80,9 +83,10 @@ pub struct PgJournal<S: ObjectStore> {
 }
 
 impl<S: ObjectStore> PgJournal<S> {
-    /// A journal over `pool`, sealing into `store` under `limits`. The pool is shared: a seal borrows one
-    /// connection for its whole run (its advisory lock lives on it) and never asks for a second, so a pool
-    /// full of waiting sealers cannot starve the sealer holding the lock.
+    /// A journal over `pool`, sealing into `store` under `limits`. The pool is shared with appends: a seal
+    /// holds one connection for its whole run (its advisory lock lives on it), including while it waits for
+    /// the lock and for the object store. Whoever schedules seals runs them one at a time, or a store that
+    /// hangs lets waiting sealers take every connection and appends stop being acknowledged.
     pub fn new(pool: PgPool, store: Arc<S>, limits: SealLimits) -> Self {
         Self { pool, store, limits }
     }
@@ -104,10 +108,13 @@ impl<S: ObjectStore> PgJournal<S> {
     /// Seals the oldest unsealed edits of the page into one segment, at most `max_segment_bytes` of payload
     /// (always at least one edit). `None` when the page has no unsealed edit.
     ///
-    /// The object is written and read back before anything is deleted, and only then do the index row and
-    /// the delete commit — together, or not at all. A failure anywhere leaves every row exactly where it
-    /// was; an object an aborted seal left behind is harmless, because the key is derived from the run it
-    /// holds and the retry writes the same bytes under it.
+    /// The run must continue the page's sealed history without a hole, or the seal refuses with
+    /// [`Error::Gap`] and touches nothing: an object indexed over a hole could never be read back. The
+    /// object is written and read back before anything is deleted, and only then do the index row and the
+    /// delete commit — together, or not at all. A failure anywhere leaves every row exactly where it was. An
+    /// object an aborted seal left behind is never indexed and never read; a retry of the same run writes
+    /// the same bytes under the same key, while a retry after more edits arrived seals a longer run under a
+    /// new key and leaves the old object unused in the store.
     pub async fn seal(&self, page: PageId) -> erris::Result<Option<Sealed>> {
         // The per-page advisory lock spans the whole operation: two sealers of one page never read the
         // same rows and never race each other's delete, and sealers of other pages never wait.
@@ -125,6 +132,16 @@ impl<S: ObjectStore> PgJournal<S> {
             page_lock.release_now().await?;
             return Ok(None);
         };
+
+        // The run must start right after the page's last sealed edit and run without a hole: rows the walk
+        // refuses stay where they are, for an operator to look at.
+        let sealed_through: Option<i64> =
+            sqlx::query_scalar(SEALED_THROUGH).bind(page.0).fetch_one(&mut *page_lock).await?;
+        let mut expected = sealed_through.unwrap_or(0).checked_add(1).ok_or_report("the sealed run passes bigint")?;
+        for row in &rows {
+            let advanced = walk(expected, row.seq, page)?;
+            expected = advanced;
+        }
 
         let key = object_key(page, first_seq, last_seq);
         let object = segment::encode(&rows)?;
@@ -184,6 +201,7 @@ impl<S: ObjectStore> PgJournal<S> {
         let mut tx = self.pool.begin_with(SNAPSHOT_BEGIN).await?;
         let segments: Vec<SegmentIndex> = sqlx::query_as(SEGMENTS_OF).bind(page.0).fetch_all(&mut *tx).await?;
         let edits: Vec<(i64, Vec<u8>)> = sqlx::query_as(EDITS_OF).bind(page.0).fetch_all(&mut *tx).await?;
+        let head: Option<i64> = sqlx::query_scalar(HEAD_OF).bind(page.0).fetch_optional(&mut *tx).await?;
         tx.commit().await?;
 
         // Segments are read after the snapshot closed, never inside it: they are immutable and nothing
@@ -203,6 +221,13 @@ impl<S: ObjectStore> PgJournal<S> {
             let advanced = walk(expected, seq, page)?;
             expected = advanced;
             updates.push(payload);
+        }
+        // A walk without a hole can still stop short: the newest rows, or everything, lost. The head is
+        // the number of edits ever acknowledged, so the walk must end exactly there.
+        let through = expected.checked_sub(1).ok_or_report("the walk starts at 1")?;
+        let head = head.unwrap_or(0);
+        if through != head {
+            return Err(Error::Truncated { page, head, through }.into());
         }
         Ok(updates)
     }
@@ -297,11 +322,19 @@ const NEXT_SEQ: &str = "
     RETURNING last_seq
 ";
 
-/// One edit as taken: `at` is the database's own instant, not a client's claim.
+/// One edit as taken: `at` is the database's own instant, not a client's claim, read after the head row's
+/// lock was granted (`clock_timestamp()`, not the transaction's start), so a page's edit times follow its
+/// sequence numbers.
 const INSERT_EDIT: &str = "
-    INSERT INTO edits (page_id, seq, author_id, payload)
-    VALUES ($1, $2, $3, $4)
+    INSERT INTO edits (page_id, seq, author_id, at, payload)
+    VALUES ($1, $2, $3, clock_timestamp(), $4)
 ";
+
+/// The page's head: how many edits were ever acknowledged for it.
+const HEAD_OF: &str = "SELECT last_seq FROM page_heads WHERE page_id = $1";
+
+/// The last sealed edit of the page, `NULL` when nothing is sealed yet.
+const SEALED_THROUGH: &str = "SELECT max(last_seq) FROM segments WHERE page_id = $1";
 
 /// The segment index of one page, oldest run first.
 const SEGMENTS_OF: &str = "

@@ -4,6 +4,7 @@
 //! under `just test-db`. Ordering comes from gates and joins — no test depends on a sleep.
 
 use crate::pg::Error;
+use crate::segment::{self, Record};
 use crate::test_store::TestStore;
 use crate::{PgJournal, SealLimits};
 use erris::be;
@@ -50,6 +51,18 @@ async fn segment_rows(pool: &PgPool, page: PageId) -> erris::Result<Vec<(i64, i6
     .fetch_all(pool)
     .await?;
     Ok(rows)
+}
+
+/// The page's unsealed edits as the segment format holds them: number, author, time, payload.
+async fn edit_records(pool: &PgPool, page: PageId) -> erris::Result<Vec<Record>> {
+    let rows: Vec<(i64, uuid::Uuid, i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT seq, author_id, (extract(epoch FROM at) * 1000000)::bigint, payload \
+         FROM edits WHERE page_id = $1 ORDER BY seq",
+    )
+    .bind(page.0)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(seq, author, at_us, payload)| Record { seq, author, at_us, payload }).collect())
 }
 
 /// The head number the page stands at, if it has ever been appended to.
@@ -185,6 +198,11 @@ async fn sealing_moves_the_rows_into_an_object_the_index_describes() -> erris::R
         be::ok!(journal.append(page, author, update).await, "an append answers")?;
     }
     let before = be::ok!(journal.load(page).await, "loading before the seal")?;
+    let records = be::ok!(edit_records(pool, page).await, "reading the rows with their authors and times")?;
+    be::sure!(
+        records.iter().zip(records.iter().skip(1)).all(|(older, newer)| older.at_us <= newer.at_us),
+        "edit times follow their numbers"
+    )?;
 
     let answer = be::ok!(journal.seal(page).await, "the seal answers")?;
     let sealed = be::some!(answer, "the page's three edits were sealed")?;
@@ -206,6 +224,21 @@ async fn sealing_moves_the_rows_into_an_object_the_index_describes() -> erris::R
     be::eq!(row.3, object.len() as i64, "its `bytes` is the stored object's length")?;
     let sum = blake3::hash(&object).to_hex().to_string();
     be::eq!(row.4.as_str(), sum.as_str(), "its `checksum` is the stored object's")?;
+
+    // Mutation: a seal that writes a nil author or a zero time, or swaps the columns it reads, still loads
+    // the same payloads; only the object's own records show it.
+    let held = be::ok!(segment::decode(&object, page, &want_key, 1, 3), "the stored object decodes")?;
+    be::eq!(&held, &records, "the object holds every edit's number, author, time and payload as stored")?;
+    let times: (i64, i64) = sqlx::query_as(
+        "SELECT (extract(epoch FROM first_at) * 1000000)::bigint, (extract(epoch FROM last_at) * 1000000)::bigint \
+         FROM segments WHERE page_id = $1",
+    )
+    .bind(page.0)
+    .fetch_one(pool)
+    .await?;
+    let first = be::some!(records.first(), "the first edit")?;
+    let last = be::some!(records.last(), "the last edit")?;
+    be::eq!(times, (first.at_us, last.at_us), "the index's times are the run's first and last edit times")?;
 
     let after = be::ok!(journal.load(page).await, "loading after the seal")?;
     be::eq!(&after, &before, "the same updates in the same order as before the seal")?;
@@ -384,11 +417,12 @@ async fn loads_before_during_and_after_a_seal_answer_the_same_history() -> erris
     let answer = be::ok!(journal.seal(page).await, "the first seal answers")?;
     let first_run = be::some!(answer, "it sealed the oldest pair")?;
 
-    // A second seal, held at its put: while it waits, a load takes its snapshot — seeing the first run's
-    // object and the not-yet-deleted edits — and is then held at fetching that object. Only after the
-    // held seal commits does the load read from the store: in a journal that read its two queries
-    // outside one snapshot, those edits would by then be gone from `edits` and absent from the index it
-    // read.
+    // A second seal, held at its put: while it waits, a load reads the index and the not-yet-deleted
+    // edits, and is then held at fetching the first run's object. The held seal commits before that fetch
+    // passes: a load that read the rows lazily, after its fetches, would find them gone from `edits` and
+    // absent from the index it read. (Both of the load's queries finish before the seal commits, so this
+    // test does not prove the snapshot; a commit landing between them is caught by the head check, which
+    // refuses the short walk — see `a_history_that_stops_short_of_its_head_is_refused`.)
     let gate = be::ok!(store.hold_puts().await, "the test holds the store's put door")?;
     let mut put_arrivals = store.put_arrivals();
     let sealing_journal = Arc::clone(&journal);
@@ -584,5 +618,71 @@ async fn the_same_update_appended_twice_is_stored_twice() -> erris::Result<()> {
     be::some!(answer, "and seals both")?;
     let loaded = be::ok!(journal.load(page).await, "loading through the object")?;
     be::eq!(&loaded, &vec![update.clone(), update], "it still loads twice")?;
+    Ok(())
+}
+
+/// The newest rows lost (by hand here) leave a history without a hole that simply stops short; the page's
+/// head still says how many edits were acknowledged, so the load refuses instead of answering less.
+/// Mutation: dropping the head check — the load answers three updates for a page that stored four.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_history_that_stops_short_of_its_head_is_refused() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
+
+    let page = PageId::generate();
+    for n in 1..=4u8 {
+        be::ok!(journal.append(page, author, &blob(n, 10)).await, "an append answers")?;
+    }
+    sqlx::query("DELETE FROM edits WHERE page_id = $1 AND seq = 4").bind(page.0).execute(pool).await?;
+    let report = be::err!(journal.load(page).await, "a load whose newest row was deleted by hand")?;
+    be::sure!(
+        matches!(report.unwrap_ref::<Error>(), Some(Error::Truncated { page: p, head: 4, through: 3 }) if *p == page),
+        "…names where it stops and what the head says, got {report:?}"
+    )?;
+
+    let emptied = PageId::generate();
+    be::ok!(journal.append(emptied, author, &blob(9, 10)).await, "an append answers")?;
+    sqlx::query("DELETE FROM edits WHERE page_id = $1").bind(emptied.0).execute(pool).await?;
+    let report = be::err!(journal.load(emptied).await, "a load of a page whose every row was deleted by hand")?;
+    be::sure!(
+        matches!(report.unwrap_ref::<Error>(), Some(Error::Truncated { head: 1, through: 0, .. })),
+        "…is refused, not answered as an empty page, got {report:?}"
+    )?;
+    Ok(())
+}
+
+/// A hole among the unsealed rows (a row lost by hand) must not be sealed over: an object indexed 1..=3
+/// that holds only 1 and 3 could never be read back. The seal refuses, writes no object and moves nothing.
+/// Mutation: dropping the seal's walk — the seal commits and every later load fails on a corrupt segment.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_seal_over_a_hole_is_refused_and_moves_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let store = Arc::new(TestStore::new());
+    let journal = journal(pool, Arc::clone(&store), SealLimits::default());
+
+    let page = PageId::generate();
+    for n in 1..=3u8 {
+        be::ok!(journal.append(page, author, &blob(n, 10)).await, "an append answers")?;
+    }
+    sqlx::query("DELETE FROM edits WHERE page_id = $1 AND seq = 2").bind(page.0).execute(pool).await?;
+
+    let report = be::err!(journal.seal(page).await, "a seal over the hole")?;
+    be::sure!(
+        matches!(report.unwrap_ref::<Error>(), Some(Error::Gap { expected: 2, found: 3, .. })),
+        "…names the hole, got {report:?}"
+    )?;
+    let rows = be::ok!(edit_rows(pool, page).await, "asking the rows after the refusal")?;
+    let seqs: Vec<i64> = rows.iter().map(|(seq, _)| *seq).collect();
+    be::eq!(seqs, vec![1, 3], "the rows stay where they were")?;
+    let index = be::ok!(segment_rows(pool, page).await, "asking the index after the refusal")?;
+    be::empty!(&index, "no segment is indexed")?;
+    let key = format!("pages/{page}/00000000000000000001-00000000000000000003.seg");
+    be::none!(store.object(&key), "and no object was written")?;
     Ok(())
 }
