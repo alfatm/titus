@@ -23,6 +23,16 @@ export class PageUndo {
 	private typingId: string | null = null;
 	/** The `Restore` for the transaction currently open, picked up by the `stack-item-added` listener. */
 	private pending: { value: Restore } | null = null;
+	/** Whether the open transaction was started by `run` or `structural` here: only transactions that did
+	 * not come through `PageUndo` are changes made straight through the model. */
+	private inside = false;
+	/** A change made straight through the model is a step of its own: it closes the typing run before it,
+	 * and the typing after it starts afresh (`run` and `structural` stop the capture themselves). */
+	private readonly onBeforeTransaction = (tr: Y.Transaction): void => {
+		if (tr.origin !== LOCAL || this.inside) return;
+		this.um.stopCapturing();
+		this.typingId = null;
+	};
 
 	constructor(model: PageModel) {
 		this.model = model;
@@ -30,6 +40,7 @@ export class PageUndo {
 			trackedOrigins: new Set<unknown>([LOCAL]),
 			captureTimeout: 1000
 		});
+		this.model.doc.on('beforeTransaction', this.onBeforeTransaction);
 		this.um.on('stack-item-added', (event) => {
 			if (this.pending !== null && event.origin === LOCAL) {
 				event.stackItem.meta.set(RESTORE_KEY, this.pending.value);
@@ -59,9 +70,11 @@ export class PageUndo {
 		if (this.typingId !== id) this.um.stopCapturing();
 		this.typingId = id;
 		this.pending = { value: before };
+		this.inside = true;
 		try {
 			this.model.doc.transact(change, LOCAL);
 		} finally {
+			this.inside = false;
 			this.pending = null;
 		}
 	}
@@ -72,9 +85,11 @@ export class PageUndo {
 		this.typingId = null;
 		this.um.stopCapturing();
 		this.pending = { value: before };
+		this.inside = true;
 		try {
 			this.model.doc.transact(change, LOCAL);
 		} finally {
+			this.inside = false;
 			this.pending = null;
 		}
 		this.um.stopCapturing();
@@ -105,6 +120,7 @@ export class PageUndo {
 	}
 
 	destroy(): void {
+		this.model.doc.off('beforeTransaction', this.onBeforeTransaction);
 		this.um.destroy();
 	}
 }

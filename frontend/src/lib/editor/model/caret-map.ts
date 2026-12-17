@@ -4,7 +4,8 @@
 // the HTML string itself, with no DOM.
 
 /** Entities are decoded; anything else between `<` and `>` is a tag and counts 0. The set matches what
- * `sanitizeInline` can output (plus what any other editor might feed in). */
+ * `sanitizeInline` can output. An entity with a name outside it (`&foo;`) decodes to nothing, so it is literal
+ * text and counts its characters — the same reading `htmlToText` gives. */
 const NAMED_ENTITY_LENGTHS: Readonly<Record<string, number>> = {
 	amp: 1,
 	lt: 1,
@@ -26,8 +27,9 @@ function entityLengthAt(html: string, i: number): number {
 			: Number.parseInt(body.slice(1), 10);
 		return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp).length : 1;
 	}
-	if (/^[a-zA-Z][a-zA-Z0-9]*$/.test(body)) return named ?? 1;
-	return 0;
+	// a known name counts its decoded character; an unknown one (`&foo;`) decodes to nothing and counts 0,
+	// so both walks keep it as literal text — the reading `htmlToText` gives it
+	return named ?? 0;
 }
 
 /**
@@ -99,7 +101,7 @@ export function textOffsetOfHtmlIndex(html: string, index: number): number {
 
 /** The index after the tag that opens at `i`: quoted attribute values are skipped whole, so a `>` inside an
  * href does not end the tag. An unclosed tag runs to the end. */
-function tagEnd(html: string, i: number): number {
+export function tagEnd(html: string, i: number): number {
 	let quote = '';
 	for (let j = i + 1; j < html.length; j++) {
 		const c = html[j];

@@ -76,6 +76,16 @@ describe('caret map at fixed points', () => {
 		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(6);
 	});
 
+	it('counts an entity with an unknown name as its five literal characters', () => {
+		// `htmlToText('a&foo;b')` decodes nothing and keeps all seven characters; the map reads it the same
+		const html = 'a&foo;b';
+		expect(textOffsetOfHtmlIndex(html, html.length)).toBe(7);
+		expect(htmlIndexOfTextOffset(html, 1)).toBe(1);
+		expect(htmlIndexOfTextOffset(html, 2)).toBe(2); // an offset inside it is plain text, not a decoded 1
+		expect(htmlIndexOfTextOffset(html, 6)).toBe(6);
+		expect(textOffsetOfHtmlIndex(html, 2)).toBe(2);
+	});
+
 	it('does not end a tag at a `>` inside a quoted attribute', () => {
 		const html = '<a href="x>y">ab</a>c';
 		expect(htmlIndexOfTextOffset(html, 1)).toBe(15);

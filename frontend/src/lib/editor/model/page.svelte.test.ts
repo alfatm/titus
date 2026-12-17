@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 
 import { LOCAL, PageModel } from './page';
 import type { NewBlock } from './schema';
+import { PageUndo } from './undo';
 
 const REMOTE = Symbol('titus.test.remote');
 
@@ -155,7 +156,7 @@ describe('convert', () => {
 		expect(model.block(id)?.text).toBeUndefined();
 	});
 
-	it('drops the old type\'s fields: checked, text, html, src', () => {
+	it('drops the old type\'s fields and keeps the shared text out of sight', () => {
 		const { model } = freshPage();
 		const [todo] = model.insert({}, [{ type: 'todo', indent: 0, html: 't', checked: true }]);
 		model.convert(todo, 'p');
@@ -166,8 +167,9 @@ describe('convert', () => {
 		const [rich] = model.insert({}, [p('html')]);
 		model.convert(rich, 'divider');
 		expect(model.block(rich)?.html).toBeUndefined();
+		// the shared text was never deleted: coming back to a rich type reads it again
 		model.convert(rich, 'p');
-		expect(model.block(rich)?.html).toBe('');
+		expect(model.block(rich)?.html).toBe('html');
 	});
 
 	it('keeps toggle and open between heading types only', () => {
@@ -265,23 +267,27 @@ describe('move, duplicate, moveBy', () => {
 		}
 	});
 
-	it('converges two inserts at the same place to the same order', () => {
+	it('gives two concurrent inserts at one anchor different positions', () => {
+		// the mutation: drawing keys without a random tail — both sides draw the same key and twins converge
 		const a = freshPage();
 		const b = freshPage();
 		const [anchor] = a.model.insert({}, [p('anchor')]);
 		syncInto(a.doc, b.doc);
 
-		const [fromA] = a.model.insert({ before: anchor }, [p('A')]);
-		const [fromB] = b.model.insert({ before: anchor }, [p('B')]);
+		const [fromA] = a.model.insert({ after: anchor }, [p('A')]);
+		const [fromB] = b.model.insert({ after: anchor }, [p('B')]);
 		syncInto(b.doc, a.doc);
 		syncInto(a.doc, b.doc);
 
-		expect(a.model.block(fromA)?.pos).toBe(b.model.block(fromA)?.pos);
-		const first = a.model.blocks()[0].id;
-		const tieBreak = fromA < fromB ? [fromA, fromB] : [fromB, fromA];
-		expect(ids(a.model)).toEqual([...tieBreak, anchor]);
-		expect(ids(b.model)).toEqual(ids(a.model));
-		expect(first).toBe(tieBreak[0]);
+		const posA = a.model.block(fromA)?.pos;
+		const posB = a.model.block(fromB)?.pos;
+		expect(posA).not.toBe(posB);
+		expect(b.model.block(fromA)?.pos).toBe(posA); // both docs hold the same two keys
+		expect(b.model.block(fromB)?.pos).toBe(posB);
+		const order = ids(a.model);
+		expect(order[0]).toBe(anchor); // both landed right after the anchor
+		expect(order.slice(1).sort()).toEqual([fromA, fromB].sort());
+		expect(ids(b.model)).toEqual(order); // one order, on both sides
 	});
 
 	it('moves a run of blocks keeping their relative order, and shifts indent when told', () => {
@@ -298,12 +304,46 @@ describe('move, duplicate, moveBy', () => {
 	});
 
 	it('removes blocks and keeps the rest', () => {
-		const { model } = freshPage();
+		const { doc, model } = freshPage();
 		const [a, b, c] = model.insert({}, [p('a'), p('b'), p('c')]);
 		model.remove([b]);
 		expect(ids(model)).toEqual([a, c]);
 		expect(model.block(b)).toBeUndefined();
 		expect(model.index(b)).toBe(-1);
+		// a mark, not a delete: the entry stays in the document, and every mutation naming it is a no-op
+		model.setText(b, 'typed');
+		model.set(b, { icon: 'x' });
+		model.convert(b, 'h1');
+		const entry = doc.getMap('blocks').get(b) as Y.Map<unknown>;
+		expect(entry).toBeInstanceOf(Y.Map);
+		expect(entry.get('deleted')).toBe(true);
+		expect(entry.has('icon')).toBe(false);
+		expect(entry.get('type')).toBe('p');
+	});
+
+	it('marks a removed block absent and brings it and its typing back on undo', () => {
+		// the mutation: `blocksMap.delete` — a hard delete drops the peer's concurrent text with the block
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [p('hello')]);
+		syncInto(a.doc, b.doc);
+		const undoA = new PageUndo(a.model);
+
+		undoA.structural({ selection: [id] }, () => a.model.remove([id]));
+		b.model.setText(id, 'hello there'); // person B had not seen the removal yet
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		for (const { model } of [a, b]) {
+			expect(model.blocks()).toHaveLength(0);
+			expect(model.block(id)).toBeUndefined();
+		}
+
+		expect(undoA.undo()).toEqual({ selection: [id] }); // the mark going away is the whole undo
+		syncInto(a.doc, b.doc);
+		for (const { model } of [a, b]) {
+			expect(model.block(id)?.html).toBe('hello there'); // and B's text comes back with it
+		}
 	});
 
 	it('duplicates a block with its subtree, with fresh ids, just after it', () => {
@@ -428,16 +468,81 @@ describe('concurrent edits and a peer\'s data', () => {
 		}
 	});
 
-	it('places a block between two that converged on one position, the same on both sides', () => {
+	it('keeps the typing of another person when a block changes type to code', () => {
+		// the mutation: deleting the rich `html` text and creating a separate `text` one — B's typing,
+		// landing in the text A deleted, would be lost and the block would end `code` with just 'hello'
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [p('hello')]);
+		syncInto(a.doc, b.doc);
+
+		a.model.convert(id, 'code');
+		b.model.setText(id, 'hello world');
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		for (const { model } of [a, b]) {
+			expect(model.block(id)?.type).toBe('code');
+			expect(model.block(id)?.text).toBe('hello world');
+		}
+	});
+
+	it('converges a change to code and a change to a heading, both keeping the text', () => {
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [p('hello')]);
+		syncInto(a.doc, b.doc);
+
+		a.model.convert(id, 'code');
+		b.model.convert(id, 'h1');
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+
+		const type = a.model.block(id)?.type; // one type wins, the same on both docs
+		expect(b.model.block(id)?.type).toBe(type);
+		for (const { model } of [a, b]) {
+			const view = model.block(id);
+			// whichever type won, the block's visible text holds what was there
+			const visible = type === 'code' ? view?.text : view?.html;
+			expect(visible).toContain('hello');
+		}
+	});
+
+	it('round-trips a code block through a rich type and back, exactly', () => {
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [{ type: 'code', indent: 0, text: 'a < b\nc' }]);
+		const [rich] = a.model.insert({}, [p('x<br>y')]);
+		syncInto(a.doc, b.doc);
+		for (const { model } of [a, b]) expect(model.block(id)?.text).toBe('a < b\nc');
+
+		a.model.convert(id, 'p');
+		syncInto(a.doc, b.doc);
+		for (const { model } of [a, b]) expect(model.block(id)?.html).toBe('a &lt; b<br>c');
+
+		a.model.convert(id, 'code');
+		a.model.convert(rich, 'code');
+		syncInto(a.doc, b.doc);
+		for (const { model } of [a, b]) {
+			expect(model.block(id)?.text).toBe('a < b\nc'); // the exact text, escapes and newline alike
+			expect(model.block(rich)?.text).toBe('x\ny'); // a break read as a newline
+		}
+	});
+
+	it('places a block between two that share a position, the same on both sides', () => {
+		// twins can no longer be made through `insert` (its keys carry random tails); they only come from a
+		// peer's data or a repaired key, so write the shared `pos` directly into the document
 		const a = freshPage();
 		const b = freshPage();
 		const [anchor] = a.model.insert({}, [p('anchor')]);
+		const [ta] = a.model.insert({ before: anchor }, [p('A')]);
+		const [tb] = a.model.insert({ before: anchor }, [p('B')]);
+		a.doc.transact(() => {
+			const blocks = a.doc.getMap<Y.Map<unknown>>('blocks');
+			blocks.get(tb)?.set('pos', blocks.get(ta)?.get('pos') as string);
+		}, REMOTE);
 		syncInto(a.doc, b.doc);
-		const [fromA] = a.model.insert({ before: anchor }, [p('A')]);
-		const [fromB] = b.model.insert({ before: anchor }, [p('B')]);
-		syncInto(b.doc, a.doc);
-		syncInto(a.doc, b.doc);
-		const [first, second] = fromA < fromB ? [fromA, fromB] : [fromB, fromA];
+		const [first, second] = ta < tb ? [ta, tb] : [tb, ta];
 		expect(a.model.block(first)?.pos).toBe(a.model.block(second)?.pos); // the twins
 
 		// each side places a block between the twins at once, each re-keying them on its own
@@ -453,6 +558,9 @@ describe('concurrent edits and a peer\'s data', () => {
 			expect(order.slice(3)).toEqual([second, anchor]);
 		}
 		expect(ids(a.model)).toEqual(ids(b.model));
+		// the twins' re-keying is deterministic: both docs end with the same positions for them
+		expect(a.model.block(first)?.pos).toBe(b.model.block(first)?.pos);
+		expect(a.model.block(second)?.pos).toBe(b.model.block(second)?.pos);
 		expect(a.model.block(first)?.pos).not.toBe(a.model.block(second)?.pos);
 	});
 
@@ -506,5 +614,64 @@ describe('concurrent edits and a peer\'s data', () => {
 		model.set(id, { color: 'url(javascript:x)' });
 		// refused before it is stored: what is stored goes out to every peer
 		expect((doc.getMap('blocks').get(id) as Y.Map<unknown>).has('color')).toBe(false);
+	});
+
+	it('re-keys an invalid position in place, keeping it where it sorts', () => {
+		// the mutation: gathering invalid keys at the front of the page — `zzz` would jump above `top`
+		const { doc, model } = freshPage();
+		const [top] = model.insert({}, [p('top')]);
+		doc.transact(() => {
+			const bad = new Y.Map<unknown>();
+			doc.getMap('blocks').set('bad', bad);
+			bad.set('type', 'p');
+			bad.set('pos', 'zzz'); // no fractional key starts with `z`; it sorts after every key a page hands out
+		}, REMOTE);
+
+		const [n] = model.insert({ before: top }, [p('n')]); // an unrelated insert at the top
+		expect(ids(model)).toEqual([n, top, 'bad']); // the invalid one stayed last, just re-keyed
+		expect(model.block('bad')?.pos).not.toBe('zzz');
+
+		const [last] = model.insert({ after: 'bad' }, [p('last')]);
+		expect(ids(model)).toEqual([n, top, 'bad', last]); // and the new key is valid, so it lands right after
+	});
+
+	it('re-keys a peer position holding characters no key may have, and places right after it', () => {
+		// the mutation: no base62 check in validKey — `generateKeyBetween('a0~', null)` answers 'a1' without
+		// a murmur, so the junk key is trusted and the insert after it is computed from it
+		const { doc, model } = freshPage();
+		const [a, b] = model.insert({}, [p('a'), p('b')]); // keys 'a0' and 'a1'
+		doc.transact(() => {
+			const peer = new Y.Map<unknown>();
+			doc.getMap('blocks').set('peer', peer);
+			peer.set('type', 'p');
+			peer.set('pos', 'a0~'); // sorts between 'a0' and 'a1'
+		}, REMOTE);
+		expect(ids(model)).toEqual([a, 'peer', b]);
+
+		const [n] = model.insert({ after: 'peer' }, [p('n')]);
+		expect(ids(model)).toEqual([a, 'peer', n, b]); // it lands right after the re-keyed peer block
+	});
+
+	it('reads junk peer values for lang, size and width as absent', () => {
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [p('v')]);
+		doc.transact(() => {
+			const peer = doc.getMap<Y.Map<unknown>>('blocks').get(id) as Y.Map<unknown>;
+			peer.set('lang', 'a'.repeat(33)); // longer than 32
+			peer.set('size', Number.POSITIVE_INFINITY);
+			peer.set('width', -4);
+		}, REMOTE);
+		const junk = model.block(id);
+		expect(junk?.lang).toBeUndefined();
+		expect(junk?.size).toBeUndefined();
+		expect(junk?.width).toBeUndefined();
+
+		doc.transact(() => {
+			const peer = doc.getMap<Y.Map<unknown>>('blocks').get(id) as Y.Map<unknown>;
+			peer.set('lang', 'ts');
+			peer.set('size', 1024);
+			peer.set('width', 640);
+		}, REMOTE);
+		expect(model.block(id)).toMatchObject({ lang: 'ts', size: 1024, width: 640 });
 	});
 });

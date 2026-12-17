@@ -89,11 +89,12 @@ same time, and two inserts at one place settle to a single order on every machin
 
 | What happens | What the people see |
 |---|---|
-| Two inserts at one place get the same key | Both blocks show, ordered by id; the next local change that places a block rewrites their keys first, so every change carries a few extra key writes |
-| Keys grow longer as blocks are placed between the same two neighbours | Nothing; the document grows by a few bytes per block |
+| Two people insert at the same place at the same moment | Each new block gets its own key, drawn with a random tail, so they land side by side in one order. Two blocks share a key only through someone's own data or a repaired key; the next change that places a block then rewrites their keys — which can take back a move one of them made in between |
+| Keys grow longer when blocks keep landing between the same two neighbours | Nothing; the document grows by a few bytes per block |
 | Two people indent a parent and its child at once | The child can end up two levels deeper than its parent, and stays there until someone fixes it |
-| Someone deletes a block while another indents under it | The children stay and attach to the block above |
-| The order is a key, not "the nth block" | Nothing; the editor reads the order from the keys |
+| Someone changes a block's type while another types in it | The text is one shared string that the change only rewrites, so the typing survives the change; a change to a type that shows no text keeps that text in the document, out of sight |
+| Someone deletes a block | The block stays in the page's document, marked as deleted; nothing in version 1 ever removes it, so a page's document only grows |
+| Someone deletes a block that has children | The children stay and attach to the block above |
 
 **Rejected:** a shared array: an element cannot be moved, only removed and reinserted, which drops the text
 carried by the removed element and so loses typing made at the same moment; nested children arrays: not

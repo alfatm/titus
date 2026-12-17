@@ -67,6 +67,28 @@ describe('applyStringDiff', () => {
 		expect(a.getText('html').toString()).toBe('hello big world!');
 		expect(b.getText('html').toString()).toBe('hello big world!');
 	});
+
+	it('applies a string edit around an embed a peer put into the same text', () => {
+		// a `Y.Text` counts an embed in its indexes while `toString()` skips it: the mutation is applying
+		// the string-indexed diff unmapped, which gives 'hell!o' here
+		const doc = new Y.Doc();
+		const ytext = starting(doc, 'html', 'hello');
+		doc.transact(() => ytext.insertEmbed(2, { x: 1 }));
+		doc.transact(() => applyStringDiff(ytext, 'hello!'));
+		expect(ytext.toString()).toBe('hello!');
+	});
+
+	it('deletes text around an embed without cutting it or misplacing the insert', () => {
+		// here the change is at the very end, so the mapped insert must land after the embed too — an
+		// unmapped string index of 11 in a 12-long `Y.Text` puts it before the last character
+		const doc = new Y.Doc();
+		const ytext = starting(doc, 'html', 'hello world');
+		doc.transact(() => ytext.insertEmbed(2, { x: 1 }));
+		doc.transact(() => applyStringDiff(ytext, 'hello world!'));
+		expect(ytext.toString()).toBe('hello world!');
+		const ops = ytext.toDelta() as Array<{ insert?: unknown }>;
+		expect(ops.some((op) => typeof op.insert === 'object')).toBe(true); // the embed is intact
+	});
 });
 
 /** One person's keystroke: the whole-string edit their editor would send. */

@@ -155,6 +155,25 @@ describe('PageUndo steps and carets', () => {
 		expect(model.block(id)?.checked).toBe(true); // the earlier change is a step of its own
 	});
 
+	it('counts a change made straight through the model as a step of its own', () => {
+		// the mutation: no `beforeTransaction` listener — the move merges into the typing run before it and
+		// the typing after it merges too, leaving one giant step
+		const { model } = freshPage();
+		const [a, b] = model.insert({}, [p(''), p('')]);
+		const undo = new PageUndo(model);
+		undo.typing(a, 'ab', caret(a, 0));
+		model.move([b], { before: a }); // direct, not through PageUndo, inside the capture window
+		undo.typing(a, 'abc', caret(a, 2));
+
+		expect(undo.undo()).toEqual(caret(a, 2)); // the second typing, a step of its own
+		expect(model.block(a)?.html).toBe('ab');
+		expect(undo.undo()).toBeNull(); // the direct move: a step, carrying no caret
+		expect(model.blocks().map((x) => x.id)).toEqual([a, b]);
+		expect(undo.undo()).toEqual(caret(a, 0)); // the first typing at last
+		expect(model.block(a)?.html).toBe('');
+		expect(undo.canUndo()).toBe(false); // exactly three steps
+	});
+
 	it('makes title typing a run of its own, apart from a block\'s', () => {
 		const { model } = freshPage();
 		const [id] = model.insert({}, [p()]);

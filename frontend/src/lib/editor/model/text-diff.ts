@@ -27,8 +27,32 @@ export function applyStringDiff(ytext: Y.Text, next: string): void {
 		endCur++;
 		endNext++;
 	}
-	ytext.delete(start, endCur - start);
-	if (endNext > start) ytext.insert(start, next.slice(start, endNext));
+	// A peer's `Y.Text` can also hold embeds, which `toString()` skips but its indexes count: when the two
+	// lengths disagree, the string indexes of the change have to be mapped to `Y.Text` indexes before it is
+	// applied, or the delete and the insert land in the wrong place.
+	const mapped = ytext.length !== cur.length;
+	const yStart = mapped ? yIndexOf(ytext, start) : start;
+	const yEnd = mapped ? yIndexOf(ytext, endCur) : endCur;
+	ytext.delete(yStart, yEnd - yStart);
+	if (endNext > start) ytext.insert(yStart, next.slice(start, endNext));
+}
+
+/** The `Y.Text` index of the `index`-th character of `ytext.toString()`: a string insert advances both the
+ * string and the `Y.Text`, an embed only the `Y.Text`. */
+function yIndexOf(ytext: Y.Text, index: number): number {
+	let seen = 0;
+	let at = 0;
+	for (const op of ytext.toDelta()) {
+		if (typeof op.insert === 'string') {
+			if (index <= seen + op.insert.length) return at + (index - seen);
+			seen += op.insert.length;
+			at += op.insert.length;
+		} else {
+			if (index <= seen) return at;
+			at += 1;
+		}
+	}
+	return at;
 }
 
 const isHigh = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;

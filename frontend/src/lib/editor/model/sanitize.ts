@@ -1,8 +1,9 @@
 // The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72) minus math spans,
 // date and person chips, comment marks and block-link mentions (the last lives in offidia's ui-block-menu.js, not
 // in the files this lane ports). It is the only file of the model that touches the DOM, and it needs a browser or
-// jsdom at call time; `htmlToText` and `textToHtml` stay DOM-free on purpose.
+// jsdom at call time; `htmlToText`, `textToHtml` and `codeToHtml` stay DOM-free on purpose.
 
+import { tagEnd } from './caret-map';
 import { validColor } from './schema';
 
 /** offidia's `INLINE_OK` (core-sanitize.js:9). */
@@ -39,10 +40,14 @@ const DROP = new Set([
 ]);
 
 /** offidia's `safeHref` (core-sanitize.js:13-20): keep web/mail/tel/fragment URLs, block `javascript:` and
- * friends, upgrade a bare `example.com/…` to https, keep relative paths. */
+ * friends, upgrade a bare `example.com/…` to https, keep relative paths. The value is first normalised the
+ * way the URL parser reads it (tabs and newlines out, surrounding control characters off), because a scheme
+ * can hide them: `java&#9;script:` is `javascript:` to the parser. A backslash anywhere is a slash to the
+ * parser (`\\evil.com` reaches the net), so it is refused outright. */
 export function safeHref(href: string): string | undefined {
-	const v = href.trim();
+	const v = href.replace(/[\t\n\r]/g, '').replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, '');
 	if (!v) return undefined;
+	if (v.includes('\\')) return undefined;
 	if (/^(https?:|mailto:|tel:|#)/i.test(v)) return v;
 	if (/^[a-z][\w+.-]*:/i.test(v)) return undefined;
 	if (/^[\w-]+(\.[\w-]+)+(\/|$)/i.test(v)) return 'https://' + v;
@@ -57,12 +62,14 @@ function cleanTree(parent: Node): void {
 			continue;
 		}
 		const node = child as Element; // the nodeType checks above leave elements only
-		if (DROP.has(node.tagName)) {
+		// compared upper-cased: an element inside foreign content (`<svg><script>`) keeps the source's case
+		const name = node.nodeName.toUpperCase();
+		if (DROP.has(name)) {
 			node.remove();
 			continue;
 		}
 		cleanTree(node);
-		const tag = RENAME[node.tagName] ?? node.tagName;
+		const tag = RENAME[name] ?? name;
 		const href = tag === 'A' ? safeHref(node.getAttribute('href') ?? '') : undefined;
 		const color = tag === 'SPAN' ? validColor(node.getAttribute('data-color')) : undefined;
 		// A page mention (`#p/<id>`) keeps `data-page` only when it matches the href (core-sanitize.js:48).
@@ -90,6 +97,9 @@ function cleanTree(parent: Node): void {
 	}
 }
 
+/** The one inert document the parses happen in, made on first use (never the live page's). */
+let inert: Document | undefined;
+
 /**
  * The canonical inline form of `html` (offidia's `sanitizeInline`, core-sanitize.js:64-72): zero-width spaces
  * stripped, tags unwrapped, renamed or dropped, links and colours filtered, empty shells removed, a lone `<br>`
@@ -101,7 +111,8 @@ export function sanitizeInline(html: string): string {
 	// Parsed into an inert document, never the live page: in the page, `<img src=x onerror=…>` would load and
 	// run its handler during the parse, before `cleanTree` ever saw it (offidia parses inertly for the same
 	// reason, core-sanitize.js:2).
-	const root = document.implementation.createHTMLDocument('').createElement('div');
+	if (inert === undefined) inert = document.implementation.createHTMLDocument('');
+	const root = inert.createElement('div');
 	root.innerHTML = src;
 	cleanTree(root);
 	const out = root.innerHTML;
@@ -135,14 +146,25 @@ function decodeEntities(s: string): string {
 }
 
 /** The plain text of an HTML fragment (offidia's `htmlToText`, core-sanitize.js:73-77): `<br>` becomes `\n`,
- * tags go away, entities decode. */
+ * tags go away, entities decode. One linear scan — a peer's unclosed tag or quote must not make it quadratic
+ * (the tag scan is `tagEnd`'s, shared with the caret map). */
 export function htmlToText(html: string): string {
-	return decodeEntities(
-		html
-			.replace(/<br\s*\/?>/gi, '\n')
-			// a tag, its quoted attribute values skipped whole: a `>` inside an href does not end it
-			.replace(/<(?:[^>"']|"[^"]*"|'[^']*')*>/g, '')
-	);
+	let out = '';
+	let i = 0;
+	while (i < html.length) {
+		if (html[i] === '<') {
+			const end = tagEnd(html, i);
+			if (/^<br[\s/>]/i.test(html.slice(i, end))) out += '\n';
+			i = end;
+			continue;
+		}
+		// the text run up to the next tag; entities ride along in it and decode at the end
+		let run = i;
+		while (run < html.length && html[run] !== '<') run++;
+		out += html.slice(i, run);
+		i = run;
+	}
+	return decodeEntities(out);
 }
 
 const HTML_ESCAPES: Readonly<Record<string, string>> = {
@@ -151,6 +173,13 @@ const HTML_ESCAPES: Readonly<Record<string, string>> = {
 	'>': '&gt;',
 	'"': '&quot;'
 };
+
+/** The stored HTML of a code block: only `&`, `<` and `>` are escaped and newlines stay as they are, so
+ * `htmlToText(codeToHtml(s)) === s` for every `s` — the plain text a code block holds survives the trip into
+ * the shared `html` text and back unchanged. */
+export function codeToHtml(text: string): string {
+	return text.replace(/[&<>]/g, (c) => HTML_ESCAPES[c] ?? c);
+}
 
 /** The HTML of a plain string, as offidia's `convertBlock` builds it going into a rich block
  * (edit-block-ops.js:10): `escapeHtml` (core-base.js:42) plus `\n` → `<br>`. */

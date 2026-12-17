@@ -39,9 +39,6 @@ export const TEXT_TYPES: ReadonlySet<BlockType> = new Set([
 	'callout'
 ]);
 
-/** Types that form a list; Enter on an empty one outdents it (offidia's LIST_TYPES, core-model.js:6). */
-export const LIST_TYPES: ReadonlySet<BlockType> = new Set(['bullet', 'number', 'todo', 'toggle']);
-
 /** The colour names of offidia's core-sanitize.js:4. `x` is a text colour, `x_bg` a background one. */
 export const COLOR_NAMES: readonly string[] = [
 	'gray',

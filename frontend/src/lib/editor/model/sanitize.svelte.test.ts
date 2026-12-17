@@ -6,7 +6,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { htmlToText, safeHref, sanitizeInline, textToHtml } from './sanitize';
+import { codeToHtml, htmlToText, safeHref, sanitizeInline, textToHtml } from './sanitize';
 
 describe('sanitizeInline', () => {
 	it('renames the formatting tags offidia maps onto its own set', () => {
@@ -39,6 +39,27 @@ describe('sanitizeInline', () => {
 		expect(sanitizeInline('<a href="javascript:alert(1)">j</a>')).toBe('j');
 		expect(sanitizeInline('<a href="data:text/html,<b>x</b>">d</a>')).toBe('d');
 		expect(sanitizeInline('<a>hrefless</a>')).toBe('hrefless');
+	});
+
+	it('sees a scheme the URL parser sees: tabs, newlines and control spaces normalised first', () => {
+		// the mutation: the old `trim()` only — `java\tscript:` survives it as a "relative" href, and the
+		// DOM hands `safeHref` the decoded entity, so the tab and the U+0001 are really in the string
+		expect(sanitizeInline('<a href="java&#9;script:alert(1)">x</a>')).toBe('x');
+		expect(sanitizeInline('<a href="java&#10;script:alert(1)">x</a>')).toBe('x');
+		expect(sanitizeInline('<a href="&#1;javascript:alert(1)">x</a>')).toBe('x');
+	});
+
+	it('refuses any href holding a backslash, and trims control spaces around a good one', () => {
+		// to the URL parser `\\evil.com` is `//evil.com`, a network-path reference
+		expect(sanitizeInline('<a href="\\evil.com">x</a>')).toBe('x');
+		expect(sanitizeInline('<a href=" https://ok.example ">x</a>')).toBe(
+			'<a href="https://ok.example">x</a>'
+		);
+	});
+
+	it('compares element names case-insensitively: foreign content keeps the source case', () => {
+		// the mutation: `tagName` as it stands — inside `<svg>` it is lowercase `script`, and it survives
+		expect(sanitizeInline('<svg><script>alert(1)</script></svg>a')).toBe('a');
 	});
 
 	it('upgrades a bare domain to https and keeps relative paths', () => {
@@ -112,6 +133,16 @@ describe('htmlToText and textToHtml', () => {
 		expect(htmlToText('')).toBe('');
 	});
 
+	it('reads a peer\'s unclosed quote in one linear pass', () => {
+		// the mutation: the old quadratic tag regex — this input makes it grind for minutes
+		const evil = '<a "'.repeat(40_000);
+		const t0 = performance.now();
+		const text = htmlToText(evil);
+		const ms = performance.now() - t0;
+		expect(text).toBe('');
+		expect(ms).toBeLessThan(200);
+	});
+
 	it('escapes and turns a newline into a break', () => {
 		expect(textToHtml('a&<>"b\nc')).toBe('a&amp;&lt;&gt;&quot;b<br>c');
 	});
@@ -119,6 +150,26 @@ describe('htmlToText and textToHtml', () => {
 	it('round-trips plain text through the HTML form', () => {
 		const plain = 'line 1\nline & 2\n';
 		expect(htmlToText(textToHtml(plain))).toBe(plain);
+	});
+
+	it('codeToHtml keeps newlines and quotes and is undone exactly by htmlToText', () => {
+		expect(codeToHtml('a<b>&"c\nd')).toBe('a&lt;b&gt;&amp;"c\nd');
+		const samples = [
+			'',
+			'plain',
+			'a & b',
+			'<tag>',
+			'&lt;already&gt;',
+			'&nbsp;',
+			'a\nb\nc\n',
+			'let a = 1;\nif (a < 2 && a > 0) {"<b>";}\n',
+			'"quotes" and \'apostrophes\'',
+			'emoji 🎉 <embed>',
+			'&#39; numeric-looking &#x3A; too'
+		];
+		for (const s of samples) {
+			expect(htmlToText(codeToHtml(s)), `round trip of ${JSON.stringify(s)}`).toBe(s);
+		}
 	});
 });
 

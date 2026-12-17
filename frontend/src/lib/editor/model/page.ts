@@ -2,26 +2,34 @@
 // block id to a `Y.Map` of its fields. Blocks are flat with an `indent`, as in offidia (no children arrays); a
 // block's subtree is the following blocks with a larger indent. The page order is ascending `(pos, id)`, where
 // `pos` is a fractional-indexing key — a move rewrites `pos` only, so text typed concurrently in a moved block
-// survives it. Two inserts at the same place get the same `pos` and are ordered by id; the next local change
-// that places a block re-keys such twins first (the same keys on every client), so it can land between them.
+// survives it. A key drawn for a new block carries a random tail, so two people inserting at one place at the
+// same moment still get different keys; a key two blocks share can then only come from a peer's data or from
+// re-keying an invalid one, and the next local change that places a block re-keys such twins first (the same
+// keys on every client), which can take back a move one of them made in between.
 //
-// Rich blocks keep their inline HTML in a `Y.Text` under `html`, code blocks their plain text under `text`; a
-// local edit is applied as one delete plus one insert (text-diff.ts), so concurrent typing merges by character.
-// `insert` and `setText` run rich HTML through the sanitiser; every mutation runs in a transaction whose origin
-// is the exported `LOCAL` symbol, and updates from the server carry any other origin.
+// Every text-bearing block — the rich types and `code` — keeps its text in the one `Y.Text` under `html`, a
+// code block's stored as escaped plain text; changing a block's type rewrites that text in place and never
+// deletes it, so typing that lands in the block at that moment merges instead of being lost. `remove` marks
+// the block `deleted` instead of deleting its entry, and a marked block reads as absent everywhere until an
+// undo takes the mark back — bringing with it any typing a peer put into the block meanwhile. A local edit is
+// applied as one delete plus one insert (text-diff.ts), so concurrent typing merges by character. `insert` and
+// `setText` run rich HTML through the sanitiser; every mutation runs in a transaction whose origin is the
+// exported `LOCAL` symbol, and updates from the server carry any other origin.
 //
 // Stored strings are not trusted by renders: `blocks()` hands back what is stored, and the editor sanitises
 // before inserting anything into the DOM — the HTML, and the plain fields a peer can set too (`src`, `page`,
 // `icon`, `name`), which the editor filters as offidia's `safeSrc` does before they reach an attribute. What
-// this module does check is the shape: an entry that is not a block map is skipped, an unknown type reads as a
-// paragraph (offidia's `isRich`), a colour outside the names reads as none, an indent outside 0..8 is clamped,
-// and a position that is not a valid key is re-keyed before anything is placed next to it. This module and its
-// siblings (except sanitize.ts) touch no DOM, so the model runs under plain node and under jsdom alike.
+// this module does check is the shape: an entry that is not a block map is skipped, a marked block is absent,
+// an unknown type reads as a paragraph (offidia's `isRich`), a colour outside the names reads as none, a
+// `lang` outside a short word of `[\w#+.-]` reads as none, a `size` or `width` that is not a finite positive
+// number reads as none, an indent outside 0..8 is clamped, and a position that is not a valid key is re-keyed
+// before anything is placed next to it. This module and its siblings (except sanitize.ts) touch no DOM, so the
+// model runs under plain node and under jsdom alike.
 
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import * as Y from 'yjs';
 
-import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
+import { codeToHtml, htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
 import { BLOCK_TYPES, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
 import type { BlockType, BlockView, NewBlock } from './schema';
@@ -54,10 +62,9 @@ function subtreeEndOf(blocks: readonly OrderedBlock[], i: number): number {
 }
 
 /** The fields a type change clears, offidia's list in `convertBlock` (edit-block-ops.js:12-15) restricted to
- * v1 fields; `color`, `indent` and the id survive a conversion. */
+ * v1 fields and without the text: the shared `html` text outlives every type change. `color`, `indent` and
+ * the id survive a conversion. */
 const CONVERTED_FIELDS: readonly string[] = [
-	'html',
-	'text',
 	'lang',
 	'checked',
 	'open',
@@ -79,21 +86,26 @@ function strField(m: YBlock, key: string): string | undefined {
 	return typeof v === 'string' && v !== '' ? v : undefined;
 }
 
+/** A peer's number, read only when it is finite and positive: the default is absent. */
 function numField(m: YBlock, key: string): number | undefined {
 	const v = m.get(key);
-	return typeof v === 'number' ? v : undefined;
+	return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
 }
 
 function trueField(m: YBlock, key: string): boolean | undefined {
 	return m.get(key) === true ? true : undefined;
 }
 
-/** The `Y.Text` of a block field, creating it when absent (its content stays empty). */
-function textOf(m: YBlock, key: 'html' | 'text'): Y.Text {
-	const t = m.get(key);
+/** The shape a `lang` may have; anything a peer wrote outside it reads as none. */
+const LANG_OK = /^[\w#+.-]{1,32}$/;
+
+/** The block's one shared text under `html`, created empty when it has none (every text-bearing type —
+ * the rich ones and `code` — writes its text there and only there). */
+function htmlOf(m: YBlock): Y.Text {
+	const t = m.get('html');
 	if (t instanceof Y.Text) return t;
 	const fresh = new Y.Text();
-	m.set(key, fresh);
+	m.set('html', fresh);
 	return fresh;
 }
 
@@ -113,9 +125,9 @@ export class PageModel {
 		return this.sorted().map((b) => this.view(b.id));
 	}
 
-	/** One block by id, or undefined. */
+	/** One block by id, or undefined (a removed block reads as absent, though its entry stays marked). */
 	block(id: string): BlockView | undefined {
-		return this.blocksMap.get(id) instanceof Y.Map ? this.view(id) : undefined;
+		return this.live(id) === undefined ? undefined : this.view(id);
 	}
 
 	/** The index of a block in page order, -1 when it is not in the page. */
@@ -163,17 +175,22 @@ export class PageModel {
 			} else if (order.length > 0) {
 				prev = order[order.length - 1].pos;
 			}
-			const positions = generateNKeysBetween(prev, next, blocks.length);
+			const positions = drawKeys(prev, next, blocks.length);
 			blocks.forEach((nb, k) => this.createBlock(ids[k], nb, positions[k]));
 			placed = true;
 		}, LOCAL);
 		return placed ? ids : [];
 	}
 
-	/** Remove blocks; the caller lists the subtree members it wants gone too. */
+	/** Remove blocks; the caller lists the subtree members it wants gone too. A removal marks the block map
+	 * `deleted` and deletes nothing: undo takes the mark back, and text a peer typed into the block in the
+	 * meantime comes back with it. */
 	remove(ids: string[]): void {
 		this.doc.transact(() => {
-			for (const id of ids) this.blocksMap.delete(id);
+			for (const id of ids) {
+				const m = this.live(id); // naming an absent or already-removed block is a no-op
+				if (m !== undefined) m.set('deleted', true);
+			}
 		}, LOCAL);
 	}
 
@@ -205,7 +222,7 @@ export class PageModel {
 				prev = rest.length > 0 ? rest[rest.length - 1].pos : null;
 				next = null;
 			}
-			const positions = generateNKeysBetween(prev, next, chunk.length);
+			const positions = drawKeys(prev, next, chunk.length);
 			chunk.forEach((b, k) => {
 				const m = this.blocksMap.get(b.id);
 				if (!(m instanceof Y.Map)) return;
@@ -221,15 +238,15 @@ export class PageModel {
 
 	/**
 	 * The new text of a block: the inline HTML for a rich block (sanitised first), the plain text for a
-	 * code block. Applied as the difference from the current string, so a concurrent edit in the same block
-	 * merges by character.
+	 * code block (escaped on the way in). Applied to the block's one shared text as the difference from
+	 * the current string, so a concurrent edit in the same block merges by character.
 	 */
 	setText(id: string, next: string): void {
 		this.doc.transact(() => {
-			const m = this.blocksMap.get(id);
-			if (!(m instanceof Y.Map)) return;
-			const code = m.get('type') === 'code';
-			applyStringDiff(textOf(m, code ? 'text' : 'html'), code ? next : sanitizeInline(next));
+			const m = this.live(id);
+			if (m === undefined) return;
+			const code = blockType(m) === 'code';
+			applyStringDiff(htmlOf(m), code ? codeToHtml(next) : sanitizeInline(next));
 		}, LOCAL);
 	}
 
@@ -239,8 +256,8 @@ export class PageModel {
 	 */
 	set(id: string, fields: Partial<Omit<BlockView, 'id' | 'pos' | 'html' | 'text' | 'type'>>): void {
 		this.doc.transact(() => {
-			const m = this.blocksMap.get(id);
-			if (!(m instanceof Y.Map)) return;
+			const m = this.live(id);
+			if (m === undefined) return;
 			for (const [key, value] of Object.entries(fields)) {
 				if (value === undefined || value === false || value === 0 || value === '') {
 					m.delete(key);
@@ -263,36 +280,36 @@ export class PageModel {
 	 * Change the type of a block, offidia's `convertBlock` (edit-block-ops.js:7-30) without columns: rich to
 	 * rich keeps the HTML; to and from code passes through plain text (`htmlToText` / `textToHtml`); the old
 	 * type's fields are dropped; a callout gets `💡`; a toggle starts open; toggle-headings keep `toggle` and
-	 * `open` between heading types.
+	 * `open` between heading types. The text is the block's one shared `Y.Text`, rewritten in place and
+	 * never deleted, so typing that lands at the same moment merges; going to a non-text type writes no
+	 * text and simply keeps the one it has out of sight.
 	 */
 	convert(id: string, type: BlockType): void {
 		this.doc.transact(() => {
-			const m = this.blocksMap.get(id);
-			if (!(m instanceof Y.Map)) return;
+			const m = this.live(id);
+			if (m === undefined) return;
 			const from: string = blockType(m);
 			const fromCode = from === 'code';
-			const plain = fromCode ? textOf(m, 'text').toString() : '';
-			const html = fromCode ? textToHtml(plain) : textOf(m, 'html').toString();
 			const isToggle = from === 'toggle' || (m.get('toggle') === true && isHeading(from));
 			const wasOpen = m.get('open') === true;
 			const keepToggle = isToggle && isHeading(from) && isHeading(type);
-			// Rich to rich and code to code keep the very same shared text: replacing it would drop what a peer
-			// is typing into the block at that moment.
-			const keepHtml = TEXT_TYPES.has(from as BlockType) && TEXT_TYPES.has(type);
-			const keepText = fromCode && type === 'code';
-			for (const k of CONVERTED_FIELDS) {
-				if ((k === 'html' && keepHtml) || (k === 'text' && keepText)) continue;
-				m.delete(k);
-			}
+			for (const k of CONVERTED_FIELDS) m.delete(k);
 			m.set('type', type);
 			if (keepToggle) {
 				m.set('toggle', true);
 				if (wasOpen) m.set('open', true);
 			}
-			if (type === 'code' && !keepText) {
-				textOf(m, 'text').insert(0, htmlToText(html));
-			} else if (TEXT_TYPES.has(type) && !keepHtml) {
-				textOf(m, 'html').insert(0, html);
+			if (TEXT_TYPES.has(type) || type === 'code') {
+				// A text type arriving at the other text kind rewrites the shared text between the two forms;
+				// rich to rich and code to code write nothing. From a non-text type the stored text is taken
+				// as the HTML a rich block would hold.
+				const y = htmlOf(m);
+				const cur = y.toString();
+				if (fromCode && TEXT_TYPES.has(type)) {
+					applyStringDiff(y, textToHtml(htmlToText(cur)));
+				} else if (!fromCode && type === 'code') {
+					applyStringDiff(y, codeToHtml(htmlToText(cur)));
+				}
 			}
 			if (type === 'callout') m.set('icon', '💡');
 			if (type === 'toggle') m.set('open', true);
@@ -344,7 +361,7 @@ export class PageModel {
 			const members = order.slice(i, end);
 			const prevPos = order[end - 1].pos;
 			const nextPos = end < order.length ? order[end].pos : null;
-			const positions = generateNKeysBetween(prevPos, nextPos, members.length);
+			const positions = drawKeys(prevPos, nextPos, members.length);
 			copyId = crypto.randomUUID();
 			members.forEach((member, k) => {
 				const src = this.blocksMap.get(member.id);
@@ -352,7 +369,8 @@ export class PageModel {
 				const fresh = new Y.Map<unknown>();
 				this.blocksMap.set(k === 0 ? copyId : crypto.randomUUID(), fresh);
 				src.forEach((v, key) => {
-					if (key === 'pos') return;
+					// the copy starts alive and somewhere else: neither the place nor a delete mark travels
+					if (key === 'pos' || key === 'deleted') return;
 					fresh.set(key, v instanceof Y.Text ? new Y.Text(v.toString()) : v);
 				});
 				fresh.set('pos', positions[k]);
@@ -416,10 +434,20 @@ export class PageModel {
 
 	// ---- internals ---------------------------------------------------------------------
 
+	/** The live block's map, or undefined: no entry, an entry that is not a block, or a removed (marked)
+	 * one. Every mutation names its block through this, so a mutation naming a removed block is a no-op. */
+	private live(id: string): YBlock | undefined {
+		const m = this.blocksMap.get(id);
+		if (!(m instanceof Y.Map)) return undefined;
+		if (m.get('deleted') === true) return undefined;
+		return m;
+	}
+
 	private sorted(): OrderedBlock[] {
 		const out: OrderedBlock[] = [];
 		this.blocksMap.forEach((m, id) => {
 			if (!(m instanceof Y.Map)) return; // a peer's entry that is not a block
+			if (m.get('deleted') === true) return; // removed: absent to everything
 			out.push({
 				id,
 				pos: typeof m.get('pos') === 'string' ? (m.get('pos') as string) : '',
@@ -431,39 +459,46 @@ export class PageModel {
 	}
 
 	/**
-	 * The page order, after giving every block a position something can be placed next to: a key that is not a
-	 * valid fractional key (a peer's data) or one two blocks share (two inserts at one place converged) is
-	 * rewritten. Twins are re-keyed in their `(pos, id)` order between their distinct neighbours, the same keys
-	 * on every client, so two clients doing it at once agree. Runs inside the caller's transaction.
+	 * The page order, after giving every block a position something can be placed next to. Invalid keys —
+	 * not valid fractional keys, so a peer's data or a repaired key — are re-keyed **in place**: each run
+	 * of consecutive invalid entries in the sorted order gets the keys between the valid keys it sits
+	 * between, so it keeps its spot. Twins — one key two blocks share — are re-keyed in their `(pos, id)`
+	 * order between their distinct neighbours. Both draws are deterministic, the same keys on every
+	 * client, so two clients doing it at once agree. Runs inside the caller's transaction.
 	 */
 	private placeable(): OrderedBlock[] {
-		const order = this.sorted();
-		const invalid = order.filter((b) => !validKey(b.pos));
-		const valid = order.filter((b) => validKey(b.pos));
-		// invalid keys first, in id order, before the first valid key
-		if (invalid.length > 0) {
-			const first = valid.length > 0 ? valid[0].pos : null;
-			const keys = generateNKeysBetween(null, first, invalid.length);
-			invalid.forEach((b, k) => {
-				b.pos = keys[k];
-				this.blocksMap.get(b.id)?.set('pos', keys[k]);
-			});
-		}
-		const all = [...invalid, ...valid];
+		const all = this.sorted();
 		let s = 0;
 		while (s < all.length) {
+			if (validKey(all[s].pos)) {
+				s++;
+				continue;
+			}
 			let e = s + 1;
-			while (e < all.length && all[e].pos === all[s].pos) e++;
-			if (e - s > 1) {
-				const prev = s > 0 ? all[s - 1].pos : null;
-				const next = e < all.length ? all[e].pos : null;
-				const keys = generateNKeysBetween(prev, next, e - s);
-				for (let k = s; k < e; k++) {
-					all[k].pos = keys[k - s];
-					this.blocksMap.get(all[k].id)?.set('pos', keys[k - s]);
-				}
+			while (e < all.length && !validKey(all[e].pos)) e++;
+			const prev = s > 0 ? all[s - 1].pos : null;
+			const next = e < all.length ? all[e].pos : null;
+			const keys = generateNKeysBetween(prev, next, e - s);
+			for (let k = s; k < e; k++) {
+				all[k].pos = keys[k - s];
+				this.blocksMap.get(all[k].id)?.set('pos', keys[k - s]);
 			}
 			s = e;
+		}
+		let t = 0;
+		while (t < all.length) {
+			let e = t + 1;
+			while (e < all.length && all[e].pos === all[t].pos) e++;
+			if (e - t > 1) {
+				const prev = t > 0 ? all[t - 1].pos : null;
+				const next = e < all.length ? all[e].pos : null;
+				const keys = generateNKeysBetween(prev, next, e - t);
+				for (let k = t; k < e; k++) {
+					all[k].pos = keys[k - t];
+					this.blocksMap.get(all[k].id)?.set('pos', keys[k - t]);
+				}
+			}
+			t = e;
 		}
 		return all;
 	}
@@ -471,16 +506,20 @@ export class PageModel {
 	private view(id: string): BlockView {
 		const m = this.blocksMap.get(id);
 		if (!(m instanceof Y.Map)) return { id, type: 'p', pos: '', indent: 0 };
+		const type = blockType(m);
 		const view: BlockView = {
 			id,
-			type: blockType(m),
+			type,
 			pos: strField(m, 'pos') ?? '',
 			indent: indentOf(m)
 		};
+		// the one shared text, read through the type: HTML for a rich block, plain text for a code one,
+		// hidden for a type that carries no text
 		const html = m.get('html');
-		if (html instanceof Y.Text) view.html = html.toString();
-		const text = m.get('text');
-		if (text instanceof Y.Text) view.text = text.toString();
+		if (html instanceof Y.Text) {
+			if (TEXT_TYPES.has(type)) view.html = html.toString();
+			else if (type === 'code') view.text = htmlToText(html.toString());
+		}
 		const align = strField(m, 'align');
 		for (const key of ['checked', 'open', 'toggle', 'wrap'] as const) {
 			const v = trueField(m, key);
@@ -488,7 +527,9 @@ export class PageModel {
 		}
 		const color = validColor(m.get('color'));
 		if (color !== undefined) view.color = color;
-		for (const key of ['lang', 'icon', 'src', 'name', 'page'] as const) {
+		const lang = strField(m, 'lang');
+		if (lang !== undefined && LANG_OK.test(lang)) view.lang = lang;
+		for (const key of ['icon', 'src', 'name', 'page'] as const) {
 			const v = strField(m, key);
 			if (v !== undefined) view[key] = v;
 		}
@@ -504,12 +545,13 @@ export class PageModel {
 		const m = new Y.Map<unknown>();
 		this.blocksMap.set(id, m);
 		m.set('type', nb.type);
+		const type = blockType(m);
 		m.set('pos', pos);
 		const indent = Math.max(0, Math.min(MAX_INDENT, Math.floor(nb.indent ?? 0)));
 		if (indent > 0) m.set('indent', indent);
-		if (nb.type === 'code') {
-			m.set('text', new Y.Text(nb.text ?? ''));
-		} else if (TEXT_TYPES.has(nb.type)) {
+		if (type === 'code') {
+			m.set('html', new Y.Text(codeToHtml(nb.text ?? '')));
+		} else if (TEXT_TYPES.has(type)) {
 			m.set('html', new Y.Text(sanitizeInline(nb.html ?? '')));
 		}
 		if (nb.checked) m.set('checked', true);
@@ -517,7 +559,7 @@ export class PageModel {
 		if (nb.toggle) m.set('toggle', true);
 		if (nb.lang) m.set('lang', nb.lang);
 		if (nb.wrap) m.set('wrap', true);
-		const icon = nb.type === 'callout' ? (nb.icon ?? '') || '💡' : nb.icon;
+		const icon = type === 'callout' ? (nb.icon ?? '') || '💡' : nb.icon;
 		if (icon) m.set('icon', icon);
 		const color = validColor(nb.color);
 		if (color) m.set('color', color);
@@ -531,7 +573,7 @@ export class PageModel {
 
 
 	private reposition(ids: string[], prev: string | null, next: string | null): void {
-		const positions = generateNKeysBetween(prev, next, ids.length);
+		const positions = drawKeys(prev, next, ids.length);
 		ids.forEach((id, k) => {
 			const m = this.blocksMap.get(id);
 			if (m) m.set('pos', positions[k]);
@@ -549,15 +591,46 @@ export class PageModel {
 	}
 }
 
-/** Whether `pos` is a key `fractional-indexing` accepts as a neighbour. */
+/** Whether `pos` is a key `fractional-indexing` accepts as a neighbour: base62 throughout, and a key the
+ * generator itself takes as valid. */
 function validKey(pos: string): boolean {
-	if (pos === '') return false;
+	if (!/^[0-9A-Za-z]+$/.test(pos)) return false;
 	try {
 		generateKeyBetween(pos, null);
 		return true;
 	} catch {
 		return false;
 	}
+}
+
+/** The 62 characters a fractional key is made of, and the tail a freshly drawn key gets on top of them. */
+const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+/** Three base62 characters from the CSPRNG, the last never `0` (a key may not end in one). */
+function randomTail(): string {
+	const bytes = new Uint8Array(3);
+	crypto.getRandomValues(bytes);
+	const last = bytes[2] % BASE62.length;
+	return (
+		BASE62.charAt(bytes[0] % BASE62.length) +
+		BASE62.charAt(bytes[1] % BASE62.length) +
+		BASE62.charAt(last === 0 ? 1 : last)
+	);
+}
+
+/**
+ * `n` keys between `prev` and `next` for a block that is being placed now, each carrying a random tail:
+ * two people drawing at the same place at the same moment then get different keys and no twins converge.
+ * A tail is dropped when it would carry the key past the key that follows. Re-keying inside `placeable`
+ * draws without tails, so it stays the same on every client.
+ */
+function drawKeys(prev: string | null, next: string | null, n: number): string[] {
+	const keys = generateNKeysBetween(prev, next, n);
+	return keys.map((k, i) => {
+		const upper = i + 1 < keys.length ? keys[i + 1] : next;
+		const candidate = k + randomTail();
+		return upper === null || candidate < upper ? candidate : k;
+	});
 }
 
 /** The type of a stored block; anything unknown reads as a paragraph, as offidia's `isRich` treats it. */
