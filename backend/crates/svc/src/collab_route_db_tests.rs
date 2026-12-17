@@ -1210,8 +1210,9 @@ async fn a_stop_closes_an_open_socket_1001() -> erris::Result<()> {
 /// that is stopping, not the gate — and the first thing A's socket carries is a close with `1001`. A sends
 /// nothing, so a `Synced` (or any frame) arriving first is the stopped driver reading frames it must not.
 ///
-/// Mutation this catches: `changed()` in place of `wait_for` — `changed` waits for the *next* change, which
-/// never comes for a value that is already `true`, and the socket upgraded into the stop stands open.
+/// Mutations this catches: the stop arm missing, or a driver that marks the stop seen before its loop.
+/// `changed()` in place of `wait_for` is not one: every driver's receiver is a clone of the state's, which
+/// is never marked seen, so `changed()` answers at once for a stop that came first, exactly as `wait_for`.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_socket_upgraded_after_the_stop_closes_1001_at_once() -> erris::Result<()> {
@@ -1280,11 +1281,12 @@ async fn an_edit_stored_before_the_stop_keeps_its_row() -> erris::Result<()> {
 
 /// `drain_sockets` is bounded and answers a count: a tracker holding one pending future answers `1` when
 /// its 50 ms bound runs out — the call itself stands under a 2 s timeout, so an unbounded wait fails the
-/// test instead of hanging it — and a tracker whose one future ends answers `0`. No database is anywhere
-/// near this one.
+/// test instead of hanging it — and a tracker whose one future ends answers `0` long before its 30 s bound.
+/// No database is anywhere near this one.
 ///
-/// Mutation this catches: the wait unbounded — one driver that will not end hangs the stop forever, and
-/// the process never exits.
+/// Mutations this catches: the wait unbounded — one driver that will not end hangs the stop forever, and
+/// the process never exits; and the tracker never closed — its wait never ends, so every stop would sit
+/// out the whole bound.
 #[tokio::test]
 async fn drain_sockets_answers_within_its_bound() -> erris::Result<()> {
     let stuck = TaskTracker::new();
@@ -1295,8 +1297,8 @@ async fn drain_sockets_answers_within_its_bound() -> erris::Result<()> {
 
     let ended = TaskTracker::new();
     ended.spawn(async {});
-    let answered = tokio::time::timeout(STOP_CLOSE, crate::drain_sockets(&ended, Duration::from_millis(50))).await;
-    let left = be::ok!(answered, "drain_sockets did not answer within 2 s — the wait is unbounded")?;
+    let answered = tokio::time::timeout(STOP_CLOSE, crate::drain_sockets(&ended, Duration::from_secs(30))).await;
+    let left = be::ok!(answered, "drain_sockets did not answer within 2 s — the tracker was never closed")?;
     be::eq!(left, 0, "a tracker whose one future ended drains to none")?;
     Ok(())
 }

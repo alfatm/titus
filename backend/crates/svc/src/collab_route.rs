@@ -148,12 +148,17 @@ async fn collab(
     let pool = state.pool.clone();
     let timings = state.sockets;
     let stopping = state.stopping.clone();
-    let live = state.sockets_live.clone();
-    // Tracked, so a stop can wait for this driver to close its socket (see [`drain_sockets`]).
     let recheck = Recheck { pool, token };
-    ws.max_message_size(limit)
-        .max_frame_size(limit)
-        .on_upgrade(move |socket| live.track_future(drive(socket, rooms, page, member.id, recheck, timings, stopping)))
+    // Counted from the handshake, not from the upgrade: axum runs the upgrade callback in a task of its own
+    // once the HTTP connection has handed the socket off, and a stop in between would find the count at
+    // zero and leave this socket to a reset instead of its `1001`.
+    let tracked = state.sockets_live.token();
+    ws.max_message_size(limit).max_frame_size(limit).on_upgrade(move |socket| {
+        async move {
+            drive(socket, rooms, page, member.id, recheck, timings, stopping).await;
+            drop(tracked);
+        }
+    })
 }
 
 /// The signed-in member behind a request's session cookie, resolved exactly as `Caller::from_parts` resolves
@@ -317,7 +322,7 @@ async fn drive<J: Journal>(
             // gone is going away too. Either way the client hears a code, never a reset; the close
             // falls between frames, like every arm, so an edit just journalled already has its
             // `Stored`.
-            Step::Stopping(_answered) => {
+            Step::Stopping => {
                 close(&mut socket, CLOSE_GOING_AWAY, "the server is restarting").await;
                 return;
             }
@@ -379,8 +384,8 @@ enum Step {
     Ping,
     /// The re-check clock struck: the session and the page, again.
     Recheck,
-    /// The server stopped (`Ok`), or its stop sender is gone (`Err`) — a server going away either way.
-    Stopping(Result<(), watch::error::RecvError>),
+    /// The server stopped, or its stop sender is gone — a server going away either way.
+    Stopping,
 }
 
 /// The next thing this connection must answer; `None` once the socket ends. Every arm is cancel-safe —
@@ -408,7 +413,10 @@ async fn next_step<J: Journal>(
         event = session.next() => Some(Step::Room(event)),
         // `wait_for` answers at once when the value is already true, so a socket upgraded during the
         // stop is closed too; `Err` is the sender gone, which closes the same way.
-        stopped = stopping.wait_for(|stop| *stop) => Some(Step::Stopping(stopped.map(|_stop| ()))),
+        stopped = stopping.wait_for(|stop| *stop) => {
+            drop(stopped); // the value's read lock: nothing past "stopping" is read from it
+            Some(Step::Stopping)
+        }
     }
 }
 
@@ -541,8 +549,8 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
 /// Close the tracker and wait at most `within` for every tracked socket driver to end. Answers how many
 /// were still running when the wait ran out (0 when all ended).
 pub async fn drain_sockets(live: &TaskTracker, within: Duration) -> usize {
-    // No driver upgraded after this is tracked: those sockets belong to a server that has already begun
-    // its stop, and the tracker's wait would never come.
+    // A tracker's wait ends only once it is closed and its count is zero; a driver whose handshake is
+    // still under way holds the count up until its socket closes.
     live.close();
     let ended = tokio::time::timeout(within, live.wait()).await;
     match ended {
