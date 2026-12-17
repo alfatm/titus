@@ -9,6 +9,9 @@ use crate::{OPERATION_TIMEOUT, S3Config, S3Store};
 use erris::be;
 use erris::prelude::*;
 use journal::ObjectStore;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 /// The store under test, on the server `just test-s3` started, as the operator's values name it.
 fn store() -> erris::Result<S3Store> {
@@ -147,9 +150,9 @@ async fn get_from_a_bucket_that_does_not_exist_is_err() -> erris::Result<()> {
     Ok(())
 }
 
-/// An endpoint nobody listens on answers both calls `Err`, and answers within the operation bound
-/// without waiting out it: a refused port is known at once. Needs no server, so it runs everywhere.
-/// Catches: a call that hangs past the bound, or swallows a transport failure into `Ok` or `None`.
+/// An endpoint nobody listens on answers both calls `Err`: a refused port is known at once. Needs no
+/// server, so it runs everywhere. Catches: a transport failure swallowed into `Ok` or `None`. (The bound
+/// itself is pinned by the two tests after it: a refused port fails fast with or without one.)
 #[tokio::test]
 async fn a_store_nobody_listens_on_fails_within_the_bound() -> erris::Result<()> {
     let config = S3Config {
@@ -194,4 +197,91 @@ fn config_debug_redacts_the_secret() -> erris::Result<()> {
     let marked = shown.contains("<redacted>");
     be::sure!(marked, "S3Config's Debug does not mark the secret redacted: {shown}")?;
     Ok(())
+}
+
+/// A config for a stand-in server on this machine.
+fn local_config(endpoint: String) -> S3Config {
+    S3Config {
+        endpoint: Some(endpoint),
+        region: "us-east-1".to_owned(),
+        bucket: "titus-test".to_owned(),
+        access_key_id: "titus".to_owned(),
+        secret_access_key: "titus_test_password".to_owned(),
+        force_path_style: true,
+    }
+}
+
+/// A stand-in that accepts every connection, reads the request, writes `answer` and then holds the
+/// connection open forever without another byte.
+async fn holding_server(answer: &'static [u8]) -> erris::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let endpoint = format!("http://{}", listener.local_addr()?);
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let std::result::Result::Ok((mut socket, _)) = listener.accept().await {
+            let mut request = [0u8; 4096];
+            let _read = socket.read(&mut request).await;
+            let _written = socket.write_all(answer).await;
+            held.push(socket);
+        }
+    });
+    Ok(endpoint)
+}
+
+/// The bound a stand-in test waits out, and how long past it the call may take to give up.
+const SHORT_BOUND: Duration = Duration::from_secs(1);
+const GRACE: Duration = Duration::from_secs(10);
+
+/// A server that accepts and never answers: both calls give up with `Err` once the bound passes.
+/// Catches: dropping the operation timeout — the calls would hang, and the outer grace timer fails.
+#[tokio::test]
+async fn a_server_that_never_answers_fails_once_the_bound_passes() -> erris::Result<()> {
+    let endpoint = holding_server(b"").await?;
+    let store = S3Store::bounded(&local_config(endpoint), SHORT_BOUND)?;
+    let get = tokio::time::timeout(GRACE, store.get("segments/silent.seg")).await;
+    let get = be::ok!(get, "the get hung past its bound")?;
+    let _refusal = be::err!(get, "a silent server's get is a failure, not an absence")?;
+    let put = tokio::time::timeout(GRACE, store.put("segments/silent.seg", b"probe".to_vec())).await;
+    let put = be::ok!(put, "the put hung past its bound")?;
+    let _refusal = be::err!(put, "a silent server's put is a failure")?;
+    Ok(())
+}
+
+/// A server that sends the headers and part of the body, then stalls: the get gives up with `Err`
+/// once the bound passes, and never answers the bytes it got. Catches: a bound that ends at the headers
+/// (the SDK's own), which leaves the body to the stall protection's own, longer clock.
+#[tokio::test]
+async fn a_body_that_stalls_half_way_fails_once_the_bound_passes() -> erris::Result<()> {
+    let endpoint = holding_server(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 100\r\n\r\n0123456789",
+    )
+    .await?;
+    let store = S3Store::bounded(&local_config(endpoint), SHORT_BOUND)?;
+    let started = std::time::Instant::now();
+    let get = tokio::time::timeout(GRACE, store.get("segments/stalled.seg")).await;
+    let get = be::ok!(get, "the get hung past its bound")?;
+    let _refusal = be::err!(get, "a body cut short is a failure, never the prefix")?;
+    be::lt!(
+        started.elapsed(),
+        Duration::from_secs(5),
+        "the get gave up near its own bound, not the SDK's stall clock"
+    )?;
+    Ok(())
+}
+
+/// A config that names no destination is refused at once, before any request: there is no credential
+/// chain to fill the gap. Catches: dropping the check, which would let a blank setting reach the first seal.
+#[test]
+fn a_config_without_bucket_region_or_keys_is_refused() {
+    let full = local_config("http://127.0.0.1:1".to_owned());
+    let blanks = [
+        S3Config { bucket: String::new(), ..full.clone() },
+        S3Config { region: String::new(), ..full.clone() },
+        S3Config { access_key_id: String::new(), ..full.clone() },
+        S3Config { secret_access_key: String::new(), ..full.clone() },
+    ];
+    for config in &blanks {
+        assert!(S3Store::new(config).is_err(), "a blank setting must be refused: {config:?}");
+    }
+    assert!(S3Store::new(&full).is_ok(), "the full config builds");
 }

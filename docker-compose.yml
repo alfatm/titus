@@ -115,7 +115,8 @@ services:
             retries: 10
 
     # One-shot: creates the bucket the S3 tests write to, then exits. Runs after the test store answers
-    # its health check, so `mc mb` never races the boot; `--wait` returns only once the bucket exists.
+    # its health check (`up --wait`), so `mc mb` never races the boot; `compose run` returns once the bucket
+    # is made.
     s3-test-init:
         image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z
         container_name: titus-s3-test-init

@@ -14,9 +14,15 @@
 //!   an `Err`, because the journal reads an absent object as lost edits and would rather refuse a page
 //!   than trust a guess about bytes it cannot see.
 //!
-//! Every request is bounded, because a seal holds a PostgreSQL connection for its whole run (its advisory
-//! lock lives on it): a store that stops answering must cost the pool one bounded operation, never an
-//! unbounded wait. The SDK's own retry keeps its default — its attempts live inside the bound.
+//! Every call is bounded — a get's body included — because a seal holds a PostgreSQL connection for its
+//! whole run (its advisory lock lives on it): a store that stops answering, or answers a byte at a time,
+//! must cost the pool a bounded wait, never an unbounded one. One seal makes at most three calls (the put,
+//! the read-back after a refused put, the seal's own verifying get), so its wait is bounded by three
+//! [`OPERATION_TIMEOUT`]s. The SDK's own retry keeps its default — its attempts live inside the bound.
+//!
+//! The server must honour `If-None-Match: *` on a put. One that ignores it (MinIO before late 2024, older
+//! Ceph RGW) would overwrite silently; today that would rewrite an object with the same bytes, since a key
+//! names its run, but the write-once rule then rests on the journal alone.
 //!
 //! The credentials are the operator's, given in [`S3Config`]: there is deliberately no AWS credential
 //! chain, so no environment variable, profile file or instance metadata ever decides where an edit is
@@ -96,6 +102,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct S3Store {
     client: Client,
     bucket: String,
+    /// [`OPERATION_TIMEOUT`], except where a test needs a bound it can wait out.
+    operation_timeout: Duration,
 }
 
 impl S3Store {
@@ -104,6 +112,11 @@ impl S3Store {
     /// empty key) is refused here, because that is a missing setting and not doubt about the store;
     /// everything else is what the first put or get answers.
     pub fn new(config: &S3Config) -> erris::Result<Self> {
+        Self::bounded(config, OPERATION_TIMEOUT)
+    }
+
+    /// [`new`](Self::new) with every call bounded by `operation_timeout`.
+    fn bounded(config: &S3Config, operation_timeout: Duration) -> erris::Result<Self> {
         let named = !config.bucket.is_empty()
             && !config.region.is_empty()
             && !config.access_key_id.is_empty()
@@ -131,12 +144,12 @@ impl S3Store {
             .http_client(http_client)
             .force_path_style(config.force_path_style)
             .timeout_config(
-                TimeoutConfig::builder().operation_timeout(OPERATION_TIMEOUT).connect_timeout(CONNECT_TIMEOUT).build(),
+                TimeoutConfig::builder().operation_timeout(operation_timeout).connect_timeout(CONNECT_TIMEOUT).build(),
             );
         if let Some(endpoint) = &config.endpoint {
             sdk = sdk.endpoint_url(endpoint);
         }
-        Ok(Self { client: Client::from_conf(sdk.build()), bucket: config.bucket.clone() })
+        Ok(Self { client: Client::from_conf(sdk.build()), bucket: config.bucket.clone(), operation_timeout })
     }
 }
 
@@ -188,6 +201,18 @@ impl journal::ObjectStore for S3Store {
     /// The object's bytes; `None` only where the store itself says the object is not there, and an
     /// `Err` for every other no.
     async fn get(&self, key: &str) -> erris::Result<Option<Vec<u8>>> {
+        // The SDK's operation timeout ends once the headers arrive; this bound covers the body too.
+        let bounded = tokio::time::timeout(self.operation_timeout, self.get_unbounded(key)).await;
+        bounded.wrap_report(format_args!(
+            "s3: get of `{key}` from bucket `{}` did not finish within {:?}",
+            self.bucket, self.operation_timeout
+        ))?
+    }
+}
+
+impl S3Store {
+    /// [`get`](journal::ObjectStore::get) without its overall bound.
+    async fn get_unbounded(&self, key: &str) -> erris::Result<Option<Vec<u8>>> {
         let answer = self.client.get_object().bucket(self.bucket.as_str()).key(key).send().await;
         let response = match answer {
             std::result::Result::Ok(response) => response,

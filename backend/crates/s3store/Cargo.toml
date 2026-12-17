@@ -11,9 +11,10 @@ aws-smithy-http-client = { workspace = true }
 aws-types = { workspace = true }
 erris = { workspace = true }
 journal = { workspace = true }
+tokio = { workspace = true }
 
 [dev-dependencies]
-tokio = { workspace = true }
+tokio = { workspace = true, features = ["io-util"] }
 uuid = { workspace = true }
 
 [lints]
