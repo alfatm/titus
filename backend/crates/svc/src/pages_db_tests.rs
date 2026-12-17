@@ -1,0 +1,465 @@
+//! `PagesService` over a real PostgreSQL, through the same router a browser hits: the session guard, the
+//! JSON envelope, the declared codes. They carry `#[ignore = "database"]` and run under `just test-db`.
+
+use crate::{Cookies, State};
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use erris::be;
+use erris::prelude::*;
+use model::id::{PageId, UserId};
+use oidc::Profile;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use testkit::Database;
+use tower::ServiceExt;
+
+/// The router state riding a real test database; the provider is configured but never asked.
+fn state_on(pool: &PgPool) -> erris::Result<State> {
+    let provider = oidc::Provider::configure(oidc::OidcConfig {
+        issuer: "http://127.0.0.1:1/oidc".to_string(),
+        client_id: "titus".to_string(),
+        client_secret: None,
+        redirect_url: "http://127.0.0.1:5173/v1/auth/callback".to_string(),
+        token_endpoint_auth_method: None,
+    })?;
+    Ok(State {
+        pool: pool.clone(),
+        provider,
+        cookies: Cookies::for_public_url("http://127.0.0.1:5173"),
+        session_hours: 1,
+        public_url: "http://127.0.0.1:5173".to_string(),
+    })
+}
+
+/// The issuer the test accounts are signed in under.
+const ISSUER: &str = "http://issuer.test";
+
+/// A signed-in account with a known name.
+async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
+    let profile = Profile {
+        subject: subject.to_string(),
+        email: Some(format!("{subject}@example")),
+        email_verified: None,
+        name: Some(format!("Member {subject}")),
+        picture: None,
+    };
+    Ok(auth::sign_in::sign_in(pool, ISSUER, &profile).await?)
+}
+
+/// One call to the API: `POST` the body to `path`, as `token`'s member or as an anonymous browser, and read
+/// the answer back as status plus parsed envelope.
+async fn call(state: &State, path: &str, token: Option<&str>, body: Value) -> erris::Result<(StatusCode, Value)> {
+    let mut builder = Request::builder().method("POST").uri(path).header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = token {
+        builder = builder.header(header::COOKIE, format!("titus_session={token}"));
+    }
+    let request = be::ok!(builder.body(Body::from(body.to_string())), "the request builds")?;
+    let answer = crate::router(state.clone()).oneshot(request).await;
+    let response = be::some!(answer.ok(), "the router answers")?;
+    let status = response.status();
+    let bytes = be::ok!(axum::body::to_bytes(response.into_body(), usize::MAX).await, "the body arrives")?;
+    let envelope: Value = be::ok!(serde_json::from_slice(&bytes), "the body is the JSON envelope")?;
+    Ok((status, envelope))
+}
+
+/// The `data` of a success envelope, or a refusal naming what the envelope actually carried.
+fn data_of(envelope: &Value) -> erris::Result<Value> {
+    let data = envelope.get("data");
+    be::some!(data.cloned(), "a success envelope carries `data`, and only one: {envelope}")
+}
+
+/// The id of a page the wire just answered, as the text the next request feeds back.
+fn id_of(page: &Value) -> erris::Result<String> {
+    let id = page.get("id").and_then(Value::as_str);
+    be::some!(id.map(str::to_owned), "the page answers with an id: {page}")
+}
+
+/// A text field, or empty where the field is absent — for fields a comparison proves present or absent
+/// anyway.
+fn text(page: &Value, field: &str) -> String {
+    page.get(field).and_then(Value::as_str).unwrap_or_default().to_owned()
+}
+
+/// The code of a failure envelope's first error.
+fn code_of(envelope: &Value) -> erris::Result<String> {
+    let code = envelope
+        .get("errors")
+        .and_then(Value::as_array)
+        .and_then(|errors| errors.first())
+        .and_then(|first| first.get("code"))
+        .and_then(Value::as_str);
+    be::some!(code.map(str::to_owned), "a failure envelope carries a code: {envelope}")
+}
+
+/// The titles of a tree answer, in the order it answered them.
+fn titles_of(envelope: &Value) -> Vec<String> {
+    envelope
+        .get("data")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().map(|row| text(row, "title")).collect())
+        .unwrap_or_default()
+}
+
+/// Every operation on the pages API answers an anonymous browser with the guard's refusal — `401` and the
+/// `unauthorized` code — before any of them reads the body.
+///
+/// Mutation this catches: the guard mounted on some operations only, or the guard answering 200 with an
+/// empty success — either lets a signed-out browser read or write the tree.
+#[tokio::test]
+#[ignore = "database"]
+async fn every_operation_refuses_a_browser_without_a_session() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let no_page = PageId::generate().0.to_string();
+    for (path, body) in [
+        ("/v1/api/pages/tree", json!({})),
+        ("/v1/api/pages/page/get", json!({"id": no_page})),
+        ("/v1/api/pages/page/create", json!({"title": "Ghost"})),
+        ("/v1/api/pages/page/title/set", json!({"id": no_page, "title": "x"})),
+        ("/v1/api/pages/page/icon/set", json!({"id": no_page})),
+        ("/v1/api/pages/page/place/set", json!({"id": no_page})),
+        ("/v1/api/pages/page/delete", json!({"id": no_page})),
+        ("/v1/api/pages/page/restore", json!({"id": no_page})),
+        ("/v1/api/pages/trash", json!({})),
+    ] {
+        let (status, envelope) = be::ok!(call(&state, path, None, body).await, "the guard answers")?;
+        be::eq!(status, StatusCode::UNAUTHORIZED, "`{path}` refuses the anonymous")?;
+        be::eq!(code_of(&envelope)?.as_str(), "unauthorized", "and names the guard's code")?;
+    }
+    Ok(())
+}
+
+/// A signed-in member creates, sees, reorders and renames through the wire: the creator is read off the
+/// session, the tree answers in position order, and `created_at` arrives ISO-8601 with a millisecond field.
+///
+/// Mutation this catches: `create` trusting a creator from the body (it takes none — a planted id would
+/// forge authorship), `tree` ordering by id instead of position, or the timestamp losing its `Z`.
+#[tokio::test]
+#[ignore = "database"]
+async fn create_tree_move_and_rename_walk_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-wire").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (status, created) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "  Alpha  "})).await,
+        "create answers"
+    )?;
+    be::eq!(status, StatusCode::OK, "a fresh page answers 200")?;
+    let alpha = be::ok!(data_of(&created), "create answers its page")?;
+    be::eq!(text(&alpha, "title").as_str(), "Alpha", "the title answers trimmed")?;
+    let author = be::some!(alpha.get("created_by"), "the author object stands beside the page")?;
+    be::eq!(text(author, "id").as_str(), user.0.to_string().as_str(), "the creator is the caller, by id")?;
+    be::eq!(text(author, "name").as_str(), "Member pages-wire", "and named, from the member row")?;
+    let created_at = text(&alpha, "created_at");
+    be::sure!(
+        created_at.contains('T') && created_at.ends_with('Z') && created_at.contains('.'),
+        "`{created_at}` is ISO-8601 UTC to the millisecond"
+    )?;
+    let alpha_id = be::ok!(id_of(&alpha), "Alpha's id")?;
+
+    let (_, beta) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Beta", "after_id": alpha_id})).await,
+        "the second create answers",
+    )?;
+    let beta = be::ok!(data_of(&beta), "and its page")?;
+    let beta_id = be::ok!(id_of(&beta), "Beta's id")?;
+    be::sure!(text(&beta, "position") > text(&alpha, "position"), "Beta stands after Alpha, by position key")?;
+
+    let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "tree answers")?;
+    be::eq!(titles_of(&tree).as_slice(), ["Alpha", "Beta"], "the tree answers in position order")?;
+
+    be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/place/set",
+            sign_in,
+            json!({"id": beta_id, "parent_id": Value::Null, "after_id": Value::Null})
+        )
+        .await
+        .map(|_| ()),
+        "move answers",
+    )?;
+    let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "tree answers again")?;
+    be::eq!(titles_of(&tree).as_slice(), ["Beta", "Alpha"], "Beta now leads the row")?;
+
+    let renamed = format!("{}!", "x".repeat(499));
+    let (_, page) = be::ok!(
+        call(&state, "/v1/api/pages/page/title/set", sign_in, json!({"id": alpha_id, "title": renamed})).await,
+        "rename answers",
+    )?;
+    be::eq!(
+        text(&be::ok!(data_of(&page), "the renamed page")?, "title").as_str(),
+        renamed.as_str(),
+        "rename answers the page with its new title"
+    )?;
+    Ok(())
+}
+
+/// The trash, end to end on the wire: one member trashes another's page, the trash names who and when,
+/// `get` still answers the trashed page, `restore` brings it back, and trashing a second time is refused.
+///
+/// Mutation this catches: `delete` recording the page's creator instead of the caller as the marker,
+/// `trash` listing standing pages, or a double trash silently re-marking (the first member's mark
+/// would vanish).
+#[tokio::test]
+#[ignore = "database"]
+async fn the_trash_round_trip_names_the_member_and_the_moment() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = be::ok!(member(pool, "pages-ana").await, "the creator")?;
+    let boris = be::ok!(member(pool, "pages-boris").await, "the other member")?;
+    let ana_token = be::ok!(auth::session::issue(pool, ana, 1).await, "Ana's session")?;
+    let boris_token = be::ok!(auth::session::issue(pool, boris, 1).await, "Boris's session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+
+    let (_, created) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", Some(ana_token.as_str()), json!({"title": "Dossier"})).await,
+        "Ana makes the page",
+    )?;
+    let page = be::ok!(data_of(&created), "and its data")?;
+    let id = be::ok!(id_of(&page), "the new id")?;
+
+    let (_, trashed) = be::ok!(
+        call(&state, "/v1/api/pages/page/delete", Some(boris_token.as_str()), json!({"id": id})).await,
+        "Boris sends it to the trash",
+    )?;
+    be::eq!(
+        text(&be::ok!(data_of(&trashed), "trash answers the same page")?, "id").as_str(),
+        id.as_str(),
+        "answered by id"
+    )?;
+
+    let (_, marked) =
+        be::ok!(call(&state, "/v1/api/pages/trash", Some(ana_token.as_str()), json!({})).await, "the trash answers")?;
+    let entry = be::some!(
+        marked.get("data").and_then(Value::as_array).and_then(|rows| rows.first()).cloned(),
+        "the trash holds the page: {marked}"
+    )?;
+    let entry_page = be::some!(entry.get("page"), "the entry carries the page")?;
+    be::eq!(text(entry_page, "id").as_str(), id.as_str(), "listed by id")?;
+    let marker = be::some!(entry.get("trashed_by"), "the entry names the marker")?;
+    be::eq!(text(marker, "id").as_str(), boris.0.to_string().as_str(), "marked by Boris, not by Ana")?;
+    be::eq!(text(marker, "name").as_str(), "Member pages-boris", "and named")?;
+    be::sure!(text(&entry, "trashed_at").ends_with('Z'), "with an ISO-8601 mark")?;
+
+    let (_, tree) =
+        be::ok!(call(&state, "/v1/api/pages/tree", Some(ana_token.as_str()), json!({})).await, "the tree answers")?;
+    let standing = tree.get("data").and_then(Value::as_array).map(Vec::len).unwrap_or(1);
+    be::eq!(standing, 0, "the standing tree hides the trashed page")?;
+
+    let (_, second) = be::ok!(
+        call(&state, "/v1/api/pages/page/delete", Some(boris_token.as_str()), json!({"id": id})).await,
+        "trashing it again answers",
+    )?;
+    be::eq!(code_of(&second)?.as_str(), "page_trashed", "and says it is already in the trash")?;
+
+    let (_, gotten) = be::ok!(
+        call(&state, "/v1/api/pages/page/get", Some(ana_token.as_str()), json!({"id": id})).await,
+        "get answers"
+    )?;
+    be::eq!(
+        text(&be::ok!(data_of(&gotten), "get still answers the trashed page")?, "title").as_str(),
+        "Dossier",
+        "titled"
+    )?;
+
+    be::ok!(
+        call(&state, "/v1/api/pages/page/restore", Some(boris_token.as_str()), json!({"id": id})).await.map(|_| ()),
+        "restore answers",
+    )?;
+    let (_, tree) = be::ok!(
+        call(&state, "/v1/api/pages/tree", Some(ana_token.as_str()), json!({})).await,
+        "the tree answers again"
+    )?;
+    be::eq!(titles_of(&tree).as_slice(), ["Dossier"], "the page stands again")?;
+    Ok(())
+}
+
+/// The refusals the SDL declares, each answered by name: an id that is no page, a title past five hundred
+/// characters, an icon past thirty-two bytes, a move under one's own descendant, and a body the input type
+/// refuses outright.
+///
+/// Mutation this catches: a refusal mapped to `internal_error` (the web cannot branch on it), or the input
+/// type not refusing a missing field (the operation would invent a title).
+#[tokio::test]
+#[ignore = "database"]
+async fn each_declared_refusal_answers_by_name() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-refusals").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let no_page = PageId::generate().0.to_string();
+    let checks: Vec<(&str, Value, &str)> = vec![
+        ("/v1/api/pages/page/get", json!({"id": no_page}), "not_found"),
+        ("/v1/api/pages/page/delete", json!({"id": no_page}), "not_found"),
+        ("/v1/api/pages/page/restore", json!({"id": no_page}), "not_found"),
+        ("/v1/api/pages/page/title/set", json!({"id": no_page, "title": "x"}), "not_found"),
+        ("/v1/api/pages/page/place/set", json!({"id": no_page, "parent_id": no_page}), "not_found"),
+        ("/v1/api/pages/page/create", json!({"title": "t", "parent_id": no_page}), "not_found"),
+        ("/v1/api/pages/page/create", json!({"title": "x".repeat(501)}), "title_too_long"),
+        ("/v1/api/pages/page/create", json!({}), "invalid_body"),
+    ];
+    for (path, body, code) in checks {
+        let (_, envelope) = be::ok!(call(&state, path, sign_in, body).await, "the operation answers")?;
+        be::eq!(code_of(&envelope)?.as_str(), code, "`{path}` answers `{code}`")?;
+    }
+
+    let (_, made) =
+        be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Parent"})).await, "a parent")?;
+    let parent_id = be::ok!(id_of(&be::ok!(data_of(&made), "its data")?), "with an id")?;
+    let (_, child) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Child", "parent_id": parent_id})).await,
+        "a child",
+    )?;
+    let child_id = be::ok!(id_of(&be::ok!(data_of(&child), "its data")?), "with an id")?;
+
+    let (_, cycle) = be::ok!(
+        call(&state, "/v1/api/pages/page/place/set", sign_in, json!({"id": parent_id, "parent_id": child_id})).await,
+        "the cycle move answers",
+    )?;
+    be::eq!(code_of(&cycle)?.as_str(), "page_cycle", "a parent under its child is refused by name")?;
+
+    let (_, icon) = be::ok!(
+        call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": parent_id, "icon": "x".repeat(33)})).await,
+        "the long icon answers",
+    )?;
+    be::eq!(code_of(&icon)?.as_str(), "icon_too_long", "past thirty-two bytes by name")?;
+    Ok(())
+}
+
+/// The trash keeps the subtree: trashing the middle of a branch hides all three from the tree, restoring it
+/// brings the whole branch back, and creating or moving into a trashed parent is refused as `page_trashed`.
+/// A restore whose parent is itself trashed brings the page to the top level rather than leaving it
+/// invisible.
+///
+/// Mutation this catches: `tree` walking through a trashed ancestor (half a branch would show), `create`
+/// or `move` accepting a trashed parent (a page would hang where no tree shows it), or `restore` keeping
+/// the dead parent link (the page would answer to `get` but never show).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_trashed_parent_hides_the_branch_and_refuses_new_children() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-branch").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (_, top) =
+        be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Top"})).await, "the top")?;
+    let top_id = be::ok!(id_of(&be::ok!(data_of(&top), "its data")?), "its id")?;
+    let (_, mid) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Middle", "parent_id": top_id})).await,
+        "the middle",
+    )?;
+    let mid_id = be::ok!(id_of(&be::ok!(data_of(&mid), "its data")?), "its id")?;
+    let (_, leaf) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Leaf", "parent_id": mid_id})).await,
+        "the leaf",
+    )?;
+    let leaf_id = be::ok!(id_of(&be::ok!(data_of(&leaf), "its data")?), "its id")?;
+
+    be::ok!(
+        call(&state, "/v1/api/pages/page/delete", sign_in, json!({"id": mid_id})).await.map(|_| ()),
+        "the middle goes to the trash"
+    )?;
+    let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "the tree answers")?;
+    be::eq!(titles_of(&tree).as_slice(), ["Top"], "only the top still stands in the tree")?;
+
+    let (_, hidden) = be::ok!(
+        call(&state, "/v1/api/pages/page/get", sign_in, json!({"id": leaf_id})).await,
+        "get answers the hidden leaf"
+    )?;
+    be::eq!(
+        text(&be::ok!(data_of(&hidden), "and its data")?, "title").as_str(),
+        "Leaf",
+        "the leaf is still there, in the trash"
+    )?;
+
+    let (_, under_trashed) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Nope", "parent_id": mid_id})).await,
+        "a child under the trashed parent answers",
+    )?;
+    be::eq!(code_of(&under_trashed)?.as_str(), "page_trashed", "and is refused as trashed")?;
+
+    let (_, move_in) = be::ok!(
+        call(&state, "/v1/api/pages/page/place/set", sign_in, json!({"id": leaf_id, "parent_id": mid_id})).await,
+        "a move under the trashed parent answers",
+    )?;
+    be::eq!(code_of(&move_in)?.as_str(), "page_trashed", "and is refused the same")?;
+
+    be::ok!(
+        call(&state, "/v1/api/pages/page/delete", sign_in, json!({"id": leaf_id})).await.map(|_| ()),
+        "the leaf is marked too"
+    )?;
+    be::ok!(
+        call(&state, "/v1/api/pages/page/restore", sign_in, json!({"id": leaf_id})).await.map(|_| ()),
+        "restoring the marked leaf answers"
+    )?;
+    let (_, risen) =
+        be::ok!(call(&state, "/v1/api/pages/page/get", sign_in, json!({"id": leaf_id})).await, "get answers the leaf")?;
+    let risen = be::ok!(data_of(&risen), "and its data")?;
+    be::sure!(
+        risen.get("parent_id").is_none(),
+        "its parent was still trashed, so it stands at the top level, not invisible under it"
+    )?;
+
+    be::ok!(
+        call(&state, "/v1/api/pages/page/restore", sign_in, json!({"id": mid_id})).await.map(|_| ()),
+        "and restoring the middle answers"
+    )?;
+    let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "the tree answers again")?;
+    be::eq!(
+        titles_of(&tree).as_slice(),
+        ["Leaf", "Top", "Middle"],
+        "all three stand: the leaf leads the top row, the middle under the top"
+    )?;
+    Ok(())
+}
+
+/// An icon is set, read back, and cleared: the field answers while set and disappears from the envelope
+/// once cleared — `null` and absent are the same answer here, and the wire says absent.
+///
+/// Mutation this catches: clearing writing an empty string instead of `NULL` (the web would draw an empty
+/// icon chip forever), or `setIcon` with no field refusing.
+#[tokio::test]
+#[ignore = "database"]
+async fn an_icon_is_set_read_and_cleared() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-icon").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (_, made) =
+        be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Page"})).await, "a page")?;
+    let fresh = be::ok!(data_of(&made), "its data")?;
+    be::sure!(fresh.get("icon").is_none(), "a fresh page answers no icon")?;
+    let id = be::ok!(id_of(&fresh), "its id")?;
+
+    let (_, set) = be::ok!(
+        call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": id, "icon": "🌿"})).await,
+        "the set answers",
+    )?;
+    let set_page = be::ok!(data_of(&set), "the set answers its page")?;
+    be::eq!(
+        be::some!(set_page.get("icon").and_then(Value::as_str), "the icon reads back")?,
+        "🌿",
+        "the set icon stands"
+    )?;
+
+    let (_, cleared) =
+        be::ok!(call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": id})).await, "the clear answers")?;
+    let cleared = be::ok!(data_of(&cleared), "and its page")?;
+    be::sure!(cleared.get("icon").is_none(), "and the field leaves the envelope")?;
+    Ok(())
+}

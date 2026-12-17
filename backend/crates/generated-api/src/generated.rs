@@ -45,6 +45,116 @@ async fn instance_service_info<S: InstanceServiceService>(::axum::extract::State
     Ok(Rt::respond(result))
 }
 
+/// The page tree: create, rename, nest, reorder, trash and restore. Every signed-in member does all of it —
+/// Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
+/// created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
+/// and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
+/// API carries no counterpart of, ever removes one (D-002, D-012).
+#[::async_trait::async_trait]
+pub trait PagesServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page records the caller as its creator.
+    async fn create(&self, ctx: &Self::Ctx, input: PageCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateCodes>>;
+
+    /// Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes.
+    async fn delete(&self, ctx: &Self::Ctx, input: PageDeleteInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceDeleteCodes>>;
+
+    /// One page by id. A trashed page answers too — the trash links straight to what it holds.
+    async fn get(&self, ctx: &Self::Ctx, input: PageGetInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceGetCodes>>;
+
+    /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page.
+    async fn restore(&self, ctx: &Self::Ctx, input: PageRestoreInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceRestoreCodes>>;
+
+    /// The page's icon, whole; absent clears it, and so does one empty after trimming.
+    async fn set_icon(&self, ctx: &Self::Ctx, input: PageSetIconInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetIconCodes>>;
+
+    /// Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing.
+    async fn set_place(&self, ctx: &Self::Ctx, input: PageSetPlaceInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetPlaceCodes>>;
+
+    /// The page's title, whole; whitespace around it is trimmed away.
+    async fn set_title(&self, ctx: &Self::Ctx, input: PageSetTitleInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetTitleCodes>>;
+
+    /// Every page the trash holds, newest trashing first.
+    async fn trash(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<TrashedPage>>, ::treat::ApiError<PagesServiceTrashCodes>>;
+
+    /// Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first.
+    async fn tree(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<Page>>, ::treat::ApiError<PagesServiceTreeCodes>>;
+}
+
+/// Axum router for the `PagesService` service.
+pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/pages/page/create", ::axum::routing::post(pages_service_create::<S>))
+        .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
+        .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
+        .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
+        .route("/v1/api/pages/page/icon/set", ::axum::routing::post(pages_service_set_icon::<S>))
+        .route("/v1/api/pages/page/place/set", ::axum::routing::post(pages_service_set_place::<S>))
+        .route("/v1/api/pages/page/title/set", ::axum::routing::post(pages_service_set_title::<S>))
+        .route("/v1/api/pages/trash", ::axum::routing::post(pages_service_trash::<S>))
+        .route("/v1/api/pages/tree", ::axum::routing::post(pages_service_tree::<S>))
+        .with_state(service)
+}
+
+async fn pages_service_create<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.create(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_delete<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.delete(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_get<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.get(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_restore<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.restore(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_set_icon<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_icon(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_set_place<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_place(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_set_title<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_title(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_trash<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.trash(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_tree<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.tree(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
 /// The caller's own session: who the sign-in behind a request belongs to. Session-guarded through and through —
 /// without a live session cookie not even this one answer is given (docs/API-STYLE.md).
 #[::async_trait::async_trait]

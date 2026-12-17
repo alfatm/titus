@@ -19,6 +19,11 @@ mod cookies;
 mod instance;
 #[cfg(test)]
 mod instance_tests;
+mod pages;
+#[cfg(test)]
+mod pages_db_tests;
+#[cfg(test)]
+mod pages_tests;
 mod session;
 #[cfg(test)]
 mod session_db_tests;
@@ -29,7 +34,7 @@ use axum::middleware::Next;
 use axum::response::Response;
 pub use caller::Caller;
 pub use cookies::Cookies;
-use generated_api::generated::{instance_service_router, session_service_router};
+use generated_api::generated::{instance_service_router, pages_service_router, session_service_router};
 use sqlx::PgPool;
 
 /// Everything the services and the sign-in routes need. Built once at boot, cloned onto every request that
@@ -52,6 +57,7 @@ pub struct State {
 pub fn router(state: State) -> Router {
     Router::new()
         .merge(instance_service_router(instance::Instance))
+        .merge(pages_service_router(pages::Pages::new(state.pool.clone())))
         .merge(session_service_router(session::Session))
         .merge(auth_routes::router(state.clone()))
         .layer(axum::middleware::from_fn_with_state(state, inject_state))

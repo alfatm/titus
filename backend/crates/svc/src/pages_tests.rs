@@ -1,0 +1,109 @@
+//! The pages service's pure parts: the timestamp told to the wire, and the mapping from a domain refusal to
+//! the code an operation answers. These tests need no database and run in the ordinary `cargo test` pass.
+
+use crate::pages::{answered, civil_from_days, classify, iso_utc};
+use erris::be;
+use erris::prelude::*;
+use generated_api::generated::{ErrorCode, PagesServiceGetCodes, PagesServiceRestoreCodes};
+use model::id::PageId;
+use treat::rpc::WireEnum as _;
+
+/// The epoch tells as ISO-8601 UTC to the millisecond: the epoch itself, the contract's own example, and
+/// the instant before the epoch, where the date walks back across the year on a negative number.
+///
+/// Mutation this catches: a division that truncates toward zero instead of flooring — the negative vector
+/// would land on the wrong day or hour; a milliseconds remainder rendered with the wrong width would print
+/// `.1` where the contract promises `.123`.
+#[test]
+fn iso_utc_tells_the_epoch_vectors() -> erris::Result<()> {
+    be::eq!(be::ok!(iso_utc(0), "the epoch")?.as_str(), "1970-01-01T00:00:00.000Z", "the epoch itself")?;
+    be::eq!(
+        be::ok!(iso_utc(1_797_494_400_123), "the contract's example")?.as_str(),
+        "2026-12-17T08:00:00.123Z",
+        "the example the SDL documents, to the millisecond"
+    )?;
+    be::eq!(
+        be::ok!(iso_utc(-1), "one step before the epoch")?.as_str(),
+        "1969-12-31T23:59:59.999Z",
+        "one step before the epoch, on the floor, not the truncation"
+    )?;
+    be::eq!(
+        be::ok!(iso_utc(1_709_251_199_999), "the last instant of a leap day")?.as_str(),
+        "2024-02-29T23:59:59.999Z",
+        "the last instant of a leap day"
+    )?;
+    Ok(())
+}
+
+/// The calendar arithmetic keeps the Gregorian leap rules across the centuries it is asked to walk: 2000 is
+/// a leap year (divisible by 400), 1900 and 2100 are not (divisible by 100) — and the day before 1 March is
+/// February's last day in each.
+///
+/// Mutation this catches: the era or century skip dropped or sign-flipped — February answers a 29th in a
+/// common century, and every date after the turn drifts by a day.
+#[test]
+fn civil_from_days_keeps_the_leap_rules() -> erris::Result<()> {
+    be::eq!(be::ok!(civil_from_days(11_016), "2000-02-29")?, (2000, 2, 29), "the 2000 leap day stands")?;
+    be::eq!(be::ok!(civil_from_days(11_017), "the day after")?, (2000, 3, 1), "and ends on schedule")?;
+    be::eq!(be::ok!(civil_from_days(-25_509), "1900-02-28")?, (1900, 2, 28), "1900 keeps February at 28 days")?;
+    be::eq!(be::ok!(civil_from_days(-25_508), "1900-03-01")?, (1900, 3, 1), "and turns the page on the first")?;
+    be::eq!(be::ok!(civil_from_days(47_540), "2100-02-28")?, (2100, 2, 28), "2100 does too")?;
+    be::eq!(be::ok!(civil_from_days(0), "the epoch day")?, (1970, 1, 1), "1970-01-01 stands where the count starts")?;
+    be::eq!(be::ok!(civil_from_days(-1), "the day before")?, (1969, 12, 31), "and the day before is December's last")?;
+    Ok(())
+}
+
+/// A domain refusal answers the registry code its variant names, with a message that repeats the id or the
+/// limit — the part a web client branches on and the parts it shows a member.
+///
+/// Mutation this catches: a variant mapped to the wrong code (the web would branch wrong) or the message
+/// losing the id (a maintainer reading the envelope learns nothing).
+#[test]
+fn classify_names_the_code_each_refusal_earns() -> erris::Result<()> {
+    let id = PageId::generate();
+    let cases: Vec<(pages::Error, ErrorCode, &str)> = vec![
+        (pages::Error::NotFound(id), ErrorCode::not_found, "does not exist"),
+        (pages::Error::Cycle, ErrorCode::page_cycle, "descendant"),
+        (pages::Error::Trashed(id), ErrorCode::page_trashed, "trash"),
+        (pages::Error::NotASibling(id), ErrorCode::not_found, "not a child of the parent named"),
+        (pages::Error::TitleTooLong, ErrorCode::title_too_long, "500"),
+        (pages::Error::IconTooLong, ErrorCode::icon_too_long, "32"),
+    ];
+    for (domain, code, needle) in cases {
+        let failure = classify(domain.into());
+        be::eq!(*failure.code(), code, "a refusal answers its code")?;
+        let message = match failure.message() {
+            Some(message) => message.to_string(),
+            None => String::new(),
+        };
+        be::contains!(&message, needle, "and the message carries `{needle}`")?;
+    }
+    Ok(())
+}
+
+/// A failure no domain error explains is the server's own: `internal_error`, whatever operation asked — and
+/// a code the operation did not declare narrows to `internal_error` too, with the raised code kept in its
+/// `meta` for whoever reads the envelope.
+///
+/// Mutation this catches: narrowing that answers the raised code anyway (the operation would break its
+/// declared `@throws` to the web) or that loses the meta entry (the gap becomes invisible).
+#[test]
+fn a_code_beyond_the_declaration_narrows_to_internal() -> erris::Result<()> {
+    let reported: erris::Result<i64> = erris::Result::Err(erris::report!("a failure with no domain error"));
+    let plain = answered::<i64, PagesServiceGetCodes>(reported);
+    let failure = be::some!(plain.err(), "a plain report is still a failure")?;
+    be::eq!(failure.code().as_str(), "internal_error", "what no domain explains is the server's own")?;
+
+    let cycle: erris::Result<i64> = erris::Result::Err(pages::Error::Cycle.into());
+    let undeclared = answered::<i64, PagesServiceRestoreCodes>(cycle);
+    let failure = be::some!(undeclared.err(), "a cycle is still a failure")?;
+    be::eq!(
+        failure.code().as_str(),
+        "internal_error",
+        "restore declares no cycle, so the answer is the undeclared code"
+    )?;
+    let meta = be::some!(failure.meta().cloned(), "the raised code rides the meta")?;
+    let told = serde_json::to_string(&serde_json::Value::Object(meta)).unwrap_or_default();
+    be::contains!(&told, "page_cycle", "and it says what was actually raised")?;
+    Ok(())
+}

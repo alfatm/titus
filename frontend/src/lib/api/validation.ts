@@ -25,10 +25,71 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'title_too_long', 'icon_too_long'])
+
+/** How to make a page. */
+export const PageCreateInputSchema = z.object({
+  /** The parent to hang the page under; absent means the top level. */
+  parent_id: UUIDSchema.nullish(),
+  /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
+  after_id: UUIDSchema.nullish(),
+  /** The title, trimmed; empty is allowed, and five hundred characters is the most. */
+  title: z.string(),
+})
+
+/** How to send one page to the trash. */
+export const PageDeleteInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+})
+
+/** How to name one page. */
+export const PageGetInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+})
+
+/** How to bring one page out of the trash. */
+export const PageRestoreInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+})
+
+/** How to set a page's icon. */
+export const PageSetIconInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+  /** The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most. */
+  icon: z.string().nullish(),
+})
+
+/** How to move a page. */
+export const PageSetPlaceInputSchema = z.object({
+  /** The page to move. */
+  id: UUIDSchema,
+  /** The new parent; absent means the top level. */
+  parent_id: UUIDSchema.nullish(),
+  /** The sibling to stand behind in the new row; absent means first. It must be a child of the new parent. */
+  after_id: UUIDSchema.nullish(),
+})
+
+/** How to name a page anew. */
+export const PageSetTitleInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+  /** The new title, whole; whitespace around it is trimmed away. */
+  title: z.string(),
+})
 
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
+  '/v1/api/pages/page/create': PageCreateInputSchema,
+  '/v1/api/pages/page/delete': PageDeleteInputSchema,
+  '/v1/api/pages/page/get': PageGetInputSchema,
+  '/v1/api/pages/page/restore': PageRestoreInputSchema,
+  '/v1/api/pages/page/icon/set': PageSetIconInputSchema,
+  '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
+  '/v1/api/pages/page/title/set': PageSetTitleInputSchema,
 }
 
 /**
