@@ -135,7 +135,11 @@ pub async fn status(pool: &PgPool, dir: &Path) -> erris::Result<Status> {
     Ok(Status { applied, pending })
 }
 
+/// Two first runs on a brand-new database would both create the table, and PostgreSQL lets one of them fail on
+/// its catalog; under the migrating lock the second finds it made.
 async fn ensure_schema_migrations_table(conn: &mut PgConnection) -> erris::Result<()> {
+    let mut tx = conn.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(MIGRATE_LOCK).execute(&mut *tx).await?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS schema_migrations (
             version BIGINT PRIMARY KEY,
@@ -143,8 +147,9 @@ async fn ensure_schema_migrations_table(conn: &mut PgConnection) -> erris::Resul
             checksum TEXT NOT NULL
         )",
     )
-    .execute(&mut *conn)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 

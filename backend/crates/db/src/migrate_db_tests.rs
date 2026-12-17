@@ -195,12 +195,7 @@ async fn two_runs_at_once_apply_every_file_exactly_once() -> erris::Result<()> {
         ],
     )?;
     let database = Database::empty().await?;
-    // First one serial `status`: the two concurrent runs must not collide, and PostgreSQL's own `CREATE TABLE IF
-    // NOT EXISTS` of one brand-new name can lose its catalog race (duplicate `pg_type_typname_nsp_index`) no
-    // matter who issues it — that is not the advisory lock under test here. `status` is the engine's documented
-    // idempotent preparation: after it the shared table exists and both runs start equal.
-    let prepared = be::ok!(status(database.pool(), dir.path()).await, "the scratch database prepared")?;
-    be::eq!(prepared.pending.len(), 3, "everything is still pending")?;
+    // A brand-new database: both runs also race to create the engine's own table.
     let other = be::ok!(PgPool::connect(database.url()).await, "a second pool on the same database")?;
 
     let (left, right) = tokio::join!(migrate(database.pool(), dir.path()), migrate(&other, dir.path()));

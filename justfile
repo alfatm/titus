@@ -36,7 +36,7 @@ test *args:
 # (`just test-db -p testkit`) passes rather than errors — those tests ran under plain `just test`.
 test-db +args:
     docker compose --profile test up -d --wait postgres-test
-    TITUS_TEST_DATABASE_URL=postgres://titus:titus_test_password@127.0.0.1:5434/postgres cargo nextest run --run-ignored ignored-only --no-tests pass {{args}}
+    TITUS_TEST_DATABASE_URL=postgres://titus:titus_test_password@127.0.0.1:5434/postgres cargo nextest run --run-ignored ignored-only {{args}}
 
 # Start the PostgreSQL the database tests run on and wait until its healthcheck answers.
 test-db-up:
