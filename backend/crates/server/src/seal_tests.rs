@@ -183,8 +183,10 @@ async fn a_store_refusing_every_put_keeps_the_page_due_and_the_scheduler_beating
         tokio::time::timeout(Duration::from_secs(5), arrivals.wait_for(|count| *count >= 2)).await,
         "the scheduler kept trying past the refusals"
     )?;
-    let count = be::ok!(counted, "the store still watches its puts")?;
-    be::ge!(*count, 2, "two seal attempts reached the store")?;
+    // The count is copied out at once: the `Ref` holds the watch's read lock, and the scheduler's next
+    // refused put waits on that lock synchronously, which on this one-thread runtime would hang the test.
+    let count = *be::ok!(counted, "the store still watches its puts")?;
+    be::ge!(count, 2, "two seal attempts reached the store")?;
 
     // Nothing was sealed: the page stands due and its edits stand in `edits`.
     let due = be::ok!(journal.due().await, "the due sweep answers")?;
