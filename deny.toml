@@ -1,0 +1,43 @@
+# cargo-deny configuration for Titus.
+#
+# Only licenses in the `allow` list below are accepted. Every section spells out the cargo-deny defaults it relies on,
+# so a future default change cannot silently relax the gate.
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+# webpki-roots is data (the Mozilla root CA list), not code, so the license is scoped to this one crate.
+[[licenses.exceptions]]
+name = "webpki-roots"
+allow = ["CDLA-Permissive-2.0"]
+
+# `envstruct` and its derive crate are MPL-2.0, not in the blanket allow list above. Scoped to these two crates only,
+# not a global MPL-2.0 allow — no other dependency has been reviewed under it.
+[[licenses.exceptions]]
+name = "envstruct"
+allow = ["MPL-2.0"]
+
+[[licenses.exceptions]]
+name = "envstruct_derive"
+allow = ["MPL-2.0"]
+
+[advisories]
+# Deny on any known vulnerability; an ignore carries a reason and a removal plan.
+# An ignore that matches no advisory in the graph fails the gate: the crate it covered has left, so the entry goes
+# too, rather than staying to silence a later advisory under the same id. cargo-deny's default only warns, which
+# `--log-level error` hides.
+unused-ignored-advisory = "deny"
+ignore = []
+
+[sources]
+# crates.io only: unknown registries and git dependencies are denied outright.
+unknown-registry = "deny"
+unknown-git = "deny"
