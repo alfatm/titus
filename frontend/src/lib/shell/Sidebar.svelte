@@ -21,6 +21,7 @@
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
 	import { useMember } from '#lib/session/session.svelte';
+	import { anyUnsaved } from '#lib/session/unsaved';
 	import { theme } from '#lib/theme/theme.svelte';
 
 	let { hidden = false }: { hidden?: boolean } = $props();
@@ -51,10 +52,17 @@
 	 * `fetch` is the one the page is on: same origin, credentials default — the session cookie rides along, and
 	 * that is what lets the server delete the session this browser belongs to.
 	 *
-	 * A failed sign-out says nothing and changes nothing: the session is probably still live, the member is who
-	 * they were, and the button is where they left it — trying again needs no explaining.
+	 * Sign-out is a teardown the page cannot survive with an unsaved edit, so when the tab holds one it asks
+	 * first and stays put on a "no". A failed sign-out says nothing and changes nothing: the session is
+	 * probably still live, the member is who they were, and the button is where they left it — trying again
+	 * needs no explaining.
 	 */
 	async function signOut(): Promise<void> {
+		const unsaved = anyUnsaved();
+		if (unsaved) {
+			const leave = confirm(m.signout_unsaved_confirm());
+			if (!leave) return;
+		}
 		try {
 			const response = await fetch('/v1/auth/sign-out', { method: 'POST' });
 			if (!response.ok) {
