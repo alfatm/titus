@@ -1,0 +1,530 @@
+<!--
+	One block, rendered as offidia renders it (`view-page.js:174-275`): a `div.blk[data-id][data-type]` with
+	`--indent`, a marker for the list kinds, and the text in a `.txt` editable — `contenteditable="true"` for
+	the rich types, `"plaintext-only"` for code, spellcheck off there as offidia sets it. Stored HTML goes
+	through `sanitizeInline` before it touches the DOM; stored text never goes in as HTML.
+
+	Typing is the data-safety part: the caret is captured on the keystroke's `beforeinput` (offidia's
+	`preInput`), the editable is read on every `input` — rich: `innerHTML`; code: `readCodeText` — always
+	written to the model, an open IME composition included, so a peer's change mid-composition can never
+	rewrite a DOM holding text the model lacks (`compositionend` reads once more as the final read, as
+	offidia's `onInput` syncs before its `isComposing` return). What the sanitiser strips from what was
+	typed or pasted is re-synced back out of the model, the caret mapped along; only a format input is a
+	`structural` step of its own, the rest run through `PageUndo.typing`. A change from elsewhere replaces
+	the content and puts the caret after the same character it was after; a change this block made itself
+	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
+	only when the caret really sits in this block; the language button and the callout icon only show,
+	their menus come with a later lane.
+
+	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
+	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
+	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
+	are a follow-up.
+-->
+<script lang="ts">
+	import { onDestroy } from 'svelte';
+
+	import * as m from '#lib/paraglide/messages.js';
+	import { caretInside, caretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
+	import { LOCAL } from './model/page';
+	import type { PageModel } from './model/page';
+	import { sanitizeInline } from './model/sanitize';
+	import { TEXT_TYPES } from './model/schema';
+	import type { BlockType, BlockView } from './model/schema';
+	import type { PageUndo, Restore } from './model/undo';
+
+	let {
+		model,
+		undo,
+		id,
+		view,
+		num
+	}: { model: PageModel; undo: PageUndo; id: string; view: BlockView; num: number } = $props();
+
+	let txt = $state<HTMLDivElement | null>(null);
+	/** The caret of the keystroke currently arriving, taken on its `beforeinput` (offidia's `preInput`). */
+	let pendingBefore: Restore | null = null;
+	/** Whether the transaction now running started from this block's own edit: its DOM already shows it. */
+	let selfEdit = false;
+
+	/** The bullet glyph by indent level (offidia's `['•','◦','▪'][ind%3]`, view-page.js:193-194). */
+	const BULLETS = ['•', '◦', '▪'];
+
+	/** offidia's `numLabel` (view-page.js:164-165): `1. / a. / i.` cycling by visual indent level. */
+	function roman(n: number): string {
+		const table: Array<[number, string]> = [
+			[10, 'x'],
+			[9, 'ix'],
+			[5, 'v'],
+			[4, 'iv'],
+			[1, 'i']
+		];
+		let out = '';
+		let rest = n;
+		for (const [value, mark] of table) {
+			while (rest >= value) {
+				out += mark;
+				rest -= value;
+			}
+		}
+		return out;
+	}
+
+	function numLabel(n: number, ind: number): string {
+		const level = ind % 3;
+		const label = level === 1 ? String.fromCharCode(97 + ((n - 1) % 26)) : level === 2 ? roman(n) : String(n);
+		return label + '.';
+	}
+
+	/** Placeholders per offidia's `PH` (view-shell.js:5-6); code and the non-text types have none. */
+	const PH: Partial<Record<BlockType, () => string>> = {
+		p: m.editor_ph_paragraph,
+		h1: m.editor_ph_heading1,
+		h2: m.editor_ph_heading2,
+		h3: m.editor_ph_heading3,
+		bullet: m.editor_ph_list,
+		number: m.editor_ph_list,
+		todo: m.editor_ph_todo,
+		toggle: m.editor_ph_toggle,
+		quote: m.editor_ph_quote,
+		callout: m.editor_ph_callout
+	};
+
+	/** The media and page kinds render a muted one-liner naming them; their editing is lane E5. */
+	const HINTS: Partial<Record<BlockType, string>> = {
+		image: m.editor_hint_image(),
+		file: m.editor_hint_file(),
+		page: m.editor_hint_page()
+	};
+
+	const isCode = $derived(view.type === 'code');
+	const ph = $derived(PH[view.type]?.() ?? '');
+	const isHeading = $derived(view.type === 'h1' || view.type === 'h2' || view.type === 'h3');
+	const isToggle = $derived(view.type === 'toggle' || (isHeading && view.toggle === true));
+
+	/** The content of a fresh editable: HTML for a rich block, plain text for code. An action, run once
+	 * per element — deliberately not an `$effect`: an effect that reads props re-runs whenever the parent
+	 * updates any prop, and rewriting the editable's content would drop the caret under the user's feet.
+	 * From here on only the `input` handlers and the observer below touch this content. */
+	function firstContent(node: HTMLDivElement): void {
+		const v = model.block(id);
+		if (v === undefined) return;
+		if (v.type === 'code') node.textContent = v.text ?? '';
+		else if (TEXT_TYPES.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
+	}
+
+	/** Replace the editable's content from the model. When the caret sits inside, it is restored after the
+	 * same character it was after (clamped to the new text). */
+	function syncContent(): void {
+		const node = txt;
+		if (node === null) return;
+		const v = model.block(id);
+		if (v === undefined) return; // removed: the list takes the row away
+		const keep = caretInside(node);
+		const offset = keep ? caretOffset(node) : 0;
+		const before = node.textContent ?? '';
+		if (v.type === 'code') node.textContent = v.text ?? '';
+		else if (TEXT_TYPES.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
+		else return; // a type that shows no text
+		if (keep) setCaret(node, mapCaretOffset(before, node.textContent ?? '', offset));
+	}
+
+	// Watch this block for changes made elsewhere, from the moment this component comes into being (not
+	// from the first effect flush, so no change slips through). This component's own edits (`selfEdit`)
+	// are skipped: the DOM already shows them, and rewriting it would drop the caret the browser just placed.
+	// Deliberately bound to the initial `model`: one editor instance per page, so the prop never
+	// changes while this component is mounted — and an `$effect` would register too late to catch a
+	// change landing between `mount()` and the first tick.
+	// svelte-ignore state_referenced_locally
+	const stopObserve = model.observe((changed, origin) => {
+		if (!changed.has(id)) return;
+		if (origin === LOCAL && selfEdit) return;
+		syncContent();
+	});
+	onDestroy(stopObserve);
+
+	function onBeforeInput(event: Event): void {
+		// `historyUndo` / `historyRedo` are the editor's undo keys, routed by PageEditor; no caret to keep.
+		const inputType = (event as InputEvent).inputType;
+		if (inputType === 'historyUndo' || inputType === 'historyRedo') return;
+		if (txt !== null) pendingBefore = { caret: { id, offset: caretOffset(txt) } };
+	}
+
+	/**
+	 * Read the editable and hand the whole text to the model, anchored at this keystroke's caret — always,
+	 * an open composition included (offidia's `onInput` syncs the editable before it returns on
+	 * `isComposing`): mid-composition the DOM holds text the model lacks, and a peer's change to this
+	 * block would rewrite that DOM and lose the half-typed word. `compositionend` calls this once more as
+	 * the final read. A format input (`formatBold` and friends) is its own undo step, not a continuation
+	 * of the typing run (offidia ends the run around it, edit-input.js:33-38).
+	 */
+	function applyText(inputType: string): void {
+		const node = txt;
+		if (node === null) return;
+		const next = isCode ? readCodeText(node) : node.innerHTML;
+		const before: Restore = pendingBefore ?? { caret: { id, offset: caretOffset(node) } };
+		pendingBefore = null;
+		selfEdit = true;
+		try {
+			if (inputType.startsWith('format')) undo.structural(before, () => model.setText(id, next));
+			else undo.typing(id, next, before);
+		} finally {
+			selfEdit = false;
+		}
+	}
+
+	/**
+	 * After the write: the DOM may still show what the model did not store — an image or styling the
+	 * sanitiser stripped, the lone `<br>` Chrome leaves when the block is emptied. Re-sync from the
+	 * model, the caret mapped along, so the screen never claims text that is not in the model.
+	 */
+	function verifyShown(): void {
+		const node = txt;
+		if (node === null) return;
+		const v = model.block(id);
+		if (v === undefined) return;
+		// A Shift+Enter in a `pre-wrap` editable is a `\n` text node, which the model stores as the `<br>` it
+		// renders as; compared raw, every line break would re-render and strand the caret before it.
+		const shown = isCode ? readCodeText(node) : node.innerHTML.replace(/\r\n?|\n/g, '<br>');
+		const stored = isCode ? (v.text ?? '') : sanitizeInline(v.html ?? '');
+		if (shown !== stored) syncContent();
+	}
+
+	function onInput(event: Event): void {
+		const input = event as InputEvent;
+		applyText(input.inputType ?? '');
+		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.
+		if (!input.isComposing) verifyShown();
+	}
+
+	function onCompositionEnd(): void {
+		// An IME run finalises with the composition: the last read, and the model-vs-DOM check the
+		// `input`s skipped while it was open.
+		applyText('');
+		verifyShown();
+	}
+
+	/** One checkbox click or marker click = one undo step (offidia's `commit`). It records a caret only
+	 * when the caret actually sits in this block: a click from elsewhere must not pull the focus here
+	 * when the step is taken back. */
+	function structural(change: () => void): void {
+		const node = txt;
+		const caret = node !== null && caretInside(node) ? { caret: { id, offset: caretOffset(node) } } : null;
+		selfEdit = true;
+		try {
+			undo.structural(caret, change);
+		} finally {
+			selfEdit = false;
+		}
+	}
+
+	function onCheck(event: Event): void {
+		const checked = (event.currentTarget as HTMLInputElement).checked;
+		structural(() => model.set(id, { checked }));
+	}
+
+	function onToggleMarker(): void {
+		structural(() => model.set(id, { open: view.open !== true }));
+	}
+</script>
+
+<div
+	class="blk"
+	data-id={id}
+	data-type={view.type}
+	data-toggle={isHeading && view.toggle === true ? '' : undefined}
+	class:done={view.type === 'todo' && view.checked === true}
+	class:open={isToggle && view.open === true}
+	class:wrap={isCode && view.wrap === true}
+	style="--indent:{view.indent}"
+>
+	{#if view.type === 'bullet'}
+		<div class="marker">{BULLETS[view.indent % 3]}</div>
+	{:else if view.type === 'number'}
+		<div class="marker">{numLabel(num, view.indent)}</div>
+	{:else if view.type === 'todo'}
+		<div class="marker">
+			<input type="checkbox" checked={view.checked === true} aria-label={m.editor_todo_done()} onchange={onCheck} />
+		</div>
+	{:else if isToggle}
+		<!-- The play-triangle marker (offidia's `svgIcon('play','tri')`, rotating 90° when open); its click
+		     is the lane's whole toggle interaction — menus and drag come later. -->
+		<button class="marker" type="button" title={m.editor_toggle_hint()} onclick={onToggleMarker}>▶</button>
+	{/if}
+
+	{#snippet text()}
+		<div
+			class="txt"
+			data-edit={id}
+			data-ph={ph}
+			contenteditable={isCode ? 'plaintext-only' : 'true'}
+			spellcheck={isCode ? 'false' : undefined}
+			use:firstContent
+			bind:this={txt}
+			onbeforeinput={onBeforeInput}
+			oninput={onInput}
+			oncompositionend={onCompositionEnd}
+		></div>
+	{/snippet}
+
+	{#if view.type === 'callout'}
+		<div class="body">
+			<!-- The icon shows; the emoji picker that changes it is a later lane. -->
+			<div class="c-icon">{view.icon ?? '💡'}</div>
+			{@render text()}
+		</div>
+	{:else if isCode}
+		<div class="body">
+			<!-- The language button shows; the menu behind it is a later lane. -->
+			<button class="lang" type="button" tabindex="-1">{view.lang ?? m.editor_code_plain()}</button>
+			{@render text()}
+		</div>
+	{:else if view.type === 'divider'}
+		<div class="body"><hr /></div>
+	{:else if HINTS[view.type] !== undefined}
+		<div class="body"><span class="hint">{HINTS[view.type]}</span></div>
+	{:else}
+		{@render text()}
+	{/if}
+</div>
+
+<style>
+	/* ---- offidia's blocks.css and gutter-select.css, the rules these types need ---- */
+	.blk {
+		position: relative;
+		display: flex;
+		align-items: flex-start;
+		padding-left: calc(var(--indent, 0) * 26px);
+		margin: 2px 0;
+	}
+
+	.blk .marker {
+		flex: none;
+		min-width: 26px;
+		padding-top: 3px;
+		text-align: center;
+		user-select: none;
+		color: var(--fg);
+		font: inherit;
+		line-height: 1;
+		border: 0;
+		background: none;
+	}
+
+	.blk[data-type='number'] .marker {
+		text-align: right;
+		padding-right: 6px;
+		min-width: 28px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.txt {
+		flex: 1;
+		min-width: 0;
+		outline: none;
+		white-space: pre-wrap;
+		word-break: break-word;
+		line-height: 1.6;
+		padding: 3px 2px;
+		min-height: 1.6em;
+	}
+
+	/* Placeholders (offidia's gutter-select.css:19): an empty focused text, an always-empty heading. */
+	.txt:empty:focus::before,
+	.blk[data-type^='h'] .txt:empty::before {
+		content: attr(data-ph);
+		color: var(--faint);
+		pointer-events: none;
+	}
+
+	/* Inline formatting the browser and the sanitiser can leave inside an editable. `:global` because
+	   these elements arrive with typed and pasted content, never with this component's scope marker. */
+	.txt :global(a) {
+		color: inherit;
+		text-decoration: underline;
+		text-decoration-color: var(--faint);
+		text-underline-offset: 2px;
+	}
+
+	.txt :global(code) {
+		font-family: var(--mono);
+		font-size: 0.85em;
+		background: var(--code-bg);
+		color: #eb5757;
+		padding: 0.15em 0.35em;
+		border-radius: 4px;
+	}
+
+	.txt :global(mark) {
+		background: var(--mark);
+		color: inherit;
+		border-radius: 2px;
+		padding: 0 1px;
+	}
+
+	.blk[data-type='h1'] {
+		margin-top: 1.6em;
+	}
+
+	.blk[data-type='h2'] {
+		margin-top: 1.3em;
+	}
+
+	.blk[data-type='h3'] {
+		margin-top: 1em;
+	}
+
+	.blk[data-type='h1'] .txt {
+		font-size: 1.875em;
+		font-weight: 700;
+		line-height: 1.3;
+	}
+
+	.blk[data-type='h2'] .txt {
+		font-size: 1.5em;
+		font-weight: 650;
+		line-height: 1.3;
+	}
+
+	.blk[data-type='h3'] .txt {
+		font-size: 1.25em;
+		font-weight: 600;
+		line-height: 1.3;
+	}
+
+	.blk[data-type='quote'] .txt {
+		border-left: 3px solid currentColor;
+		padding-left: 14px;
+		font-size: 1.05em;
+	}
+
+	.blk[data-type='callout'] .body {
+		flex: 1;
+		display: flex;
+		gap: 10px;
+		background: var(--callout);
+		border-radius: 6px;
+		padding: 12px 16px 12px 12px;
+		min-width: 0;
+	}
+
+	.blk[data-type='callout'] .c-icon {
+		font-size: 20px;
+		line-height: 1.4;
+		user-select: none;
+		border-radius: 4px;
+		height: fit-content;
+	}
+
+	.blk[data-type='todo'] .marker input {
+		width: 16px;
+		height: 16px;
+		margin: 4px 0 0;
+		cursor: pointer;
+		accent-color: var(--accent);
+	}
+
+	.blk[data-type='todo'].done .txt {
+		text-decoration: line-through;
+		color: var(--faint);
+	}
+
+	.blk[data-type='toggle'] .marker {
+		cursor: pointer;
+		border-radius: 4px;
+		font-size: 12px;
+		padding-top: 6px;
+		color: var(--fg);
+	}
+
+	.blk[data-type='toggle'] .marker:hover {
+		background: var(--hover);
+	}
+
+	.blk[data-type='toggle'].open .marker {
+		transform: rotate(90deg);
+	}
+
+	/* Toggle headings rotate their marker too (offidia's block-toggle-heading.css, in short). */
+	.blk[data-type^='h'][data-toggle].open .marker {
+		transform: rotate(90deg);
+	}
+
+	.blk[data-type='code'] {
+		flex-wrap: wrap;
+	}
+
+	.blk[data-type='code'] > .body {
+		flex-basis: 100%;
+		flex: 1;
+		min-width: 0;
+		position: relative;
+		background: var(--code-bg);
+		border-radius: 6px;
+		margin: 4px 0;
+	}
+
+	.blk[data-type='code'] .txt {
+		font-family: var(--mono);
+		font-size: 14px;
+		line-height: 1.55;
+		white-space: pre;
+		overflow-x: auto;
+		padding: 30px 18px 16px;
+		tab-size: 2;
+	}
+
+	.blk[data-type='code'] .lang {
+		position: absolute;
+		top: 6px;
+		left: 12px;
+		font-size: 12px;
+		color: var(--faint);
+		border: 0;
+		background: none;
+		padding: 2px 4px;
+		border-radius: 4px;
+		cursor: pointer;
+	}
+
+	.blk[data-type='code'] .lang:hover {
+		background: var(--hover);
+	}
+
+	.blk[data-type='code'].wrap .body > .txt {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		word-break: break-all;
+		overflow-x: visible;
+	}
+
+	.blk[data-type='divider'] .body {
+		flex: 1;
+		padding: 12px 0;
+		cursor: default;
+	}
+
+	.blk[data-type='divider'] hr {
+		border: 0;
+		border-top: 1px solid var(--line);
+		margin: 0;
+	}
+
+	.blk[data-type='image'] .body,
+	.blk[data-type='file'] .body,
+	.blk[data-type='page'] .body {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.hint {
+		display: block;
+		font-size: 14px;
+		color: var(--muted);
+		background: var(--callout);
+		border-radius: 6px;
+		padding: 12px 16px;
+		margin: 4px 0;
+		user-select: none;
+	}
+</style>

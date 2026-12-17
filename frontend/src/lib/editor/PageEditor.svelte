@@ -1,0 +1,161 @@
+<!--
+	The editor over one page model: the title, then the page's blocks in order, as offidia's `renderRange`
+	draws them (`view-page.js:109-138`) — the deeper blocks after a closed toggle are not rendered
+	(`hideBelow`), and the numbered-list counter runs per visual indent level.
+
+	The list is re-read whenever `model.observe` reports a change; the blocks keep their DOM (the `each` is
+	keyed by id), so the caret in an untouched block survives every re-render. The undo keys are routed
+	here: `Ctrl/Cmd+Z` undoes, `Ctrl+Y`, `Ctrl/Cmd+Shift+Z` redo — and the browser's own
+	`historyUndo`/`historyRedo` inputs are prevented, so no keystroke edits the DOM behind the model's
+	back (offidia's events.js:20-25). A `Restore` with a caret puts it back in the named editable; a block
+	selection is a later lane, and `null` leaves focus alone.
+
+	Keys beyond typing and undo (Enter, Backspace, Tab, arrows) are lane E1b; menus, selection and clipboard
+	come after it.
+-->
+<script lang="ts">
+	import { flushSync, onDestroy } from 'svelte';
+
+	import Block from './Block.svelte';
+	import Title from './Title.svelte';
+	import { setCaret } from './caret';
+	import type { PageModel } from './model/page';
+	import type { BlockView } from './model/schema';
+	import type { PageUndo, Restore } from './model/undo';
+
+	let { model, undo }: { model: PageModel; undo: PageUndo } = $props();
+
+	let root = $state<HTMLDivElement | null>(null);
+	/** Bumped by every block change; it makes `rows` re-read the model. */
+	let version = $state(0);
+
+	// Observe from the moment this component comes into being, not from the first effect flush: a change
+	// that arrives between `mount()` and the first tick still reaches the list. Deliberately bound to
+	// the initial `model` — one editor instance per page.
+	// svelte-ignore state_referenced_locally
+	const stopObserve = model.observe(() => {
+		version += 1;
+	});
+	onDestroy(stopObserve);
+
+	const rows = $derived(rowsOf(version, model));
+
+	/**
+	 * The rows to render, in page order: offidia's `renderRange` without columns — after a closed toggle
+	 * the deeper blocks are skipped until a block at its depth or shallower, and the number marker counts
+	 * per indent level, reset by any block that is not a `number` (`view-page.js:118-127`). `_version` is
+	 * read only so the derived list re-runs on every change.
+	 */
+	function rowsOf(_version: number, page: PageModel): Array<{ view: BlockView; num: number }> {
+		const out: Array<{ view: BlockView; num: number }> = [];
+		const counters: number[] = [];
+		let hideBelow = -1;
+		for (const view of page.blocks()) {
+			const ind = view.indent;
+			if (hideBelow >= 0) {
+				if (ind > hideBelow) continue;
+				hideBelow = -1;
+			}
+			counters.length = ind + 1;
+			counters[ind] = view.type === 'number' ? (counters[ind] ?? 0) + 1 : 0;
+			out.push({ view, num: counters[ind] });
+			const headingToggle =
+				view.toggle === true && (view.type === 'h1' || view.type === 'h2' || view.type === 'h3');
+			if ((view.type === 'toggle' || headingToggle) && view.open !== true) hideBelow = ind;
+		}
+		return out;
+	}
+
+	/** Put the caret the undo/redo step carried back where it belongs, clamped to the text there; a step
+	 * without a caret (or with a block selection, a later lane) leaves focus alone. `flushSync` first:
+	 * a step that re-creates or un-hides a block must have its editable in the DOM before the lookup. */
+	function applyRestore(restore: Restore | undefined): void {
+		if (restore === null || restore === undefined || !('caret' in restore)) return;
+		flushSync();
+		const node = root?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(restore.caret.id)}"]`);
+		if (node !== null && node !== undefined) setCaret(node, restore.caret.offset);
+	}
+
+	/** offidia's undo keys are global — they work outside the editables too (events.js:57-61) — so they
+	 * ride the window, not just this editor's rows. They leave alone a keystroke in a text-entry field — a
+	 * `textarea`, a text-like `input`, a contenteditable outside this page — whose own undo belongs there,
+	 * and one in the middle of an IME composition. A checkbox, radio, button or select has no undo of its
+	 * own, so the page's undo answers there: right after a to-do click, Ctrl+Z takes the click back. The
+	 * rule goes by kind, not by place: later lanes put text fields inside the page too. */
+	/** The `input` types that take no typed text: the page's undo answers keystrokes on them. */
+	const NOT_TEXT_INPUTS: ReadonlySet<string> = new Set([
+		'checkbox',
+		'radio',
+		'button',
+		'submit',
+		'reset',
+		'range',
+		'color',
+		'file',
+		'image'
+	]);
+
+	function onKeydown(event: KeyboardEvent): void {
+		if (event.isComposing) return;
+		const target = event.target;
+		if (target instanceof Element) {
+			const name = target.tagName;
+			const textInput = target instanceof HTMLInputElement && !NOT_TEXT_INPUTS.has(target.type);
+			if (name === 'TEXTAREA' || textInput) return;
+			const editable = target instanceof HTMLElement && target.isContentEditable;
+			if (editable && (root === null || !root.contains(target))) return;
+		}
+		const mod = event.ctrlKey || event.metaKey;
+		if (!mod || event.altKey) return;
+		const key = (event.key ?? '').toLowerCase();
+		if (key === 'z' && event.shiftKey) {
+			event.preventDefault();
+			applyRestore(undo.redo());
+		} else if (key === 'z') {
+			event.preventDefault();
+			applyRestore(undo.undo());
+		} else if (key === 'y') {
+			event.preventDefault();
+			applyRestore(undo.redo());
+		}
+	}
+
+	/** The native contenteditable undo of the same keys: prevented, and routed to the model instead, as
+	 * offidia's `beforeinput` guard does (events.js:20-25). */
+	function onBeforeInput(event: InputEvent): void {
+		if (event.inputType === 'historyUndo') {
+			event.preventDefault();
+			applyRestore(undo.undo());
+		} else if (event.inputType === 'historyRedo') {
+			event.preventDefault();
+			applyRestore(undo.redo());
+		}
+	}
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div class="page" bind:this={root} onbeforeinput={onBeforeInput}>
+	<Title {model} {undo} />
+	<div class="blocks">
+		{#each rows as row (row.view.id)}
+			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} />
+		{/each}
+	</div>
+</div>
+
+<style>
+	/* offidia's main.css:41 — the page column centred in the scroller. */
+	.page {
+		max-width: 780px;
+		margin: 0 auto;
+		padding: 64px 72px 40vh;
+		font-family: var(--font);
+		color: var(--fg);
+	}
+
+	/* offidia's blocks.css:1 — the column the rows sit in, its own stacking context. */
+	.blocks {
+		position: relative;
+	}
+</style>
