@@ -8,8 +8,17 @@ default:
 fmt:
     cargo fmt
 
+# Regenerate the API artifacts (Rust types and router, the web client and its zod schemas) from the SDL in `api/`.
+generate:
+    graphql-rpcgen generate
+
+# Validate the SDL and fail if the generated files are stale.
+generate-check:
+    graphql-rpcgen check
+
 # Every check this lane is held to.
 check-lane:
+    graphql-rpcgen check
     cargo fmt --check
     cargo sort -c -w
     cargo machete backend/crates

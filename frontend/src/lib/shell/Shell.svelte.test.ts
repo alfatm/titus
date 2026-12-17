@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import QueryClientWrapper from '#lib/test-support/QueryClientWrapper.svelte';
 import Shell from './Shell.svelte';
 import { sidebar } from './sidebar.svelte';
 import { theme } from '#lib/theme/theme.svelte';
@@ -28,7 +29,7 @@ describe('Shell shortcuts', () => {
 	});
 
 	it('Ctrl+\\ hides the sidebar, and shows it again', async () => {
-		const { container } = render(Shell, { props: { children: noContent } });
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
 		expect(sidebar.open).toBe(true);
 		expect(container.querySelector('.sidebar')?.classList.contains('hidden')).toBe(false);
 
@@ -47,7 +48,7 @@ describe('Shell shortcuts', () => {
 	});
 
 	it('Ctrl+Alt+L switches the theme too, but not when the key types a letter of its own', async () => {
-		render(Shell, { props: { children: noContent } });
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
 
 		pressCombo({ key: 'ł', code: 'KeyL', altKey: true });
 		await tick();
@@ -59,7 +60,7 @@ describe('Shell shortcuts', () => {
 	});
 
 	it('Ctrl+L alone is the browser\'s, not a shortcut here', async () => {
-		render(Shell, { props: { children: noContent } });
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
 
 		pressCombo({ key: 'l', code: 'KeyL' });
 		await tick();
@@ -67,7 +68,7 @@ describe('Shell shortcuts', () => {
 	});
 
 	it('Ctrl+Shift+L switches the theme', async () => {
-		render(Shell, { props: { children: noContent } });
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
 		expect(theme.current).toBe('light');
 
 		pressCombo({ key: 'L', code: 'KeyL', shiftKey: true });

@@ -1,0 +1,26 @@
+# graphql-rpcgen settings for Titus.
+#
+# The SDL in api/ is the single source of truth for the API contract. This file covers only what is not the API:
+# where the artifacts land.
+#
+# No Rust client and no OpenAPI output: nothing in this repository reads them, and a generated artifact nobody
+# consumes is drift waiting to happen. A later lane adds a line here the day it adds the reader.
+
+rpcgen_version = "0.17.2"
+
+[output]
+# The Rust side, split by dependency: the types crate compiles no web framework, the server crate pulls in axum.
+rust_types = "backend/crates/api-types/src/generated.rs"
+rust_server = "backend/crates/generated-api/src/generated.rs"
+
+# The web client and its zod validator, generated beside the hand-wired `index.ts` and `query-client.ts`.
+typescript = "frontend/src/lib/api/generated.ts"
+typescript_zod = "frontend/src/lib/api/validation.ts"
+
+# The wire types live in their own crate so that nothing that only names them compiles axum.
+[rust]
+types_path = "api_types::generated"
+# The generator would pass the Rust targets through rustfmt under rustfmt.toml, whose `error_on_line_overflow`
+# refuses a generated signature that no line break brings under 120 columns. The generated crates are left out of
+# formatting instead (`ignore` in rustfmt.toml), so they stand as the generator lays them out.
+format = false

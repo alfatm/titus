@@ -1,7 +1,9 @@
 //! `run`'s startup and serving: connect, refuse a pending schema, bind, and serve until a stop signal drains the
-//! connections. `run` never migrates — `migrate up` alone applies the schema.
+//! connections. `run` never migrates — `migrate up` alone applies the schema. [`router`] is the whole of it: the
+//! services' routes beside the probe.
 
 use crate::Config;
+use axum::Router;
 use erris::prelude::*;
 use erris::report;
 use sqlx::PgPool;
@@ -10,6 +12,11 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 
 /// The name of the one command that closes a gap the gate reports.
 const MIGRATE_UP: &str = "titus-server migrate up";
+
+/// The app's one router: the API services beside the database probe.
+pub(crate) fn router(pool: PgPool) -> Router {
+    crate::health::router(pool).merge(svc::router())
+}
 
 /// Connect, refuse to start while a migration is pending, and serve the router until SIGINT or SIGTERM.
 pub(crate) async fn serve(config: Config) -> erris::Result<()> {
@@ -31,7 +38,7 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     // refusal here, not a stop that silently never comes.
     let interrupt = signal(SignalKind::interrupt()).wrap_report("installing the SIGINT listener")?;
     let terminate = signal(SignalKind::terminate()).wrap_report("installing the SIGTERM listener")?;
-    let app = crate::health::router(pool);
+    let app = router(pool);
     tracing::info!(%addr, "titus-server listening");
     axum::serve(listener, app)
         .with_graceful_shutdown(stop(interrupt, terminate))

@@ -1,0 +1,17 @@
+"""
+The instance: what this install is, answered to anyone. Public because the web shell reads it before any session
+exists; a service that needs a member says `@auth(require: session)` (docs/API-STYLE.md).
+"""
+type InstanceService @service @version(n: 1) {
+    "The one answer about the running instance: its name would repeat the domain, its version does not."
+    info: InstanceInfo!
+        @query
+        @rpc(path: "/api/instance/info")
+        @throws(codes: [])
+}
+
+"""What the install answers about itself."""
+type InstanceInfo {
+    "The running server's version, the crate version it was built with, as `0.1.0`."
+    version: String!
+}
