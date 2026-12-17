@@ -1,0 +1,1031 @@
+//! The co-editing room of one page: the in-memory heart where the people on a page meet (D-009).
+//!
+//! The room keeps the page's Yjs document and the journal behind it, and it obeys the product's first principle:
+//! an edit is acknowledged only once [`Journal::append`] has stored it; where storage is in doubt the room refuses
+//! and closes rather than go on answering from a document nobody can trust. The consequences run through this
+//! module:
+//!
+//! - an edit runs in a task of its own, so work the room has started is never tied to the caller's future: the
+//!   task applies, then stores, under one edit lock per room — which is what makes the journal's order the apply
+//!   order, and makes `sync` wait behind an append instead of reading an applied-but-unstored edit
+//!   ([`Room::store_edit`], [`Session::sync`]);
+//! - an update this room cannot apply cleanly (it errors, or leaves the document waiting for updates the journal
+//!   does not hold) was never stored, and an append that fails leaves storage unknown: both close the room for
+//!   everyone ([`Room::close`]), so the next join reloads the page from the journal — the one thing still trusted;
+//! - a slow client is closed alone, and the others hear its `Left` at once, so queues stay bounded and no ghost
+//!   cursor outlives the client that stopped reading ([`Room::fan_out`]);
+//! - a room is only as durable as its journal: every acknowledged edit sits in it, so a room nobody is in is
+//!   simply dropped and the next join loads the page again ([`Room::try_retire`]).
+//!
+//! # Locks, and why one page never has two live rooms
+//!
+//! Three locks meet here: the registry (`Rooms::registry`), the room's state (`Room::state` — its slots, its
+//! live-session and in-flight-edit counts, and its closed mark), and the edit lock (`Room::edit_lock`).
+//!
+//! - Order between the first two is always **registry → state**: every step that reads or writes both takes the
+//!   registry lock first and only then the state lock of the room it holds under that registry lock. Nothing here
+//!   ever takes the registry lock while holding the state lock, so no cycle between them can form. The state
+//!   lock is sync-only and never held across an `.await`; the registry lock is held only for these short steps.
+//! - The edit lock is never taken while holding the registry or state lock. The one nesting that exists runs the
+//!   other way: an edit task holds the edit lock while briefly taking the state lock to fan out, which is what
+//!   orders deliveries to match appends; since the state lock never spans an await, no state-lock holder can
+//!   wait on the edit lock.
+//!
+//! A join counts itself in `live` under the state lock while it decides to adopt the room, and every step that
+//! retires a room holds the registry lock across its check of `live` and `inflight` and its removal of the
+//! entry. So at the instant retirement removes the entry, no joiner holds the room (anyone who adopted counts in
+//! `live` and blocks retirement; anyone who didn't cannot see a removed entry), and a successor can only be
+//! inserted after this removal, under the same registry lock. The closed paths remove the entry the same way,
+//! under the registry lock and only while it still names this very room. Hence at most one room per page is ever
+//! *live* — open to entering, registering, editing — at a time, and no join/leave/close/load interleaving puts
+//! two of them on the journal for one page. A retired room cannot even be storing: an edit task counts in
+//! `inflight` from before it is spawned to after its last journal call returns, so retirement waits out every
+//! append that room started. A room closes only under its edit lock (a failed load apart, which no
+//! session ever entered), so no append of a closed room is in flight when its successor loads.
+
+use erris::tracked::TrackedResult;
+use erris::{Report, WrapReport};
+use model::id::{PageId, UserId};
+use model::journal::Journal;
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
+use tokio::sync::{mpsc, watch};
+use yrs::updates::decoder::Decode;
+use yrs::updates::encoder::Encode;
+use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
+
+/// What a room refuses to grow past. A room answers with [`Refusal::TooLarge`] instead of taking the bytes;
+/// nothing is stored and the room's document is unchanged.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// The largest single edit (Yjs update), in bytes.
+    pub max_update_bytes: usize,
+    /// The largest single presence payload, in bytes.
+    pub max_presence_bytes: usize,
+    /// The events one slow client may leave unread before the room closes it; a session's own queue never blocks
+    /// the room or the other sessions.
+    pub queue: usize,
+    /// The bytes of events one slow client may leave unread before the room closes it — the same bound as
+    /// `queue`, spent on fat updates instead of many small ones.
+    pub queue_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        // 1 MiB covers a paste-sized burst into one page's document; 4 KiB is generous for a caret position,
+        // 1024 queued events is a long burst a client can fall behind through before the room drops it, and
+        // 8 MiB lets such a burst also be paste-sized several times over before bytes, not count, drop it.
+        Self { max_update_bytes: 1_048_576, max_presence_bytes: 4_096, queue: 1_024, queue_bytes: 8_388_608 }
+    }
+}
+
+/// One connection's number inside its room; unique within the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ConnId(pub u64);
+
+/// The next connection number: every session ever opened in this process gets its own, so ids from rooms long
+/// gone never alias ids of today's rooms.
+static NEXT_CONN: AtomicU64 = AtomicU64::new(1);
+
+/// What the room sends a session; everything in it is about somebody else — a session never sees its own edits
+/// echoed back.
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// Someone else's stored edit: the Yjs update (v1) exactly as the journal received it.
+    Edit(Arc<[u8]>),
+    /// Someone else's presence, new or changed. The payload is the bytes that client sent; the server reads none
+    /// of it. A joiner is sent the last presence of everyone already in the room.
+    Presence { conn: ConnId, user: UserId, payload: Arc<[u8]> },
+    /// Someone else left (their [`Session`] was dropped).
+    Left { conn: ConnId },
+}
+
+impl Event {
+    /// The bytes this event adds to the queue of the session it lands in; what [`Limits::queue_bytes`] counts.
+    fn queued_bytes(&self) -> usize {
+        match self {
+            Event::Edit(update) => update.len(),
+            Event::Presence { payload, .. } => payload.len(),
+            Event::Left { .. } => 0,
+        }
+    }
+}
+
+/// The answer to [`Session::sync`]: what the client lacks, and where the room stands.
+#[derive(Debug)]
+pub struct SyncReply {
+    /// The update (v1) that brings a client holding the state vector it synced with up to the room's state.
+    pub update: Vec<u8>,
+    /// The room's state vector (v1), read at the same instant as `update` — the client can trust one exactly as
+    /// much as the other.
+    pub state: Vec<u8>,
+}
+
+/// Why a call was refused: the room took nothing, stored nothing and told nobody.
+#[derive(Debug, thiserror::Error)]
+pub enum Refusal {
+    /// The bytes are not a Yjs update / state vector. Nothing was stored.
+    #[error("the bytes are not a valid Yjs update or state vector; nothing was stored")]
+    Malformed,
+    /// Past [`Limits`]. Nothing was stored.
+    #[error("the bytes pass the limit of {limit} bytes; nothing was stored")]
+    TooLarge { limit: usize },
+    /// The journal did not store the edit. Whether it did is unknowable, so the room closed: its document holds
+    /// an edit of unknown storage, and the next join reloads the page from the journal.
+    #[error("the journal did not store the edit: {0}")]
+    NotStored(Report),
+    /// The room is closed for this session (it fell behind, or the room failed); the client must join again.
+    #[error("the room is closed for this session; join again")]
+    Closed,
+}
+
+/// How opening a room went wrong, for a [`Rooms::join`] that fails; it rides inside the returned report.
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    /// The page's journal load finished, but not well: every joiner that shared the load hears the same reason.
+    #[error("the page {page} could not be opened from the journal: {reason}")]
+    LoadFailed { page: PageId, reason: String },
+    /// The load this join was to share ended without an answer; the page is left unopened, so joining again
+    /// starts a fresh load.
+    #[error("the journal load of page {page} ended before it answered; join again")]
+    Interrupted { page: PageId },
+    /// Rooms kept closing or retiring under this join faster than it could register; the caller should try again
+    /// when the page is quieter.
+    #[error("rooms of page {page} kept closing while this session tried to join it; join again")]
+    RetriedTooOften { page: PageId },
+}
+
+/// Why a room's journal load never finished, shared with the joiners waiting on it.
+type LoadOutcome = Result<(), String>;
+
+/// How many times one [`Rooms::join`] may find a room closed under it and try the next one. A join never fails
+/// merely for racing a leave or a close — each retry faces a room that is a fresh attempt — so only a page whose
+/// rooms fail in a steady stream exhausts this.
+const JOIN_TRIES: usize = 8;
+
+/// The rooms of this process, one per page being edited. Cheap to clone-share behind an [`Arc`].
+pub struct Rooms<J: Journal> {
+    journal: Arc<J>,
+    limits: Limits,
+    /// Every page whose room is live (opened, or being opened right now). A room nobody is in, or whose opening
+    /// failed or closed, is not in here — the journal is the page's truth, this map is only who is meeting now.
+    registry: Arc<Mutex<HashMap<PageId, Arc<Room<J>>>>>,
+}
+
+impl<J: Journal> Rooms<J> {
+    /// Rooms backed by `journal`, grown past nothing the `limits` forbid.
+    pub fn new(journal: Arc<J>, limits: Limits) -> Self {
+        Self { journal, limits, registry: Arc::new(Mutex::new(HashMap::new())) }
+    }
+
+    /// Joins the page's room. The first to join an empty room loads the page from the journal; joins of a room
+    /// whose load is still running share that load rather than start another. A load that fails — a stored
+    /// update that does not decode or apply, or one that leaves the document waiting for updates the journal
+    /// does not hold, is never skipped or papered over — fails every joiner and leaves no room behind, and the
+    /// next join tries again. A join that finds the room it entered closed or retired under it tries the next
+    /// room, up to [`JOIN_TRIES`] times.
+    pub async fn join(&self, page: PageId, user: UserId) -> erris::Result<Session<J>> {
+        for _try in 0..JOIN_TRIES {
+            let joined = self.join_once(page, user).await;
+            match joined {
+                TrackedResult::Ok(Some(session)) => return TrackedResult::Ok(session),
+                // The room this join had entered closed or retired before it could register. That room is gone
+                // from the registry; the next attempt opens or adopts the page's next room.
+                TrackedResult::Ok(None) => continue,
+                TrackedResult::Err(report) => return TrackedResult::Err(report),
+            }
+        }
+        TrackedResult::Err(Error::RetriedTooOften { page }.into())
+    }
+
+    /// One attempt at [`Rooms::join`]: `Ok(None)` means the room closed under this join and another room should
+    /// be tried; `Err` means the caller's join has failed for a reason a retry would not change.
+    async fn join_once(&self, page: PageId, user: UserId) -> erris::Result<Option<Session<J>>> {
+        let (room, opening) = match self.enter(page) {
+            Enter::Opening(room) => (room, true),
+            Enter::Adopted(room) => (room, false),
+        };
+        // From here this join counts in the room's `live`: the guard returns that count — and retires the room
+        // if it was the last — should the join fail from here on or be dropped before a session takes over.
+        let mut guard = JoinGuard::new(Arc::clone(&room), opening);
+        if opening {
+            // Until `room.open()` answers the shared load, this guard also fails the load on this join's behalf
+            // — through the `?` below or through the caller dropping this future — so a failed or cancelled load
+            // never leaves a room that would poison the page nor strands the joiners sharing it.
+            let loaded = room.load_from_journal().await;
+            let failure = loaded.err();
+            if let Some(report) = failure {
+                let reason = report.to_string();
+                room.fail_load(&reason);
+                return TrackedResult::Err(report);
+            }
+            room.open();
+        } else {
+            let opened = room.await_open().await;
+            opened?;
+        }
+        let registered = room.register(user);
+        match registered {
+            Some(session) => {
+                guard.disarm();
+                TrackedResult::Ok(Some(session))
+            }
+            None => TrackedResult::Ok(None),
+        }
+    }
+
+    /// Pages with at least one live session, for tests and diagnostics. A room whose sessions have all been
+    /// closed for slowness but not yet dropped still counts: someone holds those sessions, and the room owes
+    /// them a live registry entry until they do not.
+    pub fn open_pages(&self) -> Vec<PageId> {
+        let registry = self.registry.lock();
+        let mut pages: Vec<PageId> =
+            registry.iter().filter(|(_, room)| room.live_sessions() > 0).map(|(page, _)| *page).collect();
+        pages.sort();
+        pages
+    }
+
+    /// The room for `page` this join enters, taking the registry lock first and the room's state lock second
+    /// (the module's lock order). An open room is adopted and counts this joiner at once — so a retirement that
+    /// races this one either sees the count and stands down, or has already removed the entry and never meets
+    /// this joiner. A missing, retired or closed entry yields a fresh room this joiner must load and open; a
+    /// stale closed entry is removed here, which is exact because the entry is this very room, and matches what
+    /// the close paths do under this same pair of locks.
+    fn enter(&self, page: PageId) -> Enter<J> {
+        let mut registry = self.registry.lock();
+        let existing = registry.get(&page).map(Arc::clone);
+        if let Some(room) = existing {
+            let adopted = room.adopt();
+            if adopted {
+                return Enter::Adopted(room);
+            }
+            // The entry names a room that has closed or retired: it owes the page nothing and must not be
+            // entered. Removing it here is exact — the entry is this very room — and matches what the close
+            // paths do under this same pair of locks.
+            let names_this = {
+                let current = registry.get(&page);
+                match current {
+                    Some(current) => Arc::ptr_eq(current, &room),
+                    None => false,
+                }
+            };
+            if names_this {
+                registry.remove(&page);
+            }
+        }
+        // The room counts this joiner as its first live session from its first breath: no step between here and
+        // the load can mistake the page for empty and retire it out from under its opener.
+        let room = Arc::new_cyclic(|myself| {
+            Room::new(page, Arc::clone(&self.journal), self.limits, Arc::clone(&self.registry), Weak::clone(myself))
+        });
+        registry.insert(page, Arc::clone(&room));
+        Enter::Opening(room)
+    }
+}
+
+/// What [`Rooms::enter`] settled this joiner into.
+enum Enter<J: Journal> {
+    /// The live room the joiner adopted and already counts it in; it shares that room's load.
+    Adopted(Arc<Room<J>>),
+    /// A fresh room registered for this joiner, which it must load from the journal and open.
+    Opening(Arc<Room<J>>),
+}
+
+/// One session's standing inside its room, as long as it may still receive events.
+struct Slot {
+    user: UserId,
+    tx: mpsc::Sender<Event>,
+    /// The payload this session last announced; a later joiner is sent it, so newcomers see the cursors that
+    /// are already on the page.
+    presence: Option<Arc<[u8]>>,
+    /// Shared with the session: set when the room closes this session (a queue it let fill, or the room itself
+    /// closing), so its later calls answer `Closed` and its `next` ends at `None`.
+    closed: Arc<AtomicBool>,
+    /// The bytes currently sitting unread in this session's queue; shared between the fan-out side that adds to
+    /// it and the session that takes events out. [`Limits::queue_bytes`] bounds it.
+    queued: Arc<AtomicUsize>,
+}
+
+/// What a room owes its page right now: who is meeting, and whether the room may meet at all. The room's state
+/// lock (the module's lock order) guards all of it together, because retirement, closing and entering all read
+/// the same three numbers at once.
+struct State {
+    /// The sessions that may still receive events, by connection.
+    slots: HashMap<ConnId, Slot>,
+    /// The live [`Session`] values: sessions whose owner has not dropped them, whether or not they still hold a
+    /// slot — a session closed for slowness counts until it is dropped, because the room still owes it a place
+    /// to call from.
+    live: usize,
+    /// The edit tasks that have started and not finished. A room with an edit in flight must not be unloaded:
+    /// its append may still land in the journal, and a room loaded behind it would diverge from the journal —
+    /// that is the interleaving this count exists to make impossible.
+    inflight: usize,
+    /// Set once the room closed (R4) or retired: no join, no edit, and the registry entry no longer names it.
+    closed: bool,
+}
+
+/// The room of one page: its document, its sessions, and the journal the edits of every session pass through.
+struct Room<J: Journal> {
+    page: PageId,
+    journal: Arc<J>,
+    limits: Limits,
+    registry: Arc<Mutex<HashMap<PageId, Arc<Room<J>>>>>,
+    /// This room's own handle, for removing the registry entry only while it still names this very room.
+    myself: Weak<Room<J>>,
+    /// `None` while the opening join loads the page, then the answer every joiner of this room shares.
+    loaded: watch::Sender<Option<Arc<LoadOutcome>>>,
+    /// A loaded room keeps its receiver alive so the shared answer always has somewhere to land.
+    _answer: watch::Receiver<Option<Arc<LoadOutcome>>>,
+    /// The single room lock held across apply, journal append and the fan-out that follows: it is what makes
+    /// the journal's edit order the document's edit order and the clients' receive order, and what keeps `sync`
+    /// from reading an applied-but-unstored edit. It is the only lock this crate holds across a journal call,
+    /// and it is never taken while holding the registry or state lock.
+    edit_lock: tokio::sync::Mutex<()>,
+    /// The page's Yjs document. Every read (sync) is one transaction, so it always sees a whole instant.
+    doc: Mutex<Doc>,
+    state: Mutex<State>,
+}
+
+impl<J: Journal> Room<J> {
+    fn new(
+        page: PageId,
+        journal: Arc<J>,
+        limits: Limits,
+        registry: Arc<Mutex<HashMap<PageId, Arc<Room<J>>>>>,
+        myself: Weak<Room<J>>,
+    ) -> Self {
+        let (loaded, _answer) = watch::channel(None);
+        let state = State { slots: HashMap::new(), live: 1, inflight: 0, closed: false };
+        Self {
+            page,
+            journal,
+            limits,
+            registry,
+            myself,
+            loaded,
+            _answer,
+            edit_lock: tokio::sync::Mutex::new(()),
+            doc: Mutex::new(Doc::new()),
+            state: Mutex::new(state),
+        }
+    }
+
+    /// Adopts this room for a joiner counting itself in `live`, under the state lock: true when the room still
+    /// stands open. Called with the registry lock held (the module's lock order), which is what lets retirement
+    /// and entering never both win for the same room.
+    fn adopt(&self) -> bool {
+        let mut state = self.state.lock();
+        let open = !state.closed;
+        if open {
+            state.live = state.live.saturating_add(1);
+        }
+        open
+    }
+
+    /// Whether this room still has live session values, for [`Rooms::open_pages`].
+    fn live_sessions(&self) -> usize {
+        let state = self.state.lock();
+        state.live
+    }
+
+    /// Loads the page's stored updates and applies them in order to this room's document. An update that does
+    /// not decode or apply fails the whole load, and so does a document that ends the load waiting for updates
+    /// of its own: a journal missing an update another replica holds is a failure to show, never papered over
+    /// by answering with half a page.
+    async fn load_from_journal(&self) -> erris::Result<()> {
+        let updates = self.journal.load(self.page).await?;
+        let loaded: erris::Result<()> = {
+            let doc = self.doc.lock();
+            let mut txn = doc.transact_mut();
+            let mut outcome = TrackedResult::Ok(());
+            for (number, update) in updates.iter().enumerate() {
+                let decoded = Update::decode_v1(update)
+                    .wrap_report(format_args!("page {} holds stored update #{number} that does not decode", self.page));
+                let decoded = match decoded {
+                    TrackedResult::Ok(decoded) => decoded,
+                    TrackedResult::Err(report) => {
+                        outcome = TrackedResult::Err(report);
+                        break;
+                    }
+                };
+                let applied = txn
+                    .apply_update(decoded)
+                    .wrap_report(format_args!("page {} holds stored update #{number} that does not apply", self.page));
+                let failed = applied.err();
+                if let Some(report) = failed {
+                    outcome = TrackedResult::Err(report);
+                    break;
+                }
+            }
+            // `has_missing_updates` (yrs-0.28.2/src/transaction.rs:286, on the `ReadTxn` trait) is exactly the
+            // question here: it reports `store.pending` — structs whose dependencies the document lacks — and
+            // `store.pending_ds` — a delete set whose blocks are missing (yrs-0.28.2/src/store.rs:87, :98).
+            // A document loaded with either pending is not the page the journal describes.
+            let pending = txn.has_missing_updates();
+            if pending && outcome.is_ok() {
+                let report = erris::report!(format!(
+                    "page {} loads to a document left waiting for updates its journal does not hold",
+                    self.page
+                ));
+                outcome = TrackedResult::Err(report);
+            }
+            outcome
+        };
+        loaded
+    }
+
+    /// Publishes the load's success to every joiner sharing this room.
+    fn open(&self) {
+        self.loaded.send(Some(Arc::new(Ok(())))).ok();
+    }
+
+    /// Publishes the load's failure to every joiner sharing this room and closes the room, so the waiters hear
+    /// the reason and the next join opens a fresh room and retries. Only the first reason counts — a load, and a
+    /// room, answer once.
+    fn fail_load(&self, reason: &str) {
+        let reason = reason.to_string();
+        let first = self.loaded.send_if_modified(|answer| {
+            let free = answer.is_none();
+            if free {
+                *answer = Some(Arc::new(Err(reason)));
+            }
+            free
+        });
+        if first {
+            self.close("the page could not be opened from the journal");
+        }
+    }
+
+    /// Waits for this room's load to answer, and takes its verdict: `Ok` once the document holds the page,
+    /// an error that names why it never will.
+    async fn await_open(&self) -> erris::Result<()> {
+        let mut answer = self.loaded.subscribe();
+        let waited = answer.wait_for(Option::is_some).await.map(drop);
+        if waited.is_err() {
+            return TrackedResult::Err(Error::Interrupted { page: self.page }.into());
+        }
+        let outcome = answer.borrow_and_update().clone();
+        let outcome = match outcome {
+            Some(outcome) => outcome,
+            None => return TrackedResult::Err(Error::Interrupted { page: self.page }.into()),
+        };
+        match outcome.as_ref() {
+            Ok(()) => TrackedResult::Ok(()),
+            Err(reason) => TrackedResult::Err(Error::LoadFailed { page: self.page, reason: reason.clone() }.into()),
+        }
+    }
+
+    /// Opens a session in this room, once its load has answered `Ok`; `None` when the room closed or retired
+    /// under this join and the joiner should try the page's next room. The registration and the greeting — this
+    /// room's sessions' last presences, queued to the newcomer — happen under one state lock, so no `Presence`
+    /// or `Left` fanned out afterwards can land in the newcomer's queue before its greeting, and a presence
+    /// landing between the two can neither double up nor go unseen.
+    fn register(self: &Arc<Self>, user: UserId) -> Option<Session<J>> {
+        let conn = ConnId(NEXT_CONN.fetch_add(1, Ordering::Relaxed));
+        let (tx, rx) = mpsc::channel(self.limits.queue.max(1));
+        let closed = Arc::new(AtomicBool::new(false));
+        let queued = Arc::new(AtomicUsize::new(0));
+        let mut state = self.state.lock();
+        if state.closed {
+            return None;
+        }
+        let mut greeting: Vec<Event> = Vec::new();
+        for (other, slot) in state.slots.iter() {
+            let payload = slot.presence.clone();
+            if let Some(payload) = payload {
+                greeting.push(Event::Presence { conn: *other, user: slot.user, payload });
+            }
+        }
+        let slot =
+            Slot { user, tx: tx.clone(), presence: None, closed: Arc::clone(&closed), queued: Arc::clone(&queued) };
+        state.slots.insert(conn, slot);
+        // A newcomer whose own greeting does not fit its queue is born behind and closes exactly as any client
+        // that fills its queue does — `Left` to the others included.
+        self.deliver_all_locked(&mut state, conn, &greeting);
+        drop(state);
+        Some(Session { room: Arc::clone(self), conn, user, rx, closed, queued })
+    }
+
+    /// The whole life of one edit, in its own task: apply, then store, then tell, under the edit lock. Dropping
+    /// whoever awaited [`Session::edit`] stops none of it.
+    async fn store_edit(
+        self: Arc<Self>,
+        conn: ConnId,
+        user: UserId,
+        mine: Arc<AtomicBool>,
+        update: Vec<u8>,
+    ) -> Result<(), Refusal> {
+        let _edit = self.edit_lock.lock().await;
+        // Enough may have happened while the lock was waited for: this session closed, or the room with it.
+        let live = self.live(&mine);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        // Declared after the lock's guard, so it goes first: an edit that ends anywhere but at its answer (a
+        // panic under it) closes the room while the lock is still held, before any waiter can read a document
+        // that may be ahead of the journal.
+        let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
+        // Apply first: an update the document cannot take cleanly was never stored, so the room answers
+        // `Malformed` and closes its (clean) document away with a reload that cannot lose anything.
+        let applied = {
+            let doc = self.doc.lock();
+            let mut txn = doc.transact_mut();
+            let decoded = Update::decode_v1(&update);
+            match decoded {
+                Err(_) => Apply::Rejected,
+                Ok(decoded) => {
+                    let integrated = txn.apply_update(decoded);
+                    let failed = integrated.is_err();
+                    if failed {
+                        Apply::Rejected
+                    } else if txn.has_missing_updates() {
+                        // The same public read as in [`Room::load_from_journal`] (see the note there): this
+                        // update left the document waiting for structs or deletes it lacks — an update whose
+                        // dependencies the room does not have. The document can no longer be trusted, and
+                        // nothing was stored, so closing it costs a clean reload.
+                        Apply::Pending
+                    } else {
+                        Apply::Applied
+                    }
+                }
+            }
+        };
+        if applied != Apply::Applied {
+            self.close("an update this room could not apply cleanly to its document arrived");
+            return Err(Refusal::Malformed);
+        }
+        // The bytes travel to the journal, and to the others, exactly as the client sent them.
+        let appended = self.journal.append(self.page, user, &update).await;
+        let unknown = appended.err();
+        if let Some(report) = unknown {
+            // The edit sits in the document while whether it is in the journal is unknown — the one doubt
+            // first principle says to refuse rather than answer from: close, and let the next join load the
+            // page from the journal, the update either in it or not, and a client that never heard an answer
+            // free to send it again (a journal tolerates the repeat).
+            tracing::error!(
+                page = %self.page,
+                error = %report,
+                "the journal did not store an update this room had already applied; closing the room"
+            );
+            self.close("the journal did not store an update this room had already applied");
+            return Err(Refusal::NotStored(report));
+        }
+        let stored: Arc<[u8]> = Arc::from(update.as_slice());
+        // Under the edit lock still: deliveries of stored edits happen in append order.
+        self.fan_out(conn, &move || Event::Edit(Arc::clone(&stored)));
+        unfinished.armed = false;
+        Ok(())
+    }
+
+    /// Stores `payload` as this session's last presence and tells the others.
+    fn store_presence(&self, conn: ConnId, user: UserId, payload: Arc<[u8]>) -> Result<(), Refusal> {
+        let mut state = self.state.lock();
+        let known = state.slots.contains_key(&conn);
+        if !known {
+            return Err(Refusal::Closed);
+        }
+        {
+            let slot = state.slots.get_mut(&conn);
+            if let Some(slot) = slot {
+                slot.presence = Some(Arc::clone(&payload));
+            }
+        }
+        let mut targets: Vec<ConnId> = state.slots.keys().copied().filter(|other| *other != conn).collect();
+        self.send_locked(&mut state, &mut targets, &move || {
+            Event::Presence { conn, user, payload: Arc::clone(&payload) }
+        });
+        Ok(())
+    }
+
+    /// Hands the event `make` builds to every live slot but `except`. Delivery never waits: a queue that
+    /// overflows — by event count or by `queue_bytes` — closes that one session and the others hear its `Left`
+    /// at once, while the room and the rest go on. All of it happens under the state lock, so every queue
+    /// receives the room's events in the order the room made them.
+    fn fan_out(&self, except: ConnId, make: &dyn Fn() -> Event) {
+        let mut state = self.state.lock();
+        let mut targets: Vec<ConnId> = state.slots.keys().copied().filter(|other| *other != except).collect();
+        self.send_locked(&mut state, &mut targets, make);
+    }
+
+    /// Tries `make()` on every conn in `targets`, dropping those the room closes, and then announces each
+    /// closed session's `Left` to all the rest. The caller holds the state lock.
+    fn send_locked(&self, state: &mut State, targets: &mut Vec<ConnId>, make: &dyn Fn() -> Event) {
+        let event = make();
+        let round: Vec<ConnId> = std::mem::take(targets);
+        let mut closed: Vec<ConnId> = Vec::new();
+        for conn in round {
+            let arrived = self.deliver_locked(state, conn, &event);
+            if arrived {
+                targets.push(conn);
+            } else {
+                closed.push(conn);
+            }
+        }
+        self.announce_locked(state, &mut closed);
+    }
+
+    /// Queues `event` for `conn`, or closes it: a queue past `queue` events, or past `queue_bytes` with this
+    /// event, is a client that stopped listening — closing it is what bounds memory and cursors. True when the
+    /// event arrived. The caller holds the state lock.
+    fn deliver_locked(&self, state: &mut State, conn: ConnId, event: &Event) -> bool {
+        let known = state.slots.contains_key(&conn);
+        if !known {
+            return true;
+        }
+        let bytes = event.queued_bytes();
+        let fits = {
+            let slot = state.slots.get(&conn);
+            let queued = match slot {
+                Some(slot) => slot.queued.load(Ordering::Acquire),
+                None => return true,
+            };
+            match queued.checked_add(bytes) {
+                Some(total) => total <= self.limits.queue_bytes,
+                None => false,
+            }
+        };
+        if !fits {
+            self.close_locked(state, conn);
+            return false;
+        }
+        let tx = {
+            let slot = state.slots.get(&conn);
+            match slot {
+                Some(slot) => slot.tx.clone(),
+                None => return true,
+            }
+        };
+        let sent = tx.try_send(event.clone());
+        if sent.is_err() {
+            self.close_locked(state, conn);
+            return false;
+        }
+        let slot = state.slots.get_mut(&conn);
+        if let Some(slot) = slot {
+            slot.queued.fetch_add(bytes, Ordering::AcqRel);
+        }
+        true
+    }
+
+    /// Queues every event in `events` for `conn` in order, closing it at the first that does not fit, and
+    /// announces a `Left` if this is what closed it. The caller holds the state lock.
+    fn deliver_all_locked(&self, state: &mut State, conn: ConnId, events: &[Event]) {
+        let mut closed: Vec<ConnId> = Vec::new();
+        for event in events {
+            let arrived = self.deliver_locked(state, conn, event);
+            if !arrived {
+                closed.push(conn);
+                break;
+            }
+        }
+        self.announce_locked(state, &mut closed);
+    }
+
+    /// Tells every remaining live slot that each conn in `closed` left — and a slot whose queue is too full to
+    /// hear a `Left` is itself too deaf to keep (closed and announced in turn, bounded: every round closes a
+    /// slot that was open, and no slot closes twice). A closed session is never left behind as a ghost cursor.
+    /// The caller holds the state lock.
+    fn announce_locked(&self, state: &mut State, closed: &mut Vec<ConnId>) {
+        while let Some(conn) = closed.pop() {
+            let targets: Vec<ConnId> = state.slots.keys().copied().collect();
+            for other in targets {
+                if other == conn {
+                    continue;
+                }
+                let tx = {
+                    let slot = state.slots.get(&other);
+                    match slot {
+                        Some(slot) => slot.tx.clone(),
+                        None => continue,
+                    }
+                };
+                let sent = tx.try_send(Event::Left { conn });
+                if sent.is_err() {
+                    self.close_locked(state, other);
+                    closed.push(other);
+                }
+            }
+        }
+    }
+
+    /// Closes one session's door under the state lock: its flag answers `Closed` to its calls, and dropping
+    /// its sender lets its queue drain and then end. Announcing its `Left`, and returning its live count at
+    /// its drop, are the callers' steps.
+    fn close_locked(&self, state: &mut State, conn: ConnId) {
+        let slot = state.slots.remove(&conn);
+        if let Some(slot) = slot {
+            slot.closed.store(true, Ordering::Release);
+        }
+    }
+
+    /// A session value was dropped: it leaves the slots (its last `Left`, if it still held one), gives back its
+    /// live count, and the room retires if it has nothing left to keep it. Nothing is written: every
+    /// acknowledged edit is already in the journal, so an empty room owes the page nothing.
+    fn leave(&self, conn: ConnId) {
+        {
+            let mut state = self.state.lock();
+            let gone = state.slots.remove(&conn).is_some();
+            // A slot it no longer holds was closed for slowness — the others already heard its `Left` then,
+            // and its drop sends nothing more (R5).
+            if gone {
+                let mut targets: Vec<ConnId> = state.slots.keys().copied().collect();
+                self.send_locked(&mut state, &mut targets, &move || Event::Left { conn });
+            }
+            state.live = state.live.saturating_sub(1);
+        }
+        self.try_retire();
+    }
+
+    /// The room failed: it closed for every session — their queues drain what is in them, then end, and their
+    /// calls answer `Closed` — and the page's entry goes, while it still names this room, so the next join
+    /// reloads it from the journal, which is the one thing the room still trusts.
+    fn close(&self, reason: &str) {
+        {
+            let mut registry = self.registry.lock();
+            let mut state = self.state.lock();
+            if state.closed {
+                return;
+            }
+            state.closed = true;
+            let slots: Vec<Slot> = state.slots.drain().map(|(_, slot)| slot).collect();
+            for slot in slots {
+                slot.closed.store(true, Ordering::Release);
+            }
+            let names_this = {
+                let current = registry.get(&self.page);
+                match current {
+                    Some(current) => Weak::ptr_eq(&self.myself, &Arc::downgrade(current)),
+                    None => false,
+                }
+            };
+            if names_this {
+                registry.remove(&self.page);
+            }
+        }
+        tracing::error!(
+            page = %self.page,
+            "the co-editing room of this page closed: {reason}; the next join reloads the page from the journal"
+        );
+    }
+
+    /// A live count or an edit task gave back its hold: retire the room if nothing is left to keep it. One
+    /// step, under the registry lock and then the state lock (the module's lock order): mark it closed, and
+    /// remove the registry entry only while it still names this very room — a successor inserted meanwhile is
+    /// never removed by mistake.
+    fn try_retire(&self) {
+        let mut registry = self.registry.lock();
+        let mut state = self.state.lock();
+        let idle = state.live == 0 && state.inflight == 0 && !state.closed;
+        if idle {
+            state.closed = true;
+        }
+        drop(state);
+        if idle {
+            let names_this = {
+                let current = registry.get(&self.page);
+                match current {
+                    Some(current) => Weak::ptr_eq(&self.myself, &Arc::downgrade(current)),
+                    None => false,
+                }
+            };
+            if names_this {
+                registry.remove(&self.page);
+            }
+        }
+    }
+
+    /// Whether this session may still act: its own door and the room's must both stand.
+    fn live(&self, mine: &AtomicBool) -> Result<(), Refusal> {
+        let closed_here = mine.load(Ordering::Acquire);
+        let state = self.state.lock();
+        let closed_room = state.closed;
+        drop(state);
+        if closed_here || closed_room {
+            return Err(Refusal::Closed);
+        }
+        Ok(())
+    }
+}
+
+/// Whether an apply left the room's document trustworthy.
+#[derive(PartialEq, Eq)]
+enum Apply {
+    Applied,
+    /// The update was rejected outright; the document is unchanged.
+    Rejected,
+    /// The apply integrated something but left the document waiting for updates it lacks — a page the journal
+    /// no longer describes.
+    Pending,
+}
+
+/// Closes the room when an edit ends without reaching its answer; see [`Room::store_edit`].
+struct CloseUnlessFinished<'a, J: Journal> {
+    room: &'a Room<J>,
+    armed: bool,
+}
+
+impl<J: Journal> Drop for CloseUnlessFinished<'_, J> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.room.close("an edit of this page ended without an answer");
+        }
+    }
+}
+
+/// Holds a room's in-flight count for one edit task and returns it when the task ends, in every direction —
+/// answer, refusal, panic — so retirement never passes a room whose append may still land.
+struct EditGuard<J: Journal> {
+    room: Arc<Room<J>>,
+}
+
+impl<J: Journal> EditGuard<J> {
+    /// Counts the edit from before its task exists: the room cannot be retired, and its page reloaded behind
+    /// it, between here and the guard's drop — also when the task is dropped without ever running.
+    fn new(room: Arc<Room<J>>) -> Self {
+        let mut state = room.state.lock();
+        state.inflight = state.inflight.saturating_add(1);
+        drop(state);
+        Self { room }
+    }
+}
+
+impl<J: Journal> Drop for EditGuard<J> {
+    fn drop(&mut self) {
+        let mut state = self.room.state.lock();
+        state.inflight = state.inflight.saturating_sub(1);
+        drop(state);
+        self.room.try_retire();
+    }
+}
+
+/// Stands a join's place in its room until a session takes it over: on any other end — an error, or the caller
+/// dropping the join — it answers a load the opening join never answered (so its waiters go free and the page
+/// is left unopened), gives the live count back, and lets an emptied room retire.
+struct JoinGuard<J: Journal> {
+    room: Arc<Room<J>>,
+    opening: bool,
+    armed: bool,
+}
+
+impl<J: Journal> JoinGuard<J> {
+    fn new(room: Arc<Room<J>>, opening: bool) -> Self {
+        Self { room, opening, armed: true }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl<J: Journal> Drop for JoinGuard<J> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if self.opening {
+            self.room.fail_load("the join that opened this room ended before its journal load answered");
+        }
+        let mut state = self.room.state.lock();
+        state.live = state.live.saturating_sub(1);
+        drop(state);
+        self.room.try_retire();
+    }
+}
+
+/// Whether these bytes are a well-formed Yjs update (v1). Nothing of the decoded form outlives this call.
+fn check_update(update: &[u8]) -> Result<(), Refusal> {
+    let decoded = Update::decode_v1(update);
+    let malformed = decoded.is_err();
+    if malformed {
+        return Err(Refusal::Malformed);
+    }
+    Ok(())
+}
+
+/// One client's place in a page's room. Dropping it leaves the room: the others get [`Event::Left`] (unless it
+/// was already closed for slowness, which they already heard), and a room nobody is in is unloaded — the
+/// journal holds every acknowledged edit, so leaving writes nothing.
+pub struct Session<J: Journal> {
+    room: Arc<Room<J>>,
+    conn: ConnId,
+    user: UserId,
+    rx: mpsc::Receiver<Event>,
+    closed: Arc<AtomicBool>,
+    queued: Arc<AtomicUsize>,
+}
+
+impl<J: Journal> Session<J> {
+    /// This connection's number inside its room.
+    pub fn conn(&self) -> ConnId {
+        self.conn
+    }
+
+    /// The update that brings a client holding `client_state` (a Yjs state vector, v1) up to the room's state,
+    /// and the room's own state vector, both read at one instant: the diff answers exactly that vector, and a
+    /// client already holding everything gets an update that changes nothing.
+    ///
+    /// Takes the room's edit lock: a sync must never answer from a document that holds an edit the journal has
+    /// not acknowledged yet, so it waits behind an append exactly as the next editor does.
+    pub async fn sync(&self, client_state: &[u8]) -> Result<SyncReply, Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        if client_state.len() > self.room.limits.max_update_bytes {
+            return Err(Refusal::TooLarge { limit: self.room.limits.max_update_bytes });
+        }
+        let decoded = StateVector::decode_v1(client_state);
+        let wanted = match decoded {
+            Ok(wanted) => wanted,
+            Err(_) => return Err(Refusal::Malformed),
+        };
+        let _edit = self.room.edit_lock.lock().await;
+        // The edit this sync waited behind may have closed the room, leaving a document the journal does not
+        // vouch for: answer from it never.
+        let still_live = self.room.live(&self.closed);
+        if still_live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let reply = {
+            let doc = self.room.doc.lock();
+            let txn = doc.transact();
+            SyncReply { update: txn.encode_state_as_update_v1(&wanted), state: txn.state_vector().encode_v1() }
+        };
+        Ok(reply)
+    }
+
+    /// Takes one edit (a Yjs update, v1) from this client. `Ok` means stored: the journal acknowledged this
+    /// exact update, the room's document had taken it before that, and only then did the others hear of it. A
+    /// refusal stored nothing and told nobody — except that an unknown storage ([`Refusal::NotStored`]) or an
+    /// update the document could not take cleanly closes the room, because its document can no longer be
+    /// trusted. Dropping this future does not stop work the room has started: the apply, the append and the
+    /// telling run to their end in a task of their own, and an answer may have been made to no one. Requires a
+    /// tokio runtime to be running this future.
+    pub async fn edit(&self, update: Vec<u8>) -> Result<(), Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        if update.len() > self.room.limits.max_update_bytes {
+            return Err(Refusal::TooLarge { limit: self.room.limits.max_update_bytes });
+        }
+        // Check the bytes before the room takes anything: the check is a function of its own on purpose, since
+        // a decoded update is not `Send`, and keeping only the raw bytes past the spawn below keeps the task
+        // sendable. The same immutable bytes are decoded again for the apply.
+        let checked = check_update(&update);
+        if checked.is_err() {
+            return Err(Refusal::Malformed);
+        }
+        let inflight = EditGuard::new(Arc::clone(&self.room));
+        let task_room = Arc::clone(&self.room);
+        let mine = Arc::clone(&self.closed);
+        let conn = self.conn;
+        let user = self.user;
+        let task = tokio::spawn(async move {
+            let _inflight = inflight;
+            task_room.store_edit(conn, user, mine, update).await
+        });
+        let done = task.await;
+        match done {
+            Ok(answer) => answer,
+            // The task died mid-edit and closed the room on its way, under the edit lock; or the runtime is
+            // going down and it never ran. Either way there is no answer to give but that nothing is known.
+            Err(_) => Err(Refusal::Closed),
+        }
+    }
+
+    /// Tells the others where this client is; the payload is opaque to the server and becomes this session's
+    /// last presence, which a later joiner is sent.
+    // The crate's contract fixes this as `async`: the server's driver awaits it like every other room call.
+    // Presence is memory and fan-out only — it is never stored — so there is nothing to await yet.
+    #[expect(clippy::unused_async, reason = "the public surface of this crate fixes `sync` and `presence` as async")]
+    pub async fn presence(&self, payload: Vec<u8>) -> Result<(), Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        if payload.len() > self.room.limits.max_presence_bytes {
+            return Err(Refusal::TooLarge { limit: self.room.limits.max_presence_bytes });
+        }
+        self.room.store_presence(self.conn, self.user, Arc::from(payload))
+    }
+
+    /// The next thing this client must be told; `None` once the room is closed for it. Whatever was already
+    /// queued arrives first, even when the session was just closed.
+    pub async fn next(&mut self) -> Option<Event> {
+        let event = self.rx.recv().await;
+        if let Some(event) = &event {
+            let bytes = event.queued_bytes();
+            self.queued.fetch_sub(bytes, Ordering::Release);
+        }
+        event
+    }
+}
+
+impl<J: Journal> Drop for Session<J> {
+    fn drop(&mut self) {
+        self.room.leave(self.conn);
+    }
+}

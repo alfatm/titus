@@ -1,0 +1,151 @@
+//! The in-memory [`Journal`] the tests drive the rooms with. Beyond recording appends in order and counting
+//! loads per page, it can do what a real store does at its worst: refuse the next append, hold one page's appends
+//! — or its loads — at the door until released while other pages run on, and hold bytes that are no update at
+//! all (seeded, or repaired away).
+//!
+//! The gates are semaphores of one permit per page, and every call takes its permit through `acquire_owned().await`,
+//! so a held gate makes the callers behind it really yield — nothing here spins or polls.
+
+use erris::WrapReport;
+use erris::tracked::TrackedResult;
+use model::id::{PageId, UserId};
+use model::journal::Journal;
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+/// What the journal holds: the page contents by page, the log of `append` calls, and per-page counts of the
+/// calls that arrived.
+#[derive(Default)]
+struct Store {
+    pages: HashMap<PageId, Vec<Vec<u8>>>,
+    /// One entry per `append` call that stored, oldest first: this order is what the room promises the document
+    /// matches.
+    appends: Vec<(PageId, UserId, Vec<u8>)>,
+    /// Appends that reached the journal per page — before any hold gate: a held append counts here but stores
+    /// nothing.
+    arrived: HashMap<PageId, usize>,
+    /// `load` calls that reached the journal per page, likewise counted on arrival, before any hold gate.
+    loads: HashMap<PageId, usize>,
+}
+
+/// A journal for tests: instant, forgetful at will, and able to stall or refuse an append, or stall a load, on
+/// command — per page, so one page can wait while another runs on.
+#[derive(Default)]
+pub(crate) struct TestJournal {
+    store: Mutex<Store>,
+    /// Set to fail exactly one next append (consumed by that append).
+    fail_next: AtomicBool,
+    append_gates: Mutex<HashMap<PageId, Arc<Semaphore>>>,
+    load_gates: Mutex<HashMap<PageId, Arc<Semaphore>>>,
+}
+
+impl TestJournal {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Makes the page's stored updates exactly these, replacing whatever was there — seeding a page (a corrupt
+    /// update included), or repairing one after a failed load.
+    pub(crate) fn set_page(&self, page: PageId, updates: Vec<Vec<u8>>) {
+        let mut store = self.store.lock();
+        store.pages.insert(page, updates);
+    }
+
+    /// The page's updates as stored by `append` (seeding is not an append), oldest first.
+    pub(crate) fn appends(&self, page: PageId) -> Vec<Vec<u8>> {
+        let store = self.store.lock();
+        store.appends.iter().filter(|(at, _, _)| *at == page).map(|(_, _, update)| update.clone()).collect()
+    }
+
+    /// How many appends stored, on any page.
+    pub(crate) fn append_count(&self) -> usize {
+        let store = self.store.lock();
+        store.appends.len()
+    }
+
+    /// How many appends for `page` reached the journal, gate or no gate.
+    pub(crate) fn arrived(&self, page: PageId) -> usize {
+        let store = self.store.lock();
+        match store.arrived.get(&page) {
+            Some(count) => *count,
+            None => 0,
+        }
+    }
+
+    /// How many `load` calls for `page` reached the journal, gate or no gate — the room's promises about loading
+    /// once, or again after a reload.
+    pub(crate) fn loads(&self, page: PageId) -> usize {
+        let store = self.store.lock();
+        match store.loads.get(&page) {
+            Some(count) => *count,
+            None => 0,
+        }
+    }
+
+    /// Makes the next append refuse; the one after it, not.
+    pub(crate) fn fail_next_append(&self) {
+        self.fail_next.store(true, Ordering::Release);
+    }
+
+    /// Blocks this page's appends until the returned guard is dropped; other pages are untouched.
+    pub(crate) async fn hold_appends(&self, page: PageId) -> erris::Result<OwnedSemaphorePermit> {
+        let gate = self.gate(&self.append_gates, page);
+        let held = gate.acquire_owned().await.wrap_report("the test journal's append gate is never closed")?;
+        TrackedResult::Ok(held)
+    }
+
+    /// Blocks this page's loads until the returned guard is dropped; other pages are untouched.
+    pub(crate) async fn hold_loads(&self, page: PageId) -> erris::Result<OwnedSemaphorePermit> {
+        let gate = self.gate(&self.load_gates, page);
+        let held = gate.acquire_owned().await.wrap_report("the test journal's load gate is never closed")?;
+        TrackedResult::Ok(held)
+    }
+
+    /// The page's one-permit gate in `gates`, created on first use so holders and callers always meet the
+    /// same semaphore.
+    fn gate(&self, gates: &Mutex<HashMap<PageId, Arc<Semaphore>>>, page: PageId) -> Arc<Semaphore> {
+        let mut gates = gates.lock();
+        let gate = gates.entry(page).or_insert_with(|| Arc::new(Semaphore::new(1)));
+        Arc::clone(gate)
+    }
+}
+
+impl Journal for TestJournal {
+    async fn load(&self, page: PageId) -> erris::Result<Vec<Vec<u8>>> {
+        {
+            let mut store = self.store.lock();
+            let count = store.loads.entry(page).or_default();
+            *count += 1;
+        }
+        let gate = self.gate(&self.load_gates, page);
+        // `None` only for a closed semaphore — this journal never closes its gates.
+        let _held = gate.acquire_owned().await.ok();
+        let updates = {
+            let store = self.store.lock();
+            store.pages.get(&page).cloned().unwrap_or_default()
+        };
+        TrackedResult::Ok(updates)
+    }
+
+    async fn append(&self, page: PageId, author: UserId, update: &[u8]) -> erris::Result<()> {
+        {
+            let mut store = self.store.lock();
+            let count = store.arrived.entry(page).or_default();
+            *count += 1;
+        }
+        let gate = self.gate(&self.append_gates, page);
+        // `None` only for a closed semaphore — this journal never closes its gates.
+        let _held = gate.acquire_owned().await.ok();
+        let fail = self.fail_next.swap(false, Ordering::AcqRel);
+        if fail {
+            return TrackedResult::Err(erris::report!("the test journal refuses this append"));
+        }
+        let mut store = self.store.lock();
+        store.pages.entry(page).or_default().push(update.to_vec());
+        store.appends.push((page, author, update.to_vec()));
+        TrackedResult::Ok(())
+    }
+}

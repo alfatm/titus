@@ -33,6 +33,7 @@ async-trait = "0.1"
 axum = "0.8"
 blake3 = { version = "1.8", default-features = false, features = ["std", "pure"] }
 clap = { version = "4", features = ["derive"] }
+collab = { path = "backend/crates/collab" }
 db = { path = "backend/crates/db" }
 # `serde_json`: envstruct 2.0.0 does not compile without it.
 envstruct = { version = "2.0.0", default-features = false, features = ["serde_json"] }
@@ -40,6 +41,7 @@ erris = { version = "4.2.0", default-features = false, features = ["span", "trac
 error_set = "0.9"
 generated-api = { path = "backend/crates/generated-api" }
 model = { path = "backend/crates/model" }
+parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs"] }
@@ -53,3 +55,4 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 treat = { version = "0.28.1", features = ["axum", "rpc-server"] }
 uuid = { version = "1", features = ["v4"] }
+yrs = { version = "0.28", default-features = false }

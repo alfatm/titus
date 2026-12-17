@@ -6,7 +6,10 @@ use std::future::Future;
 /// The store of every page's edits. An edit is one Yjs update in its v1 encoding.
 ///
 /// The contract a room relies on:
-/// - [`Journal::append`] returns `Ok` only once the edit is stored durably; on `Err` it is not stored.
+/// - [`Journal::append`] returning `Ok` means the edit is stored durably. Returning `Err` — or its future being
+///   dropped before it answered — leaves it UNKNOWN whether the edit was stored: a caller must not assume either
+///   way, and a journal must tolerate the same update being appended twice, because that is what a caller that
+///   could not learn the outcome does on retry (a Yjs update applied twice changes nothing).
 /// - [`Journal::load`] returns updates that, applied in order to an empty document, give the page as of the last
 ///   stored edit. It may return fewer, merged updates than were appended, never a different page.
 /// - a page nothing was appended to loads as no updates.
