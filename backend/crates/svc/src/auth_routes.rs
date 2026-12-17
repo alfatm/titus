@@ -180,16 +180,14 @@ async fn callback(
     };
     // The configured issuer joins the subject as the account key: it is the value the token's `iss` was
     // verified against, and it is what keeps two providers' matching `sub` values two members (D-010).
-    let user = match auth::sign_in::sign_in(&state.pool, state.provider.config().issuer.as_str(), &profile)
-        .await
-        .into_std()
-    {
-        Ok(user) => user,
-        Err(err) => {
-            tracing::warn!(error = %err, "oidc callback: the sign-in could not be written");
-            return refuse(&clear);
-        }
-    };
+    let user =
+        match auth::sign_in::sign_in(&state.pool, state.provider.config().issuer.as_str(), &profile).await.into_std() {
+            Ok(user) => user,
+            Err(err) => {
+                tracing::warn!(error = %err, "oidc callback: the sign-in could not be written");
+                return refuse(&clear);
+            }
+        };
     let token = match auth::session::issue(&state.pool, user, state.session_hours).await.into_std() {
         Ok(token) => token,
         Err(err) => {
@@ -268,7 +266,8 @@ fn append_cookie(response: &mut Response, cookie: &str) {
         // The name only: a value the header refused could still be a live session token, and no log line
         // prints one.
         Err(err) => {
-            tracing::warn!(error = ?err, cookie_name = ?cookie.split('=').next(), "a Set-Cookie value was refused; the sign-in fails visibly");
+            let refused_name = cookie.split('=').next();
+            tracing::warn!(cookie_name = ?refused_name, error = ?err, "a Set-Cookie value was refused, the sign-in fails visibly");
         }
     }
 }
