@@ -46,8 +46,10 @@ async fn the_first_sign_in_creates_and_the_second_refreshes_the_same_account() -
     let database = Database::migrated().await?;
     let pool = database.pool();
 
-    let first =
-        be::ok!(sign_in(pool, ISSUER, &profile("subject-a", Some("Ada"), Some("ada@x"), Some("p1"))).await, "first sign-in")?;
+    let first = be::ok!(
+        sign_in(pool, ISSUER, &profile("subject-a", Some("Ada"), Some("ada@x"), Some("p1"))).await,
+        "first sign-in"
+    )?;
     let (name, email, picture) = be::ok!(stored(pool, first).await, "the created row")?;
     be::eq!(&name, "Ada")?;
     be::eq!(email.as_deref(), Some("ada@x"))?;
@@ -103,7 +105,8 @@ async fn a_refresh_clears_the_fields_the_provider_stopped_sending() -> erris::Re
     let database = Database::migrated().await?;
     let pool = database.pool();
 
-    let full = be::ok!(sign_in(pool, ISSUER, &profile("s4", Some("N"), Some("e@x"), Some("p"))).await, "the first sign-in")?;
+    let full =
+        be::ok!(sign_in(pool, ISSUER, &profile("s4", Some("N"), Some("e@x"), Some("p"))).await, "the first sign-in")?;
     let refreshed = be::ok!(sign_in(pool, ISSUER, &profile("s4", Some("N"), None, None)).await, "the sparse second")?;
     be::eq!(refreshed, full)?;
     let (_, email, picture) = be::ok!(stored(pool, full).await, "the cleared row")?;
