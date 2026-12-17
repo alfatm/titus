@@ -241,6 +241,9 @@ fn a_blank_s3_endpoint_is_refused_and_an_unset_one_means_aws() -> erris::Result<
     for blank in ["", "   "] {
         let report = be::err!(Config::from_vars(&vars(&[("TITUS_S3_ENDPOINT", blank)])), "{blank:?} is no endpoint")?;
         be::contains!(&report.to_string(), "TITUS_S3_ENDPOINT", "the refusal names the variable")?;
+        // A blank region would sign every request with nothing, and the first seal, not the boot, would fail.
+        let report = be::err!(Config::from_vars(&vars(&[("TITUS_S3_REGION", blank)])), "{blank:?} is no region")?;
+        be::contains!(&report.to_string(), "TITUS_S3_REGION", "the refusal names the variable")?;
     }
     let config = be::ok!(
         Config::from_vars(&vars(&[("TITUS_S3_ENDPOINT", "http://127.0.0.1:9005"), ("TITUS_S3_REGION", "eu-west-1")])),

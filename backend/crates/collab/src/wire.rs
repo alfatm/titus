@@ -1,5 +1,6 @@
 //! The bytes a browser and this server exchange over a WebSocket: one binary message is one frame —
-//! one tag byte, then the body, little endian throughout. This module is the contract the browser
+//! one tag byte, then the body. Integers (`u32`, `u64`) are little endian; a user id is its UUID's
+//! 16 bytes in RFC 9562 order, the order of its text form. This module is the contract the browser
 //! client implements; the route that carries it is the server's websocket lane.
 //!
 //! Client → server:
@@ -16,14 +17,14 @@
 //! |---|---|---|
 //! | `0x00` | `Synced` | `u32` length of the update, the update (v1), then the room's state vector (v1) to the end |
 //! | `0x01` | `Edit` | someone else's update (v1), the rest of the message |
-//! | `0x02` | `Presence` | `u64` conn id, 16-byte user id (UUID bytes), then the payload to the end |
+//! | `0x02` | `Presence` | `u64` conn id, the user id (16 bytes, RFC 9562 order), then the payload to the end |
 //! | `0x03` | `Left` | `u64` conn id |
 //! | `0x04` | `Stored` | empty: the client's last `Edit` is stored (the client sends its next edit only after this) |
 //!
 //! A frame is exact: what a frame does not name as taking "the rest" must match its length byte for
 //! byte, so extra bytes after a `Left` or a `Stored` are [`WireError::Truncated`], and so is a length
 //! prefix that promises more than the message holds. Decoding never panics: it reads through
-//! `split_first`, `get` and `split_at_checked`, never through an index.
+//! `split_first`, `split_first_chunk` and `split_at_checked`, never through an index.
 
 use crate::room::{ConnId, Event};
 use model::id::UserId;
@@ -107,56 +108,40 @@ impl<'a> ServerFrame<'a> {
             0x00 => {
                 // The body: a u32 length, that many bytes of update, the state to the end. A length
                 // past the body is `Truncated`, and so is a message that stops short of the update.
-                let Some(len_bytes) = rest.get(..4).and_then(|raw| <[u8; 4]>::try_from(raw).ok()) else {
+                let Some((len_bytes, body)) = rest.split_first_chunk::<4>() else {
                     return Err(WireError::Truncated);
                 };
-                let Some(want) = usize::try_from(u32::from_le_bytes(len_bytes)).ok() else {
+                let Ok(want) = usize::try_from(u32::from_le_bytes(*len_bytes)) else {
                     return Err(WireError::Truncated);
                 };
-                let body = rest.get(4..);
-                let Some((update, state)) = body.and_then(|body| body.split_at_checked(want)) else {
+                let Some((update, state)) = body.split_at_checked(want) else {
                     return Err(WireError::Truncated);
                 };
                 Ok(Self::Synced { update, state })
             }
             0x01 => Ok(Self::Edit(rest)),
             0x02 => {
-                let Some((head, payload)) = rest.split_at_checked(24) else {
+                let Some((conn, rest)) = rest.split_first_chunk::<8>() else {
                     return Err(WireError::Truncated);
                 };
-                let Some(conn) = head.get(..8).and_then(|raw| <[u8; 8]>::try_from(raw).ok()) else {
-                    return Err(WireError::Truncated);
-                };
-                let Some(user) = head.get(8..24).and_then(|raw| <[u8; 16]>::try_from(raw).ok()) else {
+                let Some((user, payload)) = rest.split_first_chunk::<16>() else {
                     return Err(WireError::Truncated);
                 };
                 Ok(Self::Presence {
-                    conn: ConnId(u64::from_le_bytes(conn)),
-                    user: UserId(Uuid::from_bytes(user)),
+                    conn: ConnId(u64::from_le_bytes(*conn)),
+                    user: UserId(Uuid::from_bytes(*user)),
                     payload,
                 })
             }
             0x03 => {
                 // A `Left` is exactly its conn id: fewer bytes are Truncated, and so are more.
-                let Some((raw, extra)) = rest.split_at_checked(8) else {
-                    return Err(WireError::Truncated);
-                };
-                let exact = extra.is_empty();
-                if !exact {
-                    return Err(WireError::Truncated);
-                }
-                let Some(conn) = raw.get(..8).and_then(|bytes| <[u8; 8]>::try_from(bytes).ok()) else {
+                let Ok(conn) = <[u8; 8]>::try_from(rest) else {
                     return Err(WireError::Truncated);
                 };
                 Ok(Self::Left { conn: ConnId(u64::from_le_bytes(conn)) })
             }
-            0x04 => {
-                let exact = rest.is_empty();
-                if !exact {
-                    return Err(WireError::Truncated);
-                }
-                Ok(Self::Stored)
-            }
+            0x04 if rest.is_empty() => Ok(Self::Stored),
+            0x04 => Err(WireError::Truncated),
             other => Err(WireError::UnknownTag(*other)),
         }
     }
@@ -168,9 +153,9 @@ impl<'a> ServerFrame<'a> {
             Self::Synced { update, state } => {
                 let mut out = Vec::with_capacity(update.len().saturating_add(state.len()).saturating_add(5));
                 out.push(0x00);
-                // The prefix is a u32, and an update past 4 GiB cannot be framed: a room caps one at
-                // `Limits::max_update_bytes`, far below that, and a frame that outran even the cap
-                // answers `Truncated` at the client rather than a length that lies about its body.
+                // The prefix is a u32, so an update past 4 GiB cannot be framed. A catch-up update is
+                // the whole document for a new client, bounded only by the WebSocket message limit,
+                // which sits far below that.
                 out.extend_from_slice(&u32::try_from(update.len()).unwrap_or(u32::MAX).to_le_bytes());
                 out.extend_from_slice(update);
                 out.extend_from_slice(state);

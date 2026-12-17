@@ -69,6 +69,11 @@ pub enum Error {
     /// `TITUS_S3_ENDPOINT` set to blanks.
     #[error("`TITUS_S3_ENDPOINT` is set but blank: unset it for AWS, or give it the address of the S3 server")]
     BlankS3Endpoint,
+    /// `TITUS_S3_REGION` set to blanks.
+    #[error(
+        "`TITUS_S3_REGION` is set but blank: unset it for `us-east-1`, or give it the region the S3 server signs with"
+    )]
+    BlankS3Region,
     /// `TITUS_S3_BUCKET` set to blanks.
     #[error(
         "`TITUS_S3_BUCKET` is set but blank: it names the bucket the sealed segments live in, \
@@ -131,7 +136,7 @@ pub struct Config {
 }
 
 /// The `TITUS_*` shape; a field without a default is required.
-#[derive(Debug, Clone, EnvStruct)]
+#[derive(Clone, EnvStruct)]
 struct Env {
     /// Address:port the server binds to.
     #[env(default = DEFAULT_LISTEN)]
@@ -242,6 +247,9 @@ impl Config {
             }
             None => None,
         };
+        if env.s3_region.trim().is_empty() {
+            return Err(Error::BlankS3Region.into());
+        }
         if env.s3_bucket.trim().is_empty() {
             return Err(Error::BlankS3Bucket.into());
         }

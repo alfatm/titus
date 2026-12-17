@@ -109,6 +109,55 @@ fn every_server_frame_round_trips() -> erris::Result<()> {
     Ok(())
 }
 
+/// Each frame is pinned to its exact bytes: the tag numbers, little-endian integers, and the user
+/// id in RFC 9562 order (the order of its text form). The browser client implements these bytes.
+/// Mutations: swapping two tags, `to_le_bytes` → `to_be_bytes` on either integer, or writing the
+/// UUID in any other order — a round trip alone survives each, since encode and decode move together.
+#[test]
+fn every_frame_has_its_exact_bytes() -> erris::Result<()> {
+    be::eq!(&ClientFrame::Sync(&[9]).encode(), &vec![0x00u8, 9], "client Sync is tag 0x00")?;
+    be::eq!(&ClientFrame::Edit(&[9]).encode(), &vec![0x01u8, 9], "client Edit is tag 0x01")?;
+    be::eq!(&ClientFrame::Presence(&[9]).encode(), &vec![0x02u8, 9], "client Presence is tag 0x02")?;
+
+    let synced = ServerFrame::Synced { update: &[0xAA, 0xAB], state: &[0xBB] };
+    be::eq!(
+        &synced.encode(),
+        &vec![0x00u8, 2, 0, 0, 0, 0xAA, 0xAB, 0xBB],
+        "Synced: tag, u32 LE length, update, state"
+    )?;
+    be::eq!(&ServerFrame::Edit(&[9]).encode(), &vec![0x01u8, 9], "server Edit is tag 0x01")?;
+
+    let who = UserId(uuid::Uuid::parse_str("00112233-4455-6677-8899-aabbccddeeff")?);
+    let presence = ServerFrame::Presence { conn: ConnId(0x0102_0304_0506_0708), user: who, payload: &[0xEE] };
+    let want: Vec<u8> = [
+        vec![0x02u8],
+        vec![8, 7, 6, 5, 4, 3, 2, 1],
+        vec![0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
+        vec![0xEE],
+    ]
+    .concat();
+    be::eq!(&presence.encode(), &want, "Presence: tag, u64 LE conn, UUID in text order, payload")?;
+    match be::ok!(ServerFrame::decode(&want), "the pinned Presence decodes")? {
+        ServerFrame::Presence { conn, user, payload } => {
+            be::eq!(conn, ConnId(0x0102_0304_0506_0708), "the conn id reads little endian")?;
+            be::eq!(user, who, "the user id reads in text order")?;
+            be::eq!(payload, [0xEEu8].as_slice(), "the payload is the rest")?;
+        }
+        other => return Err(erris::report!("the pinned Presence decoded as {other:?}")),
+    }
+
+    let left = ServerFrame::Left { conn: ConnId(0x0102_0304_0506_0708) };
+    be::eq!(&left.encode(), &vec![0x03u8, 8, 7, 6, 5, 4, 3, 2, 1], "Left: tag, u64 LE conn")?;
+    match be::ok!(ServerFrame::decode(&[0x00, 1, 0, 0, 0, 0xAA, 0xBB]), "a pinned Synced decodes")? {
+        ServerFrame::Synced { update, state } => {
+            be::eq!(update, [0xAAu8].as_slice(), "the length prefix reads little endian")?;
+            be::eq!(state, [0xBBu8].as_slice(), "the state is the rest")?;
+        }
+        other => return Err(erris::report!("the pinned Synced decoded as {other:?}")),
+    }
+    Ok(())
+}
+
 /// An empty message is `Empty` in both directions; a tag no table names is `UnknownTag` naming it.
 /// Mutation: answering `Empty` for an unknown tag — the client could not tell its bug from a stub.
 #[test]

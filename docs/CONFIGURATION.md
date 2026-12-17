@@ -26,8 +26,9 @@ What the server reads, and the commands it answers. The values matching the deve
 | `TITUS_S3_PATH_STYLE` | `true` | `true` or `false`: `true` addresses the bucket in the path (`<endpoint>/<bucket>/<key>`), which self-hosted servers without wildcard DNS need |
 | `TITUS_SEAL_INTERVAL_SECONDS` | `60` | how often the seal scheduler asks which pages are due: 1 to 3600 seconds |
 
-The S3 server must honour `If-None-Match: *` on PUT: a sealed segment is written once, and a server that
-ignores the header could let a second seal overwrite the first. The bucket must already exist — the server
+The S3 server must honour `If-None-Match: *` on PUT: a sealed segment is written once. A server that ignores
+the header (MinIO before late 2024, older Ceph RGW) overwrites silently: today only with identical bytes, since
+a key names its run of edits, but write-once then rests on the journal alone. The bucket must already exist — the server
 never creates it.
 
 Register `<TITUS_PUBLIC_URL>/v1/auth/callback` with the provider as this install's redirect URI: the sign-in

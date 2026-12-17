@@ -18,8 +18,9 @@ use tokio::time::MissedTickBehavior;
 ///
 /// Each tick sweeps [`PgJournal::due`] and seals the pages it names one at a time, in order. A failed
 /// sweep or a failed seal is a log line, not an end: the next tick asks again. Once `stop` is set the
-/// seal in progress finishes — a seal is never abandoned half-way, it is what keeps an edit from
-/// standing in neither place — and the task returns; pages still due wait for whoever runs next.
+/// seal in progress finishes, so a stop wastes no write, and the task returns; pages still due wait
+/// for whoever runs next. A seal cut off by a crash loses nothing either: the journal stores and
+/// verifies the object before one transaction moves the rows.
 pub(crate) async fn run<S: ObjectStore>(journal: Arc<PgJournal<S>>, every: Duration, mut stop: watch::Receiver<bool>) {
     let mut ticks = tokio::time::interval(every);
     // A sweep that outruns `every` (a slow store, many pages) must not stack up missed ticks and
@@ -49,7 +50,7 @@ async fn seal_due<S: ObjectStore>(journal: &PgJournal<S>, stop: &watch::Receiver
     let pages = match swept {
         TrackedResult::Ok(pages) => pages,
         TrackedResult::Err(report) => {
-            tracing::warn!(error = %report, "the seal sweep failed; the next tick asks again");
+            tracing::warn!(error = ?report, "the seal sweep failed; the next tick asks again");
             return;
         }
     };
@@ -62,7 +63,7 @@ async fn seal_due<S: ObjectStore>(journal: &PgJournal<S>, stop: &watch::Receiver
         if let TrackedResult::Err(report) = sealed {
             tracing::warn!(
                 page = %page,
-                error = %report,
+                error = ?report,
                 "sealing this page failed; its edits stay where they are and the next tick tries again"
             );
         }
