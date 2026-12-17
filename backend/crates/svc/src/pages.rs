@@ -17,21 +17,21 @@ use generated_api::generated::{
     Page as WirePage,
     PageAuthor,
     PageCreateInput,
+    PageDeleteInput,
     PageGetInput,
-    PageMoveInput,
-    PageRenameInput,
     PageRestoreInput,
     PageSetIconInput,
-    PageTrashInput,
+    PageSetPlaceInput,
+    PageSetTitleInput,
     PagesServiceCreateCodes,
+    PagesServiceDeleteCodes,
     PagesServiceGetCodes,
-    PagesServiceMoveCodes,
-    PagesServiceRenameCodes,
     PagesServiceRestoreCodes,
     PagesServiceService,
     PagesServiceSetIconCodes,
+    PagesServiceSetPlaceCodes,
+    PagesServiceSetTitleCodes,
     PagesServiceTrashCodes,
-    PagesServiceTrashListCodes,
     PagesServiceTreeCodes,
     TrashedPage as WireTrashedPage,
     error,
@@ -92,11 +92,11 @@ impl PagesServiceService for Pages {
         Ok(success(answered(to_wire(created))?))
     }
 
-    async fn rename(
+    async fn set_title(
         &self,
         _ctx: &Caller,
-        input: PageRenameInput,
-    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceRenameCodes>> {
+        input: PageSetTitleInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceSetTitleCodes>> {
         let id = PageId(input.id);
         answered(pages::rename(&self.pool, id, &input.title).await)?;
         let page = answered(pages::get(&self.pool, id).await)?;
@@ -114,22 +114,22 @@ impl PagesServiceService for Pages {
         Ok(success(answered(to_wire(page))?))
     }
 
-    async fn r#move(
+    async fn set_place(
         &self,
         _ctx: &Caller,
-        input: PageMoveInput,
-    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceMoveCodes>> {
+        input: PageSetPlaceInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceSetPlaceCodes>> {
         let id = PageId(input.id);
         answered(pages::move_to(&self.pool, id, input.parent_id.map(PageId), input.after_id.map(PageId)).await)?;
         let page = answered(pages::get(&self.pool, id).await)?;
         Ok(success(answered(to_wire(page))?))
     }
 
-    async fn trash(
+    async fn delete(
         &self,
         ctx: &Caller,
-        input: PageTrashInput,
-    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceTrashCodes>> {
+        input: PageDeleteInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceDeleteCodes>> {
         let id = PageId(input.id);
         answered(pages::trash(&self.pool, id, ctx.member.id).await)?;
         let page = answered(pages::get(&self.pool, id).await)?;
@@ -147,15 +147,15 @@ impl PagesServiceService for Pages {
         Ok(success(answered(to_wire(page))?))
     }
 
-    async fn trash_list(
+    async fn trash(
         &self,
         _ctx: &Caller,
-    ) -> Result<ApiResponse<Vec<WireTrashedPage>>, ApiError<PagesServiceTrashListCodes>> {
+    ) -> Result<ApiResponse<Vec<WireTrashedPage>>, ApiError<PagesServiceTrashCodes>> {
         let marked = answered(pages::trashed(&self.pool).await)?;
         let wire = marked
             .into_iter()
             .map(|entry| answered(to_wire_trashed(entry)))
-            .collect::<Result<Vec<WireTrashedPage>, ApiError<PagesServiceTrashListCodes>>>()?;
+            .collect::<Result<Vec<WireTrashedPage>, ApiError<PagesServiceTrashCodes>>>()?;
         Ok(success(wire))
     }
 }

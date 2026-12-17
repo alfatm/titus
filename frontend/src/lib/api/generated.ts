@@ -73,28 +73,16 @@ export interface PageCreateInput {
   title: string
 }
 
+/** How to send one page to the trash. */
+export interface PageDeleteInput {
+  /** The page's id. */
+  id: string
+}
+
 /** How to name one page. */
 export interface PageGetInput {
   /** The page's id. */
   id: string
-}
-
-/** How to move a page. */
-export interface PageMoveInput {
-  /** The page to move. */
-  id: string
-  /** The new parent; absent means the top level. */
-  parent_id?: string | null
-  /** The sibling to stand behind in the new row; absent means first. It must be a child of the new parent. */
-  after_id?: string | null
-}
-
-/** How to name a page anew. */
-export interface PageRenameInput {
-  /** The page's id. */
-  id: string
-  /** The new title, whole; whitespace around it is trimmed away. */
-  title: string
 }
 
 /** How to bring one page out of the trash. */
@@ -107,14 +95,26 @@ export interface PageRestoreInput {
 export interface PageSetIconInput {
   /** The page's id. */
   id: string
-  /** The icon, whole; absent clears it. Thirty-two bytes at most. */
+  /** The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most. */
   icon?: string | null
 }
 
-/** How to send one page to the trash. */
-export interface PageTrashInput {
+/** How to move a page. */
+export interface PageSetPlaceInput {
+  /** The page to move. */
+  id: string
+  /** The new parent; absent means the top level. */
+  parent_id?: string | null
+  /** The sibling to stand behind in the new row; absent means first. It must be a child of the new parent. */
+  after_id?: string | null
+}
+
+/** How to name a page anew. */
+export interface PageSetTitleInput {
   /** The page's id. */
   id: string
+  /** The new title, whole; whitespace around it is trimmed away. */
+  title: string
 }
 
 /** A page in the trash, with the mark that holds it there. */
@@ -811,36 +811,36 @@ export type InstanceServiceOperations = globalThis.ReturnType<typeof createInsta
 /**
  * The page tree: create, rename, nest, reorder, trash and restore. Every signed-in member does all of it —
  * Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
- * created it, for showing, never for deciding. The web never deletes a page for good: `trash` hides a page
+ * created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
  * and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
  * API carries no counterpart of, ever removes one (D-002, D-012).
  */
 export function createPagesServiceOperations(client: RpcClient) {
   return {
-    /** A new page under `parentId` — at the top level when it is absent — standing after the sibling `afterId`, or first among the siblings when it is absent. The page records the caller as its creator. */
+    /** A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page records the caller as its creator. */
     create: (input: PageCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/create', input, options),
+      client.call<Page>('/v1/api/pages/page/create', input, options),
+    /** Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes. */
+    delete: (input: PageDeleteInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/page/delete', input, options),
     /** One page by id. A trashed page answers too — the trash links straight to what it holds. */
     get: (input: PageGetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/get', input, options),
-    /** Move the page to stand under `parentId` — at the top level when it is absent — after the sibling `afterId`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant. */
-    move: (input: PageMoveInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/move', input, options),
-    /** The page's title, whole; whitespace around it is trimmed away. */
-    rename: (input: PageRenameInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/rename', input, options),
-    /** Bring the page out of the trash. When its parent is itself still trashed, the page comes back at the top level rather than invisible under it; restoring a page that stands already answers the page. */
+      client.call<Page>('/v1/api/pages/page/get', input, options),
+    /** Bring the page out of the trash: back to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. Restoring a page that stands already answers the page. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/restore', input, options),
-    /** The page's icon, whole; absent clears it. */
+      client.call<Page>('/v1/api/pages/page/restore', input, options),
+    /** The page's icon, whole; absent clears it, and so does one empty after trimming. */
     setIcon: (input: PageSetIconInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/set-icon', input, options),
-    /** Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes. */
-    trash: (input: PageTrashInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/trash', input, options),
+      client.call<Page>('/v1/api/pages/page/icon/set', input, options),
+    /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. */
+    setPlace: (input: PageSetPlaceInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/page/place/set', input, options),
+    /** The page's title, whole; whitespace around it is trimmed away. */
+    setTitle: (input: PageSetTitleInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/page/title/set', input, options),
     /** Every page the trash holds, newest trashing first. */
-    trashList: (options?: RpcCallOptions): globalThis.Promise<TrashedPage[]> =>
-      client.call<TrashedPage[]>('/v1/api/pages/trash-list', {}, options),
+    trash: (options?: RpcCallOptions): globalThis.Promise<TrashedPage[]> =>
+      client.call<TrashedPage[]>('/v1/api/pages/trash', {}, options),
     /** Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first. */
     tree: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
       client.call<Page[]>('/v1/api/pages/tree', {}, options),
@@ -891,13 +891,13 @@ export function createApi(client: RpcClient) {
     },
     pagesservice: {
       create: (input: PageCreateInput) => queryKey('pagesservice', 'create', input),
+      delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
-      move: (input: PageMoveInput) => queryKey('pagesservice', 'move', input),
-      rename: (input: PageRenameInput) => queryKey('pagesservice', 'rename', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
       setIcon: (input: PageSetIconInput) => queryKey('pagesservice', 'setIcon', input),
-      trash: (input: PageTrashInput) => queryKey('pagesservice', 'trash', input),
-      trashList: () => queryKey('pagesservice', 'trashList', undefined),
+      setPlace: (input: PageSetPlaceInput) => queryKey('pagesservice', 'setPlace', input),
+      setTitle: (input: PageSetTitleInput) => queryKey('pagesservice', 'setTitle', input),
+      trash: () => queryKey('pagesservice', 'trash', undefined),
       tree: () => queryKey('pagesservice', 'tree', undefined),
     },
     sessionservice: {
@@ -924,28 +924,20 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: PageCreateInput) => ops.pagesservice.create(input),
         }),
       },
+      delete: {
+        call: ops.pagesservice.delete,
+        queryKey: keys.pagesservice.delete,
+        mutationOptions: (): MutationOptionsResult<PageDeleteInput, Page> => ({
+          mutationKey: ['pagesservice', 'delete'],
+          mutationFn: (input: PageDeleteInput) => ops.pagesservice.delete(input),
+        }),
+      },
       get: {
         call: ops.pagesservice.get,
         queryKey: keys.pagesservice.get,
         queryOptions: (input: PageGetInput): QueryOptionsResult<Page> => ({
           queryKey: keys.pagesservice.get(input),
           queryFn: ({ signal }) => ops.pagesservice.get(input, { signal }),
-        }),
-      },
-      move: {
-        call: ops.pagesservice.move,
-        queryKey: keys.pagesservice.move,
-        mutationOptions: (): MutationOptionsResult<PageMoveInput, Page> => ({
-          mutationKey: ['pagesservice', 'move'],
-          mutationFn: (input: PageMoveInput) => ops.pagesservice.move(input),
-        }),
-      },
-      rename: {
-        call: ops.pagesservice.rename,
-        queryKey: keys.pagesservice.rename,
-        mutationOptions: (): MutationOptionsResult<PageRenameInput, Page> => ({
-          mutationKey: ['pagesservice', 'rename'],
-          mutationFn: (input: PageRenameInput) => ops.pagesservice.rename(input),
         }),
       },
       restore: {
@@ -964,20 +956,28 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: PageSetIconInput) => ops.pagesservice.setIcon(input),
         }),
       },
+      setPlace: {
+        call: ops.pagesservice.setPlace,
+        queryKey: keys.pagesservice.setPlace,
+        mutationOptions: (): MutationOptionsResult<PageSetPlaceInput, Page> => ({
+          mutationKey: ['pagesservice', 'setPlace'],
+          mutationFn: (input: PageSetPlaceInput) => ops.pagesservice.setPlace(input),
+        }),
+      },
+      setTitle: {
+        call: ops.pagesservice.setTitle,
+        queryKey: keys.pagesservice.setTitle,
+        mutationOptions: (): MutationOptionsResult<PageSetTitleInput, Page> => ({
+          mutationKey: ['pagesservice', 'setTitle'],
+          mutationFn: (input: PageSetTitleInput) => ops.pagesservice.setTitle(input),
+        }),
+      },
       trash: {
         call: ops.pagesservice.trash,
         queryKey: keys.pagesservice.trash,
-        mutationOptions: (): MutationOptionsResult<PageTrashInput, Page> => ({
-          mutationKey: ['pagesservice', 'trash'],
-          mutationFn: (input: PageTrashInput) => ops.pagesservice.trash(input),
-        }),
-      },
-      trashList: {
-        call: ops.pagesservice.trashList,
-        queryKey: keys.pagesservice.trashList,
         queryOptions: (): QueryOptionsResult<TrashedPage[]> => ({
-          queryKey: keys.pagesservice.trashList(),
-          queryFn: ({ signal }) => ops.pagesservice.trashList({ signal }),
+          queryKey: keys.pagesservice.trash(),
+          queryFn: ({ signal }) => ops.pagesservice.trash({ signal }),
         }),
       },
       tree: {
@@ -1011,13 +1011,13 @@ export const operationKeys = {
   },
   pagesservice: {
     create: ['pagesservice', 'create'] as const,
+    delete: ['pagesservice', 'delete'] as const,
     get: ['pagesservice', 'get'] as const,
-    move: ['pagesservice', 'move'] as const,
-    rename: ['pagesservice', 'rename'] as const,
     restore: ['pagesservice', 'restore'] as const,
     setIcon: ['pagesservice', 'setIcon'] as const,
+    setPlace: ['pagesservice', 'setPlace'] as const,
+    setTitle: ['pagesservice', 'setTitle'] as const,
     trash: ['pagesservice', 'trash'] as const,
-    trashList: ['pagesservice', 'trashList'] as const,
     tree: ['pagesservice', 'tree'] as const,
   },
   sessionservice: {

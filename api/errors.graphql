@@ -30,8 +30,8 @@ enum ErrorCode {
     """
     unauthorized @message(text: "not authenticated")
 
-    "The page the operation named does not exist: no id the web was ever shown, since the web never deletes one for good."
-    not_found @message(text: "no such page")
+    "The thing the operation named does not exist."
+    not_found @message(text: "not found")
 
     "A move refused: the new parent is the page itself or one of its own descendants. The tree stays a tree."
     page_cycle @message(text: "cannot move a page under itself")

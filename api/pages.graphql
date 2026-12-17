@@ -1,7 +1,7 @@
 """
 The page tree: create, rename, nest, reorder, trash and restore. Every signed-in member does all of it —
 Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
-created it, for showing, never for deciding. The web never deletes a page for good: `trash` hides a page
+created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
 and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
 API carries no counterpart of, ever removes one (D-002, D-012).
 """
@@ -15,49 +15,49 @@ type PagesService @service @version(n: 1) @auth(require: session) {
     "One page by id. A trashed page answers too — the trash links straight to what it holds."
     get(input: PageGetInput!): Page!
         @query
-        @rpc(path: "/api/pages/get")
+        @rpc(path: "/api/pages/page/get")
         @throws(codes: ["not_found"])
 
-    "A new page under `parentId` — at the top level when it is absent — standing after the sibling `afterId`, or first among the siblings when it is absent. The page records the caller as its creator."
+    "A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page records the caller as its creator."
     create(input: PageCreateInput!): Page!
         @mutation
-        @rpc(path: "/api/pages/create")
+        @rpc(path: "/api/pages/page/create")
         @throws(codes: ["not_found", "page_trashed", "title_too_long"])
 
     "The page's title, whole; whitespace around it is trimmed away."
-    rename(input: PageRenameInput!): Page!
+    setTitle(input: PageSetTitleInput!): Page!
         @mutation
-        @rpc(path: "/api/pages/rename")
+        @rpc(path: "/api/pages/page/title/set")
         @throws(codes: ["not_found", "title_too_long"])
 
-    "The page's icon, whole; absent clears it."
+    "The page's icon, whole; absent clears it, and so does one empty after trimming."
     setIcon(input: PageSetIconInput!): Page!
         @mutation
-        @rpc(path: "/api/pages/set-icon")
+        @rpc(path: "/api/pages/page/icon/set")
         @throws(codes: ["not_found", "icon_too_long"])
 
-    "Move the page to stand under `parentId` — at the top level when it is absent — after the sibling `afterId`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant."
-    move(input: PageMoveInput!): Page!
+    "Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing."
+    setPlace(input: PageSetPlaceInput!): Page!
         @mutation
-        @rpc(path: "/api/pages/move")
+        @rpc(path: "/api/pages/page/place/set")
         @throws(codes: ["not_found", "page_cycle", "page_trashed"])
 
     "Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes."
-    trash(input: PageTrashInput!): Page!
+    delete(input: PageDeleteInput!): Page!
         @mutation
-        @rpc(path: "/api/pages/trash")
+        @rpc(path: "/api/pages/page/delete")
         @throws(codes: ["not_found", "page_trashed"])
 
-    "Bring the page out of the trash. When its parent is itself still trashed, the page comes back at the top level rather than invisible under it; restoring a page that stands already answers the page."
+    "Bring the page out of the trash: back to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. Restoring a page that stands already answers the page."
     restore(input: PageRestoreInput!): Page!
         @mutation
-        @rpc(path: "/api/pages/restore")
+        @rpc(path: "/api/pages/page/restore")
         @throws(codes: ["not_found"])
 
     "Every page the trash holds, newest trashing first."
-    trashList: [TrashedPage!]!
+    trash: [TrashedPage!]!
         @query
-        @rpc(path: "/api/pages/trash-list")
+        @rpc(path: "/api/pages/trash")
         @throws(codes: [])
 }
 
@@ -125,7 +125,7 @@ input PageCreateInput {
 }
 
 "How to name a page anew."
-input PageRenameInput {
+input PageSetTitleInput {
     "The page's id."
     id: UUID!
 
@@ -138,12 +138,12 @@ input PageSetIconInput {
     "The page's id."
     id: UUID!
 
-    "The icon, whole; absent clears it. Thirty-two bytes at most."
+    "The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most."
     icon: String
 }
 
 "How to move a page."
-input PageMoveInput {
+input PageSetPlaceInput {
     "The page to move."
     id: UUID!
 
@@ -155,7 +155,7 @@ input PageMoveInput {
 }
 
 "How to send one page to the trash."
-input PageTrashInput {
+input PageDeleteInput {
     "The page's id."
     id: UUID!
 }

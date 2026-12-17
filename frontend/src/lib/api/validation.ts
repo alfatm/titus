@@ -37,28 +37,16 @@ export const PageCreateInputSchema = z.object({
   title: z.string(),
 })
 
+/** How to send one page to the trash. */
+export const PageDeleteInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+})
+
 /** How to name one page. */
 export const PageGetInputSchema = z.object({
   /** The page's id. */
   id: UUIDSchema,
-})
-
-/** How to move a page. */
-export const PageMoveInputSchema = z.object({
-  /** The page to move. */
-  id: UUIDSchema,
-  /** The new parent; absent means the top level. */
-  parent_id: UUIDSchema.nullish(),
-  /** The sibling to stand behind in the new row; absent means first. It must be a child of the new parent. */
-  after_id: UUIDSchema.nullish(),
-})
-
-/** How to name a page anew. */
-export const PageRenameInputSchema = z.object({
-  /** The page's id. */
-  id: UUIDSchema,
-  /** The new title, whole; whitespace around it is trimmed away. */
-  title: z.string(),
 })
 
 /** How to bring one page out of the trash. */
@@ -71,25 +59,37 @@ export const PageRestoreInputSchema = z.object({
 export const PageSetIconInputSchema = z.object({
   /** The page's id. */
   id: UUIDSchema,
-  /** The icon, whole; absent clears it. Thirty-two bytes at most. */
+  /** The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most. */
   icon: z.string().nullish(),
 })
 
-/** How to send one page to the trash. */
-export const PageTrashInputSchema = z.object({
+/** How to move a page. */
+export const PageSetPlaceInputSchema = z.object({
+  /** The page to move. */
+  id: UUIDSchema,
+  /** The new parent; absent means the top level. */
+  parent_id: UUIDSchema.nullish(),
+  /** The sibling to stand behind in the new row; absent means first. It must be a child of the new parent. */
+  after_id: UUIDSchema.nullish(),
+})
+
+/** How to name a page anew. */
+export const PageSetTitleInputSchema = z.object({
   /** The page's id. */
   id: UUIDSchema,
+  /** The new title, whole; whitespace around it is trimmed away. */
+  title: z.string(),
 })
 
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
-  '/v1/api/pages/create': PageCreateInputSchema,
-  '/v1/api/pages/get': PageGetInputSchema,
-  '/v1/api/pages/move': PageMoveInputSchema,
-  '/v1/api/pages/rename': PageRenameInputSchema,
-  '/v1/api/pages/restore': PageRestoreInputSchema,
-  '/v1/api/pages/set-icon': PageSetIconInputSchema,
-  '/v1/api/pages/trash': PageTrashInputSchema,
+  '/v1/api/pages/page/create': PageCreateInputSchema,
+  '/v1/api/pages/page/delete': PageDeleteInputSchema,
+  '/v1/api/pages/page/get': PageGetInputSchema,
+  '/v1/api/pages/page/restore': PageRestoreInputSchema,
+  '/v1/api/pages/page/icon/set': PageSetIconInputSchema,
+  '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
+  '/v1/api/pages/page/title/set': PageSetTitleInputSchema,
 }
 
 /**

@@ -114,14 +114,14 @@ async fn every_operation_refuses_a_browser_without_a_session() -> erris::Result<
     let no_page = PageId::generate().0.to_string();
     for (path, body) in [
         ("/v1/api/pages/tree", json!({})),
-        ("/v1/api/pages/get", json!({"id": no_page})),
-        ("/v1/api/pages/create", json!({"title": "Ghost"})),
-        ("/v1/api/pages/rename", json!({"id": no_page, "title": "x"})),
-        ("/v1/api/pages/set-icon", json!({"id": no_page})),
-        ("/v1/api/pages/move", json!({"id": no_page})),
-        ("/v1/api/pages/trash", json!({"id": no_page})),
-        ("/v1/api/pages/restore", json!({"id": no_page})),
-        ("/v1/api/pages/trash-list", json!({})),
+        ("/v1/api/pages/page/get", json!({"id": no_page})),
+        ("/v1/api/pages/page/create", json!({"title": "Ghost"})),
+        ("/v1/api/pages/page/title/set", json!({"id": no_page, "title": "x"})),
+        ("/v1/api/pages/page/icon/set", json!({"id": no_page})),
+        ("/v1/api/pages/page/place/set", json!({"id": no_page})),
+        ("/v1/api/pages/page/delete", json!({"id": no_page})),
+        ("/v1/api/pages/page/restore", json!({"id": no_page})),
+        ("/v1/api/pages/trash", json!({})),
     ] {
         let (status, envelope) = be::ok!(call(&state, path, None, body).await, "the guard answers")?;
         be::eq!(status, StatusCode::UNAUTHORIZED, "`{path}` refuses the anonymous")?;
@@ -145,8 +145,10 @@ async fn create_tree_move_and_rename_walk_the_wire() -> erris::Result<()> {
     let state = be::ok!(state_on(pool), "the state rides the test database")?;
     let sign_in = Some(token.as_str());
 
-    let (status, created) =
-        be::ok!(call(&state, "/v1/api/pages/create", sign_in, json!({"title": "  Alpha  "})).await, "create answers")?;
+    let (status, created) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "  Alpha  "})).await,
+        "create answers"
+    )?;
     be::eq!(status, StatusCode::OK, "a fresh page answers 200")?;
     let alpha = be::ok!(data_of(&created), "create answers its page")?;
     be::eq!(text(&alpha, "title").as_str(), "Alpha", "the title answers trimmed")?;
@@ -161,7 +163,7 @@ async fn create_tree_move_and_rename_walk_the_wire() -> erris::Result<()> {
     let alpha_id = be::ok!(id_of(&alpha), "Alpha's id")?;
 
     let (_, beta) = be::ok!(
-        call(&state, "/v1/api/pages/create", sign_in, json!({"title": "Beta", "after_id": alpha_id})).await,
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Beta", "after_id": alpha_id})).await,
         "the second create answers",
     )?;
     let beta = be::ok!(data_of(&beta), "and its page")?;
@@ -174,7 +176,7 @@ async fn create_tree_move_and_rename_walk_the_wire() -> erris::Result<()> {
     be::ok!(
         call(
             &state,
-            "/v1/api/pages/move",
+            "/v1/api/pages/page/place/set",
             sign_in,
             json!({"id": beta_id, "parent_id": Value::Null, "after_id": Value::Null})
         )
@@ -187,7 +189,7 @@ async fn create_tree_move_and_rename_walk_the_wire() -> erris::Result<()> {
 
     let renamed = format!("{}!", "x".repeat(499));
     let (_, page) = be::ok!(
-        call(&state, "/v1/api/pages/rename", sign_in, json!({"id": alpha_id, "title": renamed})).await,
+        call(&state, "/v1/api/pages/page/title/set", sign_in, json!({"id": alpha_id, "title": renamed})).await,
         "rename answers",
     )?;
     be::eq!(
@@ -201,8 +203,8 @@ async fn create_tree_move_and_rename_walk_the_wire() -> erris::Result<()> {
 /// The trash, end to end on the wire: one member trashes another's page, the trash names who and when,
 /// `get` still answers the trashed page, `restore` brings it back, and trashing a second time is refused.
 ///
-/// Mutation this catches: `trash` recording the page's creator instead of the caller as the marker,
-/// `trash-list` listing standing pages, or a double trash silently re-marking (the first member's mark
+/// Mutation this catches: `delete` recording the page's creator instead of the caller as the marker,
+/// `trash` listing standing pages, or a double trash silently re-marking (the first member's mark
 /// would vanish).
 #[tokio::test]
 #[ignore = "database"]
@@ -216,14 +218,14 @@ async fn the_trash_round_trip_names_the_member_and_the_moment() -> erris::Result
     let state = be::ok!(state_on(pool), "the state rides the test database")?;
 
     let (_, created) = be::ok!(
-        call(&state, "/v1/api/pages/create", Some(ana_token.as_str()), json!({"title": "Dossier"})).await,
+        call(&state, "/v1/api/pages/page/create", Some(ana_token.as_str()), json!({"title": "Dossier"})).await,
         "Ana makes the page",
     )?;
     let page = be::ok!(data_of(&created), "and its data")?;
     let id = be::ok!(id_of(&page), "the new id")?;
 
     let (_, trashed) = be::ok!(
-        call(&state, "/v1/api/pages/trash", Some(boris_token.as_str()), json!({"id": id})).await,
+        call(&state, "/v1/api/pages/page/delete", Some(boris_token.as_str()), json!({"id": id})).await,
         "Boris sends it to the trash",
     )?;
     be::eq!(
@@ -232,10 +234,8 @@ async fn the_trash_round_trip_names_the_member_and_the_moment() -> erris::Result
         "answered by id"
     )?;
 
-    let (_, marked) = be::ok!(
-        call(&state, "/v1/api/pages/trash-list", Some(ana_token.as_str()), json!({})).await,
-        "the trash answers"
-    )?;
+    let (_, marked) =
+        be::ok!(call(&state, "/v1/api/pages/trash", Some(ana_token.as_str()), json!({})).await, "the trash answers")?;
     let entry = be::some!(
         marked.get("data").and_then(Value::as_array).and_then(|rows| rows.first()).cloned(),
         "the trash holds the page: {marked}"
@@ -253,13 +253,15 @@ async fn the_trash_round_trip_names_the_member_and_the_moment() -> erris::Result
     be::eq!(standing, 0, "the standing tree hides the trashed page")?;
 
     let (_, second) = be::ok!(
-        call(&state, "/v1/api/pages/trash", Some(boris_token.as_str()), json!({"id": id})).await,
+        call(&state, "/v1/api/pages/page/delete", Some(boris_token.as_str()), json!({"id": id})).await,
         "trashing it again answers",
     )?;
     be::eq!(code_of(&second)?.as_str(), "page_trashed", "and says it is already in the trash")?;
 
-    let (_, gotten) =
-        be::ok!(call(&state, "/v1/api/pages/get", Some(ana_token.as_str()), json!({"id": id})).await, "get answers")?;
+    let (_, gotten) = be::ok!(
+        call(&state, "/v1/api/pages/page/get", Some(ana_token.as_str()), json!({"id": id})).await,
+        "get answers"
+    )?;
     be::eq!(
         text(&be::ok!(data_of(&gotten), "get still answers the trashed page")?, "title").as_str(),
         "Dossier",
@@ -267,7 +269,7 @@ async fn the_trash_round_trip_names_the_member_and_the_moment() -> erris::Result
     )?;
 
     be::ok!(
-        call(&state, "/v1/api/pages/restore", Some(boris_token.as_str()), json!({"id": id})).await.map(|_| ()),
+        call(&state, "/v1/api/pages/page/restore", Some(boris_token.as_str()), json!({"id": id})).await.map(|_| ()),
         "restore answers",
     )?;
     let (_, tree) = be::ok!(
@@ -296,14 +298,14 @@ async fn each_declared_refusal_answers_by_name() -> erris::Result<()> {
 
     let no_page = PageId::generate().0.to_string();
     let checks: Vec<(&str, Value, &str)> = vec![
-        ("/v1/api/pages/get", json!({"id": no_page}), "not_found"),
-        ("/v1/api/pages/trash", json!({"id": no_page}), "not_found"),
-        ("/v1/api/pages/restore", json!({"id": no_page}), "not_found"),
-        ("/v1/api/pages/rename", json!({"id": no_page, "title": "x"}), "not_found"),
-        ("/v1/api/pages/move", json!({"id": no_page, "parent_id": no_page}), "not_found"),
-        ("/v1/api/pages/create", json!({"title": "t", "parent_id": no_page}), "not_found"),
-        ("/v1/api/pages/create", json!({"title": "x".repeat(501)}), "title_too_long"),
-        ("/v1/api/pages/create", json!({}), "invalid_body"),
+        ("/v1/api/pages/page/get", json!({"id": no_page}), "not_found"),
+        ("/v1/api/pages/page/delete", json!({"id": no_page}), "not_found"),
+        ("/v1/api/pages/page/restore", json!({"id": no_page}), "not_found"),
+        ("/v1/api/pages/page/title/set", json!({"id": no_page, "title": "x"}), "not_found"),
+        ("/v1/api/pages/page/place/set", json!({"id": no_page, "parent_id": no_page}), "not_found"),
+        ("/v1/api/pages/page/create", json!({"title": "t", "parent_id": no_page}), "not_found"),
+        ("/v1/api/pages/page/create", json!({"title": "x".repeat(501)}), "title_too_long"),
+        ("/v1/api/pages/page/create", json!({}), "invalid_body"),
     ];
     for (path, body, code) in checks {
         let (_, envelope) = be::ok!(call(&state, path, sign_in, body).await, "the operation answers")?;
@@ -311,22 +313,22 @@ async fn each_declared_refusal_answers_by_name() -> erris::Result<()> {
     }
 
     let (_, made) =
-        be::ok!(call(&state, "/v1/api/pages/create", sign_in, json!({"title": "Parent"})).await, "a parent")?;
+        be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Parent"})).await, "a parent")?;
     let parent_id = be::ok!(id_of(&be::ok!(data_of(&made), "its data")?), "with an id")?;
     let (_, child) = be::ok!(
-        call(&state, "/v1/api/pages/create", sign_in, json!({"title": "Child", "parent_id": parent_id})).await,
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Child", "parent_id": parent_id})).await,
         "a child",
     )?;
     let child_id = be::ok!(id_of(&be::ok!(data_of(&child), "its data")?), "with an id")?;
 
     let (_, cycle) = be::ok!(
-        call(&state, "/v1/api/pages/move", sign_in, json!({"id": parent_id, "parent_id": child_id})).await,
+        call(&state, "/v1/api/pages/page/place/set", sign_in, json!({"id": parent_id, "parent_id": child_id})).await,
         "the cycle move answers",
     )?;
     be::eq!(code_of(&cycle)?.as_str(), "page_cycle", "a parent under its child is refused by name")?;
 
     let (_, icon) = be::ok!(
-        call(&state, "/v1/api/pages/set-icon", sign_in, json!({"id": parent_id, "icon": "x".repeat(33)})).await,
+        call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": parent_id, "icon": "x".repeat(33)})).await,
         "the long icon answers",
     )?;
     be::eq!(code_of(&icon)?.as_str(), "icon_too_long", "past thirty-two bytes by name")?;
@@ -351,28 +353,29 @@ async fn a_trashed_parent_hides_the_branch_and_refuses_new_children() -> erris::
     let state = be::ok!(state_on(pool), "the state rides the test database")?;
     let sign_in = Some(token.as_str());
 
-    let (_, top) = be::ok!(call(&state, "/v1/api/pages/create", sign_in, json!({"title": "Top"})).await, "the top")?;
+    let (_, top) =
+        be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Top"})).await, "the top")?;
     let top_id = be::ok!(id_of(&be::ok!(data_of(&top), "its data")?), "its id")?;
     let (_, mid) = be::ok!(
-        call(&state, "/v1/api/pages/create", sign_in, json!({"title": "Middle", "parent_id": top_id})).await,
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Middle", "parent_id": top_id})).await,
         "the middle",
     )?;
     let mid_id = be::ok!(id_of(&be::ok!(data_of(&mid), "its data")?), "its id")?;
     let (_, leaf) = be::ok!(
-        call(&state, "/v1/api/pages/create", sign_in, json!({"title": "Leaf", "parent_id": mid_id})).await,
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Leaf", "parent_id": mid_id})).await,
         "the leaf",
     )?;
     let leaf_id = be::ok!(id_of(&be::ok!(data_of(&leaf), "its data")?), "its id")?;
 
     be::ok!(
-        call(&state, "/v1/api/pages/trash", sign_in, json!({"id": mid_id})).await.map(|_| ()),
+        call(&state, "/v1/api/pages/page/delete", sign_in, json!({"id": mid_id})).await.map(|_| ()),
         "the middle goes to the trash"
     )?;
     let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "the tree answers")?;
     be::eq!(titles_of(&tree).as_slice(), ["Top"], "only the top still stands in the tree")?;
 
     let (_, hidden) = be::ok!(
-        call(&state, "/v1/api/pages/get", sign_in, json!({"id": leaf_id})).await,
+        call(&state, "/v1/api/pages/page/get", sign_in, json!({"id": leaf_id})).await,
         "get answers the hidden leaf"
     )?;
     be::eq!(
@@ -382,27 +385,27 @@ async fn a_trashed_parent_hides_the_branch_and_refuses_new_children() -> erris::
     )?;
 
     let (_, under_trashed) = be::ok!(
-        call(&state, "/v1/api/pages/create", sign_in, json!({"title": "Nope", "parent_id": mid_id})).await,
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Nope", "parent_id": mid_id})).await,
         "a child under the trashed parent answers",
     )?;
     be::eq!(code_of(&under_trashed)?.as_str(), "page_trashed", "and is refused as trashed")?;
 
     let (_, move_in) = be::ok!(
-        call(&state, "/v1/api/pages/move", sign_in, json!({"id": leaf_id, "parent_id": mid_id})).await,
+        call(&state, "/v1/api/pages/page/place/set", sign_in, json!({"id": leaf_id, "parent_id": mid_id})).await,
         "a move under the trashed parent answers",
     )?;
     be::eq!(code_of(&move_in)?.as_str(), "page_trashed", "and is refused the same")?;
 
     be::ok!(
-        call(&state, "/v1/api/pages/trash", sign_in, json!({"id": leaf_id})).await.map(|_| ()),
+        call(&state, "/v1/api/pages/page/delete", sign_in, json!({"id": leaf_id})).await.map(|_| ()),
         "the leaf is marked too"
     )?;
     be::ok!(
-        call(&state, "/v1/api/pages/restore", sign_in, json!({"id": leaf_id})).await.map(|_| ()),
+        call(&state, "/v1/api/pages/page/restore", sign_in, json!({"id": leaf_id})).await.map(|_| ()),
         "restoring the marked leaf answers"
     )?;
     let (_, risen) =
-        be::ok!(call(&state, "/v1/api/pages/get", sign_in, json!({"id": leaf_id})).await, "get answers the leaf")?;
+        be::ok!(call(&state, "/v1/api/pages/page/get", sign_in, json!({"id": leaf_id})).await, "get answers the leaf")?;
     let risen = be::ok!(data_of(&risen), "and its data")?;
     be::sure!(
         risen.get("parent_id").is_none(),
@@ -410,7 +413,7 @@ async fn a_trashed_parent_hides_the_branch_and_refuses_new_children() -> erris::
     )?;
 
     be::ok!(
-        call(&state, "/v1/api/pages/restore", sign_in, json!({"id": mid_id})).await.map(|_| ()),
+        call(&state, "/v1/api/pages/page/restore", sign_in, json!({"id": mid_id})).await.map(|_| ()),
         "and restoring the middle answers"
     )?;
     let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "the tree answers again")?;
@@ -437,13 +440,14 @@ async fn an_icon_is_set_read_and_cleared() -> erris::Result<()> {
     let state = be::ok!(state_on(pool), "the state rides the test database")?;
     let sign_in = Some(token.as_str());
 
-    let (_, made) = be::ok!(call(&state, "/v1/api/pages/create", sign_in, json!({"title": "Page"})).await, "a page")?;
+    let (_, made) =
+        be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({"title": "Page"})).await, "a page")?;
     let fresh = be::ok!(data_of(&made), "its data")?;
     be::sure!(fresh.get("icon").is_none(), "a fresh page answers no icon")?;
     let id = be::ok!(id_of(&fresh), "its id")?;
 
     let (_, set) = be::ok!(
-        call(&state, "/v1/api/pages/set-icon", sign_in, json!({"id": id, "icon": "🌿"})).await,
+        call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": id, "icon": "🌿"})).await,
         "the set answers",
     )?;
     let set_page = be::ok!(data_of(&set), "the set answers its page")?;
@@ -454,7 +458,7 @@ async fn an_icon_is_set_read_and_cleared() -> erris::Result<()> {
     )?;
 
     let (_, cleared) =
-        be::ok!(call(&state, "/v1/api/pages/set-icon", sign_in, json!({"id": id})).await, "the clear answers")?;
+        be::ok!(call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": id})).await, "the clear answers")?;
     let cleared = be::ok!(data_of(&cleared), "and its page")?;
     be::sure!(cleared.get("icon").is_none(), "and the field leaves the envelope")?;
     Ok(())
