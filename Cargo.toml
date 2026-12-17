@@ -35,6 +35,7 @@ db = { path = "backend/crates/db" }
 # `serde_json`: envstruct 2.0.0 does not compile without it.
 envstruct = { version = "2.0.0", default-features = false, features = ["serde_json"] }
 erris = { version = "4.2.0", default-features = false, features = ["span", "tracked"] }
+model = { path = "backend/crates/model" }
 serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs"] }
 tempfile = "3"
@@ -43,3 +44,4 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+uuid = { version = "1", features = ["v4"] }

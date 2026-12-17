@@ -1,0 +1,4 @@
+//! The names the crates share: who and what an edit belongs to, and where edits are kept.
+
+pub mod id;
+pub mod journal;

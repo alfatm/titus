@@ -1,0 +1,12 @@
+[package]
+name = "model"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+erris = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true
