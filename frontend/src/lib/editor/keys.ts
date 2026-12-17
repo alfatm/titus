@@ -9,7 +9,7 @@
 // offidia's Shift+Enter zero-width-space trick for an empty last line (:120-137) is not ported: the
 // model would store the ZWSP. A Shift+Enter in a rich block stays the browser's line break.
 
-import { caretAtEnd, caretAtStart, caretOffset } from './caret';
+import { caretAtEnd, caretAtStart, caretOffset, codeOffsetAt, readCodeText } from './caret';
 import type { PageModel } from './model/page';
 import { MAX_INDENT, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
@@ -40,14 +40,6 @@ function isToggle(v: BlockView): boolean {
 	);
 }
 
-/** The anchor for a block that goes right after `after`: the block now following it, else the page's end
- * (offidia splices at `i + 1`, edit-block-ops.js:37). */
-function afterAnchor(model: PageModel, after: string): { before?: string } {
-	const order = model.blocks();
-	const next = order[model.index(after) + 1];
-	return next === undefined ? {} : { before: next.id };
-}
-
 /** The anchor for a block that leaves `id`'s whole subtree behind: the block at `subtreeEnd`, else the
  * page's end (offidia splices there for a closed toggle, edit-keys.js:169-171). */
 function afterSubtreeAnchor(model: PageModel, id: string): { before?: string } {
@@ -56,25 +48,15 @@ function afterSubtreeAnchor(model: PageModel, id: string): { before?: string } {
 	return next === undefined ? {} : { before: next.id };
 }
 
-/** One undo step from the caret as it sits now, then the caret to `key` at `at`. */
+/** One undo step from the caret as it sits now, then the caret to `key` at `at`. The split is the one
+ * change that cannot use it: it measures the caret before its extraction sweeps that away. */
 function structural(ctx: KeyCtx, change: () => void, key: string, at: number | 'end'): void {
-	structuralFrom(ctx, caretOffset(ctx.el), change, key, at);
-}
-
-/** The same from a caret the DOM changes already swept away — the split measures it before it extracts. */
-function structuralFrom(
-	ctx: KeyCtx,
-	offset: number,
-	change: () => void,
-	key: string,
-	at: number | 'end'
-): void {
-	ctx.undo.structural({ caret: { id: ctx.id, offset } }, change);
+	ctx.undo.structural({ caret: { id: ctx.id, offset: caretOffset(ctx.el) } }, change);
 	ctx.nav.focus(key, at);
 }
 
 /** Insert one block as one undo step and focus it at 0 (offidia's `commit(..., {focus: [nb.id, 0]})`). */
-function insertStep(ctx: KeyCtx, anchor: { before?: string }, block: NewBlock): void {
+function insertStep(ctx: KeyCtx, anchor: { before?: string; after?: string }, block: NewBlock): void {
 	const before = { caret: { id: ctx.id, offset: caretOffset(ctx.el) } } as const;
 	let newId = '';
 	ctx.undo.structural(before, () => {
@@ -86,7 +68,10 @@ function insertStep(ctx: KeyCtx, anchor: { before?: string }, block: NewBlock): 
 
 /** Handle a keydown in a block's editable; true when it was handled (and `preventDefault`ed). */
 export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
-	if (event.isComposing) return false;
+	// offidia :26. Safari sends the composition-commit Enter after `compositionend`, with
+	// `isComposing` already false but the `keyCode` still 229: that Enter belongs to the IME, not
+	// to a split.
+	if (event.isComposing || event.keyCode === 229) return false;
 	const v = ctx.model.block(ctx.id);
 	if (v === undefined) return false;
 	const mod = event.ctrlKey || event.metaKey;
@@ -116,17 +101,28 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	const { model, id, el } = ctx;
 	if (v.type === 'code') {
 		if (event.shiftKey) {
-			// offidia :116 — leave the code: a fresh `p` after the block, at its indent, caret at 0.
+			// offidia :116 with `insertAfter` (edit-block-ops.js:32-38) — leave the code: a fresh `p`
+			// right after the block, at its indent, caret at 0.
 			event.preventDefault();
-			insertStep(ctx, afterSubtreeAnchor(model, id), { type: 'p', indent: v.indent });
+			insertStep(ctx, { after: id }, { type: 'p', indent: v.indent });
 			return true;
 		}
-		// offidia :117 — Enter in code is a newline plus the current line's own indentation. The
-		// keystroke's `input` stores it through the typing path, so it merges with the typing run;
-		// `preventDefault` must follow the command — before it, Chrome runs no command at all.
-		const text = el.textContent ?? '';
-		const lineStart = text.lastIndexOf('\n', caretOffset(el) - 1) + 1;
-		const indent = /^\s*/.exec(text.slice(lineStart))?.[0] ?? '';
+		// offidia :117 with `codeInsert` (code-highlight.js:145-153) — Enter in code is a newline plus
+		// the current line's own indentation: from the line's start to the caret, spaces and tabs
+		// only. The text and the caret are read by `readCodeText` and `codeOffsetAt`, which agree on
+		// every character — the browser can hold the code's lines in `<br>`s and `<div>`s that a plain
+		// `Range.toString` would not count. The keystroke's `input` stores it through the typing path,
+		// so it merges with the typing run; `preventDefault` must follow the command — before it,
+		// Chrome runs no command at all.
+		const text = readCodeText(el);
+		const sel = document.getSelection();
+		const cur = sel !== null && sel.rangeCount > 0 ? sel.getRangeAt(0) : undefined;
+		let x = text.length;
+		if (cur !== undefined && el.contains(cur.startContainer)) {
+			x = Math.min(text.length, codeOffsetAt(el, cur.startContainer, cur.startOffset));
+		}
+		const lineStart = text.lastIndexOf('\n', x - 1) + 1;
+		const indent = /^[ \t]*/.exec(text.slice(lineStart, x))?.[0] ?? '';
 		document.execCommand('insertText', false, '\n' + indent);
 		event.preventDefault();
 		return true;
@@ -142,7 +138,15 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	}
 	const sel = document.getSelection();
 	const cur = sel !== null && sel.rangeCount > 0 ? sel.getRangeAt(0) : undefined;
-	if (cur === undefined || !el.contains(cur.startContainer)) return true;
+	// A selection reaching outside this block (into another component's DOM) is not ours to cut:
+	// deleting or extracting from it would leave the screen showing what the model never wrote.
+	if (
+		cur === undefined ||
+		!el.contains(cur.startContainer) ||
+		!el.contains(cur.endContainer)
+	) {
+		return true;
+	}
 	// offidia :150-155 — Enter at offset 0 in a block with text opens an empty row above and leaves
 	// the caret here; a list row comes back as its own kind, the rest as `p`.
 	if (cur.collapsed && caretOffset(el) === 0 && text !== '') {
@@ -162,12 +166,12 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	box.append(tail.extractContents());
 	const head = el.innerHTML;
 	const piece = box.innerHTML;
-	let anchor: { before?: string };
+	let anchor: { before?: string; after?: string };
 	let type: BlockType;
 	let indent: number;
 	if (isToggle(v) && v.open === true) {
 		// offidia :172 — an open toggle sends the tail in as its first child.
-		anchor = afterAnchor(model, id);
+		anchor = { after: id };
 		type = 'p';
 		indent = Math.min(v.indent + 1, MAX_INDENT);
 	} else if (isToggle(v)) {
@@ -178,7 +182,7 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 		type = v.type === 'toggle' ? 'toggle' : 'p';
 		indent = v.indent;
 	} else {
-		anchor = afterAnchor(model, id);
+		anchor = { after: id };
 		type = KEEP_TYPE.has(v.type) ? v.type : 'p';
 		indent = v.indent;
 	}
@@ -237,9 +241,9 @@ function onBackspace(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 		return true;
 	}
 	// offidia :221-222 — merge upward, and the caret sits where the two texts meet: the previous row's
-	// old length, measured from its editable before the change (the `data-edit` key is what
-	// `EditorNav.focus` itself resolves).
-	const prevEl = document.querySelector<HTMLElement>(`[data-edit="${CSS.escape(prev)}"]`);
+	// old length, measured from its editable before the change (looked up under the editor's root,
+	// the same door `EditorNav.focus` walks).
+	const prevEl = ctx.nav.el(prev);
 	const at = prevEl?.textContent?.length ?? 0;
 	structural(ctx, () => {
 		model.setText(prev, (pv.html ?? '') + (v.html ?? ''));

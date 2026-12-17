@@ -48,7 +48,8 @@
 	}: { model: PageModel; undo: PageUndo; id: string; view: BlockView; num: number } = $props();
 
 	let txt = $state<HTMLDivElement | null>(null);
-	/** The caret of the keystroke currently arriving, taken on its `beforeinput` (offidia's `preInput`). */
+	/** The caret of the keystroke currently arriving: taken early on its `keydown` when a block key may
+	 * run a script `execCommand`, and by the `beforeinput` of any real input (offidia's `preInput`). */
 	let pendingBefore: Restore | null = null;
 	/** Whether the transaction now running started from this block's own edit: its DOM already shows it. */
 	let selfEdit = false;
@@ -56,11 +57,16 @@
 	// The page's nav for this block's keys; asked once, while this component initialises.
 	const nav = getEditorNav();
 
-	/** Enter, Backspace, Delete and Tab — the keys that split, merge and indent (`keys.ts`). A handled
-	 * keydown arrives `preventDefault`ed; typing and the undo keys are untouched. */
+	/** Enter, Backspace, Delete and Tab — the keys that split, merge and indent (`keys.ts`). The caret
+	 * of the keystroke is captured here too, because Chrome fires no `beforeinput` for the script
+	 * `execCommand` those keys run in a code block (Enter's newline, Tab's two spaces): the `input`
+	 * that follows would otherwise anchor its undo step at the caret AFTER the insert. A real
+	 * keystroke's `beforeinput` overwrites this with its own. A handled keydown arrives
+	 * `preventDefault`ed; typing and the undo keys are untouched. */
 	function onKeydown(event: KeyboardEvent): void {
 		const node = txt;
 		if (node === null) return;
+		pendingBefore = { caret: { id, offset: caretOffset(node) } };
 		blockKeydown({ model, undo, nav, id, el: node }, event);
 	}
 
@@ -275,6 +281,7 @@
 			data-edit={id}
 			data-ph={ph}
 			role="textbox"
+			aria-multiline="true"
 			tabindex="0"
 			contenteditable={isCode ? 'plaintext-only' : 'true'}
 			spellcheck={isCode ? 'false' : undefined}

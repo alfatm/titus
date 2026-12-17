@@ -1,6 +1,7 @@
-// What a block's keys need from the editor around it: who is rendered next to it, and how to put the
-// caret somewhere once the DOM has caught up with the model. `PageEditor` answers both; a block asks once
-// while it initialises (`getEditorNav`) and never walks the page or the DOM order itself.
+// What a block's keys need from the editor around it: who is rendered next to it, which editables are
+// on screen, and how to put the caret somewhere once the DOM has caught up with the model.
+// `PageEditor` answers all three; a block asks once while it initialises (`getEditorNav`) and never
+// walks the page or the DOM order itself.
 
 import { getContext, setContext } from 'svelte';
 
@@ -8,6 +9,10 @@ export interface EditorNav {
 	/** The block rendered just before (`-1`) or after (`1`) `id`, skipping blocks hidden under a closed
 	 * toggle; undefined at either end of the page. */
 	neighbor(id: string, dir: -1 | 1): string | undefined;
+	/** The editable rendered under the editor's root with the edit key `key` (`'title'` or a block id);
+	 * undefined when nothing on screen carries it — an unrendered block, or a kind that shows no
+	 * editable (a divider, an image, a file, a page). */
+	el(key: string): HTMLElement | undefined;
 	/** Put the caret into the editable keyed `key` (`'title'` or a block id) at a plain-text offset, or at
 	 * its end, once the DOM has caught up with the model. Does nothing if there is no such editable. */
 	focus(key: string, at: number | 'end'): void;

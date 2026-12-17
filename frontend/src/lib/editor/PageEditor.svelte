@@ -26,6 +26,7 @@
 	import type { PageModel } from './model/page';
 	import type { BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
+	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 
 	let { model, undo }: { model: PageModel; undo: PageUndo } = $props();
@@ -73,19 +74,22 @@
 
 	/**
 	 * What the block and title keys navigate by (`nav.ts`): the neighbour is read from `rows`, so a
-	 * hidden subtree is skipped exactly as it is on screen; `focus` flushes first — a change that re-
+	 * hidden subtree is skipped exactly as it is on screen; the editable is looked up under this
+	 * editor's `root`, never on the whole document; `focus` flushes first — a change that re-
 	 * creates or un-hides a block must have its editable in the DOM before the lookup — then puts the
 	 * caret by the same `data-edit` key the undo restore uses.
 	 */
-	const nav = {
+	const nav: EditorNav = {
 		neighbor: (id: string, dir: -1 | 1): string | undefined => {
 			const i = rows.findIndex((row) => row.view.id === id);
 			return i < 0 ? undefined : rows[i + dir]?.view.id;
 		},
+		el: (key: string): HTMLElement | undefined =>
+			root?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`) ?? undefined,
 		focus: (key: string, at: number | 'end'): void => {
 			flushSync();
-			const node = root?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`);
-			if (node === null || node === undefined) return;
+			const node = nav.el(key);
+			if (node === undefined) return;
 			setCaret(node, at === 'end' ? (node.textContent ?? '').length : at);
 		}
 	};

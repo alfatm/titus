@@ -11,11 +11,11 @@
 	newline this keystroke stored as a space — the text is replaced and the caret put back after the same
 	character it was after; plain typing stores exactly what is shown, so it never touches the DOM.
 
-	The title's keys are offidia's `titleKeydown` (`edit-keys.js:96-112`): Escape blurs, Enter goes into
-	the page — into the first block when it is an empty text one, else into a fresh `p` opened above it,
-	one structural step — and ArrowDown at the title's end follows, a simplification of offidia's last-
-	line test that lane E1c replaces with real arrow navigation. Shift+Enter stays the browser's: the
-	plaintext-only title turns it into the newline `applyText` stores as a space.
+	The title's keys are offidia's `titleKeydown` (`edit-keys.js:96-112`): Escape blurs; any Enter — with
+	Shift, Ctrl, Meta or bare — goes into the page, into the first block when it is an empty text one,
+	else into a fresh `p` opened above it, one structural step; and ArrowDown at the title's end follows
+	to the first block that shows an editable, opening one when the page has none — a simplification of
+	offidia's last-line test that lane E1c replaces with real arrow navigation.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -38,36 +38,55 @@
 	// The page's nav, asked once while this component initialises.
 	const nav = getEditorNav();
 
-	/** The keys named in the header. Only the undo keys (`historyUndo` / `historyRedo`) travel on to the
-	 * editor's own listener, unhandled. */
+	/** offidia's Enter from the title (`edit-keys.js:102-108`): an empty first text row is entered, not
+	 * duplicated; else a fresh `p` opens above every block, as one structural step with the caret's
+	 * undo anchor. */
+	function enterPage(): void {
+		const node = el;
+		if (node === null) return;
+		const first = model.blocks()[0];
+		if (first !== undefined && TEXT_TYPES.has(first.type) && htmlToText(first.html ?? '') === '') {
+			nav.focus(first.id, 0); // offidia :104 — the empty first row is entered, not duplicated
+			return;
+		}
+		let newId = '';
+		undo.structural({ caret: { id: 'title', offset: caretOffset(node) } }, () => {
+			const ids = model.insert(first === undefined ? {} : { before: first.id }, [
+				{ type: 'p', indent: 0 }
+			]);
+			newId = ids[0] ?? '';
+		});
+		if (newId !== '') nav.focus(newId, 0);
+	}
+
+	/** The keys named in the header. What the title does not answer travels on — the modified chords
+	 * other than Enter, the arrows and all typing, the editor's globally-routed undo keys among
+	 * them. */
 	function onKeydown(event: KeyboardEvent): void {
 		const node = el;
-		if (node === null || event.isComposing) return;
+		// Safari sends the composition-commit Enter after `compositionend`, with `isComposing` already
+		// false but the `keyCode` still 229 (offidia `edit-keys.js:26`): that Enter belongs to the IME.
+		if (node === null || event.isComposing || event.keyCode === 229) return;
 		if (event.key === 'Escape') {
 			node.blur();
 			return;
 		}
-		if (event.ctrlKey || event.metaKey || event.altKey) return;
-		const first = model.blocks()[0];
-		if (event.key === 'Enter' && !event.shiftKey) {
+		if (event.key === 'Enter') {
+			// offidia's `titleKeydown` checks no modifier here: whatever travels with it, Enter goes
+			// into the page.
 			event.preventDefault();
-			if (first !== undefined && TEXT_TYPES.has(first.type) && htmlToText(first.html ?? '') === '') {
-				nav.focus(first.id, 0); // offidia :104 — the empty first row is entered, not duplicated
-				return;
-			}
-			let newId = '';
-			undo.structural({ caret: { id: 'title', offset: caretOffset(node) } }, () => {
-				const ids = model.insert(first === undefined ? {} : { before: first.id }, [
-					{ type: 'p', indent: 0 }
-				]);
-				newId = ids[0] ?? '';
-			});
-			if (newId !== '') nav.focus(newId, 0);
+			enterPage();
 			return;
 		}
-		if (event.key === 'ArrowDown' && caretAtEnd(node) && first !== undefined) {
+		if (event.ctrlKey || event.metaKey || event.altKey) return;
+		if (event.key === 'ArrowDown' && caretAtEnd(node)) {
 			event.preventDefault();
-			nav.focus(first.id, 0);
+			// The first block that shows an editable on screen: a divider or a card is passed over,
+			// and so is anything hidden under a closed toggle. A page with nothing to move into
+			// opens one, exactly as Enter does.
+			const first = model.blocks().find((b) => nav.el(b.id) !== undefined);
+			if (first !== undefined) nav.focus(first.id, 0);
+			else enterPage();
 		}
 	}
 
