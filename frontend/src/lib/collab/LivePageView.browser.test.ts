@@ -8,9 +8,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
-import { clientFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
+import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import * as m from '#lib/paraglide/messages.js';
 import { anyUnsaved } from '#lib/session/unsaved';
+import { openTitle } from './open-title.svelte';
 import LivePageView from './LivePageView.svelte';
 import type { CheckAnswer } from './live-page.svelte';
 
@@ -226,5 +227,41 @@ describe('the open page', () => {
 		await unmount(v.app);
 		v.container.remove();
 		expect(anyUnsaved()).toBe(false);
+	});
+
+	it('claims the open title only once the room has spoken, keeps it live, and lets it go', async () => {
+		// Mutations caught: `openTitle.id` set at mount whatever the document's state — the tree's row
+		// reads *Untitled* until the first sync, or for good if none ever comes; the title not kept
+		// live, so a rename leaves the row on the old words; the id not let go on destroy, so the
+		// sidebar keeps a dead page's row lit as the open one.
+		const v = mountView({ roomText: 'x', roomTitle: 'Room title' });
+		await tick();
+		expect(openTitle.id).not.toBe('abc-123'); // before the first `Synced` the tree keeps the server's copy
+
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await tick();
+		expect(openTitle.id).toBe('abc-123');
+		expect(openTitle.title).toBe('Room title');
+
+		// A peer renames the page: the room sends the change, and the row's title moves with it.
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(v.room));
+		peer.transact(() => {
+			const title = peer.getText('title');
+			title.delete(0, title.length);
+			title.insert(0, 'Renamed by a peer');
+		});
+		socket.serverSend(editFrame(Y.encodeStateAsUpdate(peer, Y.encodeStateVector(v.room))));
+		await tick();
+		expect(openTitle.id).toBe('abc-123');
+		expect(openTitle.title).toBe('Renamed by a peer');
+
+		const index = open.indexOf(v);
+		open.splice(index, 1);
+		await unmount(v.app);
+		v.container.remove();
+		expect(openTitle.id).toBeNull();
 	});
 });

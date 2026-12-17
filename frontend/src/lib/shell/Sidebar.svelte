@@ -1,10 +1,10 @@
 <!--
 	@component
 	The left column, as offidia's sidebar: its own tone edged by a hairline, a head row at the top that stands where the
-	fixed sidebar button of `Shell.svelte` sits, a scrolling middle that will hold the page tree, and the workspace name
+	fixed sidebar button of `Shell.svelte` sits, a scrolling middle that holds the page tree, and the workspace name
 	at the bottom, over a hairline of its own.
 
-	Today the middle holds one empty-state line: the page tree arrives with the API. The buttons at the foot are the
+	The middle is the page tree: the *Pages* head and its rows, in `PageTree`. The buttons at the foot are the
 	member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries them in offidia waits
 	for the actions it would offer. The name carries the server's version in its `title` once the query answers;
 	while the answer is unknown or failed, it carries none — a missing version is not worth a broken corner.
@@ -23,6 +23,7 @@
 	import { useMember } from '#lib/session/session.svelte';
 	import { anyUnsaved } from '#lib/session/unsaved';
 	import { theme } from '#lib/theme/theme.svelte';
+	import PageTree from './PageTree.svelte';
 
 	let { hidden = false }: { hidden?: boolean } = $props();
 
@@ -82,7 +83,7 @@
 <aside class="sidebar" class:hidden aria-label={m.shell_sidebar_label()}>
 	<div class="side-header"></div>
 	<div class="side-scroll">
-		<p class="side-empty">{m.shell_pages_empty()}</p>
+		<PageTree />
 	</div>
 	{#if member}
 		<div class="member">
@@ -178,13 +179,6 @@
 		overflow: auto;
 		padding: 0 6px 12px;
 		user-select: none;
-	}
-
-	/* An empty section, in the tone offidia gives a line that names nothing to click. (Its margin is already gone with
-	   Tailwind's preflight.) */
-	.side-empty {
-		padding: 8px;
-		color: var(--faint);
 	}
 
 	/* The member above the workspace: their face or initial, their name, and the door out. */

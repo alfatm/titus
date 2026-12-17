@@ -13,6 +13,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
+	import { openTitle } from './open-title.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
@@ -29,10 +30,23 @@
 	// `signed-out`) once the member is signed in again. Both answers are released when the view is destroyed.
 	const releaseUnsaved = holdUnsaved(() => live.unsaved());
 	const releaseSignedIn = onSignedInAgain(() => live.reconnect());
+
+	// The tree's row for this page shows the title as typed here, before the server's copy catches up — but
+	// only once the document has arrived: until the first sync the live title is empty, and the row is
+	// better off keeping the server's copy than flashing *Untitled*.
+	$effect(() => {
+		if (!live.ready) return;
+		openTitle.id = id;
+		openTitle.title = live.title;
+	});
+
 	onDestroy(() => {
 		live.destroy();
 		releaseUnsaved();
 		releaseSignedIn();
+		// Let the id go only if it is still this view's own: a new id mounts its view before the old one is
+		// destroyed, and that view's claim must stand.
+		if (openTitle.id === id) openTitle.id = null;
 	});
 
 	/** The tab's title: the document's, or the placeholder while it is empty, kept live. */

@@ -18,6 +18,15 @@
 	"signin_error_oidc": "Sign-in did not complete. Try again.",
 	"signin_error_provider": "The sign-in service cannot be reached right now.",
 
+	"tree_section_pages": "Pages",
+	"tree_new_page": "New page",
+	"tree_add_inside": "Add a page inside",
+	"tree_move_to_trash": "Move to trash",
+	"tree_load_failed": "Could not load the pages.",
+	"tree_expand": "Expand",
+	"tree_collapse": "Collapse",
+	"home_pick_page": "Pick a page in the sidebar, or make a new one.",
+
 	"editor_ph_title": "Untitled",
 	"editor_ph_paragraph": "Type '/' for commands",
 	"editor_ph_heading1": "Heading 1",
