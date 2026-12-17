@@ -53,6 +53,67 @@ export function setCaret(el: HTMLElement, offset: number): void {
 	sel.addRange(range);
 }
 
+/** The collapsed caret inside `el` as a point, undefined for a non-collapsed selection or one whose
+ * start sits outside `el`. */
+function caretPoint(el: HTMLElement): [Node, number] | undefined {
+	const sel = document.getSelection();
+	if (sel === null || !sel.isCollapsed || sel.rangeCount === 0) return undefined;
+	const range = sel.getRangeAt(0);
+	if (!el.contains(range.startContainer)) return undefined;
+	return [range.startContainer, range.startOffset];
+}
+
+/**
+ * Whether a `<br>` sits at the edge between `el`'s content and the caret (offidia's `edgeLineBreak`,
+ * edit-keys.js:175-189): `end` false, a break the caret rests right after — the point behind it still
+ * within the run from the element's start to the caret; `end` true, a break right before the caret.
+ */
+function edgeLineBreak(el: HTMLElement, end: boolean, caret: [Node, number]): boolean {
+	if (!el.querySelector('br')) return false;
+	const rest = document.createRange();
+	rest.selectNodeContents(el);
+	if (end) rest.setStart(caret[0], caret[1]);
+	else rest.setEnd(caret[0], caret[1]);
+	for (const br of el.querySelectorAll('br')) {
+		const parent = br.parentNode;
+		if (parent === null) continue;
+		const siblings = Array.from(parent.childNodes);
+		if (rest.comparePoint(parent, siblings.indexOf(br) + (end ? 0 : 1)) === 0) return true;
+	}
+	return false;
+}
+
+/**
+ * Whether the collapsed caret sits at the very start of `el`: no text before it, and no line break
+ * (`<br>` or a `\n` in a text node) before it — offidia's `caretOffset(el) === 0 && !edgeLineBreak(el,
+ * false)` (edit-keys.js:192). The `\n` case needs no extra look: a text node's characters, breaks
+ * included, are what `Range.toString` counts, so one before the caret lifts the offset off 0 by itself.
+ * False for a non-collapsed selection, or one outside `el`.
+ */
+export function caretAtStart(el: HTMLElement): boolean {
+	const caret = caretPoint(el);
+	if (caret === undefined) return false;
+	const before = document.createRange();
+	before.selectNodeContents(el);
+	before.setEnd(caret[0], caret[1]);
+	if (before.toString().length > 0) return false;
+	return !edgeLineBreak(el, false, caret);
+}
+
+/**
+ * Whether the collapsed caret sits at the very end of `el`: no text and no line break after it. False
+ * for a non-collapsed selection, or one outside `el`.
+ */
+export function caretAtEnd(el: HTMLElement): boolean {
+	const caret = caretPoint(el);
+	if (caret === undefined) return false;
+	const after = document.createRange();
+	after.selectNodeContents(el);
+	after.setStart(caret[0], caret[1]);
+	if (after.toString().length > 0) return false;
+	return !edgeLineBreak(el, true, caret);
+}
+
 /**
  * The old mapping, kept as the fallback for changes too far apart for the diff below: the change is split
  * into its common prefix and suffix, and a caret inside the replaced run falls back to the end of the
