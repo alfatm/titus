@@ -116,9 +116,10 @@ describe('the live page', () => {
 	});
 
 	it('a difference the room lacks stays unsaved while it is in flight, though no edit of this tab is kept', () => {
-		// Mutation: `hasUnsaved` reading only `unacked` — a room that lost what it once stored (a
+		// Mutations: `hasUnsaved` reading only `unacked` — a room that lost what it once stored (a
 		// restored backup) gets the difference with `unacked` empty, and the tab reads as saved while
-		// that difference is not stored anywhere yet.
+		// that difference is not stored anywhere yet; the difference not kept itself — a close before
+		// its `Stored` would leave the tab reading as saved through offline and every later stop.
 		const h = harness();
 		const page = h.live;
 		const first = h.last();
@@ -138,7 +139,15 @@ describe('the live page', () => {
 		second.serverSend(syncedFrame(empty, clientFrame(second.sent[0]).body));
 		expect(clientFrame(second.sent[1]).tag).toBe(1); // the whole doc goes as the difference
 		expect(page.unsaved()).toBe(true);
-		second.serverSend(STORED);
+		second.serverClose(1006); // dropped before its `Stored`
+		expect(page.unsaved()).toBe(true);
+		vi.advanceTimersByTime(60_000);
+		const third = h.last();
+		expect(third).not.toBe(second);
+		third.serverOpen();
+		third.serverSend(syncedFrame(empty, clientFrame(third.sent[0]).body));
+		expect(clientFrame(third.sent[1]).tag).toBe(1); // the difference goes again
+		third.serverSend(STORED);
 		expect(page.unsaved()).toBe(false);
 	});
 

@@ -403,8 +403,11 @@ export class CollabProvider {
 		}
 		const diff = Y.encodeStateAsUpdate(this.doc, state);
 		if (diff.length <= MAX_UPDATE_BYTES) {
-			// One update replaces every kept edit: they are all in the doc, so it covers them all.
-			this.sendEdit(diff, this.unacked.length);
+			// One update replaces every kept edit: they are all in the doc, so it covers them all. It is
+			// kept itself until its `Stored` — also when no edit of this tab's own was kept (a room that
+			// lost what it once stored): a close before the answer must not leave the tab reading as saved.
+			this.unacked = [diff];
+			this.sendEdit(diff, 1);
 			return;
 		}
 		if (this.unacked.length === 0) {

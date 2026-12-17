@@ -31,8 +31,12 @@
 	const signInHref = $derived(`/sign-in?return_to=${encodeURIComponent(`/p/${id}`)}`);
 
 	beforeNavigate((navigation) => {
-		// A hash or a query change keeps this page open: nothing is left, nothing to ask.
-		const stays = navigation.to !== null && navigation.to.url.pathname === navigation.from?.url.pathname;
+		// A hash or a query change keeps this page open: nothing is left, nothing to ask. One that reloads
+		// the document (another origin, a reload link) does leave it.
+		const stays =
+			!navigation.willUnload &&
+			navigation.to !== null &&
+			navigation.to.url.pathname === navigation.from?.url.pathname;
 		const blocked = leaveBlocked(live.unsaved(), navigation.type, stays, () => confirm(m.page_leave_confirm()));
 		if (blocked) navigation.cancel();
 	});
