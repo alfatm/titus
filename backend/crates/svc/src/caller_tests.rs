@@ -10,8 +10,9 @@ use erris::prelude::*;
 use std::sync::Arc;
 use tower::ServiceExt;
 
-/// The rooms of a [`State`] that never co-edits: the S3 store is aimed at a closed port — building a
-/// store asks the server nothing, and these tests never join a room, so nothing is ever put or got.
+/// The rooms of a [`State`] built over a store nobody listens on: the S3 endpoint is a closed port, and
+/// building a store asks it nothing. A join through these rooms works for any page with no sealed
+/// segments — every page a test creates is one — because the store is only ever asked for segments.
 pub(crate) fn closed_rooms(
     pool: &sqlx::PgPool,
 ) -> erris::Result<Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>> {

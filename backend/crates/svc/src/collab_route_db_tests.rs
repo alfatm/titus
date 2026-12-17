@@ -1,8 +1,11 @@
-//! The co-editing socket against a real PostgreSQL: the handshake's refusals beside the request they admit,
-//! a sync, a stored edit and its fan-out over two joined connections, the close codes a refused frame
-//! answers with, and two edits keeping their order. They take a database from `testkit`, serve the real
-//! router, and speak with `tokio-tungstenite`; they carry `#[ignore = "database"]` and run under `just
-//! test-db`. Nothing here sleeps: every wait is `tokio::time::timeout` on the next frame.
+//! The co-editing socket against a real PostgreSQL: the handshake's refusals beside the request they admit
+//! — combined wrongness included, so the order of the checks is pinned — a sync, a stored edit and its
+//! fan-out over two joined connections, the message size boundary and the close codes a refused frame
+//! answers with, a journal made to refuse its inserts, and two edits keeping their order. They take a
+//! database from `testkit`, serve the real router, and speak with `tokio-tungstenite`; they carry
+//! `#[ignore = "database"]` and run under `just test-db`. One test — the session store that cannot
+//! answer — needs no database and runs plain. Nothing here sleeps: every wait is `tokio::time::timeout`
+//! on the next frame.
 
 use crate::{State, router};
 use axum::http::{HeaderValue, Request, StatusCode, header};
@@ -17,6 +20,7 @@ use std::net::SocketAddr;
 use std::result::Result as StdResult;
 use std::time::Duration;
 use testkit::Database;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -36,6 +40,19 @@ const ORIGIN: &str = "http://127.0.0.1:5173";
 
 /// The client end of a co-editing socket.
 type Client = tokio_tungstenite::WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// A trigger that refuses every `INSERT` into `edits`, and its undo. They run in the test's own
+/// throwaway database, so no other test's journal feels them.
+const REJECT_EDITS_SQL: &str = "
+    CREATE FUNCTION collab_test_reject_edits() RETURNS trigger LANGUAGE plpgsql
+        AS $fn$ BEGIN RAISE EXCEPTION 'the test forbids inserting into edits'; END $fn$;
+    CREATE TRIGGER collab_test_reject_edits BEFORE INSERT ON edits
+        FOR EACH ROW EXECUTE FUNCTION collab_test_reject_edits();";
+
+/// The journal answering again: trigger and function gone.
+const ACCEPT_EDITS_SQL: &str = "
+    DROP TRIGGER collab_test_reject_edits ON edits;
+    DROP FUNCTION collab_test_reject_edits();";
 
 /// The router state riding a real test database; the provider is configured but never asked, and the S3
 /// store is aimed at a closed port — these tests seal nothing, they only append.
@@ -138,11 +155,61 @@ async fn handshake(request: Request<()>) -> erris::Result<Handshake> {
     }
 }
 
+/// Ask for the handshake over a plain socket and read the whole HTTP answer: its status and its body.
+/// tungstenite's own handshake reports a refused status faithfully but its body only as far as the
+/// bytes happened to arrive buffered, which is not a thing a test may bet on — so the envelope's `code`
+/// is read here. The request tungstenite built (upgrade headers, key and `Host` included) goes out
+/// byte for byte; a `101` from this probe is itself the failure the caller is looking for.
+async fn probe(request: &Request<()>) -> erris::Result<(StatusCode, String)> {
+    let authority = be::some!(request.uri().authority(), "the request names a host")?;
+    let addr = be::ok!(authority.as_str().parse::<SocketAddr>(), "the request's host is a socket address")?;
+    let mut wire = format!("GET {} HTTP/1.1\r\n", request.uri().path());
+    for (name, value) in request.headers() {
+        let value = be::ok!(value.to_str(), "the header {name} is plain text")?;
+        wire.push_str(&format!("{name}: {value}\r\n"));
+    }
+    wire.push_str("\r\n");
+    let mut socket = be::ok!(TcpStream::connect(addr).await, "the probe connects")?;
+    be::ok!(socket.write_all(wire.as_bytes()).await, "the probe writes its request")?;
+    // One byte at a time to the end of the header block: the body is tiny, and the point is that no
+    // header byte reads as body and no body byte as header.
+    let mut head = Vec::new();
+    let mut byte = [0_u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        let read = be::ok!(socket.read(&mut byte).await, "the probe reads an answer byte")?;
+        let ended_early = read == 0;
+        be::sure!(!ended_early, "the answer ended before the headers were whole")?;
+        head.push(byte[0]);
+    }
+    let head = be::ok!(String::from_utf8(head), "the answer's headers are text")?;
+    let status_line = be::some!(head.lines().next(), "the answer has a status line")?;
+    let code_text = be::some!(status_line.split_whitespace().nth(1), "the status line names a code")?;
+    let code = be::ok!(code_text.parse::<u16>(), "the status code is a number")?;
+    let status = StatusCode::from_u16(code);
+    let status = be::ok!(status, "the answer carries a status code that is one")?;
+    let admitted = status == StatusCode::SWITCHING_PROTOCOLS;
+    be::sure!(!admitted, "the probe's request was admitted with 101 where a refusal was owed")?;
+    let length_text = head.lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        name.trim().eq_ignore_ascii_case("content-length").then_some(value.trim())
+    });
+    // A bare status may arrive without a `content-length` at all — that is an empty body, not a
+    // probe failure; the caller decides whether an empty body is the contract's answer.
+    let want = match length_text {
+        Some(text) => be::ok!(text.parse::<usize>(), "the body's length is a number")?,
+        None => 0,
+    };
+    let mut body = vec![0_u8; want];
+    be::ok!(socket.read_exact(&mut body).await, "the refusal's body arrives")?;
+    Ok((status, String::from_utf8_lossy(&body).into_owned()))
+}
+
 /// Join `page` as `token`, sure it is admitted; the failure text names who.
 async fn join(addr: SocketAddr, page: PageId, token: &str, who: &str) -> erris::Result<Client> {
     let request = join_request(addr, &page.0.to_string(), Some(token), ORIGIN, false)?;
     let joined = handshake(request).await;
-    match be::ok!(joined, "{who} asks for the handshake")? {
+    let outcome = be::ok!(joined, "{who} asks for the handshake")?;
+    match outcome {
         Handshake::Joined(socket) => Ok(*socket),
         Handshake::Refused(status) => Err(erris::report!("{who} was refused the socket with {status}")),
     }
@@ -182,10 +249,12 @@ fn decoded(message: &Message) -> erris::Result<ServerFrame<'_>> {
 
 /// The close code of a close frame, sure the message is one.
 fn closed_code(message: &Message) -> erris::Result<u16> {
-    match message {
-        Message::Close(Some(CloseFrame { code, reason: _reason })) => Ok((*code).into()),
-        other => Err(erris::report!("the server sent {other:?} where a close frame was owed")),
-    }
+    let code = match message {
+        Message::Close(Some(CloseFrame { code, reason: _reason })) => Some((*code).into()),
+        Message::Close(None) => None,
+        _other => return Err(erris::report!("the server sent {message:?} where a close frame was owed")),
+    };
+    be::some!(code, "the close frame names its code")
 }
 
 /// How many rows the journal holds for `page` — the "stored nothing" and "stored exactly this" of it all.
@@ -217,13 +286,15 @@ async fn page_under(pool: &PgPool, author: UserId, parent: Option<PageId>, title
 }
 
 /// The handshake refuses every request the socket must not admit — the anonymous, the cross-site, the
-/// pageless, the trashed and the hidden — each beside the very same request with the one wrong thing
-/// right, which is admitted.
+/// pageless, the trashed and the hidden, and the combinations of two wrongs — each beside the very same
+/// request with the one wrong thing right, which is admitted. Refusals are probed over a plain socket,
+/// so the answer's JSON envelope is read whole and its `code` with it.
 ///
 /// Mutation this catches: the cross-site gate or the session guard not running before the upgrade (a
 /// signed-out or foreign-site socket joins a room); the standing check trusting the parse (a trashed or
-/// purged page opens a room); or the refusals leaking the difference between "no such session" and "no
-/// such page" to an anonymous caller in the wrong order.
+/// purged page opens a room); the page checks running above the session check — the anonymous cases at a
+/// trashed or unknown page answer `401` here precisely so an anonymous caller cannot tell an existing
+/// page from a missing one; or the envelope codes traded for each other.
 #[tokio::test]
 #[ignore = "database"]
 async fn the_handshake_refuses_each_case_beside_the_request_it_admits() -> erris::Result<()> {
@@ -243,7 +314,8 @@ async fn the_handshake_refuses_each_case_beside_the_request_it_admits() -> erris
     be::ok!(pages::trash(pool, parent, author).await, "the parent is trashed, the child hides")?;
     let nowhere = PageId::generate();
 
-    // Each refusal: the request, and the status it must answer with.
+    // Each refusal: the request, the status it must answer with, and the `code` its envelope names —
+    // `None` for the bare `403`, which carries no body at all.
     let anonymous =
         be::ok!(join_request(addr, &open_page.0.to_string(), None, ORIGIN, false), "the anonymous join builds")?;
     let foreign = be::ok!(
@@ -262,39 +334,88 @@ async fn the_handshake_refuses_each_case_beside_the_request_it_admits() -> erris
     )?;
     let hidden_join =
         be::ok!(join_request(addr, &hidden.0.to_string(), Some(token), ORIGIN, false), "the hidden-page join builds")?;
+    // The wrongs combined: anonymous at a page that would answer `409` or `404` if asked by a member,
+    // and cross-site without any cookie — the gate before the guard answers first.
+    let anon_trashed =
+        be::ok!(join_request(addr, &trashed.0.to_string(), None, ORIGIN, false), "the anonymous trashed join builds")?;
+    let anon_unknown =
+        be::ok!(join_request(addr, &nowhere.0.to_string(), None, ORIGIN, false), "the anonymous pageless join builds")?;
+    let cross_anon = be::ok!(
+        join_request(addr, &open_page.0.to_string(), None, ORIGIN, true),
+        "the anonymous cross-site join builds"
+    )?;
 
-    for (request, want) in [
-        (anonymous, StatusCode::UNAUTHORIZED),
-        (foreign, StatusCode::FORBIDDEN),
-        (cross, StatusCode::FORBIDDEN),
-        (unknown, StatusCode::NOT_FOUND),
-        (malformed, StatusCode::NOT_FOUND),
-        (trashed_join, StatusCode::CONFLICT),
-        (hidden_join, StatusCode::CONFLICT),
+    for (request, want_status, want_code) in [
+        (anonymous, StatusCode::UNAUTHORIZED, Some("unauthorized")),
+        (foreign, StatusCode::FORBIDDEN, None),
+        (cross, StatusCode::FORBIDDEN, None),
+        (unknown, StatusCode::NOT_FOUND, Some("not_found")),
+        (malformed, StatusCode::NOT_FOUND, Some("not_found")),
+        (trashed_join, StatusCode::CONFLICT, Some("page_trashed")),
+        (hidden_join, StatusCode::CONFLICT, Some("page_trashed")),
+        (anon_trashed, StatusCode::UNAUTHORIZED, Some("unauthorized")),
+        (anon_unknown, StatusCode::UNAUTHORIZED, Some("unauthorized")),
+        (cross_anon, StatusCode::FORBIDDEN, None),
     ] {
-        let refused = match be::ok!(handshake(request).await, "the handshake answers")? {
-            Handshake::Refused(status) => status,
-            Handshake::Joined(_socket) => return Err(erris::report!("a request the socket must refuse was admitted")),
-        };
-        be::eq!(refused, want, "and refuses with the status the contract names")?;
+        let (status, body) = be::ok!(probe(&request).await, "the probe's request is answered")?;
+        be::eq!(status, want_status, "the refusal answers the status the contract names")?;
+        match want_code {
+            Some(code) => {
+                be::contains!(&body, code, "and its envelope names the code the contract names")?;
+            }
+            None => {
+                be::sure!(body.is_empty(), "the cross-site refusal is a bare empty body: {body:?}")?;
+            }
+        }
     }
 
     // The same request with every one of them right is admitted.
     let admitted =
         be::ok!(join_request(addr, &open_page.0.to_string(), Some(token), ORIGIN, false), "the good join builds")?;
-    let admitted = be::ok!(handshake(admitted).await, "the good handshake answers")?;
+    let admitted = handshake(admitted).await;
+    let admitted = be::ok!(admitted, "the good handshake answers")?;
     let admitted = matches!(admitted, Handshake::Joined(_));
     be::sure!(admitted, "the good request connects")?;
     Ok(())
 }
 
-/// Two clients on one page: `Sync` from an empty state vector, an edit stored before it is acknowledged,
-/// its fan-out to the other connection with exactly the bytes its author sent, the journal holding that
-/// one row, and a third client that joins late catching the text up from its own empty sync.
+/// A store that cannot answer refuses the socket with `503`, never the guard's `401` — with no database
+/// in sight: the state's pool is aimed at a closed port, and a cookie of the exact shape a minted one
+/// has is a store question. No `#[ignore]` is needed: nothing here waits for anything but the refusal.
 ///
-/// Mutation this catches: `Stored` answering before the journal has the bytes (an acknowledged edit lost
-/// by a crash, D-008); the fan-out echoing the author its own edit; the `Synced` update being read ahead
-/// of, or behind, what the journal holds (the late joiner sees a page no one edited).
+/// Mutation this catches: `resolve_member` folding the store's failure into `Ok(None)` — the signed-in
+/// member whose pool is down looks signed out to the socket, and to everyone watching the codes.
+#[tokio::test]
+async fn a_store_that_cannot_answer_refuses_the_handshake_with_503() -> erris::Result<()> {
+    let state = be::ok!(crate::caller_tests::closed_state(ORIGIN), "the closed state builds")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = PageId::generate();
+    let token = "A".repeat(43);
+    let request =
+        be::ok!(join_request(addr, &page.0.to_string(), Some(token.as_str()), ORIGIN, false), "the request builds")?;
+    let answered = handshake(request).await;
+    let outcome = be::ok!(answered, "the handshake answers")?;
+    match outcome {
+        Handshake::Refused(status) => {
+            be::eq!(
+                status,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "a store that cannot answer is the store's failure, not a sign-out"
+            )?;
+        }
+        Handshake::Joined(_socket) => return Err(erris::report!("a store that cannot answer admitted the socket")),
+    }
+    Ok(())
+}
+
+/// Two clients on one page: `Sync` from an empty state vector, an edit stored before it is acknowledged,
+/// its fan-out to the other connection with exactly the bytes its author sent and no echo back to the
+/// author — the author's next frame after `Stored` is the other one *leaving* — the journal holding
+/// that one row, and a third client that joins late catching the text up from its own empty sync.
+///
+/// Mutation this catches: the fan-out echoing the author its own edit (a document that applies its own
+/// update twice); the `Synced` update being read ahead of, or behind, what the journal holds (the late
+/// joiner sees a page no one edited); the stored row not being the bytes the author sent.
 #[tokio::test]
 #[ignore = "database"]
 async fn sync_an_edit_and_catch_up_over_two_sockets() -> erris::Result<()> {
@@ -318,6 +439,16 @@ async fn sync_an_edit_and_catch_up_over_two_sockets() -> erris::Result<()> {
     let synced_empty = matches!(synced, ServerFrame::Synced { .. });
     be::sure!(synced_empty, "A is owed `Synced`: {answer:?}")?;
 
+    // B announces a caret; A hears it, and learns the conn id B must leave under.
+    let caret = b"caret-here";
+    be::ok!(send_frame(&mut b, &ClientFrame::Presence(caret), "B").await, "B announces its caret")?;
+    let heard = be::ok!(next_frame(&mut a, "A").await, "A hears B's caret")?;
+    let heard = be::ok!(decoded(&heard), "A's event is a frame")?;
+    let b_conn = match heard {
+        ServerFrame::Presence { conn, user: _user, payload: _payload } => conn,
+        other => return Err(erris::report!("A was owed B's `Presence`, got {other:?}")),
+    };
+
     // A edits for real. A hears `Stored` — and only after the journal row exists.
     let update = be::ok!(typed_update("co-edited"), "a real yrs update")?;
     be::ok!(send_frame(&mut a, &ClientFrame::Edit(&update), "A").await, "A edits")?;
@@ -336,6 +467,21 @@ async fn sync_an_edit_and_catch_up_over_two_sockets() -> erris::Result<()> {
             be::eq!(body, update.as_slice(), "the fan-out carries exactly the bytes its author sent")?;
         }
         other => return Err(erris::report!("B was owed A's `Edit`, got {other:?}")),
+    }
+
+    // B closes, and drops, so the server sees its socket end. A's next frame is B leaving under the
+    // conn it announced itself under — an echo of A's own edit would have arrived before it, and this
+    // is the frame that proves the fan-out passed the author by.
+    let closed = b.close(None).await;
+    be::ok!(closed, "B closes its socket")?;
+    drop(b);
+    let left = be::ok!(next_frame(&mut a, "A").await, "A hears B leave")?;
+    let left = be::ok!(decoded(&left), "A's event is a frame")?;
+    match left {
+        ServerFrame::Left { conn: gone } => {
+            be::eq!(gone, b_conn, "A's next frame is B's `Left`, under B's conn — not an echo of A's edit")?;
+        }
+        other => return Err(erris::report!("A was owed B's `Left` after its own `Stored`, got {other:?}")),
     }
 
     // C joins after the edit and syncs empty: its catch-up, applied to a fresh document, is A's page.
@@ -391,9 +537,11 @@ async fn presence_reaches_the_others_and_leaving_announces_it() -> erris::Result
         other => return Err(erris::report!("B was owed A's `Presence`, got {other:?}")),
     };
 
-    // A closes: B hears it left, under the same conn id.
+    // A closes and drops: the server drains its close to the socket's end, leaves the room, and B
+    // hears it left, under the same conn id.
     let closed = a.close(None).await;
     be::ok!(closed, "A closes its socket")?;
+    drop(a);
     let left = be::ok!(next_frame(&mut b, "B").await, "B hears A leave")?;
     let left = be::ok!(decoded(&left), "B's event is a frame")?;
     match left {
@@ -407,11 +555,16 @@ async fn presence_reaches_the_others_and_leaving_announces_it() -> erris::Result
 
 /// A frame the server refuses ends the connection with the code the contract names — and the journal keeps
 /// nothing any time of refusal: a garbage `Edit` closes `1007`, a `Text` message `1003`, an unknown tag
-/// `1002`, and a message past the room's largest edit ends at the WebSocket layer.
+/// `1002`, a `Presence` past the room's payload limit `1009`, and the message-size boundary holds at both
+/// edges — a message of exactly `max_update_bytes + 1` reaches the room, one byte more closes `1009` at
+/// the WebSocket layer.
 ///
 /// Mutation this catches: a refusal answering `Stored` instead of closing (a client that believes garbage
-/// is kept); a refused frame reaching the journal (garbage in the page's history); or an oversized message
-/// being truncated into the room instead of ending the connection.
+/// is kept); a refused frame reaching the journal (garbage in the page's history); `TooLarge` mapped to
+/// any other code; the upgrade's `+ 1` dropped, which would turn the exact-boundary message into a
+/// WebSocket-layer death; that limit removed whole, which would let the oversized message in to the room
+/// — telltale: the room's `TooLarge` names the byte count in its close reason, the socket layer's does
+/// not; or the capacity close removed, leaving an oversized message ended with no code at all (`1006`).
 #[tokio::test]
 #[ignore = "database"]
 async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
@@ -456,33 +609,127 @@ async fn refused_frames_close_and_store_nothing() -> erris::Result<()> {
     let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
     be::eq!(rows.len(), 0, "the unknown tag stored nothing")?;
 
-    // A message past the room's largest edit: the WebSocket layer ends it, the room never sees it.
-    let page = be::ok!(page_under(pool, author, None, "Oversized").await, "a page")?;
+    // The exact boundary: a message of `max_update_bytes + 1` bytes — the largest the socket carries —
+    // is admitted by the WebSocket layer and answered by the room. Its body is a varint prefix that
+    // demands more blocks than any message holds, so the room refuses `Malformed`; a body that decoded
+    // would turn this into a stored edit, and no 1 MiB of anything belongs in a journal.
+    let page = be::ok!(page_under(pool, author, None, "Boundary").await, "a page")?;
     let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
     let biggest = collab::Limits::default().max_update_bytes;
-    let sent = a.send(Message::Binary(vec![0u8; biggest + 2].into())).await;
-    be::ok!(sent, "A sends past the largest message")?;
-    // The client rides the server's close as a close frame, an error, or the socket simply ending; what
-    // must not happen is the socket going on to answer frames.
-    let ended = match be::ok!(next_message(&mut a, "A").await, "A's oversized message is answered")? {
-        None => true,
-        Some(StdResult::Err(_err)) => true,
-        Some(StdResult::Ok(Message::Close(_frame))) => true,
-        Some(StdResult::Ok(other)) => return Err(erris::report!("the oversized message was answered with {other:?}")),
+    let mut body = vec![0xff_u8; 5];
+    body.resize(biggest, 0);
+    let mut message = Vec::with_capacity(biggest + 1);
+    message.push(0x01);
+    message.extend_from_slice(&body);
+    let sent = a.send(Message::Binary(message.into())).await;
+    be::ok!(sent, "A sends the largest message the socket carries")?;
+    let refused = be::ok!(next_frame(&mut a, "A").await, "the boundary message is answered")?;
+    let code = be::ok!(closed_code(&refused), "the boundary answer is a close")?;
+    be::eq!(code, 1007, "the largest message is answered by the room, with `1007` — not a dropped socket")?;
+    let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
+    be::eq!(rows.len(), 0, "the boundary message stored nothing")?;
+
+    // One byte past it: tungstenite refuses at the frame header and the driver closes `1009` — a code,
+    // never a silent `1006`. The room never saw it, and says so: the socket layer's reason does not
+    // name the room's byte limit, which the room's own `TooLarge` reason does.
+    let page = be::ok!(page_under(pool, author, None, "Oversized").await, "a page")?;
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    let sent = a.send(Message::Binary(vec![0_u8; biggest + 2].into())).await;
+    be::ok!(sent, "A sends one byte past the largest message")?;
+    let closed = be::ok!(next_frame(&mut a, "A").await, "the oversized message is answered")?;
+    let (code, reason) = match &closed {
+        Message::Close(Some(frame)) => (u16::from(frame.code), frame.reason.to_string()),
+        other => return Err(erris::report!("the oversized message was answered with {other:?}, not a close frame")),
     };
-    be::sure!(ended, "the oversized message ends the connection")?;
+    be::eq!(code, 1009, "the oversized message closes with a `1009`")?;
+    let limit_text = biggest.to_string();
+    let names_the_room_limit = reason.contains(&limit_text);
+    be::sure!(!names_the_room_limit, "the WebSocket layer refused it, not the room — no {limit_text} in {reason:?}")?;
     let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
     be::eq!(rows.len(), 0, "the oversized message stored nothing")?;
+
+    // A `Presence` one byte past the room's payload limit: the room's `TooLarge`, which maps to `1009`.
+    // The one path to `1009` that runs through the room — the message itself is well inside the
+    // socket's largest message.
+    let page = be::ok!(page_under(pool, author, None, "Loud").await, "a page")?;
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    let payload = vec![7_u8; 4_097];
+    be::ok!(send_frame(&mut a, &ClientFrame::Presence(&payload), "A").await, "A announces a huge caret")?;
+    let closed = be::ok!(next_frame(&mut a, "A").await, "the refusal arrives")?;
+    let code = be::ok!(closed_code(&closed), "the refusal is a close")?;
+    be::eq!(code, 1009, "a `Presence` of 4 097 bytes closes with `1009`")?;
+    let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
+    be::eq!(rows.len(), 0, "the huge presence stored nothing")?;
+    Ok(())
+}
+
+/// The journal itself refusing: a trigger in the test's own throwaway database raises on every
+/// `INSERT INTO edits`. An edit that meets that journal gets no `Stored` — the next frame is a close
+/// with `4000` — and `edits` holds no row. With the trigger gone, the client's answer to `4000`: rejoin
+/// on a new connection, sync, resend the same bytes (D-008), and this time `Stored` — one row.
+///
+/// Mutation this catches: `Stored` sent before the journal has answered, or on its failure — a client
+/// that believes an edit is kept which the journal never took (D-008, the first rule); or `NotStored`
+/// closing with any code but `4000`, so the client does not rejoin and the edit dies unsent again.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_journal_that_refuses_the_edit_closes_4000_and_the_retry_stores() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "collab-journal-failure").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None, "Refusing").await, "a page")?;
+
+    let raised = sqlx::raw_sql(REJECT_EDITS_SQL).execute(pool).await;
+    be::ok!(raised, "the journal is made to refuse its inserts")?;
+
+    // A joins, syncs, edits — and the refusing journal answers with no row and no acknowledgment.
+    let mut a = be::ok!(join(addr, page, token, "A").await, "A joins")?;
+    let nothing = empty_state();
+    be::ok!(send_frame(&mut a, &ClientFrame::Sync(&nothing), "A").await, "A syncs empty")?;
+    let answer = be::ok!(next_frame(&mut a, "A").await, "the room answers A's sync")?;
+    let synced = be::ok!(decoded(&answer), "A's answer is a frame")?;
+    let synced_ok = matches!(synced, ServerFrame::Synced { .. });
+    be::sure!(synced_ok, "A is owed `Synced` before any edit: {answer:?}")?;
+
+    let update = be::ok!(typed_update("refused"), "a real yrs update")?;
+    be::ok!(send_frame(&mut a, &ClientFrame::Edit(&update), "A").await, "A edits a refusing journal")?;
+    let answer = be::ok!(next_frame(&mut a, "A").await, "the refused edit is answered")?;
+    let code = be::ok!(closed_code(&answer), "the refused edit closes the socket, not a frame")?;
+    be::eq!(code, 4000, "an unjournalable edit closes with `4000` — never `Stored`")?;
+    let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
+    be::eq!(rows.len(), 0, "the refused edit left no row")?;
+
+    let dropped = sqlx::raw_sql(ACCEPT_EDITS_SQL).execute(pool).await;
+    be::ok!(dropped, "the journal is made to answer again")?;
+
+    // Rejoin, sync, resend — what the wire doc promises at `4000` — and it stores.
+    let mut a = be::ok!(join(addr, page, token, "A on a new connection").await, "A rejoins")?;
+    be::ok!(send_frame(&mut a, &ClientFrame::Sync(&nothing), "A").await, "A syncs empty again")?;
+    let answer = be::ok!(next_frame(&mut a, "A").await, "the room answers A's sync again")?;
+    let synced = be::ok!(decoded(&answer), "A's answer is a frame")?;
+    let synced_ok = matches!(synced, ServerFrame::Synced { .. });
+    be::sure!(synced_ok, "the rejoined A is owed `Synced`: {answer:?}")?;
+    be::ok!(send_frame(&mut a, &ClientFrame::Edit(&update), "A").await, "A resends the same edit")?;
+    let stored = be::ok!(next_frame(&mut a, "A").await, "the resent edit is answered")?;
+    let stored = be::ok!(decoded(&stored), "the answer is a frame")?;
+    let stored_ok = matches!(stored, ServerFrame::Stored);
+    be::sure!(stored_ok, "the resent edit answers `Stored`: {stored:?}")?;
+    let rows = be::ok!(edits_for(pool, page).await, "the journal answers")?;
+    be::eq!(rows.len(), 1, "the resent edit sits in the journal as one row")?;
+    be::eq!(rows.first().map(Vec::as_slice), Some(update.as_slice()), "the row holds exactly the resent bytes")?;
     Ok(())
 }
 
 /// Two edits from one connection: each is awaited to its `Stored` before the next is sent, the other
 /// client receives them in exactly that order, and the journal's rows follow the same order.
 ///
-/// Mutation this catches: reading the next client frame while an edit is still in flight (two edits of one
-/// connection racing into the room out of order, so `Stored` no longer answers the last edit); the fan-out
-/// delivering in an order that is not the append order (the two members' documents diverging from the
-/// journal, and from each other).
+/// Mutation this catches: the fan-out delivering in an order that is not the append order (the two
+/// members' documents diverging from the journal, and from each other); the journal rows keeping an
+/// order other than the edits' arrival.
 #[tokio::test]
 #[ignore = "database"]
 async fn two_edits_from_one_connection_arrive_in_order() -> erris::Result<()> {

@@ -90,8 +90,8 @@ async fn collab(
                 .into_response();
         }
     }
-    // A tag byte plus the largest edit the room will take: a bigger message ends at the WebSocket layer
-    // before the room ever sees it.
+    // A tag byte plus the largest edit the room will take: a bigger message ends at the WebSocket layer,
+    // closed `1009`, before the room ever sees it.
     let limit = state.rooms.limits().max_update_bytes.saturating_add(1);
     let rooms = Arc::clone(&state.rooms);
     ws.max_message_size(limit).max_frame_size(limit).on_upgrade(move |socket| drive(socket, rooms, page, member.id))
@@ -150,13 +150,20 @@ async fn drive<J: Journal>(socket: WebSocket, rooms: Arc<Rooms<J>>, page: PageId
     // this session, or any send that failed — a connection that cannot be written is gone.
     while let Some(step) = next_step(&mut socket, &mut session).await {
         match step {
-            // The socket ended on its own: leave the room quietly.
-            Step::Client(None) => return,
-            Step::Client(Some(Err(err))) => {
-                tracing::debug!(page = %page, error = %err, "collab: the socket broke");
+            Step::Client(Err(err)) => {
+                let inner = err.into_inner();
+                // A message past the size limit ends at the frame header: tungstenite is still Active
+                // there, so the socket can carry a close, and the code is the whole point — the client
+                // must learn `1009`, never `1006`, so it never resends the oversized edit (wire doc).
+                let too_big = is_capacity(&inner);
+                if too_big {
+                    close(&mut socket, CLOSE_TOO_BIG, "the message is bigger than this socket carries").await;
+                } else {
+                    tracing::debug!(page = %page, error = ?inner, "collab: the socket broke");
+                }
                 return;
             }
-            Step::Client(Some(Ok(message))) => {
+            Step::Client(Ok(message)) => {
                 let answer = handle_message(&mut socket, &mut session, message).await;
                 match answer {
                     Done::Continue => {}
@@ -191,25 +198,32 @@ async fn drive<J: Journal>(socket: WebSocket, rooms: Arc<Rooms<J>>, page: PageId
 
 /// What the driver has to answer this round: what the client sent, or what the room sent.
 enum Step {
-    /// One message from the client; `None`: the socket ended.
-    Client(Option<Result<Message, axum::Error>>),
+    /// One message from the client, or the receive error that broke the socket. The socket simply
+    /// ending is not a step: it is [`next_step`] answering `None`, which ends the loop.
+    Client(Result<Message, axum::Error>),
     /// One event from the room; `None`: the room closed for this session.
     Room(Option<collab::Event>),
 }
 
-/// The next thing this connection must answer. Both arms are cancel-safe — `WebSocket::recv` reads through
-/// tungstenite's internally buffered stream, and `Session::next` is an `mpsc::Receiver::recv`, documented
-/// as such — so dropping the loser of a round loses nothing, and the select may freely race them.
+/// The next thing this connection must answer; `None` once the socket ends. Both arms are cancel-safe —
+/// `WebSocket::recv` reads through tungstenite's internally buffered stream, and `Session::next` is an
+/// `mpsc::Receiver::recv`, documented as such — so dropping the loser of a round loses nothing, and the
+/// select may freely race them.
 async fn next_step<J: Journal>(socket: &mut WebSocket, session: &mut Session<J>) -> Option<Step> {
-    let step = tokio::select! {
-        message = socket.recv() => Step::Client(message),
-        event = session.next() => Step::Room(event),
-    };
-    // The socket ending ends the loop; every other step comes to `handle_message` or the room arms below.
-    match step {
-        Step::Client(None) => None,
-        step => Some(step),
+    tokio::select! {
+        message = socket.recv() => message.map(Step::Client),
+        event = session.next() => Some(Step::Room(event)),
     }
+}
+
+/// Whether a broken receive is tungstenite's own refusal of an oversized message: the frame header
+/// promised more bytes than the limits the upgrade was given, so no byte of the body was read and
+/// the socket never reached the room. Only that error deserves the `1009` close.
+fn is_capacity(inner: &axum::BoxError) -> bool {
+    matches!(
+        inner.downcast_ref::<tokio_tungstenite::tungstenite::Error>(),
+        Some(tokio_tungstenite::tungstenite::Error::Capacity(_))
+    )
 }
 
 /// What one client message leaves the driver to do.
@@ -228,7 +242,16 @@ enum Done {
 /// doc's ordering, and what makes a `Stored` answer exactly the edit the client last sent.
 async fn handle_message<J: Journal>(socket: &mut WebSocket, session: &mut Session<J>, message: Message) -> Done {
     match message {
-        Message::Close(_frame) => Done::Leave,
+        Message::Close(_frame) => {
+            // tungstenite queued its close reply the moment the frame arrived and writes it on the
+            // next read: drain to `None` so the reply goes out and the browser's `close()` ends
+            // clean. The drain is a `while let` over the socket — it ends when tungstenite reports
+            // the connection closed.
+            while let Some(message) = socket.recv().await {
+                drop(message);
+            }
+            Done::Leave
+        }
         // axum answers pings itself; nothing here is ours to do.
         Message::Ping(_payload) | Message::Pong(_payload) => Done::Continue,
         Message::Text(_text) => Done::Close { code: CLOSE_TYPE, reason: "this socket carries binary frames".into() },
@@ -283,8 +306,8 @@ async fn handle_message<J: Journal>(socket: &mut WebSocket, session: &mut Sessio
 }
 
 /// The close a refusal deserves. Nothing was stored or sent for any of them; `NotStored` warns, because
-//  whether the journal took an applied edit is the one doubt this product refuses to answer from — the room
-//  already closed itself, and the next join reloads the page from the journal.
+/// whether the journal took an applied edit is the one doubt this product refuses to answer from — the room
+/// already closed itself, and the next join reloads the page from the journal.
 async fn close_for_refusal(socket: &mut WebSocket, refusal: collab::Refusal) {
     match refusal {
         collab::Refusal::Malformed => close(socket, CLOSE_PAYLOAD, "the bytes are no Yjs update").await,

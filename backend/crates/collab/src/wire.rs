@@ -40,8 +40,16 @@
 //!
 //! The `403` is a bare empty body, as the sign-out answers; the others carry the JSON error envelope.
 //!
-//! The socket carries binary frames only, and one message may not pass the room's largest edit plus one
-//! tag byte: a bigger message ends at the WebSocket layer.
+//! The socket carries binary frames only, and it names its limits so a client can check itself before
+//! it ever sends:
+//!
+//! - one message is at most `max_update_bytes + 1` = 1 048 577 bytes;
+//! - an update (`Sync`'s state vector or `Edit`'s bytes) is at most 1 048 576 bytes;
+//! - a `Presence` payload is at most 4 096 bytes.
+//!
+//! A message past the first limit is refused where it is read: the server closes the connection with
+//! `1009`. An edit refused as too large must never be resent — it is a client bug, and the client
+//! splits the edit instead.
 //!
 //! # Close codes, and what the client does at each
 //!
@@ -54,7 +62,8 @@
 //!
 //! The client sends `Sync` first, and its next `Edit` only after `Stored`. An `Edit` that got no `Stored`
 //! before the connection ended may or may not be stored: Yjs updates are idempotent, so the client resends
-//! it after rejoining (D-008).
+//! it after rejoining (D-008). The resending rule covers every close but `1007`, `1009`, `1002` and
+//! `1003`: those name bytes the server will not take, and the client keeps them out of every later send.
 
 use crate::room::{ConnId, Event};
 use model::id::UserId;
