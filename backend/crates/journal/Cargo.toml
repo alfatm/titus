@@ -1,0 +1,22 @@
+[package]
+name = "journal"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+blake3 = { workspace = true }
+erris = { workspace = true }
+model = { workspace = true }
+sqlx = { workspace = true, features = ["uuid"] }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+testkit = { workspace = true }
+# `sync`: the test store holds a put or a get behind a gate (semaphores and watches, never sleeps).
+tokio = { workspace = true, features = ["rt", "sync"] }
+
+[lints]
+workspace = true

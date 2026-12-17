@@ -1,0 +1,405 @@
+//! The journal that keeps a page's edits in PostgreSQL and its sealed runs in an [`ObjectStore`].
+//!
+//! The whole crate exists for the first principle, and this module is where it bites:
+//!
+//! - [`append`](model::journal::Journal::append) answers `Ok` only after its transaction commits, and one
+//!   failed append burns no number and leaves no row;
+//! - [`load`](model::journal::Journal::load) reads the segment index and the unsealed edits in one snapshot,
+//!   so a seal committing meanwhile cannot leave an edit in neither place or in both, and it refuses a
+//!   history with a hole, a missing object or a changed object instead of returning less than everything;
+//! - [`seal`](PgJournal::seal) writes the object and reads it back before it deletes anything, and the delete
+//!   rides in the same transaction as the index row that replaces the rows it removes.
+
+use crate::segment::{self, Record};
+use crate::store::ObjectStore;
+use erris::prelude::*;
+use model::id::{PageId, UserId};
+use model::journal::Journal;
+use sqlx::postgres::{PgAdvisoryLock, PgConnection};
+use sqlx::{Connection, PgPool};
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// What the journal says about a stored history it cannot answer with: a defect it names, riding inside the
+/// `erris::Report` a load fails with. Every one of them means “refuse”, never “skip”: an edit this crate
+/// cannot read is never an edit left out.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// Sequence numbers do not run 1..=last without a hole between segments and unsealed edits.
+    #[error("page {page}: the history is not continuous: expected sequence {expected}, found {found}")]
+    Gap { page: PageId, expected: i64, found: i64 },
+    /// The index names an object the store does not have.
+    #[error("page {page}: the index names segment object `{object_key}`, which the store does not have")]
+    SegmentMissing { page: PageId, object_key: String },
+    /// The walk ended before the page's head: edits the head says were stored are in neither place.
+    #[error("page {page}: the history ends at sequence {through}, but the page's head says {head} edits were stored")]
+    Truncated { page: PageId, head: i64, through: i64 },
+    /// An object's bytes are not what was sealed (checksum or framing).
+    #[error("page {page}: segment object `{object_key}` does not hold what was sealed into it")]
+    SegmentCorrupt { page: PageId, object_key: String },
+}
+
+/// When the unsealed part of a page is due for sealing, and how big one segment may be.
+#[derive(Debug, Clone, Copy)]
+pub struct SealLimits {
+    /// A page is due when its unsealed rows number more than this.
+    pub due_edits: usize,
+    /// A page is due when its unsealed payloads weigh more than this many bytes.
+    pub due_bytes: usize,
+    /// The most payload bytes one seal puts into one object — always at least one edit, however big it is.
+    pub max_segment_bytes: usize,
+}
+
+impl Default for SealLimits {
+    /// Seal a page once its unsealed part passes 500 edits or 1 MiB of payload, in segments of at most
+    /// 8 MiB of payload: a page edited at a keystroke a second seals about every eight minutes, and one
+    /// seal never holds an object an object store would mind.
+    fn default() -> Self {
+        Self { due_edits: 500, due_bytes: 1_048_576, max_segment_bytes: 8_388_608 }
+    }
+}
+
+/// The run one [`PgJournal::seal`] moved into an object.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sealed {
+    /// The first edit number in the object.
+    pub first_seq: i64,
+    /// The last edit number in the object.
+    pub last_seq: i64,
+    /// Where the object lives: [`PgJournal`]'s key for that run, derived from the numbers alone.
+    pub object_key: String,
+}
+
+/// The journal of [`model::journal::Journal`]: every acknowledged edit stands in PostgreSQL's `edits` until
+/// [`seal`](Self::seal)`d` into the object store, and the page loads as its segments plus its unsealed rows.
+///
+/// A room may rely on the trait's contract word for word: `append` answers only from the commit; `load`
+/// answers with everything or with an [`Error`]; the same update appended twice is stored twice, because
+/// deduplicating could drop a distinct edit that merely looks the same.
+pub struct PgJournal<S: ObjectStore> {
+    pool: PgPool,
+    store: Arc<S>,
+    limits: SealLimits,
+}
+
+impl<S: ObjectStore> PgJournal<S> {
+    /// A journal over `pool`, sealing into `store` under `limits`. The pool is shared with appends: a seal
+    /// holds one connection for its whole run (its advisory lock lives on it), including while it waits for
+    /// the lock and for the object store. Whoever schedules seals runs them one at a time, or a store that
+    /// hangs lets waiting sealers take every connection and appends stop being acknowledged.
+    pub fn new(pool: PgPool, store: Arc<S>, limits: SealLimits) -> Self {
+        Self { pool, store, limits }
+    }
+
+    /// Pages whose unsealed edits passed `due_edits` or `due_bytes`.
+    ///
+    /// A page appears at most once and the answer is stable in `page_id` order; the counting is one SQL
+    /// sweep, so a periodic caller asks the database once, not once per page.
+    pub async fn due(&self) -> erris::Result<Vec<PageId>> {
+        let due_edits =
+            i64::try_from(self.limits.due_edits).wrap_report("due_edits does not fit in the database's bigint")?;
+        let due_bytes =
+            i64::try_from(self.limits.due_bytes).wrap_report("due_bytes does not fit in the database's bigint")?;
+        let pages: Vec<Uuid> =
+            sqlx::query_scalar(DUE_PAGES).bind(due_edits).bind(due_bytes).fetch_all(&self.pool).await?;
+        Ok(pages.into_iter().map(PageId).collect())
+    }
+
+    /// Seals the oldest unsealed edits of the page into one segment, at most `max_segment_bytes` of payload
+    /// (always at least one edit). `None` when the page has no unsealed edit.
+    ///
+    /// The run must continue the page's sealed history without a hole, or the seal refuses with
+    /// [`Error::Gap`] and touches nothing: an object indexed over a hole could never be read back. The
+    /// object is written and read back before anything is deleted, and only then do the index row and the
+    /// delete commit — together, or not at all. A failure anywhere leaves every row exactly where it was. An
+    /// object an aborted seal left behind is never indexed and never read; a retry of the same run writes
+    /// the same bytes under the same key, while a retry after more edits arrived seals a longer run under a
+    /// new key and leaves the old object unused in the store.
+    pub async fn seal(&self, page: PageId) -> erris::Result<Option<Sealed>> {
+        // The per-page advisory lock spans the whole operation: two sealers of one page never read the
+        // same rows and never race each other's delete, and sealers of other pages never wait.
+        let conn = self.pool.acquire().await?;
+        let lock = PgAdvisoryLock::new(seal_lock_name(page));
+        let mut page_lock = lock.acquire(conn).await?;
+        // Every answer, a refusal included, lets the lock go before it returns. A dropped guard would only
+        // queue the unlock, flushed when the pool tests the connection on its way back, in a task of its own;
+        // releasing here keeps the unlock before the answer. A failed transaction inside has already queued
+        // its rollback, which runs first.
+        let outcome = self.seal_locked(&mut page_lock, page).await;
+        page_lock.release_now().await?;
+        outcome
+    }
+
+    /// [`seal`](Self::seal)'s work, on the connection that holds the page's lock.
+    async fn seal_locked(&self, conn: &mut PgConnection, page: PageId) -> erris::Result<Option<Sealed>> {
+        let rows = oldest_unsealed(conn, page, self.limits.max_segment_bytes).await?;
+        let bounds = match (rows.first(), rows.last()) {
+            (Some(first), Some(last)) => Some((first.seq, last.seq)),
+            _ => None,
+        };
+        let Some((first_seq, last_seq)) = bounds else {
+            return Ok(None);
+        };
+
+        // The run must start right after the page's last sealed edit and run without a hole: rows the walk
+        // refuses stay where they are, for an operator to look at.
+        let sealed_through: Option<i64> = sqlx::query_scalar(SEALED_THROUGH).bind(page.0).fetch_one(&mut *conn).await?;
+        let mut expected = sealed_through.unwrap_or(0).checked_add(1).ok_or_report("the sealed run passes bigint")?;
+        for row in &rows {
+            let advanced = walk(expected, row.seq, page)?;
+            expected = advanced;
+        }
+
+        let key = object_key(page, first_seq, last_seq);
+        let object = segment::encode(&rows)?;
+        let checksum = blake3::hash(&object).to_hex().to_string();
+        let bytes =
+            i64::try_from(object.len()).wrap_report(format_args!("the sealed object `{key}` of page {page}"))?;
+
+        // The object before the rows: an edit leaves `edits` only once the bytes that hold it are stored —
+        // and seen back, because a store that answers `Ok` and keeps nothing must not cost the rows.
+        self.store.put(&key, object.clone()).await?;
+        let kept = self.store.get(&key).await?.is_some_and(|back| back == object);
+        if !kept {
+            return Err(erris::report!(
+                "refusing to seal page {page}: the object store did not keep `{key}` as it was written; \
+                 the edits stay where they are"
+            ));
+        }
+
+        // One transaction on the locked connection: the index row and the delete stand and fall together,
+        // so no edit ever sits in neither place.
+        let mut tx = conn.begin().await?;
+        sqlx::query(SEAL_INSERT_SEGMENT)
+            .bind(page.0)
+            .bind(first_seq)
+            .bind(last_seq)
+            .bind(&key)
+            .bind(bytes)
+            .bind(&checksum)
+            .execute(&mut *tx)
+            .await?;
+        let deleted =
+            sqlx::query(SEAL_DELETE_EDITS).bind(page.0).bind(first_seq).bind(last_seq).execute(&mut *tx).await?;
+        let want = u64::try_from(rows.len()).wrap_report("the sealed run does not fit in a row count")?;
+        let got = deleted.rows_affected();
+        let intact = got == want;
+        if !intact {
+            // Rows vanished between the read and the delete — outside this lock that is impossible, and if
+            // it somehow happened the seal was not what the delete removed: roll the whole thing back.
+            return Err(erris::report!(
+                "refusing to seal page {page}: the delete took {got} edit rows, not the {want} sealed; \
+                 the transaction is rolled back"
+            ));
+        }
+        // The lock is let go only after this commit: until it is through, this seal's rows are owed to it.
+        tx.commit().await?;
+        Ok(Some(Sealed { first_seq, last_seq, object_key: key }))
+    }
+
+    /// The page's segment index and unsealed rows as of one snapshot, and the whole history they describe:
+    /// every update oldest first, or the [`Error`] naming why the history cannot be answered whole.
+    async fn load_snapshot(&self, page: PageId) -> erris::Result<Vec<Vec<u8>>> {
+        // One snapshot for both reads: a seal committing between them must not be able to leave an edit
+        // in neither place (deleted from `edits`, absent from the index already read) nor in both.
+        // `REPEATABLE READ` pins what these two SELECTs see; `READ ONLY` promises this transaction
+        // changes nothing.
+        let mut tx = self.pool.begin_with(SNAPSHOT_BEGIN).await?;
+        let segments: Vec<SegmentIndex> = sqlx::query_as(SEGMENTS_OF).bind(page.0).fetch_all(&mut *tx).await?;
+        let edits: Vec<(i64, Vec<u8>)> = sqlx::query_as(EDITS_OF).bind(page.0).fetch_all(&mut *tx).await?;
+        let head: Option<i64> = sqlx::query_scalar(HEAD_OF).bind(page.0).fetch_optional(&mut *tx).await?;
+        tx.commit().await?;
+
+        // Segments are read after the snapshot closed, never inside it: they are immutable and nothing
+        // ever deletes one, so the store may answer them at its own pace without holding a database
+        // transaction open.
+        let mut updates = Vec::new();
+        let mut expected: i64 = 1;
+        for row in &segments {
+            let records = self.read_segment(page, row).await?;
+            for record in records {
+                let advanced = walk(expected, record.seq, page)?;
+                expected = advanced;
+                updates.push(record.payload);
+            }
+        }
+        for (seq, payload) in edits {
+            let advanced = walk(expected, seq, page)?;
+            expected = advanced;
+            updates.push(payload);
+        }
+        // A walk without a hole can still stop short: the newest rows, or everything, lost. The head is
+        // the number of edits ever acknowledged, so the walk must end exactly there.
+        let through = expected.checked_sub(1).ok_or_report("the walk starts at 1")?;
+        let head = head.unwrap_or(0);
+        if through != head {
+            return Err(Error::Truncated { page, head, through }.into());
+        }
+        Ok(updates)
+    }
+
+    /// The object one index row names, checked against that row and decoded: length and checksum first, so
+    /// an object that is not the sealed one fails before a byte of it is trusted.
+    async fn read_segment(&self, page: PageId, row: &SegmentIndex) -> erris::Result<Vec<Record>> {
+        let (first_seq, last_seq, key, bytes, checksum) = row;
+        let object =
+            self.store.get(key).await?.ok_or_report_with(|| Error::SegmentMissing { page, object_key: key.clone() })?;
+        let kept_bytes =
+            i64::try_from(object.len()).wrap_report(format_args!("the segment object `{key}` of page {page}"))?;
+        let right_length = kept_bytes == *bytes;
+        let sum = blake3::hash(&object).to_hex().to_string();
+        let right_checksum = sum == *checksum;
+        if !right_length || !right_checksum {
+            let typed: erris::Report = Error::SegmentCorrupt { page, object_key: key.clone() }.into();
+            return Err(typed.with_message(format!(
+                "the object `{key}` holds {} bytes with checksum {sum}; \
+                 its index names {bytes} bytes with checksum {checksum}",
+                object.len()
+            )));
+        }
+        segment::decode(&object, page, key, *first_seq, *last_seq)
+    }
+}
+
+impl<S: ObjectStore> Journal for PgJournal<S> {
+    /// The page's stored updates, oldest first; a page nothing was appended to loads as no updates.
+    async fn load(&self, page: PageId) -> erris::Result<Vec<Vec<u8>>> {
+        self.load_snapshot(page).await
+    }
+
+    /// Stores one edit of `author` after every edit stored before it, answering `Ok` only once the commit
+    /// says it is stored (D-008).
+    async fn append(&self, page: PageId, author: UserId, update: &[u8]) -> erris::Result<()> {
+        // One transaction for the number and the row: a failed append burns no number and leaves no
+        // half-written edit, because a rollback takes the bumped `page_heads` row with it. The upsert's
+        // row lock orders simultaneous appends of one page — each waits for the previous commit and takes
+        // the next number — while pages never touch one another's row.
+        let mut tx = self.pool.begin().await?;
+        let seq: i64 = sqlx::query_scalar(NEXT_SEQ).bind(page.0).fetch_one(&mut *tx).await?;
+        sqlx::query(INSERT_EDIT).bind(page.0).bind(seq).bind(author.0).bind(update).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// One `segments` row: what an object is and where its edits sit.
+type SegmentIndex = (i64, i64, String, i64, String);
+
+/// One step of walking a page's history in order: the numbers must run 1, 2, 3 …; anything else is a hole
+/// or a double, and the walk refuses by naming both numbers.
+fn walk(expected: i64, found: i64, page: PageId) -> erris::Result<i64> {
+    if found != expected {
+        return Err(Error::Gap { page, expected, found }.into());
+    }
+    expected.checked_add(1).ok_or_report(format_args!("page {page}: the history passes the last number bigint holds"))
+}
+
+/// The page's oldest unsealed edits: up to `max_payload_bytes` of payload — at least the oldest one, even
+/// where that edit alone passes the cap — oldest first.
+async fn oldest_unsealed(
+    conn: &mut PgConnection,
+    page: PageId,
+    max_payload_bytes: usize,
+) -> erris::Result<Vec<Record>> {
+    let max =
+        i64::try_from(max_payload_bytes).wrap_report("max_segment_bytes does not fit in the database's bigint")?;
+    let rows: Vec<(i64, Uuid, i64, Vec<u8>)> =
+        sqlx::query_as(OLDEST_UNSEALED).bind(page.0).bind(max).fetch_all(conn).await?;
+    Ok(rows.into_iter().map(|(seq, author, at_us, payload)| Record { seq, author, at_us, payload }).collect())
+}
+
+/// The advisory-lock name that marks one page's seal: the page's own id, under this crate's namespace.
+fn seal_lock_name(page: PageId) -> String {
+    format!("titus.journal.seal/{page}")
+}
+
+/// The object key for one sealed run: derived from the run alone, so a retried seal of the same run
+/// overwrites its own bytes instead of leaving a second object behind.
+fn object_key(page: PageId, first_seq: i64, last_seq: i64) -> String {
+    format!("pages/{page}/{first_seq:020}-{last_seq:020}.seg")
+}
+
+/// The upsert that hands out a page's next edit number: on a fresh page the insert wins, on an existing
+/// one the update waits for whoever holds the row, adds one to what the last commit left, and returns it.
+const NEXT_SEQ: &str = "
+    INSERT INTO page_heads (page_id, last_seq)
+    VALUES ($1, 1)
+    ON CONFLICT (page_id) DO UPDATE SET last_seq = page_heads.last_seq + 1
+    RETURNING last_seq
+";
+
+/// One edit as taken: `at` is the database's own instant, not a client's claim, read after the head row's
+/// lock was granted (`clock_timestamp()`, not the transaction's start), so a page's edit times follow its
+/// sequence numbers.
+const INSERT_EDIT: &str = "
+    INSERT INTO edits (page_id, seq, author_id, at, payload)
+    VALUES ($1, $2, $3, clock_timestamp(), $4)
+";
+
+/// The page's head: how many edits were ever acknowledged for it.
+const HEAD_OF: &str = "SELECT last_seq FROM page_heads WHERE page_id = $1";
+
+/// The last sealed edit of the page, `NULL` when nothing is sealed yet.
+const SEALED_THROUGH: &str = "SELECT max(last_seq) FROM segments WHERE page_id = $1";
+
+/// The segment index of one page, oldest run first.
+const SEGMENTS_OF: &str = "
+    SELECT first_seq, last_seq, object_key, bytes, checksum
+    FROM segments
+    WHERE page_id = $1
+    ORDER BY first_seq
+";
+
+/// The page's unsealed payloads, oldest first — the whole history a snapshot reads, minus the objects.
+const EDITS_OF: &str = "
+    SELECT seq, payload
+    FROM edits
+    WHERE page_id = $1
+    ORDER BY seq
+";
+
+/// Opens the one snapshot [`load`](model::journal::Journal::load) reads its two queries under.
+const SNAPSHOT_BEGIN: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
+
+/// The oldest unsealed edits up to `$2` bytes of payload: every run whose bytes so far fit, and always the
+/// very oldest edit even where it alone passes the cap — a seal that could take nothing would stall the page.
+const OLDEST_UNSEALED: &str = "
+    SELECT seq, author_id, (extract(epoch FROM at) * 1000000)::bigint, payload
+    FROM (
+        SELECT seq, author_id, at, payload,
+               sum(octet_length(payload)) OVER (ORDER BY seq) AS bytes_through
+        FROM edits
+        WHERE page_id = $1
+    ) run
+    WHERE bytes_through <= $2 OR seq = (SELECT min(seq) FROM edits WHERE page_id = $1)
+    ORDER BY seq
+";
+
+/// Records the sealed run beside the delete of the very rows it moved: the times are read from the rows
+/// themselves, in the same transaction, so the index describes exactly what the object holds.
+const SEAL_INSERT_SEGMENT: &str = "
+    INSERT INTO segments (page_id, first_seq, last_seq, first_at, last_at, object_key, bytes, checksum)
+    VALUES (
+        $1, $2, $3,
+        (SELECT at FROM edits WHERE page_id = $1 AND seq = $2),
+        (SELECT at FROM edits WHERE page_id = $1 AND seq = $3),
+        $4, $5, $6
+    )
+";
+
+/// The only delete this crate makes: the sealed rows, and exactly them — the caller compares the count
+/// against the run it wrote into the object before it lets this commit.
+const SEAL_DELETE_EDITS: &str = "
+    DELETE FROM edits
+    WHERE page_id = $1 AND seq >= $2 AND seq <= $3
+";
+
+/// The pages whose unsealed part passed either limit. `count(*)` and `sum` run over the group's rows only,
+/// so a fully sealed page drops out on its own.
+const DUE_PAGES: &str = "
+    SELECT page_id
+    FROM edits
+    GROUP BY page_id
+    HAVING count(*) > $1 OR sum(octet_length(payload)) > $2
+    ORDER BY page_id
+";
