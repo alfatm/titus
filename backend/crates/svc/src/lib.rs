@@ -15,6 +15,9 @@ mod auth_routes_tests;
 mod caller;
 #[cfg(test)]
 mod caller_tests;
+mod collab_route;
+#[cfg(test)]
+mod collab_route_db_tests;
 mod cookies;
 mod instance;
 #[cfg(test)]
@@ -64,6 +67,7 @@ pub fn router(state: State) -> Router {
         .merge(pages_service_router(pages::Pages::new(state.pool.clone())))
         .merge(session_service_router(session::Session))
         .merge(auth_routes::router(state.clone()))
+        .merge(collab_route::router(state.clone()))
         .layer(axum::middleware::from_fn_with_state(state, inject_state))
 }
 
