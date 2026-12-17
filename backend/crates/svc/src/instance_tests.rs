@@ -1,12 +1,19 @@
-//! The instance service over its real router: the mounted path answers `POST` with the build's own version, and no
-//! other method reaches the handler.
+//! The instance service over its real router: the mounted path answers `POST` with the build's own version,
+//! and no other method reaches the handler. The router state is the closed-pool one — `info` asks neither
+//! the database nor the provider.
 
+use crate::caller_tests::closed_state;
 use crate::router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use erris::be;
 use erris::prelude::*;
 use tower::ServiceExt;
+
+/// The whole router over the closed-pool state: nothing here may need a database or a provider.
+fn closed_router() -> erris::Result<axum::Router> {
+    Ok(router(closed_state("http://127.0.0.1:5173")?))
+}
 
 /// `POST` the path with `{}`, the body that always works, and read the answer.
 async fn post_info() -> erris::Result<(StatusCode, serde_json::Value)> {
@@ -18,7 +25,7 @@ async fn post_info() -> erris::Result<(StatusCode, serde_json::Value)> {
             .body(Body::from("{}")),
         "the request builds"
     )?;
-    let answer = router().oneshot(request).await;
+    let answer = be::ok!(closed_router(), "the router builds")?.oneshot(request).await;
     let response = be::some!(answer.ok(), "the router answers")?;
     let status = response.status();
     let bytes = be::ok!(axum::body::to_bytes(response.into_body(), usize::MAX).await, "the body arrives")?;
@@ -44,7 +51,7 @@ async fn post_answers_the_build_version() -> erris::Result<()> {
 #[tokio::test]
 async fn get_on_the_operation_path_is_refused() -> erris::Result<()> {
     let request = be::ok!(Request::builder().uri("/v1/api/instance/info").body(Body::empty()), "the request builds")?;
-    let answer = router().oneshot(request).await;
+    let answer = be::ok!(closed_router(), "the router builds")?.oneshot(request).await;
     let response = be::some!(answer.ok(), "the router answers")?;
     be::eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "the route serves POST alone")?;
     Ok(())

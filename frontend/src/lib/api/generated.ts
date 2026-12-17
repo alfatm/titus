@@ -7,20 +7,34 @@
  * `@throws(codes: ...)` may only name a value listed here, so codes cannot be invented per operation. Values go on the
  * wire verbatim, in lowercase.
  * 
- * The two codes below are returned by every operation, by the layers around a handler rather than by a handler, so no
- * operation declares them and the generator refuses a registry that lacks either:
+ * The codes below are returned by the layers around a handler rather than by a handler, so no operation declares them.
+ * The generator refuses a registry that lacks either of the first two, which every operation can answer with:
  * 
  * - `invalid_body` — the input did not match the operation's input type.
  * - `internal_error` — an unhandled failure on the server.
+ * - `unauthorized` — the session guard's answer to a request that came without a live session, before the operation's
+ *   handler runs; it answers every guarded operation.
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized'
 
 /** What the install answers about itself. */
 export interface InstanceInfo {
   /** The running server's version, the crate version it was built with, as `0.1.0`. */
   version: string
+}
+
+/** A member of the workspace: whoever signed in, as the sign-in last saw them. */
+export interface Member {
+  /** The member's id, stable across sign-ins. */
+  id: string
+  /** The display name the identity provider sent at the last sign-in. */
+  name: string
+  /** The email the identity provider sent at the last sign-in, when it sent one. */
+  email?: string | null
+  /** The avatar URL the identity provider sent at the last sign-in, when it sent one. */
+  picture_url?: string | null
 }
 
 /** Every code this API can return, declared or emitted by the runtime. */
@@ -704,6 +718,20 @@ export function createInstanceServiceOperations(client: RpcClient) {
 
 export type InstanceServiceOperations = globalThis.ReturnType<typeof createInstanceServiceOperations>
 
+/**
+ * The caller's own session: who the sign-in behind a request belongs to. Session-guarded through and through —
+ * without a live session cookie not even this one answer is given (docs/API-STYLE.md).
+ */
+export function createSessionServiceOperations(client: RpcClient) {
+  return {
+    /** The member behind the caller's session: what a signed-in browser is called and how it looks. */
+    whoami: (options?: RpcCallOptions): globalThis.Promise<Member> =>
+      client.call<Member>('/v1/api/session/whoami', {}, options),
+  }
+}
+
+export type SessionServiceOperations = globalThis.ReturnType<typeof createSessionServiceOperations>
+
 /** Deterministic TanStack query key: [service, operation, input]. */
 export function queryKey(service: string, operation: string, input: unknown) {
   return [service, operation, input] as const
@@ -723,10 +751,14 @@ export interface MutationOptionsResult<Input, Output> {
 export function createApi(client: RpcClient) {
   const ops = {
     instanceservice: createInstanceServiceOperations(client),
+    sessionservice: createSessionServiceOperations(client),
   }
   const keys = {
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
+    },
+    sessionservice: {
+      whoami: () => queryKey('sessionservice', 'whoami', undefined),
     },
   }
   return {
@@ -740,6 +772,16 @@ export function createApi(client: RpcClient) {
         }),
       },
     },
+    sessionservice: {
+      whoami: {
+        call: ops.sessionservice.whoami,
+        queryKey: keys.sessionservice.whoami,
+        queryOptions: (): QueryOptionsResult<Member> => ({
+          queryKey: keys.sessionservice.whoami(),
+          queryFn: ({ signal }) => ops.sessionservice.whoami({ signal }),
+        }),
+      },
+    },
   }
 }
 
@@ -749,5 +791,8 @@ export type Api = globalThis.ReturnType<typeof createApi>
 export const operationKeys = {
   instanceservice: {
     info: ['instanceservice', 'info'] as const,
+  },
+  sessionservice: {
+    whoami: ['sessionservice', 'whoami'] as const,
   },
 } as const

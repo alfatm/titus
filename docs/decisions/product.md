@@ -31,3 +31,30 @@ operator access needs no role, no setting and no screen. The cost: deleting anyt
 **Decision:** Owner decision. The interface is translated into English and Russian from the first screen.
 
 **Why:** adding a translation layer to finished screens costs more than starting with one.
+
+## D-010. Sign-in: one OIDC provider, sessions in the database (2026-12-17)
+
+**Problem:** members need to reach the workspace without Titus holding a second set of identities and passwords,
+and every request must know who is asking.
+
+**Decision:** Members sign in through the install's one configured OIDC provider. The account is keyed by the
+pair of issuer and the provider's stable subject, and its name, email and avatar are refreshed at every
+sign-in; there is no linking by e-mail, because no account exists before its first sign-in. Changing the
+issuer makes everyone new accounts — merging or migrating identities is the operator's job, not the
+software's — and no account can ever be taken over by a matching subject from another provider. Each
+successful sign-in mints a random session kept in the database as a hash, never as the token itself, and the
+browser holds the token in an HttpOnly, SameSite=Lax cookie (with the host-prefixed, `Secure` names under
+https). Its lifetime is one configuration value, counted from the sign-in itself rather than from the last
+activity: everyone signs in again once per period, even from a page they never closed. Both ends of the
+sign-in answer a page rather than a redirect, because proxies and TLS-terminating CDNs drop cookies set on
+redirects. Signing out deletes the row; a sign-out another site sends (the browser says so, or names another
+origin than the install's public address) is refused, so a foreign page cannot sign a member out.
+
+**Why:** a copy of the database then hands out no live session, and sign-out truly ends one. The cost: every
+guarded request reads the session store, a person who stays two lifetimes too long between visits types
+their password again, and the two pages are a flicker no redirect would have cost.
+
+**Rejected:** a signed stateless cookie — nothing to delete makes sign-out and the end of a lost device
+impossible; password accounts of Titus's own — the owner chose single sign-in (D-002); linking accounts by
+e-mail — there is no account to link before the first sign-in, and a provider that lets people set their own
+e-mail would hand accounts to whoever types one.

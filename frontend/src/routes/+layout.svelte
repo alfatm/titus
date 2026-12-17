@@ -4,7 +4,6 @@
 	import '../app.css';
 	import { queryClient } from '#lib/api/query-client';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import Shell from '#lib/shell/Shell.svelte';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -13,8 +12,8 @@
 	document.documentElement.lang = getLocale();
 </script>
 
+<!-- Only what every page needs, the sign-in page included: the shell and the session gate belong to the
+     `(app)` group, above. -->
 <QueryClientProvider client={queryClient}>
-	<Shell>
-		{@render children()}
-	</Shell>
+	{@render children()}
 </QueryClientProvider>

@@ -19,11 +19,13 @@ pub type Failure = ::treat::rpc::Failure<ErrorCode>;
 /// `@throws(codes: ...)` may only name a value listed here, so codes cannot be invented per operation. Values go on the
 /// wire verbatim, in lowercase.
 /// 
-/// The two codes below are returned by every operation, by the layers around a handler rather than by a handler, so no
-/// operation declares them and the generator refuses a registry that lacks either:
+/// The codes below are returned by the layers around a handler rather than by a handler, so no operation declares them.
+/// The generator refuses a registry that lacks either of the first two, which every operation can answer with:
 /// 
 /// - `invalid_body` — the input did not match the operation's input type.
 /// - `internal_error` — an unhandled failure on the server.
+/// - `unauthorized` — the session guard's answer to a request that came without a live session, before the operation's
+///   handler runs; it answers every guarded operation.
 /// 
 /// A code a domain adds later answers only from the operations that declare it in `@throws`.
 #[allow(non_camel_case_types, reason = "variants keep the SDL's spelling")]
@@ -36,6 +38,10 @@ pub enum ErrorCode {
     /// An unhandled failure on the server. Carries no domain payload.
     #[message("internal error")]
     internal_error,
+    /// No live session came with the request: the session guard's refusal, answered before the operation's handler
+    /// runs and shaped like every other failure's envelope.
+    #[message("not authenticated")]
+    unauthorized,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -50,6 +56,21 @@ pub struct InstanceInfo {
     pub version: String,
 }
 
+/// A member of the workspace: whoever signed in, as the sign-in last saw them.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct Member {
+    /// The member's id, stable across sign-ins.
+    pub id: uuid::Uuid,
+    /// The display name the identity provider sent at the last sign-in.
+    pub name: String,
+    /// The email the identity provider sent at the last sign-in, when it sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// The avatar URL the identity provider sent at the last sign-in, when it sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_url: Option<String>,
+}
+
 // Each set is one operation's `@throws`, plus the codes the runtime emits
 // before the operation runs. Anything else is a compile error at the handler.
 ::error_set::error_set! {
@@ -57,6 +78,13 @@ pub struct InstanceInfo {
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     InstanceServiceInfoCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `SessionService.whoami` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    SessionServiceWhoamiCodes := {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -109,6 +137,13 @@ pub mod operations {
             path: "/v1/api/instance/info",
             kind: Kind::Query,
             auth: Auth::Public,
+        },
+        Operation {
+            id: "sessionservice_whoami",
+            method: "POST",
+            path: "/v1/api/session/whoami",
+            kind: Kind::Query,
+            auth: Auth::Session,
         },
     ];
 

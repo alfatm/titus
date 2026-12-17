@@ -198,8 +198,8 @@ fn missing_required_claims_are_named_in_the_error() -> erris::Result<()> {
     Ok(())
 }
 
-/// The account's link is keyed by `sub`, so an empty one is no identity: refused as a missing one; a present one
-/// passes.
+/// The account is keyed by the issuer and `sub`, so an empty `sub` is no identity: refused as a missing one;
+/// a present one passes.
 #[test]
 fn an_empty_sub_is_refused_as_a_missing_one() -> erris::Result<()> {
     let mut pairs = base_pairs();
