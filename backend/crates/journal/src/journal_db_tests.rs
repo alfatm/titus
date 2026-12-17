@@ -145,6 +145,15 @@ async fn fifty_appends_racing_on_one_page_take_each_number_once() -> erris::Resu
     let numbers: Vec<i64> = (1..=50).collect();
     be::eq!(&seqs, &numbers, "numbers 1..=50 each exactly once")?;
 
+    // Racing appends wait on each other's head lock, so a time taken at the transaction's start would run
+    // backwards here. Mutation: `now()` instead of `clock_timestamp()` in the insert (caught with high
+    // probability, not on every run).
+    let records = be::ok!(edit_records(pool, page).await, "reading the rows with their times")?;
+    be::sure!(
+        records.iter().zip(records.iter().skip(1)).all(|(older, newer)| older.at_us <= newer.at_us),
+        "edit times follow their numbers"
+    )?;
+
     let loaded = be::ok!(journal.load(page).await, "loading after the race")?;
     be::len!(loaded, 50, "the load returns all fifty updates")?;
     let mut loaded: Vec<Vec<u8>> = loaded;
@@ -199,10 +208,6 @@ async fn sealing_moves_the_rows_into_an_object_the_index_describes() -> erris::R
     }
     let before = be::ok!(journal.load(page).await, "loading before the seal")?;
     let records = be::ok!(edit_records(pool, page).await, "reading the rows with their authors and times")?;
-    be::sure!(
-        records.iter().zip(records.iter().skip(1)).all(|(older, newer)| older.at_us <= newer.at_us),
-        "edit times follow their numbers"
-    )?;
 
     let answer = be::ok!(journal.seal(page).await, "the seal answers")?;
     let sealed = be::some!(answer, "the page's three edits were sealed")?;
@@ -421,8 +426,9 @@ async fn loads_before_during_and_after_a_seal_answer_the_same_history() -> erris
     // edits, and is then held at fetching the first run's object. The held seal commits before that fetch
     // passes: a load that read the rows lazily, after its fetches, would find them gone from `edits` and
     // absent from the index it read. (Both of the load's queries finish before the seal commits, so this
-    // test does not prove the snapshot; a commit landing between them is caught by the head check, which
-    // refuses the short walk — see `a_history_that_stops_short_of_its_head_is_refused`.)
+    // test does not prove the snapshot, and no test pins it. The snapshot keeps a commit landing between the
+    // load's queries invisible; without it the load would fail safe — a refusal (`Gap` or `Truncated`),
+    // also of a healthy page an append was committing to — never a shortened history.)
     let gate = be::ok!(store.hold_puts().await, "the test holds the store's put door")?;
     let mut put_arrivals = store.put_arrivals();
     let sealing_journal = Arc::clone(&journal);
@@ -684,5 +690,40 @@ async fn a_seal_over_a_hole_is_refused_and_moves_nothing() -> erris::Result<()> 
     be::empty!(&index, "no segment is indexed")?;
     let key = format!("pages/{page}/00000000000000000001-00000000000000000003.seg");
     be::none!(store.object(&key), "and no object was written")?;
+    Ok(())
+}
+
+/// The seal's walk starts right after the last sealed edit, not at its own first row: with 1..=2 sealed and
+/// row 3 lost by hand, a run 4..=5 does not continue the history and is refused before any object is written.
+/// Mutation: starting the walk at the run's own first number — 4..=5 is sealed over the hole.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_seal_that_does_not_continue_the_sealed_history_is_refused() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let store = Arc::new(TestStore::new());
+    let journal = journal(pool, Arc::clone(&store), TWO_PER_SEAL);
+
+    let page = PageId::generate();
+    for n in 1..=3u8 {
+        be::ok!(journal.append(page, author, &blob(n, 10)).await, "an append answers")?;
+    }
+    let answer = be::ok!(journal.seal(page).await, "the first seal answers")?;
+    be::some!(answer, "1..=2 is sealed")?;
+    sqlx::query("DELETE FROM edits WHERE page_id = $1 AND seq = 3").bind(page.0).execute(pool).await?;
+    for n in 4..=5u8 {
+        be::ok!(journal.append(page, author, &blob(n, 10)).await, "an append answers")?;
+    }
+
+    let report = be::err!(journal.seal(page).await, "a seal of 4..=5 after the lost 3")?;
+    be::sure!(
+        matches!(report.unwrap_ref::<Error>(), Some(Error::Gap { expected: 3, found: 4, .. })),
+        "…names the hole after the sealed run, got {report:?}"
+    )?;
+    let key = format!("pages/{page}/00000000000000000004-00000000000000000005.seg");
+    be::none!(store.object(&key), "no object was written")?;
+    let index = be::ok!(segment_rows(pool, page).await, "asking the index after the refusal")?;
+    be::len!(index, 1, "only the first run is indexed")?;
     Ok(())
 }

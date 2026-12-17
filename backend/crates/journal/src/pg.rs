@@ -121,22 +121,29 @@ impl<S: ObjectStore> PgJournal<S> {
         let conn = self.pool.acquire().await?;
         let lock = PgAdvisoryLock::new(seal_lock_name(page));
         let mut page_lock = lock.acquire(conn).await?;
+        // Every answer, a refusal included, lets the lock go before it returns. A dropped guard would only
+        // queue the unlock, flushed when the pool tests the connection on its way back, in a task of its own;
+        // releasing here keeps the unlock before the answer. A failed transaction inside has already queued
+        // its rollback, which runs first.
+        let outcome = self.seal_locked(&mut page_lock, page).await;
+        page_lock.release_now().await?;
+        outcome
+    }
 
-        let rows = oldest_unsealed(&mut page_lock, page, self.limits.max_segment_bytes).await?;
+    /// [`seal`](Self::seal)'s work, on the connection that holds the page's lock.
+    async fn seal_locked(&self, conn: &mut PgConnection, page: PageId) -> erris::Result<Option<Sealed>> {
+        let rows = oldest_unsealed(conn, page, self.limits.max_segment_bytes).await?;
         let bounds = match (rows.first(), rows.last()) {
             (Some(first), Some(last)) => Some((first.seq, last.seq)),
             _ => None,
         };
         let Some((first_seq, last_seq)) = bounds else {
-            // Nothing unsealed: let the lock go and say so.
-            page_lock.release_now().await?;
             return Ok(None);
         };
 
         // The run must start right after the page's last sealed edit and run without a hole: rows the walk
         // refuses stay where they are, for an operator to look at.
-        let sealed_through: Option<i64> =
-            sqlx::query_scalar(SEALED_THROUGH).bind(page.0).fetch_one(&mut *page_lock).await?;
+        let sealed_through: Option<i64> = sqlx::query_scalar(SEALED_THROUGH).bind(page.0).fetch_one(&mut *conn).await?;
         let mut expected = sealed_through.unwrap_or(0).checked_add(1).ok_or_report("the sealed run passes bigint")?;
         for row in &rows {
             let advanced = walk(expected, row.seq, page)?;
@@ -162,7 +169,7 @@ impl<S: ObjectStore> PgJournal<S> {
 
         // One transaction on the locked connection: the index row and the delete stand and fall together,
         // so no edit ever sits in neither place.
-        let mut tx = page_lock.begin().await?;
+        let mut tx = conn.begin().await?;
         sqlx::query(SEAL_INSERT_SEGMENT)
             .bind(page.0)
             .bind(first_seq)
@@ -185,9 +192,8 @@ impl<S: ObjectStore> PgJournal<S> {
                  the transaction is rolled back"
             ));
         }
+        // The lock is let go only after this commit: until it is through, this seal's rows are owed to it.
         tx.commit().await?;
-        // Only now the lock: until the commit is through, this seal's rows are still owed to it.
-        page_lock.release_now().await?;
         Ok(Some(Sealed { first_seq, last_seq, object_key: key }))
     }
 
