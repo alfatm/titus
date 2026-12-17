@@ -30,5 +30,15 @@
 	"editor_code_plain": "plain text",
 	"editor_hint_image": "Image",
 	"editor_hint_file": "File",
-	"editor_hint_page": "Page"
+	"editor_hint_page": "Page",
+
+	"page_status_connecting": "Connecting…",
+	"page_status_saved": "Saved",
+	"page_status_saving": "Saving…",
+	"page_status_offline": "Offline. Edits are kept in this tab while it stays open.",
+	"page_status_signed_out": "Signed out. Sign in in a new tab, then reconnect.",
+	"page_status_gone": "This page is in the trash or deleted. Edits made here are not saved.",
+	"page_status_refused": "The server refused an edit (code {code}). It stays only in this tab: copy what you need.",
+	"page_reconnect": "Reconnect",
+	"page_leave_confirm": "Some edits are not saved yet. Leave anyway?"
 }

@@ -30,5 +30,15 @@
 	"editor_code_plain": "обычный текст",
 	"editor_hint_image": "Изображение",
 	"editor_hint_file": "Файл",
-	"editor_hint_page": "Страница"
+	"editor_hint_page": "Страница",
+
+	"page_status_connecting": "Подключение…",
+	"page_status_saved": "Сохранено",
+	"page_status_saving": "Сохранение…",
+	"page_status_offline": "Нет связи. Правки хранятся в этой вкладке, пока она открыта.",
+	"page_status_signed_out": "Сессия закончилась. Войдите в новой вкладке и переподключитесь.",
+	"page_status_gone": "Страница в корзине или удалена. Правки здесь не сохранятся.",
+	"page_status_refused": "Сервер не принял правку (код {code}). Она есть только в этой вкладке: скопируйте нужное.",
+	"page_reconnect": "Переподключиться",
+	"page_leave_confirm": "Часть правок ещё не сохранена. Всё равно уйти?"
 }

@@ -1,6 +1,6 @@
 // Keeps one `Y.Doc` in step with the page's room over the co-editing wire (`wire.ts`, and the server's
-// `backend/crates/collab/src/wire.rs`, which is the contract). No UI here: the page route of the next
-// lane mounts this and shows its status.
+// `backend/crates/collab/src/wire.rs`, which is the contract). No UI here: the page route mounts this
+// through `live-page.svelte.ts` and shows its status.
 //
 // The rule this holds — never lose an edit — is D-013: **the doc is the truth**. Every local edit joins
 // it the moment it is made, and `unacked` lists the local updates no `Stored` has covered yet, kept
@@ -259,6 +259,11 @@ export class CollabProvider {
 		};
 		// `onerror` always runs before the `close` that follows it, which decides what happens next.
 		socket.onerror = () => {};
+	}
+
+	/** Whether a local edit is waiting for a `Stored`: kept, queued or in flight. */
+	hasUnsaved(): boolean {
+		return this.unacked.length > 0 || this.inFlight !== null;
 	}
 
 	/** What an ended attempt means: stop with a named status, or schedule the next attempt. */

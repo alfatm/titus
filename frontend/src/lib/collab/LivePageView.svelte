@@ -1,0 +1,104 @@
+<!--
+	One open page: the live document of `id` in this tab (D-013). The editor appears only after the
+	first `Synced` — an empty one that fills a second later invites typing the page again — and once
+	shown it stays shown, whatever the status. The status line above it names where the edits stand;
+	leaving with unsaved ones warns: a `leave` navigation is cancelled so the browser asks natively,
+	an in-app one asks through the confirm. A new id is a new page: the route keys this view by id,
+	and leaving the view destroys the provider.
+-->
+<script lang="ts">
+	import { beforeNavigate } from '$app/navigation';
+	import { onDestroy } from 'svelte';
+
+	import * as m from '#lib/paraglide/messages.js';
+	import PageEditor from '#lib/editor/PageEditor.svelte';
+	import { leaveBlocked, LivePage } from './live-page.svelte';
+	import type { CollabStatus } from './provider';
+	import type { LivePageDeps } from './live-page.svelte';
+
+	let { id, deps }: { id: string; deps?: LivePageDeps } = $props();
+
+	// Deliberately bound to the initial `id` and `deps`: a new id is a new page — the route remounts
+	// this view under `{#key}` — and the deps stand for the life of the connection.
+	// svelte-ignore state_referenced_locally
+	const live = new LivePage(id, deps);
+	onDestroy(() => live.destroy());
+
+	/** The tab's title: the document's, or the placeholder while it is empty, kept live. */
+	const headTitle = $derived(live.title === '' ? m.editor_ph_title() : live.title);
+
+	/** The way back for a sign-in opened in a new tab: this page's own path. */
+	const signInHref = $derived(`/sign-in?return_to=${encodeURIComponent(`/p/${id}`)}`);
+
+	beforeNavigate((navigation) => {
+		const blocked = leaveBlocked(live.unsaved(), navigation.type, () =>
+			confirm(m.page_leave_confirm())
+		);
+		if (blocked) navigation.cancel();
+	});
+
+	/** The status line's text, one message per status; `refused` names the server's code. */
+	function statusLine(status: CollabStatus): string {
+		switch (status.kind) {
+			case 'connecting':
+				return m.page_status_connecting();
+			case 'synced':
+				return m.page_status_saved();
+			case 'saving':
+				return m.page_status_saving();
+			case 'offline':
+				return m.page_status_offline();
+			case 'signed-out':
+				return m.page_status_signed_out();
+			case 'gone':
+				return m.page_status_gone();
+			case 'refused':
+				return m.page_status_refused({ code: status.code });
+		}
+	}
+</script>
+
+<svelte:head>
+	<title>{headTitle}</title>
+</svelte:head>
+
+<p class="status" role="status">
+	{statusLine(live.status)}
+	{#if live.status.kind === 'signed-out'}
+		<a class="sign-in" href={signInHref} target="_blank" rel="noopener">{m.signin_button()}</a>
+		<button class="reconnect" type="button" onclick={() => live.reconnect()}>{m.page_reconnect()}</button>
+	{/if}
+</p>
+
+{#if live.ready}
+	<PageEditor model={live.model} undo={live.undo} />
+{/if}
+
+<style>
+	/* offidia's faint tone: one quiet line above the title, nothing to click unless the session died. */
+	.status {
+		max-width: 780px;
+		margin: 0 auto;
+		padding: 12px 72px 0;
+		color: var(--faint);
+		font-size: 13.5px;
+		font-family: var(--font);
+	}
+
+	.sign-in {
+		margin-inline-start: 8px;
+		color: inherit;
+		text-decoration: underline;
+	}
+
+	.reconnect {
+		margin-inline-start: 8px;
+		padding: 2px 10px;
+		font: inherit;
+		color: var(--fg);
+		background: var(--hover);
+		border: none;
+		border-radius: 5px;
+		cursor: pointer;
+	}
+</style>
