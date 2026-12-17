@@ -150,9 +150,8 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 		if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
 			return onMoveBy(ctx, event);
 		// offidia :74-80 — the inline format keys, every one of them prevented in a text block.
-		// offidia ran `execCommand('strikeThrough')` for S/X; this lane uses the same toggle for
-		// all three, as the owner ruled: execCommand's DOM and caret are the browser's own, not
-		// one `structural` step the undo can re-anchor.
+		// offidia ran `execCommand('strikeThrough')` for S/X; the one toggle serves all three here, so
+		// the three keys wrap, unwrap and anchor their undo step the same way.
 		if (v.type !== 'code') {
 			const k = event.key.toLowerCase();
 			if (k === 'e' && !event.shiftKey) {
@@ -177,10 +176,14 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	if (!TEXT_TYPES.has(v.type) && v.type !== 'code') return false;
 	// offidia :85 — a Backspace right after an auto-replace takes it back; any other key ends that
 	// chance (and a fired Backspace forgets too, inside `undoAutoReplace`).
-	if (event.key !== 'Backspace') forgetAutoReplace();
-	else if (undoAutoReplace(ctx)) {
-		event.preventDefault();
-		return true;
+	if (event.key !== 'Backspace') {
+		forgetAutoReplace();
+	} else {
+		const undone = undoAutoReplace(ctx);
+		if (undone) {
+			event.preventDefault();
+			return true;
+		}
 	}
 	switch (event.key) {
 		case 'Enter':

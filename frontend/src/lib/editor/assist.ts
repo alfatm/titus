@@ -14,6 +14,8 @@
 // re-syncs its DOM from the stored (sanitised) string — a selection the step restored is re-set
 // after that, over the plain-text range it spanned, since the re-sync builds fresh nodes.
 
+import * as Y from 'yjs';
+
 import { caretOffset, setCaret } from './caret';
 import type { PageModel } from './model/page';
 import { TEXT_TYPES } from './model/schema';
@@ -46,8 +48,9 @@ const MD_RULES: ReadonlyArray<{ re: RegExp; type: BlockType; checked?: true }> =
 	{ re: /^(---|\*\*\*)$/, type: 'divider' }
 ];
 
-/** offidia's `AUTO_TEXT` (edit-autoreplace-emoji.js:4), in its order: a fully typed `<->` reaches `↔`
- * through `<-` → `←` and then `←>` → `↔`; no rule of this order ever leaves a `<→` behind. */
+/** offidia's `AUTO_TEXT` (edit-autoreplace-emoji.js:4), in its order: typed key by key, `<->` reaches `↔`
+ * through `<-` → `←` and then `←>` → `↔`; a `<->` that stands whole in the text (`<-`, Backspace, `>`) needs
+ * `<->` tried before `->`, or it would become `<→`. */
 const AUTO_TEXT: ReadonlyArray<readonly [string, string]> = [
 	['<->', '↔'],
 	['←>', '↔'],
@@ -57,9 +60,10 @@ const AUTO_TEXT: ReadonlyArray<readonly [string, string]> = [
 	['--', '—']
 ];
 
-/** The replacement Backspace may still take back (offidia's `lastAuto`, minus its `rev`: any key but
- * Backspace, and the next replacement, end its chance here). */
-let lastAuto: { id: string; offset: number } | null = null;
+/** The replacement Backspace may still take back (offidia's `lastAuto`), with the page as it stood right
+ * after it — offidia's `rev`: a Backspace undoes only while nothing on the page has changed since, or the undo
+ * would take back whatever step came later (a type change, a move, typing in the title). */
+let lastAuto: { id: string; offset: number; after: Y.Snapshot } | null = null;
 
 /** The text node and offset the plain-text `offset` points at inside `el` (offidia's `pointAt`,
  * core-caret.js:25-29), rest at the element's end past the last character. */
@@ -123,7 +127,7 @@ function markdownLineStart(ctx: AssistCtx): boolean {
 			model.setText(id, el.innerHTML);
 			model.convert(id, rule.type);
 			if (rule.checked === true) model.set(id, { checked: true });
-			if (rule.type === 'divider') newId = model.insert({ after: id }, [{ type: 'p', indent: v.indent }])[0] ?? '';
+			if (rule.type === 'divider') newId = model.insert({ after: id }, [{ type: 'p', indent: 0 }])[0] ?? '';
 		});
 		if (rule.type === 'divider') {
 			if (newId !== '') nav.focus(newId, 0);
@@ -162,8 +166,9 @@ function autoReplace(ctx: AssistCtx): boolean {
 	// The step's observer re-syncs the block from the stored string, and the browser's own restore
 	// maps the caret to the same place right after the replacement; this keeps the placement in the
 	// assist's own hands, and `setCaret` is idempotent either way.
-	lastAuto = { id, offset: offset - from.length + to.length };
-	setCaret(el, lastAuto.offset);
+	const at = offset - from.length + to.length;
+	lastAuto = { id, offset: at, after: Y.snapshot(model.doc) };
+	setCaret(el, at);
 	return true;
 }
 
@@ -178,6 +183,8 @@ export function undoAutoReplace(ctx: AssistCtx): boolean {
 	if (a.id !== ctx.id) return false;
 	const r = collapsedRange(ctx.el);
 	if (r === undefined || caretOffset(ctx.el) !== a.offset) return false;
+	const now = Y.snapshot(ctx.model.doc);
+	if (!Y.equalSnapshots(now, a.after)) return false;
 	const restore = ctx.undo.undo();
 	if (restore !== undefined && restore !== null && 'caret' in restore) {
 		ctx.nav.focus(restore.caret.id, restore.caret.offset);
@@ -228,7 +235,8 @@ export function toggleInline(ctx: AssistCtx, tag: 'code' | 's' | 'mark'): void {
 	const hit = insideTag(el, tag);
 	const r = sel.getRangeAt(0);
 	if (hit === null && r.collapsed) return; // nothing to change, and no step for it
-	if (!el.contains(r.endContainer)) return; // a selection reaching out of this block is not ours
+	// a selection reaching out of this block, at either end, is not ours
+	if (!el.contains(r.startContainer) || !el.contains(r.endContainer)) return;
 	const start = caretOffset(el);
 	const pre = document.createRange();
 	pre.selectNodeContents(el);

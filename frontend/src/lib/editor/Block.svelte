@@ -233,7 +233,10 @@
 			const node = txt;
 			const type = model.block(id)?.type;
 			if (node !== null && type !== undefined && TEXT_TYPES.has(type)) {
-				if (afterTextInput({ model, undo, nav, id, el: node })) return;
+				// A conversion or replacement is a step of its own, and the block's observer re-syncs the DOM
+				// from what that step stored: the check below has nothing left to find.
+				const changed = afterTextInput({ model, undo, nav, id, el: node });
+				if (changed) return;
 			}
 		}
 		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.

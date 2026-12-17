@@ -199,6 +199,39 @@ describe('auto-replace', () => {
 		await second.user.keyboard('=>');
 		await vi.waitFor(() => expect(second.ed.model.block(second.a)?.html).toBe('⇒'));
 		expect(caretState()).toEqual([second.a, 1]);
+
+		// A whole `<->` in the text: `<-` replaced, Backspace brings `<-` back, then `>`. Mutation caught:
+		// `->` tried before `<->`, which would leave `<→`.
+		const third = await emptyP();
+		await third.user.keyboard('<-');
+		await vi.waitFor(() => expect(third.ed.model.block(third.a)?.html).toBe('←'));
+		await third.user.keyboard('{Backspace}');
+		await vi.waitFor(() => expect(third.ed.model.block(third.a)?.html).toBe('&lt;-'));
+		await third.user.keyboard('>');
+		await vi.waitFor(() => expect(third.ed.model.block(third.a)?.html).toBe('↔'));
+	});
+
+	it('a Backspace after another change on the page deletes a character and undoes nothing else', async () => {
+		// Mutation caught: the page-unchanged check dropped — the Backspace's undo would take back the
+		// type change made after the replacement, or the whole typing run once Ctrl+Z had already
+		// taken the replacement back.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('a->');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a→'));
+		await user.keyboard('{Control>}{Alt>}1{/Alt}{/Control}');
+		await vi.waitFor(() => expect(ed.model.block(a)?.type).toBe('h1'));
+		await user.keyboard('{Backspace}');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a'));
+		expect(ed.model.block(a)?.type).toBe('h1');
+
+		const second = await emptyP();
+		await second.user.keyboard('ab->');
+		await vi.waitFor(() => expect(second.ed.model.block(second.a)?.html).toBe('ab→'));
+		await second.user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(second.ed.model.block(second.a)?.html).toBe('ab-&gt;'));
+		setCaret(second.ed.txt(second.a), 3); // after the `-`: the offset the replacement left
+		await second.user.keyboard('{Backspace}');
+		await vi.waitFor(() => expect(second.ed.model.block(second.a)?.html).toBe('ab&gt;'));
 	});
 
 	it('the leading -- waits for the third dash; a-- still takes its em dash', async () => {
@@ -320,6 +353,7 @@ describe('the inline format keys', () => {
 		await tick();
 		expect(ev.defaultPrevented).toBe(true);
 		expect(shape(ed.model)).toEqual([['p', '', 0]]);
+		expect(el.querySelector('code')).toBeNull();
 		expect(ed.undo.canUndo()).toBe(false);
 	});
 
@@ -373,6 +407,7 @@ describe('the IME', () => {
 		const { ed, a } = await emptyP();
 		const el = ed.txt(a);
 		el.textContent = '# ';
+		setCaret(el, 2); // the caret at the match's end, where a conversion would fire
 		el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
 		el.dispatchEvent(
 			new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '# ', isComposing: true })
