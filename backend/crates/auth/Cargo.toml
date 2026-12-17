@@ -1,0 +1,22 @@
+[package]
+name = "auth"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+blake3 = { workspace = true }
+erris = { workspace = true }
+getrandom = { workspace = true }
+model = { workspace = true }
+oidc = { workspace = true }
+sqlx = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+testkit = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

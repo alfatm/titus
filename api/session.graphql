@@ -1,0 +1,31 @@
+"""
+A UUID: 16 bytes, on the wire as the hyphenated lower-case hex, `00000000-0000-0000-0000-000000000000`.
+"""
+scalar UUID
+
+"""
+The caller's own session: who the sign-in behind a request belongs to. Session-guarded through and through —
+without a live session cookie not even this one answer is given (docs/API-STYLE.md).
+"""
+type SessionService @service @version(n: 1) @auth(require: session) {
+    "The member behind the caller's session: what a signed-in browser is called and how it looks."
+    whoami: Member!
+        @query
+        @rpc(path: "/api/session/whoami")
+        @throws(codes: [])
+}
+
+"""A member of the workspace: whoever signed in, as the sign-in last saw them."""
+type Member {
+    "The member's id, stable across sign-ins."
+    id: UUID!
+
+    "The display name the identity provider sent at the last sign-in."
+    name: String!
+
+    "The email the identity provider sent at the last sign-in, when it sent one."
+    email: String
+
+    "The avatar URL the identity provider sent at the last sign-in, when it sent one."
+    pictureUrl: String
+}

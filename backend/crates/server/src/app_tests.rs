@@ -16,9 +16,27 @@ fn closed_port_pool() -> erris::Result<sqlx::PgPool> {
     db::connect_lazy(&config)
 }
 
+/// The [`svc::State`] the router needs, aimed at the closed-port pool and a provider that is configured but
+/// never asked: building a provider fetches nothing, so this compiles and boots without a network.
+fn closed_port_state() -> erris::Result<svc::State> {
+    let provider = oidc::Provider::configure(oidc::OidcConfig {
+        issuer: "http://127.0.0.1:1/issuer".to_string(),
+        client_id: "titus".to_string(),
+        client_secret: None,
+        redirect_url: "http://127.0.0.1:5173/v1/auth/callback".to_string(),
+        token_endpoint_auth_method: None,
+    })?;
+    Ok(svc::State {
+        pool: closed_port_pool()?,
+        provider,
+        cookies: svc::Cookies::for_public_url("http://127.0.0.1:5173"),
+        session_hours: 336,
+    })
+}
+
 async fn send(build: Request<Body>) -> erris::Result<(StatusCode, String)> {
-    let pool = be::ok!(closed_port_pool(), "a lazy pool opens without a database")?;
-    let answer = router(pool).oneshot(build).await;
+    let state = be::ok!(closed_port_state(), "a lazy state opens without a database or a provider")?;
+    let answer = router(state).oneshot(build).await;
     let response = be::some!(answer.ok(), "the router answers")?;
     let status = response.status();
     let bytes = be::ok!(axum::body::to_bytes(response.into_body(), usize::MAX).await, "the body arrives")?;
