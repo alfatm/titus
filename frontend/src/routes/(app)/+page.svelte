@@ -1,11 +1,20 @@
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
+	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
+
+	// The same tree query the sidebar reads: this column only needs to know whether any page stands.
+	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
+	const hasPages = $derived(Array.isArray(tree.data) && tree.data.length > 0);
 </script>
 
-<!-- offidia's reading column, holding the one line this workspace has: no page exists yet, so there is nothing to
-     open. The tree and the page that opens from it come with the API. -->
+<!-- offidia's reading column: with pages it points at the tree in the sidebar, and with none it says so. -->
 <article class="page">
-	<p class="empty">{m.shell_pages_empty()}</p>
+	{#if hasPages}
+		<p class="empty">{m.home_pick_page()}</p>
+	{:else}
+		<p class="empty">{m.shell_pages_empty()}</p>
+	{/if}
 </article>
 
 <style>

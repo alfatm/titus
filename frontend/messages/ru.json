@@ -18,6 +18,12 @@
 	"signin_error_oidc": "Вход не завершился. Попробуйте ещё раз.",
 	"signin_error_provider": "Служба входа сейчас недоступна.",
 
+	"tree_section_pages": "Страницы",
+	"tree_new_page": "Новая страница",
+	"tree_add_inside": "Добавить страницу внутрь",
+	"tree_move_to_trash": "Переместить в корзину",
+	"home_pick_page": "Выберите страницу слева или создайте новую.",
+
 	"editor_ph_title": "Без названия",
 	"editor_ph_paragraph": "Введите «/» для команд",
 	"editor_ph_heading1": "Заголовок 1",
