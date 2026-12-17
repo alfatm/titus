@@ -7,5 +7,11 @@
 	"shell_pages_empty": "No pages yet",
 	"shell_theme_switch_light": "Switch to light theme",
 	"shell_theme_switch_dark": "Switch to dark theme",
-	"shell_workspace_version": "Titus {version}"
+	"shell_workspace_version": "Titus {version}",
+	"shell_sign_out": "Sign out",
+	"session_server_unreachable": "Could not reach the server.",
+	"session_try_again": "Try again",
+	"signin_button": "Sign in",
+	"signin_error_oidc": "Sign-in did not complete. Try again.",
+	"signin_error_provider": "The sign-in service cannot be reached right now."
 }

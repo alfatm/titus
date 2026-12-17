@@ -4,17 +4,23 @@
 	fixed sidebar button of `Shell.svelte` sits, a scrolling middle that will hold the page tree, and the workspace name
 	at the bottom, over a hairline of its own.
 
-	Today the middle holds one empty-state line: the page tree arrives with the API. The button at the workspace name is
-	the appearance flip, offidia's theme switch; the ⋯ menu that carries it in offidia waits for the actions it would
-	offer. The name carries the server's version in its `title` once the query answers; while the answer is unknown or
-	failed, it carries none — a missing version is not worth a broken corner.
+	Today the middle holds one empty-state line: the page tree arrives with the API. The buttons at the foot are the
+	member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries them in offidia waits
+	for the actions it would offer. The name carries the server's version in its `title` once the query answers;
+	while the answer is unknown or failed, it carries none — a missing version is not worth a broken corner.
+
+	The member row above the workspace belongs to the session gate: the sidebar under it shows who is signed in,
+	and a sign-out POST ends that session at the server. The row follows the gate's latest answer, and drops out
+	for the moment sign-out clears the cache while the gate takes the page down.
 -->
 <script lang="ts">
-	import { createQuery } from '@tanstack/svelte-query';
-	import { Moon, Sun } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { LogOut, Moon, Sun } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
+	import { useMember } from '#lib/session/session.svelte';
 	import { theme } from '#lib/theme/theme.svelte';
 
 	let { hidden = false }: { hidden?: boolean } = $props();
@@ -22,12 +28,47 @@
 	let dark = $derived(theme.current === 'dark');
 	let switchLabel = $derived(dark ? m.shell_theme_switch_light() : m.shell_theme_switch_dark());
 
+	// The context is only readable while the component initialises; its `member` is read where it renders, so a
+	// refetched name or picture shows.
+	const session = useMember();
+	let member = $derived(session.member);
+	// The first character, a whole emoji included; a blank name still shows a mark rather than an empty circle.
+	let initial = $derived(Array.from(member?.name.trim() ?? '')[0]?.toUpperCase() ?? '?');
+	// A picture that fails to load gives way to the initial, not a broken image; a new address gets its own try.
+	let failedPicture = $state<string | null | undefined>();
+
 	// The public answer of the instance this shell runs against; a failed query leaves `data` unset, which is the
 	// same look as "not answered yet": no title.
 	const instance = createQuery(() => api.instanceservice.info.queryOptions());
 	let versionTitle = $derived(
 		instance.data ? m.shell_workspace_version({ version: instance.data.version }) : undefined
 	);
+
+	const queryClient = useQueryClient();
+
+	/**
+	 * End the session at the server, forget everything it answered, and stand at the sign-in page. The bare
+	 * `fetch` is the one the page is on: same origin, credentials default — the session cookie rides along, and
+	 * that is what lets the server delete the session this browser belongs to.
+	 *
+	 * A failed sign-out says nothing and changes nothing: the session is probably still live, the member is who
+	 * they were, and the button is where they left it — trying again needs no explaining.
+	 */
+	async function signOut(): Promise<void> {
+		try {
+			const response = await fetch('/v1/auth/sign-out', { method: 'POST' });
+			if (!response.ok) {
+				// Nothing for the member to act on, but a trace for whoever looks: a 403 here usually means the
+				// page's origin is not the one the server is configured with.
+				console.warn(`sign-out refused: ${response.status}`);
+				return;
+			}
+		} catch {
+			return;
+		}
+		queryClient.clear();
+		void goto('/sign-in');
+	}
 </script>
 
 <aside class="sidebar" class:hidden aria-label={m.shell_sidebar_label()}>
@@ -35,6 +76,32 @@
 	<div class="side-scroll">
 		<p class="side-empty">{m.shell_pages_empty()}</p>
 	</div>
+	{#if member}
+		<div class="member">
+			{#if member.picture_url && member.picture_url !== failedPicture}
+				<img
+					class="avatar"
+					src={member.picture_url}
+					alt=""
+					referrerpolicy="no-referrer"
+					onerror={() => (failedPicture = member?.picture_url)}
+				/>
+			{:else}
+				<span class="avatar initial" aria-hidden="true">{initial}</span>
+			{/if}
+			<span class="member-name">{member.name}</span>
+			<div class="ws-actions">
+				<Button
+					class="grid h-7 w-[26px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--muted)] hover:bg-[color:var(--hover)]"
+					onclick={() => void signOut()}
+					title={m.shell_sign_out()}
+					aria-label={m.shell_sign_out()}
+				>
+					<LogOut size={16} />
+				</Button>
+			</div>
+		</div>
+	{/if}
 	<div class="ws">
 		<span class="ws-name" title={versionTitle}>{m.shell_workspace_name()}</span>
 		<div class="ws-actions">
@@ -110,6 +177,42 @@
 	.side-empty {
 		padding: 8px;
 		color: var(--faint);
+	}
+
+	/* The member above the workspace: their face or initial, their name, and the door out. */
+	.member {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex: none;
+		padding: 6px 8px 6px 12px;
+		border-top: 1px solid var(--line);
+	}
+
+	/* 20px round, offidia's avatar size: the photo the provider sent, or the initial over its hover tone. */
+	.avatar {
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		flex: none;
+		object-fit: cover;
+	}
+
+	.initial {
+		display: grid;
+		place-items: center;
+		background: var(--hover);
+		color: var(--muted);
+		font-size: 11px;
+		font-weight: 600;
+	}
+
+	.member-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		padding: 6px 2px;
 	}
 
 	/* The workspace at the foot: its name, and the actions beside it. */
