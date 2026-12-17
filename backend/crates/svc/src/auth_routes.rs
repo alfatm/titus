@@ -50,7 +50,7 @@ pub(crate) fn router(state: State) -> Router {
 /// - no control characters, and the length capped: the value lands in a header and in HTML.
 ///
 /// `starts_with`, never indexing: a multi-byte first character would panic at a non-char boundary.
-pub fn safe_return_to(raw: &str) -> &str {
+pub(crate) fn safe_return_to(raw: &str) -> &str {
     if raw.is_empty() || raw.len() > RETURN_TO_MAX_LEN {
         return DEFAULT_RETURN;
     }
@@ -257,10 +257,19 @@ fn redirect(location: &str, set_cookie: Option<&str>) -> Response {
 }
 
 /// One `Set-Cookie` header. The values are built from constants and base64url tokens, so a refused
-/// `HeaderValue` can only be a bug; dropping the header fails the sign-in visibly rather than poisoning it.
+/// `HeaderValue` can only be a bug; the warning names it and dropping the header fails the sign-in
+/// visibly rather than poisoning it.
 fn append_cookie(response: &mut Response, cookie: &str) {
-    if let Ok(value) = HeaderValue::from_str(cookie) {
-        response.headers_mut().append(header::SET_COOKIE, value);
+    let value = HeaderValue::from_str(cookie);
+    match value {
+        Ok(value) => {
+            response.headers_mut().append(header::SET_COOKIE, value);
+        }
+        // The name only: a value the header refused could still be a live session token, and no log line
+        // prints one.
+        Err(err) => {
+            tracing::warn!(error = ?err, cookie_name = ?cookie.split('=').next(), "a Set-Cookie value was refused; the sign-in fails visibly");
+        }
     }
 }
 
