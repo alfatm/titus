@@ -373,7 +373,9 @@ export class CollabProvider {
 		this.live = true;
 		this.attempt = 0;
 		this.resolveSynced();
-		if (roomHoldsAll(this.doc, update, state)) {
+		this.syncOverLimit = false;
+		const holdsAll = roomHoldsAll(this.doc, update, state);
+		if (holdsAll) {
 			// Every clock and every deletion of this doc is the room's already — including any edit the
 			// room stored without ever getting to answer `Stored`. There is nothing to send.
 			this.unacked = [];
@@ -386,8 +388,17 @@ export class CollabProvider {
 			this.sendEdit(diff, this.unacked.length);
 			return;
 		}
+		if (this.unacked.length === 0) {
+			// Over the limit with nothing of this tab's own to send in pieces: the room lacks what it once
+			// stored (a restored backup). Say so rather than wait in `connecting` for nothing.
+			this.stopWith({ kind: 'refused', code: 1009 });
+			this.live = false;
+			const socket = this.socket;
+			if (socket !== null) socket.close(1000);
+			return;
+		}
 		// The whole difference is over the limit — an afternoon offline. Every edit in it is small, so
-		// the kept updates go in pieces instead; only if even the head cannot fit does `flush` stop.
+		// the kept updates go in runs that fit instead; only if even the head cannot fit does `flush` stop.
 		this.syncOverLimit = true;
 		this.flush();
 	}
@@ -409,10 +420,11 @@ export class CollabProvider {
 			this.sendEdit(merged, this.unacked.length);
 			return;
 		}
-		const head = this.unacked[0];
-		if (head.length <= MAX_UPDATE_BYTES) {
-			// The merge is too big but this one fits: it goes, the rest wait their turn.
-			this.sendEdit(head, 1);
+		const run = this.longestFittingRun();
+		if (run !== null) {
+			// The whole merge is too big: the longest run from the head that fits goes, the rest wait their
+			// turn — one keystroke per `Edit` would leave a long offline stretch saving for minutes.
+			this.sendEdit(run.merged, run.count);
 			return;
 		}
 		if (!this.syncOverLimit) {
@@ -431,6 +443,26 @@ export class CollabProvider {
 		this.live = false;
 		const socket = this.socket;
 		if (socket !== null) socket.close(1000);
+	}
+
+	/** The longest run from the head of `unacked` whose merge fits, found by halving: merging is the
+	 * costly part, so thousands of kept keystrokes cost a dozen merges. Null when even the head alone is
+	 * over the limit. Called only when the whole list does not fit. */
+	private longestFittingRun(): { merged: Uint8Array; count: number } | null {
+		let fits: { merged: Uint8Array; count: number } | null = null;
+		let lo = 0;
+		let hi = this.unacked.length - 1;
+		while (lo < hi) {
+			const mid = Math.ceil((lo + hi) / 2);
+			const merged = Y.mergeUpdates(this.unacked.slice(0, mid));
+			if (merged.length <= MAX_UPDATE_BYTES) {
+				lo = mid;
+				fits = { merged, count: mid };
+			} else {
+				hi = mid - 1;
+			}
+		}
+		return fits;
 	}
 
 	/** Send one `Edit`, in flight until the `Stored` that covers `covers` entries of `unacked` arrives. */

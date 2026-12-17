@@ -115,7 +115,7 @@ own updates — every local edit it has made — until the server answers that i
 handshake the server states what the room holds, and the tab sends only what the room lacks: nothing when the
 room already holds everything the tab has (every clock and every deletion of it), otherwise the difference as
 one update; and when that difference is over the server's 1 MiB limit — an afternoon offline — the kept
-updates go in their original pieces, one per answer, each within the limit. At most one update is in flight at
+updates go in the longest runs that fit the limit, one run per answer. At most one update is in flight at
 a time, and the next goes only when the server answers that it stored the last.
 
 **Why:** the rule needs no knowledge of what the server kept — resending bytes it already has is harmless,

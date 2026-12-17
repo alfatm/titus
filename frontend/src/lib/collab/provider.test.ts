@@ -57,20 +57,6 @@ function concat(...parts: Uint8Array[]): Uint8Array {
 	return out;
 }
 
-/** One lib0 varuint read from `bytes` at `at`: [value, next position]. Update bodies start with two. */
-function readVarUint(bytes: Uint8Array, at: number): [number, number] {
-	let value = 0;
-	let shift = 0;
-	let i = at;
-	for (;;) {
-		const byte = bytes[i];
-		value += (byte & 0x7f) * 2 ** shift;
-		shift += 7;
-		i += 1;
-		if ((byte & 0x80) === 0) return [value, i];
-	}
-}
-
 /** The server's `Synced` as exact bytes: tag, u32 LE length, update, state to the end. */
 function syncedBytes(update: Uint8Array, state: Uint8Array): Uint8Array {
 	const out = new Uint8Array(5 + update.length + state.length);
@@ -173,7 +159,8 @@ function harness(
 		storeAll: (socket, from = 1) => {
 			let stored = 0;
 			let at = from;
-			while (at < socket.sent.length) {
+			// Bounded: a provider that answers every `Stored` with another `Edit` forever fails here, not hangs.
+			while (at < socket.sent.length && stored < 10_000) {
 				const frame = clientFrame(socket.sent[at]);
 				at += 1;
 				if (frame.tag !== 1) continue;
@@ -270,7 +257,7 @@ describe('the provider', () => {
 		source.clientID = 7; // small and fixed: its varuint is one byte, so the hand-built set reads plainly
 		source.transact(() => source.getText('t').insert(0, 'abcdef'));
 		const insert = Y.encodeStateAsUpdate(source); // [clients][structs][client…content…][empty delete set]
-		const [client] = readVarUint(insert, 2); // past the two leading counts
+		const client = source.clientID;
 		// The room's update, hand-built: the insert, and the whole deletion as the two adjacent fragments
 		// (0,3) and (3,3) — valid v1 bytes, in a shape no encoder of this test writes.
 		const deleteSet = new Uint8Array([1, client, 2, 0, 3, 3, 3]); // one client, two ranges: (0,3), (3,3)
@@ -307,6 +294,29 @@ describe('the provider', () => {
 			expect(message.length - 1).toBeLessThanOrEqual(MAX_UPDATE_BYTES);
 		}
 		expect(h.statuses.some((s) => s.kind === 'refused')).toBe(false);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
+		sameState(h);
+	});
+
+	it('sends a large rejoin in the longest runs that fit, not one keystroke per Edit', async () => {
+		// Mutation: the head alone sent each time — fifty keystrokes kept before two big pastes would go as
+		// fifty-two `Edit`s (minutes of `saving` on a real afternoon offline), not two.
+		const h = harness({ roomText: 'x' });
+		const first = live(h);
+		first.serverClose(1006);
+		for (let key = 0; key < 50; key += 1) {
+			h.doc.transact(() => h.doc.getText('t').insert(h.doc.getText('t').length, 'k'), LOCAL);
+		}
+		const chunk = 'z'.repeat(600_000); // one fits with the keystrokes; two do not
+		for (let piece = 0; piece < 2; piece += 1) {
+			h.doc.transact(() => h.doc.getText('t').insert(h.doc.getText('t').length, chunk), LOCAL);
+		}
+		await vi.advanceTimersByTimeAsync(500);
+		const second = h.last();
+		second.serverOpen();
+		h.handshake(second);
+		const stored = h.storeAll(second);
+		expect(stored).toBe(2); // the keystrokes with the first paste, then the second paste
 		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
 		sameState(h);
 	});

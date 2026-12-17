@@ -1436,7 +1436,9 @@ async fn a_sync_from_the_room_s_own_state_still_carries_the_room_s_whole_delete_
     let blocks = decoded.state_vector();
     be::sure!(blocks.is_empty(), "a state that holds every struct is sent no structs")?;
     let deletions = decoded.delete_set();
-    be::sure!(!deletions.is_empty(), "the answer still carries the room's whole delete set")?;
+    be::sure!(!deletions.is_empty(), "the answer still carries the room's delete set")?;
+    let full = Update::decode_v1(&whole.update).wrap_report(format_args!("the full answer is a well-formed update"))?;
+    be::eq!(deletions, full.delete_set(), "and all of it: the same delete set a sync from nothing gets")?;
     Ok(())
 }
 

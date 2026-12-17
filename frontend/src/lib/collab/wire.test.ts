@@ -90,13 +90,13 @@ describe('the wire codec', () => {
 		// Mutations: `to_le_bytes` → `to_be_bytes` on the length (a big endian 2 would read 33 554 432 and
 		// refuse the message as truncated) and reading the update past its own length.
 		const answer = decodeServer(new Uint8Array([0x00, 2, 0, 0, 0, 0xaa, 0xab, 0xbb]));
-		expect(answer.ok).toBe(true);
+		expect(answer.ok && answer.frame.kind).toBe('synced');
 		if (!answer.ok || answer.frame.kind !== 'synced') return;
 		expect(Array.from(answer.frame.update)).toEqual([0xaa, 0xab]);
 		expect(Array.from(answer.frame.state)).toEqual([0xbb]);
 
 		const one = decodeServer(new Uint8Array([0x00, 1, 0, 0, 0, 0xaa, 0xbb]));
-		expect(one.ok).toBe(true);
+		expect(one.ok && one.frame.kind).toBe('synced');
 		if (!one.ok || one.frame.kind !== 'synced') return;
 		expect(Array.from(one.frame.update)).toEqual([0xaa]);
 		expect(Array.from(one.frame.state)).toEqual([0xbb]); // the state takes the rest
@@ -106,7 +106,7 @@ describe('the wire codec', () => {
 		// Mutations: reading the `Edit` body as something other than the rest, or reading it at another
 		// offset: the exact bytes Rust writes for a three-byte update must read back whole.
 		const answer = decodeServer(new Uint8Array([0x01, 0xaa, 0x0b, 0x1c]));
-		expect(answer.ok).toBe(true);
+		expect(answer.ok && answer.frame.kind).toBe('edit');
 		if (!answer.ok || answer.frame.kind !== 'edit') return;
 		expect(Array.from(answer.frame.update)).toEqual([0xaa, 0x0b, 0x1c]);
 	});
@@ -131,7 +131,7 @@ describe('the wire codec', () => {
 	it('reads a conn id past 2^53 exactly, on Left as on Presence', () => {
 		// Mutation: a Number where the conn is read — the pinned id lands on 73624387648258840± rounding.
 		const answer = decodeServer(left(BIG_CONN));
-		expect(answer.ok).toBe(true);
+		expect(answer.ok && answer.frame.kind).toBe('left');
 		if (!answer.ok || answer.frame.kind !== 'left') return;
 		expect(answer.frame.conn).toBe(BIG_CONN);
 	});
@@ -139,7 +139,7 @@ describe('the wire codec', () => {
 	it('takes a Left as exactly 9 bytes and a Stored as exactly 1, in both directions', () => {
 		// Mutations: reading a Left's first 8 bytes and ignoring the tail; letting bytes follow a Stored.
 		const exact = decodeServer(new Uint8Array([0x03, 7, 0, 0, 0, 0, 0, 0, 0])); // the exact bytes Rust pins
-		expect(exact.ok).toBe(true);
+		expect(exact.ok && exact.frame.kind).toBe('left');
 		if (exact.ok && exact.frame.kind === 'left') expect(exact.frame.conn).toBe(7n);
 		for (const cut of prefixes(left(7n))) {
 			const answer = decodeServer(cut);
