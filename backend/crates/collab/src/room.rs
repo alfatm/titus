@@ -40,9 +40,8 @@
 //! *live* — open to entering, registering, editing — at a time, and no join/leave/close/load interleaving puts
 //! two of them on the journal for one page. A retired room cannot even be storing: an edit task counts in
 //! `inflight` from before it is spawned to after its last journal call returns, so retirement waits out every
-//! append that room started. The one residual window is by design: a room already closed (its document failed)
-//! may still have an append land after a successor loaded — that update is durable, the closed room answers
-//! nothing and holds nothing, and the successor picks the update up when it reloads.
+//! append that room started. A room closes only under its edit lock (a failed load apart, which no
+//! session ever entered), so no append of a closed room is in flight when its successor loads.
 
 use erris::tracked::TrackedResult;
 use erris::{Report, WrapReport};
@@ -509,13 +508,6 @@ impl<J: Journal> Room<J> {
         Some(Session { room: Arc::clone(self), conn, user, rx, closed, queued })
     }
 
-    /// Starts an edit task for `update`: counts it in `inflight` before the task exists, so the room cannot be
-    /// retired — and its page reloaded behind it — between here and the task's last journal call.
-    fn begin_edit(&self) {
-        let mut state = self.state.lock();
-        state.inflight = state.inflight.saturating_add(1);
-    }
-
     /// The whole life of one edit, in its own task: apply, then store, then tell, under the edit lock. Dropping
     /// whoever awaited [`Session::edit`] stops none of it.
     async fn store_edit(
@@ -525,13 +517,16 @@ impl<J: Journal> Room<J> {
         mine: Arc<AtomicBool>,
         update: Vec<u8>,
     ) -> Result<(), Refusal> {
-        let _inflight = EditGuard::new(Arc::clone(&self));
         let _edit = self.edit_lock.lock().await;
         // Enough may have happened while the lock was waited for: this session closed, or the room with it.
         let live = self.live(&mine);
         if live.is_err() {
             return Err(Refusal::Closed);
         }
+        // Declared after the lock's guard, so it goes first: an edit that ends anywhere but at its answer (a
+        // panic under it) closes the room while the lock is still held, before any waiter can read a document
+        // that may be ahead of the journal.
+        let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
         // Apply first: an update the document cannot take cleanly was never stored, so the room answers
         // `Malformed` and closes its (clean) document away with a reload that cannot lose anything.
         let applied = {
@@ -580,6 +575,7 @@ impl<J: Journal> Room<J> {
         let stored: Arc<[u8]> = Arc::from(update.as_slice());
         // Under the edit lock still: deliveries of stored edits happen in append order.
         self.fan_out(conn, &move || Event::Edit(Arc::clone(&stored)));
+        unfinished.armed = false;
         Ok(())
     }
 
@@ -824,6 +820,20 @@ enum Apply {
     Pending,
 }
 
+/// Closes the room when an edit ends without reaching its answer; see [`Room::store_edit`].
+struct CloseUnlessFinished<'a, J: Journal> {
+    room: &'a Room<J>,
+    armed: bool,
+}
+
+impl<J: Journal> Drop for CloseUnlessFinished<'_, J> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.room.close("an edit of this page ended without an answer");
+        }
+    }
+}
+
 /// Holds a room's in-flight count for one edit task and returns it when the task ends, in every direction —
 /// answer, refusal, panic — so retirement never passes a room whose append may still land.
 struct EditGuard<J: Journal> {
@@ -831,7 +841,12 @@ struct EditGuard<J: Journal> {
 }
 
 impl<J: Journal> EditGuard<J> {
+    /// Counts the edit from before its task exists: the room cannot be retired, and its page reloaded behind
+    /// it, between here and the guard's drop — also when the task is dropped without ever running.
     fn new(room: Arc<Room<J>>) -> Self {
+        let mut state = room.state.lock();
+        state.inflight = state.inflight.saturating_add(1);
+        drop(state);
         Self { room }
     }
 }
@@ -927,6 +942,12 @@ impl<J: Journal> Session<J> {
             Err(_) => return Err(Refusal::Malformed),
         };
         let _edit = self.room.edit_lock.lock().await;
+        // The edit this sync waited behind may have closed the room, leaving a document the journal does not
+        // vouch for: answer from it never.
+        let still_live = self.room.live(&self.closed);
+        if still_live.is_err() {
+            return Err(Refusal::Closed);
+        }
         let reply = {
             let doc = self.room.doc.lock();
             let txn = doc.transact();
@@ -957,21 +978,21 @@ impl<J: Journal> Session<J> {
         if checked.is_err() {
             return Err(Refusal::Malformed);
         }
-        self.room.begin_edit();
+        let inflight = EditGuard::new(Arc::clone(&self.room));
         let task_room = Arc::clone(&self.room);
         let mine = Arc::clone(&self.closed);
         let conn = self.conn;
         let user = self.user;
-        let task = tokio::spawn(async move { task_room.store_edit(conn, user, mine, update).await });
+        let task = tokio::spawn(async move {
+            let _inflight = inflight;
+            task_room.store_edit(conn, user, mine, update).await
+        });
         let done = task.await;
         match done {
             Ok(answer) => answer,
-            Err(_) => {
-                // The task died mid-edit — panicked, or the runtime is going down: its work and its answer are
-                // unknowable, which first principle says is grounds for closing, not for going on.
-                self.room.close("the task storing an edit of this page ended without an answer");
-                Err(Refusal::Closed)
-            }
+            // The task died mid-edit and closed the room on its way, under the edit lock; or the runtime is
+            // going down and it never ran. Either way there is no answer to give but that nothing is known.
+            Err(_) => Err(Refusal::Closed),
         }
     }
 

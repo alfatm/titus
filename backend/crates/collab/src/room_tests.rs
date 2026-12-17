@@ -679,6 +679,10 @@ async fn a_session_that_stops_listening_closes_alone_and_the_others_hear_it() ->
     be::sure!(took.is_ok(), "the room goes on acknowledging edits")?;
     let event = be::some!(next_within(&mut c).await?, "and C still receives them all")?;
     let _update = expect_edit(event)?;
+
+    drop(b);
+    let quiet = stays_quiet(&mut c).await;
+    be::sure!(quiet, "the closed session's drop says nothing more: its leave was already told")?;
     Ok(())
 }
 
@@ -1195,6 +1199,8 @@ async fn bytes_that_are_no_update_are_refused_and_recorded_nowhere() -> erris::R
 
     let nothing_recorded = f.journal.append_count() == 0;
     be::sure!(nothing_recorded, "the journal recorded nothing for bytes it never saw")?;
+    let took = a.edit(Actor::new(12).typed("sound")).await;
+    be::sure!(took.is_ok(), "bytes refused at the door closed nothing: the room still takes an edit")?;
     Ok(())
 }
 
@@ -1346,5 +1352,35 @@ async fn sync_from_a_state_that_has_everything_changes_nothing() -> erris::Resul
     be::ok!(actor_b.apply(&reply.update), "the answer is a well-formed update")?;
     be::eq!(actor_b.string(), "full".to_string(), "applying it changes nothing B has")?;
     be::eq!(reply.state, before, "the room's state vector is exactly the one B holds")?;
+    Ok(())
+}
+
+/// A sync that waited behind an append the journal then refused is answered `Closed`, never from the document
+/// that holds the unstored edit. Catches a sync that does not look again once it has the edit lock.
+#[tokio::test(start_paused = true)]
+async fn a_sync_that_waited_behind_a_refused_append_is_refused_too() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let b = be::ok!(b, "B joins")?;
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds this page's appends at the journal")?;
+    f.journal.fail_next_append();
+    let actor = Actor::new(11);
+    let edit_handle = tokio::spawn(async move { a.edit(actor.typed("never stored")).await });
+    reached_appends(&f, f.page, 1).await?;
+    let sync_handle = tokio::spawn(async move { b.sync(&empty_state()).await });
+    settled(50).await;
+    let sync_pends = !sync_handle.is_finished();
+    be::sure!(sync_pends, "the sync waits behind the edit being stored")?;
+
+    drop(gate);
+    let refused = be::ok!(within(edit_handle).await?, "the edit task does not die")?.err();
+    let not_stored = matches!(refused, Some(Refusal::NotStored(_)));
+    be::sure!(not_stored, "the journal refused the edit")?;
+    let synced = be::ok!(within(sync_handle).await?, "the sync task does not die")?.err();
+    let closed = matches!(synced, Some(Refusal::Closed));
+    be::sure!(closed, "the sync that waited is refused, not answered from the unstored document")?;
     Ok(())
 }
