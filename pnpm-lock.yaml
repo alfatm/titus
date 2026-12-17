@@ -190,12 +190,18 @@ importers:
       '@lucide/svelte':
         specifier: ^1.79.0
         version: 1.92.0(svelte@5.61.1)
+      '@tanstack/svelte-query':
+        specifier: ^6.4.7
+        version: 6.4.10(svelte@5.61.1)
       '@ui-sdk/core':
         specifier: 0.1.0-beta.24
         version: 0.1.0-beta.24
       '@ui-sdk/svelte':
         specifier: 0.1.0-beta.24
         version: 0.1.0-beta.24(@ui-sdk/core@0.1.0-beta.24)(svelte@5.61.1)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@inlang/paraglide-js':
         specifier: 3.2.2
@@ -769,6 +775,14 @@ packages:
     resolution: {integrity: sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ==}
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7 || ^8
+
+  '@tanstack/query-core@5.108.7':
+    resolution: {integrity: sha512-xtKF9iDnfshAv9PCytGLAjt7CmZASPhDLa+7CacrrvvAo4ZEMyIlYxM0hcXHsWjoMzbLuPlqcgungQibpaDsyA==}
+
+  '@tanstack/svelte-query@6.4.10':
+    resolution: {integrity: sha512-XzbU1TD1MNK6uee2/QmxbI+TFQAJhICqhSMzUnB5gXVwCmneuaa1LO8EQTzEF5HYNjAdpdkOlzFaw9giTtDB6Q==}
+    peerDependencies:
+      svelte: ^5.25.0
 
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
@@ -1404,6 +1418,9 @@ packages:
   zimmerframe@1.1.5:
     resolution: {integrity: sha512-msJxIvYDYcoNL+PJsu+7qmpDWsYmAxTY+2TNYXXF0hzBzBk0BMecOqDOG/EckUoKCuKwObfbugIl8QpqHDXeFA==}
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@babel/code-frame@7.29.17':
@@ -1790,6 +1807,13 @@ snapshots:
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
       vite: 8.4.3(jiti@2.7.0)
+
+  '@tanstack/query-core@5.108.7': {}
+
+  '@tanstack/svelte-query@6.4.10(svelte@5.61.1)':
+    dependencies:
+      '@tanstack/query-core': 5.108.7
+      svelte: 5.61.1
 
   '@testing-library/dom@10.4.2':
     dependencies:
@@ -2315,3 +2339,5 @@ snapshots:
   xmlchars@2.2.0: {}
 
   zimmerframe@1.1.5: {}
+
+  zod@4.6.7: {}

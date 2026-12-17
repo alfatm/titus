@@ -6,11 +6,14 @@
 
 	Today the middle holds one empty-state line: the page tree arrives with the API. The button at the workspace name is
 	the appearance flip, offidia's theme switch; the ⋯ menu that carries it in offidia waits for the actions it would
-	offer.
+	offer. The name carries the server's version in its `title` once the query answers; while the answer is unknown or
+	failed, it carries none — a missing version is not worth a broken corner.
 -->
 <script lang="ts">
+	import { createQuery } from '@tanstack/svelte-query';
 	import { Moon, Sun } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
+	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
 	import { theme } from '#lib/theme/theme.svelte';
 
@@ -18,6 +21,13 @@
 
 	let dark = $derived(theme.current === 'dark');
 	let switchLabel = $derived(dark ? m.shell_theme_switch_light() : m.shell_theme_switch_dark());
+
+	// The public answer of the instance this shell runs against; a failed query leaves `data` unset, which is the
+	// same look as "not answered yet": no title.
+	const instance = createQuery(() => api.instanceservice.info.queryOptions());
+	let versionTitle = $derived(
+		instance.data ? m.shell_workspace_version({ version: instance.data.version }) : undefined
+	);
 </script>
 
 <aside class="sidebar" class:hidden aria-label={m.shell_sidebar_label()}>
@@ -26,7 +36,7 @@
 		<p class="side-empty">{m.shell_pages_empty()}</p>
 	</div>
 	<div class="ws">
-		<span class="ws-name">{m.shell_workspace_name()}</span>
+		<span class="ws-name" title={versionTitle}>{m.shell_workspace_name()}</span>
 		<div class="ws-actions">
 			<Button
 				class="grid h-7 w-[26px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--muted)] hover:bg-[color:var(--hover)]"

@@ -6,5 +6,6 @@
 	"shell_sidebar_toggle": "Боковая панель ({mod}\\)",
 	"shell_pages_empty": "Пока нет страниц",
 	"shell_theme_switch_light": "Включить светлую тему",
-	"shell_theme_switch_dark": "Включить тёмную тему"
+	"shell_theme_switch_dark": "Включить тёмную тему",
+	"shell_workspace_version": "Титус {version}"
 }

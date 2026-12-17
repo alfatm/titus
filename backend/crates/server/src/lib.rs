@@ -4,6 +4,8 @@
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 mod app;
+#[cfg(test)]
+mod app_tests;
 pub mod cli;
 pub(crate) mod config;
 #[cfg(test)]

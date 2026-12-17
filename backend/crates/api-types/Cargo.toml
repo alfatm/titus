@@ -1,0 +1,13 @@
+[package]
+name = "api-types"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+error_set.workspace = true
+serde.workspace = true
+treat.workspace = true
+
+[lints]
+workspace = true
