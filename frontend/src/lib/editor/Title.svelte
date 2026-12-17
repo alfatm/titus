@@ -10,6 +10,12 @@
 	final read. Whenever the stored title differs from what the DOM shows — a peer's change, an undo, or a
 	newline this keystroke stored as a space — the text is replaced and the caret put back after the same
 	character it was after; plain typing stores exactly what is shown, so it never touches the DOM.
+
+	The title's keys are offidia's `titleKeydown` (`edit-keys.js:96-112`): Escape blurs, Enter goes into
+	the page — into the first block when it is an empty text one, else into a fresh `p` opened above it,
+	one structural step — and ArrowDown at the title's end follows, a simplification of offidia's last-
+	line test that lane E1c replaces with real arrow navigation. Shift+Enter stays the browser's: the
+	plaintext-only title turns it into the newline `applyText` stores as a space.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -17,7 +23,10 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { PageModel } from './model/page';
 	import type { PageUndo, Restore } from './model/undo';
-	import { caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
+	import { htmlToText } from './model/sanitize';
+	import { TEXT_TYPES } from './model/schema';
+	import { getEditorNav } from './nav';
+	import { caretAtEnd, caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
 
 	let { model, undo }: { model: PageModel; undo: PageUndo } = $props();
 
@@ -26,8 +35,44 @@
 	/** The caret of the keystroke currently arriving, taken on its `beforeinput` (offidia's `preInput`). */
 	let pendingBefore: Restore | null = null;
 
-	// offidia's title keys (Enter / ↓ into the first block, Escape) are lane E1b; only the undo keys
-	// (`historyUndo` / `historyRedo`) are answered here, by leaving them to the editor's own listener.
+	// The page's nav, asked once while this component initialises.
+	const nav = getEditorNav();
+
+	/** The keys named in the header. Only the undo keys (`historyUndo` / `historyRedo`) travel on to the
+	 * editor's own listener, unhandled. */
+	function onKeydown(event: KeyboardEvent): void {
+		const node = el;
+		if (node === null || event.isComposing) return;
+		if (event.key === 'Escape') {
+			node.blur();
+			return;
+		}
+		if (event.ctrlKey || event.metaKey || event.altKey) return;
+		const first = model.blocks()[0];
+		if (event.key === 'Enter' && !event.shiftKey) {
+			event.preventDefault();
+			if (first !== undefined && TEXT_TYPES.has(first.type) && htmlToText(first.html ?? '') === '') {
+				nav.focus(first.id, 0); // offidia :104 — the empty first row is entered, not duplicated
+				return;
+			}
+			let newId = '';
+			undo.structural({ caret: { id: 'title', offset: caretOffset(node) } }, () => {
+				const ids = model.insert(first === undefined ? {} : { before: first.id }, [
+					{ type: 'p', indent: 0 }
+				]);
+				newId = ids[0] ?? '';
+			});
+			if (newId !== '') nav.focus(newId, 0);
+			return;
+		}
+		if (event.key === 'ArrowDown' && caretAtEnd(node) && first !== undefined) {
+			event.preventDefault();
+			nav.focus(first.id, 0);
+		}
+	}
+
+	// The undo keys ride the editor's own listener; nothing else of `beforeinput` needs an answer here
+	// beyond the caret capture below.
 	function onBeforeInput(event: Event): void {
 		const inputType = (event as InputEvent).inputType;
 		if (inputType === 'historyUndo' || inputType === 'historyRedo') return;
@@ -94,6 +139,7 @@
 	contenteditable="plaintext-only"
 	spellcheck="false"
 	onbeforeinput={onBeforeInput}
+	onkeydown={onKeydown}
 	oninput={onInput}
 	oncompositionend={onCompositionEnd}
 ><!-- rendered once; the effect above owns this element's text from then on -->{model.title()}</h1>

@@ -10,8 +10,12 @@
 	back (offidia's events.js:20-25). A `Restore` with a caret puts it back in the named editable; a block
 	selection is a later lane, and `null` leaves focus alone.
 
-	Keys beyond typing and undo (Enter, Backspace, Tab, arrows) are lane E1b; menus, selection and clipboard
-	come after it.
+	It also hands every block and the title the `EditorNav` their keys ask for (`nav.ts`): the neighbour
+	as the rows are drawn, and a caret put into an editable once the DOM caught up — the same door
+	`applyRestore` walks for undo.
+
+	Left for lane E1c and after: the arrows between blocks, the remaining Ctrl chords, inline format keys,
+	auto-replace, Escape/Ctrl+A block selection and the menus.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy } from 'svelte';
@@ -22,6 +26,7 @@
 	import type { PageModel } from './model/page';
 	import type { BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
+	import { setEditorNav } from './nav';
 
 	let { model, undo }: { model: PageModel; undo: PageUndo } = $props();
 
@@ -66,14 +71,31 @@
 		return out;
 	}
 
+	/**
+	 * What the block and title keys navigate by (`nav.ts`): the neighbour is read from `rows`, so a
+	 * hidden subtree is skipped exactly as it is on screen; `focus` flushes first — a change that re-
+	 * creates or un-hides a block must have its editable in the DOM before the lookup — then puts the
+	 * caret by the same `data-edit` key the undo restore uses.
+	 */
+	const nav = {
+		neighbor: (id: string, dir: -1 | 1): string | undefined => {
+			const i = rows.findIndex((row) => row.view.id === id);
+			return i < 0 ? undefined : rows[i + dir]?.view.id;
+		},
+		focus: (key: string, at: number | 'end'): void => {
+			flushSync();
+			const node = root?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`);
+			if (node === null || node === undefined) return;
+			setCaret(node, at === 'end' ? (node.textContent ?? '').length : at);
+		}
+	};
+	setEditorNav(nav);
+
 	/** Put the caret the undo/redo step carried back where it belongs, clamped to the text there; a step
-	 * without a caret (or with a block selection, a later lane) leaves focus alone. `flushSync` first:
-	 * a step that re-creates or un-hides a block must have its editable in the DOM before the lookup. */
+	 * without a caret (or with a block selection, a later lane) leaves focus alone. */
 	function applyRestore(restore: Restore | undefined): void {
 		if (restore === null || restore === undefined || !('caret' in restore)) return;
-		flushSync();
-		const node = root?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(restore.caret.id)}"]`);
-		if (node !== null && node !== undefined) setCaret(node, restore.caret.offset);
+		nav.focus(restore.caret.id, restore.caret.offset);
 	}
 
 	/** offidia's undo keys are global — they work outside the editables too (events.js:57-61) — so they

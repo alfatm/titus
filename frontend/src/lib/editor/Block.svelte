@@ -16,6 +16,10 @@
 	only when the caret really sits in this block; the language button and the callout icon only show,
 	their menus come with a later lane.
 
+	Enter, Backspace, Delete and Tab answer through `keys.ts` on the editable's `keydown` — the keys that
+	split, merge and indent, one undo step each, offidia's behaviour as it stands. Arrows between blocks,
+	the remaining Ctrl chords and selection stay with lane E1c.
+
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
 	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
@@ -26,12 +30,14 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { caretInside, caretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
+	import { blockKeydown } from './keys';
 	import { LOCAL } from './model/page';
 	import type { PageModel } from './model/page';
 	import { sanitizeInline } from './model/sanitize';
 	import { TEXT_TYPES } from './model/schema';
 	import type { BlockType, BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
+	import { getEditorNav } from './nav';
 
 	let {
 		model,
@@ -46,6 +52,17 @@
 	let pendingBefore: Restore | null = null;
 	/** Whether the transaction now running started from this block's own edit: its DOM already shows it. */
 	let selfEdit = false;
+
+	// The page's nav for this block's keys; asked once, while this component initialises.
+	const nav = getEditorNav();
+
+	/** Enter, Backspace, Delete and Tab — the keys that split, merge and indent (`keys.ts`). A handled
+	 * keydown arrives `preventDefault`ed; typing and the undo keys are untouched. */
+	function onKeydown(event: KeyboardEvent): void {
+		const node = txt;
+		if (node === null) return;
+		blockKeydown({ model, undo, nav, id, el: node }, event);
+	}
 
 	/** The bullet glyph by indent level (offidia's `['•','◦','▪'][ind%3]`, view-page.js:193-194). */
 	const BULLETS = ['•', '◦', '▪'];
@@ -257,11 +274,14 @@
 			class="txt"
 			data-edit={id}
 			data-ph={ph}
+			role="textbox"
+			tabindex="0"
 			contenteditable={isCode ? 'plaintext-only' : 'true'}
 			spellcheck={isCode ? 'false' : undefined}
 			use:firstContent
 			bind:this={txt}
 			onbeforeinput={onBeforeInput}
+			onkeydown={onKeydown}
 			oninput={onInput}
 			oncompositionend={onCompositionEnd}
 		></div>
