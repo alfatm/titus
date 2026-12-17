@@ -9,13 +9,15 @@ use erris::be;
 use erris::prelude::*;
 use tower::ServiceExt;
 
-/// The router state aimed at nothing that answers: a pool that never connects, a provider that never gets
-/// asked, plain-http cookies.
+/// The router state aimed at nothing that answers: a lazy pool at a closed port that never connects —
+/// with a three-second acquire budget, because sqlx retries a failed connect until that budget runs out
+/// and the one test that does ask the pool must hear the failure, not wait out the default half-minute —
+/// a provider that never gets asked, plain-http cookies.
 pub(crate) fn closed_state(public_url: &str) -> erris::Result<State> {
-    let pool = db::connect_lazy(&db::DatabaseConfig {
-        url: "postgres://titus:titus_dev_password@127.0.0.1:1/titus".to_string(),
-        max_connections: 1,
-    })?;
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(3))
+        .connect_lazy("postgres://titus:titus_dev_password@127.0.0.1:1/titus")?;
     let provider = oidc::Provider::configure(oidc::OidcConfig {
         issuer: "http://127.0.0.1:1/oidc".to_string(),
         client_id: "titus".to_string(),
@@ -23,7 +25,13 @@ pub(crate) fn closed_state(public_url: &str) -> erris::Result<State> {
         redirect_url: format!("{public_url}/v1/auth/callback"),
         token_endpoint_auth_method: None,
     })?;
-    Ok(State { pool, provider, cookies: Cookies::for_public_url(public_url), session_hours: 336 })
+    Ok(State {
+        pool,
+        provider,
+        cookies: Cookies::for_public_url(public_url),
+        session_hours: 336,
+        public_url: public_url.to_string(),
+    })
 }
 
 /// The `whoami` request, with a session cookie if `cookie` names one.
@@ -70,5 +78,25 @@ async fn a_guarded_operation_without_a_live_cookie_is_401_unauthorized() -> erri
         be::eq!(status, StatusCode::UNAUTHORIZED, "`{cookie:?}` must not reach the operation")?;
         be::contains!(&body, "unauthorized", "the envelope names the guard's code")?;
     }
+    Ok(())
+}
+
+/// A token of the exact shape a minted one has — 43 base64url characters — is a database question, and a
+/// database that cannot answer is not answered as a sign-out: `503` with the `internal_error` envelope,
+/// never the guard's `401`.
+///
+/// Mutation this catches: folding the resolve's error into `Ok(None)` — the signed-in person whose pool
+/// timed out is bounced to the sign-in screen and cannot tell a store outage from being signed out.
+#[tokio::test]
+async fn a_well_shaped_token_on_a_store_that_cannot_answer_is_503() -> erris::Result<()> {
+    let state = be::ok!(closed_state("http://127.0.0.1:5173"), "the closed state builds")?;
+    let request = be::ok!(whoami(Some(&"A".repeat(43))), "the request builds")?;
+    let (status, _cookies, body) = be::ok!(send(state, request).await, "the router answers")?;
+    be::eq!(
+        status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "a store question the store cannot answer is the store's failure"
+    )?;
+    be::contains!(&body, "internal_error", "the envelope names the outage, not a refusal to sign in")?;
     Ok(())
 }

@@ -3,9 +3,9 @@
 //! path here closes before the first query or is answered by a store that cannot be reached; the provider is
 //! the closed port until a test raises a stand-in for it.
 
-use crate::auth_routes::bounce_html;
+use crate::auth_routes::{bounce_html, provider_error_for_log, safe_return_to};
 use crate::caller_tests::closed_state;
-use crate::{Cookies, State, safe_return_to};
+use crate::{Cookies, State};
 use axum::body::Body;
 use axum::extract::Request;
 use axum::http::header::{self, COOKIE, LOCATION};
@@ -255,7 +255,13 @@ async fn start_answers_a_bounce_page_that_carries_the_browser_to_the_provider() 
         token_endpoint_auth_method: None,
     })
     .into_std()?;
-    let state = State { pool, provider, cookies: Cookies::for_public_url(PUBLIC), session_hours: 1 };
+    let state = State {
+        pool,
+        provider,
+        cookies: Cookies::for_public_url(PUBLIC),
+        session_hours: 1,
+        public_url: PUBLIC.to_string(),
+    };
 
     let request = be::ok!(get("/v1/auth/start?return_to=/docs/7", None), "the start request builds")?;
     let answer = be::ok!(send(state, request).await, "start answers")?;
@@ -310,6 +316,70 @@ async fn a_provider_that_cannot_be_reached_sends_the_browser_to_error_provider()
     be::eq!(answer.status, StatusCode::FOUND)?;
     be::eq!(answer.location(), Some("/sign-in?error=provider"))?;
     be::empty!(&answer.cookies, "no flow cookie survives a provider that never answered")?;
+    Ok(())
+}
+
+/// The sign-out's CSRF gate: a `POST` whose `Sec-Fetch-Site` says `cross-site` is refused `403` before
+/// the session is touched, and a `POST` whose `Origin` is not the install's public origin is refused the
+/// same way; the install's own same-origin `POST` signs out exactly as before — `204` with the cookie
+/// cleared (the closed pool cannot delete the row, and the answer is still done). A `POST` that states
+/// nothing — `sign_out_without_a_cookie_is_done_too` on the database, curl, any headerless tool — passes.
+///
+/// Mutation this catches: dropping the gate — any page on the net ends every session this browser holds
+/// with one form post; or refusing on absent headers — the honest sign-out of a tool that states no
+/// origin would flash an error at a person who is already gone.
+#[tokio::test]
+async fn sign_out_refuses_cross_site_posts_and_serves_the_same_origin_one() -> erris::Result<()> {
+    let cross_fetch = Request::builder()
+        .method("POST")
+        .uri("/v1/auth/sign-out")
+        .header("sec-fetch-site", "cross-site")
+        .body(Body::empty());
+    let state = be::ok!(closed_state(PUBLIC), "the closed state builds")?;
+    let answer = be::ok!(send(state, be::ok!(cross_fetch, "the request builds")?).await, "sign-out answers")?;
+    be::eq!(answer.status, StatusCode::FORBIDDEN, "a cross-site sign-out is refused")?;
+    be::empty!(&answer.cookies, "a refusal clears nothing — it signs nobody out or in")?;
+
+    let foreign_origin = Request::builder()
+        .method("POST")
+        .uri("/v1/auth/sign-out")
+        .header(header::ORIGIN, "http://evil.example")
+        .body(Body::empty());
+    let state = be::ok!(closed_state(PUBLIC), "the closed state builds")?;
+    let answer = be::ok!(send(state, be::ok!(foreign_origin, "the request builds")?).await, "sign-out answers")?;
+    be::eq!(answer.status, StatusCode::FORBIDDEN, "another origin is refused whatever else it claims")?;
+
+    let same_origin = Request::builder()
+        .method("POST")
+        .uri("/v1/auth/sign-out")
+        .header(header::ORIGIN, PUBLIC)
+        .header("sec-fetch-site", "same-origin")
+        .body(Body::empty());
+    let state = be::ok!(closed_state(PUBLIC), "the closed state builds")?;
+    let answer = be::ok!(send(state, be::ok!(same_origin, "the request builds")?).await, "sign-out answers")?;
+    be::eq!(answer.status, StatusCode::NO_CONTENT, "the install's own page signs out as always")?;
+    be::eq!(
+        &answer.cookies,
+        &vec!["titus_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0".to_string()],
+        "the cookie is cleared whatever the store could not delete"
+    )?;
+    Ok(())
+}
+
+/// The log-forging guard: what the provider's `error` keeps for the log is 200 characters, counted in
+/// characters, and the caller logs it with Debug so newlines and quotes stay visible as escapes.
+///
+/// Mutation this catches: dropping the cap — an attacker-sized `error` carrying a newline writes forged
+/// lines under the callback's own; or capping by bytes — a multi-byte value would lose half its length,
+/// or split a character and print a replacement glyph.
+#[test]
+fn the_provider_error_kept_for_the_log_is_capped_at_two_hundred_characters() -> erris::Result<()> {
+    let forged = "access_denied\nINFO forged a second line".repeat(20);
+    be::eq!(provider_error_for_log(&forged).chars().count(), 200, "the cap is 200 characters")?;
+    let multibyte = "é".repeat(250);
+    be::eq!(provider_error_for_log(&multibyte).chars().count(), 200, "and it counts characters, not bytes")?;
+    be::eq!(provider_error_for_log("access_denied"), "access_denied", "a real code rides whole")?;
+    be::eq!(provider_error_for_log(""), "", "and an empty value stays empty")?;
     Ok(())
 }
 

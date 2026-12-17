@@ -27,6 +27,7 @@ fn state_on(pool: &PgPool) -> erris::Result<State> {
         provider,
         cookies: Cookies::for_public_url("http://127.0.0.1:5173"),
         session_hours: 1,
+        public_url: "http://127.0.0.1:5173".to_string(),
     })
 }
 

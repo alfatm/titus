@@ -8,8 +8,8 @@ use crate::State;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Query, State as StateExtractor};
-use axum::http::StatusCode;
 use axum::http::header::{self, HeaderMap, HeaderValue};
+use axum::http::{HeaderName, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use oidc::FlowState;
@@ -31,6 +31,10 @@ const OIDC_REFUSAL: &str = "/sign-in?error=oidc";
 
 /// The cap on a `return_to` value, in bytes: it lands in a redirect address and an HTML page.
 const RETURN_TO_MAX_LEN: usize = 2048;
+
+/// How much of the provider's `error` parameter the log keeps: enough to name the failure, never enough
+/// for the value to stand in for a log line of its own.
+const PROVIDER_ERROR_MAX_CHARS: usize = 200;
 
 /// The sign-in routes over `state`.
 pub(crate) fn router(state: State) -> Router {
@@ -129,9 +133,11 @@ async fn callback(
         return refuse(&clear);
     }
 
-    // The provider's own failure, most often `access_denied`: there is no code to exchange.
+    // The provider's own failure, most often `access_denied`: there is no code to exchange. The value is
+    // attacker-chosen text, so it is logged with Debug — quotes and escapes visible — and capped: raw, a
+    // newline inside it would forge a log line after this one.
     if let Some(error) = query.get("error").filter(|error| !error.is_empty()) {
-        tracing::warn!(provider_error = %error, "oidc callback: the provider reported an error");
+        tracing::warn!(provider_error = ?provider_error_for_log(error), "oidc callback: the provider reported an error");
         return refuse(&clear);
     }
 
@@ -205,8 +211,13 @@ async fn callback(
 }
 
 /// Revoke the session the cookie carries and clear the cookie. A row the store could not delete expires on
-/// its own; the browser's half is done either way, so sign-out answers done.
+/// its own; the browser's half is done either way, so sign-out answers done. The CSRF gate comes first:
+/// signing out is state-changing, and no other site gets to end this browser's session.
 async fn sign_out(StateExtractor(state): StateExtractor<State>, headers: HeaderMap) -> Response {
+    if cross_site_sign_out(&headers, &state.public_url) {
+        tracing::warn!("sign-out: refused as a cross-site request");
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if let Some(token) = state.cookies.session_value(&headers) {
         let revoked = auth::session::revoke(&state.pool, &token).await.into_std();
         if let Err(err) = revoked {
@@ -218,10 +229,41 @@ async fn sign_out(StateExtractor(state): StateExtractor<State>, headers: HeaderM
     response
 }
 
+/// `Sec-Fetch-Site` is the browser's own word on where the request came from; the `http` crate has no
+/// constant for it.
+const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
+
+/// Does this request say it came from another site? `cross-site` in `Sec-Fetch-Site` says so; an `Origin`
+/// that is not the install's public origin — an `Origin` not readable as text included — says so too.
+/// What is not stated refuses nothing: the gate honors what a browser states and does not invent a
+/// refusal a headerless tool's sign-out would flash at an already-signed-out person.
+fn cross_site_sign_out(headers: &HeaderMap, public_url: &str) -> bool {
+    let fetch = headers.get(SEC_FETCH_SITE);
+    if fetch.is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"cross-site")) {
+        return true;
+    }
+    match headers.get(header::ORIGIN) {
+        Some(value) => {
+            match value.to_str() {
+                Ok(origin) => !origin.eq_ignore_ascii_case(public_url),
+                Err(_err) => true,
+            }
+        }
+        None => false,
+    }
+}
+
 /// Every callback refusal: one destination, the flow cookie cleared, the reason only in the log — never a
 /// code, token, verifier or cookie value.
 fn refuse(clear: &str) -> Response {
     redirect(OIDC_REFUSAL, Some(clear))
+}
+
+/// The part of the provider's `error` the log keeps: its first [`PROVIDER_ERROR_MAX_CHARS`] characters.
+/// The caller logs it with Debug, so quotes and newlines come out escaped and visible — the raw value is
+/// attacker-chosen text, and unbounded or raw, it writes log lines of its own.
+pub(crate) fn provider_error_for_log(error: &str) -> String {
+    error.chars().take(PROVIDER_ERROR_MAX_CHARS).collect()
 }
 
 /// The 200 bounce page both ends of the flow answer with — `start` on its way to the provider, the

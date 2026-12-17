@@ -23,7 +23,6 @@ mod session;
 #[cfg(test)]
 mod session_db_tests;
 
-pub(crate) use auth_routes::safe_return_to;
 use axum::Router;
 use axum::extract::{Request, State as StateExtractor};
 use axum::middleware::Next;
@@ -43,6 +42,9 @@ pub struct State {
     pub cookies: Cookies,
     /// How long a minted session lives, from `TITUS_SESSION_HOURS`.
     pub session_hours: u32,
+    /// The install's public origin, no trailing slash: the sign-out compares a request's `Origin`
+    /// against it, as everything else on the install is keyed to it.
+    pub public_url: String,
 }
 
 /// The services' routes and the sign-in routes, with [`State`] in every request's extensions so

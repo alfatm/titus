@@ -31,6 +31,7 @@ fn closed_port_state() -> erris::Result<svc::State> {
         provider,
         cookies: svc::Cookies::for_public_url("http://127.0.0.1:5173"),
         session_hours: 336,
+        public_url: "http://127.0.0.1:5173".to_string(),
     })
 }
 
