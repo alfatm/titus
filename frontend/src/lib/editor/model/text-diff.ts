@@ -32,7 +32,8 @@ export function applyStringDiff(ytext: Y.Text, next: string): void {
 	// applied, or the delete and the insert land in the wrong place.
 	const mapped = ytext.length !== cur.length;
 	const yStart = mapped ? yIndexOf(ytext, start) : start;
-	const yEnd = mapped ? yIndexOf(ytext, endCur) : endCur;
+	// the end sits right after the last deleted character, so an embed between it and the next one stays
+	const yEnd = !mapped ? endCur : endCur > start ? yIndexOf(ytext, endCur - 1) + 1 : yStart;
 	ytext.delete(yStart, yEnd - yStart);
 	if (endNext > start) ytext.insert(yStart, next.slice(start, endNext));
 }

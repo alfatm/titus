@@ -28,7 +28,7 @@ function entityLengthAt(html: string, i: number): number {
 	const semi = win.indexOf(';');
 	if (semi < 0 || semi > 32) return 0;
 	const body = win.slice(1, semi);
-	if (/^#x[0-9a-fA-F]+$/.test(body) || /^#\d+$/.test(body)) {
+	if (/^#[xX][0-9a-fA-F]+$/.test(body) || /^#\d+$/.test(body)) {
 		const cp = /^#x/i.test(body)
 			? Number.parseInt(body.slice(2), 16)
 			: Number.parseInt(body.slice(1), 10);

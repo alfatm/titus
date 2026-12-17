@@ -787,3 +787,59 @@ describe('concurrent edits and a peer\'s data', () => {
 		expect(blocks.get(id)?.get('icon')).toBeInstanceOf(Y.Map); // the peer's map stayed where it was
 	});
 });
+
+describe('fourth review round', () => {
+	it('strips formatting a code block was left holding before two people type into it', () => {
+		// Mutation: `setText` on code diffing straight against a string that still holds a peer's `<b>` — the
+		// diff spans from the tag on, and two typists' edits duplicate the text between them.
+		const a = freshPage();
+		const b = freshPage();
+		const [id] = a.model.insert({}, [p('xyz')]);
+		syncInto(a.doc, b.doc);
+		a.model.convert(id, 'code');
+		b.model.setText(id, 'x<b>y</b>z'); // a bold landing as the block turns into code
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+		expect(a.model.block(id)?.type).toBe('code');
+
+		a.model.setText(id, 'Yxyz');
+		b.model.setText(id, 'xyzX');
+		syncInto(a.doc, b.doc);
+		syncInto(b.doc, a.doc);
+		for (const { model } of [a, b]) expect(model.block(id)?.text).toBe('YxyzX');
+	});
+
+	it('strips the tags a block kept through a type that shows no text, on its way into code', () => {
+		// Mutation: only a rich source type stripped — rich → divider → code keeps `<b>` in the code text.
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [p('ab<b>cd</b>ef')]);
+		model.convert(id, 'divider');
+		model.convert(id, 'code');
+		expect(model.block(id)?.text).toBe('abcdef');
+		const html = (doc.getMap('blocks').get(id) as Y.Map<unknown>).get('html') as Y.Text;
+		expect(html.toString()).toBe('abcdef');
+	});
+
+	it('gives a copy its own text even when a peer\'s source had none', () => {
+		// Mutation: the copy's text set only when the source has one — two people typing into the copy
+		// would each create a text, and one of them would be lost.
+		const { doc, model } = freshPage();
+		doc.transact(() => {
+			const bare = new Y.Map<unknown>();
+			doc.getMap('blocks').set('bare', bare);
+			bare.set('type', 'p');
+			bare.set('pos', 'a0');
+		}, REMOTE);
+		const copy = model.duplicate('bare');
+		expect((doc.getMap('blocks').get(copy) as Y.Map<unknown>).get('html')).toBeInstanceOf(Y.Text);
+	});
+
+	it('leaves a block untouched when it is converted to the type it has', () => {
+		// Mutation: converting to its own type clears the type's fields — a code block loses its language.
+		const { model } = freshPage();
+		const [id] = model.insert({}, [{ type: 'code', indent: 0, text: 'fn main() {}', lang: 'rust' }]);
+		model.convert(id, 'code');
+		expect(model.block(id)?.lang).toBe('rust');
+		expect(model.block(id)?.text).toBe('fn main() {}');
+	});
+});

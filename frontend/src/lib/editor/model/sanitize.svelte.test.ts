@@ -201,3 +201,25 @@ describe('sanitising a peer\'s HTML', () => {
 		expect(htmlToText('<a href="x>y">link</a> after')).toBe('link after');
 	});
 });
+
+describe('the canonical form, without a tag or entity in the input', () => {
+	it('escapes what the serializer escapes and writes a line break as <br>', () => {
+		// Mutation: the shortcut returning a string with a raw `>`, U+00A0 or line break — the stored form then
+		// differs from `textToHtml`'s, and a conversion or two typists rewrite the span between.
+		expect(sanitizeInline('a>b')).toBe('a&gt;b');
+		expect(sanitizeInline('a b')).toBe('a&nbsp;b');
+		expect(sanitizeInline('a\nb')).toBe('a<br>b');
+		expect(sanitizeInline('<i>a\r\nb</i>')).toBe('<i>a<br>b</i>');
+		for (const s of ['x > y', 'a b', 'one\ntwo']) {
+			expect(textToHtml(htmlToText(sanitizeInline(s)))).toBe(sanitizeInline(s));
+		}
+	});
+
+	it('reads an entity a tag splits as text, and an upper-case hex entity as its character', () => {
+		// Mutation: entities decoded after the tags are gone, or `#X` never matched.
+		expect(htmlToText('&am<b></b>p;')).toBe('&amp;');
+		expect(htmlToText('&#X41;')).toBe('A');
+		const long = `&#${'0'.repeat(40)}65;`;
+		expect(htmlToText(long)).toBe(long);
+	});
+});

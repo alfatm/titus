@@ -107,7 +107,9 @@ let inert: Document | undefined;
  */
 export function sanitizeInline(html: string): string {
 	const src = html.replace(/\u200b/g, '');
-	if (!/[<&]/.test(src)) return src;
+	// The shortcut only where the parse would give the string back unchanged: no tag, no entity, nothing the
+	// serializer escapes (`>`, U+00A0) and no line break (written as `<br>` below).
+	if (!/[<&>\u00a0\r\n]/.test(src)) return src;
 	// Parsed into an inert document, never the live page: in the page, `<img src=x onerror=…>` would load and
 	// run its handler during the parse, before `cleanTree` ever saw it (offidia parses inertly for the same
 	// reason, core-sanitize.js:2).
@@ -115,7 +117,10 @@ export function sanitizeInline(html: string): string {
 	const root = inert.createElement('div');
 	root.innerHTML = src;
 	cleanTree(root);
-	const out = root.innerHTML;
+	// A raw line break in a text node shows as one (the blocks are `white-space: pre-wrap`, as offidia's); the
+	// canonical form writes it as `<br>`, the form `textToHtml` gives. Attributes hold none: `safeHref` strips
+	// them and the other two attributes are checked names.
+	const out = root.innerHTML.replace(/\r\n?|\n/g, '<br>');
 	return out === '<br>' ? '' : out;
 }
 
@@ -139,7 +144,8 @@ function fromCodePoint(cp: number): string {
 }
 
 function decodeEntities(s: string): string {
-	return s.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z][a-zA-Z0-9]*);/g, (whole, body: string) => {
+	// A body of at most 31 characters, the window the caret map looks in, so the two walks read alike.
+	return s.replace(/&(#[xX][0-9a-fA-F]{1,29}|#\d{1,30}|[a-zA-Z][a-zA-Z0-9]{0,30});/g, (whole, body: string) => {
 		if (body.startsWith('#x') || body.startsWith('#X')) {
 			return fromCodePoint(Number.parseInt(body.slice(2), 16));
 		}
@@ -165,13 +171,14 @@ export function htmlToText(html: string): string {
 			i = end;
 			continue;
 		}
-		// the text run up to the next tag; entities ride along in it and decode at the end
+		// the text run up to the next tag, its entities decoded within it: an entity a tag splits
+		// (`&am<b></b>p;`) is no entity, as the browser reads it
 		let run = i;
 		while (run < html.length && html[run] !== '<') run++;
-		out += html.slice(i, run);
+		out += decodeEntities(html.slice(i, run));
 		i = run;
 	}
-	return decodeEntities(out);
+	return out;
 }
 
 /** What the HTML serializer escapes in a text node: `& < >` and U+00A0, and not `"`. */

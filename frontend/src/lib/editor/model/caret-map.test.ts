@@ -119,3 +119,12 @@ describe('caret map at fixed points', () => {
 		expect(performance.now() - t0).toBeLessThan(200);
 	});
 });
+
+describe('caret map against htmlToText on a peer\'s odd entities', () => {
+	it('counts an upper-case hex entity as its character and an over-long one as text', () => {
+		// Mutation: `#X` unmatched, or a window that disagrees with the decoder's.
+		expect(textOffsetOfHtmlIndex('&#X41;', 6)).toBe(1);
+		const long = `&#${'0'.repeat(40)}65;`;
+		expect(textOffsetOfHtmlIndex(long, long.length)).toBe(long.length);
+	});
+});

@@ -93,6 +93,7 @@ same time, and two inserts at one place settle to a single order on every machin
 | Keys grow longer when blocks keep landing between the same two neighbours | Nothing; the document grows by a few bytes per block |
 | Two people indent a parent and its child at once | The child can end up two levels deeper than its parent, and stays there until someone fixes it |
 | Someone changes a block's type while another types in it | Every block carries its one shared text from birth, and a change of type between rich text and code only removes formatting tags, so the typing survives it in place and two people changing the same block at once do not duplicate it; a change to a type that shows no text keeps that text in the document, out of sight |
+| One person changes a block to code while another changes it to a rich type, at once | The text survives; when the rich type wins, the formatting the change to code removed (bold, links) is gone from the block, and only the page's history still holds it |
 | Someone deletes a block | The block stays in the page's document, marked as deleted; nothing in version 1 ever removes it, so a page's document only grows |
 | Someone deletes a block that has children | The children stay and attach to the block above |
 

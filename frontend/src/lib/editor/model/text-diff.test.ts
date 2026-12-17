@@ -130,3 +130,15 @@ describe('applyStringDiff over surrogate pairs', () => {
 		expect(overTheWire('x😀y', 'x🈀y')).toBe('x🈀y');
 	});
 });
+
+describe('applyStringDiff next to an embed', () => {
+	it('keeps an embed when the character just before it is deleted', () => {
+		// Mutation: the delete's end mapped to the next character's index, which sits after the embed.
+		const doc = new Y.Doc();
+		const text = starting(doc, 't', 'abcd');
+		doc.transact(() => text.insertEmbed(2, { x: 1 }));
+		doc.transact(() => applyStringDiff(text, 'acd'));
+		expect(text.toString()).toBe('acd');
+		expect(text.toDelta().some((op: { insert: unknown }) => typeof op.insert !== 'string')).toBe(true);
+	});
+});

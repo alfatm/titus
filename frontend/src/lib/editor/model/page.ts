@@ -273,8 +273,15 @@ export class PageModel {
 		this.doc.transact(() => {
 			const m = this.live(id);
 			if (m === undefined) return;
-			const code = blockType(m) === 'code';
-			applyStringDiff(htmlOf(m), code ? textToHtml(next) : sanitizeInline(next));
+			const y = htmlOf(m);
+			if (blockType(m) !== 'code') {
+				applyStringDiff(y, sanitizeInline(next));
+				return;
+			}
+			// A code block can hold tags a peer's concurrent bold, or a trip through a non-text type, left in
+			// it: stripped one by one first, so the diff below spans only what was typed.
+			this.stripFormatting(y);
+			applyStringDiff(y, textToHtml(next));
 		}, LOCAL);
 	}
 
@@ -319,6 +326,8 @@ export class PageModel {
 			const m = this.live(id);
 			if (m === undefined) return;
 			const from = blockType(m);
+			// A change to the type it already has changes nothing — its fields (a code block's `lang`) stay.
+			if (from === type) return;
 			const isToggle = from === 'toggle' || (m.get('toggle') === true && isHeading(from));
 			const wasOpen = m.get('open') === true;
 			const keepToggle = isToggle && isHeading(from) && isHeading(type);
@@ -328,7 +337,8 @@ export class PageModel {
 				m.set('toggle', true);
 				if (wasOpen) m.set('open', true);
 			}
-			if (TEXT_TYPES.has(from) && type === 'code') this.stripFormatting(htmlOf(m));
+			// Into code from anything: a block that went rich → divider still holds its tags.
+			if (type === 'code') this.stripFormatting(htmlOf(m));
 			if (type === 'callout') m.set('icon', '💡');
 			if (type === 'toggle') m.set('open', true);
 		}, LOCAL);
@@ -396,7 +406,9 @@ export class PageModel {
 					}
 					const v = src.get(key);
 					if (key === 'html') {
-						if (v instanceof Y.Text) fresh.set(key, new Y.Text(v.toString()));
+						// always a text of its own, empty when a peer's source had none: two people typing into
+						// the copy must share one `Y.Text`, never create one each
+						fresh.set(key, new Y.Text(v instanceof Y.Text ? v.toString() : ''));
 					} else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
 						fresh.set(key, v);
 					}
