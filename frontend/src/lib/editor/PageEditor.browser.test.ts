@@ -476,8 +476,10 @@ describe('remote changes', () => {
 		await user.click(title);
 		await user.keyboard('ab');
 		await tick();
-		setCaret(title, 1);
-		await user.keyboard('{Shift>}{Enter}{/Shift}'); // a plaintext-only editable takes it as a `\n`
+		// A newline reaches the title only by a paste (every Enter is the title's own key): the pasted text
+		// stands in the DOM, and its `input` stores it.
+		title.textContent = 'a\nb';
+		title.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
 		await tick();
 		expect(ed.model.title()).toBe('a b');
 		expect(title.textContent).toBe('a b');
@@ -518,6 +520,36 @@ describe('the DOM shows what the model stored', () => {
 		await tick();
 		expect(ed.model.block(id)?.html).toBe('');
 		expect(el.matches(':empty')).toBe(true);
+	});
+
+	it('markup a paste leaves in a code block is redrawn as its plain text, the caret counted in it', async () => {
+		// Mutations caught: the redraw skipping a code DOM whose text already matches the model (the `<br>`
+		// stays, and every later caret offset there misses a newline); and the code caret measured past the
+		// `<br>` as rich text (the undo would put the caret at 1, not after the break at 2).
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'code', text: 'abc', indent: 0 }]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		// What a paste can leave behind: a `<br>` element, the caret right after it. A script-made input has
+		// no `beforeinput`, so the undo anchor is the caret as the input arrives.
+		el.innerHTML = 'a<br>bc';
+		const range = document.createRange();
+		range.setStart(el, 2);
+		range.collapse(true);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(range);
+		el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+		await tick();
+		expect(ed.model.block(id)?.text).toBe('a\nbc');
+		expect(el.childElementCount).toBe(0);
+		expect(el.textContent).toBe('a\nbc');
+
+		await user.keyboard('{Control>}z{/Control}');
+		await tick();
+		expect(ed.model.block(id)?.text).toBe('abc');
+		expect(caretOffset(el)).toBe(2);
 	});
 
 	it('a composition reaches the model as it types, and a peer’s change mid-composition survives', async () => {

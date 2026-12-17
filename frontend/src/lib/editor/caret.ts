@@ -1,7 +1,7 @@
 // The caret inside one editable, as offidia counts it (`core-caret.js:13-48`): offsets are plain-text characters
 // within the element, so a `<br>` counts 0 and an entity counts its decoded text (`Range.toString()` concatenates
 // text nodes only, and a text node holds entities already decoded). The editor writes and reads every caret
-// through these four functions, so the offsets it hands `PageUndo` and the ones it restores are the same kind.
+// through these functions, so the offsets it hands `PageUndo` and the ones it restores are the same kind.
 
 /** The plain-text offset of the caret inside `el`: the characters before the selection's start. 0 when the
  * selection is not inside `el` at all (offidia's `caretOffset`, core-caret.js:13-24). */
@@ -51,6 +51,67 @@ export function setCaret(el: HTMLElement, offset: number): void {
 	range.collapse(true);
 	sel.removeAllRanges();
 	sel.addRange(range);
+}
+
+/** The collapsed caret inside `el` as a point, undefined for a non-collapsed selection or one whose
+ * start sits outside `el`. */
+function caretPoint(el: HTMLElement): [Node, number] | undefined {
+	const sel = document.getSelection();
+	if (sel === null || !sel.isCollapsed || sel.rangeCount === 0) return undefined;
+	const range = sel.getRangeAt(0);
+	if (!el.contains(range.startContainer)) return undefined;
+	return [range.startContainer, range.startOffset];
+}
+
+/**
+ * Whether a `<br>` sits at the edge between `el`'s content and the caret (offidia's `edgeLineBreak`,
+ * edit-keys.js:175-189): `end` false, a break the caret rests right after — the point behind it still
+ * within the run from the element's start to the caret; `end` true, a break right before the caret.
+ */
+function edgeLineBreak(el: HTMLElement, end: boolean, caret: [Node, number]): boolean {
+	if (!el.querySelector('br')) return false;
+	const rest = document.createRange();
+	rest.selectNodeContents(el);
+	if (end) rest.setStart(caret[0], caret[1]);
+	else rest.setEnd(caret[0], caret[1]);
+	for (const br of el.querySelectorAll('br')) {
+		const parent = br.parentNode;
+		if (parent === null) continue;
+		const siblings = Array.from(parent.childNodes);
+		if (rest.comparePoint(parent, siblings.indexOf(br) + (end ? 0 : 1)) === 0) return true;
+	}
+	return false;
+}
+
+/**
+ * Whether the collapsed caret sits at the very start of `el`: no text before it, and no line break
+ * (`<br>` or a `\n` in a text node) before it — offidia's `caretOffset(el) === 0 && !edgeLineBreak(el,
+ * false)` (edit-keys.js:192). The `\n` case needs no extra look: a text node's characters, breaks
+ * included, are what `Range.toString` counts, so one before the caret lifts the offset off 0 by itself.
+ * False for a non-collapsed selection, or one outside `el`.
+ */
+export function caretAtStart(el: HTMLElement): boolean {
+	const caret = caretPoint(el);
+	if (caret === undefined) return false;
+	const before = document.createRange();
+	before.selectNodeContents(el);
+	before.setEnd(caret[0], caret[1]);
+	if (before.toString().length > 0) return false;
+	return !edgeLineBreak(el, false, caret);
+}
+
+/**
+ * Whether the collapsed caret sits at the very end of `el`: no text and no line break after it. False
+ * for a non-collapsed selection, or one outside `el`.
+ */
+export function caretAtEnd(el: HTMLElement): boolean {
+	const caret = caretPoint(el);
+	if (caret === undefined) return false;
+	const after = document.createRange();
+	after.selectNodeContents(el);
+	after.setStart(caret[0], caret[1]);
+	if (after.toString().length > 0) return false;
+	return !edgeLineBreak(el, true, caret);
 }
 
 /**
@@ -170,16 +231,12 @@ function off(k: number): number {
 	return MAX_EDIT_DISTANCE + k;
 }
 
-/**
- * The plain text of a code editable (offidia's `readCodeText`, edit-input.js:2-13): text nodes as they
- * are, a `BR` as `\n`, a `DIV` or `P` starting a new line when the output is non-empty and not already at
- * one, and a lone trailing `BR` after a final `\n` dropped — the break Chrome appends to show the last
- * empty line, which is no character.
- */
-export function readCodeText(el: HTMLElement): string {
+/** The characters `readCodeText` counts within `node`: text as it stands, a `BR` as `\n`, a `DIV` or
+ * `P` starting a new line when the output is non-empty and not already at one. */
+function codeChars(node: Node): string {
 	let out = '';
-	const walk = (node: Node): void => {
-		for (let child = node.firstChild; child !== null; child = child.nextSibling) {
+	const walk = (n: Node): void => {
+		for (let child = n.firstChild; child !== null; child = child.nextSibling) {
 			if (child instanceof Text) {
 				out += child.data;
 			} else if (child.nodeName === 'BR') {
@@ -190,8 +247,50 @@ export function readCodeText(el: HTMLElement): string {
 			}
 		}
 	};
-	walk(el);
+	walk(node);
+	return out;
+}
+
+/**
+ * The plain text of a code editable (offidia's `readCodeText`, edit-input.js:2-13): `codeChars` over
+ * the element, with a lone trailing `BR` after a final `\n` dropped — the break Chrome appends to show
+ * the last empty line, which is no character.
+ */
+export function readCodeText(el: HTMLElement): string {
+	let out = codeChars(el);
 	const last = el.lastChild;
 	if (last !== null && last.nodeName === 'BR' && out.endsWith('\n')) out = out.slice(0, -1);
 	return out;
+}
+
+/** The caret of a code editable as an offset into `readCodeText(el)` — a `<br>` or a `<div>` line counts as
+ * the `\n` it reads as; 0 when the selection is not inside `el`. */
+export function codeCaretOffset(el: HTMLElement): number {
+	const sel = document.getSelection();
+	if (!sel || sel.rangeCount === 0) return 0;
+	const range = sel.getRangeAt(0);
+	if (!el.contains(range.startContainer)) return 0;
+	return Math.min(readCodeText(el).length, codeOffsetAt(el, range.startContainer, range.startOffset));
+}
+
+/**
+ * The offset of the point (`node`, `offset`) inside a code editable, counted by `readCodeText`'s own
+ * rules (offidia's `codeOffsetAt`, code-highlight.js:112-124): the range from the element's start to
+ * that point, cloned into a detached `div` and counted as code text. `caretOffset` measures the same
+ * range with `Range.toString`, which sees no character in a `<br>` or a `<div>` line break — the two
+ * disagree as soon as the browser has broken the DOM into lines, so a code offset is measured here.
+ * The caller clamps to `readCodeText(el).length`: a caret behind the dropped trailing `BR` would
+ * otherwise count past the end of the text.
+ */
+export function codeOffsetAt(el: HTMLElement, node: Node, offset: number): number {
+	const pre = document.createRange();
+	pre.selectNodeContents(el);
+	try {
+		pre.setEnd(node, offset);
+	} catch {
+		return 0; // offidia reads a point it cannot put in the range as 0
+	}
+	const box = document.createElement('div');
+	box.append(pre.cloneContents());
+	return codeChars(box).length;
 }

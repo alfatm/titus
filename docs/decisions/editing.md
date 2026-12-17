@@ -96,6 +96,7 @@ same time, and two inserts at one place settle to a single order on every machin
 | One person changes a block to code while another changes it to a rich type, at once | The text survives; when the rich type wins, the formatting the change to code removed (bold, links) is gone from the block, and only the page's history still holds it |
 | Someone deletes a block | The block stays in the page's document, marked as deleted; nothing in version 1 ever removes it, so a page's document only grows |
 | Someone deletes a block that has children | The children stay and attach to the block above |
+| One person merges a block into the one above (Backspace at its start) while another is still typing in it | The merge copies the text it saw; what the other person types after that lands in the deleted block and does not show. Nothing is lost: the page's history holds it, and the merging person's undo brings the block back with it |
 
 **Rejected:** a shared array: an element cannot be moved, only removed and reinserted, which drops the text
 carried by the removed element and so loses typing made at the same moment; nested children arrays: not

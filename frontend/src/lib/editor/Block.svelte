@@ -16,6 +16,10 @@
 	only when the caret really sits in this block; the language button and the callout icon only show,
 	their menus come with a later lane.
 
+	Enter, Backspace, Delete and Tab answer through `keys.ts` on the editable's `keydown` — the keys that
+	split, merge and indent, one undo step each, offidia's behaviour as it stands. Arrows between blocks,
+	the remaining Ctrl chords and selection stay with lane E1c.
+
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
 	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
@@ -25,13 +29,15 @@
 	import { onDestroy } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import { caretInside, caretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
+	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
+	import { blockKeydown } from './keys';
 	import { LOCAL } from './model/page';
 	import type { PageModel } from './model/page';
 	import { sanitizeInline } from './model/sanitize';
 	import { TEXT_TYPES } from './model/schema';
 	import type { BlockType, BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
+	import { getEditorNav } from './nav';
 
 	let {
 		model,
@@ -42,10 +48,21 @@
 	}: { model: PageModel; undo: PageUndo; id: string; view: BlockView; num: number } = $props();
 
 	let txt = $state<HTMLDivElement | null>(null);
-	/** The caret of the keystroke currently arriving, taken on its `beforeinput` (offidia's `preInput`). */
+	/** The caret of the input currently arriving, taken by its `beforeinput` (offidia's `preInput`). */
 	let pendingBefore: Restore | null = null;
 	/** Whether the transaction now running started from this block's own edit: its DOM already shows it. */
 	let selfEdit = false;
+
+	// The page's nav for this block's keys; asked once, while this component initialises.
+	const nav = getEditorNav();
+
+	/** Enter, Backspace, Delete and Tab — the keys that split, merge and indent (`keys.ts`). A handled
+	 * keydown arrives `preventDefault`ed; typing and the undo keys are untouched. */
+	function onKeydown(event: KeyboardEvent): void {
+		const node = txt;
+		if (node === null) return;
+		blockKeydown({ model, undo, nav, id, el: node }, event);
+	}
 
 	/** The bullet glyph by indent level (offidia's `['•','◦','▪'][ind%3]`, view-page.js:193-194). */
 	const BULLETS = ['•', '◦', '▪'];
@@ -121,8 +138,10 @@
 		const v = model.block(id);
 		if (v === undefined) return; // removed: the list takes the row away
 		const keep = caretInside(node);
-		const offset = keep ? caretOffset(node) : 0;
-		const before = node.textContent ?? '';
+		// A code block is measured in its own text, where a `<br>` the browser left is the `\n` it reads as.
+		const asCode = v.type === 'code';
+		const offset = !keep ? 0 : asCode ? codeCaretOffset(node) : caretOffset(node);
+		const before = asCode ? readCodeText(node) : (node.textContent ?? '');
 		if (v.type === 'code') node.textContent = v.text ?? '';
 		else if (TEXT_TYPES.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
 		else return; // a type that shows no text
@@ -143,11 +162,16 @@
 	});
 	onDestroy(stopObserve);
 
+	/** The caret as a model offset: code counts each newline as the character it is stored as. */
+	function caretAt(node: HTMLElement): number {
+		return isCode ? codeCaretOffset(node) : caretOffset(node);
+	}
+
 	function onBeforeInput(event: Event): void {
 		// `historyUndo` / `historyRedo` are the editor's undo keys, routed by PageEditor; no caret to keep.
 		const inputType = (event as InputEvent).inputType;
 		if (inputType === 'historyUndo' || inputType === 'historyRedo') return;
-		if (txt !== null) pendingBefore = { caret: { id, offset: caretOffset(txt) } };
+		if (txt !== null) pendingBefore = { caret: { id, offset: caretAt(txt) } };
 	}
 
 	/**
@@ -162,7 +186,7 @@
 		const node = txt;
 		if (node === null) return;
 		const next = isCode ? readCodeText(node) : node.innerHTML;
-		const before: Restore = pendingBefore ?? { caret: { id, offset: caretOffset(node) } };
+		const before: Restore = pendingBefore ?? { caret: { id, offset: caretAt(node) } };
 		pendingBefore = null;
 		selfEdit = true;
 		try {
@@ -187,7 +211,10 @@
 		// renders as; compared raw, every line break would re-render and strand the caret before it.
 		const shown = isCode ? readCodeText(node) : node.innerHTML.replace(/\r\n?|\n/g, '<br>');
 		const stored = isCode ? (v.text ?? '') : sanitizeInline(v.html ?? '');
-		if (shown !== stored) syncContent();
+		// Code's DOM is one text node: a paste that left `<br>`s or `<div>`s is redrawn, so every later caret
+		// offset counts a newline as the character it is stored as.
+		const foreignMarkup = isCode && node.childElementCount > 0;
+		if (shown !== stored || foreignMarkup) syncContent();
 	}
 
 	function onInput(event: Event): void {
@@ -209,7 +236,7 @@
 	 * when the step is taken back. */
 	function structural(change: () => void): void {
 		const node = txt;
-		const caret = node !== null && caretInside(node) ? { caret: { id, offset: caretOffset(node) } } : null;
+		const caret = node !== null && caretInside(node) ? { caret: { id, offset: caretAt(node) } } : null;
 		selfEdit = true;
 		try {
 			undo.structural(caret, change);
@@ -257,11 +284,15 @@
 			class="txt"
 			data-edit={id}
 			data-ph={ph}
+			role="textbox"
+			aria-multiline="true"
+			tabindex="0"
 			contenteditable={isCode ? 'plaintext-only' : 'true'}
 			spellcheck={isCode ? 'false' : undefined}
 			use:firstContent
 			bind:this={txt}
 			onbeforeinput={onBeforeInput}
+			onkeydown={onKeydown}
 			oninput={onInput}
 			oncompositionend={onCompositionEnd}
 		></div>
