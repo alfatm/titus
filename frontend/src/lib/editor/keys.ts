@@ -1,7 +1,9 @@
 // The keys that shape a block: Enter, Backspace, Delete and Tab splitting, merging and indenting, the
-// arrows across blocks, and the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit — ported
-// from offidia's `edit-keys.js` (`onEnter` :113-174, `onBackspace` :190-223, `onDelete` :224-237,
-// `onTab` :238-243, the chord dispatcher :46-84, `arrowNav`/`arrowLR` :244-262).
+// arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit, the inline
+// format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, and the Backspace that takes back an auto-replace
+// — ported from offidia's `edit-keys.js` (`onEnter` :113-174, `onBackspace` :190-223,
+// `onDelete` :224-237, `onTab` :238-243, the chord dispatcher :46-84, the inline keys :74-80, the
+// Backspace hook :85, `arrowNav`/`arrowLR` :244-262).
 //
 // The project's first rule runs through every branch: a split or merge keeps every character — the head
 // and tail are read out of the DOM the `verifyShown` check keeps equal to the model — and every
@@ -13,6 +15,7 @@
 // model would store the ZWSP. A Shift+Enter in a rich block stays the browser's line break.
 
 import { arrowHorizontal, arrowVertical } from './arrows';
+import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import {
 	caretAtEnd,
 	caretAtStart,
@@ -146,10 +149,42 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 		if (event.key.toLowerCase() === 'd' && !event.shiftKey) return onDuplicate(ctx, event);
 		if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
 			return onMoveBy(ctx, event);
+		// offidia :74-80 — the inline format keys, every one of them prevented in a text block.
+		// offidia ran `execCommand('strikeThrough')` for S/X; the one toggle serves all three here, so
+		// the three keys wrap, unwrap and anchor their undo step the same way.
+		if (v.type !== 'code') {
+			const k = event.key.toLowerCase();
+			if (k === 'e' && !event.shiftKey) {
+				event.preventDefault();
+				toggleInline(ctx, 'code');
+				return true;
+			}
+			if (event.shiftKey && (k === 's' || k === 'x')) {
+				event.preventDefault();
+				toggleInline(ctx, 's');
+				return true;
+			}
+			if (event.shiftKey && k === 'h') {
+				event.preventDefault();
+				toggleInline(ctx, 'mark');
+				return true;
+			}
+		}
 		return false; // every other Ctrl/Meta chord belongs to a later lane
 	}
 	if (mod || event.altKey) return false; // every other Ctrl/Meta/Alt chord belongs to a later lane
 	if (!TEXT_TYPES.has(v.type) && v.type !== 'code') return false;
+	// offidia :85 — a Backspace right after an auto-replace takes it back; any other key ends that
+	// chance (and a fired Backspace forgets too, inside `undoAutoReplace`).
+	if (event.key !== 'Backspace') {
+		forgetAutoReplace();
+	} else {
+		const undone = undoAutoReplace(ctx);
+		if (undone) {
+			event.preventDefault();
+			return true;
+		}
+	}
 	switch (event.key) {
 		case 'Enter':
 			return onEnter(ctx, event, v);
