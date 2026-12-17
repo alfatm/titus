@@ -133,7 +133,7 @@ pub async fn create(
     let mut tx = pool.begin().await?;
     lock_tree(&mut tx).await?;
     if let Some(parent_id) = parent {
-        standing(&mut tx, parent_id).await?;
+        ensure_standing(&mut tx, parent_id).await?;
     }
     let position = position_for(&mut tx, parent, after, id).await?;
     sqlx::query("INSERT INTO pages (id, parent_id, position, title, created_by) VALUES ($1, $2, $3, $4, $5)")
@@ -192,9 +192,9 @@ pub async fn set_icon(pool: &PgPool, id: PageId, icon: Option<&str>) -> erris::R
 pub async fn move_to(pool: &PgPool, id: PageId, parent: Option<PageId>, after: Option<PageId>) -> erris::Result<()> {
     let mut tx = pool.begin().await?;
     lock_tree(&mut tx).await?;
-    standing(&mut tx, id).await?;
+    ensure_standing(&mut tx, id).await?;
     if let Some(parent_id) = parent {
-        standing(&mut tx, parent_id).await?;
+        ensure_standing(&mut tx, parent_id).await?;
         let descends = is_self_or_descendant(&mut tx, parent_id, id).await?;
         if descends {
             return Err(Error::Cycle.into());
@@ -291,6 +291,26 @@ pub async fn restore(pool: &PgPool, id: PageId) -> erris::Result<()> {
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Whether a page can be edited now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// The page stands: not marked itself, and no marked ancestor hides it.
+    Open,
+    /// The page is in the trash — marked itself or hidden under a marked ancestor.
+    Trashed,
+    /// No page answers to that id.
+    Missing,
+}
+
+/// Whether the page `id` can be edited now: no row is [`Standing::Missing`], a page marked itself or hidden
+/// under a marked ancestor is [`Standing::Trashed`] — the same visibility rule the tree draws with, read
+/// through [`hidden`] — and anything else is [`Standing::Open`]. It reads outside a transaction, so it
+/// answers for the moment it asked; the transaction-scoped [`ensure_standing`] is the one that holds.
+pub async fn standing(pool: &PgPool, id: PageId) -> erris::Result<Standing> {
+    let mut conn = pool.acquire().await?;
+    standing_on(&mut conn, id).await
 }
 
 /// Every page the trash holds — the marked pages, whatever stands over them — newest first.
@@ -441,20 +461,30 @@ async fn first_position(
     Ok(row.map(|row| row.get("position")))
 }
 
-/// The page a hand is reaching for, standing: absent is [`Error::NotFound`], hidden is [`Error::Trashed`]
-/// — a page buried under a marked ancestor is as out of reach as one marked itself, and the trash hides a
-/// page from every operation but `restore` and `get`.
-async fn standing(conn: &mut PgConnection, id: PageId) -> erris::Result<()> {
+/// The standing question, asked of one connection: the existence read, then the ancestor walk. The pool
+/// read [`standing`] and the transaction-scoped [`ensure_standing`] are both this.
+async fn standing_on(conn: &mut PgConnection, id: PageId) -> erris::Result<Standing> {
     let row =
         sqlx::query("SELECT true AS found FROM pages WHERE id = $1").bind(id.0).fetch_optional(&mut *conn).await?;
     if row.is_none() {
-        return Err(Error::NotFound(id).into());
+        return Ok(Standing::Missing);
     }
     let hidden = hidden(conn, id).await?;
-    if hidden {
-        return Err(Error::Trashed(id).into());
+    let standing = if hidden { Standing::Trashed } else { Standing::Open };
+    Ok(standing)
+}
+
+/// The page a hand is reaching for, standing: absent is [`Error::NotFound`], hidden is [`Error::Trashed`]
+/// — a page buried under a marked ancestor is as out of reach as one marked itself, and the trash hides a
+/// page from every operation but `restore` and `get`. The tree's own writes answer this per transaction;
+/// [`standing`] is the same question asked of the pool.
+async fn ensure_standing(conn: &mut PgConnection, id: PageId) -> erris::Result<()> {
+    let standing = standing_on(conn, id).await?;
+    match standing {
+        Standing::Open => Ok(()),
+        Standing::Missing => Err(Error::NotFound(id).into()),
+        Standing::Trashed => Err(Error::Trashed(id).into()),
     }
-    Ok(())
 }
 
 /// Whether `id` hides: marked itself, or standing under a marked ancestor — the tree's visibility rule,

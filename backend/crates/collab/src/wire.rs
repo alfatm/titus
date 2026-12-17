@@ -25,6 +25,46 @@
 //! byte, so extra bytes after a `Left` or a `Stored` are [`WireError::Truncated`], and so is a length
 //! prefix that promises more than the message holds. Decoding never panics: it reads through
 //! `split_first`, `split_first_chunk` and `split_at_checked`, never through an index.
+//!
+//! # The handshake
+//!
+//! A browser opens `GET /v1/collab/{page}` with its session cookie and upgrades to this wire. Before any
+//! upgrade the server checks, in this order, and refuses with plain HTTP:
+//!
+//! | Check | Refusal |
+//! |---|---|
+//! | the request says it came from another site: `cross-site` in `Sec-Fetch-Site`, or a foreign `Origin` | `403` |
+//! | the session cookie resolves to a member | none, or nobody: `401`; the store cannot answer: `503` |
+//! | `{page}` parses as a UUID | `404` |
+//! | the page can be edited now | no row: `404`; trashed: `409`; the read failed: `503` |
+//!
+//! The `403` is a bare empty body, as the sign-out answers; the others carry the JSON error envelope.
+//!
+//! The socket carries binary frames only, and it names its limits so a client can check itself before
+//! it ever sends:
+//!
+//! - one message is at most `max_update_bytes + 1` = 1 048 577 bytes;
+//! - an update (`Sync`'s state vector or `Edit`'s bytes) is at most 1 048 576 bytes;
+//! - a `Presence` payload is at most 4 096 bytes.
+//!
+//! A message past the first limit is refused where it is read: the server closes the connection with
+//! `1009`. That close is best effort — the rest of the message is still arriving, so the connection
+//! may be reset first and the client then sees `1006`. The guarantee is the client's own check: it
+//! never sends a message past these limits, whatever close it saw, and splits an edit that would be.
+//!
+//! # Close codes, and what the client does at each
+//!
+//! | Code | What the client does |
+//! |---|---|
+//! | `4000` | rejoin: a new connection, then `Sync` |
+//! | `1013` | retry later |
+//! | `1007` / `1009` / `1002` / `1003` | a client bug: do not retry the same bytes |
+//! | `1011` | a server fault: retry later |
+//!
+//! The client sends `Sync` first, and its next `Edit` only after `Stored`. An `Edit` that got no `Stored`
+//! before the connection ended may or may not be stored: Yjs updates are idempotent, so the client resends
+//! it after rejoining (D-008). The resending rule covers every close but `1007`, `1009`, `1002` and
+//! `1003`: those name bytes the server will not take, and the client keeps them out of every later send.
 
 use crate::room::{ConnId, Event};
 use model::id::UserId;

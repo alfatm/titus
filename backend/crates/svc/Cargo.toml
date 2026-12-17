@@ -18,16 +18,20 @@ pages = { workspace = true }
 s3store = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
 tracing = { workspace = true }
 treat = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
 aws-lc-rs = { workspace = true }
 base64 = { workspace = true }
 db = { workspace = true }
+futures-util = { workspace = true }
 testkit = { workspace = true }
-tokio = { workspace = true }
 tower = { workspace = true }
+yrs = { workspace = true }
 
 [lints]
 workspace = true
