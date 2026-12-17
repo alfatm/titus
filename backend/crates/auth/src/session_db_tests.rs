@@ -1,5 +1,7 @@
 //! [`crate::session`] against a real PostgreSQL: mint, resolve, expire, revoke — and what the row actually
-//! holds. They carry `#[ignore = "database"]` and run under `just test-db`.
+//! holds. They carry `#[ignore = "database"]` and run under `just test-db`, except the one that needs a
+//! store that cannot be reached at all: the shape guard says a malformed token never asks a question, and
+//! that is only observable against a database that could never answer one.
 
 use crate::session::{self};
 use crate::sign_in::sign_in;
@@ -113,8 +115,9 @@ async fn an_expired_session_resolves_to_nobody() -> erris::Result<()> {
 /// Revoking deletes the row; resolving after it answers nobody; revoking a token the table never saw is
 /// `Ok` — signing out of nothing is not an error.
 ///
-/// Mutation this catches: `revoke` updating instead of deleting, or swallowing a real database failure as
-/// `Ok`.
+/// Mutation this catches: `revoke` updating instead of deleting — the row would stand, resolvable, behind
+/// a cleared cookie. That a database failure is not swallowed as `Ok` is caught on the closed pool, in
+/// [`a_malformed_token_never_reaches_the_database`].
 #[tokio::test]
 #[ignore = "database"]
 async fn revoke_deletes_the_session_and_an_unknown_token_revokes_nothing() -> erris::Result<()> {
@@ -161,26 +164,55 @@ async fn issuing_a_session_sweeps_everyone_s_expired_rows() -> erris::Result<()>
     Ok(())
 }
 
-/// A token that is not 43 base64url characters resolves to nobody without touching the database, and `revoke`
-/// accepts it as revoking nothing.
+/// A well-shaped token nobody ever minted resolves to nobody. The shape guard's own promise — that a
+/// malformed cookie never becomes a query — needs a store that cannot answer, so it lives in
+/// [`a_malformed_token_never_reaches_the_database`]; what the real store proves here is the join: a
+/// hash the table has never seen matches no row.
 ///
-/// Mutation this catches: dropping the shape check — a forged cookie of any length would become a query on
-/// every request, turning an anonymous flood into database load.
+/// Mutation this catches: a `resolve` that answers somebody when the hash matches no row — an unknown
+/// cookie would sign in whoever the query happens to return.
 #[tokio::test]
 #[ignore = "database"]
-async fn a_malformed_token_resolves_to_nobody() -> erris::Result<()> {
+async fn a_well_shaped_token_the_table_never_saw_resolves_to_nobody() -> erris::Result<()> {
     let database = Database::migrated().await?;
     let pool = database.pool();
 
-    // A 43-character value with one character off the base64url alphabet: right length, wrong shape.
-    let off_alphabet = format!("{}*", "A".repeat(42));
-    for bad in ["", "short", &"A".repeat(42), &"A".repeat(44), &"*".repeat(43), off_alphabet.as_str()] {
-        let resolved = be::ok!(session::resolve(pool, bad).await, "the malformed resolve answers")?;
-        be::none!(resolved, "`{bad}` is no token shape")?;
-        be::ok!(session::revoke(pool, bad).await, "and revoking it revokes nothing")?;
-    }
-    // 43 well-shaped characters whose row was never minted: a real token shape, no session.
     let resolved = be::ok!(session::resolve(pool, &"A".repeat(43)).await, "the well-shaped unknown token")?;
     be::none!(resolved, "an unknown well-shaped token resolves to nobody")?;
+    Ok(())
+}
+
+/// The shape guard, pinned on a store that cannot answer: a token that is not 43 base64url characters is
+/// refused without a database question — against this pool (a closed port, a three-second acquire budget)
+/// `resolve` may answer `None` and `revoke` may answer `Ok` only by never asking, whatever the shape —
+/// while the same closed pool shows the guard is not a blanket silence: the well-shaped `revoke` does
+/// reach the store, and a store that cannot answer returns its error rather than a swallowed `Ok`.
+///
+/// Mutation this catches: dropping the shape check — the right-length, off-alphabet token would reach
+/// the closed pool and answer an error where `None` is asserted; swallowing a failed `DELETE` as `Ok` —
+/// the last assertion fails; and a shape check that refused well-shaped tokens — the last `revoke` would
+/// answer `Ok` without a database, and fail there too.
+#[tokio::test]
+async fn a_malformed_token_never_reaches_the_database() -> erris::Result<()> {
+    // A lazy pool aimed at a closed port: it opens without a database and never reaches one. The short
+    // acquire budget is the pool's own patience, not a connect knob — sqlx retries a failed connect until
+    // it runs out — and three seconds is patience enough to fail the way the guard demands.
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_secs(3))
+        .connect_lazy("postgres://titus:titus_dev_password@127.0.0.1:1/titus")?;
+
+    // A 43-character value with one character off the base64url alphabet: right length, wrong shape —
+    // exactly the value that would sail past a length-only check and reach the query.
+    let off_alphabet = format!("{}*", "A".repeat(42));
+    for bad in ["", "short", &"A".repeat(42), &"A".repeat(44), &"*".repeat(43), off_alphabet.as_str()] {
+        let resolved = be::ok!(session::resolve(&pool, bad).await, "`{bad}` is answered without a database")?;
+        be::none!(resolved, "`{bad}` is no token shape and must not become a database question")?;
+        be::ok!(session::revoke(&pool, bad).await, "and revoking it revokes nothing, again without a database")?;
+    }
+
+    // The well-shaped one is a store question: the closed port must answer with its failure, not with `Ok`.
+    let failed = session::revoke(&pool, &"A".repeat(43)).await;
+    be::sure!(failed.is_err(), "a well-shaped revoke on a store that cannot answer returns its error, never `Ok`")?;
     Ok(())
 }
