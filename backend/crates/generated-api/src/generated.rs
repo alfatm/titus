@@ -67,7 +67,7 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// One page by id. A trashed page answers too — the trash links straight to what it holds.
     async fn get(&self, ctx: &Self::Ctx, input: PageGetInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceGetCodes>>;
 
-    /// Bring the page out of the trash: back to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. Restoring a page that stands already answers the page.
+    /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page.
     async fn restore(&self, ctx: &Self::Ctx, input: PageRestoreInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceRestoreCodes>>;
 
     /// The page's icon, whole; absent clears it, and so does one empty after trimming.

@@ -241,6 +241,32 @@ async fn restore_under_a_hidden_ancestor_lands_at_the_top_level() -> erris::Resu
     Ok(())
 }
 
+/// A page that is not in the trash itself but hides under a trashed ancestor is what a `page_trashed` refusal
+/// tells the caller to restore: the restore brings it to the top level, while the ancestor stays in the trash.
+///
+/// Mutation this catches: the restore answering early for any unmarked page — it would report success and
+/// leave the page hidden, in neither the tree nor the trash list.
+#[tokio::test]
+#[ignore = "database"]
+async fn restore_of_a_page_hidden_without_its_own_mark_lifts_it_to_the_top_level() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "author").await, "a member")?;
+
+    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a top-level page")?;
+    let b = be::ok!(pages::create(pool, author, Some(a.id), None, "B").await, "its child")?;
+    let c = be::ok!(pages::create(pool, author, Some(b.id), None, "C").await, "its grandchild")?;
+    be::ok!(pages::trash(pool, a.id, author).await, "A is marked; B and C hide under it unmarked")?;
+
+    be::ok!(pages::restore(pool, c.id).await, "restore C, which carries no mark of its own")?;
+    let risen = be::ok!(pages::get(pool, c.id).await, "C reads back")?;
+    be::eq!(risen.parent_id, None, "C comes back at the top level")?;
+    let row = be::ok!(by_id(pool).await, "the tree answers")?;
+    be::sure!(row.contains_key(&c.id), "and C stands in the tree")?;
+    be::sure!(!row.contains_key(&a.id), "A stays in the trash")?;
+    Ok(())
+}
+
 /// A parent the tree never shows is no place to hang a page: `standing` walks every ancestor, so a parent
 /// that stands unmarked while its own parent is trashed is refused as trashed too — for a create and for a
 /// move alike.

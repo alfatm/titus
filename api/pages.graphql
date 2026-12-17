@@ -48,7 +48,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/delete")
         @throws(codes: ["not_found", "page_trashed"])
 
-    "Bring the page out of the trash: back to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. Restoring a page that stands already answers the page."
+    "Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page."
     restore(input: PageRestoreInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/restore")
@@ -117,7 +117,7 @@ input PageCreateInput {
     "The parent to hang the page under; absent means the top level."
     parentId: UUID
 
-    "The sibling to stand behind; absent means first among the siblings."
+    "The sibling to stand behind, a child of `parent_id`; absent means first among the siblings."
     afterId: UUID
 
     "The title, trimmed; empty is allowed, and five hundred characters is the most."

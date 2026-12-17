@@ -31,7 +31,7 @@ export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauth
 export const PageCreateInputSchema = z.object({
   /** The parent to hang the page under; absent means the top level. */
   parent_id: UUIDSchema.nullish(),
-  /** The sibling to stand behind; absent means first among the siblings. */
+  /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
   after_id: UUIDSchema.nullish(),
   /** The title, trimmed; empty is allowed, and five hundred characters is the most. */
   title: z.string(),

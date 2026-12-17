@@ -1,5 +1,5 @@
--- Pages: the workspace tree. The web never deletes a row from this table: `trash` only sets the mark below and
--- `restore` clears it, so the trash is reversible for every member; only the maintainer's command-line tool,
+-- Pages: the workspace tree. The web never deletes a row from this table: its `delete` only sets the trash mark
+-- below and `restore` clears it, so the trash is reversible for every member; only the maintainer's command-line tool,
 -- which the web and its API carry no counterpart of, ever removes a row for good (D-002).
 --
 -- `position` is a fractional key, not a number: a sibling inserted between two others takes a key that sorts

@@ -67,7 +67,7 @@ the numbers that order a sibling row, and without anyone losing data to a click 
 **Decision:** Siblings are ordered by opaque keys the server hands out: a new page takes a key that sorts
 between its neighbours' keys, so inserting never renumbers the row, and the keys order byte by byte. The web
 never sends or reads an order number: a create or move says which sibling to stand behind, and the server
-answers the key. Every create, move and restore waits on one lock over the whole tree, and the database
+answers the key. Every create, move, trash and restore waits on one lock over the whole tree, and the database
 refuses to hold two siblings under one key: an order bug stops at the database instead of scrambling the
 row. Every mutation returns the whole page, and the web refetches the tree. A page records its creator once,
 at creation, read off the session; nothing ever changes that record, and no operation consults it to allow

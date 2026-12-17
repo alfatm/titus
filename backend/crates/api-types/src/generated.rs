@@ -122,7 +122,7 @@ pub struct PageCreateInput {
     /// The parent to hang the page under; absent means the top level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<uuid::Uuid>,
-    /// The sibling to stand behind; absent means first among the siblings.
+    /// The sibling to stand behind, a child of `parent_id`; absent means first among the siblings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_id: Option<uuid::Uuid>,
     /// The title, trimmed; empty is allowed, and five hundred characters is the most.

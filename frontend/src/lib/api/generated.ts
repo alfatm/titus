@@ -67,7 +67,7 @@ export interface PageAuthor {
 export interface PageCreateInput {
   /** The parent to hang the page under; absent means the top level. */
   parent_id?: string | null
-  /** The sibling to stand behind; absent means first among the siblings. */
+  /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
   after_id?: string | null
   /** The title, trimmed; empty is allowed, and five hundred characters is the most. */
   title: string
@@ -826,7 +826,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** One page by id. A trashed page answers too — the trash links straight to what it holds. */
     get: (input: PageGetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/get', input, options),
-    /** Bring the page out of the trash: back to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. Restoring a page that stands already answers the page. */
+    /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/restore', input, options),
     /** The page's icon, whole; absent clears it, and so does one empty after trimming. */
