@@ -34,15 +34,23 @@ fn state_on(pool: &PgPool, base: &str) -> erris::Result<State> {
 
 struct Answer {
     status: StatusCode,
+    headers: axum::http::HeaderMap,
     location: Option<String>,
     cookies: Vec<String>,
     body: String,
+}
+
+impl Answer {
+    fn header(&self, name: axum::http::HeaderName) -> Option<&str> {
+        self.headers.get(name).and_then(|value| value.to_str().ok())
+    }
 }
 
 async fn send(state: State, request: Request) -> erris::Result<Answer> {
     let answer = crate::router(state).oneshot(request).await;
     let response = be::some!(answer.ok(), "the router answers")?;
     let status = response.status();
+    let headers = response.headers().clone();
     let location = response.headers().get(LOCATION).and_then(|value| value.to_str().ok()).map(str::to_string);
     let cookies = response
         .headers()
@@ -52,7 +60,7 @@ async fn send(state: State, request: Request) -> erris::Result<Answer> {
         .map(str::to_string)
         .collect();
     let bytes = be::ok!(axum::body::to_bytes(response.into_body(), usize::MAX).await, "the body arrives")?;
-    Ok(Answer { status, location, cookies, body: String::from_utf8_lossy(&bytes).into_owned() })
+    Ok(Answer { status, headers, location, cookies, body: String::from_utf8_lossy(&bytes).into_owned() })
 }
 
 /// A live session, signed out: the row is gone at once — the sign-out is what ends a session, not its
@@ -152,6 +160,12 @@ async fn the_callback_signs_in_against_a_provider_that_really_signs_tokens() -> 
     let answer = be::ok!(send(state, be::ok!(request, "the callback request builds")?).await, "the callback answers")?;
 
     be::eq!(answer.status, StatusCode::OK, "success answers the bounce page, not a redirect")?;
+    be::eq!(answer.header(header::CACHE_CONTROL), Some("no-store"), "the page is not cacheable")?;
+    be::eq!(
+        answer.header(header::REFERRER_POLICY),
+        Some("no-referrer"),
+        "the callback URL carries the code and the state — the page sends no referrer onward"
+    )?;
     be::contains!(&answer.body, "url=/docs/3", "the meta refresh heads for the destination")?;
     be::contains!(&answer.body, "href=\"/docs/3\"", "and so does the link the script reads")?;
 

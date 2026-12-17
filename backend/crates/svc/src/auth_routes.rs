@@ -92,11 +92,14 @@ async fn start(StateExtractor(state): StateExtractor<State>, Query(query): Query
         }
     };
 
-    // The flow cookie rides the 302: the CDNs that strip `Set-Cookie` from a redirect strip the domain-scoped
-    // cookies, and this one is host-only. The nonce always travels with it.
+    // The flow cookie rides the bounce page, never a redirect: proxies and CDNs that strip `Set-Cookie`
+    // from a 3xx answer would drop the flow cookie here and fail every sign-in at the callback — with both
+    // ends of the flow answering a page, no cookie ever rides on a redirect. The nonce travels with it.
     let flow_cookie = state.cookies.flow(&encoded);
     let location = authorization_url(&doc.authorization_endpoint, state.provider.config(), &flow);
-    redirect(&location, Some(flow_cookie.as_str()))
+    let mut response = bounce_page(&location);
+    append_cookie(&mut response, flow_cookie.as_str());
+    response
 }
 
 /// The provider's redirect back. The flow cookie's clear is computed before the first refusal, so no branch
@@ -195,19 +198,11 @@ async fn callback(
         }
     };
 
-    // 200 with a bounce page, not a 302: a TLS-terminating CDN strips `Set-Cookie` from 3xx responses, and
-    // the new session cookie would be lost on the way to `return_to`.
-    let mut response = (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-        ],
-    )
-        .into_response();
+    // The bounce page, not a 302: the new session cookie must not ride a redirect a proxy could strip
+    // the `Set-Cookie` from — see [`bounce_page`].
+    let mut response = bounce_page(return_to);
     append_cookie(&mut response, &state.cookies.session(token.as_str(), state.session_hours));
     append_cookie(&mut response, &clear);
-    *response.body_mut() = Body::from(bounce_html(return_to));
     response
 }
 
@@ -231,7 +226,28 @@ fn refuse(clear: &str) -> Response {
     redirect(OIDC_REFUSAL, Some(clear))
 }
 
-/// A `302` to `location`, with one optional `Set-Cookie`.
+/// The 200 bounce page both ends of the flow answer with — `start` on its way to the provider, the
+/// callback on its way to `return_to`. No cookie ever rides a redirect: a proxy or CDN that strips
+/// `Set-Cookie` from a 3xx answer cannot lose the flow state or the session. `no-store` keeps the page
+/// (and the addresses it carries) out of caches; `no-referrer` because the callback URL holds the code
+/// and the state and the authorization URL holds the challenge — neither belongs in a request to the
+/// next site.
+fn bounce_page(target: &str) -> Response {
+    let mut response = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (header::REFERRER_POLICY, HeaderValue::from_static("no-referrer")),
+        ],
+    )
+        .into_response();
+    *response.body_mut() = Body::from(bounce_html(target));
+    response
+}
+
+/// A `302` to `location`, with one optional `Set-Cookie`. Only refusals ride it: they carry no cookie
+/// that must survive, and the sign-in screen is a plain navigation target.
 fn redirect(location: &str, set_cookie: Option<&str>) -> Response {
     let mut response = (StatusCode::FOUND, [(header::LOCATION, location)]).into_response();
     if let Some(cookie) = set_cookie {

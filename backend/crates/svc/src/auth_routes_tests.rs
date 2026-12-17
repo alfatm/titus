@@ -1,13 +1,14 @@
-//! The sign-in routes as a browser sees them: the destination gate, the cookie builders, the callback's
-//! refusals and the `start` redirect. No database is reachable and none is needed — every refusal here
-//! closes before the first query; the provider is the closed port until a test raises a stand-in for it.
+//! The sign-in routes as a browser sees them: the destination gate, the cookie builders and their parsing,
+//! the callback's refusals and the `start` bounce page. No database is reachable and none is needed — every
+//! path here closes before the first query or is answered by a store that cannot be reached; the provider is
+//! the closed port until a test raises a stand-in for it.
 
 use crate::auth_routes::bounce_html;
 use crate::caller_tests::closed_state;
 use crate::{Cookies, State, safe_return_to};
 use axum::body::Body;
 use axum::extract::Request;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, HeaderName, StatusCode};
 use axum::http::header::{self, COOKIE, LOCATION};
 use axum::response::IntoResponse;
 use axum::routing::get as route_get;
@@ -40,18 +41,29 @@ fn get(uri: &str, cookie: Option<&str>) -> erris::Result<Request> {
     Ok(build.body(Body::empty())?)
 }
 
-/// What a refusal looks like from the outside: status, location, and the `Set-Cookie` values.
+/// What an answer looks like from the outside: status, headers, the `Set-Cookie` values and the body.
 struct Answer {
     status: StatusCode,
-    location: Option<String>,
+    headers: HeaderMap,
     cookies: Vec<String>,
+    body: String,
+}
+
+impl Answer {
+    fn header(&self, name: HeaderName) -> Option<&str> {
+        self.headers.get(name).and_then(|value| value.to_str().ok())
+    }
+
+    fn location(&self) -> Option<&str> {
+        self.header(LOCATION)
+    }
 }
 
 async fn send(state: State, request: Request) -> erris::Result<Answer> {
     let answer = crate::router(state).oneshot(request).await;
     let response = be::some!(answer.ok(), "the router answers")?;
     let status = response.status();
-    let location = response.headers().get(LOCATION).and_then(|value| value.to_str().ok()).map(str::to_string);
+    let headers = response.headers().clone();
     let cookies = response
         .headers()
         .get_all(header::SET_COOKIE)
@@ -59,7 +71,8 @@ async fn send(state: State, request: Request) -> erris::Result<Answer> {
         .filter_map(|value| value.to_str().ok())
         .map(str::to_string)
         .collect();
-    Ok(Answer { status, location, cookies })
+    let bytes = be::ok!(axum::body::to_bytes(response.into_body(), usize::MAX).await, "the body arrives")?;
+    Ok(Answer { status, headers, cookies, body: String::from_utf8_lossy(&bytes).into_owned() })
 }
 
 /// The destination gate is an allow-list of same-origin paths: exactly one leading `/`, no backslash, no
@@ -135,7 +148,8 @@ fn the_cookie_builders_differ_from_the_plain_ones_only_by_prefix_and_secure() ->
 ///
 /// Mutation this catches: comparing the state without checking emptiness — a callback with no `state` at
 /// all would pass against a crafted cookie whose field is empty; or a refusal forgetting the clear, which
-/// lets a stale flow cookie replay against the next attempt.
+/// lets a stale flow cookie replay against the next attempt. The closed provider answers the same shape,
+/// so the same cases also run against a stand-in that really would sign in — see `auth_routes_db_tests`.
 #[tokio::test]
 async fn every_callback_refusal_lands_on_sign_in_with_the_flow_cleared() -> erris::Result<()> {
     let encoded = be::ok!(flow_cookie("state-A", "nonce-N", "verifier-V", "/docs/9"), "the flow encodes")?;
@@ -151,7 +165,7 @@ async fn every_callback_refusal_lands_on_sign_in_with_the_flow_cleared() -> erri
         let request = be::ok!(get(uri, cookie), "the callback request builds")?;
         let answer = be::ok!(send(state, request).await, "the router answers")?;
         be::eq!(answer.status, StatusCode::FOUND, "`{uri}` with cookie {cookie:?} must redirect")?;
-        be::eq!(answer.location.as_deref(), Some("/sign-in?error=oidc"), "one destination for every refusal")?;
+        be::eq!(answer.location(), Some("/sign-in?error=oidc"), "one destination for every refusal")?;
         be::eq!(
             &answer.cookies,
             &vec!["titus_oidc_flow=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0".to_string()],
@@ -161,15 +175,17 @@ async fn every_callback_refusal_lands_on_sign_in_with_the_flow_cleared() -> erri
     Ok(())
 }
 
-/// `start` answers `302` to the provider's authorization endpoint with the flow cookie set: the `state` in
-/// the address is the one in the cookie, PKCE goes out as `S256`, and `return_to` rides inside the cookie,
-/// never the address.
+/// `start` answers the callback's kind of page — `200`, `no-store`, `no-referrer`, no `Location` — with
+/// the flow cookie set and the page carrying the browser to the provider's authorization endpoint: the
+/// `state` in the address is the one in the cookie, PKCE goes out as `S256`, and `return_to` rides inside
+/// the cookie, never the address and never the page. The address sits escaped in the page's attributes.
 ///
-/// Mutation this catches: putting `return_to` in the authorization URL — provider logs and browser history
-/// would learn where people were going; or a `start` whose cookie `state` and address `state` diverge, so
-/// every callback refuses itself.
+/// Mutation this catches: answering `302` — proxies and CDNs that strip `Set-Cookie` from a redirect would
+/// drop the flow cookie and every sign-in would die at the callback as `no usable flow cookie`; or putting
+/// `return_to` in the authorization URL — provider logs and browser history would learn where people were
+/// going; or embedding the address unescaped — one raw `&` or quote and the page's attribute breaks.
 #[tokio::test]
-async fn start_sends_the_browser_to_the_provider_with_the_flow_in_a_cookie() -> erris::Result<()> {
+async fn start_answers_a_bounce_page_that_carries_the_browser_to_the_provider() -> erris::Result<()> {
     let stand_in = be::ok!(stand_in_discovery().await, "the stand-in provider is serving")?;
 
     let pool = db::connect_lazy(&db::DatabaseConfig {
@@ -188,19 +204,28 @@ async fn start_sends_the_browser_to_the_provider_with_the_flow_in_a_cookie() -> 
 
     let request = be::ok!(get("/v1/auth/start?return_to=/docs/7", None), "the start request builds")?;
     let answer = be::ok!(send(state, request).await, "start answers")?;
-    be::eq!(answer.status, StatusCode::FOUND)?;
+    be::eq!(answer.status, StatusCode::OK, "a page, not a redirect")?;
+    be::none!(answer.location(), "no Location rides the page")?;
+    be::eq!(answer.header(header::CACHE_CONTROL), Some("no-store"), "the page never enters a cache")?;
+    be::eq!(answer.header(header::REFERRER_POLICY), Some("no-referrer"), "and its addresses go no further")?;
 
-    let location = be::some!(answer.location.as_deref(), "the redirect names the authorization endpoint")?;
-    be::sure!(
-        location.starts_with(&format!("{}/authorize?", stand_in.base)),
-        "the address is the provider's, got {location}"
+    be::contains!(
+        &answer.body,
+        &format!("{}/authorize?", stand_in.base),
+        "the page heads for the provider's endpoint"
     )?;
-    be::contains!(location, "client_id=titus")?;
-    be::contains!(location, "redirect_uri=http%3A%2F%2F")?;
-    be::contains!(location, "code_challenge_method=S256")?;
-    be::contains!(location, "nonce=")?;
-    be::sure!(!location.contains("return_to"), "the destination never goes to the provider")?;
-    be::sure!(!location.contains("%0A") && !location.contains('\n'), "no control character escaped into the address")?;
+    be::contains!(&answer.body, "&amp;client_id=titus", "the address is escaped into the HTML attribute")?;
+    be::contains!(&answer.body, "redirect_uri=http%3A%2F%2F")?;
+    be::contains!(&answer.body, "code_challenge_method=S256")?;
+    be::contains!(&answer.body, "nonce=")?;
+    be::sure!(
+        !answer.body.contains("return_to") && !answer.body.contains("/docs/7"),
+        "the destination never goes to the provider or into the page"
+    )?;
+    be::sure!(
+        answer.body.chars().all(|c| !c.is_control() || c == '\n'),
+        "no control character escaped into the page beyond its own newlines"
+    )?;
 
     be::eq!(answer.cookies.len(), 1, "one Set-Cookie: the flow")?;
     let flow_value = be::some!(
@@ -211,13 +236,14 @@ async fn start_sends_the_browser_to_the_provider_with_the_flow_in_a_cookie() -> 
     be::contains!(answer.cookies.first().map(String::as_str).unwrap_or_default(), "Max-Age=600")?;
     let flow = be::some!(FlowState::decode(&flow_value), "and it decodes as a flow state")?;
     be::eq!(&flow.return_to, "/docs/7", "the destination rides in the cookie")?;
-    be::contains!(location, &flow.state, "the address carries the cookie's own state")?;
-    be::contains!(location, &format!("nonce={}", flow.nonce), "and the cookie's nonce")?;
+    be::contains!(&answer.body, &flow.state, "the page carries the cookie's own state")?;
+    be::contains!(&answer.body, &format!("nonce={}", flow.nonce), "and the cookie's nonce")?;
     Ok(())
 }
 
 /// A provider that cannot be reached at all sends `start` to `error=provider` — the sign-in screen's other
-/// error word, because a dead IdP is the operator's problem, not a refused login.
+/// error word, because a dead IdP is the operator's problem, not a refused login. Refusals keep the plain
+/// `302`: they carry no cookie that must survive the hop.
 ///
 /// Mutation this catches: letting the discovery failure surface as a `500` on a browser navigation, or
 /// refusing it with `error=oidc` — the screen would blame the person's login for an IdP outage.
@@ -227,7 +253,7 @@ async fn a_provider_that_cannot_be_reached_sends_the_browser_to_error_provider()
     let request = be::ok!(get("/v1/auth/start", None), "the start request builds")?;
     let answer = be::ok!(send(state, request).await, "the router answers")?;
     be::eq!(answer.status, StatusCode::FOUND)?;
-    be::eq!(answer.location.as_deref(), Some("/sign-in?error=provider"))?;
+    be::eq!(answer.location(), Some("/sign-in?error=provider"))?;
     be::empty!(&answer.cookies, "no flow cookie survives a provider that never answered")?;
     Ok(())
 }
