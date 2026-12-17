@@ -18,6 +18,17 @@ What the server reads, and the commands it answers. The values matching the deve
 | `TITUS_OIDC_CLIENT_SECRET` | none | the client secret; unset or blank means a public client |
 | `TITUS_OIDC_TOKEN_ENDPOINT_AUTH_METHOD` | the provider's discovery decides | how the secret reaches the token endpoint: `client_secret_basic` or `client_secret_post` |
 | `TITUS_SESSION_HOURS` | `336` | how long a signed-in browser stays signed in, counted from the sign-in rather than from the last activity: 1 to 8760 hours |
+| `TITUS_S3_ENDPOINT` | AWS's own endpoint for the region | the S3 server the sealed segments live on, e.g. `http://127.0.0.1:9005`; unset means AWS |
+| `TITUS_S3_REGION` | `us-east-1` | the region sealed-segment requests are signed with |
+| `TITUS_S3_BUCKET` | none, required | the bucket the sealed segments live in |
+| `TITUS_S3_ACCESS_KEY` | none, required | the access key the store signs with; there is no credential chain to fall back on |
+| `TITUS_S3_SECRET_KEY` | none, required | the secret key the store signs with; never printed, `{:?}` included |
+| `TITUS_S3_PATH_STYLE` | `true` | `true` or `false`: `true` addresses the bucket in the path (`<endpoint>/<bucket>/<key>`), which self-hosted servers without wildcard DNS need |
+| `TITUS_SEAL_INTERVAL_SECONDS` | `60` | how often the seal scheduler asks which pages are due: 1 to 3600 seconds |
+
+The S3 server must honour `If-None-Match: *` on PUT: a sealed segment is written once, and a server that
+ignores the header could let a second seal overwrite the first. The bucket must already exist — the server
+never creates it.
 
 Register `<TITUS_PUBLIC_URL>/v1/auth/callback` with the provider as this install's redirect URI: the sign-in
 ends there, and the provider compares the address the browser returns with byte for byte what was registered.
