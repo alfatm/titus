@@ -25,6 +25,36 @@
 //! byte, so extra bytes after a `Left` or a `Stored` are [`WireError::Truncated`], and so is a length
 //! prefix that promises more than the message holds. Decoding never panics: it reads through
 //! `split_first`, `split_first_chunk` and `split_at_checked`, never through an index.
+//!
+//! # The handshake
+//!
+//! A browser opens `GET /v1/collab/{page}` with its session cookie and upgrades to this wire. Before any
+//! upgrade the server checks, in this order, and refuses with plain HTTP:
+//!
+//! | Check | Refusal |
+//! |---|---|
+//! | the request says it came from another site: `cross-site` in `Sec-Fetch-Site`, or a foreign `Origin` | `403` |
+//! | the session cookie resolves to a member | none, or nobody: `401`; the store cannot answer: `503` |
+//! | `{page}` parses as a UUID | `404` |
+//! | the page can be edited now | no row: `404`; trashed: `409`; the read failed: `503` |
+//!
+//! The `403` is a bare empty body, as the sign-out answers; the others carry the JSON error envelope.
+//!
+//! The socket carries binary frames only, and one message may not pass the room's largest edit plus one
+//! tag byte: a bigger message ends at the WebSocket layer.
+//!
+//! # Close codes, and what the client does at each
+//!
+//! | Code | What the client does |
+//! |---|---|
+//! | `4000` | rejoin: a new connection, then `Sync` |
+//! | `1013` | retry later |
+//! | `1007` / `1009` / `1002` / `1003` | a client bug: do not retry the same bytes |
+//! | `1011` | a server fault: retry later |
+//!
+//! The client sends `Sync` first, and its next `Edit` only after `Stored`. An `Edit` that got no `Stored`
+//! before the connection ended may or may not be stored: Yjs updates are idempotent, so the client resends
+//! it after rejoining (D-008).
 
 use crate::room::{ConnId, Event};
 use model::id::UserId;

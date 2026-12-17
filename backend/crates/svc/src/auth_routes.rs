@@ -214,7 +214,7 @@ async fn callback(
 /// its own; the browser's half is done either way, so sign-out answers done. The CSRF gate comes first:
 /// signing out is state-changing, and no other site gets to end this browser's session.
 async fn sign_out(StateExtractor(state): StateExtractor<State>, headers: HeaderMap) -> Response {
-    if cross_site_sign_out(&headers, &state.public_url) {
+    if cross_site(&headers, &state.public_url) {
         tracing::warn!("sign-out: refused as a cross-site request");
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -237,7 +237,7 @@ const SEC_FETCH_SITE: HeaderName = HeaderName::from_static("sec-fetch-site");
 /// that is not the install's public origin — an `Origin` not readable as text included — says so too.
 /// What is not stated refuses nothing: the gate honors what a browser states and does not invent a
 /// refusal a headerless tool's sign-out would flash at an already-signed-out person.
-fn cross_site_sign_out(headers: &HeaderMap, public_url: &str) -> bool {
+pub(crate) fn cross_site(headers: &HeaderMap, public_url: &str) -> bool {
     let fetch = headers.get(SEC_FETCH_SITE);
     if fetch.is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"cross-site")) {
         return true;

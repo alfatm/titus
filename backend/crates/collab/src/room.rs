@@ -236,6 +236,11 @@ impl<J: Journal> Rooms<J> {
         }
     }
 
+    /// The limits these rooms were built with.
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
     /// Pages with at least one live session, for tests and diagnostics. A room whose sessions have all been
     /// closed for slowness but not yet dropped still counts: someone holds those sessions, and the room owes
     /// them a live registry entry until they do not.

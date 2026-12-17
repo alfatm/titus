@@ -36,7 +36,7 @@ aws-lc-rs = "1.19"
 aws-sdk-s3 = { version = "1", default-features = false, features = ["http-1x", "rt-tokio"] }
 aws-smithy-http-client = { version = "1", features = ["rustls-aws-lc"] }
 aws-types = "1"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 base64 = "0.23"
 blake3 = { version = "1.8", default-features = false, features = ["std", "pure"] }
 clap = { version = "4", features = ["derive"] }
@@ -47,6 +47,7 @@ envstruct = { version = "2.0.0", default-features = false, features = ["serde_js
 erris = { version = "4.2.0", default-features = false, features = ["span", "tracked"] }
 error_set = "0.9"
 form_urlencoded = "1"
+futures-util = "0.3"
 generated-api = { path = "backend/crates/generated-api" }
 getrandom = { version = "0.4", features = ["std"] }
 journal = { path = "backend/crates/journal" }
@@ -64,6 +65,8 @@ tempfile = "3"
 testkit = { path = "backend/crates/testkit" }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+# The version axum's `ws` feature resolves, pinned so the lock holds one copy beside axum's socket.
+tokio-tungstenite = "0.29"
 tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
