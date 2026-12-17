@@ -51,9 +51,6 @@ pub enum ErrorCode {
     /// Refused because the page is in the trash, where the operation cannot reach it: restore it first.
     #[message("page is in the trash")]
     page_trashed,
-    /// Refused because a title is longer than five hundred characters, trimmed.
-    #[message("title too long")]
-    title_too_long,
     /// Refused because an icon is longer than thirty-two bytes.
     #[message("icon too long")]
     icon_too_long,
@@ -96,7 +93,7 @@ pub struct Page {
     pub parent_id: Option<uuid::Uuid>,
     /// The key ordering this page among its siblings. Opaque to the web: assigned by the server alone.
     pub position: String,
-    /// The title, trimmed; what the tree shows. A page starts untitled, and its title is typed in the page and copied here.
+    /// The tree's copy of the title typed in the page: control characters folded to spaces, trimmed, at most five hundred characters. Empty while the page is untitled.
     pub title: String,
     /// The icon: a short mark to show beside the title, when one is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]

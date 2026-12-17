@@ -575,7 +575,7 @@ async fn sync_an_edit_and_catch_up_over_two_sockets() -> erris::Result<()> {
     Ok(())
 }
 
-/// A state vector (v1) of a client typing `what` into a fresh page's `title` root — the root the web editor
+/// An update (v1) of a client typing `what` into a fresh page's `title` root — the root the web editor
 /// keeps the page title in (D-014).
 fn typed_title(what: &str) -> erris::Result<Vec<u8>> {
     let doc = Doc::new();
@@ -589,10 +589,9 @@ fn typed_title(what: &str) -> erris::Result<Vec<u8>> {
 /// tree answers the copy the journal wrote with that very edit, in the transaction that acknowledged it
 /// (D-014): the next reader of the page sees the name the typer typed.
 ///
-/// Mutation this catches: the room not reading the title around the apply (the socket answers `Stored`
-/// while the tree keeps showing the old title); the copy written after the commit instead of inside the
-/// transaction (a refusal would still rename, an acknowledgement would miss the rename); the title copy
-/// reaching the tree undecorated by the copy's rule.
+/// Mutation this catches: the room not reading the title around the apply, or the journal dropping the
+/// copy it is handed (the socket answers `Stored` while the tree keeps showing an empty title). The copy
+/// sharing the edit's transaction is pinned by the journal's own test.
 #[tokio::test]
 #[ignore = "database"]
 async fn typing_the_title_over_the_socket_names_the_page_in_the_tree() -> erris::Result<()> {

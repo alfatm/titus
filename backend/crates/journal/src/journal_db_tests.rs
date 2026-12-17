@@ -114,8 +114,8 @@ async fn page_row(pool: &PgPool, author: UserId, page: PageId, title: &str) -> e
 /// sets it, `None` leaves it, an append whose edit insert fails leaves it too, and a page the tree never
 /// saw is no error.
 ///
-/// Mutation this catches: the title written outside the append's transaction — the refused stranger's
-/// append below would still rename the page (the tree shows a title no edit ever stored); the title update
+/// Mutation this catches: the title written outside the append's transaction — an edit whose title write
+/// fails would stay stored with no copy in the tree (the NUL case below); the title update
 /// turning its zero rows into a refusal — a page whose row a purge took, or a page the journal keeps for
 /// a tree that never had it, could never store an edit again.
 #[tokio::test]
@@ -149,6 +149,14 @@ async fn an_append_with_a_title_writes_the_copy_beside_the_edit() -> erris::Resu
         Some("New"),
         "the refused append left the title unchanged"
     )?;
+
+    // The title write itself fails (PostgreSQL `text` refuses a NUL; the room never sends one, D-014): the
+    // edit inserted before it in the transaction falls back with it — no edit row the tree has no copy of.
+    let before = be::ok!(edit_rows(pool, page).await, "asking the page's rows")?.len();
+    let refused = be::err!(journal.append(page, author, &blob(5, 8), Some("a\0b")).await, "a title the tree refuses")?;
+    drop(refused);
+    let after = be::ok!(edit_rows(pool, page).await, "asking the page's rows again")?.len();
+    be::eq!(after, before, "the edit fell back with its title")?;
 
     // A page the tree never saw: the update touches zero rows, which is no error, and the edit stands.
     let ghost = PageId::generate();

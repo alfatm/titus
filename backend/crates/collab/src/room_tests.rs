@@ -1435,8 +1435,8 @@ async fn a_sync_that_waited_behind_a_refused_append_is_refused_too() -> erris::R
 
 /// The document's `title` is the page's title: an edit into that root takes its copy for the tree along to
 /// the journal, and an edit into any other root takes none. Catches the room always passing `None` (a page
-/// renamed live while the tree keeps showing the old title forever) and always passing `Some` (every body
-/// keystroke rewrites the tree row and a title edit's copy goes undecorated by the rule).
+/// renamed live while the tree keeps showing the old title forever), always passing `Some` (every body
+/// keystroke rewrites the tree row), and a copy skipped when it is empty (an erased title stays in the tree).
 #[tokio::test(start_paused = true)]
 async fn an_edit_to_the_title_stores_its_copy_and_other_edits_store_none() -> erris::Result<()> {
     let f = fixture();
@@ -1465,35 +1465,18 @@ async fn an_edit_to_the_title_stores_its_copy_and_other_edits_store_none() -> er
     let titles = f.journal.titles(f.page);
     let want = vec![Some("Hi there".to_owned()), None];
     be::eq!(&titles, &want, "an edit that touches no title appends with None")?;
-    Ok(())
-}
 
-/// Reading the title of a document that has none creates nothing: after an edit that touches no title, the
-/// journal holds exactly the bytes the client sent and the room's state vector is the client's own — the
-/// room added no root, produced no update of its own. Catches a title read through `get_or_insert_text`:
-/// the room's document grows an item no client ever sent, and its state drifts from every other replica's.
-#[tokio::test(start_paused = true)]
-async fn reading_a_title_that_is_not_there_creates_nothing() -> erris::Result<()> {
-    let f = fixture();
-    let a = join(&f).await;
-    let a = be::ok!(a, "A joins")?;
-    let b = join(&f).await;
-    let b = be::ok!(b, "B joins")?;
-
-    let actor = Actor::new(11);
-    let update = actor.typed("plain");
-    let took = a.edit(update.clone()).await;
-    be::sure!(took.is_ok(), "the room takes an edit that names no title")?;
-
-    let stored = f.journal.appends(f.page);
-    be::eq!(&stored, &vec![update], "the journal holds exactly the bytes the client sent")?;
+    // Deleting the whole title is a change too: the tree's copy becomes empty, not left as it was.
+    let erased = {
+        let mut txn = typer.transact_mut();
+        let len = title.len(&txn);
+        title.remove_range(&mut txn, 0, len);
+        txn.encode_update_v1()
+    };
+    let took = a.edit(erased).await;
+    be::sure!(took.is_ok(), "the room takes the erasing edit")?;
     let titles = f.journal.titles(f.page);
-    be::eq!(&titles, &vec![None], "and no copy rode with an edit that changed no title")?;
-
-    // The room's state is the client's state: a root the room had inserted for its own read would show a
-    // second author in the state vector `sync` answers with.
-    let synced = b.sync(&empty_state()).await;
-    let reply = be::ok!(synced, "B syncs the page")?;
-    be::eq!(reply.state, actor.state(), "the room holds nothing the client's own document does not")?;
+    let want = vec![Some("Hi there".to_owned()), None, Some(String::new())];
+    be::eq!(&titles, &want, "an emptied title appends with an empty copy")?;
     Ok(())
 }

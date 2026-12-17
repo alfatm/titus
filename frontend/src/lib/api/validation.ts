@@ -25,7 +25,7 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'title_too_long', 'icon_too_long'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'icon_too_long'])
 
 /** How to make a page. */
 export const PageCreateInputSchema = z.object({

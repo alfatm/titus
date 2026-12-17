@@ -17,7 +17,7 @@
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'title_too_long' | 'icon_too_long'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'icon_too_long'
 
 /** What the install answers about itself. */
 export interface InstanceInfo {
@@ -45,7 +45,7 @@ export interface Page {
   parent_id?: string | null
   /** The key ordering this page among its siblings. Opaque to the web: assigned by the server alone. */
   position: string
-  /** The title, trimmed; what the tree shows. A page starts untitled, and its title is typed in the page and copied here. */
+  /** The tree's copy of the title typed in the page: control characters folded to spaces, trimmed, at most five hundred characters. Empty while the page is untitled. */
   title: string
   /** The icon: a short mark to show beside the title, when one is set. */
   icon?: string | null

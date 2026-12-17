@@ -68,7 +68,7 @@ type Page {
     "The key ordering this page among its siblings. Opaque to the web: assigned by the server alone."
     position: String!
 
-    "The title, trimmed; what the tree shows. A page starts untitled, and its title is typed in the page and copied here."
+    "The tree's copy of the title typed in the page: control characters folded to spaces, trimmed, at most five hundred characters. Empty while the page is untitled."
     title: String!
 
     "The icon: a short mark to show beside the title, when one is set."

@@ -114,6 +114,15 @@ to lose or race. The cost: the tree's copy is cut at five hundred characters whi
 whole title; the server reads the title around every edit (two string reads under the document lock the
 edit already holds); and a fresh page stands nameless until someone types one.
 
+The copy the tree keeps:
+
+| The document's title holds | The tree's copy |
+|---|---|
+| a run of control characters (line break, tab, NUL) | one space |
+| whitespace at either end | trimmed away |
+| more than 500 characters | the first 500, trimmed again |
+| nothing | empty: the page is untitled |
+
 **Rejected:** the title in the tree's database alone — the page's title would have no live co-editing and
 no history, and a rename through an API would stand apart from the document every editor treats as the
 page; both titles kept, the client writing both to keep them in step — two writes drift apart when one is
