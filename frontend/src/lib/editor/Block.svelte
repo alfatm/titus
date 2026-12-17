@@ -16,10 +16,14 @@
 	only when the caret really sits in this block; the language button and the callout icon only show,
 	their menus come with a later lane.
 
-	The block keys answer through `keys.ts` on the editable's `keydown`, offidia's behaviour as it stands:
-	Enter, Backspace, Delete and Tab split, merge and indent; the arrows cross into the editable above or
-	below; Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit check, duplicate, move and convert. Every
-	key that changes the page is one undo step. Inline format keys and block selection come later.
+	The block keys answer through `keys.ts` on the editable's `keydown`, offidia's behaviour as it
+	stands: Enter, Backspace, Delete and Tab split, merge and indent; the arrows cross into the
+	editable above or below; Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit check, duplicate,
+	move and convert; Ctrl+E, Ctrl+Shift+S/X and Ctrl+Shift+H toggle the inline `code`, `s` and
+	`mark`, and a Backspace right after an auto-replace takes it back. Typing answers through
+	`assist.ts` after the write: a markdown line start (`# `, `- `, `---` …) converts the block and
+	`->`-style pairs rewrite what was just typed. Every key that changes the page is one undo step.
+	Block selection and the menus come later.
 
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
@@ -30,6 +34,7 @@
 	import { onDestroy } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
+	import { afterTextInput } from './assist';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 	import { blockKeydown } from './keys';
 	import { LOCAL } from './model/page';
@@ -221,6 +226,16 @@
 	function onInput(event: Event): void {
 		const input = event as InputEvent;
 		applyText(input.inputType ?? '');
+		// Typed a character into a text block, not mid-composition: the markdown line start and the
+		// auto-replace get the first say (`assist.ts`). When one changed the page its own step stored
+		// what the DOM now shows, so the check below has nothing to add.
+		if (input.inputType === 'insertText' && !input.isComposing) {
+			const node = txt;
+			const type = model.block(id)?.type;
+			if (node !== null && type !== undefined && TEXT_TYPES.has(type)) {
+				if (afterTextInput({ model, undo, nav, id, el: node })) return;
+			}
+		}
 		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.
 		if (!input.isComposing) verifyShown();
 	}
