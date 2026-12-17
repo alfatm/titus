@@ -695,3 +695,40 @@ async fn the_trash_marks_once_and_lists_marked_pages_newest_first() -> erris::Re
     be::eq!(ids.as_slice(), [second.id, first.id], "newest first: the later trashing leads the list")?;
     Ok(())
 }
+
+/// `standing` answers the three standings the socket's handshake branches on: a page that stands is
+/// `Open`, one marked itself or hidden under a marked parent is `Trashed`, and an id with no row is
+/// `Missing`.
+///
+/// Mutation this catches: `standing` asking only the page's own `trashed_at` (a child of a marked parent
+/// would answer `Open` and the socket would open on a page no tree shows), or reading absence as `Trashed`
+/// (a browser would tell a purged page from a trashed one wrong).
+#[tokio::test]
+#[ignore = "database"]
+async fn standing_answers_open_trashed_and_missing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "standing").await, "a member")?;
+    let standing_page = be::ok!(pages::create(pool, author, None, None, "Standing").await, "a page")?;
+    let parent = be::ok!(pages::create(pool, author, None, None, "Parent").await, "a parent")?;
+    let child = be::ok!(pages::create(pool, author, Some(parent.id), None, "Child").await, "a child under it")?;
+
+    let open = be::ok!(pages::standing(pool, standing_page.id).await, "the standing page answers")?;
+    be::eq!(open, pages::Standing::Open, "a page that stands is Open")?;
+
+    be::ok!(pages::trash(pool, standing_page.id, author).await, "the page is marked itself")?;
+    let trashed = be::ok!(pages::standing(pool, standing_page.id).await, "and answers again")?;
+    be::eq!(trashed, pages::Standing::Trashed, "a marked page is Trashed")?;
+    be::ok!(pages::restore(pool, standing_page.id).await, "and it stands again after a restore")?;
+    let open = be::ok!(pages::standing(pool, standing_page.id).await, "answered again")?;
+    be::eq!(open, pages::Standing::Open, "restored means Open again")?;
+
+    be::ok!(pages::trash(pool, parent.id, author).await, "the parent is marked")?;
+    let hidden = be::ok!(pages::standing(pool, child.id).await, "the child answers")?;
+    be::eq!(hidden, pages::Standing::Trashed, "a child hidden under a marked parent is Trashed too")?;
+
+    let nowhere = PageId::generate();
+    let missing = be::ok!(pages::standing(pool, nowhere).await, "an id with no row answers")?;
+    be::eq!(missing, pages::Standing::Missing, "no row is Missing, not Trashed")?;
+    Ok(())
+}
