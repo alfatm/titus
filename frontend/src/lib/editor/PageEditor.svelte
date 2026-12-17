@@ -77,15 +77,31 @@
 	}
 
 	/** offidia's undo keys are global — they work outside the editables too (events.js:57-61) — so they
-	 * ride the window, not just this editor's rows. Like offidia's handler (events.js:57) they leave
-	 * alone a keystroke inside another field — an `input`, `textarea`, `select`, or a contenteditable
-	 * outside this page — whose own undo belongs there, and one in the middle of an IME composition. */
+	 * ride the window, not just this editor's rows. They leave alone a keystroke in a text-entry field — a
+	 * `textarea`, a text-like `input`, a contenteditable outside this page — whose own undo belongs there,
+	 * and one in the middle of an IME composition. A checkbox, radio, button or select has no undo of its
+	 * own, so the page's undo answers there: right after a to-do click, Ctrl+Z takes the click back. The
+	 * rule goes by kind, not by place: later lanes put text fields inside the page too. */
+	/** The `input` types that take no typed text: the page's undo answers keystrokes on them. */
+	const NOT_TEXT_INPUTS: ReadonlySet<string> = new Set([
+		'checkbox',
+		'radio',
+		'button',
+		'submit',
+		'reset',
+		'range',
+		'color',
+		'file',
+		'image'
+	]);
+
 	function onKeydown(event: KeyboardEvent): void {
 		if (event.isComposing) return;
 		const target = event.target;
 		if (target instanceof Element) {
 			const name = target.tagName;
-			if (name === 'INPUT' || name === 'TEXTAREA' || name === 'SELECT') return;
+			const textInput = target instanceof HTMLInputElement && !NOT_TEXT_INPUTS.has(target.type);
+			if (name === 'TEXTAREA' || textInput) return;
 			const editable = target instanceof HTMLElement && target.isContentEditable;
 			if (editable && (root === null || !root.contains(target))) return;
 		}

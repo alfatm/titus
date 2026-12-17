@@ -6,16 +6,15 @@
 	Typing runs through `PageUndo.typingTitle`: the caret is taken on the `beforeinput` of the same keystroke
 	(as `preInput` does) and travels with the undo step. The text is read on every `input`, an open IME
 	composition included (as offidia's `onInput` syncs before its `isComposing` return, `edit-input.js:18`
-	reading `textContent` with each newline become a space), and `compositionend` reads once more as the
-	final read. Changes not made here — a peer's, or an undo's — replace the text and put the caret back
-	after the same character it was after; a local keystroke's own change never touches this DOM, which
-	already shows it.
+	reading `textContent` with each newline turned into a space), and `compositionend` reads once more as the
+	final read. Whenever the stored title differs from what the DOM shows — a peer's change, an undo, or a
+	newline this keystroke stored as a space — the text is replaced and the caret put back after the same
+	character it was after; plain typing stores exactly what is shown, so it never touches the DOM.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import { LOCAL } from './model/page';
 	import type { PageModel } from './model/page';
 	import type { PageUndo, Restore } from './model/undo';
 	import { caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
@@ -26,9 +25,6 @@
 
 	/** The caret of the keystroke currently arriving, taken on its `beforeinput` (offidia's `preInput`). */
 	let pendingBefore: Restore | null = null;
-	/** Whether the transaction now running started from this component's own keystroke: its change must not
-	 * touch the DOM, which already shows the typed text. */
-	let selfEdit = false;
 
 	// offidia's title keys (Enter / ↓ into the first block, Escape) are lane E1b; only the undo keys
 	// (`historyUndo` / `historyRedo`) are answered here, by leaving them to the editor's own listener.
@@ -42,7 +38,7 @@
 	 * The whole text of the title into the model, with the caret of this keystroke as the undo anchor —
 	 * always, an open composition included (see the header): mid-composition the DOM holds text the
 	 * model lacks, and a peer's change would rewrite that DOM and lose the half-typed word. A newline
-	 * become a space, as offidia reads the title (edit-input.js:18).
+	 * becomes a space, as offidia reads the title (edit-input.js:18).
 	 */
 	function applyText(): void {
 		const node = el;
@@ -50,12 +46,7 @@
 		const next = (node.textContent ?? '').replace(/\n/g, ' ');
 		const before: Restore = pendingBefore ?? { caret: { id: 'title', offset: caretOffset(node) } };
 		pendingBefore = null;
-		selfEdit = true;
-		try {
-			undo.typingTitle(next, before);
-		} finally {
-			selfEdit = false;
-		}
+		undo.typingTitle(next, before);
 	}
 
 	function onInput(): void {
@@ -69,13 +60,12 @@
 
 	// Keep the DOM text equal to the shared title. `observe` reports blocks only, so the title's own
 	// `Y.Text` is watched directly — from the moment this component comes into being, not from the first
-	// effect flush, so no change slips through. `selfEdit` marks this component's keystroke, whose DOM is
-	// already right.
+	// effect flush, so no change slips through. A change equal to what the DOM shows (this component's own
+	// plain typing) leaves the DOM alone.
 	// Deliberately bound to the initial `model` (one editor per page; see Block.svelte).
 	// svelte-ignore state_referenced_locally
 	const titleText = model.doc.getText('title');
-	const onTitleChange = (_event: unknown, tr: { origin: unknown }): void => {
-		if (tr.origin === LOCAL && selfEdit) return;
+	const onTitleChange = (): void => {
 		const node = el;
 		if (node === null) return;
 		const next = titleText.toString();

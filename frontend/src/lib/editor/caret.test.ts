@@ -48,12 +48,14 @@ describe('mapCaretOffset', () => {
 	});
 
 	it('past the bound of 2000 edit steps it answers the prefix/suffix fallback', () => {
-		// No common prefix or suffix and a caret inside the replaced run: the fallback answers the end of
-		// the common prefix, 0 — not a diff (which the bound forbids here).
-		const before = 'a'.repeat(2500);
-		const after = 'b'.repeat(2500);
-		expect(mapCaretOffset(before, after, 1000)).toBe(0);
-		expect(mapCaretOffset(before, after, 0)).toBe(0);
+		// Mutation caught: the bound removed or raised. 4201 edits, on both sides of the caret: the diff
+		// would see the `X` deleted before it and answer 3; past the bound the fallback finds no common
+		// prefix or suffix and answers the end of the common prefix, 0.
+		const before = 'X' + 'abcdef' + 'p'.repeat(2100);
+		const after = 'abcdef' + 'q'.repeat(2100);
+		expect(mapCaretOffset(before, after, 4)).toBe(0);
+		// Within the bound the same shape is diffed: the `X` deleted before the caret moves it left.
+		expect(mapCaretOffset('Xabcdefppp', 'abcdefqqq', 4)).toBe(3);
 	});
 
 	it('clamps an offset past the end, then follows the rules from there', () => {

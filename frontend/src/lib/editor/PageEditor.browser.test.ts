@@ -264,6 +264,27 @@ describe('typing', () => {
 		await tick();
 		expect(ed.model.block(id)?.text).toBe('a < b && c;');
 		expect(el.textContent).toBe('a < b && c;');
+		// The undo re-syncs the block from the model: `syncContent` must write the text, not the html.
+		await user.keyboard('{Control>}z{/Control}');
+		await tick();
+		expect(el.textContent).toBe('a < b && c');
+	});
+
+	it('Shift+Enter breaks the line and the next character lands after the break', async () => {
+		// Mutation caught: the model-vs-DOM check comparing Chrome's `\n` raw against the stored `<br>` —
+		// every line break then re-renders and strands the caret at the end of the line before it.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 2);
+		await user.keyboard('{Shift>}{Enter}{/Shift}');
+		await tick();
+		await user.keyboard('X');
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('ab<br>Xcd');
 	});
 
 	it('the title: typing reaches the model, and undo takes it back with the caret', async () => {
@@ -445,9 +466,9 @@ describe('remote changes', () => {
 		expect(el.firstChild).toBe(node); // same text node, only its data grew
 	});
 
-	it('own typing does not re-render the title’s text node', async () => {
-		// Mutation caught: the title’s `selfEdit` skip dropped — the keystroke rewrites the h1 it just
-		// typed into (the observable effect: the caret and the element’s children churn every keystroke).
+	it('a newline in the title is shown as the space it is stored as', async () => {
+		// Mutation caught: the title skipping its own change (the old `selfEdit`) — the h1 then shows two
+		// lines while the model holds `a b`.
 		const ed = setup();
 		const user = userEvent.setup();
 		await tick();
@@ -455,11 +476,11 @@ describe('remote changes', () => {
 		await user.click(title);
 		await user.keyboard('ab');
 		await tick();
-		const node = title.firstChild as Node;
-		await user.keyboard('c');
+		setCaret(title, 1);
+		await user.keyboard('{Shift>}{Enter}{/Shift}'); // a plaintext-only editable takes it as a `\n`
 		await tick();
-		expect(title.textContent).toBe('abc');
-		expect(title.firstChild).toBe(node);
+		expect(ed.model.title()).toBe('a b');
+		expect(title.textContent).toBe('a b');
 	});
 });
 
@@ -658,7 +679,7 @@ describe('undo and redo', () => {
 		expect(ed.model.block(id)?.checked).toBe(true);
 		expect(ed.model.block(id)?.html).toBe('taskgo');
 
-		await user.click(ed.txt(id)); // focus back in the editable: undo keys answer keystrokes in fields
+		expect(document.activeElement?.getAttribute('type')).toBe('checkbox');
 		await user.keyboard('{Control>}z{/Control}'); // one step: the click
 		await tick();
 		expect(ed.model.block(id)?.checked).toBeUndefined();
@@ -667,6 +688,22 @@ describe('undo and redo', () => {
 		await user.keyboard('{Control>}z{/Control}'); // then the typing run
 		await tick();
 		expect(ed.model.block(id)?.html).toBe('task');
+	});
+
+	it('Ctrl+Z with the focus still on a checkbox undoes the click', async () => {
+		// Mutation caught: the undo-key guard skipping every `input`, a checkbox included. Nothing is typed
+		// first, so Chromium's own undo stack is empty and cannot route a `historyUndo` here instead.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'todo', html: 'task', indent: 0 }]);
+		await tick();
+		await user.click(ed.blk(id).querySelector('input[type="checkbox"]') as HTMLElement);
+		await tick();
+		expect(ed.model.block(id)?.checked).toBe(true);
+		expect(document.activeElement?.getAttribute('type')).toBe('checkbox');
+		await user.keyboard('{Control>}z{/Control}');
+		await tick();
+		expect(ed.model.block(id)?.checked).toBeUndefined();
 	});
 
 	it('a checkbox clicked from another block does not pull the focus there when undone', async () => {

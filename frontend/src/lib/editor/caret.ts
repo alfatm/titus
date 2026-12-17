@@ -120,6 +120,11 @@ function editTrace(
  * the caret where the run started — the cases a prefix/suffix split strands on the wrong side, e.g. a peer
  * editing both ends of the text in one update. The result is clamped to the new text's length; changes
  * beyond `MAX_EDIT_DISTANCE` fall back to `mapByEnds`.
+ *
+ * A string diff cannot tell which of several equal characters changed, and this one attributes the edit
+ * to the earliest place: `hello|` plus a peer's `o` at the end puts the caret after the new `o`, and
+ * `aa|a` minus the last `a` puts it at 1. Mapping through the Yjs event's own delta would be exact; it is
+ * worth it if block splits and merges make such cases common.
  */
 export function mapCaretOffset(before: string, after: string, offset: number): number {
 	const script = editTrace(before, after);
@@ -136,7 +141,6 @@ export function mapCaretOffset(before: string, after: string, offset: number): n
 			y--;
 			continue;
 		}
-		if (d === 0) break; // the trace walked out to here: only the diagonal can remain
 		const k = x - y;
 		const prev = script.trace[d]; // the level d - 1 frontiers
 		if (k === -d || (k !== d && prev[off(k) - 1] < prev[off(k) + 1])) {

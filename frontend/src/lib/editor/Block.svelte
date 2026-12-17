@@ -9,12 +9,17 @@
 	written to the model, an open IME composition included, so a peer's change mid-composition can never
 	rewrite a DOM holding text the model lacks (`compositionend` reads once more as the final read, as
 	offidia's `onInput` syncs before its `isComposing` return). What the sanitiser strips from what was
-	types or pasted is re-synced back out of the model, the caret mapped along; only a format input is a
+	typed or pasted is re-synced back out of the model, the caret mapped along; only a format input is a
 	`structural` step of its own, the rest run through `PageUndo.typing`. A change from elsewhere replaces
 	the content and puts the caret after the same character it was after; a change this block made itself
 	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
 	only when the caret really sits in this block; the language button and the callout icon only show,
 	their menus come with a later lane.
+
+	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
+	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
+	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
+	are a follow-up.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -178,7 +183,9 @@
 		if (node === null) return;
 		const v = model.block(id);
 		if (v === undefined) return;
-		const shown = isCode ? readCodeText(node) : node.innerHTML;
+		// A Shift+Enter in a `pre-wrap` editable is a `\n` text node, which the model stores as the `<br>` it
+		// renders as; compared raw, every line break would re-render and strand the caret before it.
+		const shown = isCode ? readCodeText(node) : node.innerHTML.replace(/\r\n?|\n/g, '<br>');
 		const stored = isCode ? (v.text ?? '') : sanitizeInline(v.html ?? '');
 		if (shown !== stored) syncContent();
 	}
