@@ -17,7 +17,7 @@
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'title_too_long' | 'icon_too_long'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'icon_too_long'
 
 /** What the install answers about itself. */
 export interface InstanceInfo {
@@ -45,7 +45,7 @@ export interface Page {
   parent_id?: string | null
   /** The key ordering this page among its siblings. Opaque to the web: assigned by the server alone. */
   position: string
-  /** The title, trimmed; empty until someone names the page. */
+  /** The tree's copy of the title typed in the page: control characters folded to spaces, trimmed, at most five hundred characters. Empty while the page is untitled. */
   title: string
   /** The icon: a short mark to show beside the title, when one is set. */
   icon?: string | null
@@ -69,8 +69,6 @@ export interface PageCreateInput {
   parent_id?: string | null
   /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
   after_id?: string | null
-  /** The title, trimmed; empty is allowed, and five hundred characters is the most. */
-  title: string
 }
 
 /** How to send one page to the trash. */
@@ -107,14 +105,6 @@ export interface PageSetPlaceInput {
   parent_id?: string | null
   /** The sibling to stand behind in the new row; absent means first. It must be a child of the new parent. */
   after_id?: string | null
-}
-
-/** How to name a page anew. */
-export interface PageSetTitleInput {
-  /** The page's id. */
-  id: string
-  /** The new title, whole; whitespace around it is trimmed away. */
-  title: string
 }
 
 /** A page in the trash, with the mark that holds it there. */
@@ -809,15 +799,17 @@ export function createInstanceServiceOperations(client: RpcClient) {
 export type InstanceServiceOperations = globalThis.ReturnType<typeof createInstanceServiceOperations>
 
 /**
- * The page tree: create, rename, nest, reorder, trash and restore. Every signed-in member does all of it —
+ * The page tree: create, nest, reorder, trash and restore. Every signed-in member does all of it —
  * Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
  * created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
  * and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
- * API carries no counterpart of, ever removes one (D-002, D-012).
+ * API carries no counterpart of, ever removes one (D-002, D-012). No operation here renames a page: a page's
+ * title lives in the page's document, typed there and co-edited like any text, and the tree only keeps the
+ * copy the server makes of it (D-014).
  */
 export function createPagesServiceOperations(client: RpcClient) {
   return {
-    /** A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page records the caller as its creator. */
+    /** A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator. */
     create: (input: PageCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/create', input, options),
     /** Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes. */
@@ -835,9 +827,6 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. */
     setPlace: (input: PageSetPlaceInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/place/set', input, options),
-    /** The page's title, whole; whitespace around it is trimmed away. */
-    setTitle: (input: PageSetTitleInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/page/title/set', input, options),
     /** Every page the trash holds, newest trashing first. */
     trash: (options?: RpcCallOptions): globalThis.Promise<TrashedPage[]> =>
       client.call<TrashedPage[]>('/v1/api/pages/trash', {}, options),
@@ -896,7 +885,6 @@ export function createApi(client: RpcClient) {
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
       setIcon: (input: PageSetIconInput) => queryKey('pagesservice', 'setIcon', input),
       setPlace: (input: PageSetPlaceInput) => queryKey('pagesservice', 'setPlace', input),
-      setTitle: (input: PageSetTitleInput) => queryKey('pagesservice', 'setTitle', input),
       trash: () => queryKey('pagesservice', 'trash', undefined),
       tree: () => queryKey('pagesservice', 'tree', undefined),
     },
@@ -964,14 +952,6 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: PageSetPlaceInput) => ops.pagesservice.setPlace(input),
         }),
       },
-      setTitle: {
-        call: ops.pagesservice.setTitle,
-        queryKey: keys.pagesservice.setTitle,
-        mutationOptions: (): MutationOptionsResult<PageSetTitleInput, Page> => ({
-          mutationKey: ['pagesservice', 'setTitle'],
-          mutationFn: (input: PageSetTitleInput) => ops.pagesservice.setTitle(input),
-        }),
-      },
       trash: {
         call: ops.pagesservice.trash,
         queryKey: keys.pagesservice.trash,
@@ -1016,7 +996,6 @@ export const operationKeys = {
     restore: ['pagesservice', 'restore'] as const,
     setIcon: ['pagesservice', 'setIcon'] as const,
     setPlace: ['pagesservice', 'setPlace'] as const,
-    setTitle: ['pagesservice', 'setTitle'] as const,
     trash: ['pagesservice', 'trash'] as const,
     tree: ['pagesservice', 'tree'] as const,
   },

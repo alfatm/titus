@@ -1,9 +1,11 @@
 """
-The page tree: create, rename, nest, reorder, trash and restore. Every signed-in member does all of it —
+The page tree: create, nest, reorder, trash and restore. Every signed-in member does all of it —
 Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
 created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
 and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
-API carries no counterpart of, ever removes one (D-002, D-012).
+API carries no counterpart of, ever removes one (D-002, D-012). No operation here renames a page: a page's
+title lives in the page's document, typed there and co-edited like any text, and the tree only keeps the
+copy the server makes of it (D-014).
 """
 type PagesService @service @version(n: 1) @auth(require: session) {
     "Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first."
@@ -18,17 +20,11 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/get")
         @throws(codes: ["not_found"])
 
-    "A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page records the caller as its creator."
+    "A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator."
     create(input: PageCreateInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/create")
-        @throws(codes: ["not_found", "page_trashed", "title_too_long"])
-
-    "The page's title, whole; whitespace around it is trimmed away."
-    setTitle(input: PageSetTitleInput!): Page!
-        @mutation
-        @rpc(path: "/api/pages/page/title/set")
-        @throws(codes: ["not_found", "title_too_long"])
+        @throws(codes: ["not_found", "page_trashed"])
 
     "The page's icon, whole; absent clears it, and so does one empty after trimming."
     setIcon(input: PageSetIconInput!): Page!
@@ -72,7 +68,7 @@ type Page {
     "The key ordering this page among its siblings. Opaque to the web: assigned by the server alone."
     position: String!
 
-    "The title, trimmed; empty until someone names the page."
+    "The tree's copy of the title typed in the page: control characters folded to spaces, trimmed, at most five hundred characters. Empty while the page is untitled."
     title: String!
 
     "The icon: a short mark to show beside the title, when one is set."
@@ -119,18 +115,6 @@ input PageCreateInput {
 
     "The sibling to stand behind, a child of `parent_id`; absent means first among the siblings."
     afterId: UUID
-
-    "The title, trimmed; empty is allowed, and five hundred characters is the most."
-    title: String!
-}
-
-"How to name a page anew."
-input PageSetTitleInput {
-    "The page's id."
-    id: UUID!
-
-    "The new title, whole; whitespace around it is trimmed away."
-    title: String!
 }
 
 "How to set a page's icon."

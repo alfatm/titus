@@ -268,8 +268,11 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
     }
 
     /// Stores one edit of `author` after every edit stored before it, answering `Ok` only once the commit
-    /// says it is stored (D-008).
-    async fn append(&self, page: PageId, author: UserId, update: &[u8]) -> erris::Result<()> {
+    /// says it is stored (D-008). When the edit changed the document's title, its new copy is written to
+    /// `pages.title` in this same transaction (D-014): the tree never shows a title the journal does not
+    /// hold, nor misses one it does. A page with no `pages` row is no error — the update simply touches
+    /// zero rows.
+    async fn append(&self, page: PageId, author: UserId, update: &[u8], title: Option<&str>) -> erris::Result<()> {
         // One transaction for the number and the row: a failed append burns no number and leaves no
         // half-written edit, because a rollback takes the bumped `page_heads` row with it. The upsert's
         // row lock orders simultaneous appends of one page — each waits for the previous commit and takes
@@ -277,6 +280,9 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
         let mut tx = self.pool.begin().await?;
         let seq: i64 = sqlx::query_scalar(NEXT_SEQ).bind(page.0).fetch_one(&mut *tx).await?;
         sqlx::query(INSERT_EDIT).bind(page.0).bind(seq).bind(author.0).bind(update).execute(&mut *tx).await?;
+        if let Some(title) = title {
+            sqlx::query(SET_TITLE).bind(page.0).bind(title).execute(&mut *tx).await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -335,6 +341,10 @@ const INSERT_EDIT: &str = "
     INSERT INTO edits (page_id, seq, author_id, at, payload)
     VALUES ($1, $2, $3, clock_timestamp(), $4)
 ";
+
+/// The tree's copy of the page's title, written beside the edit that changed it (D-014). The page is the
+/// journal's, not the tree's: a page with no `pages` row simply answers zero rows, which is no error.
+const SET_TITLE: &str = "UPDATE pages SET title = $2 WHERE id = $1";
 
 /// The page's head: how many edits were ever acknowledged for it.
 const HEAD_OF: &str = "SELECT last_seq FROM page_heads WHERE page_id = $1";

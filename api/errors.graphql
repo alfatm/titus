@@ -39,9 +39,6 @@ enum ErrorCode {
     "Refused because the page is in the trash, where the operation cannot reach it: restore it first."
     page_trashed @message(text: "page is in the trash")
 
-    "Refused because a title is longer than five hundred characters, trimmed."
-    title_too_long @message(text: "title too long")
-
     "Refused because an icon is longer than thirty-two bytes."
     icon_too_long @message(text: "icon too long")
 }

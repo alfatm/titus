@@ -55,7 +55,7 @@ use tokio::sync::{mpsc, watch};
 use yrs::encoding::read::Cursor;
 use yrs::updates::decoder::{Decode, Decoder, DecoderV1};
 use yrs::updates::encoder::Encode;
-use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
+use yrs::{Doc, GetString, ReadTxn, StateVector, Transact, Update};
 
 /// What a room refuses to grow past. A room answers with [`Refusal::TooLarge`] instead of taking the bytes;
 /// nothing is stored and the room's document is unchanged.
@@ -534,12 +534,15 @@ impl<J: Journal> Room<J> {
         // that may be ahead of the journal.
         let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
         // Apply first: an update the document cannot take cleanly was never stored, so the room answers
-        // `Malformed` and closes its (clean) document away with a reload that cannot lose anything.
-        let applied = {
+        // `Malformed` and closes its (clean) document away with a reload that cannot lose anything. The
+        // document's title is read on both sides of the apply, under the same document lock: when this edit
+        // changed it, the title's copy for the tree rides to the journal with the edit (D-014).
+        let (applied, title) = {
             let doc = self.doc.lock();
             let mut txn = doc.transact_mut();
+            let before = document_title(&txn);
             let decoded = Update::decode_v1(&update);
-            match decoded {
+            let applied = match decoded {
                 Err(_) => Apply::Rejected,
                 Ok(decoded) => {
                     let integrated = txn.apply_update(decoded);
@@ -556,14 +559,19 @@ impl<J: Journal> Room<J> {
                         Apply::Applied
                     }
                 }
-            }
+            };
+            let after = document_title(&txn);
+            let changed = applied == Apply::Applied && before != after;
+            let title = changed.then(|| model::title::title_copy(&after));
+            (applied, title)
         };
         if applied != Apply::Applied {
             self.close("an update this room could not apply cleanly to its document arrived");
             return Err(Refusal::Malformed);
         }
-        // The bytes travel to the journal, and to the others, exactly as the client sent them.
-        let appended = self.journal.append(self.page, user, &update).await;
+        // The bytes travel to the journal, and to the others, exactly as the client sent them; the title
+        // copy travels with them in the one transaction the journal opens for this edit.
+        let appended = self.journal.append(self.page, user, &update, title.as_deref()).await;
         let unknown = appended.err();
         if let Some(report) = unknown {
             // The edit sits in the document while whether it is in the journal is unknown — the one doubt
@@ -897,6 +905,20 @@ impl<J: Journal> Drop for JoinGuard<J> {
         state.live = state.live.saturating_sub(1);
         drop(state);
         self.room.try_retire();
+    }
+}
+
+/// The page document's root text that holds its title — the title's truth (D-014), the name the web editor
+/// gives it ([`model::title`] keeps the copy the tree shows).
+const TITLE_ROOT: &str = "title";
+
+/// The string of the document's root text [`TITLE_ROOT`], read through the given transaction. This reads and
+/// creates nothing: a document without that root answers `None` from [`ReadTxn::get_text`] — never an
+/// inserted root — and reads here as the empty string, so a page never titled costs the room no update.
+fn document_title<R: ReadTxn>(txn: &R) -> String {
+    match txn.get_text(TITLE_ROOT) {
+        Some(title) => title.get_string(txn),
+        None => String::new(),
     }
 }
 

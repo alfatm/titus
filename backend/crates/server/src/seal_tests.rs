@@ -111,7 +111,7 @@ fn spawn(journal: Arc<PgJournal<MemStore>>, every: Duration) -> (watch::Sender<b
 async fn append_a_due_page(journal: &PgJournal<MemStore>, author: UserId) -> erris::Result<PageId> {
     let page = PageId::generate();
     for n in 1..=4u8 {
-        be::ok!(journal.append(page, author, &blob(n, 12)).await, "an append answers")?;
+        be::ok!(journal.append(page, author, &blob(n, 12), None).await, "an append answers")?;
     }
     Ok(page)
 }

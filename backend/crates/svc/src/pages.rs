@@ -22,7 +22,6 @@ use generated_api::generated::{
     PageRestoreInput,
     PageSetIconInput,
     PageSetPlaceInput,
-    PageSetTitleInput,
     PagesServiceCreateCodes,
     PagesServiceDeleteCodes,
     PagesServiceGetCodes,
@@ -30,7 +29,6 @@ use generated_api::generated::{
     PagesServiceService,
     PagesServiceSetIconCodes,
     PagesServiceSetPlaceCodes,
-    PagesServiceSetTitleCodes,
     PagesServiceTrashCodes,
     PagesServiceTreeCodes,
     TrashedPage as WireTrashedPage,
@@ -80,27 +78,9 @@ impl PagesServiceService for Pages {
         input: PageCreateInput,
     ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceCreateCodes>> {
         let created = answered(
-            pages::create(
-                &self.pool,
-                ctx.member.id,
-                input.parent_id.map(PageId),
-                input.after_id.map(PageId),
-                &input.title,
-            )
-            .await,
+            pages::create(&self.pool, ctx.member.id, input.parent_id.map(PageId), input.after_id.map(PageId)).await,
         )?;
         Ok(success(answered(to_wire(created))?))
-    }
-
-    async fn set_title(
-        &self,
-        _ctx: &Caller,
-        input: PageSetTitleInput,
-    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceSetTitleCodes>> {
-        let id = PageId(input.id);
-        answered(pages::rename(&self.pool, id, &input.title).await)?;
-        let page = answered(pages::get(&self.pool, id).await)?;
-        Ok(success(answered(to_wire(page))?))
     }
 
     async fn set_icon(
@@ -189,9 +169,6 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         }
         Some(pages::Error::NotASibling(id)) => {
             error_and_message(ErrorCode::not_found, format!("page {id} is not a child of the parent named"))
-        }
-        Some(pages::Error::TitleTooLong) => {
-            error_and_message(ErrorCode::title_too_long, "a title may not exceed 500 characters")
         }
         Some(pages::Error::IconTooLong) => {
             error_and_message(ErrorCode::icon_too_long, "an icon may not exceed 32 bytes")

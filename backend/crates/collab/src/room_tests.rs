@@ -1471,3 +1471,51 @@ async fn a_sync_that_waited_behind_a_refused_append_is_refused_too() -> erris::R
     be::sure!(closed, "the sync that waited is refused, not answered from the unstored document")?;
     Ok(())
 }
+
+/// The document's `title` is the page's title: an edit into that root takes its copy for the tree along to
+/// the journal, and an edit into any other root takes none. Catches the room always passing `None` (a page
+/// renamed live while the tree keeps showing the old title forever), always passing `Some` (every body
+/// keystroke rewrites the tree row), and a copy skipped when it is empty (an erased title stays in the tree).
+#[tokio::test(start_paused = true)]
+async fn an_edit_to_the_title_stores_its_copy_and_other_edits_store_none() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+
+    // A client names the page the way the editor does: typing into the root text `title`. The copy the tree
+    // gets folds the line break to a space and trims (D-014) — the copy, not the document's whole title.
+    let typer = Doc::with_client_id(11);
+    let title = typer.get_or_insert_text("title");
+    let typed = {
+        let mut txn = typer.transact_mut();
+        title.push(&mut txn, "\nHi\nthere ");
+        txn.encode_update_v1()
+    };
+    let took = a.edit(typed).await;
+    be::sure!(took.is_ok(), "the room takes the title edit")?;
+    let titles = f.journal.titles(f.page);
+    let want = vec![Some("Hi there".to_owned())];
+    be::eq!(&titles, &want, "the title edit appends with the tree's copy of it")?;
+
+    // An edit into another root — any body text — changes no title and carries no copy.
+    let actor = Actor::new(12);
+    let took = a.edit(actor.typed("body")).await;
+    be::sure!(took.is_ok(), "the room takes a body edit too")?;
+    let titles = f.journal.titles(f.page);
+    let want = vec![Some("Hi there".to_owned()), None];
+    be::eq!(&titles, &want, "an edit that touches no title appends with None")?;
+
+    // Deleting the whole title is a change too: the tree's copy becomes empty, not left as it was.
+    let erased = {
+        let mut txn = typer.transact_mut();
+        let len = title.len(&txn);
+        title.remove_range(&mut txn, 0, len);
+        txn.encode_update_v1()
+    };
+    let took = a.edit(erased).await;
+    be::sure!(took.is_ok(), "the room takes the erasing edit")?;
+    let titles = f.journal.titles(f.page);
+    let want = vec![Some("Hi there".to_owned()), None, Some(String::new())];
+    be::eq!(&titles, &want, "an emptied title appends with an empty copy")?;
+    Ok(())
+}

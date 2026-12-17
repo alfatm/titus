@@ -22,8 +22,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 struct Store {
     pages: HashMap<PageId, Vec<Vec<u8>>>,
     /// One entry per `append` call that stored, oldest first: this order is what the room promises the document
-    /// matches.
-    appends: Vec<(PageId, UserId, Vec<u8>)>,
+    /// matches. The title is the copy the append was given, `None` when the edit changed no title.
+    appends: Vec<(PageId, UserId, Vec<u8>, Option<String>)>,
     /// Appends that reached the journal per page — before any hold gate: a held append counts here but stores
     /// nothing.
     arrived: HashMap<PageId, usize>,
@@ -57,7 +57,14 @@ impl TestJournal {
     /// The page's updates as stored by `append` (seeding is not an append), oldest first.
     pub(crate) fn appends(&self, page: PageId) -> Vec<Vec<u8>> {
         let store = self.store.lock();
-        store.appends.iter().filter(|(at, _, _)| *at == page).map(|(_, _, update)| update.clone()).collect()
+        store.appends.iter().filter(|(at, _, _, _)| *at == page).map(|(_, _, update, _title)| update.clone()).collect()
+    }
+
+    /// The titles the page's appends were given, oldest first — the title copies the room said rode with
+    /// those edits, `None` where the edit changed no title.
+    pub(crate) fn titles(&self, page: PageId) -> Vec<Option<String>> {
+        let store = self.store.lock();
+        store.appends.iter().filter(|(at, _, _, _)| *at == page).map(|(_, _, _, title)| title.clone()).collect()
     }
 
     /// How many appends stored, on any page.
@@ -130,7 +137,7 @@ impl Journal for TestJournal {
         TrackedResult::Ok(updates)
     }
 
-    async fn append(&self, page: PageId, author: UserId, update: &[u8]) -> erris::Result<()> {
+    async fn append(&self, page: PageId, author: UserId, update: &[u8], title: Option<&str>) -> erris::Result<()> {
         {
             let mut store = self.store.lock();
             let count = store.arrived.entry(page).or_default();
@@ -145,7 +152,7 @@ impl Journal for TestJournal {
         }
         let mut store = self.store.lock();
         store.pages.entry(page).or_default().push(update.to_vec());
-        store.appends.push((page, author, update.to_vec()));
+        store.appends.push((page, author, update.to_vec(), title.map(str::to_owned)));
         TrackedResult::Ok(())
     }
 }

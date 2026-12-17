@@ -29,9 +29,6 @@ use sqlx::{PgConnection, PgPool, Row as _};
 /// holds the tree. Every tree change takes this lock for its transaction, and nothing else takes it.
 const TREE_LOCK_KEY: i64 = 0x7469_7475_7370_6773; // ASCII `tituspgs`, a value no other advisory key here uses.
 
-/// The longest a title may run, in characters, trimmed.
-const TITLE_MAX_CHARS: usize = 500;
-
 /// The longest an icon may run, in bytes.
 const ICON_MAX_BYTES: usize = 32;
 
@@ -53,9 +50,6 @@ pub enum Error {
     /// stands in is not the row the new page is joining.
     #[error("page {0} is not a child of the parent named")]
     NotASibling(PageId),
-    /// A title longer than [`TITLE_MAX_CHARS`] characters, trimmed.
-    #[error("a title may not exceed {TITLE_MAX_CHARS} characters")]
-    TitleTooLong,
     /// An icon longer than [`ICON_MAX_BYTES`] bytes.
     #[error("an icon may not exceed {ICON_MAX_BYTES} bytes")]
     IconTooLong,
@@ -120,15 +114,10 @@ pub async fn get(pool: &PgPool, id: PageId) -> erris::Result<Page> {
 
 /// A new page under `parent` — the top level when `parent` is none — standing after the sibling `after`, or
 /// first among the siblings when `after` is none. The parent must exist and stand clear of the trash with
-/// its whole ancestry; the `after` sibling must be a child of that parent and must stand too.
-pub async fn create(
-    pool: &PgPool,
-    by: UserId,
-    parent: Option<PageId>,
-    after: Option<PageId>,
-    title: &str,
-) -> erris::Result<Page> {
-    let title = checked_title(title)?;
+/// its whole ancestry; the `after` sibling must be a child of that parent and must stand too. The page
+/// starts untitled: its title is typed in the page's document, and the journal copies it here with the edit
+/// that first brings one (D-014).
+pub async fn create(pool: &PgPool, by: UserId, parent: Option<PageId>, after: Option<PageId>) -> erris::Result<Page> {
     let id = PageId::generate();
     let mut tx = pool.begin().await?;
     lock_tree(&mut tx).await?;
@@ -136,11 +125,10 @@ pub async fn create(
         ensure_standing(&mut tx, parent_id).await?;
     }
     let position = position_for(&mut tx, parent, after, id).await?;
-    sqlx::query("INSERT INTO pages (id, parent_id, position, title, created_by) VALUES ($1, $2, $3, $4, $5)")
+    sqlx::query("INSERT INTO pages (id, parent_id, position, title, created_by) VALUES ($1, $2, $3, '', $4)")
         .bind(id.0)
         .bind(parent.map(|parent_id| parent_id.0))
         .bind(&position)
-        .bind(&title)
         .bind(by.0)
         .execute(&mut *tx)
         .await?;
@@ -152,18 +140,6 @@ pub async fn create(
         return Err(erris::report!("the page the insert wrote does not answer to its own id"));
     };
     Ok(page_of(&row))
-}
-
-/// The page's title, trimmed, refused past [`TITLE_MAX_CHARS`] characters. The title alone changes; a
-/// trashed page may be renamed too, so its entry in the trash can say what it is.
-pub async fn rename(pool: &PgPool, id: PageId, title: &str) -> erris::Result<()> {
-    let title = checked_title(title)?;
-    let outcome =
-        sqlx::query("UPDATE pages SET title = $2 WHERE id = $1").bind(id.0).bind(&title).execute(pool).await?;
-    if outcome.rows_affected() == 0 {
-        return Err(Error::NotFound(id).into());
-    }
-    Ok(())
 }
 
 /// The page's icon, whole: none clears it, and so does one that is empty after trimming — a mark of nothing
@@ -372,15 +348,6 @@ async fn lock_tree(conn: &mut PgConnection) -> erris::Result<()> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED").execute(&mut *conn).await?;
     sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(TREE_LOCK_KEY).execute(&mut *conn).await?;
     Ok(())
-}
-
-/// The title, trimmed, refused past the limit.
-fn checked_title(title: &str) -> erris::Result<String> {
-    let title = title.trim();
-    if title.chars().count() > TITLE_MAX_CHARS {
-        return Err(Error::TitleTooLong.into());
-    }
-    Ok(title.to_owned())
 }
 
 /// A key between `before` and `after`, the position refusal carried as the typed [`position::PositionError`]

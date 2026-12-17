@@ -18,6 +18,14 @@ pub trait Journal: Send + Sync + 'static {
     /// The page's stored updates, oldest first.
     fn load(&self, page: PageId) -> impl Future<Output = erris::Result<Vec<Vec<u8>>>> + Send;
 
-    /// Stores one edit of `author` after every edit stored before it.
-    fn append(&self, page: PageId, author: UserId, update: &[u8]) -> impl Future<Output = erris::Result<()>> + Send;
+    /// Stores one edit of `author` after every edit stored before it. `title` is the page's new title copy when
+    /// this edit changed the document's title: it is written in the same transaction, so the tree never shows a
+    /// title the journal does not hold, nor misses one it does.
+    fn append(
+        &self,
+        page: PageId,
+        author: UserId,
+        update: &[u8],
+        title: Option<&str>,
+    ) -> impl Future<Output = erris::Result<()>> + Send;
 }

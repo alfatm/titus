@@ -25,7 +25,7 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'title_too_long', 'icon_too_long'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'icon_too_long'])
 
 /** How to make a page. */
 export const PageCreateInputSchema = z.object({
@@ -33,8 +33,6 @@ export const PageCreateInputSchema = z.object({
   parent_id: UUIDSchema.nullish(),
   /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
   after_id: UUIDSchema.nullish(),
-  /** The title, trimmed; empty is allowed, and five hundred characters is the most. */
-  title: z.string(),
 })
 
 /** How to send one page to the trash. */
@@ -73,14 +71,6 @@ export const PageSetPlaceInputSchema = z.object({
   after_id: UUIDSchema.nullish(),
 })
 
-/** How to name a page anew. */
-export const PageSetTitleInputSchema = z.object({
-  /** The page's id. */
-  id: UUIDSchema,
-  /** The new title, whole; whitespace around it is trimmed away. */
-  title: z.string(),
-})
-
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/create': PageCreateInputSchema,
@@ -89,7 +79,6 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/restore': PageRestoreInputSchema,
   '/v1/api/pages/page/icon/set': PageSetIconInputSchema,
   '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
-  '/v1/api/pages/page/title/set': PageSetTitleInputSchema,
 }
 
 /**

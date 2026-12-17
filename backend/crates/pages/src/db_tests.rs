@@ -23,10 +23,12 @@ async fn member(pool: &PgPool, name: &str) -> erris::Result<UserId> {
     Ok(id)
 }
 
-/// The tree as pairs of (id, title), in the order [`pages::tree`] answers them.
-async fn titles(pool: &PgPool) -> erris::Result<Vec<(PageId, String)>> {
+/// The tree's page ids, in the order [`pages::tree`] answers them. These tests make pages that are all
+/// untitled — a title is typed in the page's document now, not at creation (D-014) — so a row can only be
+/// named by its id.
+async fn tree_ids(pool: &PgPool) -> erris::Result<Vec<PageId>> {
     let tree = pages::tree(pool).await?;
-    Ok(tree.into_iter().map(|page| (page.id, page.title)).collect())
+    Ok(tree.into_iter().map(|page| page.id).collect())
 }
 
 /// The whole tree's pages, by id.
@@ -54,31 +56,31 @@ async fn create_places_pages_and_tree_orders_them() -> erris::Result<()> {
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let first = be::ok!(pages::create(pool, author, None, None, "First").await, "a top-level page")?;
-    let second = be::ok!(pages::create(pool, author, None, Some(first.id), "Second").await, "a page after a sibling")?;
-    let head = be::ok!(pages::create(pool, author, None, None, "Head").await, "a page at the head")?;
-    let child = be::ok!(pages::create(pool, author, Some(first.id), None, "Child").await, "a nested page")?;
+    let first = be::ok!(pages::create(pool, author, None, None).await, "a top-level page")?;
+    let second = be::ok!(pages::create(pool, author, None, Some(first.id)).await, "a page after a sibling")?;
+    let head = be::ok!(pages::create(pool, author, None, None).await, "a page at the head")?;
+    let child = be::ok!(pages::create(pool, author, Some(first.id), None).await, "a nested page")?;
     be::eq!(child.parent_id, Some(first.id), "the nested page hangs under its parent")?;
     be::eq!(second.parent_id, None, "a top-level page hangs under nothing")?;
     be::sure!(first.position < second.position, "the sibling stands after the page it followed")?;
     be::sure!(head.position < first.position, "the head page stands before the whole row")?;
     be::ne!(first.position, second.position, "siblings never share a position")?;
 
-    let row = be::ok!(titles(pool).await, "the tree answers")?;
+    let row = be::ok!(tree_ids(pool).await, "the tree answers")?;
     be::eq!(
-        row.iter().map(|(_, title)| title.as_str()).collect::<Vec<_>>(),
-        vec!["Head", "First", "Second", "Child"],
+        row.as_slice(),
+        [head.id, first.id, second.id, child.id],
         "the top level first, in position order, then each parent's children"
     )?;
 
     let gone = PageId::generate();
-    let outcome = pages::create(pool, author, Some(gone), None, "Nowhere").await.into_std();
+    let outcome = pages::create(pool, author, Some(gone), None).await.into_std();
     let report = be::err!(outcome, "creating under an unknown parent is refused")?;
     be::sure!(
         refused_as(&report, |err| matches!(err, pages::Error::NotFound(id) if *id == gone)),
         "the refusal names the parent"
     )?;
-    let outcome = pages::create(pool, author, None, Some(gone), "After nobody").await.into_std();
+    let outcome = pages::create(pool, author, None, Some(gone)).await.into_std();
     let report = be::err!(outcome, "creating after an unknown sibling is refused")?;
     be::sure!(
         refused_as(&report, |err| matches!(err, pages::Error::NotFound(id) if *id == gone)),
@@ -99,17 +101,13 @@ async fn tree_hides_a_trashed_page_and_its_whole_subtree() -> erris::Result<()> 
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let top = be::ok!(pages::create(pool, author, None, None, "Top").await, "a page")?;
-    let mid = be::ok!(pages::create(pool, author, Some(top.id), None, "Middle").await, "a child")?;
-    let leaf = be::ok!(pages::create(pool, author, Some(mid.id), None, "Leaf").await, "a grandchild")?;
+    let top = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    let mid = be::ok!(pages::create(pool, author, Some(top.id), None).await, "a child")?;
+    let leaf = be::ok!(pages::create(pool, author, Some(mid.id), None).await, "a grandchild")?;
 
     be::ok!(pages::trash(pool, mid.id, author).await, "the child goes to the trash")?;
-    let row = be::ok!(titles(pool).await, "the tree answers")?;
-    be::eq!(
-        row.iter().map(|(_, title)| title.as_str()).collect::<Vec<_>>(),
-        vec!["Top"],
-        "the marked page and everything under it drop out"
-    )?;
+    let row = be::ok!(tree_ids(pool).await, "the tree answers")?;
+    be::eq!(row.as_slice(), [top.id], "the marked page and everything under it drop out")?;
     let marked = be::ok!(pages::get(pool, leaf.id).await, "a hidden page still reads by id")?;
     be::eq!(marked.id, leaf.id, "and it is itself")?;
     let list = be::ok!(pages::trashed(pool).await, "the trash answers")?;
@@ -131,9 +129,9 @@ async fn restore_brings_the_subtree_back() -> erris::Result<()> {
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let top = be::ok!(pages::create(pool, author, None, None, "Top").await, "a page")?;
-    let mid = be::ok!(pages::create(pool, author, Some(top.id), None, "Middle").await, "a child")?;
-    let leaf = be::ok!(pages::create(pool, author, Some(mid.id), None, "Leaf").await, "a grandchild")?;
+    let top = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    let mid = be::ok!(pages::create(pool, author, Some(top.id), None).await, "a child")?;
+    let leaf = be::ok!(pages::create(pool, author, Some(mid.id), None).await, "a grandchild")?;
     be::ok!(pages::trash(pool, mid.id, author).await, "the child goes to the trash")?;
 
     be::ok!(pages::restore(pool, mid.id).await, "any member may restore it")?;
@@ -158,8 +156,8 @@ async fn restore_under_a_trashed_parent_lands_at_the_top_level() -> erris::Resul
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let parent = be::ok!(pages::create(pool, author, None, None, "Parent").await, "a page")?;
-    let child = be::ok!(pages::create(pool, author, Some(parent.id), None, "Child").await, "its child")?;
+    let parent = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    let child = be::ok!(pages::create(pool, author, Some(parent.id), None).await, "its child")?;
     be::ok!(pages::trash(pool, parent.id, author).await, "the parent goes to the trash")?;
     be::ok!(pages::trash(pool, child.id, author).await, "the child is marked too")?;
 
@@ -167,12 +165,8 @@ async fn restore_under_a_trashed_parent_lands_at_the_top_level() -> erris::Resul
     let restored = be::ok!(by_id(pool).await, "the tree answers")?;
     let child = be::some!(restored.get(&child.id).cloned(), "the restored child stands in the tree")?;
     be::eq!(child.parent_id, None, "at the top level, not under its still-trashed parent")?;
-    let row = be::ok!(titles(pool).await, "the whole tree")?;
-    be::eq!(
-        row.iter().map(|(_, title)| title.as_str()).collect::<Vec<_>>(),
-        vec!["Child"],
-        "and it is the only page standing"
-    )?;
+    let row = be::ok!(tree_ids(pool).await, "the whole tree")?;
+    be::eq!(row.as_slice(), [child.id], "and it is the only page standing")?;
     let still = be::ok!(pages::get(pool, child.id).await, "the child reads by id")?;
     be::eq!(still.parent_id, None, "the move is the stored row, not a view's trick")?;
     Ok(())
@@ -191,23 +185,22 @@ async fn a_trashed_sibling_keeps_its_seat() -> erris::Result<()> {
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let parent = be::ok!(pages::create(pool, author, None, None, "Parent").await, "a parent")?;
-    let a = be::ok!(pages::create(pool, author, Some(parent.id), None, "A").await, "a child")?;
-    let x = be::ok!(pages::create(pool, author, Some(parent.id), Some(a.id), "X").await, "a child after A")?;
-    let b = be::ok!(pages::create(pool, author, Some(parent.id), Some(x.id), "B").await, "a child after X")?;
+    let parent = be::ok!(pages::create(pool, author, None, None).await, "a parent")?;
+    let a = be::ok!(pages::create(pool, author, Some(parent.id), None).await, "a child")?;
+    let x = be::ok!(pages::create(pool, author, Some(parent.id), Some(a.id)).await, "a child after A")?;
+    let b = be::ok!(pages::create(pool, author, Some(parent.id), Some(x.id)).await, "a child after X")?;
 
     be::ok!(pages::trash(pool, x.id, author).await, "X goes to the trash")?;
-    let y = be::ok!(pages::create(pool, author, Some(parent.id), Some(a.id), "Y").await, "Y joins after A")?;
+    let y = be::ok!(pages::create(pool, author, Some(parent.id), Some(a.id)).await, "Y joins after A")?;
     be::ok!(pages::restore(pool, x.id).await, "X comes back")?;
 
     let seats: std::collections::HashSet<&str> = [&a, &x, &b, &y].iter().map(|page| page.position.as_str()).collect();
     be::eq!(seats.len(), 4, "four siblings, four distinct keys — X kept its seat")?;
     let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
-    let row: Vec<&str> =
-        tree.iter().filter(|page| page.parent_id == Some(parent.id)).map(|page| page.title.as_str()).collect();
+    let row: Vec<PageId> = tree.iter().filter(|page| page.parent_id == Some(parent.id)).map(|page| page.id).collect();
     be::eq!(
         row.as_slice(),
-        ["A", "Y", "X", "B"],
+        [a.id, y.id, x.id, b.id],
         "the row stands in a fixed order: A first, B last, X back between Y and B"
     )?;
     Ok(())
@@ -226,9 +219,9 @@ async fn restore_under_a_hidden_ancestor_lands_at_the_top_level() -> erris::Resu
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a top-level page")?;
-    let b = be::ok!(pages::create(pool, author, Some(a.id), None, "B").await, "its child")?;
-    let c = be::ok!(pages::create(pool, author, Some(b.id), None, "C").await, "its grandchild")?;
+    let a = be::ok!(pages::create(pool, author, None, None).await, "a top-level page")?;
+    let b = be::ok!(pages::create(pool, author, Some(a.id), None).await, "its child")?;
+    let c = be::ok!(pages::create(pool, author, Some(b.id), None).await, "its grandchild")?;
     be::ok!(pages::trash(pool, c.id, author).await, "C is marked")?;
     be::ok!(pages::trash(pool, a.id, author).await, "A is marked too, hiding B and what stands under it")?;
 
@@ -253,9 +246,9 @@ async fn restore_of_a_page_hidden_without_its_own_mark_lifts_it_to_the_top_level
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a top-level page")?;
-    let b = be::ok!(pages::create(pool, author, Some(a.id), None, "B").await, "its child")?;
-    let c = be::ok!(pages::create(pool, author, Some(b.id), None, "C").await, "its grandchild")?;
+    let a = be::ok!(pages::create(pool, author, None, None).await, "a top-level page")?;
+    let b = be::ok!(pages::create(pool, author, Some(a.id), None).await, "its child")?;
+    let c = be::ok!(pages::create(pool, author, Some(b.id), None).await, "its grandchild")?;
     be::ok!(pages::trash(pool, a.id, author).await, "A is marked; B and C hide under it unmarked")?;
 
     be::ok!(pages::restore(pool, c.id).await, "restore C, which carries no mark of its own")?;
@@ -280,12 +273,12 @@ async fn reaching_under_a_hidden_parent_is_refused_as_trashed() -> erris::Result
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a top-level page")?;
-    let b = be::ok!(pages::create(pool, author, Some(a.id), None, "B").await, "its child")?;
-    let c = be::ok!(pages::create(pool, author, None, None, "C").await, "a top-level page to move")?;
+    let a = be::ok!(pages::create(pool, author, None, None).await, "a top-level page")?;
+    let b = be::ok!(pages::create(pool, author, Some(a.id), None).await, "its child")?;
+    let c = be::ok!(pages::create(pool, author, None, None).await, "a top-level page to move")?;
     be::ok!(pages::trash(pool, a.id, author).await, "A is marked; B stands but hides")?;
 
-    let outcome = pages::create(pool, author, Some(b.id), None, "Nope").await.into_std();
+    let outcome = pages::create(pool, author, Some(b.id), None).await.into_std();
     let report = be::err!(outcome, "creating under the hidden B is refused")?;
     be::sure!(
         refused_as(&report, |err| matches!(err, pages::Error::Trashed(id) if *id == b.id)),
@@ -310,21 +303,17 @@ async fn move_after_itself_under_its_parent_is_a_no_op() -> erris::Result<()> {
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a page")?;
-    let b = be::ok!(pages::create(pool, author, None, Some(a.id), "B").await, "a page after it")?;
+    let a = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    let b = be::ok!(pages::create(pool, author, None, Some(a.id)).await, "a page after it")?;
 
     be::ok!(pages::move_to(pool, b.id, None, Some(b.id)).await, "standing after itself answers success")?;
     let kept = be::ok!(pages::get(pool, b.id).await, "B reads back")?;
     be::eq!(kept.position, b.position, "its key is the key it had — nothing was redrawn")?;
     be::eq!(kept.parent_id, None, "and it hangs where it hung")?;
-    let row = be::ok!(titles(pool).await, "the tree answers")?;
-    be::eq!(
-        row.iter().map(|(_, title)| title.as_str()).collect::<Vec<_>>(),
-        vec!["A", "B"],
-        "the row stands as it stood"
-    )?;
+    let row = be::ok!(tree_ids(pool).await, "the tree answers")?;
+    be::eq!(row.as_slice(), [a.id, b.id], "the row stands as it stood")?;
 
-    let child = be::ok!(pages::create(pool, author, Some(a.id), None, "Child").await, "a child of A")?;
+    let child = be::ok!(pages::create(pool, author, Some(a.id), None).await, "a child of A")?;
     be::ok!(pages::move_to(pool, child.id, Some(a.id), Some(child.id)).await, "under a parent, the same no-op")?;
     let kept = be::ok!(pages::get(pool, child.id).await, "the child reads back")?;
     be::eq!(kept.position, child.position, "its key stands")?;
@@ -344,17 +333,17 @@ async fn an_after_under_another_parent_is_refused_as_not_a_sibling() -> erris::R
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let parent = be::ok!(pages::create(pool, author, None, None, "Parent").await, "a parent")?;
-    let child = be::ok!(pages::create(pool, author, Some(parent.id), None, "Child").await, "its child")?;
+    let parent = be::ok!(pages::create(pool, author, None, None).await, "a parent")?;
+    let child = be::ok!(pages::create(pool, author, Some(parent.id), None).await, "its child")?;
 
-    let outcome = pages::create(pool, author, None, Some(child.id), "Top").await.into_std();
+    let outcome = pages::create(pool, author, None, Some(child.id)).await.into_std();
     let report = be::err!(outcome, "creating at the top level after a parent's child is refused")?;
     be::sure!(
         refused_as(&report, |err| matches!(err, pages::Error::NotASibling(id) if *id == child.id)),
         "as not a sibling, naming the after page"
     )?;
 
-    let mover = be::ok!(pages::create(pool, author, None, None, "Mover").await, "a top-level page")?;
+    let mover = be::ok!(pages::create(pool, author, None, None).await, "a top-level page")?;
     let outcome = pages::move_to(pool, mover.id, Some(parent.id), Some(mover.id)).await.into_std();
     let report = be::err!(outcome, "moving into Parent after itself is refused")?;
     be::sure!(
@@ -377,9 +366,9 @@ async fn move_under_its_own_descendant_is_refused_as_a_cycle() -> erris::Result<
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a page")?;
-    let b = be::ok!(pages::create(pool, author, Some(a.id), None, "B").await, "its child")?;
-    let c = be::ok!(pages::create(pool, author, Some(b.id), None, "C").await, "its grandchild")?;
+    let a = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    let b = be::ok!(pages::create(pool, author, Some(a.id), None).await, "its child")?;
+    let c = be::ok!(pages::create(pool, author, Some(b.id), None).await, "its grandchild")?;
 
     let outcome = pages::move_to(pool, a.id, Some(c.id), None).await.into_std();
     let report = be::err!(outcome, "moving A under its grandchild is refused")?;
@@ -409,18 +398,14 @@ async fn move_reorders_and_reparents() -> erris::Result<()> {
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
 
-    let one = be::ok!(pages::create(pool, author, None, None, "One").await, "a page")?;
-    let two = be::ok!(pages::create(pool, author, None, Some(one.id), "Two").await, "a page after it")?;
-    let three = be::ok!(pages::create(pool, author, None, Some(two.id), "Three").await, "a page after that")?;
-    let box_ = be::ok!(pages::create(pool, author, None, None, "Box").await, "a page to move into")?;
+    let one = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    let two = be::ok!(pages::create(pool, author, None, Some(one.id)).await, "a page after it")?;
+    let three = be::ok!(pages::create(pool, author, None, Some(two.id)).await, "a page after that")?;
+    let box_ = be::ok!(pages::create(pool, author, None, None).await, "a page to move into")?;
 
     be::ok!(pages::move_to(pool, one.id, None, Some(three.id)).await, "One moves after Three")?;
-    let row = be::ok!(titles(pool).await, "the tree answers")?;
-    be::eq!(
-        row.iter().map(|(_, title)| title.as_str()).collect::<Vec<_>>(),
-        vec!["Box", "Two", "Three", "One"],
-        "the top level holds the rest in order, One last"
-    )?;
+    let row = be::ok!(tree_ids(pool).await, "the tree answers")?;
+    be::eq!(row.as_slice(), [box_.id, two.id, three.id, one.id], "the top level holds the rest in order, One last")?;
 
     be::ok!(pages::move_to(pool, two.id, Some(box_.id), None).await, "Two moves into Box")?;
     let row = be::ok!(by_id(pool).await, "the tree answers")?;
@@ -448,14 +433,12 @@ async fn twenty_concurrent_creates_after_one_sibling_take_twenty_positions() -> 
     let database = Database::migrated().await?;
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
-    let sibling = be::ok!(pages::create(pool, author, None, None, "Sibling").await, "the sibling they all follow")?;
+    let sibling = be::ok!(pages::create(pool, author, None, None).await, "the sibling they all follow")?;
 
     let mut tasks = Vec::new();
-    for number in 0..20 {
+    for _ in 0..20 {
         let pool = pool.clone();
-        tasks.push(tokio::spawn(async move {
-            pages::create(&pool, author, None, Some(sibling.id), &format!("Late {number:02}")).await
-        }));
+        tasks.push(tokio::spawn(async move { pages::create(&pool, author, None, Some(sibling.id)).await }));
     }
     let mut created = Vec::new();
     for task in tasks {
@@ -466,15 +449,15 @@ async fn twenty_concurrent_creates_after_one_sibling_take_twenty_positions() -> 
 
     let positions: std::collections::HashSet<&str> = created.iter().map(|page| page.position.as_str()).collect();
     be::eq!(positions.len(), created.len(), "twenty creates, twenty distinct positions")?;
-    let row = be::ok!(titles(pool).await, "the tree answers")?;
+    let row = be::ok!(tree_ids(pool).await, "the tree answers")?;
     be::eq!(row.len(), 21, "every created page appears")?;
     let head_of_row = be::some!(row.first(), "the head of the row")?;
-    be::eq!(head_of_row.1.as_str(), "Sibling", "the sibling keeps the head of the row")?;
-    let late: Vec<&str> = row.iter().skip(1).map(|(_, title)| title.as_str()).collect();
+    be::eq!(head_of_row, &sibling.id, "the sibling keeps the head of the row")?;
+    let late: Vec<PageId> = row.iter().skip(1).copied().collect();
     be::eq!(late.len(), 20, "all twenty stand behind it")?;
     let mut ordered: Vec<&pages::Page> = created.iter().collect();
     ordered.sort_by_key(|page| page.position.as_str());
-    let expected: Vec<&str> = ordered.iter().map(|page| page.title.as_str()).collect();
+    let expected: Vec<PageId> = ordered.iter().map(|page| page.id).collect();
     be::eq!(late.as_slice(), expected.as_slice(), "the tree lists the twenty in position order")?;
     for page in &created {
         be::sure!(page.position > sibling.position, "each late page sorts after the sibling it followed")?;
@@ -493,8 +476,8 @@ async fn crossing_moves_at_once_leave_no_cycle() -> erris::Result<()> {
     let database = Database::migrated().await?;
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
-    let a = be::ok!(pages::create(pool, author, None, None, "A").await, "a page")?;
-    let b = be::ok!(pages::create(pool, author, None, None, "B").await, "another page")?;
+    let a = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    let b = be::ok!(pages::create(pool, author, None, None).await, "another page")?;
 
     let one = {
         let pool = pool.clone();
@@ -529,38 +512,21 @@ async fn crossing_moves_at_once_leave_no_cycle() -> erris::Result<()> {
     Ok(())
 }
 
-/// A rename trims the name it is given and refuses one past five hundred characters; a rename of a page
-/// nobody knows is refused by name. Five hundred characters pass, one more does not.
+/// A page made by `create` arrives untitled: the title is typed in the page's document and reaches the tree
+/// only as the copy the journal writes with the edit (D-014) — nothing in `pages` names a page any more.
 ///
-/// Mutation this catches: the trim dropped — the tree would show padded titles; the limit counting bytes of
-/// the untrimmed value — a padded five-hundred-character title is wrongly refused and a 501-byte title of
-/// two-byte characters wrongly passes.
+/// Mutation this catches: `create` inventing a title (the tree shows a page nobody named); a rename path
+/// surviving here (two writers of one title, the drift D-014 exists to end).
 #[tokio::test]
 #[ignore = "database"]
-async fn rename_trims_and_refuses_a_title_past_five_hundred() -> erris::Result<()> {
+async fn a_created_page_stands_untitled() -> erris::Result<()> {
     let database = Database::migrated().await?;
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
-    let page = be::ok!(pages::create(pool, author, None, None, "Old").await, "a page")?;
-
-    be::ok!(pages::rename(pool, page.id, "  Padded Title  ").await, "a rename")?;
-    let page = be::ok!(pages::get(pool, page.id).await, "the page reads back")?;
-    be::eq!(page.title, "Padded Title", "trimmed on the way in")?;
-
-    let long = "a".repeat(500);
-    be::ok!(pages::rename(pool, page.id, &long).await, "five hundred characters pass")?;
-    let long = "a".repeat(501);
-    let outcome = pages::rename(pool, page.id, &long).await.into_std();
-    let report = be::err!(outcome, "five hundred and one characters are refused")?;
-    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::TitleTooLong)), "as too long")?;
-    let padded = format!(" {} ", "a".repeat(501));
-    let outcome = pages::rename(pool, page.id, &padded).await.into_std();
-    let report = be::err!(outcome, "padding hides nothing")?;
-    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::TitleTooLong)), "still refused after the trim")?;
-
-    let outcome = pages::rename(pool, PageId::generate(), "Ghost").await.into_std();
-    let report = be::err!(outcome, "renaming a page nobody knows is refused")?;
-    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(_))), "as absent")?;
+    let page = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    be::eq!(page.title.as_str(), "", "the answer carries an empty title")?;
+    let read = be::ok!(pages::get(pool, page.id).await, "the page reads back")?;
+    be::eq!(read.title.as_str(), "", "and the row stands untitled")?;
     Ok(())
 }
 
@@ -576,17 +542,15 @@ async fn a_trashed_page_reads_and_unknown_ids_answer_not_found() -> erris::Resul
     let database = Database::migrated().await?;
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
-    let page = be::ok!(pages::create(pool, author, None, None, "Trashed").await, "a page")?;
+    let page = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
     be::ok!(pages::trash(pool, page.id, author).await, "it goes to the trash")?;
 
     let marked = be::ok!(pages::get(pool, page.id).await, "the trashed page still reads by id")?;
-    be::eq!(marked.title, "Trashed", "and reads as itself")?;
+    be::eq!(marked.id, page.id, "and reads as itself")?;
 
     let gone = PageId::generate();
     let report = be::err!(pages::get(pool, gone).await.into_std(), "getting an unknown id is refused")?;
     be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(id) if *id == gone)), "naming the id")?;
-    let report = be::err!(pages::rename(pool, gone, "Ghost").await.into_std(), "renaming it is refused")?;
-    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(_))), "as absent")?;
     let report = be::err!(pages::set_icon(pool, gone, Some("x")).await.into_std(), "so is setting its icon")?;
     be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(_))), "as absent")?;
     let report = be::err!(pages::move_to(pool, gone, None, None).await.into_std(), "so is moving it")?;
@@ -612,7 +576,7 @@ async fn the_creator_is_recorded_and_shown_by_name() -> erris::Result<()> {
     let ana = be::ok!(member(pool, "Ana Author").await, "a member with a name")?;
     let boris = be::ok!(member(pool, "Boris Trasher").await, "another member")?;
 
-    let page = be::ok!(pages::create(pool, ana, None, None, "Authored").await, "a page")?;
+    let page = be::ok!(pages::create(pool, ana, None, None).await, "a page")?;
     be::eq!(page.created_by, ana, "the page carries its creator")?;
     be::eq!(page.created_by_name, "Ana Author", "and shows the name the account holds")?;
     be::sure!(page.created_at_ms > 1_700_000_000_000, "the time is epoch milliseconds, sane against the clock")?;
@@ -641,7 +605,7 @@ async fn an_icon_fits_thirty_two_bytes_or_is_refused() -> erris::Result<()> {
     let database = Database::migrated().await?;
     let pool = database.pool();
     let author = be::ok!(member(pool, "author").await, "a member")?;
-    let page = be::ok!(pages::create(pool, author, None, None, "Iconed").await, "a page")?;
+    let page = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
 
     be::ok!(pages::set_icon(pool, page.id, Some("🦀🦀🦀🦀🦀🦀🦀🦀")).await, "thirty-two bytes of crab pass")?;
     let page = be::ok!(pages::get(pool, page.id).await, "the page reads back")?;
@@ -677,8 +641,8 @@ async fn the_trash_marks_once_and_lists_marked_pages_newest_first() -> erris::Re
     let pool = database.pool();
     let ana = be::ok!(member(pool, "Ana").await, "a member")?;
     let boris = be::ok!(member(pool, "Boris").await, "another member")?;
-    let first = be::ok!(pages::create(pool, ana, None, None, "First").await, "a page")?;
-    let second = be::ok!(pages::create(pool, boris, None, None, "Second").await, "another page")?;
+    let first = be::ok!(pages::create(pool, ana, None, None).await, "a page")?;
+    let second = be::ok!(pages::create(pool, boris, None, None).await, "another page")?;
 
     let outcome = pages::restore(pool, first.id).await.into_std();
     be::ok!(outcome, "restoring a standing page answers Ok — it stands")?;
@@ -709,9 +673,9 @@ async fn standing_answers_open_trashed_and_missing() -> erris::Result<()> {
     let database = Database::migrated().await?;
     let pool = database.pool();
     let author = be::ok!(member(pool, "standing").await, "a member")?;
-    let standing_page = be::ok!(pages::create(pool, author, None, None, "Standing").await, "a page")?;
-    let parent = be::ok!(pages::create(pool, author, None, None, "Parent").await, "a parent")?;
-    let child = be::ok!(pages::create(pool, author, Some(parent.id), None, "Child").await, "a child under it")?;
+    let standing_page = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+    let parent = be::ok!(pages::create(pool, author, None, None).await, "a parent")?;
+    let child = be::ok!(pages::create(pool, author, Some(parent.id), None).await, "a child under it")?;
 
     let open = be::ok!(pages::standing(pool, standing_page.id).await, "the standing page answers")?;
     be::eq!(open, pages::Standing::Open, "a page that stands is Open")?;
