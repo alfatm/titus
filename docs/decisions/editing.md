@@ -326,7 +326,9 @@ place go against what Notion and Outline do: `+` on an empty line adds another l
 **Decision:** Derived (the editor behaves as offidia's). One floating `+`/`⋮⋮` stands beside the row under the
 pointer. `+` adds a block below the row's subtree (Alt: above) and opens the slash menu in it; closed without a
 pick, the menu takes its `/` back. `⋮⋮` clicked opens the block menu: Delete, Duplicate, Move up, Move down,
-Color, Copy link to block, then the *Turn into* list with the toggle headings. Except:
+Color, Copy link to block, then the *Turn into* list with the toggle headings. Ctrl+/ opens the same actions
+over the caret's block under a filter input; typed text ranks them as the slash menu ranks its rows (D-017).
+Except:
 - `+` on an empty paragraph opens the slash menu in that line instead of adding one below it (Outline, Notion);
 - the *Turn into* list marks the block's current type, and a plain heading picked on a toggle heading removes the
   toggle;

@@ -133,6 +133,27 @@
 	height: 18px;
 }
 
+/* The block command's filter input (offidia's `shortcuts.css:2` with the glass ground of
+   `motion.css:26-29`): a 240px glass bar the size of the menu, held at `left` and `top` by
+   `menu-filter.ts`. It rides above the page's own layers (the deepest of which wears 70); the menu
+   above it needs nothing of the kind — the SDK opens it as a popover, which paints over every layer
+   in the page. */
+.menu-filter {
+	position: fixed;
+	z-index: 71;
+	width: 240px;
+	font: inherit;
+	font-size: 14px;
+	color: var(--fg);
+	background: var(--glass);
+	backdrop-filter: var(--glass-fx);
+	box-shadow: var(--glass-shadow);
+	border: 0;
+	outline: none;
+	border-radius: 10px;
+	padding: 7px 12px;
+}
+
 @keyframes mo-fade {
 	from {
 		opacity: 0;

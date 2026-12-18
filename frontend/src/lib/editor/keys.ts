@@ -18,6 +18,7 @@ import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { arrowHorizontal, arrowVertical } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { afterSubtree, planDuplicate, planMove, runPlan } from './block-actions';
+import { isCommandKey, openBlockCommand } from './block-command';
 import { closeSlashIn } from './slash';
 import {
 	caretAtEnd,
@@ -147,6 +148,12 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 		return true;
 	}
 	if (mod && !event.altKey) {
+		// offidia's shortcuts.js — Ctrl+/ opens the block command over this block.
+		if (isCommandKey(event)) {
+			event.preventDefault();
+			openBlockCommand(ctx);
+			return true;
+		}
 		// offidia :80 — a code block swallows Ctrl/Cmd+B/I/U so the browser cannot bold code.
 		if (v.type === 'code' && ['b', 'i', 'u'].includes(event.key.toLowerCase())) {
 			event.preventDefault();

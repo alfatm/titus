@@ -115,6 +115,9 @@
 	"block_color_hint": "Text color · Background color",
 	"block_copy_link": "Copy link to block",
 	"block_turn_into": "Turn into",
+	"block_command_placeholder": "Filter block commands…",
+	"block_command_label": "Block commands",
+	"block_section_actions": "Actions",
 
 	"gutter_add": "Click: add a block below\nAlt+click: add above",
 	"gutter_handle": "Drag to move\nClick to open menu",
