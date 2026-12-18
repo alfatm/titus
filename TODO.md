@@ -75,3 +75,6 @@ removed in the commit that fixes them.
   not trusted by renders, yet only *local* writes refuse control characters, so a peer's 64-byte string of them stands in the head.
 - frontend/src/lib/editor/PageIcon.svelte:55,71,90: one `open` state feeds the two mutually exclusive popovers — a peer setting the icon
   while the *Add icon* picker stands swaps the branch, and the icon's popover mounts already open with nobody having clicked it.
+- frontend/src/lib/editor/caret.ts:16: caret offsets are UTF-16 units, so an emoji takes two of them — the 🔥 a
+  `:fire:` becomes leaves the caret at 4 in `a 🔥`, not 3 (the ES1 brief's prose miscounted), and `pointAt`/
+  `setCaret` can rest a caret between an emoji's surrogate halves, where the browser's own caret never walks.

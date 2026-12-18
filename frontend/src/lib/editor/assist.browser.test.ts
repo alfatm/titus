@@ -306,6 +306,44 @@ describe('auto-replace', () => {
 		await vi.waitFor(() => expect(second.ed.model.block(second.a)?.html).toBe('→'));
 		expect(caretState()).toEqual([second.a, 0]); // `a` deleted — no replacement undone
 	});
+
+	it(':fire: becomes 🔥 as one step; Backspace brings :fire: back', async () => {
+		// Mutation caught: the replacement folded into the typing run (the Backspace's undo would
+		// erase the `a ` along with it), or `lastAuto` not recorded (the Backspace would just delete
+		// the emoji, leaving `a `).
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('a :fire:');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a 🔥'));
+		// a, space, and the emoji as `caretOffset` counts it — UTF-16 units, so 🔥 takes two.
+		expect(caretState()).toEqual([a, 4]);
+		await user.keyboard('{Backspace}');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a :fire:'));
+		expect(caretState()).toEqual([a, 8]); // the caret where the replacement keystroke arrived
+	});
+
+	it('a name with no emoji, or a colon glued to a word, stays as typed', async () => {
+		// Mutation caught: the `(?:^|\s)` anchor dropped (`a:fire:` would take its emoji), or the
+		// `code` guard skipped for the new rule (the text inside the `<code>` would be rewritten).
+		const first = await emptyP();
+		await first.user.keyboard(':nosuchname:');
+		await tick();
+		expect(shape(first.ed.model)).toEqual([['p', ':nosuchname:', 0]]);
+
+		const second = await emptyP();
+		await second.user.keyboard('a:fire:');
+		await tick();
+		expect(shape(second.ed.model)).toEqual([['p', 'a:fire:', 0]]);
+
+		let p = '';
+		const third = setup((model) => {
+			[p] = model.insert({}, [{ type: 'p', html: 'a<code>bc</code>d', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, third.txt(p), 3); // inside the <code>, after `bc`
+		await user.keyboard(':fire:');
+		await vi.waitFor(() => expect(third.model.block(p)?.html).toBe('a<code>bc:fire:</code>d'));
+	});
 });
 
 describe('the inline format keys', () => {

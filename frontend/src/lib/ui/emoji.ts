@@ -34,6 +34,59 @@ export function searchEmoji(query: string): string[] {
 	);
 }
 
+/** offidia's `EMOJI_SHORT` (edit-autoreplace-emoji.js:51-56): the short names people type between
+ * colons, as `name:emoji` pairs, ported whole except the pairs whose emoji `EMOJI_DATA` does not
+ * hold. */
+const EMOJI_SHORT: string =
+	'smile:😄 smiley:😃 grinning:😀 grin:😁 laughing:😆 sweat_smile:😅 rofl:🤣 joy:😂 upside_down:🙃 wink:😉 blush:😊 innocent:😇 heart_eyes:😍 star_struck:🤩 ' +
+	'kissing_heart:😘 yum:😋 stuck_out_tongue:😛 thinking:🤔 neutral_face:😐 smirk:😏 unamused:😒 roll_eyes:🙄 relieved:😌 sleeping:😴 sunglasses:😎 nerd:🤓 confused:😕 worried:😟 ' +
+	'cry:😢 sob:😭 scream:😱 angry:😠 rage:😡 skull:💀 poop:💩 clown:🤡 ghost:👻 alien:👽 robot:🤖 wave:👋 ok_hand:👌 v:✌️ +1:👍 thumbsup:👍 -1:👎 thumbsdown:👎 clap:👏 pray:🙏 muscle:💪 ' +
+	'eyes:👀 heart:❤️ 하트:❤️ broken_heart:💔 fire:🔥 sparkles:✨ star:⭐ zap:⚡ boom:💥 tada:🎉 100:💯 rocket:🚀 bulb:💡 memo:📝 book:📖 pushpin:📌 paperclip:📎 link:🔗 lock:🔒 key:🔑 bell:🔔 ' +
+	'calendar:📅 hourglass:⌛ mag:🔍 bug:🐛 warning:⚠️ x:❌ white_check_mark:✅ check:✅ question:❓ exclamation:❗ sunny:☀️ moon:🌙 cloud:☁️ rainbow:🌈 umbrella:☔ snowflake:❄️ ' +
+	'coffee:☕ beer:🍺 pizza:🍕 cake:🎂 apple:🍎 dog:🐶 cat:🐱 gift:🎁 trophy:🏆 moneybag:💰 point_right:👉 point_left:👈 point_up:👆 point_down:👇 kr:🇰🇷 us:🇺🇸 jp:🇯🇵';
+
+/** The short name → emoji map (offidia's `emojiShort`), built once on first use. */
+let shortMap: Map<string, string> | null = null;
+
+/** The short names as a `name → emoji` map (offidia's `emojiShortNames`, minus its mutation of
+ * `EMOJI_DATA`'s words — ours is read-only, and nothing is lost: `emojiByName` consults this map
+ * first). Each pair's emoji is matched to `EMOJI_DATA` with the variation selector U+FE0F removed on
+ * both sides (offidia's `bare`); a pair whose emoji `EMOJI_DATA` does not hold is skipped, and the
+ * answer is the emoji as `EMOJI_DATA` writes it. */
+function shortNames(): Map<string, string> {
+	if (shortMap !== null) return shortMap;
+	const bare = (s: string): string => s.replace(/\uFE0F/g, '');
+	const byEmoji = new Map(EMOJI_DATA.map(([emoji]) => [bare(emoji), emoji]));
+	const map = new Map<string, string>();
+	for (const pair of EMOJI_SHORT.split(' ')) {
+		const i = pair.lastIndexOf(':');
+		const emoji = byEmoji.get(bare(pair.slice(i + 1)));
+		if (emoji !== undefined) map.set(pair.slice(0, i), emoji);
+	}
+	shortMap = map;
+	return map;
+}
+
+/** The emoji `:name:` stands for, or null (offidia's `emojiByName`): a short name first (`+1`,
+ * `heart_eyes`); else, for a name of at least two characters, the emoji one of whose words is the name
+ * (underscores read as spaces), one whose words start with it winning over one that merely holds it; a
+ * two-character name never finds a flag (`us`, `kr` are short names of their own). Case is ignored. */
+export function emojiByName(name: string): string | null {
+	const word = name.trim().toLowerCase();
+	if (word === '') return null;
+	const short = shortNames().get(word);
+	if (short !== undefined) return short;
+	if (word.length < 2) return null;
+	const key = ` ${word.replace(/_/g, ' ')} `;
+	// The entries whose padded words hold the key, flags left out for a two-character name; the first
+	// whose words start with the key, else the first of the pool (offidia's, :79-81).
+	const pool = EMOJI_DATA.filter(
+		([, words, cat]) => (word.length > 2 || cat !== 'flags') && ` ${words} `.includes(key)
+	);
+	const hit = pool.find(([, words]) => ` ${words} `.startsWith(key)) ?? pool[0];
+	return hit?.[0] ?? null;
+}
+
 /** The emoji picked lately in this browser, newest first, at most twenty; an unreadable or
  * malformed store reads as none, and so does every entry that is not a real string. */
 export function recentEmoji(): string[] {

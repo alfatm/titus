@@ -7,7 +7,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { recentEmoji, rememberEmoji, searchEmoji } from './emoji';
+import { emojiByName, recentEmoji, rememberEmoji, searchEmoji } from './emoji';
 import { EMOJI_DATA } from './emoji-data';
 
 /** The key the recent list lives under. */
@@ -42,6 +42,23 @@ describe('searchEmoji', () => {
 		expect(hits).toContain('🚀');
 		const ranks = hits.map((emoji) => rank.get(emoji) ?? -1);
 		expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+	});
+});
+
+describe('emojiByName', () => {
+	it('answers short names, then words, and refuses the rest', () => {
+		// Mutation caught: the short map skipped (`+1` and `us` answer nothing — neither is a word its
+		// emoji holds); the case kept (`FIRE` finds nothing); underscores not read as spaces
+		// (`red_heart` finds nothing — ❤️'s words are two words, never the joined one).
+		expect(emojiByName('fire')).toBe('🔥');
+		expect(emojiByName('FIRE')).toBe('🔥');
+		expect(emojiByName('+1')).toBe('👍'); // offidia's short name, not a word of 👍's
+		expect(emojiByName('heart_eyes')).toBe('😍');
+		expect(emojiByName('us')).toBe('🇺🇸'); // a short name of its own — words never reach the flags here
+		expect(emojiByName('red_heart')).toBe('❤️'); // the word path: underscores read as spaces
+		expect(emojiByName('xx')).toBeNull();
+		expect(emojiByName('')).toBeNull();
+		expect(emojiByName('zzzzz')).toBeNull();
 	});
 });
 

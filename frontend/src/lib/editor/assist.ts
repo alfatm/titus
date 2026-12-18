@@ -1,6 +1,7 @@
 // The typing assists, ported from offidia: the markdown line starts (`markdownShortcut`,
-// edit-input.js:76-99), the auto-replace of what was just typed (`autoText`/`replaceTyped`,
-// edit-autoreplace-emoji.js:1-40), the Backspace that takes a replacement straight back
+// edit-input.js:76-99), the auto-replace of what was just typed and the `:name:` that becomes its
+// emoji as the closing colon lands (`autoText`/`replaceTyped`/`emojiColon`,
+// edit-autoreplace-emoji.js:1-40 and :100-110), the Backspace that takes a replacement straight back
 // (`undoAutoText` :42-49), and the inline format toggle (`insideTag`/`toggleInline`,
 // ui-format-toolbar.js:19-42).
 //
@@ -18,6 +19,7 @@
 import * as Y from 'yjs';
 
 import { caretOffset, setCaret } from './caret';
+import { emojiByName } from '#lib/ui/emoji';
 import type { PageModel } from './model/page';
 import { TEXT_TYPES } from './model/schema';
 import type { BlockType } from './model/schema';
@@ -230,9 +232,11 @@ export function dropZwsp(): void {
 }
 
 /** offidia's `autoText` and `replaceTyped` (edit-autoreplace-emoji.js:18-40): the characters right
- * before the caret, in their text node only, rewritten as one step; the caret right after. */
+ * before the caret, in their text node only, rewritten as one step; the caret right after. The
+ * `AUTO_TEXT` pairs first; then, when they find nothing, a `:name:` whose closing colon has just
+ * landed (offidia's `emojiColon`, edit-autoreplace-emoji.js:100-106), replaced by its emoji. */
 function autoReplace(ctx: AssistCtx): boolean {
-	const { model, undo, id, el } = ctx;
+	const { model, id, el } = ctx;
 	const v = model.block(id);
 	if (v === undefined || !TEXT_TYPES.has(v.type)) return false;
 	const r = collapsedRange(el);
@@ -242,21 +246,37 @@ function autoReplace(ctx: AssistCtx): boolean {
 	const off = r.startOffset;
 	const before = node.data.slice(0, off);
 	const rule = AUTO_TEXT.find(([from]) => before.endsWith(from));
-	if (rule === undefined) return false;
-	const [from, to] = rule;
-	// A `p` whose whole text is `--` or `-->` keeps its dashes, so the next `-` can still make a
-	// divider (offidia's escape, edit-autoreplace-emoji.js:35).
-	const whole = el.textContent ?? '';
-	if (v.type === 'p' && (whole === '--' || whole === '-->')) return false;
+	if (rule !== undefined) {
+		// A `p` whose whole text is `--` or `-->` keeps its dashes, so the next `-` can still make a
+		// divider (offidia's escape, edit-autoreplace-emoji.js:35).
+		const whole = el.textContent ?? '';
+		if (v.type === 'p' && (whole === '--' || whole === '-->')) return false;
+		const [from, to] = rule;
+		return replaceTyped(ctx, node, off, from.length, to);
+	}
+	// `:name:` just closed, at the line's start or after a space (offidia's emojiColon): its emoji, when it has one.
+	const colon = before.match(/(?:^|\s):([^\s:]{1,30}):$/);
+	if (colon === null) return false;
+	const name = colon[1] ?? '';
+	const emoji = emojiByName(name);
+	if (emoji === null) return false;
+	return replaceTyped(ctx, node, off, name.length + 2, emoji);
+}
+
+/** The `from` characters ending at `off` in `node` become `to`, as one `structural` step anchored at
+ * the caret (offidia's `replaceTyped`): the replacement remembered for the Backspace that takes it
+ * back, and the caret put right after it. */
+function replaceTyped(ctx: AssistCtx, node: Text, off: number, from: number, to: string): true {
+	const { model, undo, id, el } = ctx;
 	const offset = caretOffset(el);
 	undo.structural({ caret: { id, offset } }, () => {
-		node.replaceData(off - from.length, from.length, to);
+		node.replaceData(off - from, from, to);
 		model.setText(id, el.innerHTML);
 	});
 	// The step's observer re-syncs the block from the stored string, and the browser's own restore
 	// maps the caret to the same place right after the replacement; this keeps the placement in the
 	// assist's own hands, and `setCaret` is idempotent either way.
-	const at = offset - from.length + to.length;
+	const at = offset - from + to.length;
 	lastAuto = { id, offset: at, after: Y.snapshot(model.doc) };
 	setCaret(el, at);
 	return true;
