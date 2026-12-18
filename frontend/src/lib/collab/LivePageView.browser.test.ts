@@ -16,6 +16,7 @@ import { openDocument } from './open-document.svelte';
 import { openTitle } from './open-title.svelte';
 import LivePageView from './LivePageView.svelte';
 import type { CheckAnswer } from './live-page.svelte';
+import type { TrashedDeps } from './trashed-page.svelte';
 
 /** The navigation guards the views registered, newest last: SvelteKit's router is not here to call them. */
 const guards = vi.hoisted(() => [] as ((navigation: unknown) => void)[]);
@@ -68,6 +69,10 @@ function mountView(
 		roomTitle?: string;
 		roomBlocks?: Array<{ id: string; text: string }>;
 		hash?: string;
+		/** Answers the provider's `check()`; default: `'retry'`. */
+		check?: () => Promise<CheckAnswer>;
+		/** The deps of the trashed-page read, for a page the room calls gone. */
+		trashed?: Partial<TrashedDeps>;
 	} = {}
 ): View {
 	const room = new Y.Doc();
@@ -93,6 +98,7 @@ function mountView(
 		props: {
 			id: 'abc-123',
 			hash: options.hash ?? '',
+			trashed: options.trashed,
 			deps: {
 				open: () => {
 					const socket = new FakeSocket();
@@ -101,7 +107,7 @@ function mountView(
 				},
 				// These tests never let a socket close without opening; if one ever does, this keeps
 				// the check away from the real API.
-				check: async (): Promise<CheckAnswer> => 'retry',
+				check: options.check ?? (async (): Promise<CheckAnswer> => 'retry'),
 				loc: { protocol: 'https:', host: 'test.example' }
 			}
 		}
@@ -126,6 +132,61 @@ function mountView(
 	};
 	open.push(view);
 	return view;
+}
+
+/** The page row as `get` and `restore` answer one. */
+function pageRow(title = 'Gone title') {
+	return {
+		id: 'abc-123',
+		position: 'a0',
+		title,
+		created_by: { id: 'u-1', name: 'U' },
+		created_at: '2026-12-18T00:00:00.000Z',
+		edited_at: '2026-12-18T00:00:00.000Z'
+	};
+}
+
+/** The deps of a gone page read: `get` answers the page, one version holds the title and the one
+ * block `a0`, and `restore` (given one) answers with it. */
+function trashedDeps(restore?: NonNullable<TrashedDeps['restore']>): Partial<TrashedDeps> {
+	const title = 'Gone title';
+	const text = 'from the version';
+	const doc = new Y.Doc();
+	doc.transact(() => {
+		doc.getText('title').insert(0, title);
+		const block = new Y.Map<unknown>();
+		block.set('type', 'p');
+		block.set('pos', 'a0');
+		block.set('html', new Y.Text(text));
+		doc.getMap('blocks').set('a0', block);
+	});
+	const bytes = Y.encodeStateAsUpdate(doc);
+	let raw = '';
+	for (const byte of bytes) raw += String.fromCharCode(byte);
+	return {
+		get: async () => pageRow(),
+		history: {
+			list: async () => ({
+				versions: [
+					{
+						seq: 7,
+						first_seq: 7,
+						started_at: '2026-12-18T00:00:00.000Z',
+						ended_at: '2026-12-18T00:00:00.000Z',
+						authors: [{ id: 'u-1', name: 'U' }]
+					}
+				],
+				next: null
+			}),
+			get: async () => ({ seq: 7, update: btoa(raw) })
+		},
+		restore: restore ?? (async () => pageRow('Restored page'))
+	};
+}
+
+/** The banner the view stands for a page in the trash. */
+function bannerOf(v: View): HTMLElement | null {
+	return v.container.querySelector<HTMLElement>('.trash-banner');
 }
 
 afterEach(() => {
@@ -169,9 +230,12 @@ describe('the open page', () => {
 		await tick();
 		first.serverClose(4404); // the room says: this page is in the trash
 		await tick();
-		expect(gone.status().textContent).toContain(m.page_status_gone());
-		expect(gone.announced()).toBe(m.page_status_gone()); // a stop is announced
+		const banner = bannerOf(gone);
+		expect(banner).not.toBeNull(); // (D-028) the banner takes the gone line's place
+		expect(banner?.textContent).toContain(m.page_in_trash());
+		expect(gone.status().textContent).not.toContain(m.page_status_gone());
 		expect(gone.title()).not.toBeNull(); // once shown, the editor stays shown
+		expect(gone.title()?.getAttribute('contenteditable')).toBe('plaintext-only'); // and stays editable
 
 		const out = mountView({ roomText: 'x' });
 		const second = out.last();
@@ -381,5 +445,70 @@ describe('the open page', () => {
 		await tick();
 		expect(blockJump.pending).toBeNull();
 		expect(toastStub).not.toHaveBeenCalled();
+	});
+
+	it('opened while gone: the banner, the newest version read-only', async () => {
+		// Mutations caught: the page shown with today's line only (no content, no way back); the
+		// version drawn editable (typing into a page the room refuses); the read run for a page that
+		// never went gone.
+		const v = mountView({ check: async () => 'gone', trashed: trashedDeps() });
+		v.last().serverClose(1006); // never opened: `check()` decides — and answers `gone`
+		await expect.poll(() => bannerOf(v), { timeout: 5000 }).not.toBeNull();
+		expect(bannerOf(v)?.textContent).toContain(m.page_in_trash());
+		const title = v.container.querySelector<HTMLElement>('[data-edit="title"]');
+		expect(title?.textContent).toBe('Gone title');
+		expect(title?.getAttribute('contenteditable')).toBe('false'); // read-only, as the history preview
+		const blk = v.container.querySelector<HTMLElement>('.blk[data-id="a0"]');
+		expect(blk?.textContent).toContain('from the version');
+		expect(v.status().textContent).not.toContain(m.page_status_gone()); // the banner took its place
+	});
+
+	it('Restore clicked: the id of the page goes, and the provider rejoins on a new socket', async () => {
+		// Mutations caught: Restore doing nothing (the page stays trashed, its kept edits unsaved);
+		// the provider not resuming after the restore (the room never takes the kept edits back);
+		// another page id sent.
+		const sent: Array<{ id: string }> = [];
+		const v = mountView({
+			check: async () => 'gone',
+			trashed: trashedDeps(async (input) => {
+				sent.push(input);
+				return pageRow('Restored page');
+			})
+		});
+		v.last().serverClose(1006);
+		await expect.poll(() => bannerOf(v)?.querySelector('button'), { timeout: 5000 }).not.toBeNull();
+		const button = bannerOf(v)?.querySelector('button');
+		expect(button?.textContent).toBe(m.page_restore());
+		button?.click();
+		expect(sent).toEqual([{ id: 'abc-123' }]);
+		await expect.poll(() => v.sockets.length, { timeout: 5000 }).toBe(2); // the provider resumed: a new socket
+	});
+
+	it('gone mid-edit: the typed text stays in an editable editor, under the banner', async () => {
+		// Mutations caught: the gone page taking the editor away mid-edit (the kept edits vanish from
+		// sight); the read-only version model swapped into the open editor; the banner missing.
+		const v = mountView({ roomTitle: 'Room title' });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await tick();
+		const title = v.title();
+		expect(title).not.toBeNull();
+		title?.focus();
+		const sel = document.getSelection();
+		const range = document.createRange();
+		range.selectNodeContents(title as HTMLElement);
+		range.collapse(false);
+		sel?.removeAllRanges();
+		sel?.addRange(range);
+		document.execCommand('insertText', false, ' typed');
+		await tick();
+		expect(v.title()?.textContent).toBe('Room title typed');
+
+		socket.serverClose(4404); // the room says: this page is in the trash
+		await tick();
+		expect(bannerOf(v)?.textContent).toContain(m.page_in_trash());
+		expect(v.title()?.textContent).toBe('Room title typed'); // the editor as it was
+		expect(v.title()?.getAttribute('contenteditable')).toBe('plaintext-only'); // still editable
 	});
 });

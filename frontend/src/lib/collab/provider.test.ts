@@ -217,8 +217,8 @@ describe('the provider', () => {
 	it('resumes after signed-out with every kept edit: a rejoin over the limit still goes in runs', async () => {
 		// Mutations: `resume` dropping or not having the kept edits (a fresh start) — the difference is
 		// over the limit with nothing kept, so the rejoin is refused (1009) and the tab's afternoon can
-		// never be stored; `resume` allowed after another stop or while running — a `gone` page or a
-		// live connection opens a second socket.
+		// never be stored; `resume` allowed after a `refused` stop or while running — bytes the server
+		// refused open a second socket, or a live connection does.
 		const h = harness({ roomText: 'x' });
 		const first = live(h);
 		first.serverClose(4401); // the session is over
@@ -239,11 +239,40 @@ describe('the provider', () => {
 		sameState(h);
 		h.provider.resume(); // running: nothing to resume
 		expect(h.sockets.length).toBe(2);
+	});
 
-		const gone = harness({ roomText: 'x' });
-		live(gone).serverClose(4404);
-		gone.provider.resume();
-		expect(gone.sockets.length).toBe(1); // only a signed-out stop resumes
+	it('resumes after a gone stop: a new socket opens and the kept edit is sent after Synced', () => {
+		// Mutations: the `resume` guard left `signed-out`-only — Restore brings the page back but the
+		// tab never rejoins, its kept edits unsaved for good; the resume dropping the kept edits — the
+		// room would end behind the doc.
+		const h = harness({ roomText: 'x' });
+		const first = live(h);
+		type(h, ' kept through the trash');
+		expect(h.statuses.at(-1)).toEqual({ kind: 'saving' });
+		first.serverClose(4404); // the room says: this page is in the trash
+		expect(h.statuses.at(-1)).toEqual({ kind: 'gone' });
+		expect(h.sockets.length).toBe(1);
+		h.provider.resume();
+		expect(h.sockets.length).toBe(2); // the Restore's reconnect opens anew
+		const second = h.last();
+		second.serverOpen();
+		h.handshake(second);
+		const edit = clientFrame(second.sent[1]);
+		expect(edit.tag).toBe(1); // the kept edit goes as the catch-up difference
+		Y.applyUpdate(h.room, edit.body, 'room');
+		second.serverSend(STORED);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
+		sameState(h);
+	});
+
+	it('does not resume a refused stop: bytes the server refused never go again', () => {
+		// Mutation: the `resume` guard widened to every stop — a `refused` byte would ride into a new
+		// socket against a server that has already refused it.
+		const h = harness({ roomText: 'x' });
+		live(h).serverClose(1007);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'refused', code: 1007 });
+		h.provider.resume();
+		expect(h.sockets.length).toBe(1);
 	});
 
 	it('sends a large rejoin in the longest runs that fit, not one keystroke per Edit', async () => {

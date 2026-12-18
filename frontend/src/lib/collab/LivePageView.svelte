@@ -3,11 +3,13 @@
 	first `Synced` — an empty one that fills a second later invites typing the page again — and once
 	shown it stays shown, whatever the status. The status line above it names where the edits stand;
 	leaving with unsaved ones warns: a `leave` navigation is cancelled so the browser asks natively,
-	an in-app one asks through the confirm. A new id is a new page: the route keys this view by id,
-	and leaving the view destroys the provider. A jump asked for this page (from the search dialog or a block
-	link) reveals its block once the document shows. The page's history opens from here — the
-	topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export: the ⋯'s *Copy as Markdown*
-	and *Download as Markdown* rows, while this view stands.
+	an in-app one asks through the confirm. A page the room calls gone (D-028) shows under the banner
+	"This page is in the trash" with *Restore*: the editor stays exactly as it is when it was open,
+	and one opened while gone shows its newest version read-only. A new id is a new page: the route
+	keys this view by id, and leaving the view destroys the provider. A jump asked for this page (from
+	the search dialog or a block link) reveals its block once the document shows. The page's history
+	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
+	the ⋯'s *Copy as Markdown* and *Download as Markdown* rows, while this view stands.
 -->
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
@@ -21,6 +23,7 @@
 	import { blockIdOf } from '#lib/editor/block-link';
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import { markdownFileName, pageToMarkdown } from '#lib/editor/model/markdown';
+	import { PageUndo } from '#lib/editor/model/undo';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import { revealBlock } from '#lib/editor/reveal';
 	import PageHistory from '#lib/history/PageHistory.svelte';
@@ -36,8 +39,10 @@
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
+	import { TrashedPage } from './trashed-page.svelte';
+	import type { TrashedDeps, TrashedView } from './trashed-page.svelte';
 
-	let { id, deps, hash = '' }: { id: string; deps?: LivePageDeps; hash?: string } = $props();
+	let { id, deps, hash = '', trashed: trashedDeps = {} }: { id: string; deps?: LivePageDeps; hash?: string; trashed?: Partial<TrashedDeps> } = $props();
 
 	// Deliberately bound to the initial `id` and `deps`: a new id is a new page — the route remounts
 	// this view under `{#key}` — and the deps stand for the life of the connection.
@@ -46,6 +51,47 @@
 	// The pages around this one, for the editor's *Move to*: bound to the initial id, like the live page.
 	// svelte-ignore state_referenced_locally
 	const ops = livePageOps(id);
+	// The read of the page while the room calls it gone (D-028): bound to the initial id, like the two above.
+	// svelte-ignore state_referenced_locally
+	const trashedPage = new TrashedPage(id, trashedDeps);
+
+	// What the gone read answered, null while it is on its way or before the page went gone; the undo
+	// of its version model, made with it (the editor takes one read-only too). A restore under way.
+	// Both `raw`: the model and the undo are class instances the editor and Yjs read by identity.
+	let trashedView = $state.raw<TrashedView | null>(null);
+	let trashedUndo = $state.raw<PageUndo | null>(null);
+	let trashedLoadStarted = false;
+	let restoring = $state(false);
+
+	// The gone page read once, only when it went before the editor ever showed (D-028): its newest
+	// version, or the word that it holds none. A page trashed while open keeps its editor as it is.
+	$effect(() => {
+		if (trashedLoadStarted || live.ready || live.status.kind !== 'gone') return;
+		trashedLoadStarted = true;
+		void trashedPage.load().then((view) => {
+			trashedView = view;
+			if (view.kind === 'version') trashedUndo = new PageUndo(view.model);
+		});
+	});
+
+	/** The banner: the page the room calls gone and the view can show — open when it went (its editor
+	 * stays as is), or read while it never opened and something stands to show (a version, or the
+	 * empty trash). Deleted for good, or a read that failed, leaves today's gone line. */
+	const trashBanner = $derived(
+		live.status.kind === 'gone' &&
+			(live.ready || trashedView?.kind === 'version' || trashedView?.kind === 'empty')
+	);
+
+	/** *Restore*: the page back into the tree (D-028), then the provider rejoins with every edit it
+	 * kept; a failure leaves the banner standing for another click. */
+	function restoreNow(): void {
+		if (restoring) return;
+		restoring = true;
+		void trashedPage.restore().then((ok) => {
+			restoring = false;
+			if (ok) live.reconnect();
+		});
+	}
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects (a `reconnect()` that does nothing unless the page stopped
@@ -202,15 +248,24 @@
 
 <p class="status" data-status-line>
 	<span>{#if !alarm}{statusLine(live.status)}{/if}</span>
-	<span role="status">{#if alarm}{statusLine(live.status)}{/if}</span>
+	<span role="status">{#if alarm && !trashBanner}{statusLine(live.status)}{/if}</span>
 	{#if live.status.kind === 'signed-out'}
 		<a class="sign-in" href={signInHref} target="_blank" rel="noopener">{m.signin_button()}</a>
 		<button class="reconnect" type="button" onclick={() => askAgain()}>{m.page_reconnect()}</button>
 	{/if}
 </p>
 
+{#if trashBanner}
+	<div class="trash-banner" role="status">
+		<span>{m.page_in_trash()}</span>
+		<button class="reconnect" type="button" disabled={restoring} onclick={restoreNow}>{m.page_restore()}</button>
+	</div>
+{/if}
+
 {#if live.ready}
 	<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} />
+{:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
+	<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly />
 {/if}
 
 <PageHistory {id} {live} />
@@ -241,5 +296,15 @@
 		border: none;
 		border-radius: 5px;
 		cursor: pointer;
+	}
+
+	/* The trash banner (D-028): the gone line's place, the way back beside the words. */
+	.trash-banner {
+		max-width: 780px;
+		margin: 0 auto;
+		padding: 12px 72px 0;
+		color: var(--fg);
+		font-size: 13.5px;
+		font-family: var(--font);
 	}
 </style>

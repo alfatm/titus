@@ -116,8 +116,10 @@ export class LivePage {
 		return this.provider.hasUnsaved() || this.status.kind === 'refused';
 	}
 
-	/** Sign in happened elsewhere: the provider connects again with every edit it kept. Only the
-	 * `signed-out` stop offers it — every other status recovers (or refuses) on its own. */
+	/** Sign in happened elsewhere, or a restore brought the page back: the provider connects again with
+	 * every edit it kept. A `signed-out` or a `gone` stop offers it — if the page is still gone, the
+	 * next `check()` answers `gone` again and the provider stops again; every other status recovers
+	 * (or refuses) on its own. */
 	reconnect(): void {
 		if (this.destroyed) return;
 		this.provider.resume();

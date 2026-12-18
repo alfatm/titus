@@ -275,3 +275,23 @@ upload holds its file in the server's memory twice.
 (the same picture stored once per upload); deleting assets no block names (history and undo name them again); the
 browser's type trusted (an HTML file named an image would run on the install's origin); uploads of gigabytes in
 parts (a second store interface beside the journal's write-once put).
+
+## D-028. A page in the trash opens read-only, with Restore (2026-12-18)
+
+**Problem:** a link to a trashed page (or a page trashed while open) showed one line — "This page is in the
+trash or deleted" — and, opened by link, nothing else: no content, no way back. offidia opens a trashed page
+read-only under a "page in the trash" menu.
+
+**Decision:** Owner decision.
+
+| The page | What the view shows |
+|---|---|
+| Opened while in the trash | its newest version read-only, under the banner "This page is in the trash" with *Restore* |
+| Trashed while open | the editor exactly as it is — the kept edits stay visible — the same banner and *Restore*; after Restore the kept edits rejoin the room and are saved |
+| Deleted for good | the gone line only |
+
+**Why:** a link to a trashed page should show what it holds and the way back (offidia does); an editor that
+disappears mid-edit would hide edits the tab still holds.
+
+**Rejected:** a blank "gone" line (no content, no way back); taking the editor away mid-edit (the edits
+vanish from sight though kept).
