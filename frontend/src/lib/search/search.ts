@@ -26,6 +26,10 @@ export interface ResultRow {
 	snippet: SnippetPart[] | null;
 	/** The first found block's id, or null. */
 	blockId: string | null;
+	/** The hit's last edit as the search answered it; null for a Recent row, which has none. */
+	editedAt: string | null;
+	/** The page's creation, as the tree holds it. */
+	createdAt: string;
 }
 
 /** The row after (`delta` 1) or before (-1) `active`, wrapping; 0 when there are no rows. */
@@ -65,7 +69,9 @@ export function resultRows(answer: PageSearchResult, tree: readonly Page[], unti
 			title,
 			path: pathOf(tree, hit.page.id, untitled),
 			snippet: first ? first.snippet : null,
-			blockId: first ? first.block_id : null
+			blockId: first ? first.block_id : null,
+			editedAt: hit.edited_at,
+			createdAt: hit.page.created_at
 		};
 	});
 }
@@ -98,7 +104,9 @@ export function emptyQueryRows(
 		title: [{ text: one.page.title === '' ? untitled : one.page.title, hit: false }],
 		path: pathOf(tree, one.page.id, untitled),
 		snippet: null,
-		blockId: null
+		blockId: null,
+		editedAt: null,
+		createdAt: one.page.created_at
 	}));
 	const rest = resultRows(listed, tree, untitled).filter((row) => !recentIds.has(row.id));
 	const all = [...rows, ...rest];
