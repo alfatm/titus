@@ -663,3 +663,182 @@ async fn set_name_refuses_a_browser_without_a_session() -> erris::Result<()> {
     be::eq!(code_of(&envelope)?.as_str(), "unauthorized", "and names the guard's code")?;
     Ok(())
 }
+
+/// Bob restores Ann's page to its first edit through the wire: the page's room files it back as one new edit
+/// authored by Bob — the caller's own session, never a field of the body — and the page reads as "One" again.
+/// The restore is a version of its own, marked as the restore of edit 1, and the title copy follows it.
+///
+/// Mutation this catches: the author taken from anywhere but the session; the title copy not written; the
+/// restore not filed as one.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_restore_through_the_wire_is_the_callers_own_version() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Restore-Ann").await, "the page's author")?;
+    let bob = be::ok!(member(pool, "Restore-Bob").await, "the member who restores")?;
+    let bob_token = be::ok!(auth::session::issue(pool, bob, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "the first edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let two = be::ok!(retitled(2, std::slice::from_ref(&one), "Two"), "the second edit")?;
+    be::ok!(edit(&state, page.id, ann, &two, "Two").await, "and it is stored")?;
+
+    let (_, answer) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/version/restore",
+            Some(bob_token.as_str()),
+            json!({"id": page.id.0.to_string(), "seq": 1}),
+        )
+        .await,
+        "the restore answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and what it did")?;
+    let changed =
+        be::some!(data.get("changed").and_then(Value::as_bool), "the answer says whether it changed: {data}")?;
+    be::eq!(changed, true, "the page read as `Two`, so the restore stored an edit")?;
+
+    let updates = be::ok!(state.rooms.journal().load(page.id).await, "the journal holds the edits")?;
+    let replayed = collab::state_at(page.id, &updates)?;
+    let title = be::ok!(title_of(&replayed), "and the replay holds the page")?;
+    be::eq!(title.as_str(), "One", "the page reads as it did right after edit 1")?;
+
+    let page_now = be::ok!(pages::get(pool, page.id).await, "the tree answers the page")?;
+    be::eq!(page_now.title.as_str(), "One", "the title copy followed the restore")?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(bob_token.as_str()), json!({"id": page.id.0.to_string()}))
+            .await,
+        "the list answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "two of them")?;
+    be::eq!(versions.len(), 2, "the restore is a version of its own beside the run")?;
+    let newest = be::some!(versions.first(), "the newest version stands")?;
+    be::eq!(number(newest, "seq")?, 3, "the restore is the page's third edit")?;
+    be::eq!(number(newest, "first_seq")?, 3, "and opens its own version")?;
+    be::eq!(number(newest, "restored_from")?, 1, "marked as the restore of edit 1")?;
+    be::eq!(author_names(newest)?.as_slice(), ["Member Restore-Bob"], "and authored by the caller")?;
+    Ok(())
+}
+
+/// Restoring a page that already reads as the version stores nothing: the second answer says `changed: false`,
+/// and the page's edits stand at the count the first restore left them.
+///
+/// Mutation this catches: an empty edit stored as a version — a no-op restore would grow the history.
+#[tokio::test]
+#[ignore = "database"]
+async fn restoring_again_changes_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Again-Ann").await, "the page's author")?;
+    let bob = be::ok!(member(pool, "Again-Bob").await, "the member who restores")?;
+    let bob_token = be::ok!(auth::session::issue(pool, bob, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "the first edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let two = be::ok!(retitled(2, std::slice::from_ref(&one), "Two"), "the second edit")?;
+    be::ok!(edit(&state, page.id, ann, &two, "Two").await, "and it is stored")?;
+    let restore = "/v1/api/pages/page/version/restore";
+    let body = json!({"id": page.id.0.to_string(), "seq": 1});
+
+    let (_, answer) =
+        be::ok!(call(&state, restore, Some(bob_token.as_str()), body.clone()).await, "the first restore answers",)?;
+    let data = be::ok!(data_of(&answer), "and what it did")?;
+    let changed =
+        be::some!(data.get("changed").and_then(Value::as_bool), "the first answer says whether it changed: {data}")?;
+    be::eq!(changed, true, "the page read as `Two`, so the first restore stored an edit")?;
+    let before: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM edits WHERE page_id = $1").bind(page.id.0).fetch_one(pool).await?;
+
+    let (_, answer) =
+        be::ok!(call(&state, restore, Some(bob_token.as_str()), body).await, "the second restore answers")?;
+    let data = be::ok!(data_of(&answer), "and what it did")?;
+    let changed =
+        be::some!(data.get("changed").and_then(Value::as_bool), "the second answer says whether it changed: {data}")?;
+    be::eq!(changed, false, "the page already reads as `One`, so nothing is stored")?;
+    let after: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM edits WHERE page_id = $1").bind(page.id.0).fetch_one(pool).await?;
+    be::eq!(after, before, "the edits row count is unchanged")?;
+    Ok(())
+}
+
+/// A page in the trash is not written to: the restore answers `page_trashed`, and no edit is stored, so the
+/// page's head stands where the trash left it.
+///
+/// Mutation this catches: the standing check dropped — a trashed page would take a restore the co-editing route
+/// refuses.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_trashed_page_is_not_restored() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Trash-Restore-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "its one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    be::ok!(pages::trash(pool, page.id, ann).await, "the page goes to the trash")?;
+
+    let (_, envelope) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/version/restore",
+            Some(token.as_str()),
+            json!({"id": page.id.0.to_string(), "seq": 1}),
+        )
+        .await,
+        "the trashed page answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "page_trashed", "a trashed page refuses the restore")?;
+
+    let last_seq: i64 = sqlx::query_scalar("SELECT last_seq FROM page_heads WHERE page_id = $1")
+        .bind(page.id.0)
+        .fetch_one(pool)
+        .await?;
+    be::eq!(last_seq, 1, "the refused restore stored no edit")?;
+    Ok(())
+}
+
+/// An edit number the page's history lacks and a page the tree never knew are both `not_found`; a browser
+/// without a session is refused `401` before the handler reads the body.
+///
+/// Mutation this catches: `NoSuchEdit` answered as success — a blank restore where the history says there is
+/// none; `@auth` dropped — any stranger could restore any page.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_restore_names_what_does_not_exist() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Missing-Restore-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "its one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let restore = "/v1/api/pages/page/version/restore";
+    let id = page.id.0.to_string();
+
+    let (_, envelope) = be::ok!(
+        call(&state, restore, Some(token.as_str()), json!({"id": id.clone(), "seq": 9})).await,
+        "the number the history lacks answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "edit 9 of a one-edit page names nothing")?;
+
+    let nowhere = PageId::generate().0.to_string();
+    let (_, envelope) = be::ok!(
+        call(&state, restore, Some(token.as_str()), json!({"id": nowhere, "seq": 1})).await,
+        "the page the tree lacks answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "a missing page names nothing")?;
+
+    let (status, envelope) =
+        be::ok!(call(&state, restore, None, json!({"id": id, "seq": 1})).await, "the guard answers")?;
+    be::eq!(status, axum::http::StatusCode::UNAUTHORIZED, "the restore refuses the anonymous")?;
+    be::eq!(code_of(&envelope)?.as_str(), "unauthorized", "and names the guard's code")?;
+    Ok(())
+}

@@ -2,7 +2,8 @@
 //! after one edit, and a version's name (D-007, D-019). The reads change nothing: the journal is reached
 //! through the rooms — the single writer of edits, which the reads never pass through — and the version index
 //! is read as it stands. A trashed page reads too: the trash links straight to what it holds (D-012), and a
-//! history is no exception. Naming is the one write, and a page in the trash refuses it.
+//! history is no exception. Naming is a write, and a page in the trash refuses it. A restore is one too,
+//! through the page's room, filing the page back as a single edit (D-020).
 //!
 //! Every failure travels the one wire shape the pages service already carries: a missing page is
 //! `not_found` through [`crate::pages::answered`], and anything no domain error explains is the server's own
@@ -20,6 +21,7 @@ use generated_api::generated::{
     ErrorCode,
     HistoryServiceGetCodes,
     HistoryServiceListCodes,
+    HistoryServiceRestoreCodes,
     HistoryServiceService,
     HistoryServiceSetNameCodes,
     PageAuthor,
@@ -27,6 +29,8 @@ use generated_api::generated::{
     PageVersionDocument,
     PageVersionGetInput,
     PageVersionListInput,
+    PageVersionRestoreInput,
+    PageVersionRestored,
     PageVersionSetNameInput,
     PageVersions,
     error_and_message,
@@ -140,6 +144,37 @@ impl HistoryServiceService for History {
         };
         let answer = answered(wire_version(version))?;
         Ok(success(answer))
+    }
+
+    async fn restore(
+        &self,
+        ctx: &Caller,
+        input: PageVersionRestoreInput,
+    ) -> Result<ApiResponse<PageVersionRestored>, ApiError<HistoryServiceRestoreCodes>> {
+        let id = PageId(input.id);
+        let seq = i64::from(input.seq);
+        // A restore is a write: a page in the trash refuses it (restore it from the trash first), as the
+        // co-editing route does; a page the tree never knew is `not_found`.
+        let standing = answered(pages::standing(&self.pool, id).await)?;
+        match standing {
+            pages::Standing::Missing => {
+                return Err(error_and_message(ErrorCode::not_found, format!("page {id} does not exist"))).narrow();
+            }
+            pages::Standing::Trashed => {
+                let message = format!("page {id} is in the trash; restore it first");
+                return Err(error_and_message(ErrorCode::page_trashed, message)).narrow();
+            }
+            pages::Standing::Open => {}
+        }
+        // The page's room computes the restore as one edit by the caller and files it back (D-020).
+        let restored = answered(self.rooms.restore(id, ctx.member.id, seq).await)?;
+        match restored {
+            collab::Restored::NoSuchEdit => {
+                Err(error_and_message(ErrorCode::not_found, format!("page {id} holds no edit {seq}"))).narrow()
+            }
+            collab::Restored::Changed => Ok(success(PageVersionRestored { changed: true })),
+            collab::Restored::Unchanged => Ok(success(PageVersionRestored { changed: false })),
+        }
     }
 }
 

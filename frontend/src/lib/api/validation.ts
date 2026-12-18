@@ -91,6 +91,14 @@ export const PageVersionListInputSchema = z.object({
   before: z.number().int().nullish(),
 })
 
+/** How to restore a page to one of its edits. */
+export const PageVersionRestoreInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+  /** The edit number to restore to, from 1 to the page's newest edit. */
+  seq: z.number().int(),
+})
+
 /** How to name a version. */
 export const PageVersionSetNameInputSchema = z.object({
   /** The page's id. */
@@ -105,6 +113,7 @@ export const PageVersionSetNameInputSchema = z.object({
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/version/get': PageVersionGetInputSchema,
   '/v1/api/pages/page/version/list': PageVersionListInputSchema,
+  '/v1/api/pages/page/version/restore': PageVersionRestoreInputSchema,
   '/v1/api/pages/page/version/name/set': PageVersionSetNameInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/delete': PageDeleteInputSchema,

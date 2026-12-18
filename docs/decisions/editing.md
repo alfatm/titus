@@ -253,3 +253,35 @@ edit in PostgreSQL (the database would grow with every keystroke, which D-008 mo
 browser (the same transfer, in every browser); a version id of its own (a second key, and no way to name a moment
 inside a version); clearing a name reopening the version (later typing would join a version someone chose to
 mark).
+
+## D-020. A restore is the server's own edit in the page's room (2026-12-18)
+
+**Problem:** a member restores a version while others may be typing; history must lose nothing, the room stays the
+page's single writer, and a restore must never stop half done, whatever its size.
+
+**Decision:** Owner decision, after comparing Confluence, Outline, Notion and Google Docs. The page's room computes
+the restore under its edit lock, against the document it holds at that instant, as the smallest change that makes
+the page read as the version: texts by one cut and one insert, fields set or removed, a block added since marked
+deleted as the editor deletes, a block deleted since unmarked or written anew. It stores and sends that change as
+one edit by the member who asked, filed as a restore of that version.
+
+| What happens | What the people see |
+|---|---|
+| Someone types while a restore lands | the typing merges like any concurrent edit |
+| Nobody has the page open | the restore works the same; the room is loaded for it |
+| A large restore | one edit, whatever its size: the limit on one edit binds what a browser sends, not the server |
+| The page already reads as the version | nothing is stored; the answer says so |
+| Ctrl+Z after a restore | it does not take the restore back; restoring the version below it does |
+| A page in the trash | no restore: restore the page from the trash first |
+
+**Why:** a restore is a history action, as in every product compared: it needs no open tab, has no size limit, and
+the way back is the list, which works for everyone on the page. The room stores it like any edit (D-008), so
+carets and concurrent typing stay where they are (D-005). The cost: no Ctrl+Z for a restore; formatting marks or
+embeds inside a text are not restored, only its characters; a restore past a session's queue closes that session
+once, and it rejoins.
+
+**Rejected:** the browser computing the restore as its own edit, undone with Ctrl+Z (offidia's way: it needs an
+open, connected tab, splits large restores under the 1 MiB limit into pieces, and still cannot undo the largest);
+splitting the server's restore under the limit (a failure between pieces would leave the page half restored);
+rewriting the page whole from the old document (carets jump, concurrent typing lands in deleted text, the page
+doubles per restore).

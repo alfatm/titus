@@ -264,6 +264,22 @@ pub struct PageVersionListInput {
     pub before: Option<i32>,
 }
 
+/// How to restore a page to one of its edits.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageVersionRestoreInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+    /// The edit number to restore to, from 1 to the page's newest edit.
+    pub seq: i32,
+}
+
+/// What a restore did.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageVersionRestored {
+    /// True when an edit was stored; false when the page already read so and nothing was.
+    pub changed: bool,
+}
+
 /// How to name a version.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageVersionSetNameInput {
@@ -322,6 +338,15 @@ pub struct TrashedPage {
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     HistoryServiceListCodes := {
         #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `HistoryService.restore` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    HistoryServiceRestoreCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -520,6 +545,13 @@ pub mod operations {
             id: "historyservice_setname",
             method: "POST",
             path: "/v1/api/pages/page/version/name/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "historyservice_restore",
+            method: "POST",
+            path: "/v1/api/pages/page/version/restore",
             kind: Kind::Mutation,
             auth: Auth::Session,
         },
