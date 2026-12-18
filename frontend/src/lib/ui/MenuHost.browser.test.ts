@@ -13,7 +13,7 @@ import { Plus } from '@lucide/svelte';
 
 import '../../app.css';
 import MenuHost from './MenuHost.svelte';
-import { closeMenu, menuState, openMenu } from './menu-state.svelte';
+import { closeMenu, forgetPress, menuState, openMenu } from './menu-state.svelte';
 import type { MenuEntry } from './menu';
 
 let app: ReturnType<typeof mount> | null = null;
@@ -24,11 +24,14 @@ function mountHost(): void {
 	app = mount(MenuHost, { target: document.body });
 }
 
-/** A fixed button whose one click opens `entries` under itself. */
+/** A fixed button whose one click opens `entries` under itself. Like a real `⋯`, its name sits in a
+ * child element, so `user.click` lands on that child and the press targets record it. */
 function makeAnchor(name: string, entries: MenuEntry[], place: string, clicks?: () => void): HTMLButtonElement {
 	const button = document.createElement('button');
 	button.type = 'button';
-	button.textContent = name;
+	const inner = document.createElement('span');
+	inner.textContent = name;
+	button.append(inner);
 	button.style.cssText = `position:fixed;${place}`;
 	button.addEventListener('click', () => {
 		clicks?.();
@@ -308,9 +311,10 @@ describe('the menu kit', () => {
 	});
 
 	it('the opener again only closes, and a second opener opens with one click', async () => {
-		// Mutation caught: the press guard removed — both its legs: the element the menu stands under
-		// (re-clicking the same anchor reopens it), and the press landing on the anchor's own subtree
-		// (an anchor that holds the pressed element reopens it).
+		// Mutation caught: the press guard removed — re-clicking the open menu's own anchor (a press
+		// inside it) opens it again instead of only closing; and leg 2 restored on its own — a press
+		// landing on the *second* opener's child swallowing that opener's open, so one click is not
+		// enough.
 		mountHost();
 		const one = makeAnchor('one', [{ label: 'First menu' }], 'left:100px;top:60px');
 		const two = makeAnchor('two', [{ label: 'Second menu' }], 'left:100px;top:300px');
@@ -332,23 +336,87 @@ describe('the menu kit', () => {
 		expect(within(secondRect.top, twoRect.bottom + 6, 1)).toBe(true);
 		expect(within(secondRect.left, twoRect.left, 1)).toBe(true);
 
-		// The second leg: a press closes the point-opened menu and lands on an element that holds the
-		// element its handler would open at — the press guard keeps that closed too.
+		// offidia's `popRepress` is narrower still: nothing ties a point-opened menu to an element,
+		// so a press inside another opener closes it and that very click opens the other menu.
 		openMenu({ x: window.innerWidth - 5, y: 5 }, [{ label: 'Point menu' }]);
 		await openedWith(['Point menu']);
-		const wrap = document.createElement('div');
-		wrap.style.cssText = 'position:fixed;left:400px;top:120px;width:120px;height:60px';
-		const held = document.createElement('button');
-		held.type = 'button';
-		held.textContent = 'held';
-		held.style.cssText = 'width:40px;height:20px';
-		wrap.append(held);
-		wrap.addEventListener('click', () => openMenu(held, [{ label: 'Held menu' }]));
-		document.body.append(wrap);
-		extras.push(wrap);
-		await user.click(wrap); // the press closes the point menu; its handler opens nothing
+		await user.click(two); // one click: closes the point menu, opens two's menu
+		const again = await openedWith(['Second menu']);
+		const againRect = again.getBoundingClientRect();
+		expect(within(againRect.top, twoRect.bottom + 6, 1)).toBe(true);
+		expect(within(againRect.left, twoRect.left, 1)).toBe(true);
+	});
+
+	it('a keyboard open at the last anchor works after an outside close', async () => {
+		// Mutation caught: the guard without the press-inside test — `anchor === menuState.anchor`
+		// alone. The close here is a right-press: it records a press (the outside-press close) and
+		// leaves no click behind to forget it, so the press stands when the keyboard click opens at
+		// the same anchor again — the guard may swallow an open only for a press inside that anchor.
+		mountHost();
+		const one = makeAnchor('one', [{ label: 'First menu' }], 'left:100px;top:60px');
+		const blank = makeTarget('blank', 'left:100px;top:400px', () => {});
+		const user = userEvent.setup();
+
+		await user.click(one);
+		await openedBox();
+		await user.click(blank, { button: 'right' }); // closes on the outside press — and no click follows
 		await closedAgain();
-		await wait(100);
+
+		one.focus();
+		await user.keyboard('{Enter}'); // a click with no pointerdown behind it, at the same anchor
+		await openedWith(['First menu']);
+	});
+
+	it('a press recorded before the host’s own listener is not wiped', async () => {
+		// Mutation caught: `forgetPress` ignoring its event and always clearing — when a layer
+		// already lives before the host mounts, the SDK records the press (`notePress`) before the
+		// host's own listener forgets it, and a forget that ignores the event wipes that press: the
+		// re-pressed opener opens the menu again instead of only closing. The stand-ins mount ahead
+		// of the host and play those two roles on the same press: record-first, forget-later, each
+		// with the very event the press belongs to.
+		let pressedEvent: Event | null = null;
+		const recordFirst = (event: Event): void => {
+			pressedEvent = event;
+		};
+		const forgetLater = (): void => {
+			if (pressedEvent !== null) forgetPress(pressedEvent);
+		};
+		window.addEventListener('pointerdown', recordFirst, { capture: true });
+		window.addEventListener('pointerup', forgetLater, { capture: true });
+		try {
+			mountHost();
+			const one = makeAnchor('one', [{ label: 'First menu' }], 'left:100px;top:60px');
+			const user = userEvent.setup();
+
+			await user.click(one);
+			await openedBox();
+			await user.click(one); // the opener again: closes, and stays closed
+			await closedAgain();
+			await wait(100);
+			expect(menuState.open).toBe(false);
+		} finally {
+			window.removeEventListener('pointerdown', recordFirst, { capture: true });
+			window.removeEventListener('pointerup', forgetLater, { capture: true });
+		}
+	});
+
+	it('a remounted host does not reopen the last menu', async () => {
+		// Mutation caught: the host acting on a `generation` already past its mount — the last menu
+		// pops open at its old anchor the moment a new host mounts after a session lapse.
+		mountHost();
+		const one = makeAnchor('one', [{ label: 'First menu' }], 'left:100px;top:60px');
+		const user = userEvent.setup();
+
+		await user.click(one);
+		await openedBox();
+		await user.keyboard('{Escape}');
+		await closedAgain();
+
+		void unmount(app as ReturnType<typeof mount>);
+		app = null;
+		mountHost(); // a fresh host, with the store's history already behind it
+		await wait(200);
+		expect(content()).toBeNull();
 		expect(menuState.open).toBe(false);
 	});
 

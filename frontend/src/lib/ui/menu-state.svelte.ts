@@ -22,28 +22,25 @@ class MenuState {
 
 export const menuState: MenuState = new MenuState();
 
-/** The target of the outside press that just closed the menu (offidia's `popPress`, ui-menu.js:16). */
-let pressedTarget: Node | null = null;
+/** The outside press that just closed the menu: its event and innermost target (offidia's `popPress`). */
+let lastPress: { event: Event; target: Node } | null = null;
 
 /**
- * Open a menu at `anchor`, replacing any open one. Pressing the opener of the open menu again only
- * closes it: when `anchor` is the element the open menu stands under, or the element (or holds the
- * element) the press that just closed the menu landed on, nothing opens.
+ * Open a menu at `anchor`, replacing any open one — and swallow the open only when the press that
+ * just closed the menu landed inside that very menu's own anchor (offidia's `popRepress`).
  */
 export function openMenu(anchor: MenuAnchor, entries: MenuEntry[]): void {
-	const pressed = pressedTarget;
-	pressedTarget = null;
-	if (pressed !== null && repressesOpener(anchor, pressed)) return;
+	const pressed = lastPress;
+	lastPress = null;
+	const repressed =
+		pressed !== null &&
+		anchor instanceof Element &&
+		anchor === menuState.anchor &&
+		anchor.contains(pressed.target);
+	if (repressed) return;
 	menuState.entries = entries;
 	menuState.anchor = anchor;
 	menuState.generation += 1;
-}
-
-/** Did this press land on the very opener of the menu it closed (offidia's `popRepress`)? */
-function repressesOpener(anchor: MenuAnchor, pressed: Node): boolean {
-	if (anchor === menuState.anchor) return true;
-	if (!(anchor instanceof Element) || !(pressed instanceof Node) || anchor === pressed) return false;
-	return anchor.contains(pressed) || pressed.contains(anchor);
 }
 
 export function closeMenu(): void {
@@ -61,13 +58,14 @@ export function menuOpenChanged(open: boolean): void {
 	menuState.open = open;
 }
 
-/** Host only: the target of the outside press that just closed the menu. */
-export function notePress(target: EventTarget | null): void {
-	if (target instanceof Node) pressedTarget = target;
-	else pressedTarget = null;
+/** Host only: the outside press that just closed the menu. */
+export function notePress(event: Event | undefined): void {
+	const target = event?.target;
+	lastPress = event !== undefined && target instanceof Node ? { event, target } : null;
 }
 
-/** Host only: a new press began (window `pointerdown`, capture); forget the last one. */
-export function clearPress(): void {
-	pressedTarget = null;
+/** Host only: a press began or a click ended; forget the press unless it is this very event's. */
+export function forgetPress(event?: Event): void {
+	if (lastPress !== null && event !== undefined && lastPress.event === event) return;
+	lastPress = null;
 }

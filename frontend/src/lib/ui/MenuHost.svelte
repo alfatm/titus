@@ -3,7 +3,8 @@
 	The app's one menu (offidia's module-global `menu`): it renders whatever `menu-state.svelte.ts` says
 	is open, at its anchor, with the SDK's `Menu` driven by a controller — opening another menu replaces
 	the open one, and the closing rules are offidia's: an outside press still reaches what it hit, a
-	scroll or a resize anywhere outside closes it, and the window losing focus does not.
+	scroll or a resize anywhere outside closes it, and the window losing focus does not. The store
+	outlives the host, so this host acts only on opens and closes counted after it mounted.
 -->
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
@@ -13,8 +14,8 @@
 	import { isApplePlatform, menuBlocks, sdkAnchor, shortcutLabel } from './menu';
 	import type { MenuItemData } from './menu';
 	import {
-		clearPress,
 		closeMenu,
+		forgetPress,
 		menuOpenChanged,
 		menuState,
 		notePress,
@@ -23,13 +24,16 @@
 
 	const controller = createMenuController<number>();
 
+	// What was already asked before this host mounted is not this host's to act on.
+	const mountedAt = untrack(() => ({ generation: menuState.generation, closes: menuState.closes }));
+
 	/** The last open's row stagger: the content wears `mo-in` until the last row has had its turn. */
 	let entering = $state(false);
 	let enterTimer: ReturnType<typeof setTimeout> | null = null;
 
 	$effect(() => {
 		const generation = menuState.generation;
-		if (generation === 0) return;
+		if (generation <= mountedAt.generation) return;
 		untrack(() => {
 			const anchor = menuState.anchor;
 			if (anchor !== null) {
@@ -45,7 +49,7 @@
 	});
 
 	$effect(() => {
-		if (menuState.closes === 0) return;
+		if (menuState.closes <= mountedAt.closes) return;
 		untrack(() => controller.close());
 	});
 
@@ -59,7 +63,7 @@
 			return;
 		}
 		if (!open && details.reason === 'outside-press') {
-			notePress(details.event?.target ?? null);
+			notePress(details.event);
 		}
 		menuOpenChanged(open);
 	}
@@ -91,11 +95,21 @@
 		};
 	});
 
-	// Every new press begins clean (offidia's `popInit`, ui-menu.js:21-30).
+	// Every new press begins clean, and a press is gone once its click has been handled (offidia's
+	// `popInit` and its after-click `setTimeout`, ui-menu.js:21-30,39). A forget never wipes a press
+	// recorded from the very event it is given: another listener may have recorded it first — the
+	// SDK's runs before this host's whenever a layer already lived when the host mounted.
 	$effect(() => {
-		const onPointerDown = (): void => clearPress();
+		const onPointerDown = (event: Event): void => forgetPress(event);
+		const onClick = (): void => {
+			setTimeout(() => forgetPress(), 0);
+		};
 		window.addEventListener('pointerdown', onPointerDown, { capture: true });
-		return () => window.removeEventListener('pointerdown', onPointerDown, { capture: true });
+		window.addEventListener('click', onClick);
+		return () => {
+			window.removeEventListener('pointerdown', onPointerDown, { capture: true });
+			window.removeEventListener('click', onClick);
+		};
 	});
 
 	onDestroy(() => {
