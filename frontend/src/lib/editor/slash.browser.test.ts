@@ -1,0 +1,361 @@
+/**
+ * The Chromium project (see `vitest.config.ts`): the slash menu over the real editor — where a `/` opens
+ * it, how it filters and refills, what its keys and the pointer do, when it closes, and what a pick writes
+ * in one undo step. Everything is driven by real typing (`userEvent.keyboard`) over the shared harness;
+ * the menu host is mounted into `document.body` beside the editor. Each test names in a comment the
+ * mutation it catches.
+ */
+import { userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mount, tick, unmount } from 'svelte';
+import * as Y from 'yjs';
+
+import '../../app.css';
+import MenuHost from '#lib/ui/MenuHost.svelte';
+import { closeMenu } from '#lib/ui/menu-state.svelte';
+import { setCaret } from './caret';
+import { caretState, focusAt, pinned, setup, shape, state, syncInto } from './editor-test-utils';
+import { PageModel } from './model/page';
+
+/** The open slash menu's content, or null while none stands. */
+const menuBox = (): HTMLElement | null =>
+	document.querySelector<HTMLElement>('.menu-slash[data-slot="menu-content"]');
+/** The menu's rows, sections left out. */
+const menuRows = (): HTMLElement[] => {
+	const box = menuBox();
+	return box === null ? [] : [...box.querySelectorAll<HTMLElement>('.item')];
+};
+/** The rows' labels — the `.lb` span's own text (its hint `<small>` and the whitespace node left out). */
+const rowLabels = (): string[] =>
+	menuRows().map((row) => row.querySelector('.lb')?.firstChild?.textContent?.trim() ?? '');
+/** The index of the highlighted row, -1 when none is. */
+const highlightedRow = (): number => menuRows().findIndex((row) => row.hasAttribute('data-highlighted'));
+
+/** The open menu once it stands, past its opening pop (rects read true only after it). */
+async function opened(): Promise<HTMLElement> {
+	await expect.poll(() => menuBox() !== null).toBe(true);
+	const box = menuBox() as HTMLElement;
+	await expect
+		.poll(() => box.getAnimations().every((one) => one.playState === 'finished'), { timeout: 3000 })
+		.toBe(true);
+	return box;
+}
+/** A closed menu, polled past the exit animation. */
+async function closedMenu(): Promise<void> {
+	await expect.poll(() => menuBox() === null).toBe(true);
+}
+
+/** A fresh page with one empty `p`, its id and the user; the caret sits at 0, focused. */
+async function emptyP(): Promise<{ ed: ReturnType<typeof setup>; user: ReturnType<typeof userEvent.setup>; a: string }> {
+	let a = '';
+	const ed = setup((model) => {
+		[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+	});
+	const user = userEvent.setup();
+	await tick();
+	await focusAt(user, ed.txt(a), 0);
+	return { ed, user, a };
+}
+
+describe('the slash menu', () => {
+	let host: ReturnType<typeof mount> | null = null;
+	beforeEach(() => {
+		host = mount(MenuHost, { target: document.body });
+	});
+	afterEach(() => {
+		closeMenu();
+		if (host !== null) void unmount(host);
+		host = null;
+	});
+
+	it('a `/` opens the menu anywhere in a text block, and never in code or from a composition', async () => {
+		// Mutation caught: offidia's start-or-whitespace check kept; code not excluded; the composition
+		// guard dropped from the trigger.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/');
+		await opened();
+		expect(caretState()).toEqual([a, 1]); // focus stays in the block
+		await user.keyboard('{Escape}');
+		await closedMenu();
+
+		// Mid-word: `a`, then `/` right after the letter.
+		let b = '';
+		const second = setup((model) => {
+			[b] = model.insert({}, [{ type: 'p', html: 'a', indent: 0 }]);
+		});
+		const user2 = userEvent.setup();
+		await tick();
+		await focusAt(user2, second.txt(b), 1);
+		await user2.keyboard('/');
+		await opened();
+		await user2.keyboard('{Escape}');
+		await closedMenu();
+
+		// After a space: `a /`.
+		const { ed: third, user: user3, a: c } = await emptyP();
+		await user3.keyboard('a /');
+		await opened();
+		await user3.keyboard('{Escape}');
+		await closedMenu();
+
+		// Inside a URL: `https:/`.
+		const { ed: fourth, user: user4, a: d } = await emptyP();
+		await user4.keyboard('https:/');
+		await opened();
+		await user4.keyboard('{Escape}');
+		await closedMenu();
+
+		// A code block keeps its `/` as plain text.
+		let e = '';
+		const fifth = setup((model) => {
+			[e] = model.insert({}, [{ type: 'code', text: '', indent: 0 }]);
+		});
+		const user5 = userEvent.setup();
+		await tick();
+		await focusAt(user5, fifth.txt(e), 0);
+		await user5.keyboard('/');
+		await tick();
+		expect(menuBox()).toBeNull();
+		expect(fifth.txt(e).textContent).toBe('/');
+
+		// A `/` inside an input method's composition opens nothing.
+		const { ed: sixth, a: f } = await emptyP();
+		const el = sixth.txt(f);
+		el.textContent = '/';
+		setCaret(el, 1);
+		el.dispatchEvent(
+			new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: '/', isComposing: true })
+		);
+		await tick();
+		expect(menuBox()).toBeNull();
+		expect(ed.txt(a).textContent).toBe('/');
+	});
+
+	it('a URL types through: three misses leave it open on *No results*, the fourth closes it, the text stays', async () => {
+		// Mutation caught: the miss rule not counting (the menu would stay open); the miss limit off by
+		// one; a pick or a cut while typing.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('https://ex');
+		await expect.poll(() => menuBox()?.querySelector('.empty')?.textContent).toBe('No results');
+		await user.keyboard('.com');
+		await closedMenu();
+		expect(ed.txt(a).textContent).toBe('https://ex.com');
+		expect(shape(ed.model)).toEqual([['p', 'https://ex.com', 0]]);
+		expect(caretState()).toEqual([a, 14]);
+	});
+
+	it('it opens at the caret: its top is the caret rect bottom + 6, its left the caret rect left', async () => {
+		// Mutation caught: anchored at the editable instead of the caret.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/');
+		const box = await opened();
+		const sel = document.getSelection();
+		const range = sel?.getRangeAt(0).cloneRange();
+		range?.collapse(true);
+		const rect = range?.getClientRects()[0];
+		expect(rect).toBeDefined();
+		const menuRect = box.getBoundingClientRect();
+		expect(Math.abs(menuRect.top - ((rect as DOMRect).bottom + 6))).toBeLessThanOrEqual(1);
+		expect(Math.abs(menuRect.left - (rect as DOMRect).left)).toBeLessThanOrEqual(1);
+		expect(ed.txt(a).textContent).toBe('/');
+	});
+
+	it('`/hea` refills in place to the six heading rows, the first highlighted, no stagger restarting', async () => {
+		// Mutation caught: no refill on input; the stagger restarting on refill.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/');
+		await opened();
+		await new Promise((resolve) => setTimeout(resolve, 100)); // the opening stagger is running
+		await user.keyboard('hea');
+		await expect.poll(rowLabels).toEqual([
+			'Heading 1',
+			'Heading 2',
+			'Heading 3',
+			'Toggle heading 1',
+			'Toggle heading 2',
+			'Toggle heading 3'
+		]);
+		await expect.poll(() => menuBox()?.classList.contains('mo-in')).toBe(false);
+		expect(highlightedRow()).toBe(0);
+	});
+
+	it('`/h1` Enter becomes h1 in one step: one Ctrl+Z brings the query back', async () => {
+		// Mutation caught: the cut and the conversion in two steps; the query left in.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/h1');
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		await pinned(ed, user, was, [['h1', '', 0]], [a, 0]);
+	});
+
+	it('mid-word, only the `/query` is cut and a fresh block of the type lands after it', async () => {
+		// Mutation caught: a non-empty block converted instead of a new block inserted; the cut reaching
+		// past the caret.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 2);
+		await user.keyboard('/quote');
+		const was = state(ed);
+		await user.keyboard('{Enter}');
+		await tick();
+		const quoteId = ed.model.blocks()[1].id;
+		await pinned(ed, user, was, [['p', 'abcd', 0], ['quote', '', 0]], [quoteId, 0]);
+	});
+
+	it('a divider gets a fresh `p` after it; a toggle heading is the heading with `toggle` and `open`', async () => {
+		// Mutation caught: the divider's fresh `p` missing; the toggle flags missing.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/div');
+		await user.keyboard('{Enter}');
+		await tick();
+		expect(shape(ed.model)).toEqual([['divider', '', 0], ['p', '', 0]]);
+		expect(caretState()).toEqual([ed.model.blocks()[1].id, 0]);
+
+		const second = await emptyP();
+		await second.user.keyboard('/toggle heading 2');
+		await second.user.keyboard('{Enter}');
+		await tick();
+		expect(second.ed.model.block(second.a)?.type).toBe('h2');
+		expect(second.ed.model.block(second.a)?.toggle).toBe(true);
+		expect(second.ed.model.block(second.a)?.open).toBe(true);
+	});
+
+	it('the arrows move, Enter and Tab pick, Escape closes and leaves the text', async () => {
+		// Mutation caught: Tab not picking; Escape deleting the query or reopening.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/');
+		await opened();
+		await user.keyboard('{ArrowDown}{ArrowDown}');
+		await user.keyboard('{Enter}');
+		await tick();
+		expect(ed.model.block(a)?.type).toBe('h2');
+
+		const second = await emptyP();
+		await second.user.keyboard('/cod');
+		await second.user.keyboard('{Tab}');
+		await tick();
+		expect(second.ed.model.block(second.a)?.type).toBe('code');
+
+		const third = await emptyP();
+		await third.user.keyboard('/he');
+		await opened();
+		await third.user.keyboard('{Escape}');
+		await closedMenu();
+		expect(third.ed.txt(third.a).textContent).toBe('/he');
+		await third.user.keyboard('a');
+		await tick();
+		expect(menuBox()).toBeNull(); // `/hea` opens nothing
+		expect(third.ed.txt(third.a).textContent).toBe('/hea');
+	});
+
+	it('it closes on the caret at the `/`, the 25th character, D1’s space, the fourth miss, and Enter on *No results* splits', async () => {
+		// Mutation caught: the 24 limit off by one; the miss limit off by one; D1 missing; Enter swallowed
+		// on *No results*.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/h');
+		await opened();
+		await user.keyboard('{Backspace}{Backspace}');
+		await closedMenu();
+		expect(ed.txt(a).textContent).toBe('');
+
+		const second = await emptyP();
+		await second.user.keyboard('/toggle heading 1 toggle '); // 24 characters after the `/`
+		await expect.poll(() => menuBox() !== null).toBe(true);
+		await second.user.keyboard('h'); // the 25th
+		await closedMenu();
+
+		const third = await emptyP();
+		await third.user.keyboard('/zzz');
+		await expect.poll(() => menuBox()?.querySelector('.empty')?.textContent).toBe('No results');
+		await third.user.keyboard('z'); // the fourth miss
+		await closedMenu();
+
+		const fourth = await emptyP();
+		await fourth.user.keyboard('/ '); // D1: a space right after the `/`
+		await closedMenu();
+
+		const fifth = await emptyP();
+		await fifth.user.keyboard('/zz');
+		await fifth.user.keyboard('{Enter}');
+		await closedMenu();
+		expect(shape(fifth.ed.model)).toEqual([['p', '/zz', 0], ['p', '', 0]]);
+	});
+
+	it('a click on a row picks it and the caret never left the block', async () => {
+		// Mutation caught: the pick by click not reaching `applySlash`.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/');
+		await opened();
+		const quote = menuRows().find((row) => row.querySelector('.lb')?.firstChild?.textContent?.trim() === 'Quote');
+		expect(quote).toBeDefined();
+		await user.click(quote as HTMLElement);
+		await tick();
+		expect(ed.model.block(a)?.type).toBe('quote');
+		expect(document.activeElement).toBe(ed.txt(a));
+	});
+
+	it('the typing assists wait while the menu is open: `/--` leaves its dashes', async () => {
+		// Mutation caught: the typing assists running while the menu is open.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/--');
+		await tick();
+		expect(ed.txt(a).textContent).toBe('/--');
+		expect(ed.model.block(a)?.html).toBe('/--');
+	});
+
+	it('a change from elsewhere closes it: Enter then splits the block, no pick', async () => {
+		// Mutation caught: `closeSlashIn` removed from the observer.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('/h');
+		await opened();
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
+		new PageModel(peer).setText(a, 'X/h');
+		syncInto(peer, ed.doc);
+		await closedMenu();
+		await user.keyboard('{Enter}');
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'X/h', 0], ['p', '', 0]]);
+		peer.destroy();
+	});
+
+	it('mid-composition the menu refills, and a composing Enter belongs to the IME', async () => {
+		// Mutation caught: `updateSlash` skipped mid-composition; `menuKeydown` placed before the
+		// composition guard.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('/');
+		await opened();
+		const el = ed.txt(a);
+		el.textContent = '/he';
+		setCaret(el, 3);
+		el.dispatchEvent(
+			new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'he', isComposing: true })
+		);
+		await tick();
+		// Six heading rows — and To-do list between them: its keyword `checkbox` holds `he`, and the
+		// match is a substring of the label and the words joined (ui-slash.js:60).
+		await expect.poll(rowLabels).toEqual([
+			'Heading 1',
+			'Heading 2',
+			'Heading 3',
+			'To-do list',
+			'Toggle heading 1',
+			'Toggle heading 2',
+			'Toggle heading 3'
+		]);
+		el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true }));
+		await tick();
+		expect(menuBox()).not.toBeNull(); // the menu stays; the key was the composition's
+		expect(ed.model.block(a)?.type).toBe('p');
+	});
+});

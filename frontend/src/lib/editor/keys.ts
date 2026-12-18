@@ -1,7 +1,7 @@
 // The keys that shape a block: Enter, Backspace, Delete and Tab splitting, merging and indenting, the
 // arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit, the inline
-// format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, and the Backspace that takes back an auto-replace
-// — ported from offidia's `edit-keys.js` (`onEnter` :113-174, `onBackspace` :190-223,
+// format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, and, ahead of them all, the keys of an open slash menu,
+// and the Backspace that takes back an auto-replace — ported from offidia's `edit-keys.js` (`onEnter` :113-174, `onBackspace` :190-223,
 // `onDelete` :224-237, `onTab` :238-243, the chord dispatcher :46-84, the inline keys :74-80, the
 // Backspace hook :85, `arrowNav`/`arrowLR` :244-262).
 //
@@ -14,6 +14,7 @@
 // offidia's Shift+Enter zero-width-space trick for an empty last line (:120-137) is not ported: the
 // model would store the ZWSP. A Shift+Enter in a rich block stays the browser's line break.
 
+import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { arrowHorizontal, arrowVertical } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import {
@@ -129,6 +130,10 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	// `isComposing` already false but the `keyCode` still 229: that Enter belongs to the IME, not
 	// to a split.
 	if (event.isComposing || event.keyCode === 229) return false;
+	// offidia :31 — an open keyboard menu (the slash menu) takes its keys first: ↑↓ move, Enter and Tab pick,
+	// Esc closes; Enter on an empty one falls through to the split below.
+	const menuKey = menuKeydown(event);
+	if (menuKey) return true;
 	const v = ctx.model.block(ctx.id);
 	if (v === undefined) return false;
 	const mod = event.ctrlKey || event.metaKey;

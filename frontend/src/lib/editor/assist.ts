@@ -79,7 +79,7 @@ function pointAt(el: HTMLElement, offset: number): [Node, number] {
 }
 
 /** The range over `el`'s plain-text characters `from..to` (offidia's `rangeOf`). */
-function rangeOf(el: HTMLElement, from: number, to: number): Range {
+export function rangeOf(el: HTMLElement, from: number, to: number): Range {
 	const r = document.createRange();
 	r.selectNodeContents(el);
 	const [sn, so] = pointAt(el, from);

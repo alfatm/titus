@@ -61,7 +61,7 @@ stores every edit with its author and time, and nothing reads it back yet.
 | numbered list (1./a./i. by depth) | view-page.js | core | done (Block.svelte, PageEditor `rowsOf`) | no |
 | to-do | view-page.js | core | done (checkbox, strike when done) | no |
 | toggle list | view-page.js | core | done (marker, children hidden while closed) | no |
-| toggle heading 1–3 | block-extra-common.js | ~10 | partial: renders and folds; nothing creates one (no slash or turn-into entry) | no |
+| toggle heading 1–3 | block-extra-common.js | ~10 | partial: renders, folds, and the slash menu creates one; no turn-into entry | no |
 | quote | view-page.js | core | done | no |
 | callout | view-page.js, ui-page-menu.js | ~20 | partial: icon shown (💡); no picker to change it | no |
 | code | block-code.js, code-highlight.js | 64+168 | partial: editing is done. Missing: syntax highlighting, the language menu (the button is inert), copy, caption, wrap toggle | no |
@@ -94,7 +94,7 @@ editor-keys inventory.
 | menu | offidia file(s) | lines | what it holds in offidia | Titus status | server? |
 |---|---|---|---|---|---|
 | menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys, a keyboard mode that leaves the caret in the editor, a refill in place, No results); popover, dialog, custom select and date inputs missing | no |
-| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the four sections below; colours when filtered | missing | sub-page: no |
+| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | partial: Basic blocks and toggle headings, filtering, keys; colours, ranking, block actions, media, sub-page and page link missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | missing | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | missing | Move to and Turn into page: yes (they write into another page's document) |
 | format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | missing | no |
@@ -105,9 +105,9 @@ shown.
 
 | section | items | Titus |
 |---|---|---|
-| Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | missing |
+| Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | partial: Sub-page and Page link missing |
 | Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | missing (Image and File are v1; the rest → catalogue) |
-| Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | missing (Table, Toggle headings and TOC are v1-sized; the rest → catalogue) |
+| Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3 (Table and TOC are v1-sized; the rest → catalogue) |
 | Databases | Table / Board / List / Gallery / Calendar / Timeline / Chart / Form view · Full-page database · CSV import · Linked view | later → catalogue |
 
 ## 4. Page header bar and page chrome
