@@ -6,6 +6,8 @@
 import { getContext, setContext } from 'svelte';
 
 export interface EditorNav {
+	/** The id of the page this editor edits. */
+	pageId: string;
 	/** The block rendered just before (`-1`) or after (`1`) `id`, skipping blocks hidden under a closed
 	 * toggle; undefined at either end of the page. */
 	neighbor(id: string, dir: -1 | 1): string | undefined;

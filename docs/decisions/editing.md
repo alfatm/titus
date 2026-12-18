@@ -317,3 +317,25 @@ would miss what the member typed a moment before, and Ctrl+Z could not take it b
 journal transaction (two rooms and two edit locks taken in an order for one feature); keeping the block ids in the
 target (a block moved back would meet its own deleted entry, which cannot be revived without losing a peer's typing
 in it).
+
+## D-023. The block handle and the block menu are offidia's, with Notion's `+` on an empty line (2026-12-18)
+
+**Problem:** offidia's gutter and block menu act on its block selection, which Titus does not have yet, and in one
+place go against what Notion and Outline do: `+` on an empty line adds another line.
+
+**Decision:** Derived (the editor behaves as offidia's). One floating `+`/`⋮⋮` stands beside the row under the
+pointer. `+` adds a block below the row's subtree (Alt: above) and opens the slash menu in it; closed without a
+pick, the menu takes its `/` back. `⋮⋮` clicked opens the block menu: Delete, Duplicate, Move up, Move down,
+Color, Copy link to block, then the *Turn into* list with the toggle headings. Except:
+- `+` on an empty paragraph opens the slash menu in that line instead of adding one below it (Outline, Notion);
+- the *Turn into* list marks the block's current type, and a plain heading picked on a toggle heading removes the
+  toggle;
+- until there is a block selection, every action applies to the one block the handle is on.
+
+Comment, and the image, code and button rows, come with their own lanes.
+
+**Why:** a `+` that adds a second empty line under an empty one leaves a line to delete. The cost: `+` does two
+things depending on the line.
+
+**Rejected:** Notion's *Turn into* submenu: the menu kit's submenu replaces the menu in place with no way back,
+where offidia's flat list is one click.
