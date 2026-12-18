@@ -197,7 +197,7 @@ Outside edit mode, offidia shows only items 8–10.
 
 | mark | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| favourite (★): the topbar star, the row menu item, the Favorites section, Library stars | favorites.js | 78 | missing | yes (per member; Titus has no shared "doc" to store them as offidia does, and the owner decides whether favourites are personal) |
+| favourite (★): the topbar star, the row menu item, the Favorites section, Library stars | favorites.js | 78 | missing | yes — server done (D-015): the per-member `favorite_pages` table and the Favorites API, ordered by the member, the same on every device; the star, menu item and section are the web's |
 | start page (🏠) | ui-page-menu.js | ~2 | missing | yes (workspace setting) |
 | tags (a row under the title; `#tag` in search) | page-tags.js | 144 | missing; not in PRODUCT v1 → catalogue | yes |
 | lock (🔒) | view-page-look.js | ~30 | missing → catalogue (page look) | no |

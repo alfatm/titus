@@ -44,6 +44,22 @@ export const AssetCreateInputSchema = z.object({
   body: BinarySchema,
 })
 
+/** How to mark or unmark a favourite. */
+export const FavoriteSetInputSchema = z.object({
+  /** The page. */
+  page_id: UUIDSchema,
+  /** True marks it, false unmarks it. */
+  favorite: z.boolean(),
+})
+
+/** How to move a favourite. */
+export const FavoriteSetPlaceInputSchema = z.object({
+  /** The favourite to move. */
+  page_id: UUIDSchema,
+  /** The favourite to stand behind; absent means first. */
+  after_id: UUIDSchema.nullish(),
+})
+
 /** One block as the editor stores it. */
 export const PageBlockInputSchema = z.object({
   /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page. */
@@ -181,6 +197,8 @@ export const RecentListInputSchema = z.object({
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/assets/asset/create': AssetCreateInputSchema,
+  '/v1/api/pages/page/favorite/set': FavoriteSetInputSchema,
+  '/v1/api/pages/favorite/place/set': FavoriteSetPlaceInputSchema,
   '/v1/api/pages/page/version/get': PageVersionGetInputSchema,
   '/v1/api/pages/page/version/list': PageVersionListInputSchema,
   '/v1/api/pages/page/version/restore': PageVersionRestoreInputSchema,

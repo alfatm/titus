@@ -45,6 +45,22 @@ export interface BlockHit {
  */
 export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large'
 
+/** How to mark or unmark a favourite. */
+export interface FavoriteSetInput {
+  /** The page. */
+  page_id: string
+  /** True marks it, false unmarks it. */
+  favorite: boolean
+}
+
+/** How to move a favourite. */
+export interface FavoriteSetPlaceInput {
+  /** The favourite to move. */
+  page_id: string
+  /** The favourite to stand behind; absent means first. */
+  after_id?: string | null
+}
+
 /** What the install answers about itself. */
 export interface InstanceInfo {
   /** The running server's version, the crate version it was built with, as `0.1.0`. */
@@ -1009,6 +1025,26 @@ export function createAssetServiceOperations(client: RpcClient) {
 export type AssetServiceOperations = globalThis.ReturnType<typeof createAssetServiceOperations>
 
 /**
+ * Each member's Favorites (D-015): the pages they marked, in their own order, the same list on every device. Marking
+ * a page puts it at the end; nothing here touches another member's list.
+ */
+export function createFavoritesServiceOperations(client: RpcClient) {
+  return {
+    /** The caller's favourite pages, in the caller's order. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored. */
+    list: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
+      client.call<Page[]>('/v1/api/pages/favorites', {}, options),
+    /** Mark the page as one of the caller's favourites (`favorite: true`), at the end of the list, or unmark it (`false`). Marking a favourite again, or unmarking a page that is none, changes nothing. A page in the trash cannot be marked, but can be unmarked. Answers the caller's list after the change, as `list` answers it. */
+    set: (input: FavoriteSetInput, options?: RpcCallOptions): globalThis.Promise<Page[]> =>
+      client.call<Page[]>('/v1/api/pages/page/favorite/set', input, options),
+    /** Move one of the caller's favourites to stand after the favourite `after_id`, or first when it is absent. A favourite in the trash keeps its seat and may be named as `after_id`. Standing after itself changes nothing. Answers the caller's list after the change, as `list` answers it. */
+    setPlace: (input: FavoriteSetPlaceInput, options?: RpcCallOptions): globalThis.Promise<Page[]> =>
+      client.call<Page[]>('/v1/api/pages/favorite/place/set', input, options),
+  }
+}
+
+export type FavoritesServiceOperations = globalThis.ReturnType<typeof createFavoritesServiceOperations>
+
+/**
  * A page's history (D-007, D-019): every edit is kept forever, and the history reads as versions — runs of edits
  * closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;
  * nothing here deletes, and only the maintainer's command-line tool ever shortens a history (D-002). A version is
@@ -1139,6 +1175,7 @@ export interface MutationOptionsResult<Input, Output> {
 export function createApi(client: RpcClient) {
   const ops = {
     assetservice: createAssetServiceOperations(client),
+    favoritesservice: createFavoritesServiceOperations(client),
     historyservice: createHistoryServiceOperations(client),
     instanceservice: createInstanceServiceOperations(client),
     pagesservice: createPagesServiceOperations(client),
@@ -1148,6 +1185,11 @@ export function createApi(client: RpcClient) {
   const keys = {
     assetservice: {
       create: (input: AssetCreateInput) => queryKey('assetservice', 'create', input),
+    },
+    favoritesservice: {
+      list: () => queryKey('favoritesservice', 'list', undefined),
+      set: (input: FavoriteSetInput) => queryKey('favoritesservice', 'set', input),
+      setPlace: (input: FavoriteSetPlaceInput) => queryKey('favoritesservice', 'setPlace', input),
     },
     historyservice: {
       get: (input: PageVersionGetInput) => queryKey('historyservice', 'get', input),
@@ -1184,6 +1226,32 @@ export function createApi(client: RpcClient) {
         mutationOptions: (): MutationOptionsResult<AssetCreateInput, Asset> => ({
           mutationKey: ['assetservice', 'create'],
           mutationFn: (input: AssetCreateInput) => ops.assetservice.create(input),
+        }),
+      },
+    },
+    favoritesservice: {
+      list: {
+        call: ops.favoritesservice.list,
+        queryKey: keys.favoritesservice.list,
+        queryOptions: (): QueryOptionsResult<Page[]> => ({
+          queryKey: keys.favoritesservice.list(),
+          queryFn: ({ signal }) => ops.favoritesservice.list({ signal }),
+        }),
+      },
+      set: {
+        call: ops.favoritesservice.set,
+        queryKey: keys.favoritesservice.set,
+        mutationOptions: (): MutationOptionsResult<FavoriteSetInput, Page[]> => ({
+          mutationKey: ['favoritesservice', 'set'],
+          mutationFn: (input: FavoriteSetInput) => ops.favoritesservice.set(input),
+        }),
+      },
+      setPlace: {
+        call: ops.favoritesservice.setPlace,
+        queryKey: keys.favoritesservice.setPlace,
+        mutationOptions: (): MutationOptionsResult<FavoriteSetPlaceInput, Page[]> => ({
+          mutationKey: ['favoritesservice', 'setPlace'],
+          mutationFn: (input: FavoriteSetPlaceInput) => ops.favoritesservice.setPlace(input),
         }),
       },
     },
@@ -1334,6 +1402,11 @@ export type Api = globalThis.ReturnType<typeof createApi>
 export const operationKeys = {
   assetservice: {
     create: ['assetservice', 'create'] as const,
+  },
+  favoritesservice: {
+    list: ['favoritesservice', 'list'] as const,
+    set: ['favoritesservice', 'set'] as const,
+    setPlace: ['favoritesservice', 'setPlace'] as const,
   },
   historyservice: {
     get: ['historyservice', 'get'] as const,

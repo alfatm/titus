@@ -56,6 +56,53 @@ async fn asset_service_create<S: AssetServiceService>(::axum::extract::State(ser
     Ok(Rt::respond(result))
 }
 
+/// Each member's Favorites (D-015): the pages they marked, in their own order, the same list on every device. Marking
+/// a page puts it at the end; nothing here touches another member's list.
+#[::async_trait::async_trait]
+pub trait FavoritesServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// The caller's favourite pages, in the caller's order. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored.
+    async fn list(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<Page>>, ::treat::ApiError<FavoritesServiceListCodes>>;
+
+    /// Mark the page as one of the caller's favourites (`favorite: true`), at the end of the list, or unmark it (`false`). Marking a favourite again, or unmarking a page that is none, changes nothing. A page in the trash cannot be marked, but can be unmarked. Answers the caller's list after the change, as `list` answers it.
+    async fn set(&self, ctx: &Self::Ctx, input: FavoriteSetInput) -> Result<::treat::ApiResponse<Vec<Page>>, ::treat::ApiError<FavoritesServiceSetCodes>>;
+
+    /// Move one of the caller's favourites to stand after the favourite `after_id`, or first when it is absent. A favourite in the trash keeps its seat and may be named as `after_id`. Standing after itself changes nothing. Answers the caller's list after the change, as `list` answers it.
+    async fn set_place(&self, ctx: &Self::Ctx, input: FavoriteSetPlaceInput) -> Result<::treat::ApiResponse<Vec<Page>>, ::treat::ApiError<FavoritesServiceSetPlaceCodes>>;
+}
+
+/// Axum router for the `FavoritesService` service.
+pub fn favorites_service_router<S: FavoritesServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/pages/favorites", ::axum::routing::post(favorites_service_list::<S>))
+        .route("/v1/api/pages/page/favorite/set", ::axum::routing::post(favorites_service_set::<S>))
+        .route("/v1/api/pages/favorite/place/set", ::axum::routing::post(favorites_service_set_place::<S>))
+        .with_state(service)
+}
+
+async fn favorites_service_list<S: FavoritesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.list(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
+async fn favorites_service_set<S: FavoritesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn favorites_service_set_place<S: FavoritesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_place(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
 /// A page's history (D-007, D-019): every edit is kept forever, and the history reads as versions — runs of edits
 /// closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;
 /// nothing here deletes, and only the maintainer's command-line tool ever shortens a history (D-002). A version is
