@@ -4,6 +4,8 @@
 	"shell_workspace_name": "Workspace",
 	"shell_sidebar_label": "Navigation",
 	"shell_sidebar_toggle": "Sidebar ({mod}\\)",
+	"shell_sidebar_width": "Sidebar width",
+	"shell_sidebar_width_hint": "Drag to resize, click to close",
 	"shell_page_more": "More",
 	"shell_breadcrumbs": "Breadcrumbs",
 	"shell_breadcrumbs_more": "Show hidden pages",

@@ -4,6 +4,8 @@
 	"shell_workspace_name": "Рабочая область",
 	"shell_sidebar_label": "Навигация",
 	"shell_sidebar_toggle": "Боковая панель ({mod}\\)",
+	"shell_sidebar_width": "Ширина боковой панели",
+	"shell_sidebar_width_hint": "Потяните, чтобы изменить ширину; нажмите, чтобы скрыть",
 	"shell_page_more": "Ещё",
 	"shell_breadcrumbs": "Путь к странице",
 	"shell_breadcrumbs_more": "Показать скрытые страницы",

@@ -16,8 +16,12 @@
 
 	The Search item under the head row opens the search dialog, offidia's `side-btn`; its key hint is the
 	shell's Ctrl+P.
+
+	The strip over the right border is offidia's `.side-rz`: drag it to set the width, press it without dragging
+	to close the sidebar, or drive the same width from the keyboard once it has focus.
 -->
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { LogOut, Moon, Search, Sun, Trash2 } from '@lucide/svelte';
@@ -33,6 +37,7 @@
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 	import Tip from '#lib/ui/Tip.svelte';
 	import PageTree from './PageTree.svelte';
+	import { clampWidth, SIDE_MIN, SIDE_SHUT, sideMax, sidebar } from './sidebar.svelte';
 	import { openTrash } from './trash-dialog.svelte';
 
 	/** The trigger props `Tip` hands its snippet; the workspace name spreads them onto its own `<span>`. */
@@ -91,9 +96,94 @@
 		queryClient.clear();
 		void goto('/sign-in');
 	}
+
+	// The width the aside wears: the store's, or the one the live drag is showing. Only the release hands a
+	// width to the store, so a drag that ends closed leaves the stored one at its pre-drag value — the sidebar
+	// reopens as wide as it was, not at the hair's-breadth width it had the moment before it shut.
+	let dragWidth = $state<number | null>(null);
+	let shownWidth = $derived(dragWidth ?? sidebar.width);
+
+	/** Detaches the window listeners of the press being tracked; null when no press stands. `onDestroy` uses it. */
+	let endRz: (() => void) | null = null;
+
+	/**
+	 * offidia's `sideRzDown` (view-shell.js:195-216): a left press on the handle tracks the pointer across the
+	 * window. Moves under 3px are not a drag; once one starts, `document.body` wears `side-resizing` until the
+	 * release. Wanted widths under SIDE_SHUT put the sidebar away, and back over them in the same drag open it
+	 * again; anything else follows `clampWidth`. The release decides what was asked: a press that never dragged
+	 * closes the sidebar, a drag that ends closed stores nothing, and a drag that ends open keeps its width.
+	 */
+	function sideRzDown(event: PointerEvent): void {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		const x0 = event.clientX;
+		const w0 = sidebar.width;
+		let nw = w0;
+		let moved = false;
+
+		const move = (ev: PointerEvent): void => {
+			const want = w0 + ev.clientX - x0;
+			if (!moved) {
+				if (Math.abs(want - w0) < 3) return;
+				moved = true;
+				document.body.classList.add('side-resizing');
+			}
+			if (want < SIDE_SHUT) {
+				if (sidebar.open) sidebar.setOpen(false);
+				return;
+			}
+			if (!sidebar.open) sidebar.setOpen(true);
+			nw = clampWidth(want, window.innerWidth);
+			dragWidth = nw;
+		};
+		const up = (ev: PointerEvent): void => {
+			stop();
+			if (!moved) {
+				// A press alone is offidia's click-to-close on the handle; a cancelled press closes nothing.
+				if (ev.type === 'pointerup') sidebar.setOpen(false);
+				return;
+			}
+			// Ended closed: the width keeps its pre-drag value — nothing is stored.
+			if (!sidebar.open) return;
+			if (nw !== w0) sidebar.setWidth(nw);
+		};
+		const stop = (): void => {
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			window.removeEventListener('pointercancel', up);
+			document.body.classList.remove('side-resizing');
+			dragWidth = null;
+			endRz = null;
+		};
+		endRz = stop;
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+		window.addEventListener('pointercancel', up);
+	}
+
+	/** Keys on the focused handle: the arrows walk 10px, Home and End go to the bounds; each stores at once. */
+	function sideRzKey(event: KeyboardEvent): void {
+		let want: number;
+		if (event.key === 'ArrowLeft') want = sidebar.width - 10;
+		else if (event.key === 'ArrowRight') want = sidebar.width + 10;
+		else if (event.key === 'Home') want = SIDE_MIN;
+		else if (event.key === 'End') want = sideMax(window.innerWidth);
+		else return;
+		event.preventDefault();
+		sidebar.setWidth(clampWidth(want, window.innerWidth));
+	}
+
+	onDestroy(() => {
+		if (endRz !== null) endRz();
+	});
 </script>
 
-<aside class="sidebar" class:hidden aria-label={m.shell_sidebar_label()}>
+<aside
+	class="sidebar"
+	class:hidden
+	aria-label={m.shell_sidebar_label()}
+	style={`--side-w: ${shownWidth}px`}
+>
 	<div class="side-header"></div>
 	<button type="button" class="side-btn" onclick={() => openSearch()}>
 		<span class="si" aria-hidden="true"><Search size={17} /></span>
@@ -158,6 +248,23 @@
 			</Button>
 		</div>
 	</div>
+	<!-- A focusable `separator` carrying values is interactive — a slider on the border, which is what
+	     the two a11y rules below read as a plain `div`. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<div
+		class="side-rz"
+		role="separator"
+		aria-orientation="vertical"
+		aria-label={m.shell_sidebar_width()}
+		aria-valuemin={SIDE_MIN}
+		aria-valuemax={sideMax(innerWidth)}
+		aria-valuenow={sidebar.width}
+		title={m.shell_sidebar_width_hint()}
+		tabindex="0"
+		onpointerdown={sideRzDown}
+		onkeydown={sideRzKey}
+	></div>
 </aside>
 
 {#snippet wsName(props: TipTriggerProps)}
@@ -190,6 +297,11 @@
 			height: 100%;
 			max-width: calc(100vw - 48px);
 			box-shadow: var(--shadow);
+		}
+
+		/* The floating column has no edge to pull: offidia hides the handle on a narrow window. */
+		.side-rz {
+			display: none;
 		}
 	}
 
@@ -312,5 +424,42 @@
 		flex: none;
 		gap: 2px;
 		margin-left: auto;
+	}
+
+	/* offidia's `.side-rz` (sidebar.css:13-17): a strip straddling the right border, its own line showing in
+	   the border's colour and darkening under the pointer or a live drag. */
+	.side-rz {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		right: -4px;
+		width: 8px;
+		z-index: 6;
+		cursor: col-resize;
+		touch-action: none;
+	}
+
+	.side-rz::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 3px;
+		width: 2px;
+		background: var(--line);
+		transition: background-color 0.12s;
+	}
+
+	.side-rz:hover::after,
+	.side-rz:focus-visible::after,
+	:global(body.side-resizing) .side-rz::after {
+		background: var(--press);
+	}
+
+	/* Offidia's drag rule for the whole page: every cursor reads as the resize, and nothing selects on the way. */
+	:global(body.side-resizing),
+	:global(body.side-resizing) * {
+		cursor: col-resize !important;
+		user-select: none !important;
 	}
 </style>

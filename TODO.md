@@ -33,3 +33,9 @@ removed in the commit that fixes them.
   conditionally escaped text could; the branch is the as-is port the contract asks for.
 - frontend/src/lib/editor/model/markdown.ts:114,117: an `image`'s and a `file`'s `name` goes into the link unescaped —
   a name holding `[`, `]` or `(` breaks the exported line (offidia's `htmlToText` names escape nothing either).
+- frontend/src/lib/shell/Sidebar.svelte:262: `aria-valuenow` reads `sidebar.width`, which a live drag leaves at its
+  pre-drag value — while the pointer runs, the separator tells assistive tech the width the release will take, not the
+  one the page shows (offidia had no values to say).
+- frontend/src/lib/shell/Sidebar.svelte:158: a second press overwrites `endRz` without detaching the first press's
+  window listeners, and no `setPointerCapture` guards the stream — a release lost outside the window (offidia shares
+  this) leaves a stale drag moving the sidebar, `side-resizing` on the body, until a release finally lands.

@@ -148,7 +148,7 @@ shown.
 | tree row hover buttons: `+` (add sub-page) and `⋯` (page menu) | view-sidebar.js | ~5 | done | — |
 | right-click on any sidebar page row (Pages, Favorites, Recent) opens the same page menu | favorites.js `onSideContext` | ~10 | partial: the Pages rows; Favorites and Recent do not exist yet | — |
 | drag pages in the tree (before / after / inside; drop into the body = sub-page block) | drag-sidebar.js | 141 | partial: before / after / inside done; the drop into the body waits for the sub-page block | no (`setPlace` exists) |
-| sidebar resize; peek on hover while hidden; narrow-screen mode | view-shell.js | ~90 | missing (toggle only) | no |
+| sidebar resize; peek on hover while hidden; narrow-screen mode | view-shell.js | ~90 | partial: resize done (drag, click to close, keys); peek and narrow-screen mode missing | no |
 
 ### 5a. The page row `⋯` menu, item by item (ui-page-menu.js `openPageMenu` + `pageMenuExtra`, 148 lines)
 
