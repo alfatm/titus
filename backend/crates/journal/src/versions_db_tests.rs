@@ -1,4 +1,4 @@
-//! [`PgJournal`]’s version index (D-091) and the copies the room sends with an edit (D-014, D-092, D-093)
+//! [`PgJournal`]’s version index (D-019) and the copies the room sends with an edit (D-014, D-020, D-021)
 //! against a real PostgreSQL: a burst is one version, a pause or the ten-minute cap opens the next, a
 //! restore is a version of its own and a restore of no earlier edit refuses the whole edit, and the icon’s
 //! copy stands or falls with the edit that carried it. Every test takes a database of its own from
@@ -81,7 +81,7 @@ async fn age(pool: &PgPool, page: PageId, minutes_first: i32, minutes_last: i32)
     Ok(())
 }
 
-/// An edit the page’s room made as a restore of edit `from` (D-092).
+/// An edit the page’s room made as a restore of edit `from` (D-020).
 fn restore(from: i64) -> EditMeta<'static> {
     EditMeta { restored_from: Some(from), ..EditMeta::default() }
 }
@@ -333,7 +333,7 @@ async fn a_closed_version_takes_no_edit() -> erris::Result<()> {
     Ok(())
 }
 
-/// The icon’s copy rides with the edit that changed it (D-093), as the title’s does (D-014): `Some`
+/// The icon’s copy rides with the edit that changed it (D-021), as the title’s does (D-014): `Some`
 /// writes it, `Some(None)` clears it, `None` leaves it.
 ///
 /// Mutation this catches: `SET_ICON` skipped (the tree would never see the icon); `SET_ICON` run when

@@ -8,10 +8,10 @@ use std::future::Future;
 pub struct EditMeta<'a> {
     /// The page's new title copy, when this edit changed the document's title (D-014).
     pub title: Option<&'a str>,
-    /// The page's new icon copy, when this edit changed the document's icon (D-093): `Some(None)` clears the
+    /// The page's new icon copy, when this edit changed the document's icon (D-021): `Some(None)` clears the
     /// tree's icon, `None` leaves it.
     pub icon: Option<Option<&'a str>>,
-    /// The edit whose page this edit restores, when the page's room made this edit as a restore (D-092); `None`
+    /// The edit whose page this edit restores, when the page's room made this edit as a restore (D-020); `None`
     /// for every edit a client sent. It must name an earlier edit: the journal refuses any other number.
     pub restored_from: Option<i64>,
 }

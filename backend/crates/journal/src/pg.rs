@@ -3,8 +3,8 @@
 //! The whole crate exists for the first principle, and this module is where it bites:
 //!
 //! - [`append`](model::journal::Journal::append) answers `Ok` only after its transaction commits, and one
-//!   failed append burns no number and leaves no row: the version row the edit extends or opens (D-091) and
-//!   the tree's copies of the edit's title (D-014) and icon (D-093) ride in that very transaction;
+//!   failed append burns no number and leaves no row: the version row the edit extends or opens (D-019) and
+//!   the tree's copies of the edit's title (D-014) and icon (D-021) ride in that very transaction;
 //! - [`load`](model::journal::Journal::load) reads the segment index and the unsealed edits in one snapshot,
 //!   so a seal committing meanwhile cannot leave an edit in neither place or in both, and it refuses a
 //!   history with a hole, a missing object or a changed object instead of returning less than everything;
@@ -270,9 +270,9 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 
     /// Stores one edit of `author` after every edit stored before it, answering `Ok` only once the commit
     /// says it is stored (D-008). Everything the room knows about the edit rides in the very transaction
-    /// that stores it: the version row the edit extends or opens (D-091), the title's copy for the tree
+    /// that stores it: the version row the edit extends or opens (D-019), the title's copy for the tree
     /// when the edit changed the document's title (D-014), the icon's copy when it changed the icon
-    /// (D-093), and the edit a restore restores (D-092). A `restored_from` naming no earlier edit is
+    /// (D-021), and the edit a restore restores (D-020). A `restored_from` naming no earlier edit is
     /// refused by the table's check, and the whole edit rolls back with the refusal. A page with no
     /// `pages` row is no error — the copies simply touch zero rows.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
@@ -375,11 +375,11 @@ const INSERT_EDIT: &str = "
 /// journal's, not the tree's: a page with no `pages` row simply answers zero rows, which is no error.
 const SET_TITLE: &str = "UPDATE pages SET title = $2 WHERE id = $1";
 
-/// The tree's copy of the page's icon, written beside the edit that changed it (D-093), as the title's copy
+/// The tree's copy of the page's icon, written beside the edit that changed it (D-021), as the title's copy
 /// rides beside the edit that changed it (D-014): zero rows touched is no error.
 const SET_ICON: &str = "UPDATE pages SET icon = $2 WHERE id = $1";
 
-/// Extends the page's newest version with edit `$2` of member `$3` when the edit continues it (D-091): the
+/// Extends the page's newest version with edit `$2` of member `$3` when the edit continues it (D-019): the
 /// newest version ends at the edit before, is not closed and is no restore; the edit is no restore either
 /// (`$4` NULL); and it comes less than 2 minutes after the version's last edit and less than 10 minutes after
 /// its first. The rule lives here because the edit's own `at` is the database's instant.
