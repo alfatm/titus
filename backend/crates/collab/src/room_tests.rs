@@ -1517,12 +1517,16 @@ async fn an_edit_to_the_title_stores_its_copy_and_other_edits_store_none() -> er
     let titles = f.journal.titles(f.page);
     let want = vec![Some("Hi there".to_owned()), None, Some(String::new())];
     be::eq!(&titles, &want, "an emptied title appends with an empty copy")?;
+    // Mutation this catches: the icon copied whenever the title changes — a rename rewrites the tree's icon.
+    be::eq!(f.journal.icons(f.page), vec![None, None, None], "no edit of the title carries an icon copy")?;
     Ok(())
 }
 
 /// The document's `page.icon` is the page's icon: an edit into that key takes its copy for the tree along to
 /// the journal, an edit into any other root takes none, and a mark the tree cannot show (over 64 bytes) is a
-/// change the document keeps and the tree goes without. Catches the icon never read (always `None`, the tree
+/// change the document keeps and the tree goes without.
+///
+/// Mutation this catches: the icon never read (always `None`, the tree
 /// shows no icon ever), the read done always (`Some` on a body edit rewrites the tree row), and the copy
 /// skipped (an over-long icon reaching the tree).
 #[tokio::test(start_paused = true)]
@@ -1580,7 +1584,9 @@ async fn an_edit_to_the_icon_stores_its_copy() -> erris::Result<()> {
 }
 
 /// An icon that is not a string is no icon: setting a number under the icon key changes no icon the tree can
-/// show, so the edit carries no copy. Catches a non-string value read as an icon.
+/// show, so the edit carries no copy.
+///
+/// Mutation this catches: a non-string value read as an icon.
 #[tokio::test(start_paused = true)]
 async fn an_icon_that_is_not_a_string_is_no_icon() -> erris::Result<()> {
     let f = fixture();
