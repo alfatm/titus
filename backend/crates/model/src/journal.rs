@@ -25,11 +25,19 @@ pub struct EditMeta<'a> {
 ///   could not learn the outcome does on retry (a Yjs update applied twice changes nothing).
 /// - [`Journal::load`] returns updates that, applied in order to an empty document, give the page as of the last
 ///   stored edit. It may return fewer, merged updates than were appended, never a different page.
+/// - [`Journal::load_through`] reads the page up to one edit: the stored updates from its first edit through
+///   edit `seq`, or `None` when the history holds no such edit — the same contract, cut at that edit.
 /// - a page nothing was appended to loads as no updates.
 /// - an edit it cannot read is an `Err`, never an edit left out.
 pub trait Journal: Send + Sync + 'static {
     /// The page's stored updates, oldest first.
     fn load(&self, page: PageId) -> impl Future<Output = erris::Result<Vec<Vec<u8>>>> + Send;
+
+    /// The page's stored updates from its first edit through edit `seq`, oldest first: applied in order to an
+    /// empty document they give the page as it read right after edit `seq`. `None` when the history holds no
+    /// edit `seq` (below 1, or past the newest). The same refusals as [`Journal::load`]: an edit it cannot read
+    /// is an `Err`, never an edit left out.
+    fn load_through(&self, page: PageId, seq: i64) -> impl Future<Output = erris::Result<Option<Vec<Vec<u8>>>>> + Send;
 
     /// Stores one edit of `author` after every edit stored before it. The three things the room knows about
     /// the edit in `meta` — the title's copy, the icon's copy and the edit a restore restores — are written

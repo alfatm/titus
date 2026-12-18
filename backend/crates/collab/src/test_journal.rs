@@ -1,7 +1,7 @@
 //! The in-memory [`Journal`] the tests drive the rooms with. Beyond recording appends in order and counting
 //! loads per page, it can do what a real store does at its worst: refuse the next append, hold one page's appends
 //! — or its loads — at the door until released while other pages run on, and hold bytes that are no update at
-//! all (seeded, or repaired away).
+//! all (seeded, or repaired away). `load_through` answers a prefix of the stored updates, uncounted and ungated.
 //!
 //! The gates are semaphores of one permit per page, and every call takes its permit through `acquire_owned().await`,
 //! so a held gate makes the callers behind it really yield — nothing here spins or polls.
@@ -135,6 +135,17 @@ impl Journal for TestJournal {
             store.pages.get(&page).cloned().unwrap_or_default()
         };
         TrackedResult::Ok(updates)
+    }
+
+    async fn load_through(&self, page: PageId, seq: i64) -> erris::Result<Option<Vec<Vec<u8>>>> {
+        let store = self.store.lock();
+        let updates = store.pages.get(&page);
+        let wanted = usize::try_from(seq).ok().filter(|count| *count >= 1);
+        let through = match (updates, wanted) {
+            (Some(updates), Some(count)) => updates.get(..count).map(<[Vec<u8>]>::to_vec),
+            _ => None,
+        };
+        TrackedResult::Ok(through)
     }
 
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
