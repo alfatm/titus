@@ -16,6 +16,9 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+pub mod assets;
+#[cfg(test)]
+mod assets_db_tests;
 #[cfg(test)]
 mod db_tests;
 pub mod recent;

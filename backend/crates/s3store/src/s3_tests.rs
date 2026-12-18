@@ -237,7 +237,7 @@ const GRACE: Duration = Duration::from_secs(10);
 #[tokio::test]
 async fn a_server_that_never_answers_fails_once_the_bound_passes() -> erris::Result<()> {
     let endpoint = holding_server(b"").await?;
-    let store = S3Store::bounded(&local_config(endpoint), SHORT_BOUND)?;
+    let store = S3Store::with_timeout(&local_config(endpoint), SHORT_BOUND)?;
     let get = tokio::time::timeout(GRACE, store.get("segments/silent.seg")).await;
     let get = be::ok!(get, "the get hung past its bound")?;
     let _refusal = be::err!(get, "a silent server's get is a failure, not an absence")?;
@@ -256,7 +256,7 @@ async fn a_body_that_stalls_half_way_fails_once_the_bound_passes() -> erris::Res
         b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 100\r\n\r\n0123456789",
     )
     .await?;
-    let store = S3Store::bounded(&local_config(endpoint), SHORT_BOUND)?;
+    let store = S3Store::with_timeout(&local_config(endpoint), SHORT_BOUND)?;
     let started = std::time::Instant::now();
     let get = tokio::time::timeout(GRACE, store.get("segments/stalled.seg")).await;
     let get = be::ok!(get, "the get hung past its bound")?;

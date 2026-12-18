@@ -259,6 +259,7 @@ async fn start_answers_a_bounce_page_that_carries_the_browser_to_the_provider() 
     .into_std()?;
     let state = State {
         rooms: crate::caller_tests::closed_rooms(&pool)?,
+        assets: crate::caller_tests::closed_assets()?,
         pool,
         provider,
         cookies: Cookies::for_public_url(PUBLIC),

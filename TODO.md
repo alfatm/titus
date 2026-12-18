@@ -28,3 +28,5 @@ removed in the commit that fixes them.
   sync clears it). Invisible and harmless, but the DOM and the model differ until then.
 - frontend/src/lib/editor/assist.ts:178: no test types `x*it*`, so offidia's `len` (the `i` rule's match taking the
   character before the opening `*`) is pinned by nothing — dropping the `- 1` deletes the `x` along with the marks.
+- backend/crates/svc/src/asset_store.rs `read`: the object's bytes are answered without checking them against the row's `size` — a row saying N and the store holding M ≠ N passes silently. Content-addressed, write-once makes a mismatch corruption, and nothing flags it; a check belongs with the download lane (M3).
+- backend/crates/svc/src/asset_store.rs `media_type`: `image/bmp` is told by a two-byte `BM` prefix alone, so any file starting with `BM` is served as bmp — per the contract, but the loosest magic here; no test pins a BMP body beyond the tag.

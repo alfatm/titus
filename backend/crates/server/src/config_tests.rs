@@ -298,3 +298,24 @@ fn the_debug_of_a_config_never_shows_the_s3_secret() -> erris::Result<()> {
     be::contains!(&shown, "<redacted>", "and the slot is visibly redacted")?;
     Ok(())
 }
+
+/// The upload bound is a whole number of mebibytes inside the documented span, and its bytes are mebibytes:
+/// unset reads 50 of them, the span's top reads a gibibyte, and a value outside the span is refused by name.
+///
+/// Mutation this catches: × 1000 × 1000 instead (a kilobyte-short bound that still accepts every test value
+/// but answers a different byte count); the range off by one at either end (`0` would take no upload at all,
+/// `1025` a gigabyte the docs never promised).
+#[test]
+fn upload_max_is_1_to_1024_mebibytes() -> erris::Result<()> {
+    let config = be::ok!(Config::from_vars(&vars(&[])), "the required set is enough")?;
+    be::eq!(config.upload_max_bytes, 52_428_800, "the documented default is 50 mebibytes")?;
+
+    let config = be::ok!(Config::from_vars(&vars(&[("TITUS_UPLOAD_MAX_MB", "1024")])), "the span's top parses")?;
+    be::eq!(config.upload_max_bytes, 1_073_741_824, "1024 mebibytes are a gibibyte")?;
+
+    for bad in ["0", "1025"] {
+        let report = be::err!(Config::from_vars(&vars(&[("TITUS_UPLOAD_MAX_MB", bad)])), "{bad} is out of span")?;
+        be::contains!(&report.to_string(), "TITUS_UPLOAD_MAX_MB", "the refusal names the variable")?;
+    }
+    Ok(())
+}

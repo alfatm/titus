@@ -28,6 +28,11 @@ pub const DEFAULT_S3_REGION: &str = "us-east-1";
 pub const DEFAULT_SEAL_INTERVAL_SECONDS: &str = "60";
 /// The accepted span of `TITUS_SEAL_INTERVAL_SECONDS`, in seconds: one second to an hour.
 pub const SEAL_INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 1..=3600;
+/// The largest upload unless `TITUS_UPLOAD_MAX_MB` says otherwise: 50 mebibytes, in the variable's own
+/// spelling for the parse.
+pub const DEFAULT_UPLOAD_MAX_MB: &str = "50";
+/// The accepted span of `TITUS_UPLOAD_MAX_MB`, in mebibytes: one to a gigabyte.
+pub const UPLOAD_MAX_MB_RANGE: std::ops::RangeInclusive<u32> = 1..=1024;
 
 /// What one boot refuses: a value of the table present but meaningless.
 #[derive(Debug, thiserror::Error)]
@@ -102,6 +107,13 @@ pub enum Error {
         max = SEAL_INTERVAL_RANGE.end()
     )]
     BadSealInterval { seconds: u32 },
+    /// `TITUS_UPLOAD_MAX_MB` is outside [`UPLOAD_MAX_MB_RANGE`].
+    #[error(
+        "`TITUS_UPLOAD_MAX_MB` must be between {min} and {max} megabytes, got {mb}",
+        min = UPLOAD_MAX_MB_RANGE.start(),
+        max = UPLOAD_MAX_MB_RANGE.end()
+    )]
+    BadUploadMax { mb: u32 },
 }
 
 /// The log line shape: `text` for a person at a terminal, `json` for a log collector.
@@ -133,6 +145,8 @@ pub struct Config {
     pub s3: s3store::S3Config,
     /// How often the seal scheduler asks the journal which pages are due.
     pub seal_interval: std::time::Duration,
+    /// The largest file a member can upload, in bytes.
+    pub upload_max_bytes: u64,
 }
 
 /// The `TITUS_*` shape; a field without a default is required.
@@ -184,6 +198,9 @@ struct Env {
     /// The seal interval in seconds; bounds checked by [`Config::resolve`], not by the parse.
     #[env(default = DEFAULT_SEAL_INTERVAL_SECONDS)]
     seal_interval_seconds: u32,
+    /// The largest upload in mebibytes; bounds checked by [`Config::resolve`], not by the parse.
+    #[env(default = DEFAULT_UPLOAD_MAX_MB)]
+    upload_max_mb: u32,
 }
 
 impl Config {
@@ -267,6 +284,15 @@ impl Config {
         if !SEAL_INTERVAL_RANGE.contains(&env.seal_interval_seconds) {
             return Err(Error::BadSealInterval { seconds: env.seal_interval_seconds }.into());
         }
+        if !UPLOAD_MAX_MB_RANGE.contains(&env.upload_max_mb) {
+            return Err(Error::BadUploadMax { mb: env.upload_max_mb }.into());
+        }
+        // `checked_mul` because the lint wants the product named: the range's bound keeps the sum small.
+        let upload_max_bytes =
+            u64::from(env.upload_max_mb).checked_mul(1024).and_then(|mebibytes| mebibytes.checked_mul(1024));
+        let Some(upload_max_bytes) = upload_max_bytes else {
+            return Err(Error::BadUploadMax { mb: env.upload_max_mb }.into());
+        };
         Ok(Self {
             listen: env.listen,
             database: DatabaseConfig { url: env.database_url, max_connections: env.database_max_connections },
@@ -291,6 +317,7 @@ impl Config {
                 force_path_style,
             },
             seal_interval: std::time::Duration::from_secs(u64::from(env.seal_interval_seconds)),
+            upload_max_bytes,
         })
     }
 }

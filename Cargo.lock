@@ -2977,6 +2977,7 @@ dependencies = [
  "aws-lc-rs",
  "axum",
  "base64 0.23.1",
+ "blake3",
  "collab",
  "db",
  "erris",
