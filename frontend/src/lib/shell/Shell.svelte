@@ -34,6 +34,7 @@
 	import MenuHost from '#lib/ui/MenuHost.svelte';
 	import ToastHost from '#lib/ui/ToastHost.svelte';
 	import Breadcrumbs from './Breadcrumbs.svelte';
+	import LibraryDialog from './LibraryDialog.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import TrashDialog from './TrashDialog.svelte';
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
@@ -195,6 +196,7 @@
 <ToastHost />
 <SearchDialog />
 <TrashDialog />
+<LibraryDialog />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */
