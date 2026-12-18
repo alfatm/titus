@@ -46,9 +46,10 @@ fn page(root: &MapRef, txn: &mut TransactionMut<'_>, id: &str, pos: &str, kind: 
 }
 
 /// One page document as the editor's own writes make it: `blocks` entries with their `pos`, `type` and
-/// shared `html` — and the entries a reader never sees text of: a marked block, a hidden type, a type the
-/// editor reads as a paragraph, a block with none, a blank, a control character, one over the cap, and a
-/// root entry that is no map at all.
+/// shared `html` — and the entries a reader never sees text of: a marked block, a divider's and a page's
+/// hidden `html`, a type the editor reads as a paragraph, a block with none, a blank, a control character,
+/// one over the cap, and a root entry that is no map at all. An empty-captioned `file` shows its name;
+/// captions of their own (D-026) are the next test's.
 fn reader_doc() -> Doc {
     let doc = Doc::new();
     // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of
@@ -63,7 +64,7 @@ fn reader_doc() -> Doc {
     file.insert(&mut txn, "pos", "p4");
     file.insert(&mut txn, "type", "file");
     file.insert(&mut txn, "name", "report.pdf");
-    file.insert(&mut txn, "html", TextPrelim::new("hidden too"));
+    file.insert(&mut txn, "html", TextPrelim::new(""));
     page(&root, &mut txn, "b-ctl", "p5", Some("p"), "a\u{0}b");
     page(&root, &mut txn, "b-long", "p6", Some("p"), "я".repeat(20_005).as_str());
     let deleted = root.insert(&mut txn, "b-del", MapPrelim::default());
@@ -72,14 +73,14 @@ fn reader_doc() -> Doc {
     deleted.insert(&mut txn, "html", TextPrelim::new("gone"));
     deleted.insert(&mut txn, "deleted", true);
     page(&root, &mut txn, "b-div", "p8", Some("divider"), "hidden");
-    page(&root, &mut txn, "b-img", "p9", Some("image"), "caption");
+    page(&root, &mut txn, "b-page", "p9", Some("page"), "hidden");
     page(&root, &mut txn, "b-blank", "pA", Some("p"), "   ");
     root.insert(&mut txn, "junk", "not a block");
     drop(txn);
     doc
 }
 
-/// Mutation this catches: a deleted block indexed; hidden text of a divider or an image indexed; an
+/// Mutation this catches: a deleted block indexed; the hidden `html` of a divider or a page indexed; an
 /// unknown type skipped; a control character (NUL) kept; the cap gone.
 #[test]
 fn blocks_hold_what_a_reader_sees() -> erris::Result<()> {
@@ -95,6 +96,41 @@ fn blocks_hold_what_a_reader_sees() -> erris::Result<()> {
         BlockText { id: "b-long".to_owned(), pos: "p6".to_owned(), body: "я".repeat(BODY_MAX_CHARS) },
     ];
     be::eq!(found, wanted, "the blocks a reader sees, in `(pos, id)` order")?;
+    Ok(())
+}
+
+/// A picture's caption and a file's name and caption are text (D-026): an image reads its `html` like a
+/// text block's, a file reads its `name`, a space, then the caption's text — either alone when the other
+/// is empty — and a divider still keeps its `html` out of sight.
+///
+/// Mutation this catches: image left out of the text types (every word under a picture hides from
+/// search); a file's caption ignored (a caption typed is a caption never found).
+#[test]
+fn a_pictures_caption_and_a_files_name_and_caption_are_text() -> erris::Result<()> {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    page(&root, &mut txn, "b-img", "p0", Some("image"), "<b>sea</b> view");
+    let both = root.insert(&mut txn, "b-file-both", MapPrelim::default());
+    both.insert(&mut txn, "pos", "p1");
+    both.insert(&mut txn, "type", "file");
+    both.insert(&mut txn, "name", "plan.pdf");
+    both.insert(&mut txn, "html", TextPrelim::new("draft"));
+    let bare = root.insert(&mut txn, "b-file-bare", MapPrelim::default());
+    bare.insert(&mut txn, "pos", "p2");
+    bare.insert(&mut txn, "type", "file");
+    bare.insert(&mut txn, "name", "plan.pdf");
+    bare.insert(&mut txn, "html", TextPrelim::new(""));
+    page(&root, &mut txn, "b-div", "p3", Some("divider"), "hidden");
+    drop(txn);
+
+    let found = blocks(&doc);
+    let wanted = vec![
+        BlockText { id: "b-img".to_owned(), pos: "p0".to_owned(), body: "sea view".to_owned() },
+        BlockText { id: "b-file-both".to_owned(), pos: "p1".to_owned(), body: "plan.pdf draft".to_owned() },
+        BlockText { id: "b-file-bare".to_owned(), pos: "p2".to_owned(), body: "plan.pdf".to_owned() },
+    ];
+    be::eq!(found, wanted, "the text a reader sees under a picture or a card")?;
     Ok(())
 }
 

@@ -59,3 +59,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/ui/emoji.ts:32: `searchEmoji` matches each term with `words.includes(term)` — offidia's own rule
   (emoji.js:289), so a term that is only *part* of a word hits: `ear` finds *heart eyes*. Word-boundary matching is
   the as-is port's cost; the tests pin the offidia behaviour.
+- backend/crates/svc/src/assets_route.rs:53: a malformed id (`../x` percent-encoded, an upper-case one) and a valid id no row names answer the same `404 not_found` — with `is_asset_id` dropped, `pages::assets::find` misses the row before the store is ever asked, so the test's claimed mutation ("the store asked for `assets/../x`") is unobservable from the response and nothing pins that the store was not asked.
+- backend/crates/svc/src/assets_route.rs:71: a row recorded by hand can name a `media_type` `HeaderValue` refuses (`assets.media_type` carries no CHECK) — the route logs the error and answers `503 internal_error`; no test pins that branch (the lane's test list is closed at five).

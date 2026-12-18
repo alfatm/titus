@@ -172,7 +172,7 @@ async fn collab(
 /// it, and refused with exactly its answers — with the token, which the driver must resolve again as the
 /// socket lives. Duplicate on purpose: sharing one resolver with `caller.rs` would change that module's
 /// surface, which this lane does not touch.
-async fn resolve_member(state: &State, headers: &HeaderMap) -> Result<(auth::Member, String), Refusal> {
+pub(crate) async fn resolve_member(state: &State, headers: &HeaderMap) -> Result<(auth::Member, String), Refusal> {
     let token = state.cookies.session_value(headers);
     match token {
         // No cookie at all: the same answer as a cookie that resolves to nobody, so an anonymous caller

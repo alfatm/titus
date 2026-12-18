@@ -12,6 +12,9 @@ pub mod asset_store;
 mod asset_store_db_tests;
 #[cfg(test)]
 mod asset_store_tests;
+mod assets_route;
+#[cfg(test)]
+mod assets_route_db_tests;
 mod auth_routes;
 #[cfg(test)]
 mod auth_routes_db_tests;
@@ -103,6 +106,7 @@ pub fn router(state: State) -> Router {
         .merge(history_service_router(history::History::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
         .merge(session_service_router(session::Session))
+        .merge(assets_route::router(state.clone(), Arc::clone(&state.assets.store)))
         .merge(auth_routes::router(state.clone()))
         .merge(collab_route::router(state.clone()))
         .layer(axum::middleware::from_fn_with_state(state, inject_state))

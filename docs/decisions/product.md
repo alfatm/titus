@@ -194,7 +194,7 @@ query, and keeping a copy of it current must never cost an edit.
 | Sort | best match (the order above), last edited, created — newest first — or title A to Z by character code, `ё` as `е`, untitled last |
 | Titles | read from the tree's copy (D-014): found the moment the edit that typed them is stored |
 | Text | an index the server rebuilds page by page from the journal: a few seconds after typing pauses, at most about thirty seconds while it goes on |
-| What text | what a reader sees in each block: text blocks, code, a file's name; never a deleted block or the hidden text of a type that shows none; at most 20 000 characters of one block |
+| What text | what a reader sees in each block: text blocks, code, a picture's caption, a file's name and caption; never a deleted block or the hidden text of a type that shows none; at most 20 000 characters of one block |
 | The trash | a page in the trash, or hidden under one, is never answered; it is found again the moment it is restored |
 | An index failure | a line in the log and a retry; an edit is never refused, delayed or failed by search |
 | Limits | at most 200 characters and 10 words; at most 50 pages per answer, with how many matched in all; up to three blocks per page, each with its snippet |

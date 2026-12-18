@@ -181,3 +181,9 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/callout-icon.browser.test.ts › typing rocket then Enter sets the icon to 🚀 and closes the picker; one Ctrl+Z brings back no icon (💡 shown): Enter not picking the first hit; the write outside `structural` (Ctrl+Z taking back more than the icon, or nothing); the picker left open over the pick.
 - frontend/src/lib/editor/callout-icon.browser.test.ts › picking the icon the callout already shows records no step: the same-icon check dropped — the no-op pick stands as a step, and the first Ctrl+Z undoes nothing visible instead of the edit before it.
 - frontend/src/lib/editor/callout-icon.browser.test.ts › a read-only editor’s icon is a plain div: a click opens nothing: the `readonly` branch dropped — the picker would open over the history preview.
+- backend/crates/svc/src/assets_route_db_tests.rs › a_picture_is_served_inline_for_good: a header of the table dropped; `Content-Type` read from the upload's claim instead of the row (a png claimed `text/plain` answers text).
+- backend/crates/svc/src/assets_route_db_tests.rs › any_other_file_is_a_download: `inline` for every type (an upload claimed as HTML rides its tab and runs script).
+- backend/crates/svc/src/assets_route_db_tests.rs › a_reader_must_be_signed_in: the session check skipped (any stranger reads any upload's bytes).
+- backend/crates/svc/src/assets_route_db_tests.rs › an_unknown_or_malformed_id_is_not_found: `is_asset_id` skipped (the store is asked for `assets/../x`).
+- backend/crates/svc/src/assets_route_db_tests.rs › a_row_without_its_bytes_is_a_failure_not_an_absence: a lost object answered 404 (a store fault dressed as "no such asset").
+- backend/crates/search/src/text_tests.rs › a_pictures_caption_and_a_files_name_and_caption_are_text: image left out of the text types (every word under a picture hides from search); a file's caption ignored.
