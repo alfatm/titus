@@ -326,8 +326,10 @@ place go against what Notion and Outline do: `+` on an empty line adds another l
 **Decision:** Derived (the editor behaves as offidia's). One floating `+`/`⋮⋮` stands beside the row under the
 pointer. `+` adds a block below the row's subtree (Alt: above) and opens the slash menu in it; closed without a
 pick, the menu takes its `/` back. `⋮⋮` clicked opens the block menu: Delete, Duplicate, Move up, Move down,
-Color, Copy link to block, Move to, then the *Turn into* list with the toggle headings. *Move to* writes the
-block and what is nested under it at the end of the page picked (D-022). Pressed and moved, it drags the
+Color, Copy link to block, Move to, Turn into page, then the *Turn into* list with the toggle headings. *Move to*
+writes the block and what is nested under it at the end of the page picked (D-022). *Turn into page* makes a
+sub-page named by the block's text, writes what was nested under it there (D-022), and leaves a page block in
+its place. Pressed and moved, it drags the
 block with what is nested under it between the rows; the distance dragged sideways sets its depth, as offidia's
 does, and Escape cancels. Ctrl+/ opens the same actions
 over the caret's block under a filter input; typed text ranks them as the slash menu ranks its rows (D-017).
