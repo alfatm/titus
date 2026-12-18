@@ -241,7 +241,8 @@
 
 /* Naming and restoring (H11d): the head becomes a row of lines and buttons; the name field is offidia's
    `.xp-name` (trash-template-history.css:24-25) at header size; the note says why writes are off; and the
-   confirmation stands over the panel, its buttons reading as the panel's own `.xb`. */
+   confirmation stands over the panel — in place, in the top layer, inside `.hist-panel` — so its buttons
+   read as the panel's own `.xb` without a rule of their own. */
 .hist-head {
 	display: flex;
 	align-items: flex-start;
@@ -326,32 +327,4 @@
 	display: flex;
 	justify-content: flex-end;
 	gap: 8px;
-}
-
-/* the alert dialog stands outside `.hist-panel`: the same `.xb` look, restated for it. */
-.hist-confirm .xb {
-	flex: none;
-	border: 1px solid var(--line);
-	background: var(--bg);
-	color: inherit;
-	border-radius: 6px;
-	padding: 3px 9px;
-	font: inherit;
-	font-size: 13px;
-	cursor: pointer;
-}
-
-.hist-confirm .xb:hover {
-	background: var(--hover);
-}
-
-.hist-confirm .xb.primary {
-	background: var(--accent);
-	border-color: var(--accent);
-	color: #fff;
-}
-
-.hist-confirm .xb:disabled {
-	opacity: 0.45;
-	cursor: default;
 }

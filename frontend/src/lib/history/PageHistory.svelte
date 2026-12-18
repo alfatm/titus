@@ -71,8 +71,10 @@
 	onDestroy(release);
 
 	/**
-	 * Ctrl+Alt+H opens the panel; Ctrl+Alt+S asks to name the newest version (the same modifier rules).
-	 * Nothing runs while the panel already stands: it takes Ctrl+Alt+S as its own.
+	 * Ctrl+Alt+H opens the panel; Ctrl+Alt+S asks to name the newest version (the same modifier rules:
+	 * the modifier is Ctrl or Meta; Alt rides with it, Shift does not). The key is read as the plain
+	 * letter, never off the physical key: where AltGr arrives as Ctrl+Alt, the same key types a letter
+	 * of its own. Nothing runs while the panel already stands: it takes Ctrl+Alt+S as its own.
 	 */
 	function onWindowKeydown(event: KeyboardEvent): void {
 		if (event.isComposing || open) return;

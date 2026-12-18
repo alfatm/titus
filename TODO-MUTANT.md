@@ -50,3 +50,12 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/history/PageHistory.browser.test.ts › offers two rows whose first action opens the panel on the live title: the ⋯ losing the *Version history* row or the two trading places.
 - frontend/src/lib/history/PageHistory.browser.test.ts › offers a naming row, and Ctrl+Alt+S opens the panel on the newest name field: the request not passed to the panel (`nameRequested` never reaching `nameOnOpen`).
 - frontend/src/lib/history/PageHistory.browser.test.ts › names nothing while the page sits in the trash: `writeBlocked` not wired (the row enabled, Ctrl+Alt+S opening the panel, no blocked note).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › gives the list the focus a saved name leaves, and leaves the page edit alone: `editing = false` instead of `closeNameField()` (focus falls to `<body>` under the panel, and the next chord rides the live page).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › keeps Ctrl+Alt+S silent while the confirmation stands: the `confirming` early return dropped (the field opens under the dialog).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › toasts the cleared name when the answer holds none: `answer.name ?? name` (the toast reads *Named "Draft"* for a name the server cleared).
+- frontend/src/lib/editor/PageEditor.readonly.browser.test.ts › the live editor leaves a keystroke inside a dialog alone and answers one outside it: the open-modal check dropped (Ctrl+Z on `<body>` under an open panel undoes the page behind it).
+- frontend/src/lib/history/HistoryPanel.svelte `saveName`: `if (saving) return;` dropped (a held Enter sends two `setName`).
+- frontend/src/lib/history/HistoryPanel.svelte: `if (restoring) return;` dropped, and `|| saving` / `|| restoring` dropped from the guards and `disabled` (double calls; buttons live while a call runs).
+- frontend/src/lib/history/HistoryPanel.svelte: `restore(chosen)` / `seq: chosen.seq` instead of `pending`/`target` (no test moves the selection during the call).
+- frontend/src/lib/history/HistoryPanel.svelte: the Dialog's escape-key `onOpenChange` branch removed (only Escape inside the field is tested).
+- frontend/src/lib/history/PageHistory.svelte: the second ⋯ row's `action` replaced by `open = true`; `nameRequested = false` dropped from `onClose` (the naming request rides the next opening).

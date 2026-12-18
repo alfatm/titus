@@ -162,11 +162,17 @@
 				toast(m.history_name_cleared());
 			} else {
 				answer = await api.setName({ id, seq: version.seq, name });
-				toast(m.history_named({ name: answer.name ?? name }));
+				// The server may fold the name to blank and clear it: then its answer says so.
+				const named = answer.name ?? null;
+				if (named === null) {
+					toast(m.history_name_cleared());
+				} else {
+					toast(m.history_named({ name: named }));
+				}
 			}
 			// The answer stands for the row: its `seq` may have grown since the list loaded.
 			versions = versions.map((one) => (one.first_seq === version.first_seq ? answer : one));
-			editing = false;
+			void closeNameField(); // the list takes the focus the field leaves
 		} catch (error) {
 			refused(error, m.history_name_failed());
 		} finally {
@@ -206,7 +212,7 @@
 		const tooLong = error instanceof RpcError && error.is('version_name_too_long');
 		if (trashedNow) {
 			trashed = true;
-			editing = false;
+			void closeNameField(); // the list takes the focus the field leaves
 			toast(m.history_blocked_trashed());
 		} else if (tooLong) {
 			toast(m.history_name_too_long());
@@ -236,9 +242,9 @@
 	}
 
 	// Ctrl+Alt+S (Cmd+Alt+S on a Mac), the page's *Name current version* carried into the panel; the
-	// field's own typing keeps it silent.
+	// field's own typing and the open confirmation keep it silent.
 	function onPanelKeydown(event: KeyboardEvent): void {
-		if (event.isComposing || editing) return;
+		if (event.isComposing || editing || confirming) return;
 		const mod = event.ctrlKey || event.metaKey;
 		if (!mod || !event.altKey || event.shiftKey) return;
 		if ((event.key ?? '').toLowerCase() !== 's') return;
@@ -297,7 +303,8 @@
 <Dialog
 	bind:open={shown}
 	onOpenChange={(open, details) => {
-		// Escape lands on the name field first; this holds the panel open whichever listener is first.
+		// Escape typed inside the field is stopped by the field's own handler; this covers the field
+		// open while focus sits elsewhere — Escape then reaches the dialog, and the panel stays open.
 		if (!open && details.reason === 'escape-key' && editing) {
 			details.cancel();
 			void closeNameField();
@@ -436,7 +443,7 @@
 			}}
 		>
 			<AlertDialogBackdrop class="hist-confirm-backdrop" />
-			<AlertDialogContent class="hist-confirm" data-hist-confirm>
+			<AlertDialogContent class="hist-confirm" data-hist-confirm finalFocus="[data-hist-list]">
 				<AlertDialogTitle class="hist-confirm-title">{m.history_restore_title()}</AlertDialogTitle>
 				<AlertDialogDescription class="hist-confirm-body">{m.history_restore_body({ when })}</AlertDialogDescription>
 				<div class="hist-confirm-bar">

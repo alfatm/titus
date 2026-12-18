@@ -9,11 +9,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
-import { mount, unmount } from 'svelte';
+import { mount, tick, unmount } from 'svelte';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
+import PageEditor from '#lib/editor/PageEditor.svelte';
 import { PageModel } from '#lib/editor/model/page';
+import { PageUndo } from '#lib/editor/model/undo';
 import type { PageVersion, PageVersions } from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
 import type { HistoryApi } from './history';
@@ -547,6 +549,87 @@ describe('naming and restoring', () => {
 		await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
 		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe('Offline.');
 		expect(nameField()).toBeNull();
+	});
+
+	it('gives the list the focus a saved name leaves, and leaves the page edit alone', async () => {
+		// Catches: `editing = false` instead of `closeNameField()` (focus falls to `<body>` under the
+		// panel, and the next chord rides the live page); the editor's open-modal check dropped.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.insert({}, [{ type: 'p', html: 'Body', indent: 0 }]);
+		const undo = new PageUndo(model);
+		const pageEl = document.createElement('div');
+		document.body.append(pageEl);
+		const edApp = mount(PageEditor, { target: pageEl, props: { model, undo, pageId: 'p1' } });
+		const blocks = model.blocks().length;
+		const vs = plainFixture();
+		const setName = vi
+			.fn()
+			.mockResolvedValue(version(3, 3, new Date(vs[0]!.ended_at), { name: 'Draft' }));
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: versionUpdate('V' + input.seq)
+		}));
+		onClose = vi.fn();
+		app = mount(HistoryPanel, {
+			target: document.body,
+			props: {
+				id: 'p1',
+				title: 'Plan',
+				api: { list: vi.fn().mockResolvedValue({ versions: vs }), get, setName, restore: vi.fn() },
+				onClose
+			}
+		});
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		await expect.poll(() => rowEls().length).toBe(3);
+		await userEvent.click(nameBtn()!);
+		await expect.poll(() => nameField() !== null).toBe(true);
+		await userEvent.clear(nameField()!);
+		await userEvent.type(nameField()!, 'Draft');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => setName.mock.calls.length).toBe(1);
+		await expect.poll(() => nameField()).toBeNull();
+		const list = listEl();
+		expect(list).not.toBeNull();
+		expect(list?.contains(document.activeElement)).toBe(true);
+		// Ctrl+Z with the panel standing leaves the live page's one edit alone.
+		document.body.dispatchEvent(
+			new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'z', ctrlKey: true })
+		);
+		await tick();
+		expect(model.blocks()).toHaveLength(blocks);
+		void unmount(edApp);
+		undo.destroy();
+		doc.destroy();
+		pageEl.remove();
+	});
+
+	it('keeps Ctrl+Alt+S silent while the confirmation stands', async () => {
+		// Catches: the `confirming` early return dropped (the field opens under the dialog).
+		const vs = plainFixture();
+		await openWrites(vs);
+		await userEvent.click(rowEls()[2]!);
+		await expect.poll(() => restoreBtn() !== null).toBe(true);
+		await userEvent.click(restoreBtn()!);
+		await expect.poll(() => confirmEl() !== null).toBe(true);
+		await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
+		expect(nameField()).toBeNull();
+		expect(confirmEl()).not.toBeNull();
+	});
+
+	it('toasts the cleared name when the answer holds none', async () => {
+		// Catches: `answer.name ?? name` (the toast would read *Named "Draft"* for a name the server
+		// folded to blank and cleared).
+		const vs = plainFixture();
+		const { setName } = await openWrites(vs);
+		setName.mockResolvedValue(version(3, 3, new Date(vs[0]!.ended_at), { name: null }));
+		await userEvent.click(nameBtn()!);
+		await expect.poll(() => nameField() !== null).toBe(true);
+		await userEvent.clear(nameField()!);
+		await userEvent.type(nameField()!, 'Draft');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => setName.mock.calls.length).toBe(1);
+		expect(toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_name_cleared());
 	});
 
 	it('opens on the newest name field when asked', async () => {

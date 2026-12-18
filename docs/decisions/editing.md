@@ -240,6 +240,7 @@ right after it. A member can give a version a name; naming the newest version cl
 | A restore | a version of its own, saying which version it restored; the next edit opens a new one |
 | Someone names the newest version | it keeps the name; the next edit opens a new version |
 | Someone clears a name | the name goes; the version stays closed |
+| Two members name the same version one after the other | the later name stands; nothing checks what the list showed — Google Docs and Notion do the same, and a precondition would refuse a rename for a name nobody meant to guard |
 
 **Why:** the list reads one small table whatever the size of the history and wherever its edits are kept. The
 rhythm is Notion's, about six versions an hour of editing, so "what did it say twenty minutes ago" has an entry.
