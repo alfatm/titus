@@ -94,7 +94,7 @@ editor-keys inventory.
 | menu | offidia file(s) | lines | what it holds in offidia | Titus status | server? |
 |---|---|---|---|---|---|
 | menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys, a keyboard mode that leaves the caret in the editor, a refill in place, No results); popover, dialog, custom select and date inputs missing | no |
-| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | partial: Basic blocks, toggle headings and colours, ranked filtering, keys; block actions, media, sub-page and page link missing | sub-page: no |
+| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | partial: Basic blocks, toggle headings, colours and the media rows (Image and File done — each opens the picker at once), ranked filtering, keys, the block actions; sub-page and page link missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done but the drop onto a sidebar page | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Copy link to block, Move to, Turn into page, Turn into; Comment and the per-type rows missing | Move to and Turn into page: yes (they write into another page's document) |
 | format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | missing | no |
@@ -106,7 +106,7 @@ shown.
 | section | items | Titus |
 |---|---|---|
 | Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | partial: Sub-page and Page link missing |
-| Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | missing (Image and File are v1; the rest → catalogue) |
+| Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | Image and File done (slash rows, the picker, upload; paste); the rest → catalogue |
 | Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3 (Table and TOC are v1-sized; the rest → catalogue) |
 | Databases | Table / Board / List / Gallery / Calendar / Timeline / Chart / Form view · Full-page database · CSV import · Linked view | later → catalogue |
 

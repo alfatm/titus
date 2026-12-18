@@ -187,6 +187,7 @@
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
+	"slash_section_media": "Медиа",
 	"slash_shortcut": "Сокращение: {keys}",
 	"slash_text": "Текст",
 	"slash_text_hint": "Обычный абзац",
@@ -207,6 +208,10 @@
 	"slash_divider": "Разделитель",
 	"slash_toggle_heading": "Раскрывающийся заголовок {n}",
 	"slash_toggle_heading_hint": "Заголовок, который можно свернуть",
+	"slash_image": "Изображение",
+	"slash_image_hint": "Загрузить картинку",
+	"slash_file": "Файл",
+	"slash_file_hint": "Загрузить файл для скачивания",
 
 	"block_delete": "Удалить",
 	"block_duplicate": "Дублировать",

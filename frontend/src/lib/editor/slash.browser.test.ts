@@ -22,6 +22,16 @@ import { claimBlocks } from './move-to';
 import { PageUndo } from './model/undo';
 import type { PageOps } from './page-ops';
 
+/** The media seams, mocked for the *Media* rows (the file's other tests never touch them): the picker answers
+ * this PNG, the upload resolves to `MOCK_SRC`. */
+const MOCK_SRC = 'asset:' + 'p'.repeat(64);
+const pickMock = vi.hoisted(() => vi.fn(async () => new File(['x'], 'p.png', { type: 'image/png' })));
+vi.mock('./media/pick', () => ({ pickFile: pickMock }));
+vi.mock('./media/upload', () => ({
+	uploadAsset: vi.fn(async (file: File) => ({ src: MOCK_SRC, size: file.size, mediaType: file.type })),
+	uploadLimit: vi.fn(async () => 10_485_760)
+}));
+
 /** The open slash menu's content, or null while none stands. */
 const menuBox = (): HTMLElement | null =>
 	document.querySelector<HTMLElement>('.menu-slash[data-slot="menu-content"]');
@@ -837,6 +847,45 @@ describe('the slash menu', () => {
 				if (release !== null) release();
 				page.cleanup();
 			}
+		});
+	});
+
+	describe('the media rows', () => {
+		beforeEach(() => {
+			pickMock.mockClear();
+		});
+
+		it('/ima Enter turns the empty paragraph into an image, opens the picker and fills it: one undo brings `/ima` back', async () => {
+			// Mutation caught: the media rows placed but the picker never opened; the cut and the
+			// conversion as two steps (one undo would leave a half-cut line or a stray empty block).
+			const { ed, user, a } = await emptyP();
+			await user.keyboard('/ima');
+			await opened();
+			await user.keyboard('{Enter}');
+			await vi.waitFor(() => expect(ed.model.block(a)?.type).toBe('image'));
+			expect(pickMock).toHaveBeenCalledWith('image/*');
+			await vi.waitFor(() => expect(ed.model.block(a)?.src).toBe(MOCK_SRC));
+			ed.undo.undo(); // the upload's write is untracked; the cut and the conversion are one step
+			await vi.waitFor(() => {
+				expect(ed.model.block(a)?.type).toBe('p');
+				expect(ed.txt(a).textContent).toBe('/ima');
+			});
+		});
+
+		it('/file Enter in a written paragraph puts a file block after it, the text kept', async () => {
+			// Mutation caught: a written paragraph converted (its text hidden).
+			let a = '';
+			const ed = setup((model) => {
+				[a] = model.insert({}, [{ type: 'p', html: 'text', indent: 0 }]);
+			});
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 4);
+			await user.keyboard('/file');
+			await opened();
+			await user.keyboard('{Enter}');
+			await vi.waitFor(() => expect(shape(ed.model)).toEqual([['p', 'text', 0], ['file', '', 0]]));
+			expect(pickMock).toHaveBeenCalledWith('');
 		});
 	});
 });

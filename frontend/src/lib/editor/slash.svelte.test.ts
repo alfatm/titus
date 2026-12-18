@@ -90,6 +90,14 @@ describe('the block rows', () => {
 		expect(labels(slashEntries('zzz', () => {}, () => {}, () => {}))).toEqual([]);
 	});
 
+	it('with `media`, the Media section stands right after Basic blocks, as offidia and Notion order it', () => {
+		// Mutation caught: the Media section placed after Advanced blocks, or before Basic blocks.
+		const titles = slashEntries('', () => {}, () => {}, () => {}, false, () => {}).flatMap((entry) =>
+			isSection(entry) ? [entry.section] : []
+		);
+		expect(titles.slice(0, 3)).toEqual(['Basic blocks', 'Media', 'Advanced blocks']);
+	});
+
 	it('a row runs its kind through `pick`', () => {
 		// Mutation caught: a row wired to the wrong kind.
 		const pick = vi.fn<(kind: SlashKind) => void>();
