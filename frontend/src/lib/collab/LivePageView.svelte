@@ -110,6 +110,11 @@
 		openDocument.model = live.model;
 	});
 
+	// The server noted this open when the editor connected (D-015): Recent, here and in search, reads it again.
+	$effect(() => {
+		if (live.ready) void queryClient.invalidateQueries({ queryKey: ['recentservice', 'list'] });
+	});
+
 	// A block link's hash (`#<blockId>`), fresh from the URL or moved by a hash-only navigation: ask
 	// for the jump; the effect below reveals it, the document shown or not.
 	$effect(() => {

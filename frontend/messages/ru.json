@@ -67,6 +67,8 @@
 	"signin_error_oidc": "Вход не завершился. Попробуйте ещё раз.",
 	"signin_error_provider": "Служба входа сейчас недоступна.",
 
+	"side_section_recent": "Недавние",
+
 	"tree_section_pages": "Страницы",
 	"tree_new_page": "Новая страница",
 	"tree_add_inside": "Добавить страницу внутрь",

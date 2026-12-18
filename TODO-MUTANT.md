@@ -230,3 +230,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/emoji-menu.browser.test.ts › :fi opens the menu; Enter puts the first hit in as one step: the pick not one step (one Ctrl+Z would leave the emoji or the cut behind); the query not cut (`a :fir` would stand beside the emoji).
 - frontend/src/lib/editor/emoji-menu.browser.test.ts › the menu stays shut after a word, and closes on a space or two misses: the line-start/space rule dropped (the `:` glued to `a` would start the listening); the miss rule dropped (two misses would keep the listening, and the Backspaces to `:fi` would refill the menu).
 - frontend/src/lib/editor/emoji-menu.browser.test.ts › a peer's change to the block closes the menu: `closeEmojiIn` not called from the observer.
+- frontend/src/lib/shell/recent-section.svelte.test.ts › lists five recent pages, the open one left out, most recent first: the open page kept among the rows; the cap of five dropped.
+- frontend/src/lib/shell/recent-section.svelte.test.ts › shows nothing when the answer is empty or failed: the head rendered over no rows.
+- frontend/src/lib/shell/recent-section.svelte.test.ts › the head folds the rows and the fold outlives a remount: the fold not stored; the fold stored but not read at mount.
