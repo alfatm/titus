@@ -242,6 +242,12 @@ impl<J: Journal> Rooms<J> {
         self.limits
     }
 
+    /// The journal these rooms store through, for reads that need no room: a page's history and the page at
+    /// an edit. Every write still goes through a room.
+    pub fn journal(&self) -> &Arc<J> {
+        &self.journal
+    }
+
     /// Pages with at least one live session, for tests and diagnostics. A room whose sessions have all been
     /// closed for slowness but not yet dropped still counts: someone holds those sessions, and the room owes
     /// them a live registry entry until they do not.

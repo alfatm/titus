@@ -13,10 +13,14 @@
 //! edits ([`Session::edit`]), its presence ([`Session::presence`]) and sync requests ([`Session::sync`]), and
 //! hands back what the others did ([`Session::next`]). Dropping a session leaves the room; a room nobody is in
 //! is unloaded, because every acknowledged edit already sits in the journal. [`revert_update`] computes the
-//! one edit that makes a page's document read as it read after an earlier edit (D-092); the room calls it.
+//! one edit that makes a page's document read as it read after an earlier edit (D-020); the room calls it.
+//! [`state_at`] replays the journal's stored updates into the read-only page a version opens.
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+mod replay;
+#[cfg(test)]
+mod replay_tests;
 mod revert;
 #[cfg(test)]
 mod revert_tests;
@@ -29,6 +33,7 @@ mod wire;
 #[cfg(test)]
 mod wire_tests;
 
+pub use replay::state_at;
 pub use revert::revert_update;
 pub use room::{ConnId, Event, Limits, Refusal, Rooms, Session, SyncReply};
 pub use wire::{ClientFrame, ServerFrame, WireError};
