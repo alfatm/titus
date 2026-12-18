@@ -49,6 +49,12 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @query
         @rpc(path: "/api/pages/trash")
         @throws(codes: [])
+
+    "Pages whose title or text holds every word of the query, best first. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers nothing."
+    search(input: PageSearchInput!): PageSearchResult!
+        @query
+        @rpc(path: "/api/pages/search")
+        @throws(codes: ["not_found", "query_too_long", "limit_out_of_range"])
 }
 
 """A page: one node of the workspace tree."""
@@ -96,6 +102,45 @@ type TrashedPage {
     trashedAt: String!
 }
 
+"""What a search found."""
+type PageSearchResult {
+    "The pages found, best first: at most `limit` of them."
+    pages: [PageHit!]!
+
+    "How many pages matched in all; more than `pages` holds when the limit cut the list."
+    total: Int!
+}
+
+"""One page a search found."""
+type PageHit {
+    "The page, as the tree shows it."
+    page: Page!
+
+    "The page's title in parts, each saying whether it is a word found: the whole title, nothing cut. Empty for an untitled page."
+    titleParts: [SnippetPart!]!
+
+    "Up to three of its blocks that hold words of the query: those holding the most first, then in page order. Empty when only the title matched, or when titles alone were searched."
+    blocks: [BlockHit!]!
+}
+
+"""A block a search found words in."""
+type BlockHit {
+    "The block's id in the page's document: where to jump."
+    blockId: String!
+
+    "The stretch of the block's text around the first word found — twenty-four characters before it, ninety from it, whitespace runs as one space, an ellipsis where the text is cut — in parts, each saying whether it is a word found."
+    snippet: [SnippetPart!]!
+}
+
+"""One part of a snippet."""
+type SnippetPart {
+    "The text of this part."
+    text: String!
+
+    "Whether this part is a word the query found."
+    hit: Boolean!
+}
+
 "How to name one page."
 input PageGetInput {
     "The page's id."
@@ -133,4 +178,19 @@ input PageDeleteInput {
 input PageRestoreInput {
     "The page's id."
     id: UUID!
+}
+
+"How to search."
+input PageSearchInput {
+    "Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once."
+    query: String!
+
+    "Search the titles alone; absent means titles and text."
+    titlesOnly: Boolean
+
+    "Only this page and the pages under it; absent means everywhere."
+    underId: UUID
+
+    "How many pages to answer, one to fifty; absent means fifty."
+    limit: Int
 }

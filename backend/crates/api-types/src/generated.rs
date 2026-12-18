@@ -14,6 +14,15 @@ pub use ::treat::rpc::{Narrow, UNDECLARED_CODE_META, Undeclared, WireEnum};
 /// checked where it is declared, one [`treat::rpc::Narrow::narrow`] away.
 pub type Failure = ::treat::rpc::Failure<ErrorCode>;
 
+/// A block a search found words in.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct BlockHit {
+    /// The block's id in the page's document: where to jump.
+    pub block_id: String,
+    /// The stretch of the block's text around the first word found — twenty-four characters before it, ninety from it, whitespace runs as one space, an ellipsis where the text is cut — in parts, each saying whether it is a word found.
+    pub snippet: Vec<SnippetPart>,
+}
+
 /// The registry of every error code the Titus API can return.
 /// 
 /// `@throws(codes: ...)` may only name a value listed here, so codes cannot be invented per operation. Values go on the
@@ -54,6 +63,12 @@ pub enum ErrorCode {
     /// Refused because a version's name is longer than one hundred characters.
     #[message("version name too long")]
     version_name_too_long,
+    /// Refused because a search holds more than two hundred characters or more than ten words.
+    #[message("search too long")]
+    query_too_long,
+    /// Refused because a search asked for fewer than one page or more than fifty.
+    #[message("limit out of range")]
+    limit_out_of_range,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -138,11 +153,47 @@ pub struct PageGetInput {
     pub id: uuid::Uuid,
 }
 
+/// One page a search found.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageHit {
+    /// The page, as the tree shows it.
+    pub page: Page,
+    /// The page's title in parts, each saying whether it is a word found: the whole title, nothing cut. Empty for an untitled page.
+    pub title_parts: Vec<SnippetPart>,
+    /// Up to three of its blocks that hold words of the query: those holding the most first, then in page order. Empty when only the title matched, or when titles alone were searched.
+    pub blocks: Vec<BlockHit>,
+}
+
 /// How to bring one page out of the trash.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageRestoreInput {
     /// The page's id.
     pub id: uuid::Uuid,
+}
+
+/// How to search.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageSearchInput {
+    /// Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once.
+    pub query: String,
+    /// Search the titles alone; absent means titles and text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub titles_only: Option<bool>,
+    /// Only this page and the pages under it; absent means everywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under_id: Option<uuid::Uuid>,
+    /// How many pages to answer, one to fifty; absent means fifty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i32>,
+}
+
+/// What a search found.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageSearchResult {
+    /// The pages found, best first: at most `limit` of them.
+    pub pages: Vec<PageHit>,
+    /// How many pages matched in all; more than `pages` holds when the limit cut the list.
+    pub total: i32,
 }
 
 /// How to move a page.
@@ -235,6 +286,15 @@ pub struct PageVersions {
     pub next: Option<i32>,
 }
 
+/// One part of a snippet.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct SnippetPart {
+    /// The text of this part.
+    pub text: String,
+    /// Whether this part is a word the query found.
+    pub hit: bool,
+}
+
 /// A page in the trash, with the mark that holds it there.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct TrashedPage {
@@ -313,6 +373,16 @@ pub struct TrashedPage {
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     PagesServiceRestoreCodes := {
         #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.search` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceSearchCodes := {
+        #[code("not_found")] NotFound,
+        #[code("query_too_long")] QueryTooLong,
+        #[code("limit_out_of_range")] LimitOutOfRange,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -451,6 +521,13 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/page/version/name/set",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_search",
+            method: "POST",
+            path: "/v1/api/pages/search",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {

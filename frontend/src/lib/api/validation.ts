@@ -25,7 +25,7 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range'])
 
 /** How to make a page. */
 export const PageCreateInputSchema = z.object({
@@ -51,6 +51,18 @@ export const PageGetInputSchema = z.object({
 export const PageRestoreInputSchema = z.object({
   /** The page's id. */
   id: UUIDSchema,
+})
+
+/** How to search. */
+export const PageSearchInputSchema = z.object({
+  /** Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once. */
+  query: z.string(),
+  /** Search the titles alone; absent means titles and text. */
+  titles_only: z.boolean().nullish(),
+  /** Only this page and the pages under it; absent means everywhere. */
+  under_id: UUIDSchema.nullish(),
+  /** How many pages to answer, one to fifty; absent means fifty. */
+  limit: z.number().int().nullish(),
 })
 
 /** How to move a page. */
@@ -98,6 +110,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,
+  '/v1/api/pages/search': PageSearchInputSchema,
   '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
 }
 

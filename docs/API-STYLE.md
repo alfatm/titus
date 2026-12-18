@@ -18,8 +18,8 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
 2. **Segment 2 is the audience domain**: `instance` today; `pages` and its kinds arrive with the page tree. A domain
    is not a service: several services may mount under one domain.
 3. **Resources, not screens.** A segment names a resource, never a UI concept. The resource words so far: `page`,
-   `tree`, `trash`, `info`, `session`, `whoami`, a page's slot `place` (its parent and the sibling it stands
-   behind), a page's `version`, and a version's slot `name` (the name a member gives a version).
+   `tree`, `trash`, `search`, `info`, `session`, `whoami`, a page's slot `place` (its parent and the sibling it
+   stands behind), a page's `version`, and a version's slot `name` (the name a member gives a version).
 4. **Compound words are kebab-case** (`page-tree`): one case on the wire, since the router is case-sensitive.
 5. **A bare resource is a read; every write carries a verb** from the dictionary below.
 

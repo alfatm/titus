@@ -1,7 +1,8 @@
 //! `PagesService` (`api/pages.graphql`): the page tree carried to members. The service holds only the pool;
 //! the member behind the session arrives as the [`Caller`], and every operation runs as them — there are no
 //! permissions, everyone may do everything (D-002). The creator recorded at creation is the one thing an
-//! operation never takes from the caller's word: it is read off the session (D-012).
+//! operation never takes from the caller's word: it is read off the session (D-012). The search reads the
+//! tree's titles and the search index, and answers pages in the same shape as the tree.
 //!
 //! One wire shape for every `pages` failure: [`classify`] reads the typed [`pages::Error`] out of the report
 //! and names the registry code for it; anything underneath that no domain error explains is the server's own
@@ -9,26 +10,32 @@
 
 use crate::Caller;
 use async_trait::async_trait;
-use erris::OkOrReport;
+use erris::{OkOrReport, WrapReport};
 use generated_api::generated::{
     ApiError,
     ApiResponse,
+    BlockHit,
     ErrorCode,
     Page as WirePage,
     PageAuthor,
     PageCreateInput,
     PageDeleteInput,
     PageGetInput,
+    PageHit,
     PageRestoreInput,
+    PageSearchInput,
+    PageSearchResult,
     PageSetPlaceInput,
     PagesServiceCreateCodes,
     PagesServiceDeleteCodes,
     PagesServiceGetCodes,
     PagesServiceRestoreCodes,
+    PagesServiceSearchCodes,
     PagesServiceService,
     PagesServiceSetPlaceCodes,
     PagesServiceTrashCodes,
     PagesServiceTreeCodes,
+    SnippetPart,
     TrashedPage as WireTrashedPage,
     error,
     error_and_message,
@@ -125,6 +132,21 @@ impl PagesServiceService for Pages {
             .collect::<Result<Vec<WireTrashedPage>, ApiError<PagesServiceTrashCodes>>>()?;
         Ok(success(wire))
     }
+
+    async fn search(
+        &self,
+        _ctx: &Caller,
+        input: PageSearchInput,
+    ) -> Result<ApiResponse<PageSearchResult>, ApiError<PagesServiceSearchCodes>> {
+        let ask = search::query::Ask {
+            query: &input.query,
+            titles_only: input.titles_only.unwrap_or(false),
+            under: input.under_id.map(PageId),
+            limit: input.limit.map(i64::from),
+        };
+        let found = answered(search::query::search(&self.pool, &ask).await)?;
+        Ok(success(answered(found_to_wire(found))?))
+    }
 }
 
 /// The outcome of a `pages` call, told through the code set one operation declares: the domain refusal
@@ -143,6 +165,23 @@ where
 /// `internal_error` for everything no domain error explains — with the report said on the log, since an
 /// `internal_error` the maintainer cannot find is worse than the failure itself.
 pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
+    // A search refusal first: its own typed error, named before the tree's is even read.
+    let refused = report.unwrap_ref::<search::query::Error>();
+    match refused {
+        Some(search::query::Error::QueryTooLong) => {
+            return error_and_message(
+                ErrorCode::query_too_long,
+                "a search may hold at most 200 characters and 10 words",
+            );
+        }
+        Some(search::query::Error::LimitOutOfRange(limit)) => {
+            return error_and_message(
+                ErrorCode::limit_out_of_range,
+                format!("a search answers 1 to 50 pages, not {limit}"),
+            );
+        }
+        None => {}
+    }
     let domain = report.unwrap_ref::<pages::Error>();
     match domain {
         Some(pages::Error::NotFound(id)) => {
@@ -185,6 +224,33 @@ fn to_wire(page: pages::Page) -> erris::Result<WirePage> {
         created_by: PageAuthor { id: page.created_by.0, name: page.created_by_name },
         created_at: iso_utc(page.created_at_ms)?,
     })
+}
+
+/// One search answer, from the search's own shape to the wire's: every page through [`to_wire`], its
+/// title and block snippets as marked parts, and the total told as the wire's `Int`.
+fn found_to_wire(found: search::query::Found) -> erris::Result<PageSearchResult> {
+    let mut pages = Vec::with_capacity(found.pages.len());
+    for hit in found.pages {
+        let blocks = hit
+            .blocks
+            .into_iter()
+            .map(|block| {
+                BlockHit { block_id: block.block_id, snippet: block.snippet.into_iter().map(part_to_wire).collect() }
+            })
+            .collect();
+        pages.push(PageHit {
+            page: to_wire(hit.page)?,
+            title_parts: hit.title_parts.into_iter().map(part_to_wire).collect(),
+            blocks,
+        });
+    }
+    let total = i32::try_from(found.total).wrap_report("the total does not fit the wire's Int")?;
+    erris::Result::Ok(PageSearchResult { pages, total })
+}
+
+/// One snippet part, from the snippet's own shape to the wire's.
+fn part_to_wire(part: search::snippet::Part) -> SnippetPart {
+    SnippetPart { text: part.text, hit: part.hit }
 }
 
 /// One trash entry, from the tree's own shape to the wire's.

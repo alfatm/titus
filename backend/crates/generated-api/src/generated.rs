@@ -122,6 +122,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page.
     async fn restore(&self, ctx: &Self::Ctx, input: PageRestoreInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceRestoreCodes>>;
 
+    /// Pages whose title or text holds every word of the query, best first. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers nothing.
+    async fn search(&self, ctx: &Self::Ctx, input: PageSearchInput) -> Result<::treat::ApiResponse<PageSearchResult>, ::treat::ApiError<PagesServiceSearchCodes>>;
+
     /// Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing.
     async fn set_place(&self, ctx: &Self::Ctx, input: PageSetPlaceInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetPlaceCodes>>;
 
@@ -139,6 +142,7 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
         .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
         .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
+        .route("/v1/api/pages/search", ::axum::routing::post(pages_service_search::<S>))
         .route("/v1/api/pages/page/place/set", ::axum::routing::post(pages_service_set_place::<S>))
         .route("/v1/api/pages/trash", ::axum::routing::post(pages_service_trash::<S>))
         .route("/v1/api/pages/tree", ::axum::routing::post(pages_service_tree::<S>))
@@ -166,6 +170,12 @@ async fn pages_service_get<S: PagesServiceService>(::axum::extract::State(servic
 async fn pages_service_restore<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.restore(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_search<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.search(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 
