@@ -48,6 +48,7 @@
 	import type { BlockType, BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
+	import type { DiffMark } from './model/diff';
 
 	let {
 		model,
@@ -55,8 +56,25 @@
 		id,
 		view,
 		num,
-		readonly = false
-	}: { model: PageModel; undo: PageUndo; id: string; view: BlockView; num: number; readonly?: boolean } = $props();
+		readonly = false,
+		mark
+	}: {
+		model: PageModel;
+		undo: PageUndo;
+		id: string;
+		view: BlockView;
+		num: number;
+		readonly?: boolean;
+		/** The history's mark of what a version changed (the read-only preview); absent, no mark. */
+		mark?: DiffMark;
+	} = $props();
+
+	/** The tooltip of a marked block (offidia's `DIFF_LABEL`). */
+	const MARK_TITLE: Record<DiffMark, () => string> = {
+		add: m.history_diff_block_add,
+		del: m.history_diff_block_del,
+		chg: m.history_diff_block_chg
+	};
 
 	let txt = $state<HTMLDivElement | null>(null);
 	/** The caret of the input currently arriving, taken by its `beforeinput` (offidia's `preInput`). */
@@ -301,6 +319,10 @@
 	class:done={view.type === 'todo' && view.checked === true}
 	class:open={isToggle && (readonly || view.open === true)}
 	class:wrap={isCode && view.wrap === true}
+	class:d-add={mark === 'add'}
+	class:d-del={mark === 'del'}
+	class:d-chg={mark === 'chg'}
+	title={mark === undefined ? undefined : MARK_TITLE[mark]()}
 	style="--indent:{view.indent}"
 	style:--tc={paint.fg === undefined ? undefined : 'var(--t-' + paint.fg + ')'}
 	style:--bgc={paint.bg === undefined ? undefined : 'var(--b-' + paint.bg + ')'}

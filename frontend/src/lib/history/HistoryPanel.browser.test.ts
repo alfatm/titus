@@ -244,25 +244,54 @@ describe('the history panel', () => {
 			prev()?.querySelector<HTMLElement>('[data-edit="title"]')?.textContent ?? undefined;
 		const fetchedSeqs = (): number[] => get.mock.calls.map((call) => (call[0] as { seq: number }).seq);
 
-		// The newest row's version arrives after the settle and is drawn read-only in the preview box.
+		// The newest row's version arrives after the settle and is drawn read-only in the preview box:
+		// its read and its base's (edit 3), two calls.
 		expect(get).not.toHaveBeenCalled();
 		await expect.poll(() => prevTitle()).toBe('V4');
 		expect(get.mock.calls[0]?.[0]).toEqual({ id: 'p1', seq: 4 });
 		expect(prev()?.querySelector('[data-edit="title"]')?.getAttribute('contenteditable')).toBe('false');
 		expect(prev()?.querySelector('.blk')).not.toBeNull();
-		expect(get).toHaveBeenCalledTimes(1);
+		expect(get).toHaveBeenCalledTimes(2);
 
 		// The selection moves: the new row's version comes after a settle of its own.
 		await userEvent.keyboard('{ArrowDown}');
 		await expect.poll(() => selectedRow()).toBe(1);
 		await expect.poll(() => prevTitle()).toBe('V3');
 
-		// Rows crossed inside one settle are never fetched: only the last row reached is.
+		// Rows crossed inside one settle are never fetched: only the last row reached is. Edit 2 was
+		// read once, as row 1's base — row 2's own version never is.
 		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
 		await expect.poll(() => selectedRow()).toBe(3);
 		await expect.poll(() => prevTitle()).toBe('V1');
 		await wait(250);
-		expect(fetchedSeqs().filter((seq) => seq === 2)).toHaveLength(0);
+		expect(fetchedSeqs().filter((seq) => seq === 2)).toHaveLength(1);
+	});
+
+	it('reads each chosen version with the edit before its version', async () => {
+		// Catches: the base taken from the wrong neighbour (the newer row).
+		const now = new Date();
+		const day = (back: number, hour: number): Date =>
+			new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, hour, 0);
+		const vs = [version(12, 5, day(0, 10)), version(1, 1, day(1, 8))];
+		const list = vi.fn().mockResolvedValue({ versions: vs });
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: versionUpdate('V' + input.seq)
+		}));
+		onClose = vi.fn();
+		app = mount(HistoryPanel, {
+			target: document.body,
+			props: { id: 'p1', title: 'Plan', api: { list, get, setName: vi.fn(), restore: vi.fn() }, onClose }
+		});
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		const fetchedSeqs = (): number[] => get.mock.calls.map((call) => (call[0] as { seq: number }).seq);
+		// Row 0: a version starting at edit 5 — the version before it closed at edit 4.
+		await expect.poll(() => fetchedSeqs()).toEqual([12, 4]);
+		await userEvent.click(rowEls()[1]!);
+		await expect.poll(() => selectedRow()).toBe(1);
+		await expect.poll(() => fetchedSeqs()).toEqual([12, 4, 1]);
+		await wait(250);
+		expect(fetchedSeqs()).toEqual([12, 4, 1]); // the page's first version reads alone
 	});
 
 	it('closes by Escape and by the button, calling onClose once', async () => {

@@ -16,7 +16,8 @@
 	else into a fresh `p` opened above it, one structural step; and ArrowDown at the title's end follows
 	to the first block that shows an editable, opening one when the page has none — a simplification of
 	offidia's last-line test that lane E1c replaces with real arrow navigation. With `readonly` the title
-	cannot change (the history preview).
+	cannot change (the history preview), and `diff` can carry the history's mark of what a version
+	changed of it — a bar beside the title and a tooltip naming what it was.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -28,8 +29,25 @@
 	import { TEXT_TYPES } from './model/schema';
 	import { getEditorNav } from './nav';
 	import { caretAtEnd, caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
+	import type { TitleDiff } from './model/diff';
 
-	let { model, undo, readonly = false }: { model: PageModel; undo: PageUndo; readonly?: boolean } = $props();
+	let {
+		model,
+		undo,
+		readonly = false,
+		diff
+	}: { model: PageModel; undo: PageUndo; readonly?: boolean; diff?: TitleDiff } = $props();
+
+	/** The tooltip of the mark: what the title was in the version before (offidia's `DIFF_LABEL` reading). */
+	const titleHint = $derived(
+		diff === undefined || diff.mark === null
+			? undefined
+			: diff.mark === 'add'
+				? m.history_diff_title_add()
+				: m.history_diff_title_was({
+						title: (diff.icon === null ? '' : diff.icon + ' ') + (diff.title === '' ? '—' : diff.title)
+					})
+	);
 
 	let el = $state<HTMLHeadingElement | null>(null);
 
@@ -153,6 +171,9 @@
 
 <h1
 	class="page-title"
+	class:d-add={diff?.mark === 'add'}
+	class:d-chg={diff?.mark === 'chg'}
+	title={titleHint}
 	bind:this={el}
 	data-edit="title"
 	data-ph={m.editor_ph_title()}

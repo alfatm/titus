@@ -8,6 +8,7 @@ import type { PageVersion } from '#lib/api/generated';
 import * as m from '#lib/paraglide/messages.js';
 import {
 	authorsLine,
+	baseSeq,
 	dayKey,
 	groupByDay,
 	headLines,
@@ -127,6 +128,12 @@ describe('the version labels', () => {
 		const head = headLines(named, [named], now, 'en');
 		expect(head.main).toBe('Draft');
 		expect(head.sub.startsWith(versionStamp(ended.toISOString(), now, 'en'))).toBe(true);
+	});
+
+	it('gives the edit a version is compared with', () => {
+		// Catches: `seq - 1` (an edit inside the version itself); 0 sent for the first version.
+		expect(baseSeq(version(1, 1, new Date(2026, 11, 18, 9, 0)))).toBeNull();
+		expect(baseSeq(version(12, 8, new Date(2026, 11, 18, 10, 0)))).toBe(7);
 	});
 
 	it('says when naming and restoring are off', () => {

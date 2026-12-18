@@ -76,3 +76,17 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/history/HistoryPanel.svelte: `restore(chosen)` / `seq: chosen.seq` instead of `pending`/`target` (no test moves the selection during the call).
 - frontend/src/lib/history/HistoryPanel.svelte: the Dialog's escape-key `onOpenChange` branch removed (only Escape inside the field is tested).
 - frontend/src/lib/history/PageHistory.svelte: the second ⋯ row's `action` replaced by `open = true`; `nameRequested = false` dropped from `onClose` (the naming request rides the next opening).
+- frontend/src/lib/editor/model/diff.test.ts › marks the later page against the earlier one, with the removed blocks slotted where they stood: removed blocks appended at the end of the merged list.
+- frontend/src/lib/editor/model/diff.test.ts › marks the later page against the earlier one, with the removed blocks slotted where they stood: `chg` taken from one side instead of comparing both.
+- frontend/src/lib/editor/model/diff.test.ts › marks the later page against the earlier one, with the removed blocks slotted where they stood: the arguments read the other way round (`diffBlocks(before, after)` — `x` would be `del`).
+- frontend/src/lib/editor/model/diff.test.ts › marks a move nothing, and the signature reads only the content: `pos` or `open` kept in `blockSig`'s content.
+- frontend/src/lib/editor/model/diff.test.ts › marks every block add against an empty base: an empty `before` taken as "nothing to compare" (no marks).
+- frontend/src/lib/history/history.svelte.test.ts › gives the edit a version is compared with: `seq - 1` instead of `first_seq - 1`; 0 sent for the first version.
+- frontend/src/lib/history/compare.svelte.test.ts › marks the version against the base, with each removed block written back where it stood: the removed block placed at the end; the marks read against the wrong side.
+- frontend/src/lib/history/compare.svelte.test.ts › reads the first version, an equal base, an icon-only change, and a removal at the very top: the first version unmarked; the icon ignored in the title diff; the top anchor missing (a removal before every block anchored at the end).
+- frontend/src/lib/editor/PageEditor.readonly.browser.test.ts › carries the history's marks: a bar and a tooltip per marked block, the title's against the version before: the mark read from the wrong id; the title's tooltip missing the icon.
+- frontend/src/lib/history/VersionView.browser.test.ts › shows what the version changed against its base: two reads, the legend and the marks — and off switches them off: the base not read; a rebuild fetching again; marks left after switching off.
+- frontend/src/lib/history/VersionView.browser.test.ts › reads the first version alone and an equal base unmarked, and aborts both reads on leaving: the first version unmarked; a read left running (the shared signal not aborted).
+- frontend/src/lib/history/VersionView.browser.test.ts › draws the version unmarked when the base fails, and Try again reads both again: a failed base drawn as the first version (every block painted as added).
+- frontend/src/lib/history/VersionView.browser.test.ts › keeps a coloured block readable under the mark in both themes: an opaque ground covering the block's colour; a mark that changes the text colour; offidia's 0.7 fade.
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › reads each chosen version with the edit before its version: the base taken from the wrong neighbour (the newer row).

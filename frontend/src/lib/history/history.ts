@@ -53,6 +53,12 @@ export function writeBlocked(status: CollabStatus): string | null {
 	}
 }
 
+/** The edit a version is compared with: the last edit before its first, which closes the version before it (a
+ * version is a run of consecutive edits, D-019); null for the page's first version, which has nothing before it. */
+export function baseSeq(version: PageVersion): number | null {
+	return version.first_seq > 1 ? version.first_seq - 1 : null;
+}
+
 /** A loaded version and its place in the loaded list (what the selection indexes). */
 export interface VersionRow {
 	version: PageVersion;
