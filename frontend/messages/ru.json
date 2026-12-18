@@ -72,6 +72,10 @@
 
 	"toast_link_copied": "Ссылка на страницу скопирована.",
 	"toast_block_link_copied": "Ссылка на блок скопирована.",
+	"toast_moved_to": "Перемещено на страницу «{title}»",
+	"toast_move_gone": "Этой страницы больше нет.",
+	"toast_move_too_large": "Слишком много, чтобы переместить за раз.",
+	"toast_move_failed": "Не удалось переместить блоки.",
 	"toast_copy_failed": "Не удалось скопировать.",
 	"toast_trashed_one": "Страница «{title}» перемещена в корзину",
 	"toast_trashed_more": "Страница «{title}» и ещё {n} перемещены в корзину",
@@ -129,6 +133,12 @@
 	"block_command_placeholder": "Найти команду блока…",
 	"block_command_label": "Команды блока",
 	"block_section_actions": "Действия",
+	"block_move_to": "Переместить в",
+	"block_move_to_hint": "На другую страницу",
+	"move_to_section": "Переместить блок в",
+	"move_to_placeholder": "Найти страницу",
+	"move_to_label": "Страница для перемещения",
+	"move_to_none": "Нет страниц для перемещения",
 
 	"gutter_add": "Щелчок: добавить блок ниже\nAlt+щелчок: добавить выше",
 	"gutter_handle": "Перетащите, чтобы переместить\nЩёлкните, чтобы открыть меню",

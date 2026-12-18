@@ -29,12 +29,25 @@
 	import Title from './Title.svelte';
 	import { setCaret } from './caret';
 	import type { PageModel } from './model/page';
+	import type { PageOps } from './page-ops';
 	import type { BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 
-	let { model, undo, pageId, readonly = false }: { model: PageModel; undo: PageUndo; pageId: string; readonly?: boolean } =
+	let {
+		model,
+		undo,
+		pageId,
+		readonly = false,
+		ops = null,
+	}: {
+		model: PageModel;
+		undo: PageUndo;
+		pageId: string;
+		readonly?: boolean;
+		ops?: PageOps | null;
+	} =
 		$props();
 
 	let root = $state<HTMLDivElement | null>(null);
@@ -85,12 +98,14 @@
 	 * hidden subtree is skipped exactly as it is on screen; the editable is looked up under this
 	 * editor's `root`, never on the whole document; `focus` flushes first — a change that re-
 	 * creates or un-hides a block must have its editable in the DOM before the lookup — then puts the
-	 * caret by the same `data-edit` key the undo restore uses. `pageId` is bound to the initial prop, like
-	 * the observer above: one editor instance per page.
+	 * caret by the same `data-edit` key the undo restore uses. `pageId` and `ops` are bound to the initial
+	 * props, like the observer above: one editor instance per page.
 	 */
 	const nav: EditorNav = {
 		// svelte-ignore state_referenced_locally
 		pageId,
+		// svelte-ignore state_referenced_locally
+		ops,
 		neighbor: (id: string, dir: -1 | 1): string | undefined => {
 			const i = rows.findIndex((row) => row.view.id === id);
 			return i < 0 ? undefined : rows[i + dir]?.view.id;

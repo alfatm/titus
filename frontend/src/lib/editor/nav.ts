@@ -5,9 +5,13 @@
 
 import { getContext, setContext } from 'svelte';
 
+import type { PageOps } from './page-ops';
+
 export interface EditorNav {
 	/** The id of the page this editor edits. */
 	pageId: string;
+	/** The pages around this one, or null: no move between pages. */
+	ops: PageOps | null;
 	/** The block rendered just before (`-1`) or after (`1`) `id`, skipping blocks hidden under a closed
 	 * toggle; undefined at either end of the page. */
 	neighbor(id: string, dir: -1 | 1): string | undefined;

@@ -140,6 +140,27 @@ function htmlOf(m: YBlock): Y.Text {
 	return fresh;
 }
 
+/** A block as another page's room writes it (D-022): type, depth, its stored text and its fields; no id, no pos. */
+export interface BlockData {
+	type: BlockType;
+	indent: number;
+	/** The shared text exactly as stored (inline HTML, or a code block's escaped text). */
+	html: string;
+	checked?: boolean;
+	open?: boolean;
+	toggle?: boolean;
+	wrap?: boolean;
+	lang?: string;
+	icon?: string;
+	color?: string;
+	src?: string;
+	name?: string;
+	align?: string;
+	page?: string;
+	size?: number;
+	width?: number;
+}
+
 export class PageModel {
 	readonly doc: Y.Doc;
 	private readonly blocksMap: YBlocks;
@@ -173,6 +194,30 @@ export class PageModel {
 		const order = this.sorted();
 		const i = order.findIndex((b) => b.id === id);
 		return i < 0 ? -1 : subtreeEndOf(order, i);
+	}
+
+	/**
+	 * The live blocks `ids` stand for, each with its whole subtree, in page order (an id inside another's
+	 * subtree is taken once): their stored text and the fields `BlockView` reads, the depths less the first
+	 * block's (offidia's `moveBlocksToPage`), never below 0. The `html` is the block's `Y.Text` as stored,
+	 * read with `toString()` and never through the sanitiser; the other fields come from the validated view.
+	 */
+	blockData(ids: readonly string[]): BlockData[] {
+		const chosen = new Set(ids);
+		const order = this.sorted();
+		const out: BlockData[] = [];
+		let covered = 0;
+		let base = 0;
+		order.forEach((entry, i) => {
+			const inside = i < covered; // a member of a head already taken: emitted once, at its place
+			if (!inside && !chosen.has(entry.id)) return;
+			if (!inside) {
+				if (out.length === 0) base = entry.indent;
+				covered = subtreeEndOf(order, i);
+			}
+			out.push(this.dataOf(entry.id, Math.max(0, entry.indent - base)));
+		});
+		return out;
 	}
 
 	title(): string {
@@ -572,6 +617,32 @@ export class PageModel {
 			t = e;
 		}
 		return all;
+	}
+
+	/** One live block as another page's room takes it: its `Y.Text` verbatim, and every defined field of the
+	 * validated view. Runs for `blockData`, where the block is live by construction. */
+	private dataOf(id: string, indent: number): BlockData {
+		const m = this.blocksMap.get(id);
+		const html = m instanceof Y.Map ? m.get('html') : undefined;
+		const view = this.view(id);
+		const data: BlockData = {
+			type: view.type,
+			indent,
+			html: html instanceof Y.Text ? html.toString() : ''
+		};
+		for (const key of ['checked', 'open', 'toggle', 'wrap'] as const) {
+			const v = view[key];
+			if (v !== undefined) data[key] = v;
+		}
+		for (const key of ['lang', 'icon', 'color', 'src', 'name', 'align', 'page'] as const) {
+			const v = view[key];
+			if (v !== undefined) data[key] = v;
+		}
+		for (const key of ['size', 'width'] as const) {
+			const v = view[key];
+			if (v !== undefined) data[key] = v;
+		}
+		return data;
 	}
 
 	private view(id: string): BlockView {

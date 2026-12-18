@@ -1,0 +1,97 @@
+/**
+ * The client project (see `vitest.config.ts`): the live page's `PageOps` over a stubbed `fetch`, as
+ * `api/index.test.ts` stubs it — the client binds `globalThis.fetch` when built, so each call imports
+ * `./page-ops` afresh over its own stub. The tree answer and the `createBlocks` envelope are the fake
+ * server's; no real server is called. Each test names in a comment the mutation it catches.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { BlockData } from '#lib/editor/model/page';
+
+function jsonResponse(body: unknown): Response {
+	return { ok: true, status: 200, json: async () => body } as Response;
+}
+
+/** `livePageOps(openId)` over a fresh client bound to `fetch`. */
+async function opsOver(fetch: typeof globalThis.fetch, openId: string) {
+	vi.resetModules();
+	vi.stubGlobal('fetch', fetch);
+	const mod = await import('./page-ops');
+	return mod.livePageOps(openId);
+}
+
+/** A page id the input schema takes (it validates the id as a GUID before `fetch` is reached). */
+const T = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a01';
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe('livePageOps', () => {
+	it('targets: every standing page but the open one, in the tree’s order, the parent’s title as hint', async () => {
+		// Mutations caught: the open page offered; the order not the tree’s (a plain list of the answer
+		// would give T, S, R here); the parent hint missing or taken from the wrong page.
+		const pages = [
+			{ id: 'S', parent_id: 'R', title: 'Child', position: 'a0' },
+			{ id: 'T', parent_id: 'R', title: 'Other', position: 'a1' },
+			{ id: 'R', title: 'Root', position: 'a', icon: '🌿' }
+		];
+		const ops = await opsOver(
+			async (input) => {
+				expect(String(input)).toBe('/v1/api/pages/tree');
+				return jsonResponse({ data: pages });
+			},
+			'S'
+		);
+		expect(await ops.targets()).toEqual([
+			{ id: 'R', title: 'Root', icon: '🌿', parentTitle: '' },
+			{ id: 'T', title: 'Other', icon: null, parentTitle: 'Root' }
+		]);
+	});
+
+	it('append reads the answer: the stored count, a gone refusal, a too-large refusal, a failed call', async () => {
+		// Mutations caught: a refusal read as success; the page_trashed or blocks_too_large code read
+		// as a plain failure; the title dropped on its way to the input.
+		const blocks: BlockData[] = [{ type: 'p', indent: 0, html: 'X' }];
+		let body: string = '';
+		const stored = await opsOver(
+			async (_input, init) => {
+				expect(String(_input)).toBe('/v1/api/pages/page/blocks/create');
+				body = String(init?.body);
+				return jsonResponse({ data: { count: 2 } });
+			},
+			'S'
+		);
+		expect(await stored.append(T, blocks, 'A name')).toEqual({ ok: true, count: 2 });
+		const sent = JSON.parse(body) as { id: string; title: string; blocks: BlockData[] };
+		expect(sent.id).toBe(T);
+		expect(sent.title).toBe('A name');
+		expect(sent.blocks).toEqual(blocks);
+
+		const trashed = await opsOver(
+			async () => jsonResponse({ errors: [{ code: 'page_trashed', message: 'in the trash' }] }),
+			'S'
+		);
+		expect(await trashed.append(T, blocks)).toEqual({ ok: false, reason: 'gone' });
+
+		const missing = await opsOver(
+			async () => jsonResponse({ errors: [{ code: 'not_found', message: 'no page' }] }),
+			'S'
+		);
+		expect(await missing.append(T, blocks)).toEqual({ ok: false, reason: 'gone' });
+
+		const large = await opsOver(
+			async () => jsonResponse({ errors: [{ code: 'blocks_too_large', message: 'past the limit' }] }),
+			'S'
+		);
+		expect(await large.append(T, blocks)).toEqual({ ok: false, reason: 'too-large' });
+
+		const dropped = await opsOver(
+			async () => {
+				throw new TypeError('network down');
+			},
+			'S'
+		);
+		expect(await dropped.append(T, blocks)).toEqual({ ok: false, reason: 'failed' });
+	});
+});

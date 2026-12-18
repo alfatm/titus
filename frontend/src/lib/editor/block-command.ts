@@ -1,7 +1,7 @@
 // offidia's block command (ui-block-command.js) over the caret's block until there is a block selection;
 // its rows are the block menu's actions (G3A), ranked by the slash menu's rule (D-017) under the filter
 // input (G3C's `menu-filter.ts`). *Turn into*, *Actions*, *Text color*, *Background color* — offidia's
-// order, without Comment, Move to, Turn into page and the image and code rows, which come with their lanes.
+// order, without Comment, Turn into page and the image and code rows, which come with their lanes.
 
 import * as m from '#lib/paraglide/messages.js';
 import { openFilterMenu } from '#lib/ui/menu-filter';
@@ -28,13 +28,17 @@ export function blockCommandSections(
 		if (plan !== null) runPlan(ctx, before, plan);
 	};
 	const rows = actionRows(ctx, ids, pageId, before);
+	const ops = ctx.nav.ops;
 	const colors = colorSection((color) => run(planPaint(ctx, ids, color))).rows;
 	return [
 		{
 			title: m.block_turn_into(),
 			rows: turnRows(currentKind(ctx, ids), (kind) => run(planTurn(ctx, ids, kind)))
 		},
-		{ title: m.block_section_actions(), rows: [rows.delete, rows.duplicate, rows.up, rows.down, rows.link] },
+		{
+			title: m.block_section_actions(),
+			rows: [rows.delete, rows.duplicate, rows.up, rows.down, rows.link, ...(ops === null ? [] : [rows.moveto])]
+		},
 		{ title: m.color_hint_text(), rows: colors.slice(0, COLOR_NAMES.length + 1) },
 		{ title: m.color_hint_background(), rows: colors.slice(COLOR_NAMES.length + 1) }
 	];
