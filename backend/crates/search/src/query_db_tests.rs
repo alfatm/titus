@@ -425,6 +425,37 @@ async fn a_date_window_reads_the_field_asked() -> erris::Result<()> {
     Ok(())
 }
 
+/// Mutation this catches: the creation answered for an indexed page; the column read from the wrong CTE.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_hit_tells_its_last_edit_or_its_creation() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+
+    // An indexed page: its `edited_at` stands at this moment, later than the other page's creation.
+    let dec_10 = midnight(pool, "2026-12-10").await?;
+    let edited = PageId::generate();
+    tree_page(pool, edited, "moment one", None, false, author).await?;
+    mark_indexed(pool, edited, Some(dec_10)).await?;
+    // No index row: its own creation is its last edit, and the hit tells that.
+    let jan = midnight(pool, "2026-01-01").await?;
+    let born = PageId::generate();
+    tree_page(pool, born, "moment two", None, false, author).await?;
+    set_created(pool, born, jan).await?;
+
+    let ask = Ask { query: "moment", ..Ask::default() };
+    let found = query::search(pool, &ask).await?;
+    be::eq!(found.total, 2, "both titled pages answer")?;
+    let hit = first_page(&found)?;
+    be::eq!(hit.page.id, edited, "the later moment leads")?;
+    be::eq!(hit.edited_at_ms, dec_10, "the indexed page tells the moment the index read, not its creation")?;
+    let born_hit = be::some!(found.pages.get(1), "the page with no index row answers second")?;
+    be::eq!(born_hit.page.id, born, "and it is the page without the index row")?;
+    be::eq!(born_hit.edited_at_ms, jan, "its creation stands in as its last edit")?;
+    Ok(())
+}
+
 /// Mutation this catches: the empty query still answering nothing; a trashed page listed; blocks searched
 /// with no word.
 #[tokio::test]

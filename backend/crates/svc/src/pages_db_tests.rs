@@ -493,7 +493,8 @@ async fn the_page_answers_the_trees_icon_copy() -> erris::Result<()> {
 /// answers by id with its title in marked parts and its block with a marked snippet.
 ///
 /// Mutation this catches: a wire name wrong (the dialog could read neither the parts nor the block id);
-/// blocks or title marks dropped from the answer.
+/// blocks or title marks dropped from the answer; `editedAt` missing on the wire, or told from a moment
+/// other than the one the search reads.
 #[tokio::test]
 #[ignore = "database"]
 async fn search_walks_the_wire() -> erris::Result<()> {
@@ -550,6 +551,14 @@ async fn search_walks_the_wire() -> erris::Result<()> {
             {"text": " here", "hit": false}
         ])),
         "with the word marked in its snippet"
+    )?;
+    // The index row carries no edit, so the edited moment the sort and window read is the page's creation.
+    let edited_at = be::some!(hit.get("edited_at").and_then(Value::as_str), "the hit tells its edited moment: {hit}")?;
+    be::sure!(edited_at.ends_with('Z'), "as a moment written to the millisecond: {edited_at}")?;
+    be::eq!(
+        edited_at,
+        text(page, "created_at").as_str(),
+        "with no edit in the index, the page's own creation answers"
     )?;
     Ok(())
 }
