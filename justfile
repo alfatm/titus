@@ -66,6 +66,11 @@ test-s3-up:
 test-s3-down:
     docker compose --profile test rm -f -s s3-test s3-test-init
 
+# Fill the development database with the demo workspace (dev and dev2, a page tree with content); a second run changes nothing.
+seed: services-up
+    cargo run -q -p server -- migrate up
+    cargo run -q -p seed
+
 # Start the development database and wait until its healthcheck answers.
 db-up:
     docker compose up -d --wait postgres

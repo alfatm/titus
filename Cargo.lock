@@ -2507,6 +2507,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "seed"
+version = "0.1.0"
+dependencies = [
+ "auth",
+ "db",
+ "erris",
+ "journal",
+ "model",
+ "oidc",
+ "pages",
+ "s3store",
+ "serde",
+ "serde_json",
+ "server",
+ "sqlx",
+ "testkit",
+ "tokio",
+ "uuid",
+ "yrs",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
