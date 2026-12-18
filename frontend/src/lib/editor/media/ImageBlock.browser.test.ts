@@ -29,6 +29,11 @@ vi.mock('./upload', () => ({ uploadAsset: mocks.uploadAsset, uploadLimit: mocks.
 const PNG =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
+/** A 100×1 png as a `data:` URL: the known natural width the resize drags start from (wide enough that
+ * a +40px drag stays above the 60px floor). */
+const WIDE_PNG =
+	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAABCAAAAAANsFRhAAAAcElEQVR4AQFlAJr/AICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDd7DIBtlYRuwAAAABJRU5ErkJggg==';
+
 /** The pill's buttons in order: align left, centre, right, Download, Replace. */
 const pillButtons = (container: HTMLElement, id: string): NodeListOf<HTMLButtonElement> =>
 	container.querySelectorAll<HTMLButtonElement>(`.blk[data-id="${id}"] .img-tools button`);
@@ -185,6 +190,110 @@ describe('ImageBlock', () => {
 			const buttons = pillButtons(container, shown as string);
 			expect(buttons).toHaveLength(1);
 			expect(buttons[0]!.getAttribute('aria-label')).toBe(m.media_download());
+		} finally {
+			void unmount(app);
+			undo.destroy();
+			doc.destroy();
+			container.remove();
+		}
+	});
+
+	it('a drag of the right handle writes the width as one undo step on release', async () => {
+		// Mutation caught: nothing written at release — the drag stays a line no peer and no undo ever
+		// sees; one step per move — every pixel of the drag its own Ctrl+Z.
+		let id = '';
+		const ed = setup((model) => {
+			// left-placed: the drag grows the picture on the held side only, +40px for a +40px travel
+			const [img] = model.insert({}, [{ type: 'image', indent: 0, html: '', src: WIDE_PNG, align: 'left' }]);
+			id = img as string;
+		});
+		ed.container.style.width = '640px'; // the fixed column the drag is clamped to
+		await tick();
+		const frame = ed.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] .img-frame`);
+		expect(frame).not.toBeNull();
+		// the picture loads for itself (a data: URL); the frame takes its known natural width once it has
+		await vi.waitFor(() => expect(Math.round(frame!.getBoundingClientRect().width)).toBe(100));
+		const w0 = 100;
+		const handle = ed.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] .img-rs.r`);
+		expect(handle).not.toBeNull();
+		handle!.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 300, bubbles: true }));
+		await tick();
+		expect(frame!.classList.contains('resizing')).toBe(true);
+		expect(document.body.classList.contains('img-resizing')).toBe(true);
+		window.dispatchEvent(new PointerEvent('pointermove', { clientX: 340, bubbles: true }));
+		await tick();
+		expect(frame!.style.width).toBe(`${w0 + 40}px`);
+		expect(frame!.querySelector('.img-size')?.textContent).toBe(`${w0 + 40}px`);
+		expect(ed.model.block(id)?.width).toBeUndefined(); // the model waits for the release
+		window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+		await tick();
+		expect(frame!.classList.contains('resizing')).toBe(false);
+		expect(document.body.classList.contains('img-resizing')).toBe(false);
+		expect(ed.model.block(id)?.width).toBe(w0 + 40);
+		expect(frame!.style.width).toBe(`${w0 + 40}px`); // the model's width now, the same one
+		ed.undo.undo();
+		await tick();
+		expect(ed.model.block(id)?.width).toBeUndefined();
+		expect(frame!.style.width).toBe('');
+	});
+
+	it('Escape takes the drag back: nothing written, no step, the frame at its first width', async () => {
+		// Mutation caught: Escape ignored — the drag written anyway, a step nobody asked for.
+		let id = '';
+		const ed = setup((model) => {
+			const [img] = model.insert({}, [{ type: 'image', indent: 0, html: '', src: WIDE_PNG, align: 'left' }]);
+			id = img as string;
+		});
+		ed.container.style.width = '640px'; // the fixed column the drag is clamped to
+		await tick();
+		const frame = ed.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] .img-frame`);
+		await vi.waitFor(() => expect(Math.round(frame!.getBoundingClientRect().width)).toBe(100));
+		const w0 = 100; // the picture's known natural width
+		const handle = ed.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] .img-rs.r`);
+		handle!.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 300, bubbles: true }));
+		window.dispatchEvent(new PointerEvent('pointermove', { clientX: 340, bubbles: true }));
+		await tick();
+		expect(frame!.style.width).toBe(`${w0 + 40}px`);
+		window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+		await tick();
+		expect(frame!.style.width).toBe('');
+		expect(frame!.classList.contains('resizing')).toBe(false);
+		expect(document.body.classList.contains('img-resizing')).toBe(false);
+		expect(ed.model.block(id)?.width).toBeUndefined();
+		expect(ed.undo.canUndo()).toBe(false);
+	});
+
+	it('a press and release without moving records no step', async () => {
+		// Mutation caught: a no-op resize recorded — an undo step that takes back nothing.
+		let id = '';
+		const ed = setup((model) => {
+			const [img] = model.insert({}, [{ type: 'image', indent: 0, html: '', src: PNG }]);
+			id = img as string;
+		});
+		await tick();
+		expect(ed.undo.canUndo()).toBe(false); // a fresh page
+		const frame = ed.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] .img-frame`);
+		const handle = ed.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] .img-rs.r`);
+		handle!.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 300, bubbles: true }));
+		window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+		await tick();
+		expect(ed.undo.canUndo()).toBe(false);
+		expect(ed.model.block(id)?.width).toBeUndefined();
+		expect(frame!.style.width).toBe('');
+	});
+
+	it('the read-only preview draws no resize handles', async () => {
+		// Mutation caught: handles in the history preview — a page that cannot change offering a drag.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const [shown] = model.insert({}, [{ type: 'image', indent: 0, html: '', src: PNG }]);
+		const undo = new PageUndo(model);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', readonly: true } });
+		try {
+			await tick();
+			expect(container.querySelector(`.blk[data-id="${shown}"] .img-rs`)).toBeNull();
 		} finally {
 			void unmount(app);
 			undo.destroy();

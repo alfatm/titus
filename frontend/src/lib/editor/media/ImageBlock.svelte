@@ -5,8 +5,8 @@
 	An empty block offers to add one; a `src` that is not one of the safe forms, or a picture that fails to
 	load, says so instead of showing a broken icon. Under the frame sits the block's own shared text as its
 	caption (D-026), in the `figcaption` offidia gives it: `Block.svelte` owns the editable and hands it in
-	as `caption`, and `onCaption` is the pill's ask for one. Resize (M11) and full screen (M12) come next;
-	the pill leaves room for them.
+	as `caption`, and `onCaption` is the pill's ask for one. The frame's two dark edge handles drag the
+	picture's width (M11) — one undo step on release, Escape takes the drag back; full screen (M12) comes next.
 -->
 <script lang="ts">
 	import { AlignCenterHorizontal, AlignEndHorizontal, AlignStartHorizontal, Captions, Download, ImagePlus, Replace } from '@lucide/svelte';
@@ -19,6 +19,7 @@
 	import type { PageUndo } from '../model/undo';
 	import { downloadUrl } from './download';
 	import { pickFile } from './pick';
+	import { resizedWidth } from './resize';
 	import { mediaUrl } from './src';
 	import UploadNote from './UploadNote.svelte';
 	import { uploads } from './uploads.svelte';
@@ -89,6 +90,110 @@
 	function onError(): void {
 		broken = true;
 	}
+
+	// ---- resizing by the edges (M11, offidia's `startImageResize`, block-image-tools.js:36-71) -----------
+
+	/** The frame, to read its and its parent's width at a press. */
+	let frameEl = $state<HTMLElement | null>(null);
+	/** The width the drag has given since its press; undefined when no drag runs — the model's width shows
+	 * then. The drag never touches the model: it writes once, on release. */
+	let dragW = $state<number | undefined>(undefined);
+	/** The frame carries `.resizing` while a drag runs (the handles stay shown, the body takes the cursor). */
+	let resizing = $state(false);
+	/** The running drag's press-time numbers; undefined when none runs. */
+	let drag: { side: 'l' | 'r'; w0: number; max: number; x0: number } | undefined;
+	/** The Escape listener the drag added; removed when it ends. */
+	let onEscape: ((event: KeyboardEvent) => void) | undefined;
+
+	/** The frame's inline width: the drag's while one runs, the model's after it, natural between. */
+	const frameStyle = $derived(
+		dragW !== undefined ? `width:${dragW}px` : view.width === undefined ? undefined : `width:${view.width}px`
+	);
+
+	/** The block's placement as the resize reads it: the model keeps `left` and `right`, absent means
+	 * centred, and only the centred picture grows on both sides. */
+	function resizeAlign(): 'center' | 'right' | undefined {
+		if (view.align === undefined) return 'center';
+		return view.align === 'right' ? 'right' : undefined;
+	}
+
+	const onMove = (event: PointerEvent): void => {
+		const held = drag;
+		if (held === undefined) return;
+		dragW = resizedWidth(held.w0, event.clientX - held.x0, held.side, resizeAlign(), held.max);
+	};
+
+	const onUp = (): void => finishResize(true);
+	const onCancel = (): void => finishResize(false);
+
+	/** Ends the drag: every listener it added and both classes go, and the frame back to the model's width;
+	 * a release that moved writes the width as one undo step, a cancel writes nothing. */
+	function finishResize(save: boolean): void {
+		const held = drag;
+		if (held === undefined) return;
+		drag = undefined;
+		window.removeEventListener('pointermove', onMove);
+		window.removeEventListener('pointerup', onUp);
+		window.removeEventListener('pointercancel', onCancel);
+		if (onEscape !== undefined) {
+			window.removeEventListener('keydown', onEscape, true);
+			onEscape = undefined;
+		}
+		resizing = false;
+		document.body.classList.remove('img-resizing');
+		const w = dragW;
+		dragW = undefined;
+		if (save && w !== undefined && w !== Math.round(held.w0)) {
+			undo.structural(null, () => model.set(id, { width: w }));
+		}
+	}
+
+	/** The press on a handle: the drag starts from the frame's width and the pointer's x, and the pointer
+	 * capture guards a release lost outside the window (a synthetic press has no pointer to capture). */
+	function startResize(event: PointerEvent, side: 'l' | 'r'): void {
+		if (event.button !== 0) return;
+		const frame = frameEl;
+		if (frame === null || drag !== undefined) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const target = event.currentTarget;
+		if (target instanceof HTMLElement) {
+			try {
+				target.setPointerCapture(event.pointerId);
+			} catch {
+				// no active pointer to capture (a test's synthetic press): the window listeners carry on
+			}
+		}
+		drag = {
+			side,
+			w0: frame.getBoundingClientRect().width,
+			max: frame.parentElement?.getBoundingClientRect().width ?? 0,
+			x0: event.clientX
+		};
+		resizing = true;
+		document.body.classList.add('img-resizing');
+		window.addEventListener('pointermove', onMove);
+		window.addEventListener('pointerup', onUp);
+		window.addEventListener('pointercancel', onCancel);
+		onEscape = (event: KeyboardEvent): void => {
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				event.stopPropagation();
+				finishResize(false);
+			}
+		};
+		window.addEventListener('keydown', onEscape, true);
+	}
+
+	/** The handle's press never moves the caret, starts the gutter's drag or selects the block. */
+	function keepHandle(event: MouseEvent): void {
+		event.stopPropagation();
+	}
+
+	// A destroy mid-drag takes the drag with it: no listener outlives the component.
+	$effect(() => () => {
+		if (drag !== undefined) finishResize(false);
+	});
 </script>
 
 {#if view.src === undefined}
@@ -121,9 +226,11 @@
 {:else}
 	<figure data-align={view.align}>
 		<div
+			bind:this={frameEl}
 			class="img-frame"
-			class:sized={view.width !== undefined}
-			style={view.width === undefined ? undefined : `width:${view.width}px`}
+			class:sized={view.width !== undefined || dragW !== undefined}
+			class:resizing={resizing}
+			style={frameStyle}
 		>
 			<img
 				src={url}
@@ -187,6 +294,26 @@
 					><Captions size={14} /></button>
 				{/if}
 			</div>
+			{#if !readonly}
+				<!-- offidia's edge handles (gutter-select.css:85-88): drag the picture's width from either side -->
+				<div
+					class="img-rs l"
+					role="presentation"
+					title={m.media_resize()}
+					onmousedown={keepHandle}
+					onpointerdown={(event) => startResize(event, 'l')}
+				></div>
+				<div
+					class="img-rs r"
+					role="presentation"
+					title={m.media_resize()}
+					onmousedown={keepHandle}
+					onpointerdown={(event) => startResize(event, 'r')}
+				></div>
+			{/if}
+			{#if dragW !== undefined}
+				<div class="img-size">{dragW}px</div>
+			{/if}
 		</div>
 		{#if caption !== undefined}
 			<figcaption class="media-caption">{@render caption()}</figcaption>
@@ -349,5 +476,67 @@
 
 	.img-tools button[aria-pressed='true'] {
 		background: rgba(255, 255, 255, 0.32);
+	}
+
+	/* offidia's `.img-rs` (gutter-select.css:85-88): the resize handle on the frame's edge — 16px wide, a
+	   dark rounded bar in the middle, shown on the frame's hover and while a drag runs. */
+	.img-rs {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 16px;
+		cursor: ew-resize;
+		opacity: 0;
+		z-index: 1;
+		touch-action: none;
+	}
+
+	.img-rs.l {
+		left: 0;
+	}
+
+	.img-rs.r {
+		right: 0;
+	}
+
+	.img-rs::after {
+		content: '';
+		position: absolute;
+		top: 50%;
+		left: 5px;
+		width: 6px;
+		height: 48px;
+		max-height: 60%;
+		transform: translateY(-50%);
+		border-radius: 3px;
+		background: rgba(30, 30, 30, 0.62);
+		box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75);
+	}
+
+	.img-frame:hover .img-rs,
+	.img-frame.resizing .img-rs {
+		opacity: 1;
+	}
+
+	/* offidia's `.img-size` (gutter-select.css:89): the size tip at the frame's bottom left while a drag
+	   runs, telling the width the picture takes. */
+	.img-size {
+		position: absolute;
+		left: 6px;
+		bottom: 6px;
+		z-index: 2;
+		background: rgba(30, 30, 30, 0.74);
+		color: #fff;
+		font-size: 12px;
+		padding: 1px 7px;
+		border-radius: 4px;
+		pointer-events: none;
+	}
+
+	/* offidia's `body.img-resizing` (gutter-select.css:90): the whole page takes the resize cursor and
+	   drops text selection while a drag runs. */
+	:global(body.img-resizing) {
+		cursor: ew-resize;
+		user-select: none;
 	}
 </style>

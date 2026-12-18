@@ -195,6 +195,7 @@
 	"media_file_unreadable": "Адрес этого файла нельзя открыть",
 	"media_open": "Открыть",
 	"media_caption": "Подпись",
+	"media_resize": "Потяните, чтобы изменить размер",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
