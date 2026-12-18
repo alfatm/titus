@@ -609,4 +609,19 @@ describe('the open page', () => {
 		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]); // another member restored it
 		await expect.poll(() => v.sockets.length, { timeout: 5000 }).toBe(2); // the tab rejoined
 	});
+
+	it('restored elsewhere: a tree answer from before the gone stop neither rejoins nor spends the rejoin', async () => {
+		// Mutations caught: every tree answer read, whenever it was fetched — a cache that still holds the
+		// page (it has not seen the trashing) rejoins at once, the stop answers gone again, and the one
+		// rejoin is spent before the real restore (or, without the once, the tab loops sockets).
+		const v = mountView({ check: async () => 'gone', trashed: trashedDeps() });
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]); // the sidebar's cache, before the trashing
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		v.last().serverClose(1006);
+		await expect.poll(() => bannerOf(v), { timeout: 5000 }).not.toBeNull();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(v.sockets.length).toBe(1); // the stale answer is not a restore
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]); // a fresh answer: restored elsewhere
+		await expect.poll(() => v.sockets.length, { timeout: 5000 }).toBe(2);
+	});
 });

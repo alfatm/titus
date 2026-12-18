@@ -129,16 +129,23 @@
 
 	// A restore made elsewhere — the Trash dialog, another member (D-028): while the status is gone
 	// and the banner stands, the shared tree query (the cache the sidebar already fills) is watched;
-	// the page's id standing in it again means the page is back, and this tab rejoins once.
+	// the page's id in a tree answer fetched after this gone stop means the page is back, and the tab
+	// rejoins. An answer from before the stop still holds the page it has not yet seen trashed: it is
+	// ignored, so a stale cache neither spends the rejoin nor loops one (each new gone stop starts later).
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
-	let rejoinedElsewhere = false;
+	/** When the current gone stop came, 0 while the status is anything else. */
+	let goneAt = 0;
 
 	$effect(() => {
-		if (live.status.kind !== 'gone' || !trashBanner || rejoinedElsewhere) return;
+		if (live.status.kind !== 'gone') {
+			goneAt = 0;
+			return;
+		}
+		if (goneAt === 0) goneAt = Date.now();
 		const pages = tree.data;
-		if (pages === undefined) return;
+		if (!trashBanner || pages === undefined || tree.dataUpdatedAt < goneAt) return;
 		if (!pages.some((one) => one.id === id)) return;
-		rejoinedElsewhere = true;
+		goneAt = Number.POSITIVE_INFINITY; // this stop rejoins once; the next gone stop starts afresh
 		live.reconnect();
 	});
 
