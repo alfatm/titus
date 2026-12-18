@@ -17,7 +17,8 @@
 	to the first block that shows an editable, opening one when the page has none — a simplification of
 	offidia's last-line test that lane E1c replaces with real arrow navigation. With `readonly` the title
 	cannot change (the history preview), and `diff` can carry the history's mark of what a version
-	changed of it — a bar beside the title and a tooltip naming what it was.
+	changed of it — a bar beside the title and a tooltip naming what it was. Marked `chg`, the title marks
+	the characters the version changed of it.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -29,6 +30,7 @@
 	import { TEXT_TYPES } from './model/schema';
 	import { getEditorNav } from './nav';
 	import { caretAtEnd, caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
+	import { markText } from './text-marks';
 	import type { TitleDiff } from './model/diff';
 
 	let {
@@ -165,7 +167,10 @@
 	// The element's first content, once it is bound; the handlers and the observer own it from then on.
 	$effect(() => {
 		const node = el;
-		if (node !== null) node.textContent = titleText.toString();
+		if (node !== null) {
+			node.textContent = titleText.toString();
+			if (readonly && diff?.mark === 'chg') markText(node, diff.title);
+		}
 	});
 </script>
 

@@ -57,3 +57,155 @@ export function diffBlocks(after: readonly BlockView[], before: readonly BlockVi
 	beforeOnly(before.length);
 	return out;
 }
+
+/** One run of a text compared with an earlier one: kept, inserted, or deleted. */
+export interface TextRun {
+	kind: 'same' | 'ins' | 'del';
+	text: string;
+}
+
+/** Past this many single-character edits the diff gives up on finding the kept characters: the changed middle
+ * then reads as deleted and inserted whole. Bounds the work on a long block rewritten end to end. */
+export const MAX_EDITS = 400;
+
+/** An unchanged run shorter than this, between two changes, is drawn as changed. */
+export const MIN_SAME = 3;
+
+type Step = 'same' | 'del' | 'ins';
+
+interface Same {
+	kind: 'same';
+	text: string;
+}
+
+interface Change {
+	kind: 'change';
+	del: string;
+	ins: string;
+}
+
+/** Myers' O(ND) shortest edit script from `a` to `b`, one step per element, in order; null past `MAX_EDITS`. */
+function myers(a: readonly string[], b: readonly string[]): Step[] | null {
+	const n = a.length;
+	const m = b.length;
+	const max = Math.min(n + m, MAX_EDITS);
+	const offset = max + 1;
+	const v = new Int32Array(2 * max + 3);
+	const trace: Int32Array[] = [];
+	for (let d = 0; d <= max; d += 1) {
+		trace.push(v.slice());
+		for (let k = -d; k <= d; k += 2) {
+			const down = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]);
+			let x = down ? v[offset + k + 1] : v[offset + k - 1] + 1;
+			let y = x - k;
+			while (x < n && y < m && a[x] === b[y]) {
+				x += 1;
+				y += 1;
+			}
+			v[offset + k] = x;
+			if (x >= n && y >= m) return backtrack(trace, offset, n, m);
+		}
+	}
+	return null;
+}
+
+/** Walk `trace` back from the end to the start, one edit per round and the kept run before it. */
+function backtrack(trace: readonly Int32Array[], offset: number, n: number, m: number): Step[] {
+	const out: Step[] = [];
+	let x = n;
+	let y = m;
+	for (let d = trace.length - 1; d > 0; d -= 1) {
+		const v = trace[d];
+		const k = x - y;
+		const down = k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1]);
+		const prevX = v[offset + (down ? k + 1 : k - 1)];
+		const prevY = prevX - (down ? k + 1 : k - 1);
+		while (x > prevX && y > prevY) {
+			out.push('same');
+			x -= 1;
+			y -= 1;
+		}
+		out.push(down ? 'ins' : 'del');
+		x = prevX;
+		y = prevY;
+	}
+	for (; x > 0; x -= 1) out.push('same');
+	return out.reverse();
+}
+
+/** The steps from `a` to `b`: the common head and tail kept, Myers over the middle, the middle replaced whole
+ * when Myers gives up. */
+function editSteps(a: readonly string[], b: readonly string[]): Step[] {
+	let start = 0;
+	while (start < a.length && start < b.length && a[start] === b[start]) start += 1;
+	let endA = a.length;
+	let endB = b.length;
+	while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+		endA -= 1;
+		endB -= 1;
+	}
+	const middle = myers(a.slice(start, endA), b.slice(start, endB)) ?? [
+		...new Array<Step>(endA - start).fill('del'),
+		...new Array<Step>(endB - start).fill('ins')
+	];
+	return [...new Array<Step>(start).fill('same'), ...middle, ...new Array<Step>(a.length - endA).fill('same')];
+}
+
+/** What changed from `before` to `after`, by characters (code points: a pair is never cut): the runs in reading
+ * order, each change as its deleted run, then its inserted one. A short unchanged run between two changes joins
+ * them (`MIN_SAME`), so a rewritten word reads as one deletion and one insertion, not a comb of letters. */
+export function diffText(before: string, after: string): TextRun[] {
+	const a = Array.from(before);
+	const b = Array.from(after);
+	const groups: Array<Same | Change> = [];
+	let i = 0;
+	let j = 0;
+	for (const step of editSteps(a, b)) {
+		let last = groups[groups.length - 1];
+		if (step === 'same') {
+			if (last === undefined || last.kind !== 'same') {
+				last = { kind: 'same', text: '' };
+				groups.push(last);
+			}
+			last.text += a[i];
+			i += 1;
+			j += 1;
+			continue;
+		}
+		if (last === undefined || last.kind !== 'change') {
+			last = { kind: 'change', del: '', ins: '' };
+			groups.push(last);
+		}
+		if (step === 'del') {
+			last.del += a[i];
+			i += 1;
+		} else {
+			last.ins += b[j];
+			j += 1;
+		}
+	}
+	const joined: Array<Same | Change> = [];
+	for (const group of groups) {
+		const kept = joined[joined.length - 1];
+		const change = joined[joined.length - 2];
+		const keptText = kept?.kind === 'same' ? kept.text : '';
+		const short = kept?.kind === 'same' && Array.from(keptText).length < MIN_SAME;
+		if (group.kind === 'change' && short && change?.kind === 'change') {
+			change.del += keptText + group.del;
+			change.ins += keptText + group.ins;
+			joined.pop();
+			continue;
+		}
+		joined.push(group);
+	}
+	const out: TextRun[] = [];
+	for (const group of joined) {
+		if (group.kind === 'same') {
+			out.push({ kind: 'same', text: group.text });
+			continue;
+		}
+		if (group.del !== '') out.push({ kind: 'del', text: group.del });
+		if (group.ins !== '') out.push({ kind: 'ins', text: group.ins });
+	}
+	return out;
+}

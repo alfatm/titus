@@ -15,6 +15,7 @@
 	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
 	only when the caret really sits in this block; the language button and the callout icon only show,
 	their menus come with a later lane. With `readonly` the block cannot change (the history preview).
+	Read-only with `before`, the block marks the characters changed since then (the history's *Show changes*).
 
 	The block keys answer through `keys.ts` on the editable's `keydown`, offidia's behaviour as it
 	stands: Enter, Backspace, Delete and Tab split, merge and indent; the arrows cross into the
@@ -48,6 +49,7 @@
 	import type { BlockType, BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
+	import { markText } from './text-marks';
 	import type { DiffMark } from './model/diff';
 
 	let {
@@ -57,7 +59,8 @@
 		view,
 		num,
 		readonly = false,
-		mark
+		mark,
+		before
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -67,6 +70,8 @@
 		readonly?: boolean;
 		/** The history's mark of what a version changed (the read-only preview); absent, no mark. */
 		mark?: DiffMark;
+		/** The block's text in the version before; read-only, the characters changed since are marked. */
+		before?: string;
 	} = $props();
 
 	/** The tooltip of a marked block (offidia's `DIFF_LABEL`). */
@@ -158,6 +163,7 @@
 		if (v === undefined) return;
 		if (v.type === 'code') node.textContent = v.text ?? '';
 		else if (TEXT_TYPES.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
+		if (readonly && before !== undefined) markText(node, before);
 	}
 
 	/** Replace the editable's content from the model. When the caret sits inside, it is restored after the

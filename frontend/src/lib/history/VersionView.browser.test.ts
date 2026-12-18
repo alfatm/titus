@@ -298,4 +298,56 @@ describe('the version view', () => {
 		delete document.documentElement.dataset.theme;
 		doc.destroy();
 	});
+
+	it('marks the changed characters with an underline and a line through, readable in both themes, and off switches them off', async () => {
+		// Catches: a mark carried by colour alone; a mark that changes the text colour or hides what is
+		// under it; marks left when switched off.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('Old');
+		const ids = model.insert(
+			{},
+			['one', 'gone', 'two', 'three'].map((html) => ({ type: 'p' as const, html, indent: 0 }))
+		);
+		const base = encodeDoc(doc);
+		model.setTitle('New');
+		model.insert({ after: ids[0] ?? '' }, [{ type: 'p', html: 'new', indent: 0 }]);
+		model.setText(ids[2] ?? '', 'two!');
+		model.setText(ids[3] ?? '', 'thee');
+		model.remove([ids[1] ?? '']);
+		const own = encodeDoc(doc);
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: input.seq === 7 ? own : base
+		}));
+		const alpha = (color: string): number => Number(color.slice(color.indexOf('/') + 1).replace(')', ''));
+		for (const theme of [undefined, 'dark']) {
+			if (theme === undefined) delete document.documentElement.dataset.theme;
+			else document.documentElement.dataset.theme = theme;
+			openView(get, 7, 6);
+			container?.classList.add('hist-prev');
+			await expect.poll(() => container?.querySelector('.blk.d-chg ins.d-ins')).not.toBeNull();
+			const ins = container?.querySelector<HTMLElement>('.blk.d-chg ins.d-ins') ?? null;
+			const del = container?.querySelector<HTMLElement>('.blk.d-chg del.d-del') ?? null;
+			expect(ins).not.toBeNull();
+			expect(del).not.toBeNull();
+			if (ins === null || del === null) continue;
+			expect(ins.textContent).toBe('!'); // `two!`: the version inserted `!`
+			expect(del.textContent).toBe('r'); // `thee`: the version deleted `r`
+			expect(getComputedStyle(ins).textDecorationLine).toBe('underline');
+			expect(getComputedStyle(del).textDecorationLine).toBe('line-through');
+			expect(getComputedStyle(ins).color).toBe(getComputedStyle(ins.closest('.txt')!).color);
+			expect(getComputedStyle(del).color).toBe(getComputedStyle(del.closest('.txt')!).color);
+			expect(alpha(getComputedStyle(ins).backgroundColor)).toBeLessThan(1);
+			expect(alpha(getComputedStyle(del).backgroundColor)).toBeLessThan(1);
+			// Off: no character marked anywhere in the preview.
+			const check = container?.querySelector<HTMLInputElement>('[data-hist-diff]') ?? null;
+			expect(check).not.toBeNull();
+			if (check === null) continue;
+			await userEvent.click(check);
+			await expect.poll(() => container?.querySelectorAll('ins.d-ins, del.d-del')).toHaveLength(0);
+		}
+		delete document.documentElement.dataset.theme;
+		doc.destroy();
+	});
 });
