@@ -481,6 +481,35 @@ describe('Ctrl+Alt+T', () => {
 		expect(caretState()).toEqual([a, 3]); // where the keystroke arrived
 	});
 
+	it('answers from anywhere on the page: with the focus on the title, it opens two closed toggles as ONE step', async () => {
+		// Mutation caught: the window listener not answering the chord — offidia's Ctrl+Alt+T is a
+		// global key, so with the caret in the title (no block handler to take it) both folds must
+		// still open, in one step, and one Ctrl+Z must close both again.
+		let t1 = '';
+		let t2 = '';
+		const ed = setup((model) => {
+			[t1, , t2] = model.insert({}, [
+				{ type: 'toggle', html: 'T1', indent: 0 }, // closed: no `open` stored
+				{ type: 'p', html: 'kid', indent: 1 },
+				{ type: 'toggle', html: 'T2', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.title(), 0);
+		await user.keyboard('{Control>}{Alt>}{KeyT}{/Alt}{/Control}');
+		await tick();
+		expect(ed.model.block(t1)?.open).toBe(true);
+		expect(ed.model.block(t2)?.open).toBe(true);
+		expect(toastSpy).toHaveBeenCalledWith('Expanded all toggles');
+
+		await user.keyboard('{Control>}z{/Control}'); // ONE step back: both close again
+		await vi.waitFor(() => {
+			expect(ed.model.block(t1)?.open).toBeFalsy();
+			expect(ed.model.block(t2)?.open).toBeFalsy();
+		});
+	});
+
 	it('leaves AltGr typing its character: AltGr arriving as Ctrl+Alt+T flips no fold', () => {
 		// Mutation caught: the `altGrText` guard dropped — on a layout where AltGr arrives as Ctrl+Alt,
 		// the letter being typed would also flip every fold of the page and eat the keystroke.

@@ -35,7 +35,7 @@ import type { PageModel } from './model/page';
 import { MAX_INDENT, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
 import type { EditorNav } from './nav';
-import type { PageUndo } from './model/undo';
+import type { PageUndo, Restore } from './model/undo';
 import { folds, toggleAllPlan } from './toggle-all';
 
 export interface KeyCtx {
@@ -87,6 +87,16 @@ export function altGrText(event: KeyboardEvent): boolean {
 	// A Cyrillic · Hangul · kana character could not — Ctrl+Alt cannot type it, so its printed key
 	// came back and this is a chord.
 	return !(/\p{L}/u.test(k) && !/\p{Script=Latin}/u.test(k));
+}
+
+/**
+ * Whether a keystroke is the Ctrl/Cmd+Alt+T chord (offidia's ui-block-command.js:65-77). The physical
+ * key is read as the digit chord reads its digit, so a Russian layout cannot miss it, and an AltGr
+ * that types a character is no chord. Exported so the page's window listener answers it too.
+ */
+export function isToggleAllKey(event: KeyboardEvent): boolean {
+	const mod = event.ctrlKey || event.metaKey;
+	return mod && event.altKey && !event.shiftKey && event.code === 'KeyT' && !altGrText(event);
 }
 
 /** The kinds a split keeps for its new row (offidia's `nextType` map, edit-keys.js:164 — the toggle's
@@ -148,9 +158,9 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 		return true;
 	}
 	// offidia's ui-block-command.js:65-77 — Ctrl/Cmd+Alt+T opens every closed toggle of the page, or
-	// closes every open one. The physical key is read as the digit chord reads its digit, so a Russian
-	// layout cannot miss it, and an AltGr that types a character is no chord.
-	if (mod && event.altKey && !event.shiftKey && event.code === 'KeyT' && !altGrText(event)) {
+	// closes every open one. `PageEditor.svelte`'s window listener answers the same chord wherever the
+	// focus stands; here the caret is in a block, so this handler takes it first.
+	if (isToggleAllKey(event)) {
 		event.preventDefault(); // the fold flip itself, or the swallowed key of a page with no fold
 		onToggleAll(ctx);
 		return true;
@@ -291,24 +301,27 @@ function onTurn(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): void {
 
 /**
  * Ctrl/Cmd+Alt+T (offidia's `toggleAllToggles`, ui-block-command.js:65-77): `toggleAllPlan` answers
- * which folds to flip — all of them are written in ONE `structural` step, the caret kept in its own
- * block at its offset, and a toast names which way the page moved. A page with no fold changes nothing
- * and records no step; the key was prevented at the chord.
+ * which folds to flip — all of them are written in ONE `structural` step anchored at `restore`, and a
+ * toast names which way the page moved. A page with no fold changes nothing and records no step. The
+ * caller prevents the key; the one with a caret in hand (`blockKeydown`) puts it back, the window
+ * listener of `PageEditor.svelte` passes `null` and leaves focus where it stands.
  */
-function onToggleAll(ctx: KeyCtx): void {
-	const plan = toggleAllPlan(ctx.model.blocks());
+export function toggleAll(model: PageModel, undo: PageUndo, restore: Restore): void {
+	const plan = toggleAllPlan(model.blocks());
 	if (plan === null) return;
-	const { model, id } = ctx;
-	const offset = anchorOffset(ctx);
-	structural(
-		ctx,
-		() => {
-			for (const foldId of plan.ids) model.set(foldId, { open: plan.open });
-		},
-		id,
-		offset
-	);
+	undo.structural(restore, () => {
+		for (const foldId of plan.ids) model.set(foldId, { open: plan.open });
+	});
 	toast(plan.open ? m.toggles_expanded_all() : m.toggles_collapsed_all());
+}
+
+/** The chord from a block: one step anchored at the caret as it stands, which then stays in its block
+ * at its offset. */
+function onToggleAll(ctx: KeyCtx): void {
+	const offset = anchorOffset(ctx);
+	const restore: Restore = { caret: { id: ctx.id, offset } };
+	toggleAll(ctx.model, ctx.undo, restore);
+	ctx.nav.focus(ctx.id, offset);
 }
 
 function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
