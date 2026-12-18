@@ -1,0 +1,222 @@
+/*
+ * The history panel's look: offidia's `trash-template-history.css` values for `.modal.xp.wide`,
+ * `.xp-head`, `.xp-x`, `.xp-empty`, `.xb` and the `.hist*` rules, through the `theme.css` tokens.
+ * Global because the SDK renders the dialog's own parts: a class named in a component's `<style>`
+ * would say nothing to an element another component draws.
+ */
+
+.hist-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	background: rgba(15, 15, 15, 0.35);
+}
+
+.hist-panel {
+	position: fixed;
+	z-index: 51;
+	top: 7vh;
+	left: 50%;
+	translate: -50% 0;
+	width: min(1080px, calc(100% - 40px));
+	height: 86vh;
+	display: flex;
+	flex-direction: column;
+	padding: 18px 20px 16px;
+	background: var(--bg);
+	color: var(--fg);
+	border-radius: 12px;
+	box-shadow: var(--glass-shadow);
+	font-family: var(--font);
+}
+
+/* offidia's `.xp-head`. */
+.hist-top {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 10px;
+}
+
+.hist-title {
+	flex: 1;
+	margin: 0;
+	min-width: 0;
+	font-size: 17px;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* offidia's `.xp-x`. */
+.hist-x {
+	border: 0;
+	background: none;
+	cursor: pointer;
+	color: var(--muted);
+	font-size: 15px;
+	border-radius: 5px;
+	padding: 2px 7px;
+}
+
+.hist-x:hover {
+	background: var(--hover);
+}
+
+.hist {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	gap: 14px;
+}
+
+.hist-view {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+/* offidia's `.hist-list`, mirrored to the right (Notion and Google Docs stand the list there). */
+.hist-side {
+	flex: none;
+	width: 240px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	overflow: auto;
+	border-left: 1px solid var(--line);
+	padding-left: 10px;
+}
+
+.hist-list {
+	outline: none;
+}
+
+.hist-list:focus-visible {
+	box-shadow: 0 0 0 2px var(--accent);
+	border-radius: 6px;
+}
+
+/* offidia's `.xp-sec`. */
+.hist-day {
+	padding: 10px 4px 4px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--faint);
+}
+
+.hist-item {
+	padding: 6px 8px;
+	border-radius: 6px;
+	cursor: pointer;
+	font-size: 13.5px;
+}
+
+.hist-item small {
+	display: block;
+	color: var(--faint);
+	font-size: 12px;
+	font-weight: 400;
+}
+
+.hist-item:hover {
+	background: var(--hover);
+}
+
+.hist-item.on {
+	background: var(--hover);
+	font-weight: 600;
+}
+
+.hist-item b {
+	font-weight: 500;
+}
+
+.hist-current {
+	margin-left: 6px;
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--accent);
+}
+
+.hist-head b {
+	display: block;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.hist-head small {
+	display: block;
+	color: var(--faint);
+	font-size: 12.5px;
+}
+
+/* offidia's `.hist-prev` without its padding: the preview's own editor (lane H11c) brings its own. */
+.hist-prev {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+}
+
+/* offidia's `.xp-empty`. */
+.hist-empty {
+	padding: 16px 8px;
+	color: var(--faint);
+	font-size: 13.5px;
+	text-align: center;
+	line-height: 1.6;
+}
+
+/* offidia's `.xb`. */
+.hist-panel .xb {
+	flex: none;
+	border: 1px solid var(--line);
+	background: var(--bg);
+	color: inherit;
+	border-radius: 6px;
+	padding: 3px 9px;
+	font: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.hist-panel .xb:hover {
+	background: var(--hover);
+}
+
+.hist-panel .xb.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+}
+
+.hist-panel .xb:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+/* offidia's media rule: the list rides above the preview, 30% of the height at most. */
+@media (max-width: 760px) {
+	.hist {
+		flex-direction: column;
+	}
+
+	.hist-side {
+		order: -1;
+		width: auto;
+		max-height: 30%;
+		border-left: 0;
+		border-bottom: 1px solid var(--line);
+		padding: 0 0 8px;
+	}
+
+	.hist-panel {
+		padding: 10px;
+		width: calc(100% - 20px);
+	}
+}
