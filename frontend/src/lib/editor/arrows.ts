@@ -11,7 +11,7 @@ import type { EditorNav } from './nav';
 
 /** The caret (the selection's start, collapsed) as a rect, offidia's `caretRect`: null when there is
  * nothing to measure. */
-function caretRect(): DOMRect | null {
+export function caretRect(): DOMRect | null {
 	const sel = document.getSelection();
 	if (sel === null || sel.rangeCount === 0) return null;
 	const r = sel.getRangeAt(0).cloneRange();
