@@ -38,6 +38,9 @@
 	`width`, placed left, centre or right, with the dark tool pill on hover (add, download, replace).
 	A `file` block is offidia's file card, `media/FileBlock.svelte`: the icon its extension picks, the name,
 	the size, and Download or Open.
+	Both show the block's own shared text as a caption under what they draw, once it has text or once the
+	person asks for one (`media/caption.svelte.ts`, D-026): the caption is the block's `.txt` editable, so it
+	edits, undoes and searches like a paragraph's text, and an empty one asked for closes when it is left.
 
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
@@ -58,6 +61,7 @@
 	import { blockColor } from './color';
 	import { closeEmojiIn, emojiTrigger, updateEmojiMenu } from './emoji-menu';
 	import { blockKeydown } from './keys';
+	import { closeCaption, openCaption, openCaptions } from './media/caption.svelte';
 	import FileBlock from './media/FileBlock.svelte';
 	import ImageBlock from './media/ImageBlock.svelte';
 	import { insertFiles } from './media/insert';
@@ -66,8 +70,8 @@
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
 	import type { PageModel } from './model/page';
-	import { sanitizeInline } from './model/sanitize';
-	import { TEXT_TYPES } from './model/schema';
+	import { htmlToText, sanitizeInline } from './model/sanitize';
+	import { CAPTIONED, TEXT_TYPES } from './model/schema';
 	import type { BlockType, BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
@@ -160,7 +164,10 @@
 		todo: m.editor_ph_todo,
 		toggle: m.editor_ph_toggle,
 		quote: m.editor_ph_quote,
-		callout: m.editor_ph_callout
+		callout: m.editor_ph_callout,
+		// the caption these two types show their shared text in (D-026)
+		image: m.editor_ph_caption,
+		file: m.editor_ph_caption
 	};
 
 	/** A sub-page block renders a muted one-liner naming it until its own lane. */
@@ -174,6 +181,19 @@
 	const isToggle = $derived(view.type === 'toggle' || (isHeading && view.toggle === true));
 	const paint = $derived(blockColor(view.color));
 
+	/** Whether this type shows its shared text as a caption (D-026). */
+	const captioned = $derived(CAPTIONED.has(view.type));
+	/** The caption shows while it has text, and — in a page that can change — while it stands open. */
+	const showCaption = $derived(
+		captioned && (htmlToText(view.html ?? '') !== '' || (!readonly && openCaptions.has(id)))
+	);
+
+	/** Left an open caption with nothing in it: it closes again, as Notion and AFFiNE leave one (D-026).
+	 * What was typed is already in the block's shared text, so nothing goes with it. */
+	function onCaptionOut(): void {
+		if ((txt?.textContent ?? '') === '') closeCaption(id);
+	}
+
 	/** The content of a fresh editable: HTML for a rich block, plain text for code. An action, run once
 	 * per element — deliberately not an `$effect`: an effect that reads props re-runs whenever the parent
 	 * updates any prop, and rewriting the editable's content would drop the caret under the user's feet.
@@ -182,7 +202,7 @@
 		const v = model.block(id);
 		if (v === undefined) return;
 		if (v.type === 'code') node.textContent = v.text ?? '';
-		else if (TEXT_TYPES.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
+		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
 		if (readonly && before !== undefined) markText(node, before);
 	}
 
@@ -199,7 +219,7 @@
 		const offset = !keep ? 0 : asCode ? codeCaretOffset(node) : caretOffset(node);
 		const before = asCode ? readCodeText(node) : (node.textContent ?? '');
 		if (v.type === 'code') node.textContent = v.text ?? '';
-		else if (TEXT_TYPES.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
+		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
 		else return; // a type that shows no text
 		if (keep) setCaret(node, mapCaretOffset(before, node.textContent ?? '', offset));
 	}
@@ -222,6 +242,7 @@
 	onDestroy(stopObserve);
 	onDestroy(() => closeSlashIn(id));
 	onDestroy(() => closeEmojiIn(id));
+	onDestroy(() => closeCaption(id));
 
 	/** The caret as a model offset: code counts each newline as the character it is stored as. */
 	function caretAt(node: HTMLElement): number {
@@ -462,6 +483,7 @@
 			oninput={readonly ? undefined : onInput}
 			oncompositionend={readonly ? undefined : onCompositionEnd}
 			onpaste={readonly ? undefined : onPaste}
+			onfocusout={captioned && !readonly ? onCaptionOut : undefined}
 		></div>
 	{/snippet}
 
@@ -502,9 +524,29 @@
 	{:else if view.type === 'divider'}
 		<div class="body"><hr /></div>
 	{:else if view.type === 'image'}
-		<div class="body"><ImageBlock {model} {undo} {id} {view} {readonly} /></div>
+		<div class="body">
+			<ImageBlock
+				{model}
+				{undo}
+				{id}
+				{view}
+				{readonly}
+				caption={showCaption ? text : undefined}
+				onCaption={readonly ? undefined : () => openCaption(nav, id)}
+			/>
+		</div>
 	{:else if view.type === 'file'}
-		<div class="body"><FileBlock {model} {undo} {id} {view} {readonly} /></div>
+		<div class="body">
+			<FileBlock
+				{model}
+				{undo}
+				{id}
+				{view}
+				{readonly}
+				caption={showCaption ? text : undefined}
+				onCaption={readonly ? undefined : () => openCaption(nav, id)}
+			/>
+		</div>
 	{:else if HINTS[view.type] !== undefined}
 		<div class="body"><span class="hint">{HINTS[view.type]}</span></div>
 	{:else}

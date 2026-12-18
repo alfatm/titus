@@ -131,6 +131,7 @@
 	"editor_ph_toggle": "Раскрывающийся блок",
 	"editor_ph_quote": "Цитата",
 	"editor_ph_callout": "Текст выноски…",
+	"editor_ph_caption": "Добавьте подпись",
 	"editor_toggle_hint": "Развернуть/свернуть",
 	"editor_todo_done": "Выполнено",
 	"editor_code_plain": "обычный текст",
@@ -184,6 +185,7 @@
 	"media_file_unnamed": "Файл без названия",
 	"media_file_unreadable": "Адрес этого файла нельзя открыть",
 	"media_open": "Открыть",
+	"media_caption": "Подпись",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",

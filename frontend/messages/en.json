@@ -131,6 +131,7 @@
 	"editor_ph_toggle": "Toggle",
 	"editor_ph_quote": "Quote",
 	"editor_ph_callout": "Callout content…",
+	"editor_ph_caption": "Write a caption",
 	"editor_toggle_hint": "Expand/collapse",
 	"editor_todo_done": "Done",
 	"editor_code_plain": "plain text",
@@ -184,6 +185,7 @@
 	"media_file_unnamed": "Untitled file",
 	"media_file_unreadable": "This file's address cannot be opened",
 	"media_open": "Open",
+	"media_caption": "Caption",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",

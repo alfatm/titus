@@ -32,7 +32,7 @@ import {
 	setCaret
 } from './caret';
 import type { PageModel } from './model/page';
-import { MAX_INDENT, TEXT_TYPES } from './model/schema';
+import { CAPTIONED, MAX_INDENT, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
 import type { EditorNav } from './nav';
 import type { PageUndo, Restore } from './model/undo';
@@ -205,6 +205,9 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 		return false; // every other Ctrl/Meta chord belongs to a later lane
 	}
 	if (mod || event.altKey) return false; // every other Ctrl/Meta/Alt chord belongs to a later lane
+	// A caption (D-026): the picture's or card's own text answers only the keys below; the Ctrl chords
+	// above — the inline format, duplicate, move, block command — work here as they do in a paragraph.
+	if (CAPTIONED.has(v.type)) return captionKey(ctx, event, v);
 	if (!TEXT_TYPES.has(v.type) && v.type !== 'code') return false;
 	// offidia :85 — a Backspace right after an auto-replace takes it back; any other key ends that
 	// chance (and a fired Backspace forgets too, inside `undoAutoReplace`).
@@ -243,6 +246,8 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
  * Shift+Enter does. Any other text block answers exactly what Enter answers, Shift included.
  */
 function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
+	// In a caption it answers exactly what Enter answers: the paragraph below (D-026).
+	if (CAPTIONED.has(v.type)) return captionKey(ctx, event, v);
 	const { model, id, el } = ctx;
 	if (v.type === 'code') {
 		event.preventDefault();
@@ -263,6 +268,33 @@ function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 		return true;
 	}
 	return onEnter(ctx, event, v);
+}
+
+/**
+ * The plain keys of a captioned block's caption (D-026; offidia's `part === 'caption'` branch,
+ * edit-keys.js:38-43): Enter leaves it for a fresh paragraph below at the block's indent, Shift+Enter
+ * stays the browser's line break, Tab indents the block, the arrows cross into and out of the caption as
+ * between paragraphs. Backspace, Delete and typing are the browser's — a caption is no paragraph to
+ * merge with a picture. offidia's Escape, which selects the block, waits for block selection.
+ */
+function captionKey(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
+	switch (event.key) {
+		case 'Enter':
+			if (event.shiftKey) return false;
+			event.preventDefault();
+			insertStep(ctx, { after: ctx.id }, { type: 'p', indent: v.indent });
+			return true;
+		case 'Tab':
+			return onTab(ctx, event, v);
+		case 'ArrowUp':
+		case 'ArrowDown':
+			return arrowVertical(ctx.nav, ctx.id, ctx.el, event);
+		case 'ArrowLeft':
+		case 'ArrowRight':
+			return arrowHorizontal(ctx.nav, ctx.id, ctx.el, event);
+		default:
+			return false;
+	}
 }
 
 /** Ctrl+D duplicates the block with its subtree as one step (offidia :81's `duplicateBlock`); the caret
@@ -294,6 +326,9 @@ function onMoveBy(ctx: KeyCtx, event: KeyboardEvent): boolean {
  * the block's end (offidia's `focusText`).
  */
 function onTurn(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): void {
+	// A picture or a card never turns (D-026): `# ` would make a heading of it, and the caller has
+	// already prevented the key, so the digit types nothing either.
+	if (CAPTIONED.has(v.type)) return;
 	const type = TURN_KEYS[event.code.slice(5)];
 	if (type === undefined || v.type === type) return;
 	structural(ctx, () => ctx.model.convert(ctx.id, type), ctx.id, 'end');
