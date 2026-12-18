@@ -194,6 +194,8 @@ Outline do: where `/` opens it, how its matches are ordered, and what it offers.
 - `/` opens it anywhere in a text block, after a letter and inside a URL too; Escape closes it and leaves the
   `/`. Code blocks and the page title never open it, nor does a `/` typed inside an input method's composition.
 - Spaces inside the query keep it open, as in offidia, but a space right after the `/` closes it.
+- Moving the caret, by a key or without one (a touch trackpad, an IME arrow, a drop), closes it. offidia keeps
+  it open and rebuilds the query up to the caret, so a pick could delete text the user never typed after `/`.
 - With a query, the matches form one list ranked by how well they match: the exact label, then a label that
   starts with the query, then a word of the label that does, then an alias or keyword that does, then the query
   anywhere; ties keep the menu’s order (lane L2c). With no query, the sections show in their fixed order.

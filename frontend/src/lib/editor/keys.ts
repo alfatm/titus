@@ -136,8 +136,8 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	// `isComposing` already false but the `keyCode` still 229: that Enter belongs to the IME, not
 	// to a split.
 	if (event.isComposing || event.keyCode === 229) return false;
-	// A caret move without typing closes a slash menu open in this block — nothing else it holds is the
-	// query's — and the key falls through to its normal handling below.
+	// Moving the caret closes a slash menu open in this block: text the caret moves over is not the query.
+	// The key then does its usual work below.
 	if (CARET_MOVE_KEYS.includes(event.key)) closeSlashIn(ctx.id);
 	// offidia :31 — an open keyboard menu (the slash menu) takes its keys first: ↑↓ move, Enter and Tab pick,
 	// Esc closes; Enter on an empty one falls through to the split below.

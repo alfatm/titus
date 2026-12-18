@@ -89,6 +89,10 @@ interface SlashState {
 	start: number;
 	/** The query the menu last filtered on ('' at open); a pick cuts exactly `/` + it. */
 	query: string;
+	/** The text after the caret at open. Typing, Backspace, paste and composition at the caret leave it as it was;
+	 * a caret moved without a key (a touch trackpad, an IME arrow) or a drop changes it, and the menu closes
+	 * rather than take that text into its query. */
+	tail: string;
 	/** Inputs in a row that found nothing. */
 	miss: number;
 }
@@ -114,7 +118,9 @@ export function slashEntries(query: string, pick: (kind: SlashKind) => void): Me
 /** After a `/` typed into a rich block (`ctx.el` holds it, the caret right after it): open the slash menu,
  * wherever the `/` sits. */
 export function slashTrigger(ctx: AssistCtx): void {
-	const state: SlashState = { assist: ctx, start: caretOffset(ctx.el) - 1, query: '', miss: 0 };
+	const at = caretOffset(ctx.el);
+	const tail = (ctx.el.textContent ?? '').slice(at);
+	const state: SlashState = { assist: ctx, start: at - 1, query: '', tail, miss: 0 };
 	const anchor = caretRect() ?? ctx.el.getBoundingClientRect();
 	openMenu(anchor, slashEntries('', (kind) => applySlash(kind, state)), {
 		keyboard: true,
@@ -136,7 +142,12 @@ export function updateSlash(): boolean {
 	const text = el.textContent ?? '';
 	const query = text.slice(state.start + 1, off);
 	const gone =
-		!el.isConnected || off <= state.start || text.charAt(state.start) !== '/' || query.length > 24 || /^\s/.test(query);
+		!el.isConnected ||
+		off <= state.start ||
+		text.charAt(state.start) !== '/' ||
+		query.length > 24 ||
+		/^\s/.test(query) ||
+		text.slice(off) !== state.tail;
 	if (gone) {
 		closeMenu();
 		return true;
@@ -183,10 +194,7 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 	const end = state.start + 1 + state.query.length;
 	const text = el.textContent ?? '';
 	const intact = text.slice(state.start, end) === '/' + state.query;
-	if (!intact) {
-		closeMenu();
-		return;
-	}
+	if (!intact) return;
 	let focusId = '';
 	undo.structural({ caret: { id, offset: end } }, () => {
 		rangeOf(el, state.start, end).deleteContents();

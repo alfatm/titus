@@ -416,6 +416,42 @@ describe('the slash menu', () => {
 		expect(ed.txt(b).textContent).toBe('/h');
 	});
 
+	it('Home closes the open menu too', async () => {
+		// Mutation caught: Home left out of the caret-move keys.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 2);
+		await user.keyboard('/h');
+		await opened();
+		await user.keyboard('{Home}');
+		await closedMenu();
+		expect(shape(ed.model)).toEqual([['p', 'ab/hcd', 0]]);
+	});
+
+	it('a caret moved with no key (a touch trackpad, an IME arrow), then typing, closes the menu: the text after stays', async () => {
+		// Mutation caught: the tail check dropped from `updateSlash` — the query would grow over "ead" and
+		// the pick would delete it.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'ead', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('/h');
+		await opened();
+		setCaret(ed.txt(a), 5);
+		await user.keyboard('ing');
+		await closedMenu();
+		await user.keyboard('{Enter}');
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', '/heading', 0], ['p', '', 0]]);
+	});
+
 	it('a pick cuts exactly `/` and the query: a block whose text moved under it cuts nothing', async () => {
 		// Mutation caught: the intact check removed — the stale state would cut whatever it points at.
 		const { ed, user, a } = await emptyP();
