@@ -285,3 +285,35 @@ open, connected tab, splits large restores under the 1 MiB limit into pieces, an
 splitting the server's restore under the limit (a failure between pieces would leave the page half restored);
 rewriting the page whole from the old document (carets jump, concurrent typing lands in deleted text, the page
 doubles per restore).
+
+## D-022. A block moved to another page is written there by that page's room (2026-12-18)
+
+**Problem:** *Move to* and *Turn into page* put blocks into another page, whose room is that page's only writer
+(D-008, D-009), while the browser holds only the page it has open; and nothing may be lost when one of the two steps
+fails.
+
+**Decision:** Owner decision, question 1 a. The browser sends the blocks as it shows them to the server, which has
+the target page's room write them after its last block, under its edit lock, with ids of their own, as one edit by
+the member who moved them; a page holding only one empty paragraph gives it up. Only once the server answered that
+it stored them does the browser remove its own copy, as one step of its own undo. Ctrl+Z brings the blocks back to
+the page they left and leaves the target's copy (question 2 a).
+
+| What happens | The result |
+|---|---|
+| The call fails (offline, the target trashed, too large) | a message; nothing is removed |
+| The tab closes between the target's write and the removal | the blocks stand in both pages: a copy too many, nothing lost |
+| Someone types in a moved block before the removal reaches them | the typing is kept in the removed block's history, out of sight (D-011) |
+| Ctrl+Z after a move | the blocks come back; the target keeps its copy |
+| Turn into page: the new page is made, the write fails | an empty untitled page stays in the tree; the block is unchanged |
+| More than 1 MiB of blocks at once | refused whole: the limit on one edit from a browser applies |
+
+**Why:** the only partial state either order of failures can leave is a copy too many, and the removal is the
+member's own step, which their Ctrl+Z takes back. The cost: two edits in two histories instead of one move, and a
+duplicate after a failure or an undo.
+
+**Rejected:** the browser joining the target page's room as a second live document (two connections and two
+offline queues, and the target's edits die with the tab); the server moving both sides in one call (its removal
+would miss what the member typed a moment before, and Ctrl+Z could not take it back); a move across two pages as one
+journal transaction (two rooms and two edit locks taken in an order for one feature); keeping the block ids in the
+target (a block moved back would meet its own deleted entry, which cannot be revived without losing a peer's typing
+in it).

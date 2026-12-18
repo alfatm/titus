@@ -14,6 +14,10 @@ pub use ::treat::rpc::{Narrow, UNDECLARED_CODE_META, Undeclared, WireEnum};
 /// checked where it is declared, one [`treat::rpc::Narrow::narrow`] away.
 pub type Failure = ::treat::rpc::Failure<ErrorCode>;
 
+// `validator`'s derive calls `.validate()` on a nested input, which needs the
+// trait in scope: imported anonymously, so no SDL type can be spelt like it.
+use ::validator::Validate as _;
+
 /// A block a search found words in.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct BlockHit {
@@ -69,6 +73,12 @@ pub enum ErrorCode {
     /// Refused because a search asked for fewer than one page or more than fifty.
     #[message("limit out of range")]
     limit_out_of_range,
+    /// Refused because the blocks, written as one edit, would pass the limit on one edit (1 MiB).
+    #[message("blocks too large")]
+    blocks_too_large,
+    /// Refused because a block names a type the editor does not know, a depth outside 0 to 8, or a colour it does not have.
+    #[message("block invalid")]
+    block_invalid,
     /// Refused because a moment was not written as the API writes one: `2026-12-17T08:00:00.123Z`.
     #[message("invalid date")]
     invalid_date,
@@ -129,6 +139,65 @@ pub struct PageAuthor {
     pub id: uuid::Uuid,
     /// The display name the member's last sign-in carried.
     pub name: String,
+}
+
+/// One block as the editor stores it.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageBlockInput {
+    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page.
+    #[serde(rename = "type")]
+    pub r#type: String,
+    /// The depth, 0 to 8.
+    pub indent: i32,
+    /// The block's text as stored: inline HTML, or a code block's escaped text.
+    pub html: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toggle: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
+    /// The id of the page a page block opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<uuid::Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+}
+
+/// Blocks to write at the end of a page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageBlocksCreateInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+    /// The title to give the page, used only while it is untitled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The blocks, in order.
+    #[validate(nested)]
+    pub blocks: Vec<PageBlockInput>,
+}
+
+/// What a write of blocks did.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageBlocksCreated {
+    /// How many blocks were written.
+    pub count: i32,
 }
 
 /// How to make a page.
@@ -439,6 +508,17 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `PagesService.createBlocks` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceCreateBlocksCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("blocks_too_large")] BlocksTooLarge,
+        #[code("block_invalid")] BlockInvalid,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `PagesService.delete` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -563,6 +643,13 @@ pub mod operations {
             path: "/v1/api/instance/info",
             kind: Kind::Query,
             auth: Auth::Public,
+        },
+        Operation {
+            id: "pagesservice_createblocks",
+            method: "POST",
+            path: "/v1/api/pages/page/blocks/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
         },
         Operation {
             id: "pagesservice_create",

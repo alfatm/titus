@@ -25,13 +25,47 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'invalid_date'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
 
 /** How a search orders the pages it found. */
 export const PageSearchSortSchema = z.enum(['relevance', 'edited', 'created', 'title'])
+
+/** One block as the editor stores it. */
+export const PageBlockInputSchema = z.object({
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page. */
+  type: z.string(),
+  /** The depth, 0 to 8. */
+  indent: z.number().int(),
+  /** The block's text as stored: inline HTML, or a code block's escaped text. */
+  html: z.string(),
+  checked: z.boolean().nullish(),
+  open: z.boolean().nullish(),
+  toggle: z.boolean().nullish(),
+  wrap: z.boolean().nullish(),
+  lang: z.string().nullish(),
+  icon: z.string().nullish(),
+  color: z.string().nullish(),
+  src: z.string().nullish(),
+  name: z.string().nullish(),
+  align: z.string().nullish(),
+  /** The id of the page a page block opens. */
+  page: UUIDSchema.nullish(),
+  size: z.number().nullish(),
+  width: z.number().nullish(),
+})
+
+/** Blocks to write at the end of a page. */
+export const PageBlocksCreateInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+  /** The title to give the page, used only while it is untitled. */
+  title: z.string().nullish(),
+  /** The blocks, in order. */
+  blocks: z.array(z.lazy(() => PageBlockInputSchema)),
+})
 
 /** How to make a page. */
 export const PageCreateInputSchema = z.object({
@@ -138,6 +172,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/version/restore': PageVersionRestoreInputSchema,
   '/v1/api/pages/page/version/name/set': PageVersionSetNameInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
+  '/v1/api/pages/page/blocks/create': PageBlocksCreateInputSchema,
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,

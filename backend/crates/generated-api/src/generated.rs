@@ -124,6 +124,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator.
     async fn create(&self, ctx: &Self::Ctx, input: PageCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateCodes>>;
 
+    /// Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first.
+    async fn create_blocks(&self, ctx: &Self::Ctx, input: PageBlocksCreateInput) -> Result<::treat::ApiResponse<PageBlocksCreated>, ::treat::ApiError<PagesServiceCreateBlocksCodes>>;
+
     /// Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes.
     async fn delete(&self, ctx: &Self::Ctx, input: PageDeleteInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceDeleteCodes>>;
 
@@ -150,6 +153,7 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
 pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Router {
     ::axum::Router::new()
         .route("/v1/api/pages/page/create", ::axum::routing::post(pages_service_create::<S>))
+        .route("/v1/api/pages/page/blocks/create", ::axum::routing::post(pages_service_create_blocks::<S>))
         .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
         .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
         .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
@@ -163,6 +167,12 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
 async fn pages_service_create<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.create(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_create_blocks<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.create_blocks(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

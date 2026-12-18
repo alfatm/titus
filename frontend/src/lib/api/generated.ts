@@ -25,7 +25,7 @@ export interface BlockHit {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'invalid_date'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date'
 
 /** What the install answers about itself. */
 export interface InstanceInfo {
@@ -69,6 +69,46 @@ export interface PageAuthor {
   id: string
   /** The display name the member's last sign-in carried. */
   name: string
+}
+
+/** One block as the editor stores it. */
+export interface PageBlockInput {
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page. */
+  type: string
+  /** The depth, 0 to 8. */
+  indent: number
+  /** The block's text as stored: inline HTML, or a code block's escaped text. */
+  html: string
+  checked?: boolean | null
+  open?: boolean | null
+  toggle?: boolean | null
+  wrap?: boolean | null
+  lang?: string | null
+  icon?: string | null
+  color?: string | null
+  src?: string | null
+  name?: string | null
+  align?: string | null
+  /** The id of the page a page block opens. */
+  page?: string | null
+  size?: number | null
+  width?: number | null
+}
+
+/** Blocks to write at the end of a page. */
+export interface PageBlocksCreateInput {
+  /** The page's id. */
+  id: string
+  /** The title to give the page, used only while it is untitled. */
+  title?: string | null
+  /** The blocks, in order. */
+  blocks: PageBlockInput[]
+}
+
+/** What a write of blocks did. */
+export interface PageBlocksCreated {
+  /** How many blocks were written. */
+  count: number
 }
 
 /** How to make a page. */
@@ -985,6 +1025,9 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator. */
     create: (input: PageCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/create', input, options),
+    /** Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. */
+    createBlocks: (input: PageBlocksCreateInput, options?: RpcCallOptions): globalThis.Promise<PageBlocksCreated> =>
+      client.call<PageBlocksCreated>('/v1/api/pages/page/blocks/create', input, options),
     /** Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes. */
     delete: (input: PageDeleteInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/delete', input, options),
@@ -1075,6 +1118,7 @@ export function createApi(client: RpcClient) {
     },
     pagesservice: {
       create: (input: PageCreateInput) => queryKey('pagesservice', 'create', input),
+      createBlocks: (input: PageBlocksCreateInput) => queryKey('pagesservice', 'createBlocks', input),
       delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
@@ -1142,6 +1186,14 @@ export function createApi(client: RpcClient) {
         mutationOptions: (): MutationOptionsResult<PageCreateInput, Page> => ({
           mutationKey: ['pagesservice', 'create'],
           mutationFn: (input: PageCreateInput) => ops.pagesservice.create(input),
+        }),
+      },
+      createBlocks: {
+        call: ops.pagesservice.createBlocks,
+        queryKey: keys.pagesservice.createBlocks,
+        mutationOptions: (): MutationOptionsResult<PageBlocksCreateInput, PageBlocksCreated> => ({
+          mutationKey: ['pagesservice', 'createBlocks'],
+          mutationFn: (input: PageBlocksCreateInput) => ops.pagesservice.createBlocks(input),
         }),
       },
       delete: {
@@ -1239,6 +1291,7 @@ export const operationKeys = {
   },
   pagesservice: {
     create: ['pagesservice', 'create'] as const,
+    createBlocks: ['pagesservice', 'createBlocks'] as const,
     delete: ['pagesservice', 'delete'] as const,
     get: ['pagesservice', 'get'] as const,
     restore: ['pagesservice', 'restore'] as const,
