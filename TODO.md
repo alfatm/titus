@@ -25,3 +25,11 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/diff.ts:29: `blockSig` is the JSON of the block's fields in their insertion order, so two views with the same fields in a different key order read as `chg`; `PageModel`'s views are built in a fixed order, so no current caller can hit it.
 - frontend/src/lib/history/compare.ts:50: no `finally` around the base's read — a throw between `versionModel(baseUpdate)` and `base?.doc.destroy()` (only `diffBlocks` and the walk sit there) leaks the base document, unobserved.
 - frontend/src/lib/history/VersionView.svelte:138: `{#key shown}` remounts the whole editor on every *Show changes* toggle (the editor binds its first `model` for its life), so the preview's scroll jumps back to the top on each switch.
+- frontend/src/lib/editor/assist.ts:201-203: the caret outside a fresh inline element rests on a DOM-only U+200B only
+  because Chromium pulls a caret placed at offset 0 of a non-empty `nextSibling` text into the element (tried; the
+  next typed character joined the bold). A placement that survives without the holder would retire it.
+- frontend/src/lib/editor/Block.svelte:229: `verifyShown` compares with U+200B stripped, so a holder node the caret
+  left without typing stands in the DOM indefinitely — nothing strips it, and the model never holds one (a peer's
+  sync clears it). Invisible and harmless, but the DOM and the model differ until then.
+- frontend/src/lib/editor/assist.ts:178: no test types `x*it*`, so offidia's `len` (the `i` rule's match taking the
+  character before the opening `*`) is pinned by nothing — dropping the `- 1` deletes the `x` along with the marks.

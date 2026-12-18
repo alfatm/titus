@@ -8,7 +8,8 @@
 // replacement they trigger is one `structural` step of its own, anchored at the caret as the input
 // arrived — so one Ctrl+Z takes back only the conversion and leaves the typed text, exactly where it
 // was. Nothing is lost: the conversion deletes only the matched prefix, keeping the rest of the
-// block's text, formatting included.
+// block's text, formatting included. The inline rules turn a typed closing mark into its element, as
+// one step, the caret placed right after the element.
 //
 // The DOM edits happen before the step stores the block's `innerHTML`, and the block's observer then
 // re-syncs its DOM from the stored (sanitised) string — a selection the step restored is re-set
@@ -46,6 +47,16 @@ const MD_RULES: ReadonlyArray<{ re: RegExp; type: BlockType; checked?: true }> =
 	{ re: /^"\s/, type: 'quote' },
 	{ re: /^```$/, type: 'code' },
 	{ re: /^(---|\*\*\*)$/, type: 'divider' }
+];
+
+/** offidia's `INLINE_RULES` (edit-input.js:113-115) without math: the closing mark typed turns the run before
+ * the caret into the element. `*x*` needs a non-space first character and no `*` before the opening one, so
+ * `**` and `* ` are left alone. */
+const INLINE_RULES: ReadonlyArray<{ re: RegExp; tag: 'code' | 'b' | 's' | 'i' }> = [
+	{ re: /`([^`]+)`$/, tag: 'code' },
+	{ re: /\*\*([^*]+)\*\*$/, tag: 'b' },
+	{ re: /~~([^~]+)~~$/, tag: 's' },
+	{ re: /(?:^|[^*])\*([^*\s][^*]*)\*$/, tag: 'i' }
 ];
 
 /** offidia's `AUTO_TEXT` (edit-autoreplace-emoji.js:4), in its order: typed key by key, `<->` reaches `↔`
@@ -100,10 +111,11 @@ function collapsedRange(el: HTMLElement): Range | undefined {
 
 /**
  * After an `insertText` input has been written to the model: a markdown line start converts the block,
- * else an auto-replace rewrites what was just typed (item 2). True when either changed the page.
+ * else the inline markdown turns what was just typed into an element, else an auto-replace rewrites
+ * what was just typed (item 2). True when any of them changed the page.
  */
-export function afterTextInput(ctx: AssistCtx): boolean {
-	return markdownLineStart(ctx) || autoReplace(ctx);
+export function afterTextInput(ctx: AssistCtx, typed: string): boolean {
+	return markdownLineStart(ctx) || inlineMarkdown(ctx, typed) || autoReplace(ctx);
 }
 
 /** offidia's `markdownShortcut` (edit-input.js:81-99): the line-start rules, `p` only, one step. */
@@ -137,6 +149,84 @@ function markdownLineStart(ctx: AssistCtx): boolean {
 		return true;
 	}
 	return false;
+}
+
+/** offidia's `inlineShortcut` (edit-input.js:116-147), as one step anchored at the caret: only the
+ * three closing marks can fire it, in a text block that is not `code`, with a collapsed caret in a
+ * text node outside an inline `<code>`. The first rule whose `re` matches the text before the caret
+ * wins; the matched characters of that node become the tag's element holding `m[1]`. After the step
+ * (its re-sync built fresh DOM) the caret goes right after the element, outside it: after a DOM-only
+ * U+200B (Chromium pulls any caret at the element's edge inside it), which the next keystroke drops
+ * (`dropZwsp`) — the model never stores it, `sanitizeInline` strips it. */
+function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
+	if (typed !== '`' && typed !== '*' && typed !== '~') return false;
+	const { model, undo, id, el } = ctx;
+	const v = model.block(id);
+	if (v === undefined || !TEXT_TYPES.has(v.type) || v.type === 'code') return false;
+	const r = collapsedRange(el);
+	if (r === undefined) return false;
+	const node = r.startContainer;
+	if (!(node instanceof Text) || node.parentElement?.closest('code')) return false;
+	const off = r.startOffset;
+	const before = node.data.slice(0, off);
+	for (const rule of INLINE_RULES) {
+		const m = before.match(rule.re);
+		if (m === null) continue;
+		const inner = m[1] ?? '';
+		// offidia's `len`: the `i` rule's match may have taken the character before the opening `*`
+		// (its `(?:^|[^*])` prefix); that one is not part of the run being wrapped.
+		const len = rule.tag === 'i' && m[0].length > inner.length + 2 ? m[0].length - 1 : m[0].length;
+		const caret = caretOffset(el);
+		const start = caret - len; // the plain-text offset where the match began
+		undo.structural({ caret: { id, offset: caret } }, () => {
+			const w = document.createElement(rule.tag);
+			w.textContent = inner;
+			const cut = document.createRange();
+			cut.setStart(node, off - len);
+			cut.setEnd(node, off);
+			cut.deleteContents();
+			cut.insertNode(w);
+			model.setText(id, el.innerHTML);
+		});
+		// The step's observer re-synced the block from the stored string, so the element is found
+		// again by one of the characters it now holds.
+		const w = tagAround(el, start + 1, rule.tag);
+		if (w === null) return true;
+		const sel = document.getSelection();
+		if (sel === null) return true;
+		// Chrome normalises a caret at the element's own edge — including offset 0 of a text node
+		// standing right after it — into the element, so the caret rests after a width-less space
+		// instead (offidia's, edit-input.js:135-143). The next keystroke drops it (`dropZwsp`).
+		const nr = document.createRange();
+		const zwsp = document.createTextNode('\u200b');
+		w.after(zwsp);
+		nr.setStart(zwsp, 1);
+		nr.collapse(true);
+		sel.removeAllRanges();
+		sel.addRange(nr);
+		return true;
+	}
+	return false;
+}
+
+/** offidia's `dropZwsp` (edit-input.js:101-112): when the collapsed caret sits in a text node holding
+ * the DOM-only U+200B along with a real character, the U+200B goes out and the caret stays on the
+ * same character — one less when the U+200B stood before it. Nothing otherwise. */
+export function dropZwsp(): void {
+	const sel = document.getSelection();
+	if (sel === null || sel.rangeCount === 0 || !sel.isCollapsed) return;
+	const n = sel.focusNode;
+	if (!(n instanceof Text)) return;
+	const data = n.data;
+	if (!data.includes('\u200b') || data === '\u200b') return;
+	const off = sel.focusOffset;
+	const i = data.indexOf('\u200b');
+	n.deleteData(i, 1);
+	const r = document.createRange();
+	r.setStart(n, Math.min(n.length, off - (i < off ? 1 : 0)));
+	r.collapse(true);
+	sel.removeAllRanges();
+	sel.addRange(r);
 }
 
 /** offidia's `autoText` and `replaceTyped` (edit-autoreplace-emoji.js:18-40): the characters right
