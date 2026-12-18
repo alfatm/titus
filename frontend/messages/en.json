@@ -21,6 +21,8 @@
 	"tree_section_pages": "Pages",
 	"tree_new_page": "New page",
 	"tree_add_inside": "Add a page inside",
+	"tree_page_menu": "Page menu",
+	"tree_open_new_tab": "Open in new tab",
 	"tree_move_to_trash": "Move to trash",
 	"tree_load_failed": "Could not load the pages.",
 	"tree_move_failed": "Could not move the page.",

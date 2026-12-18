@@ -2,10 +2,10 @@
 	@component
 	The page tree in the sidebar's middle: offidia's section head (*Pages* and its hover `+`) over one row per
 	page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its `::after` stretched over
-	the whole row), and the hover actions that add a page inside or send one to the trash. The order and
-	nesting are the server's `tree` answer; a page whose parent is absent from it is not drawn. While that
-	answer is on its way the head stands alone; one that failed names itself and offers *Try again*, and only
-	an answered empty tree says *No pages yet*.
+	the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
+	menu a right-click opens at the pointer. The order and nesting are the server's `tree` answer; a page
+	whose parent is absent from it is not drawn. While that answer is on its way the head stands alone; one
+	that failed names itself and offers *Try again*, and only an answered empty tree says *No pages yet*.
 
 	Folds are this browser's (`titus:expanded`); every arrival at a page unfolds its ancestors, offidia's
 	`expandAncestors`, so the open row stands visible again even after a fold by hand. The open page's row is
@@ -29,11 +29,13 @@
 	import { goto } from '$app/navigation';
 	import { onDestroy, untrack } from 'svelte';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { ChevronRight, FileText, Plus, Trash2 } from '@lucide/svelte';
+	import { ArrowUpRight, ChevronRight, Ellipsis, FileText, Plus, Trash2 } from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
+	import type { MenuEntry } from '#lib/ui/menu';
+	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage, TreeRow } from './page-tree';
@@ -139,6 +141,39 @@
 		}
 		refreshTree();
 		if (openId !== null && held.has(openId)) void goto('/');
+	}
+
+	/**
+	 * The row's page menu, in offidia's order (ui-page-menu.js:20-29) — only the entries the server and
+	 * Titus support today: *Copy link* joins with the toast, the rest with lane 10.
+	 */
+	function pageMenu(target: TreePage): MenuEntry[] {
+		return [
+			{
+				label: m.tree_add_inside(),
+				icon: Plus,
+				disabled: createPage.isPending,
+				action: () => void addInside(target)
+			},
+			{
+				label: m.tree_open_new_tab(),
+				icon: ArrowUpRight,
+				action: () => window.open(`/p/${target.id}`, '_blank', 'noopener')
+			},
+			{
+				label: m.tree_move_to_trash(),
+				icon: Trash2,
+				danger: true,
+				action: () => void moveToTrash(target)
+			}
+		];
+	}
+
+	/** A right-click on a row opens that menu at the pointer, keeping the browser's own away (offidia
+	 * `onSideContext`, favorites.js:63-71). */
+	function onRowContextmenu(event: MouseEvent, target: TreePage): void {
+		event.preventDefault();
+		openMenu({ x: event.clientX, y: event.clientY }, pageMenu(target));
 	}
 
 	/** The row's title: the live one while the editor holds that page, *Untitled* while nothing names it. */
@@ -362,12 +397,16 @@
 		onclickcapture={swallowClickAfterDrag}
 	>
 		{#each rows as row (row.page.id)}
+			<!-- The row is chrome around its title link: it answers the right-click that opens the page
+			     menu, and says so to no one — the link is the accessible thing here. -->
 			<div
 				class="tnode"
+				role="presentation"
 				class:on={row.page.id === openId}
 				class:drop-in={dropInTarget(row.page.id)}
 				data-id={row.page.id}
 				style:--d={row.depth}
+				oncontextmenu={(event) => onRowContextmenu(event, row.page)}
 			>
 				{#if row.hasChildren}
 					<!-- The fold stands where offidia's `.tw` sits: a click folds or unfolds, and opens nothing. -->
@@ -414,11 +453,12 @@
 					</button>
 					<button
 						type="button"
-						title={m.tree_move_to_trash()}
-						aria-label={m.tree_move_to_trash()}
-						onclick={() => void moveToTrash(row.page)}
+						title={m.tree_page_menu()}
+						aria-label={m.tree_page_menu()}
+						aria-haspopup="menu"
+						onclick={(event) => openMenu(event.currentTarget as HTMLElement, pageMenu(row.page))}
 					>
-						<Trash2 size={16} />
+						<Ellipsis size={16} />
 					</button>
 				</span>
 			</div>
