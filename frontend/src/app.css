@@ -26,6 +26,89 @@ body {
 }
 
 /*
+ * While something is dragged — a tree row today, editor blocks when that lane lands — the whole page wears the
+ * grabbing cursor, and no embedded frame may swallow the pointer stream (offidia's `css/gutter-select.css`).
+ */
+body.block-dragging,
+body.block-dragging * {
+	cursor: grabbing !important;
+}
+
+body.block-dragging iframe {
+	pointer-events: none;
+}
+
+/*
+ * Перетаскивание страницы в дереве (оффидиановский drag-and-drop): линия вставки, призрак за
+ * указателем и подсветка строки-цели. Правила глобальные, а не в `<style>` компонента: vitest 5
+ * кэширует собранные модули (`fsModuleCache`), и изменённый `<style>` `PageTree.svelte` отравляет
+ * кэш его виртуального css-модуля — тесты начинают подставлять в Tailwind исходник компонента.
+ * Классы здесь свои, имени ни с чем не делят, а сосед `block-dragging` задуман так же.
+ */
+
+/* The line at the edge a `before`/`after` drop lands at (offidia gutter-select.css:7): thin, in the
+   accent, and nowhere the pointer can catch on it. */
+.drop-line {
+	position: fixed;
+	z-index: 60;
+	height: 4px;
+	background: var(--accent);
+	opacity: 0.6;
+	border-radius: 2px;
+	pointer-events: none;
+}
+
+/* The ghost the pointer drags (offidia gutter-select.css:9 and sidebar.css:65–69): it rides at the
+   pointer's translate, holds the row's icon and title as the row shows them, and answers nothing. */
+.drag-ghost {
+	position: fixed;
+	left: 0;
+	top: 0;
+	z-index: 70;
+	pointer-events: none;
+	opacity: 0.6;
+	background: var(--bg);
+	border-radius: 6px;
+	box-shadow: var(--shadow);
+	max-height: 260px;
+	overflow: hidden;
+}
+
+.tree-ghost {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 260px;
+	padding: 4px 10px;
+	font-size: 14px;
+}
+
+.tree-ghost .ti {
+	width: 20px;
+	flex: none;
+	text-align: center;
+}
+
+.tree-ghost .tt {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Dragging: no line of a row gets picked into a selection while the pointer drags across the tree
+   (offidia sidebar.css:63). */
+.tree {
+	user-select: none;
+}
+
+/* The row a drop would land *inside*: offidia's `.drop-in` (sidebar.css:64). */
+.tnode.drop-in {
+	background: var(--sel);
+	box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/*
  * The app's own frame (offidia's `#app`). `dvh` is the height of the screen as it stands: `100vh` is the height with
  * a mobile browser's address bar hidden, which leaves the whole document scrolling and a narrow screen's sidebar
  * pushed up out of view. A browser without `dvh` keeps the `100vh` above it.

@@ -23,6 +23,7 @@
 	"tree_add_inside": "Add a page inside",
 	"tree_move_to_trash": "Move to trash",
 	"tree_load_failed": "Could not load the pages.",
+	"tree_move_failed": "Could not move the page.",
 	"tree_expand": "Expand",
 	"tree_collapse": "Collapse",
 	"home_pick_page": "Pick a page in the sidebar, or make a new one.",
