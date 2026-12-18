@@ -503,7 +503,7 @@ async fn an_empty_query_lists_what_the_filters_admit() -> erris::Result<()> {
 }
 
 /// Mutation this catches: the order ignored; untitled sorted first; `Created` reading the edit; `ё` or
-/// case breaking the title order.
+/// case breaking the title order; `reverse` ignored; untitled reversed to the front; relevance reversed.
 #[tokio::test]
 #[ignore = "database"]
 async fn each_sort_orders_as_named() -> erris::Result<()> {
@@ -545,18 +545,34 @@ async fn each_sort_orders_as_named() -> erris::Result<()> {
     let (ids, _total) = search_ids(pool, &edited).await?;
     be::eq!(ids.as_slice(), [beta, alpha, tree, untitled], "edited: the same list, the edit leading")?;
 
+    let edited_back = Ask { query: "", order: query::Order::Edited, reverse: true, ..Ask::default() };
+    let (ids, _total) = search_ids(pool, &edited_back).await?;
+    be::eq!(ids.as_slice(), [untitled, tree, alpha, beta], "edited reversed: the earliest edit leads")?;
+
     let created = Ask { query: "", order: query::Order::Created, ..Ask::default() };
     let (ids, _total) = search_ids(pool, &created).await?;
     be::eq!(ids.as_slice(), [alpha, untitled, tree, beta], "created: April first, January last")?;
+
+    let created_back = Ask { query: "", order: query::Order::Created, reverse: true, ..Ask::default() };
+    let (ids, _total) = search_ids(pool, &created_back).await?;
+    be::eq!(ids.as_slice(), [beta, tree, untitled, alpha], "created reversed: January first, April last")?;
 
     let title = Ask { query: "", order: query::Order::Title, ..Ask::default() };
     let (ids, _total) = search_ids(pool, &title).await?;
     be::eq!(ids.as_slice(), [alpha, beta, tree, untitled], "title: by code, Latin before Cyrillic, untitled last")?;
 
+    let title_back = Ask { query: "", order: query::Order::Title, reverse: true, ..Ask::default() };
+    let (ids, _total) = search_ids(pool, &title_back).await?;
+    be::eq!(ids.as_slice(), [tree, beta, alpha, untitled], "title reversed: Z to A, untitled still last")?;
+
     let word = Ask { query: "alpha", ..Ask::default() };
     let (ids, total) = search_ids(pool, &word).await?;
     be::eq!(ids.as_slice(), [alpha, beta], "relevance: the title equal beats the text match")?;
     be::eq!(total, 2, "two pages hold the word")?;
+
+    let word_back = Ask { query: "alpha", reverse: true, ..Ask::default() };
+    let (ids, _total) = search_ids(pool, &word_back).await?;
+    be::eq!(ids.as_slice(), [alpha, beta], "relevance ignores the direction: the same list, the same way")?;
 
     let word_edited = Ask { query: "alpha", order: query::Order::Edited, ..Ask::default() };
     let (ids, _total) = search_ids(pool, &word_edited).await?;

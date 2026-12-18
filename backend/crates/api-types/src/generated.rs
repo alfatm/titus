@@ -312,6 +312,9 @@ pub struct PageSearchInput {
     /// The order of the pages; absent means `relevance`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<PageSearchSort>,
+    /// Run the sort the other way: oldest first, or the title Z to A (untitled pages still last); absent or false means the sort's own way. `relevance` ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverse: Option<bool>,
 }
 
 /// What a search found.

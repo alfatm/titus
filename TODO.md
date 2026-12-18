@@ -68,3 +68,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/session/SessionGate.svelte:118: no in-flight guard on `ask` — two overlapping asks (two pages'
   Reconnect clicks) each take the fresh-answer path and each decide on its own answer, so one can call
   `signedInAgain()` on a same-member answer while another holds starts on a different one.
+- backend/crates/search/src/query.rs:302 `PAGES`: a reversed sort keeps the fixed `s.edited DESC, s.id` tie-break,
+  so pages tied on the sorted column (one folded title, one moment) answer in the same order either way — the
+  list does not flip whole. The lane's contract prescribes this `ORDER BY` exactly, so it stands by design.

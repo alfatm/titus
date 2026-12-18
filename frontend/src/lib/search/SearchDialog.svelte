@@ -185,6 +185,26 @@
 		input?.focus();
 	}
 
+	/** A new sort starts the right way round: `reverse` goes back to false in the same update, so
+	    the search re-runs once, not twice. */
+	function setSort(sort: PageSearchSort): void {
+		filters = { ...filters, sort, reverse: false };
+		stamp = Date.now();
+		input?.focus();
+	}
+
+	// The direction the button stands for now, named for the sort in force: the button only stands
+	// where a sort has a direction to flip.
+	const directionLabel = $derived(
+		filters.sort === 'title'
+			? filters.reverse
+				? m.search_sort_za()
+				: m.search_sort_az()
+			: filters.reverse
+				? m.search_sort_oldest()
+				: m.search_sort_newest()
+	);
+
 	// A picker's pick re-runs the search under the new filter too, but the focus is the picker's
 	// until its popover closes — its `onClosed` below is what returns it to the field.
 	function setUnder(id: string | null): void {
@@ -338,13 +358,29 @@
 					title={m.search_sort()}
 					aria-label={m.search_sort()}
 					value={filters.sort}
-					onchange={(event) => setFilter('sort', event.currentTarget.value as PageSearchSort)}
+					onchange={(event) => setSort(event.currentTarget.value as PageSearchSort)}
 				>
 					<option value="relevance">{m.search_sort_relevance()}</option>
 					<option value="edited">{m.search_sort_edited()}</option>
 					<option value="created">{m.search_sort_created()}</option>
 					<option value="title">{m.search_sort_title()}</option>
 				</select>
+				<!-- The sort's direction (Notion's and Outline's toggle): it stands only where a sort
+				     has one to flip, wears `on` reversed like the bar's other moved controls, and names
+				     the way now in force. -->
+				{#if filters.sort !== 'relevance'}
+					<button
+						type="button"
+						class="dir"
+						class:on={filters.reverse}
+						aria-pressed={filters.reverse}
+						title={directionLabel}
+						aria-label={directionLabel}
+						onclick={() => setFilter('reverse', !filters.reverse)}
+					>
+						{filters.reverse ? '↑' : '↓'}
+					</button>
+				{/if}
 			{/if}
 		</div>
 		<div class="results" id="search-results" role="listbox" bind:this={results}>
@@ -407,3 +443,22 @@
 		{/if}
 	</DialogContent>
 </Dialog>
+
+<style>
+	/* The direction button wears the bar's own control (popups.css:464 — the same height, border
+	   and radius the selects and day fields make); `.on` brings the accent popups.css gives every
+	   moved control in the bar. */
+	.dir {
+		width: auto;
+		max-width: 210px;
+		font: inherit;
+		font-size: 13px;
+		color: var(--muted);
+		background: var(--side);
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		padding: 3px 6px;
+		outline: none;
+		cursor: pointer;
+	}
+</style>

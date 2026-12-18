@@ -222,6 +222,7 @@ impl PagesServiceService for Pages {
             since_ms,
             until_ms,
             order,
+            reverse: input.reverse.unwrap_or(false),
         };
         let found = answered(search::query::search(&self.pool, &ask).await)?;
         Ok(success(answered(found_to_wire(found))?))

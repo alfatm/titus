@@ -82,6 +82,9 @@ pub struct Ask<'a> {
     pub until_ms: Option<i64>,
     /// The order.
     pub order: Order,
+    /// The order the other way round: the earliest first, or the title Z to A (untitled still last).
+    /// `Order::Relevance` ignores it.
+    pub reverse: bool,
 }
 
 /// What was found.
@@ -179,6 +182,7 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
         .bind(ask.since_ms)
         .bind(ask.until_ms)
         .bind(order)
+        .bind(ask.reverse)
         .fetch_all(pool)
         .await?;
     let empty_found = || Found { pages: Vec::new(), total: 0 };
@@ -220,12 +224,15 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
 /// the most recently edited page leads (`search_pages.edited_at`, the page's creation when it has no
 /// edit yet), then the id. `total` is `count(*) OVER ()`: how many matched before the limit cut the
 /// list. Among what it answers: the page's edited moment in epoch ms. With no word every page the
-/// filters admit matches, at score 0, and the order asked stands.
+/// filters admit matches, at score 0, and the order asked stands. The `created`, `edited` and `title`
+/// orders run the other way round — earliest first, title Z to A, untitled still last — when `$12`
+/// asks the direction.
 const PAGES: &str = "
     -- PAGES: $1 text[] LIKE patterns (empty: no word), $2 the words joined by one space, $3 the same LIKE-escaped,
     -- $4 titles only, $5 the page to search under or NULL, $6 how many pages, $7 uuid[] creators (empty: anyone),
     -- $8 the window reads the creation (else the last edit), $9 the window's first epoch ms or NULL, $10 the epoch ms
-    -- it ends before or NULL, $11 the order: 'relevance' | 'edited' | 'created' | 'title'.
+    -- it ends before or NULL, $11 the order: 'relevance' | 'edited' | 'created' | 'title', $12 the order the other
+    -- way round.
     WITH RECURSIVE visible AS (
         SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
         UNION ALL
@@ -293,9 +300,12 @@ const PAGES: &str = "
     SELECT s.id, s.score, count(*) OVER () AS total, (floor(extract(epoch FROM s.edited) * 1000))::bigint AS edited_ms
     FROM scored s
     ORDER BY CASE WHEN $11::text = 'relevance' THEN s.score ELSE 0 END DESC,
-             CASE WHEN $11::text = 'created' THEN s.created END DESC,
+             CASE WHEN $11::text = 'created' AND NOT $12::boolean THEN s.created END DESC,
+             CASE WHEN $11::text = 'created' AND $12::boolean THEN s.created END,
+             CASE WHEN $11::text = 'edited' AND $12::boolean THEN s.edited END,
              CASE WHEN $11::text = 'title' THEN s.ftitle = '' END,
-             (CASE WHEN $11::text = 'title' THEN s.ftitle END) COLLATE \"C\",
+             (CASE WHEN $11::text = 'title' AND NOT $12::boolean THEN s.ftitle END) COLLATE \"C\",
+             (CASE WHEN $11::text = 'title' AND $12::boolean THEN s.ftitle END) COLLATE \"C\" DESC,
              s.edited DESC,
              s.id
     LIMIT $6
