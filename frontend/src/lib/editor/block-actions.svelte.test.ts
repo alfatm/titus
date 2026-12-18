@@ -39,6 +39,7 @@ function makePage(blocks: readonly NewBlock[]): {
 	const focuses: Array<[string, number | 'end']> = [];
 	const nav: EditorNav = {
 		pageId: 'P',
+		ops: null,
 		neighbor: (id, dir) => {
 			const order = model.blocks();
 			const i = order.findIndex((b) => b.id === id);

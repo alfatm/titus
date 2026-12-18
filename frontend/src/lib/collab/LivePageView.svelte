@@ -20,6 +20,7 @@
 	import PageHistory from '#lib/history/PageHistory.svelte';
 	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { toast } from '#lib/ui/toast.svelte';
+	import { livePageOps } from './page-ops';
 	import { openTitle } from './open-title.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
@@ -31,6 +32,9 @@
 	// this view under `{#key}` — and the deps stand for the life of the connection.
 	// svelte-ignore state_referenced_locally
 	const live = new LivePage(id, deps);
+	// The pages around this one, for the editor's *Move to*: bound to the initial id, like the live page.
+	// svelte-ignore state_referenced_locally
+	const ops = livePageOps(id);
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects (a `reconnect()` that does nothing unless the page stopped
@@ -134,7 +138,7 @@
 </p>
 
 {#if live.ready}
-	<PageEditor model={live.model} undo={live.undo} pageId={id} />
+	<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} />
 {/if}
 
 <PageHistory {id} {live} />
