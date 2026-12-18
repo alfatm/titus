@@ -129,6 +129,8 @@
 	"block_command_placeholder": "Найти команду блока…",
 	"block_command_label": "Команды блока",
 	"block_section_actions": "Действия",
+	"toggles_expanded_all": "Все переключатели раскрыты",
+	"toggles_collapsed_all": "Все переключатели свёрнуты",
 
 	"gutter_add": "Щелчок: добавить блок ниже\nAlt+щелчок: добавить выше",
 	"gutter_handle": "Перетащите, чтобы переместить\nЩёлкните, чтобы открыть меню",

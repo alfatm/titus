@@ -8,3 +8,4 @@ removed in the commit that fixes them.
   unmounts without awaiting (`void unmount(app)`), and `open()` waits on `expect.poll`'s default timeout (about 1s).
 - frontend/src/lib/search/pickers.ts, in-page.ts: two `fold` functions (lower case, `ё` as `е`) with different rules
   for a code point whose lower case is longer; one shared fold would keep search and pickers in step.
+- frontend/src/lib/editor/keys.ts:156: Ctrl+Alt+T answers only while the caret is in a block's editable (`blockKeydown`); offidia's is a global key, so with the caret in the title, a dialog or nowhere, the chord does nothing (noted on the backlog row).

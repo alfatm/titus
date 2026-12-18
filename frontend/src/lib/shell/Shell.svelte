@@ -3,10 +3,11 @@
 	The app's frame, as offidia builds it: the sidebar at the left, the main area beside it, and inside the main area a
 	46px head row and a scroll box holding whatever the route shows.
 
-	Three keys work here, all offidia's: Ctrl with the backslash key (Command on a Mac) shows or hides the sidebar,
+	The keys work here, all offidia's: Ctrl with the backslash key (Command on a Mac) shows or hides the sidebar,
 	Ctrl+Shift+L switches the appearance. offidia takes Ctrl+Alt+L for the same flip as well, because Edge hands
 	Ctrl+Shift+L to its own search-and-paste, so that one goes in with it. Ctrl+P (or Ctrl+K) opens the search
-	dialog.
+	dialog. Ctrl+[ and Ctrl+] walk the visit history wherever the focus is, and Ctrl+Shift+U opens the open page's
+	parent — the tree query answers it from the cache.
 
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
 	The shell also holds the app's one menu, its one toast and its one search dialog, whose hosts stand outside
@@ -15,8 +16,13 @@
 -->
 <script lang="ts">
 	import { Ellipsis, PanelLeft } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
 	import { Button } from '@ui-sdk/svelte/button';
+	import { useQueryClient } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
+	import { api } from '#lib/api';
+	import type { Page } from '#lib/api/generated';
+	import { openTitle } from '#lib/collab/open-title.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { isSearchShortcut } from '#lib/search/search';
 	import { openSearch } from '#lib/search/search-dialog.svelte';
@@ -31,6 +37,9 @@
 
 	let { children }: { children: Snippet } = $props();
 
+	// Reads the sidebar's tree query from the cache — no query of its own, no refetch.
+	const queryClient = useQueryClient();
+
 	/** The modifier as offidia's shortcut labels write it: `⌘\\` on a Mac, `Ctrl+\\` elsewhere. */
 	function modifierPrefix(): string {
 		const hardware = navigator.platform || navigator.userAgent;
@@ -38,6 +47,20 @@
 	}
 
 	const sidebarLabel = m.shell_sidebar_toggle({ mod: modifierPrefix() });
+
+	/**
+	 * The open page's parent, as the cached tree answer knows it: `null` when no page is open, the tree
+	 * has not answered yet, the page is not in it, or the page stands at the top level.
+	 */
+	function openPageParentId(): string | null {
+		const id = openTitle.id;
+		if (id === null) return null;
+		const pages = queryClient.getQueryData<Page[]>(api.pagesservice.tree.queryKey());
+		if (pages === undefined) return null;
+		const here = pages.find((one) => one.id === id);
+		if (here === undefined) return null;
+		return here.parent_id ?? null;
+	}
 
 	/**
 	 * offidia's global keys. With Shift the letter is read off the physical key, so a keyboard layout cannot change
@@ -58,6 +81,28 @@
 		if (key === '\\' && !event.altKey) {
 			event.preventDefault();
 			sidebar.toggle();
+			return;
+		}
+		// offidia's shortcuts.js:23 — Ctrl+[ and Ctrl+] walk the visit history wherever the focus is
+		// (Notion has the same keys).
+		if (!event.altKey && !event.shiftKey && (event.code === 'BracketLeft' || key === '[')) {
+			event.preventDefault();
+			history.back();
+			return;
+		}
+		if (!event.altKey && !event.shiftKey && (event.code === 'BracketRight' || key === ']')) {
+			event.preventDefault();
+			history.forward();
+			return;
+		}
+		// offidia's shortcuts.js:24 — Ctrl+Shift+U opens the open page's parent. With no parent known
+		// (no page open, a top-level page, the tree still on its way) the key is not taken.
+		if (event.shiftKey && !event.altKey && (event.code === 'KeyU' || key === 'u')) {
+			const parentId = openPageParentId();
+			if (parentId !== null) {
+				event.preventDefault();
+				void goto(`/p/${parentId}`);
+			}
 			return;
 		}
 		const withShift = event.shiftKey && !event.altKey && (event.code === 'KeyL' || key === 'l');

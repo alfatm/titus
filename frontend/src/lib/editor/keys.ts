@@ -1,5 +1,5 @@
 // The keys that shape a block: Enter, Backspace, Delete and Tab splitting, merging and indenting, the
-// arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit, the inline
+// arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓, Ctrl+Alt+digit and Ctrl+Alt+T, the inline
 // format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, the Backspace that takes back an auto-replace, and,
 // ahead of them all, the keys of an open slash menu — ported from offidia's `edit-keys.js` (`onEnter`
 // :113-174, `onBackspace` :190-223, `onDelete` :224-237, `onTab` :238-243, the chord dispatcher :46-84,
@@ -14,7 +14,9 @@
 // offidia's Shift+Enter zero-width-space trick for an empty last line (:120-137) is not ported: the
 // model would store the ZWSP. A Shift+Enter in a rich block stays the browser's line break.
 
+import * as m from '#lib/paraglide/messages.js';
 import { menuKeydown } from '#lib/ui/menu-state.svelte';
+import { toast } from '#lib/ui/toast.svelte';
 import { arrowHorizontal, arrowVertical } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { afterSubtree, planDuplicate, planMove, runPlan } from './block-actions';
@@ -34,6 +36,7 @@ import { MAX_INDENT, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
 import type { EditorNav } from './nav';
 import type { PageUndo } from './model/undo';
+import { folds, toggleAllPlan } from './toggle-all';
 
 export interface KeyCtx {
 	model: PageModel;
@@ -90,12 +93,9 @@ export function altGrText(event: KeyboardEvent): boolean {
  * own case never reaches here, the split table answers it). */
 const KEEP_TYPE: ReadonlySet<BlockType> = new Set(['bullet', 'number', 'todo']);
 
-/** Whether the block shows a toggle marker: the type, or a heading carrying `toggle` (offidia's
- * `isToggle`, block-registry.js:30). */
+/** Whether the block shows a toggle marker (offidia's `isToggle`, block-registry.js:30): the folds' own rule. */
 function isToggle(v: BlockView): boolean {
-	return (
-		v.type === 'toggle' || (v.toggle === true && (v.type === 'h1' || v.type === 'h2' || v.type === 'h3'))
-	);
+	return folds(v.type, v.toggle);
 }
 
 /** The caret offset an undo anchor records: a code block is measured by `codeCaretOffset`, as
@@ -145,6 +145,14 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	if (mod && event.altKey && /^Digit[0-8]$/.test(event.code) && !altGrText(event)) {
 		event.preventDefault(); // the turn itself, or the swallowed digit that would change nothing
 		onTurn(ctx, event, v);
+		return true;
+	}
+	// offidia's ui-block-command.js:65-77 — Ctrl/Cmd+Alt+T opens every closed toggle of the page, or
+	// closes every open one. The physical key is read as the digit chord reads its digit, so a Russian
+	// layout cannot miss it, and an AltGr that types a character is no chord.
+	if (mod && event.altKey && !event.shiftKey && event.code === 'KeyT' && !altGrText(event)) {
+		event.preventDefault(); // the fold flip itself, or the swallowed key of a page with no fold
+		onToggleAll(ctx);
 		return true;
 	}
 	if (mod && !event.altKey) {
@@ -279,6 +287,28 @@ function onTurn(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): void {
 	const type = TURN_KEYS[event.code.slice(5)];
 	if (type === undefined || v.type === type) return;
 	structural(ctx, () => ctx.model.convert(ctx.id, type), ctx.id, 'end');
+}
+
+/**
+ * Ctrl/Cmd+Alt+T (offidia's `toggleAllToggles`, ui-block-command.js:65-77): `toggleAllPlan` answers
+ * which folds to flip — all of them are written in ONE `structural` step, the caret kept in its own
+ * block at its offset, and a toast names which way the page moved. A page with no fold changes nothing
+ * and records no step; the key was prevented at the chord.
+ */
+function onToggleAll(ctx: KeyCtx): void {
+	const plan = toggleAllPlan(ctx.model.blocks());
+	if (plan === null) return;
+	const { model, id } = ctx;
+	const offset = anchorOffset(ctx);
+	structural(
+		ctx,
+		() => {
+			for (const foldId of plan.ids) model.set(foldId, { open: plan.open });
+		},
+		id,
+		offset
+	);
+	toast(plan.open ? m.toggles_expanded_all() : m.toggles_collapsed_all());
 }
 
 function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
