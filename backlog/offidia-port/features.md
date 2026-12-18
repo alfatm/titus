@@ -46,8 +46,8 @@ needed.
 
 **Page route:** the live document, with one status line above the title (D-013).
 
-**API** (`api/pages.graphql`): `tree, get, create, setIcon, setPlace, delete, restore, trash`. The frontend calls only `tree`,
-`create` and `delete`; **`setIcon`, `setPlace`, `restore` and `trash` have no UI.** The journal (`edits`, `segments`)
+**API** (`api/pages.graphql`): `tree, get, create, setPlace, delete, restore, trash`. The frontend calls only `tree`,
+`create` and `delete`; **`setPlace`, `restore` and `trash` have no UI.** The journal (`edits`, `segments`)
 stores every edit with its author and time, and nothing reads it back yet.
 
 ---
@@ -122,7 +122,7 @@ shown.
 | ☆ favourite star in the topbar | view-shell.js `favBtn`, favorites.js | ~10 | missing | yes (see §6) |
 | **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | missing | history: yes; the rest: no |
 | title | view-page.js, edit-keys.js `titleKeydown` | ~20 | done (Title.svelte; co-edited, D-014) | done |
-| page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: only the tree shows a stored text icon. No icon above the title, no picker. `setIcon` exists (32 bytes: emoji or `icon:name:colour` fit) | emoji: no; image icons: yes (upload) |
+| page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: only the tree shows a stored text icon. No icon above the title, no picker. The icon lives in the document (D-021) and the editor model sets it; the tree keeps a copy of up to 64 bytes | emoji: no; image icons: yes (upload) |
 | hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | missing | no |
 | last edited time and who, under the title | view-page.js | ~5 | missing | yes (from the journal; the tree has only createdAt and createdBy) |
 | backlinks bar | backlinks.js | 50 | missing | yes (a link index across pages) |
@@ -296,7 +296,7 @@ Format: name: features (rough offidia lines): dependencies.
 8. **L8 page mentions + sub-page block**: the `[[`/`@` picker over the tree, a live chip, navigation, the page link block, the
    sub-page block as a link (mention-page.js 106, ~40). Depends on L1.
 9. **L9 icon picker**: emoji picker (search, categories, recent); the icon above the title; "Add icon"; callout icons; uses
-   `setIcon` (emoji.js ~250, page-icons subset). Depends on L1.
+   writes the document's `page.icon` through the editor model (emoji.js ~250, page-icons subset). Depends on L1.
 10. **L10 `⋯` page menu + topbar**: the topbar `⋯` with Copy link, Copy as Markdown, Version history (wired when L14 lands),
     word stats; the theme menu (system / light / dark); keyboard-shortcut help (ui-more-menu.js ~70 incl. `pageToMarkdown`,
     shortcuts.js ~40). Depends on L1. It covers the v1 export.
