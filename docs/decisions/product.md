@@ -142,3 +142,29 @@ The copy the tree keeps:
 no history, and a rename through an API would stand apart from the document every editor treats as the
 page; both titles kept, the client writing both to keep them in step — two writes drift apart when one is
 made offline, when a tab dies between them, or when two tabs race.
+
+## D-015. The sidebar's sections, and a page always open for editing (2026-12-18)
+
+**Problem:** offidia's sidebar has Favorites and Recent sections, its pages open read-only until "Edit", and its
+inbox gathers date reminders. offidia keeps all of it in one file for one person; Titus is a workspace of many
+members on one server.
+
+**Decision:** Owner decision.
+
+| What | In Titus |
+|---|---|
+| Favorites | each member's own, kept on the server, the same on every device |
+| Recent | kept in the browser: each device has its own list |
+| Library | in the first version, as in offidia |
+| View mode and "Done" | none: a page is always open for editing |
+| Inbox, dates and reminders | after the first version, together |
+
+**Why:** a favourite one member marks is noise for the others, so it is personal, and a personal list belongs to
+the member, not to one browser. Recent pages are a trace of one screen and cost the server nothing in the browser.
+offidia's view mode protects an HTML file from stray writes; the server stores every edit and history restores any
+of them, so the mode would only add a click. Reminders need the server to know a time has come while nobody has the
+page open, which is work of its own. The cost: Recent does not follow a member to another device.
+
+**Rejected:** favourites shared by the workspace, as offidia's shared document makes them (one member's mark would
+change everyone's sidebar); Recent on the server (a write on every page open for a convenience list); offidia's view
+and edit modes; the inbox in the first version without reminders behind it (nothing to show).
