@@ -1,8 +1,8 @@
 //! The run: the two members of the development dex first, each through the very upsert a sign-in is, so the
 //! dex user who later signs in is this same row. Then offidia's tree, in offidia's order — every page
 //! created before any content is written, so a `page` field or a link answers with a Titus id that exists —
-//! then each page's document through the journal, the title copy riding the edit that carries it (D-014),
-//! and last of all the trash, each entry's root marked by the member whose page it is.
+//! then each page's document through the journal, the title and icon copies riding the edit that carries
+//! them (D-014, D-021), and last of all the trash, each entry's root marked by the member whose page it is.
 //!
 //! Pages alternate between the two members in the order they are created — a page the seed leaves out takes
 //! no turn — and the trashed ones continue where the standing ones stopped, so the seeded tree reads as a
@@ -14,6 +14,7 @@
 use crate::dataset::{self, Demo, English, OffidiaPage, translate};
 use crate::doc::{self, BlockOut, Converted, Reading, Skipped};
 use erris::prelude::*;
+use model::icon::icon_copy;
 use model::id::{PageId, UserId};
 use model::journal::{EditMeta, Journal};
 use model::title::title_copy;
@@ -177,19 +178,19 @@ pub async fn run<J: Journal>(
         let row = pages::create(pool, author, parent, after).await?;
         last_in_row.insert(parent, row.id);
         ids.insert(page.id.clone(), row.id);
-        mark(pool, row.id, page, &mut outcome).await?;
         made.push(Written { page, id: row.id, author });
     }
 
-    // Pass 2: each page's document, through the journal as one edit carrying its title copy.
+    // Pass 2: each page's document, through the journal as one edit carrying its title and icon copies.
     let reading = Reading { english, assets: &demo.assets, pages: &ids };
     for written in &made {
         let (title, blocks) = document_of(written.page, &reading, &mut outcome)?;
-        let update = doc::page_update(&title, &blocks)?;
+        let icon = page_icon(written.page, &mut outcome);
+        let update = doc::page_update(&title, icon, &blocks)?;
         let copy = title_copy(&title);
-        journal
-            .append(written.id, written.author, &update, EditMeta { title: Some(&copy), ..EditMeta::default() })
-            .await?;
+        let copy_of_icon = icon.and_then(icon_copy);
+        let meta = EditMeta { title: Some(&copy), icon: Some(copy_of_icon.as_deref()), restored_from: None };
+        journal.append(written.id, written.author, &update, meta).await?;
     }
     outcome.created = made.len();
 
@@ -208,18 +209,18 @@ pub async fn run<J: Journal>(
             let row = pages::create(pool, author, parent, after).await?;
             last_in_row.insert(parent, row.id);
             ids.insert(page.id.clone(), row.id);
-            mark(pool, row.id, page, &mut outcome).await?;
             below.push(Written { page, id: row.id, author });
         }
         // The pages of this entry are seeded now, so their ids answer a link too.
         let reading = Reading { english, assets: &demo.assets, pages: &ids };
         for written in &below {
             let (title, blocks) = document_of(written.page, &reading, &mut outcome)?;
-            let update = doc::page_update(&title, &blocks)?;
+            let icon = page_icon(written.page, &mut outcome);
+            let update = doc::page_update(&title, icon, &blocks)?;
             let copy = title_copy(&title);
-            journal
-                .append(written.id, written.author, &update, EditMeta { title: Some(&copy), ..EditMeta::default() })
-                .await?;
+            let copy_of_icon = icon.and_then(icon_copy);
+            let meta = EditMeta { title: Some(&copy), icon: Some(copy_of_icon.as_deref()), restored_from: None };
+            journal.append(written.id, written.author, &update, meta).await?;
         }
         let root = below.first();
         let Some(root) = root else {
@@ -257,21 +258,25 @@ fn seeded_parent(ids: &BTreeMap<String, PageId>, parent: Option<&str>) -> erris:
     Ok(Some(under))
 }
 
-/// One page's English title and its writable blocks, counting as it goes what it leaves out.
-/// The page's icon, as offidia marks it.
-async fn mark(pool: &PgPool, id: PageId, page: &OffidiaPage, outcome: &mut Outcome) -> erris::Result<()> {
+/// One page's icon as offidia marks it, for its document: a mark as it stands; none for a page marked with
+/// an `asset:` picture, which is no mark — counted in `outcome.icons` — or for a page with no mark.
+fn page_icon<'p>(page: &'p OffidiaPage, outcome: &mut Outcome) -> Option<&'p str> {
     match page.icon.as_deref() {
-        // A page marked with a picture rather than a mark: Titus's icon slot holds a mark, so the
-        // reference is left out and counted.
-        Some(icon) if icon.starts_with(dataset::ASSET) => outcome.icons = outcome.icons.saturating_add(1),
-        // Offidia's page marks are emoji, and they fit the slot as they stand. One that does not fit is
-        // the tree's refusal, and the run stops on it rather than seeding a page without its mark.
-        Some(icon) => pages::set_icon(pool, id, Some(icon)).await?,
-        None => {}
+        // A page marked with a picture rather than a mark: Titus's icon is a mark, so the reference is
+        // left out and counted.
+        Some(icon) if icon.starts_with(dataset::ASSET) => {
+            outcome.icons = outcome.icons.saturating_add(1);
+            None
+        }
+        // Offidia's page marks are emoji, and they ride as they stand. One the tree's copy cannot show
+        // is the tree's own affair, told in `model::icon`: the document keeps the mark, the tree goes
+        // without.
+        Some(icon) => Some(icon),
+        None => None,
     }
-    Ok(())
 }
 
+/// One page's English title and its writable blocks, counting as it goes what it leaves out.
 fn document_of(
     page: &OffidiaPage,
     reading: &Reading<'_>,

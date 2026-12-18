@@ -3,7 +3,8 @@
 //! in English. It is a dev tool run by hand and never ships in the image.
 //!
 //! Everything is written through the operations the app itself uses — the sign-in's member upsert, the page
-//! tree's create, icon and trash, the journal's append — so the seeded data is exactly what the app produces,
+//! tree's create and trash, the journal's append (which carries the tree's copies of the title and the
+//! icon) — so the seeded data is exactly what the app produces,
 //! down to the title copy the tree keeps and the order keys the siblings sort by. The tool refuses a database
 //! that is not this machine's own, and a schema with a migration still pending, because neither is a
 //! development database it may fill. Running it twice changes nothing: the demo's first page, standing at the

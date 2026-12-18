@@ -156,16 +156,21 @@ pub fn convert(block: &Block, reading: &Reading<'_>) -> erris::Result<Converted>
     Ok(Converted::Write(BlockOut { id: id.to_string(), fields, html }))
 }
 
-/// The whole page document as one Yjs update, v1 encoding: the root `title` text and one nested `Map` per
-/// block under `blocks`, each holding its `pos` — the keys chained in order — and its `html` text.
-pub fn page_update(title: &str, blocks: &[BlockOut]) -> erris::Result<Vec<u8>> {
+/// The whole page document as one Yjs update, v1 encoding: the root `title` text, the root map `page` with
+/// its key `icon` when the page has a mark (and nothing under `page` when it does not), and one nested `Map`
+/// per block under `blocks`, each holding its `pos` — the keys chained in order — and its `html` text.
+pub fn page_update(title: &str, icon: Option<&str>, blocks: &[BlockOut]) -> erris::Result<Vec<u8>> {
     // The roots are taken before the transaction opens: `Doc::get_or_insert_*` takes its own write
     // transaction and would deadlock beside a live one.
     let doc = Doc::new();
     let title_text = doc.get_or_insert_text("title");
+    let page_root = doc.get_or_insert_map("page");
     let blocks_map = doc.get_or_insert_map("blocks");
     let mut txn = doc.transact_mut();
     title_text.push(&mut txn, title);
+    if let Some(icon) = icon {
+        page_root.insert(&mut txn, "icon", icon);
+    }
     let mut prev: Option<String> = None;
     for block in blocks {
         let pos = next_pos(prev.as_deref())?;
