@@ -45,7 +45,8 @@ function hit(page: Page, title: Array<[string, boolean]>, blocks: PageHit['block
 	return {
 		page,
 		title_parts: title.map(([text, h]) => ({ text, hit: h })),
-		blocks
+		blocks,
+		edited_at: page.created_at
 	};
 }
 

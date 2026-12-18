@@ -24,6 +24,7 @@ function hit(pageHit: Page, titleParts: PageHit['title_parts'], blockIds: string
 	return {
 		page: pageHit,
 		title_parts: titleParts,
+		edited_at: pageHit.created_at,
 		blocks: blockIds.map((blockId, i) => ({
 			block_id: blockId,
 			snippet: [{ text: `snip ${i}`, hit: false }]
