@@ -155,7 +155,7 @@ export class CollabProvider {
 	/** A terminal stop the caller did not ask for: `signed-out`, `gone`, `refused`. No close or timer
 	 * reconnects after it. */
 	private stopped = false;
-	/** Which stop it was: only a `signed-out` one may be resumed. */
+	/** Which stop it was: a `signed-out` or a `gone` one may be resumed; the rest stand. */
 	private stoppedAs: CollabStatus['kind'] | null = null;
 	private destroyed = false;
 	/** Whether an answer of `check()` is on its way; `start()` waits for it like for a socket or a timer. */
@@ -185,11 +185,12 @@ export class CollabProvider {
 		this.connect();
 	}
 
-	/** After a `signed-out` stop, once the member has signed in again: connect anew. Every kept edit
-	 * stays kept, so a rejoin over the limit still goes in runs (D-013) rather than as one refused
-	 * difference. Does nothing after any other stop, while running, or once destroyed. */
+	/** After a `signed-out` or a `gone` stop, once the member has signed in again or a restored page
+	 * has come back: connect anew, every kept edit kept (exactly as the `signed-out` path). If the
+	 * page is still gone, the next `check()` answers `gone` again and the provider stops again —
+	 * nothing is lost either way. Does nothing after `refused`, while running, or once destroyed. */
 	resume(): void {
-		if (this.destroyed || this.stoppedAs !== 'signed-out') return;
+		if (this.destroyed || (this.stoppedAs !== 'signed-out' && this.stoppedAs !== 'gone')) return;
 		this.stopped = false;
 		this.stoppedAs = null;
 		this.attempt = 0;

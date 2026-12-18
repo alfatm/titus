@@ -319,6 +319,8 @@
 	"page_status_gone": "This page is in the trash or deleted. Edits made here are not saved.",
 	"page_status_refused": "The server refused an edit (code {code}). It stays only in this tab: copy what you need.",
 	"page_reconnect": "Reconnect",
+	"page_in_trash": "This page is in the trash.",
+	"page_restore": "Restore",
 	"page_leave_confirm": "Some edits are not saved yet. Leave anyway?",
 	"page_copy_markdown": "Copy as Markdown",
 	"page_download_markdown": "Download as Markdown",

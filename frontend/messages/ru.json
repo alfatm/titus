@@ -319,6 +319,8 @@
 	"page_status_gone": "Страница в корзине или удалена. Правки здесь не сохранятся.",
 	"page_status_refused": "Сервер не принял правку (код {code}). Она есть только в этой вкладке: скопируйте нужное.",
 	"page_reconnect": "Переподключиться",
+	"page_in_trash": "Эта страница в корзине.",
+	"page_restore": "Восстановить",
 	"page_leave_confirm": "Часть правок ещё не сохранена. Всё равно уйти?",
 	"page_copy_markdown": "Копировать как Markdown",
 	"page_download_markdown": "Скачать как Markdown",

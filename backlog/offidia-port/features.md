@@ -189,7 +189,7 @@ Outside edit mode, offidia shows only items 8–10.
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
 | Trash dialog: newest first, filter, who and when | trash.js | 198 | done: filter by title only (the trash answers no text); who and when | no (`trash` returns trashedBy and trashedAt) |
-| open a trashed page read-only, with a "page in the trash" `⋯` menu | trash-template-history-common.js `trashMoreMenu` | ~30 | missing | no (`get` answers a trashed page; the collab room says `gone` → read-only view needed) |
+| open a trashed page read-only, with a "page in the trash" `⋯` menu | trash-template-history-common.js `trashMoreMenu` | ~30 | done: read-only under a "page in the trash" banner with *Restore* (D-028), not a `⋯` menu row | no (`get` answers a trashed page; the collab room says `gone` → read-only view needed) |
 | restore to its old place, or the top level | trash.js | — | done | no (`restore` ready, D-012) |
 | delete forever; auto-clean after N days | trash.js | — | refused: D-002 and D-012 (maintainer CLI only) | — |
 
@@ -285,7 +285,8 @@ Format: name: features (rough offidia lines): dependencies.
    sub-page, Move up/down, Rename, Move to, Copy link, Open in new tab, Delete). Topbar breadcrumbs (ui-page-menu.js ~110,
    renderCrumbs 9). Depends on L1. Server ready (`create`, `setPlace`, `delete`).
 3. **L3 trash**: the footer trash button, the Trash dialog (who, when, filter), restore, and the read-only view of a
-   trashed page (trash.js ~120, trashMoreMenu ~30). Depends on L1. Server ready (`trash`, `restore`, `get`).
+   trashed page (trash.js ~120, trashMoreMenu ~30; the read-only view is done, D-028 — a banner and *Restore*
+   instead of the `⋯` menu). Depends on L1. Server ready (`trash`, `restore`, `get`).
 4. **L4 slash menu**: `/` trigger, Basic blocks section, filter, hint rows, convert-or-insert, colour rows (ui-slash.js 120,
    withColorSlash ~25). Depends on L1. Toggle headings and the sub-page block join here.
 5. **L5 gutter + block menu**: the `+` and `⋮⋮` handle, the block menu (Delete, Duplicate, Move, Turn into, Colour, Copy
