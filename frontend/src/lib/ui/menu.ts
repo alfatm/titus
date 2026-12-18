@@ -26,6 +26,17 @@ export interface MenuSectionData {
 }
 export type MenuEntry = MenuItemData | MenuSectionData;
 
+/** How a menu opens: offidia's `openMenu` options (ui-menu.js:76), the ones Titus uses. */
+export interface MenuOptions {
+	/** A keyboard menu leaves focus where it is (an editor's caret) and takes its keys from `menuKeydown`;
+	 * its rows run `action` only (a `submenu` is not shown in this mode). */
+	keyboard?: boolean;
+	/** A class beside `menu` for this menu's own look, such as `menu-slash`. */
+	cls?: string;
+	/** Runs once when this menu closes, however it closes, and before a picked row's action. */
+	onClose?: () => void;
+}
+
 /** Where a menu opens: under an element, under a rectangle (a caret), or at a point (a right-click). */
 export type MenuAnchor = HTMLElement | DOMRectReadOnly | { x: number; y: number };
 /** The anchor as `@ui-sdk` reads it. */
@@ -35,6 +46,8 @@ export interface MenuRow {
 	item: MenuItemData;
 	/** The entry's index in the list it came from: the row's place in the opening stagger. */
 	order: number;
+	/** The row's place among the menu's rows, sections not counted: what `menuState.active` names. */
+	index: number;
 }
 export interface MenuBlock {
 	/** The section heading, or null for the rows before the first section. */
@@ -52,11 +65,13 @@ export function isSection(entry: MenuEntry): entry is MenuSectionData {
  * The entries cut at each section: the rows before the first section form a block with no heading (left
  * out when there are none); a section with no rows after it still stands, as offidia draws it. `order`
  * counts over every entry — headings and rows alike — for it is the entry's index that places it in the
- * opening stagger.
+ * opening stagger. `index` counts over the rows alone, across all blocks (0, 1, 2, … in entry order),
+ * sections not counted: it is what a keyboard menu's `active` names.
  */
 export function menuBlocks(entries: MenuEntry[]): MenuBlock[] {
 	const blocks: MenuBlock[] = [];
 	let current: MenuBlock | null = null;
+	let rowIndex = 0;
 	entries.forEach((entry, index) => {
 		if (isSection(entry)) {
 			current = { heading: entry.section, order: index, rows: [] };
@@ -67,7 +82,8 @@ export function menuBlocks(entries: MenuEntry[]): MenuBlock[] {
 			current = { heading: null, order: -1, rows: [] };
 			blocks.push(current);
 		}
-		current.rows.push({ item: entry, order: index });
+		current.rows.push({ item: entry, order: index, index: rowIndex });
+		rowIndex += 1;
 	});
 	return blocks;
 }

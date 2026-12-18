@@ -13,7 +13,7 @@ import { Plus } from '@lucide/svelte';
 
 import '../../app.css';
 import MenuHost from './MenuHost.svelte';
-import { closeMenu, forgetPress, menuState, openMenu } from './menu-state.svelte';
+import { closeMenu, fillMenu, forgetPress, menuKeydown, menuState, openMenu } from './menu-state.svelte';
 import type { MenuEntry } from './menu';
 
 let app: ReturnType<typeof mount> | null = null;
@@ -54,6 +54,21 @@ function makeTarget(name: string, place: string, onClick: () => void): HTMLButto
 	return button;
 }
 
+/** A focused `contenteditable` that hands its keydowns to the open keyboard menu first, the way the
+ * editor does (offidia's `menuKeydown` call in a block's keydown). */
+function makeEditable(): HTMLDivElement {
+	const editable = document.createElement('div');
+	editable.contentEditable = 'true';
+	editable.style.cssText = 'position:fixed;left:80px;top:60px;width:220px;height:30px';
+	editable.addEventListener('keydown', (event) => {
+		menuKeydown(event);
+	});
+	document.body.append(editable);
+	extras.push(editable);
+	editable.focus();
+	return editable;
+}
+
 const content = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-slot="menu-content"]');
 const itemEls = (box: HTMLElement): HTMLElement[] => [
 	...box.querySelectorAll<HTMLElement>('[data-slot="menu-item"]')
@@ -91,6 +106,12 @@ async function openedWith(labels: string[]): Promise<HTMLElement> {
 	await expect.poll(() => texts(settled)).toEqual(labels);
 	return settled;
 }
+
+/** The keyboard mode's own rows: the host draws them, so they carry no `data-slot`. */
+const keyboardRows = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('.item')];
+/** Which row stands highlighted, or -1 for none. */
+const highlightedRow = (rows: HTMLElement[]): number =>
+	rows.findIndex((row) => row.hasAttribute('data-highlighted'));
 
 async function closedAgain(): Promise<void> {
 	await expect.poll(() => menuState.open).toBe(false);
@@ -453,5 +474,164 @@ describe('the menu kit', () => {
 		await user.click(itemEls(swapped)[0] as HTMLElement);
 		await closedAgain();
 		expect(ran).toEqual(['Sub A']);
+	});
+});
+
+describe('the keyboard mode', () => {
+	it('keeps the caret, lets typing through, and takes the arrows and the hover', async () => {
+		// Mutation caught: the row's `mousemove` handler gone — the hover would not move the
+		// highlight; anything that pulls focus out of the block on open — the caret would leave the
+		// editable and the typed characters would never land in it. (The SDK's own `focus: 'first'`
+		// finds no item to pull to: the keyboard rows are the host's, not the SDK's.)
+		mountHost();
+		const editable = makeEditable();
+		openMenu(editable.getBoundingClientRect(), [{ label: 'One' }, { label: 'Two' }, { label: 'Three' }], {
+			keyboard: true
+		});
+		const user = userEvent.setup();
+		const box = await openedBox();
+
+		expect(document.activeElement).toBe(editable); // the focus never left the block
+		const rows = keyboardRows(box);
+		expect(rows).toHaveLength(3);
+		expect(highlightedRow(rows)).toBe(0); // the first row stands highlighted
+
+		await user.keyboard('ab');
+		expect(editable.textContent).toBe('ab'); // the typed characters landed in the block
+
+		await user.keyboard('{ArrowDown}');
+		await expect.poll(() => highlightedRow(keyboardRows(box))).toBe(1);
+		expect(keyboardRows(box).filter((row) => row.hasAttribute('data-highlighted'))).toHaveLength(1);
+
+		await user.hover(keyboardRows(box)[2] as HTMLElement);
+		await expect.poll(() => highlightedRow(keyboardRows(box))).toBe(2);
+	});
+
+	it('a press on a row picks it and leaves the caret in the block', async () => {
+		// Mutation caught: the row's `mousedown` not prevented — the press would take focus out of the
+		// block, which the check between the press and the release catches (the close's own focus
+		// return would hide it after the fact).
+		mountHost();
+		const editable = makeEditable();
+		let ran = 0;
+		openMenu(editable.getBoundingClientRect(), [{ label: 'One' }, { label: 'Two', action: () => (ran += 1) }], {
+			keyboard: true
+		});
+		const user = userEvent.setup();
+		const box = await openedBox();
+
+		const second = keyboardRows(box)[1] as HTMLElement;
+		await user.pointer([{ target: second, keys: '[MouseLeft>]' }]); // the press alone
+		expect(document.activeElement).toBe(editable); // the prevented `mousedown` kept it there
+		await user.pointer([{ keys: '[MouseLeft/]' }]); // the release: the click picks the row
+		await Promise.resolve(); // the action rides the microtask behind the close
+		expect(ran).toBe(1);
+		await closedAgain();
+		expect(document.activeElement).toBe(editable);
+	});
+
+	it('a refill shows at once, without the opening stagger', async () => {
+		// Mutation caught: the `fills` effect missing — the content would keep `mo-in` (the stagger
+		// waiting for its 520ms timer) instead of dropping it with the new rows.
+		mountHost();
+		const editable = makeEditable();
+		openMenu(editable.getBoundingClientRect(), [{ label: 'One' }, { label: 'Two' }], { keyboard: true });
+		const box = await openedBox({ settle: false });
+		expect(box.classList.contains('mo-in')).toBe(true);
+		await wait(50); // well within the stagger's turn
+
+		fillMenu([{ label: 'New' }, { label: 'Rows' }]);
+		await expect
+			.poll(() => (content() as HTMLElement).classList.contains('mo-in'), { timeout: 250 })
+			.toBe(false); // the stagger left with the refill, not with the timer
+		await expect
+			.poll(() => keyboardRows(content() as HTMLElement).map((row) => row.textContent?.trim()))
+			.toEqual(['New', 'Rows']);
+		expect(highlightedRow(keyboardRows(content() as HTMLElement))).toBe(0);
+	});
+
+	it('wears the menu’s own class, and the slash rows box their icon', async () => {
+		// Mutation caught: `cls` dropped — no `menu-slash` on the content; the `.menu-slash` rule
+		// missing from `popups.css` — the icon cell would stay the plain 22px square.
+		mountHost();
+		const editable = makeEditable();
+		openMenu(editable.getBoundingClientRect(), [{ label: 'One', icon: Plus }], {
+			keyboard: true,
+			cls: 'menu-slash'
+		});
+		const box = await openedBox();
+		expect(box.classList.contains('menu-slash')).toBe(true);
+
+		const style = getComputedStyle(box.querySelector('.ic') as Element);
+		expect(style.width).toBe('30px');
+		expect(style.height).toBe('30px');
+		expect(style.borderTopWidth).toBe('1px');
+		expect(style.borderTopStyle).toBe('solid');
+		expect(style.borderRadius).toBe('7px');
+	});
+
+	it('shows one No results line when the entries hold no row', async () => {
+		// Mutation caught: the empty row missing — a menu opened with nothing to pick would stand blank.
+		mountHost();
+		const editable = makeEditable();
+		openMenu(editable.getBoundingClientRect(), [], { keyboard: true });
+		const box = await openedBox();
+
+		const empty = box.querySelectorAll('.empty');
+		expect(empty).toHaveLength(1);
+		expect((empty[0] as HTMLElement).textContent).toBe('No results');
+		expect(getComputedStyle(empty[0] as HTMLElement).padding).toBe('8px 14px');
+	});
+
+	it('keeps the highlighted row in view', async () => {
+		// Mutation caught: the keep-in-view effect removed — ArrowUp to the last row would light a
+		// row scrolled out of the menu.
+		mountHost();
+		const editable = makeEditable();
+		const entries: MenuEntry[] = Array.from({ length: 20 }, (_, i) => ({ label: `Row ${i}` }));
+		openMenu(editable.getBoundingClientRect(), entries, { keyboard: true });
+		const user = userEvent.setup();
+		await openedBox();
+
+		await user.keyboard('{ArrowUp}'); // from the first row, round to the last
+		await expect
+			.poll(() => {
+				const box = content() as HTMLElement;
+				const rows = keyboardRows(box);
+				if (highlightedRow(rows) !== 19) return false;
+				const rowRect = (rows[19] as HTMLElement).getBoundingClientRect();
+				return rowRect.bottom <= box.getBoundingClientRect().bottom + 1;
+			})
+			.toBe(true);
+	});
+
+	it('closes on an outside press and on the editor’s Escape, each running onClose once', async () => {
+		// Mutation caught: an SDK close not reaching `closed()` — a press outside would leave the
+		// keys live and `onClose` unrun.
+		mountHost();
+		const editable = makeEditable();
+		const closedOne: number[] = [];
+		openMenu(editable.getBoundingClientRect(), [{ label: 'One' }], {
+			keyboard: true,
+			onClose: () => closedOne.push(1)
+		});
+		const user = userEvent.setup();
+		await openedBox();
+
+		const other = makeTarget('other', 'left:400px;top:400px', () => {});
+		await user.click(other); // one press outside: the menu closes and the press reaches its target
+		await closedAgain();
+		expect(closedOne).toHaveLength(1);
+
+		const closedTwo: number[] = [];
+		openMenu(editable.getBoundingClientRect(), [{ label: 'Two' }], {
+			keyboard: true,
+			onClose: () => closedTwo.push(1)
+		});
+		await openedBox();
+		editable.focus(); // the press on `other` had moved focus; the caret is back in the block
+		await user.keyboard('{Escape}'); // through `menuKeydown`, as the editor's own Escape
+		await closedAgain();
+		expect(closedTwo).toHaveLength(1);
 	});
 });

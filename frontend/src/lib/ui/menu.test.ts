@@ -42,6 +42,16 @@ describe('menuBlocks', () => {
 		expect(blocks[0]?.rows.map((one) => one.order)).toEqual([1]);
 	});
 
+	it('numbers the rows over the rows alone, sections not counted', () => {
+		// Mutation caught: `index` taken from the entry order — a heading between rows would skip a
+		// number, and a keyboard menu's `active` would name the row after it off.
+		const entries: MenuEntry[] = [{ label: 'a' }, { section: 'S' }, { label: 'b' }, { label: 'c' }];
+
+		const rows = menuBlocks(entries).flatMap((block) => block.rows);
+		expect(rows.map((row) => row.index)).toEqual([0, 1, 2]);
+		expect(rows.map((row) => row.order)).toEqual([0, 2, 3]);
+	});
+
 	it('isSection reads the entry by its shape', () => {
 		// Mutation: a heading read as a row (or the other way round).
 		expect(isSection({ section: 'Heading' })).toBe(true);
