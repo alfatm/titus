@@ -223,7 +223,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | 8 | ↪ Move to | To another page | popover: header "Move {n} blocks to", search "Search for a page to move to", ≤30 pages by last edit, ↑↓ Enter, "No pages to move to" (ui-block-menu.js:138-178) |
 | 9 | 📄 Turn into page | Nested blocks become the page's content | text/code heads become subpages, children move into them, toast (ui-block-menu.js:180-202) |
 | 10 | 🖼 Replace image; ⬇ Embed in file ("Store the external image in this file") | — | one image block; remote image only for the second |
-| 11 | image tool items, then code items: ⧉ Copy code · ↵ Turn on/off wrap ("Wrap long lines") · ✎ Caption ("Add a description below the code") | — | one image / one code block (block-code.js:56-62) |
+| 11 | image tool items, then code items: ⧉ Copy code · ↵ Turn on/off wrap ("Wrap long lines") · ✎ Caption ("Add a description below the code") | — | one image / one code block (block-code.js:56-62) — **done** for the image rows: media/menu-rows.ts, the three alignments (✓ on the current), Original size while a width is set, Caption, Full screen, Download, Replace, in the block menu's own section and Ctrl+/'s after *Actions*; the code rows wait |
 | 12 | media items, ⚙ Button settings ("Name · Icon · Actions"), synced items | — | by kind |
 | 13 | ▶ Turn into toggle heading / Remove toggle | Heading that can be collapsed | one heading (block-extra-common.js:37-45) |
 | 14 | registered extras (e.g. ∑ Edit equation) | — | by kind |

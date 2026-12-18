@@ -94,4 +94,14 @@ describe('the block command', () => {
 		expect(isCommandKey(key({ ctrlKey: true, altKey: true, code: 'Slash' }))).toBe(false);
 		expect(isCommandKey(key({ key: '/' }))).toBe(false);
 	});
+
+	it('the command over one file carries a File section after Actions, and none over a selection of two', () => {
+		// Mutation caught: the media section shown for a multi-block selection, or placed after the turn rows.
+		const { ctx, ids, model } = page();
+		const [file] = model.insert({}, [{ type: 'file', indent: 0, src: 'https://example.com/a.pdf', name: 'a.pdf' }]);
+		const titles = (blocks: string[]): string[] =>
+			blockCommandSections(ctx, blocks, 'P', null).map((section) => section.title);
+		expect(titles([file])).toEqual(['Turn into', 'Actions', 'File', 'Text color', 'Background color']);
+		expect(titles([ids[0], file])).not.toContain('File');
+	});
 });

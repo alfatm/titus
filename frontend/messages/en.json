@@ -201,6 +201,8 @@
 	"media_zoom_out": "Zoom out (−)",
 	"media_fit": "Fit",
 	"media_close": "Close (Esc)",
+	"media_original_size": "Original size",
+	"media_width_now": "Now {width}px",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",

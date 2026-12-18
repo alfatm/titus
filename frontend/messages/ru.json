@@ -201,6 +201,8 @@
 	"media_zoom_out": "Уменьшить (−)",
 	"media_fit": "По размеру",
 	"media_close": "Закрыть (Esc)",
+	"media_original_size": "Исходный размер",
+	"media_width_now": "Сейчас {width} px",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
