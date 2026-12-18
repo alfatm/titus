@@ -11,6 +11,7 @@ import { mount, tick, unmount } from 'svelte';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import type { Page, PageHit, RecentPage } from '#lib/api/generated';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import SearchDialogProbe from '#lib/test-support/SearchDialogProbe.svelte';
@@ -57,9 +58,16 @@ function hit(page: Page, title: Array<[string, boolean]>, blocks: PageHit['block
 const NOTES = wire('g1', { parent: 'c1', title: 'Meeting notes', icon: '📝' });
 const TOP = wire('t1', { title: 'Top', icon: '🗂' });
 const CHILD = wire('c1', { parent: 't1', title: 'Child' });
+const EXTRA = wire('r1', { title: 'Recent only' });
 const TREE: Page[] = [TOP, CHILD, NOTES];
-/** What the empty query answers: every page, this stub's server order. */
-const ALL = [NOTES, TOP, CHILD].map((one) => hit(one, [[one.title, false]]));
+/**
+ * What the empty query answers: every page, this stub's server order. Each hit's last edit stands
+ * apart from its page's creation, so a row's date can be traced to one moment or the other.
+ */
+const ALL = [NOTES, TOP, CHILD].map((one, i) => ({
+	...hit(one, [[one.title, false]]),
+	edited_at: `2026-11-0${i + 1}T05:00:00.000Z`
+}));
 /** Fifty of a hundred and twenty: the line under the rows counts them. */
 const MANY = Array.from({ length: 50 }, (_one, i) => hit(wire(`m${i}`, { title: `Many ${i}` }), [[`Many ${i}`, false]]));
 /** A page of the caller's Recent list, as the server answers it. */
@@ -102,6 +110,33 @@ const rowTitle = (row: HTMLElement): string =>
 		)
 		.map((node) => node.textContent ?? '')
 		.join('');
+/** The bar's selects, in order: scope, date, the date's field while a window is set, sort. */
+const barSelects = (): HTMLSelectElement[] => [
+	...document.querySelectorAll<HTMLSelectElement>('.search-dialog .sf select')
+];
+/** The bar's two day fields, shown only for *Custom…*. */
+const barDates = (): HTMLInputElement[] => [
+	...document.querySelectorAll<HTMLInputElement>('.search-dialog .sf input[type="date"]')
+];
+/** The date each row ends with, or null for a row that shows none. */
+const rowDates = (): (string | null)[] =>
+	rowEls().map((one) => one.querySelector('.rd')?.textContent ?? null);
+/** The body of the last search sent. */
+const lastSearchBody = (): Record<string, unknown> => {
+	const call = fetchStub.mock.calls
+		.filter(([url]) => String(url).endsWith('/api/pages/search'))
+		.at(-1);
+	if (call === undefined) throw new Error('no search was sent');
+	return searchBody(call[1]);
+};
+/** Move a native control the way the member's choice does: set its value, then `change`. */
+async function chooseControl(el: HTMLSelectElement | HTMLInputElement, value: string): Promise<void> {
+	el.value = value;
+	el.dispatchEvent(new Event('change', { bubbles: true }));
+	await tick();
+}
+/** The day a moment reads as on the member's screen — what a row's date must equal. */
+const dayText = (iso: string): string => new Date(iso).toLocaleDateString(getLocale());
 
 /** Open the dialog and wait for the field. */
 async function open(): Promise<HTMLInputElement> {
@@ -354,5 +389,80 @@ describe('the search dialog', () => {
 		await userEvent.click(rowEls()[0] as HTMLElement); // NOTES in the empty listing, no block
 		await expect.poll(() => gotoStub.mock.calls.flat()).toEqual([`/p/${NOTES.id}`]);
 		expect(blockJump.pending).toBeNull();
+	});
+
+	it('the scope select narrows the search and wears on, and the field keeps the focus', async () => {
+		// Mutation caught: the change leaving the search unrun (the list never narrows); the focus
+		// stranded on the select; a control set but wearing nothing.
+		const input = await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		const scope = barSelects()[0] as HTMLSelectElement;
+		await chooseControl(scope, 'titles');
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50, titles_only: true });
+		expect(scope.classList.contains('on')).toBe(true);
+		await expect.poll(() => document.activeElement === input).toBe(true);
+	});
+
+	it('*Custom…* opens the two days and the field select; *Any date* closes them and drops both bounds', async () => {
+		// Mutation caught: controls shown for the wrong range (day fields under *Today*, the field
+		// select always open); `since` and `until` left in the query after *Any date* returns.
+		await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		expect(barSelects()).toHaveLength(3); // scope, date, sort — no field select with no window
+		expect(barDates()).toHaveLength(0);
+		await chooseControl(barSelects()[1] as HTMLSelectElement, 'custom');
+		await expect.poll(() => barSelects()).toHaveLength(4);
+		expect(barDates()).toHaveLength(2);
+		await chooseControl(barDates()[0] as HTMLInputElement, '2026-12-01');
+		await chooseControl(barDates()[1] as HTMLInputElement, '2026-12-03');
+		await expect.poll(() => lastSearchBody()).toEqual({
+			query: '',
+			limit: 50,
+			since: new Date(2026, 11, 1).toISOString(),
+			until: new Date(2026, 11, 4).toISOString()
+		});
+		await chooseControl(barSelects()[1] as HTMLSelectElement, '');
+		await expect.poll(() => barDates()).toHaveLength(0);
+		await expect.poll(() => barSelects()).toHaveLength(3);
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50 });
+	});
+
+	it('the row dates follow the sort: each hit reads its edited_at under *Last edited*, nothing under *Best match*', async () => {
+		// Mutation caught: the dates shown always, or read from `created_at` — the row tells a day
+		// other than the one the sort ranked it by.
+		await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		expect(rowDates()).toEqual([null, null, null]); // no sort, no window: no dates
+		const sort = barSelects().at(-1) as HTMLSelectElement;
+		await chooseControl(sort, 'edited');
+		await expect.poll(() => rowDates()).toEqual(ALL.map((one) => dayText(one.edited_at)));
+		// The fixture keeps the two moments apart: the dates are the edits, not the creations.
+		expect(rowDates()).not.toEqual(ALL.map((one) => dayText(one.page.created_at)));
+		await chooseControl(barSelects().at(-1) as HTMLSelectElement, 'relevance');
+		await expect.poll(() => rowDates()).toEqual([null, null, null]);
+	});
+
+	it('a filter set with nothing typed shows the listing alone, and a fresh open starts with the bar at rest', async () => {
+		// Mutation caught: Recent mixed into a filtered list (its pages stand outside the window
+		// the rest obey); filters kept between opens (yesterday's window filters today's dialog).
+		recentState.pages = [recentOf(EXTRA)];
+		await open();
+		await expect.poll(() => rowEls().length).toBe(4);
+		expect(headTexts()).toEqual([m.search_recent(), m.search_all()]);
+		await chooseControl(barSelects().at(-1) as HTMLSelectElement, 'edited');
+		await expect.poll(() => headTexts()).toEqual([]);
+		await expect.poll(() => rowEls().length).toBe(3); // the server's listing, no Recent row among them
+		expect(rowDates()).toEqual(ALL.map((one) => dayText(one.edited_at)));
+		await chooseControl(barSelects().at(-1) as HTMLSelectElement, 'relevance');
+		await expect.poll(() => headTexts()).toEqual([m.search_recent(), m.search_all()]);
+		await expect.poll(() => rowEls().length).toBe(4);
+
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => dialogEl() === null).toBe(true);
+		const again = await open();
+		expect(again.value).toBe('');
+		await expect.poll(() => barSelects().map((one) => one.value)).toEqual(['all', '', 'relevance']);
+		expect(barSelects().filter((one) => one.classList.contains('on'))).toEqual([]);
+		await expect.poll(() => rowDates()).toEqual([null, null, null, null]);
 	});
 });

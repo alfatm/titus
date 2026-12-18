@@ -430,3 +430,41 @@
 	text-align: center;
 }
 
+/* offidia's filter bar (`search.css:5-7`): plain native controls in a row, the one whose value is
+ * not its first option worn in the accent, and the row's date at its end (`search.css:10`). */
+.search-dialog .sf {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 8px;
+	align-items: center;
+}
+
+.search-dialog .sf select,
+.search-dialog .sf input {
+	width: auto;
+	max-width: 210px;
+	font: inherit;
+	font-size: 13px;
+	color: var(--muted);
+	background: var(--side);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	padding: 3px 6px;
+	outline: none;
+	cursor: pointer;
+}
+
+.search-dialog .sf .on {
+	color: var(--accent);
+	border-color: var(--accent);
+}
+
+.search-dialog .res .rd {
+	flex: none;
+	font-size: 12px;
+	color: var(--faint);
+	white-space: nowrap;
+	padding-top: 3px;
+}
+

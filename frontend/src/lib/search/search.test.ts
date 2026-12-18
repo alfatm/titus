@@ -20,11 +20,16 @@ function page(id: string, parent: string | null, title: string, icon: string | n
 	};
 }
 
-function hit(pageHit: Page, titleParts: PageHit['title_parts'], blockIds: string[] = []): PageHit {
+function hit(
+	pageHit: Page,
+	titleParts: PageHit['title_parts'],
+	blockIds: string[] = [],
+	editedAt = pageHit.created_at
+): PageHit {
 	return {
 		page: pageHit,
 		title_parts: titleParts,
-		edited_at: pageHit.created_at,
+		edited_at: editedAt,
 		blocks: blockIds.map((blockId, i) => ({
 			block_id: blockId,
 			snippet: [{ text: `snip ${i}`, hit: false }]
@@ -88,6 +93,18 @@ describe('resultRows', () => {
 		expect(rows[0]?.blockId).toBe('b1');
 		expect(rows[0]?.icon).toBe('📄');
 		expect(rows[0]?.id).toBe('p1');
+		// The row carries the moments the bar may show at its end: the hit's last edit and the
+		// page's creation.
+		expect(rows[0]?.editedAt).toBe('2026-12-17T08:00:00.000Z');
+		expect(rows[0]?.createdAt).toBe('2026-12-17T08:00:00.000Z');
+	});
+
+	it('keeps the hit\'s own last edit apart from the page\'s creation', () => {
+		// Mutation caught: `editedAt` filled from `created_at` — a row dated by the wrong moment.
+		const edited = hit(notes, [], [], '2026-01-05T10:00:00.000Z');
+		const rows = resultRows(answer([edited], 1), [], 'Untitled');
+		expect(rows[0]?.editedAt).toBe('2026-01-05T10:00:00.000Z');
+		expect(rows[0]?.createdAt).toBe('2026-12-17T08:00:00.000Z');
 	});
 
 	it('draws an untitled hit as the untitled text, unmarked, and a title-only hit without a snippet', () => {
@@ -141,6 +158,9 @@ describe('emptyQueryRows', () => {
 		expect(rows.rows[0]?.icon).toBe('🌿');
 		expect(rows.rows[0]?.snippet).toBeNull();
 		expect(rows.rows[0]?.blockId).toBeNull();
+		// A Recent row has no last edit to show; its page's creation it does have.
+		expect(rows.rows[0]?.editedAt).toBeNull();
+		expect(rows.rows[0]?.createdAt).toBe('2026-12-17T08:00:00.000Z');
 	});
 
 	it('without Recent answers the listing as it is, the head away and the count its own', () => {

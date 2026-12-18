@@ -4,8 +4,10 @@
 	search (D-018) with those words marked in the title and in one block's snippet, the page's path
 	beneath, and "Showing n of total results" when the limit cut the list. With nothing typed the
 	member's Recent pages (D-015) come first under *Recent pages*, the standing pages not among them
-	under *All pages* (offidia's two heads). A hit naming a block asks for the jump to it (offidia's
-	`if (id !== S.pageId || !block) go(id)`), which the page's view carries out. The filter bar is S4c.
+	under *All pages* (offidia's two heads) — but only while the filter bar rests: with any control
+	moved the empty query shows the server's listing alone, since the window cannot filter Recent.
+	A hit naming a block asks for the jump to it (offidia's
+	`if (id !== S.pageId || !block) go(id)`), which the page's view carries out.
 
 	A modal from `@ui-sdk/svelte/dialog`, not the menu kit's popup: a modal makes everything outside it
 	inert, the kit's one popup included, and the results sit inside the dialog as in offidia. The rows
@@ -26,17 +28,14 @@
 	import { tick } from 'svelte';
 	import { api } from '#lib/api';
 	import { RpcError } from '#lib/api/generated';
+	import type { PageDateField, PageSearchSort } from '#lib/api/generated';
 	import { requestBlockJump } from '#lib/editor/block-jump.svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { closeSearch, searchDialog } from './search-dialog.svelte';
-	import {
-		emptyQueryRows,
-		moreCount,
-		resultRows,
-		SEARCH_DEBOUNCE_MS,
-		SEARCH_LIMIT,
-		stepActive
-	} from './search';
+	import { filtersSet, NO_FILTERS, searchInput, shownMoment } from './filters';
+	import type { DateRange, SearchFilters, SearchScope } from './filters';
+	import { emptyQueryRows, moreCount, resultRows, SEARCH_DEBOUNCE_MS, stepActive } from './search';
 	import type { ResultRow } from './search';
 
 	let input: HTMLInputElement | undefined = $state();
@@ -44,13 +43,20 @@
 	let query = $state('');
 	let debounced = $state('');
 	let active = $state(0);
+	// The filter bar's state and the moment it last changed. "Now" is read at a change, not on
+	// every render, so the search's key — and with it its answer on screen — holds still.
+	let filters = $state<SearchFilters>({ ...NO_FILTERS });
+	let stamp = $state(Date.now());
 
-	// Every open starts clean, offidia's fresh `openSearch`: a blank field and the whole list.
+	// Every open starts clean, offidia's fresh `openSearch`: a blank field, the whole list, and
+	// every control back at its first option (offidia builds a new `st` each open).
 	$effect(() => {
 		if (searchDialog.open) {
 			query = '';
 			debounced = '';
 			active = 0;
+			filters = { ...NO_FILTERS };
+			stamp = Date.now();
 		}
 	});
 
@@ -69,7 +75,7 @@
 		enabled: searchDialog.open
 	}));
 	const search = createQuery(() => ({
-		...api.pagesservice.search.queryOptions({ query: debounced.trim(), limit: SEARCH_LIMIT }),
+		...api.pagesservice.search.queryOptions(searchInput(debounced, filters, new Date(stamp))),
 		enabled: searchDialog.open,
 		placeholderData: keepPreviousData,
 		staleTime: 0
@@ -83,8 +89,11 @@
 	}));
 
 	const empty = $derived(debounced.trim() === '');
+	// Recent stands only while the bar rests: the server's window cannot filter the Recent list,
+	// and a Recent page outside the window would contradict the filter. With any control moved the
+	// empty query shows the server's listing alone, heads away.
 	const emptyRows = $derived(
-		empty && search.data
+		empty && search.data && !filtersSet(filters)
 			? emptyQueryRows(recent.data ?? [], search.data, tree.data ?? [], m.editor_ph_title())
 			: null
 	);
@@ -109,6 +118,24 @@
 	const counts = $derived(
 		emptyRows !== null ? emptyRows.more : search.data ? moreCount(search.data) : null
 	);
+	// Which moment a row shows at its end, or none (offidia's `dated ? st.sort : st.field`).
+	const moment = $derived(shownMoment(filters));
+
+	/** The row's date as the member reads its day; null when the row lacks that moment (Recent has no last edit). */
+	function rowDate(row: ResultRow, when: PageDateField): string | null {
+		const iso = when === 'created' ? row.createdAt : row.editedAt;
+		if (iso === null) return null;
+		return new Date(iso).toLocaleDateString(getLocale());
+	}
+
+	/** One control moved: the search re-runs under the new bar, and the field takes the focus back. */
+	function setFilter<K extends keyof SearchFilters>(key: K, value: SearchFilters[K]): void {
+		const next: SearchFilters = { ...filters };
+		next[key] = value;
+		filters = next;
+		stamp = Date.now();
+		input?.focus();
+	}
 
 	async function onKeydown(event: KeyboardEvent): Promise<void> {
 		// offidia's guard: the arrows belong to the input method while it composes.
@@ -156,6 +183,77 @@
 			aria-activedescendant={rows.length > 0 ? `search-row-${active}` : undefined}
 			onkeydown={onKeydown}
 		/>
+		<!-- offidia's bar under the field (search.js:58-73): scope, date window, the date it reads,
+		     the custom days, and the sort — each a native control, one wearing `on` while its value
+		     is not its first option. A change re-runs the search and returns focus to the field. -->
+		<div class="sf">
+			<select
+				class:on={filters.scope !== 'all'}
+				title={m.search_scope()}
+				aria-label={m.search_scope()}
+				value={filters.scope}
+				onchange={(event) => setFilter('scope', event.currentTarget.value as SearchScope)}
+			>
+				<option value="all">{m.search_scope_all()}</option>
+				<option value="titles">{m.search_scope_titles()}</option>
+			</select>
+			<select
+				class:on={filters.range !== ''}
+				title={m.search_date()}
+				aria-label={m.search_date()}
+				value={filters.range}
+				onchange={(event) => setFilter('range', event.currentTarget.value as DateRange)}
+			>
+				<option value="">{m.search_date_any()}</option>
+				<option value="today">{m.search_date_today()}</option>
+				<option value="7">{m.search_date_7()}</option>
+				<option value="30">{m.search_date_30()}</option>
+				<option value="custom">{m.search_date_custom()}</option>
+			</select>
+			{#if filters.range !== ''}
+				<!-- Which date the window and the row read — only in play while a window is. -->
+				<select
+					class:on={filters.field !== 'edited'}
+					title={m.search_field()}
+					aria-label={m.search_field()}
+					value={filters.field}
+					onchange={(event) => setFilter('field', event.currentTarget.value as PageDateField)}
+				>
+					<option value="edited">{m.search_field_edited()}</option>
+					<option value="created">{m.search_field_created()}</option>
+				</select>
+			{/if}
+			{#if filters.range === 'custom'}
+				<input
+					type="date"
+					class:on={filters.from !== ''}
+					title={m.search_date_from()}
+					aria-label={m.search_date_from()}
+					value={filters.from}
+					onchange={(event) => setFilter('from', event.currentTarget.value)}
+				/>
+				<input
+					type="date"
+					class:on={filters.to !== ''}
+					title={m.search_date_to()}
+					aria-label={m.search_date_to()}
+					value={filters.to}
+					onchange={(event) => setFilter('to', event.currentTarget.value)}
+				/>
+			{/if}
+			<select
+				class:on={filters.sort !== 'relevance'}
+				title={m.search_sort()}
+				aria-label={m.search_sort()}
+				value={filters.sort}
+				onchange={(event) => setFilter('sort', event.currentTarget.value as PageSearchSort)}
+			>
+				<option value="relevance">{m.search_sort_relevance()}</option>
+				<option value="edited">{m.search_sort_edited()}</option>
+				<option value="created">{m.search_sort_created()}</option>
+				<option value="title">{m.search_sort_title()}</option>
+			</select>
+		</div>
 		<div class="results" id="search-results" role="listbox" bind:this={results}>
 			{#each rows as row, i (row.id)}
 				<!-- The two heads of the empty query (offidia's `sec` rows): they are not rows, so the
@@ -194,6 +292,12 @@
 							</small>
 						{/if}
 					</div>
+					{#if moment !== null}
+						<!-- The row's date at its end (offidia's `rd`): what the sort or the window
+						     reads; a Recent row has no last edit to show. -->
+						{@const when = rowDate(row, moment)}
+						{#if when !== null}<span class="rd">{when}</span>{/if}
+					{/if}
 				</div>
 			{/each}
 		</div>
