@@ -7,6 +7,7 @@
 import type { Page } from '#lib/api/generated';
 import { treeRows } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
+import { fold } from './in-page';
 import { pathOf } from './search';
 
 /** One row of the location list; `id` null is *All locations*. */
@@ -26,12 +27,8 @@ export interface AuthorOption {
 	pages: number;
 }
 
-/** Lower case, `ё` as `е`: how both lists read words, as the server's search does (D-018). */
-function fold(text: string): string {
-	return text.toLowerCase().replaceAll('ё', 'е');
-}
-
-/** The words of a picker's field: lower-cased, `ё` as `е`, split at whitespace, empties dropped. */
+/** The words of a picker's field, folded as the server's search folds them (the shared `fold` of
+ * `in-page.ts`), split at whitespace, empties dropped. */
 export function pickWords(filter: string): string[] {
 	return fold(filter).split(/\s+/).filter((one) => one !== '');
 }

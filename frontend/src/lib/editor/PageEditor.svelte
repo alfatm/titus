@@ -28,6 +28,7 @@
 	import Gutter from './Gutter.svelte';
 	import Title from './Title.svelte';
 	import { setCaret } from './caret';
+	import { isToggleAllKey, toggleAll } from './keys';
 	import type { PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
 	import type { BlockView } from './model/schema';
@@ -167,6 +168,16 @@
 			if (editable && (root === null || !root.contains(target))) return;
 			// With the history panel open, Ctrl+Z on the version list must not undo the page behind it.
 			if (target.closest('[role="dialog"], [role="alertdialog"]') !== null) return;
+		}
+		// A keystroke a block's editable already answered (`blockKeydown` prevents what it takes, the
+		// Ctrl+Alt+T chord included — it keeps the caret then) is not the page's to answer a second time.
+		if (event.defaultPrevented) return;
+		// offidia's Ctrl+Alt+T is a global key: from the title, a checkbox, or nowhere in particular
+		// it reaches here and flips the page's folds — one step, no caret to keep (`null` restore).
+		if (isToggleAllKey(event)) {
+			event.preventDefault();
+			toggleAll(model, undo, null);
+			return;
 		}
 		const mod = event.ctrlKey || event.metaKey;
 		if (!mod || event.altKey) return;

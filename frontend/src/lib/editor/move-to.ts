@@ -13,16 +13,33 @@ import { openFilterMenu } from '#lib/ui/menu-filter';
 import { planDelete, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import type { BlockData } from './model/page';
+import type { PageModel } from './model/page';
 import type { Restore } from './model/undo';
 import type { PageTarget } from './page-ops';
 
-/** The ids whose move is in flight: *Move to* on one of them does nothing until its answer comes back
- * (a second write of the same blocks would land twice on the target). Cleared in a `finally`. */
+/** The ids whose move is in flight — whole subtrees, as `blockData` sends them: *Move to* on a block
+ * or on any member of a set block's subtree does nothing until the answer comes back (a second write
+ * of the same blocks would land twice on the target). Cleared in a `finally`. */
 const inFlight = new Set<string>();
 
-/** Whether a move of any of `ids` is running now. */
-function anyInFlight(ids: readonly string[]): boolean {
-	return ids.some((id) => inFlight.has(id));
+/** The ids `blockData(ids)` would send: every named block with its whole subtree, one id once even
+ * when two named blocks share a subtree. */
+function sentIds(model: PageModel, ids: readonly string[]): string[] {
+	const order = model.blocks();
+	const out = new Set<string>();
+	for (const id of ids) {
+		const i = order.findIndex((b) => b.id === id);
+		if (i < 0) continue;
+		const end = model.subtreeEnd(id);
+		for (const entry of order.slice(i, end)) out.add(entry.id);
+	}
+	return [...out];
+}
+
+/** Whether a move of any of `ids` — or of any block whose subtree holds one of them — is running now. */
+function anyInFlight(model: PageModel, ids: readonly string[]): boolean {
+	const covered = sentIds(model, ids);
+	return covered.some((id) => inFlight.has(id));
 }
 
 /** The fields `dataOf` copies beyond `type`, `indent` and `html`; the values are primitives, so `===`
@@ -83,7 +100,7 @@ export function moveToEntries(
 export function openMoveTo(ctx: ActionCtx, ids: readonly string[], before: Restore): void {
 	const ops = ctx.nav.ops;
 	if (ops === null) return;
-	const moving = anyInFlight(ids);
+	const moving = anyInFlight(ctx.model, ids);
 	if (moving) return;
 	const row = document.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(ids[0])}"]`);
 	if (row === null) return;
@@ -115,11 +132,14 @@ export async function moveBlocks(
 ): Promise<void> {
 	const ops = ctx.nav.ops;
 	if (ops === null) return;
-	const moving = anyInFlight(ids);
+	const moving = anyInFlight(ctx.model, ids);
 	if (moving) return;
 	const blocks = ctx.model.blockData(ids);
 	if (blocks.length === 0) return;
-	for (const id of ids) inFlight.add(id);
+	// the whole subtrees stand in, not just the named ids: a move of a block covers its children, so
+	// a move of one of them started while this one runs does nothing instead of landing twice
+	const held = sentIds(ctx.model, ids);
+	for (const id of held) inFlight.add(id);
 	try {
 		const result = await ops.append(target.id, blocks);
 		const alive = ctx.nav.alive();
@@ -149,6 +169,6 @@ export async function moveBlocks(
 		if (plan !== null) runPlan(ctx, before, plan);
 		toast(m.toast_moved_to({ title: target.title || m.editor_ph_title() }));
 	} finally {
-		for (const id of ids) inFlight.delete(id);
+		for (const id of held) inFlight.delete(id);
 	}
 }

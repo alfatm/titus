@@ -229,6 +229,21 @@ describe('the move', () => {
 		expect(texts(p.model)).toEqual(['A', 'D']);
 	});
 
+	it('covers the subtree: a move of a block holds its child — the child’s own *Move to* before the answer writes nothing', async () => {
+		// Mutations caught: only the named ids added to the in-flight set — `b` moves with its child
+		// `c`, and a concurrent move of `c` would run too, so `c` lands on the target twice.
+		const p = page();
+		const { calls, settle } = heldOps(p);
+		const [, b, c] = p.ids;
+		const first = moveBlocks(p.ctx, [b], target('T', 'Target'), null);
+		const second = moveBlocks(p.ctx, [c], target('T', 'Target'), null);
+		settle({ ok: true, count: 2 });
+		await Promise.all([first, second]);
+		expect(calls.length).toBe(1);
+		expect(calls[0]?.blocks.map((d) => d.html)).toEqual(['B', 'C']); // the one write carried the pair
+		expect(texts(p.model)).toEqual(['A', 'D']); // removed as one move — `c` never lands twice
+	});
+
 	it('keeps the source and names the failure when the answer says failed', async () => {
 		// Mutations caught: `failed` read as success — the source removed under a moved toast.
 		const p = page();

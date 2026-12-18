@@ -232,7 +232,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 |---|---|---|
 | Ctrl/Cmd+/ (edit mode, not composing) | Block command: a filter input ("Filter block commands…", glass, 240px, radius 10) below the caret block or the first selected block, and a keyboard menu under it: section "Turn into" (11 types + 3 toggle headings + Page), section "Actions" (Delete, Duplicate, Move up, Move down, Comment, Copy link to block, Move to, image/code items), then colours. Typing filters by label+keywords into a flat list; blur closes; closing restores the caret or the selection. Pressing Ctrl+/ again closes (ui-block-command.js:11-61, shortcuts.js:34) | **done** for the caret's block — the rows ranked as the slash menu's |
 | Turn menu from the toolbar's type button | "Turn into" list with ✓ on the current type (`  ✓` → check icon at right), toggle headings, Page; caret to the end of the block (ui-color.js:57-63) | **missing** |
-| Ctrl+Alt+T | Expand all toggles if any is closed, else collapse all; toast "Expanded all toggles" / "Collapsed all toggles" (ui-block-command.js:65-77) | **done** — keys.ts from a block's editable (offidia's is global); one structural step, the caret kept |
+| Ctrl+Alt+T | Expand all toggles if any is closed, else collapse all; toast "Expanded all toggles" / "Collapsed all toggles" (ui-block-command.js:65-77) | **done** — keys.ts + PageEditor's window listener: global within the page as offidia's (the caret anywhere answers; dialogs and text fields leave it alone); one structural step, the caret kept when the block took the key |
 
 ## 8. Block selection
 

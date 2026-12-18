@@ -9,7 +9,7 @@ import type { Page } from '#lib/api/generated';
 import { NO_FILTERS } from './filters';
 import type { SearchFilters } from './filters';
 import { filtersSet, searchInput } from './filters';
-import { authorOptions, placeOptions } from './pickers';
+import { authorOptions, pickWords, placeOptions } from './pickers';
 
 /** A fixed local afternoon to stand at "now". */
 const NOW = new Date(2026, 11, 18, 13, 45, 30);
@@ -108,6 +108,14 @@ describe('authorOptions', () => {
 		expect(authorOptions(tree, 'gra', 'en')).toEqual([
 			{ id: 'm2', name: 'Grace Hopper', pages: 1 }
 		]);
+	});
+});
+
+describe('pickWords', () => {
+	it('folds the words as the search’s fold folds them: `İ` stands, `ёлка` arrives as `елка`', () => {
+		// Mutation caught: pickers kept its own fold — `toLowerCase()` over the whole string turns
+		// `İ` into an `i` with a combining dot, a word no title holds the way the search reads it.
+		expect(pickWords('İSTANBUL Ёлка')).toEqual(['İstanbul', 'елка']);
 	});
 });
 
