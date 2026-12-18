@@ -183,13 +183,15 @@ query, and keeping a copy of it current must never cost an edit.
 | Matching | the query is split into words; a page matches when every word appears inside its title or inside one of its blocks; case does not matter, `ё` reads as `е`, in any language |
 | Order | the title equal to the query first, then starting with it, containing it, holding every word, holding some; a match in the text adds a little; among equals the most recently edited first |
 | Marks | the words found are marked in the title and in each snippet |
+| Filters | titles only; under a page; created by any of several members; a window of the last edit or of the creation, from one moment up to another (the dialog turns the member's days into moments) |
+| Sort | best match (the order above), last edited, created — newest first — or title A to Z by character code, `ё` as `е`, untitled last |
 | Titles | read from the tree's copy (D-014): found the moment the edit that typed them is stored |
 | Text | an index the server rebuilds page by page from the journal: a few seconds after typing pauses, at most about thirty seconds while it goes on |
 | What text | what a reader sees in each block: text blocks, code, a file's name; never a deleted block or the hidden text of a type that shows none; at most 20 000 characters of one block |
 | The trash | a page in the trash, or hidden under one, is never answered; it is found again the moment it is restored |
 | An index failure | a line in the log and a retry; an edit is never refused, delayed or failed by search |
 | Limits | at most 200 characters and 10 words; at most 50 pages per answer, with how many matched in all; up to three blocks per page, each with its snippet |
-| An empty query | answers nothing: the dialog shows the browser's Recent pages (D-015) |
+| An empty query | lists every page the filters admit, the most recently edited first, as offidia lists every page; the dialog puts Recent above them |
 | Rebuilding | the index is derived and may be thrown away; the server catches up on its own, and `titus-server search rebuild` re-reads every page at once |
 
 **Why:** offidia's substring search is the behaviour of the dialog being ported; it needs no language setting for
@@ -199,7 +201,10 @@ cost: no word forms — a search for `редактора` does not find a page t
 few seconds late; a one- or two-letter word reads every block (under a second at two hundred thousand); the index
 narrows non-Latin text only on a database whose character type is a UTF-8 locale, and on a `C` database the same
 answers come slower; a block's text past 20 000 characters is not found; a page is reloaded from its history for
-every pause in its editing.
+every pause in its editing. The filters and sorts are offidia's, with the author filter Notion and Outline both
+have; S1 already keeps each page's last edit, so they cost no migration. Their cost: "edited" is the index's last
+reading, seconds late; the title sort orders by character code, not by the member's language — Latin before
+Cyrillic, digits before letters.
 
 **Rejected:** PostgreSQL full-text search (the `russian` configuration stems English words too) — it finds word
 forms but not a word half typed inside another, and the dialog would stop behaving as offidia's; both full-text
@@ -207,7 +212,9 @@ and trigrams — two indexes and two meanings of a match for little gain at one 
 index in the edit's own transaction, as the title copy is — every keystroke would rewrite index rows under the
 edit lock, and an index that fails would refuse the edit; feeding the index from the open room's document — the
 room cannot say which stored edit its document has reached, so a crash between the two would leave text unfound
-with nothing to notice; searching in the browser — every tab would need every page's document.
+with nothing to notice; searching in the browser — every tab would need every page's document; both directions of
+each sort (Notion, Outline) — offidia offers one, and a direction is one input more when members ask; sorting
+titles by a language's collation — it needs ICU in the database and a language setting.
 
 ## D-021. A page's icon lives in its document; the tree keeps a copy (2026-12-18)
 
