@@ -21,9 +21,6 @@
 // embed, columns, breadcrumb, equations, templates, button, synced block and the databases — wait for
 // after the first version.
 
-import type { LucideIcon } from '@lucide/svelte';
-import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, SquareCheck, Type } from '@lucide/svelte';
-
 import * as m from '#lib/paraglide/messages.js';
 import { isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
@@ -33,12 +30,10 @@ import { rangeOf } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
 import { colorSection } from './color';
-import type { BlockType } from './model/schema';
+import { ADVANCED_ITEMS, BASIC_ITEMS, convertTo } from './kinds';
+import type { SlashItem, SlashKind } from './kinds';
 
-/** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
-export type SlashKind =
-	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3';
+export type { SlashKind } from './kinds';
 
 /** One row of the slash menu, whatever it does: a block type here; a colour (L2c) or a block action (lane 3). */
 export interface SlashRow {
@@ -85,39 +80,6 @@ export function rankRows(q: string, rows: readonly SlashRow[]): SlashRow[] {
 		.sort((a, b) => a.rank - b.rank || a.index - b.index)
 		.map((hit) => hit.row);
 }
-
-interface SlashItem {
-	kind: SlashKind;
-	label: () => string;
-	hint: () => string;
-	icon: LucideIcon;
-	/** Words the query also matches, English and Russian in every language (offidia's `kw`). */
-	keywords: string;
-}
-
-/** *Basic blocks*: the first twelve rows of the table below, in its order. */
-const BASIC_ITEMS: readonly SlashItem[] = [
-	{ kind: 'p', label: () => m.slash_text(), hint: () => m.slash_text_hint(), icon: Type, keywords: 'text paragraph plain текст абзац параграф' },
-	{ kind: 'h1', label: () => m.slash_h1(), hint: () => m.slash_h1_hint(), icon: Heading1, keywords: 'h1 heading title # заголовок' },
-	{ kind: 'h2', label: () => m.slash_h2(), hint: () => m.slash_h2_hint(), icon: Heading2, keywords: 'h2 heading title ## заголовок' },
-	{ kind: 'h3', label: () => m.slash_h3(), hint: () => m.slash_h3_hint(), icon: Heading3, keywords: 'h3 heading title ### заголовок' },
-	{ kind: 'bullet', label: () => m.slash_bullet(), hint: () => m.slash_shortcut({ keys: '-' }), icon: List, keywords: 'bullet list ul список маркированный маркер' },
-	{ kind: 'number', label: () => m.slash_number(), hint: () => m.slash_shortcut({ keys: '1.' }), icon: ListOrdered, keywords: 'number numbered ordered ol список нумерованный номер' },
-	{ kind: 'todo', label: () => m.slash_todo(), hint: () => m.slash_shortcut({ keys: '[]' }), icon: SquareCheck, keywords: 'todo check task checkbox задача задачи дело чекбокс флажок' },
-	{ kind: 'toggle', label: () => m.slash_toggle(), hint: () => m.slash_shortcut({ keys: '>>' }), icon: Play, keywords: 'toggle collapse раскрывающийся свернуть сворачиваемый' },
-	{ kind: 'quote', label: () => m.slash_quote(), hint: () => m.slash_shortcut({ keys: '>' }), icon: Quote, keywords: 'quote blockquote цитата' },
-	{ kind: 'callout', label: () => m.slash_callout(), hint: () => m.slash_callout_hint(), icon: Lightbulb, keywords: 'callout note выноска заметка примечание' },
-	{ kind: 'code', label: () => m.slash_code(), hint: () => m.slash_shortcut({ keys: '```' }), icon: Braces, keywords: 'code snippet код фрагмент' },
-	{ kind: 'divider', label: () => m.slash_divider(), hint: () => m.slash_shortcut({ keys: '---' }), icon: Minus, keywords: 'divider hr line separator разделитель линия черта' }
-];
-/** *Advanced blocks*: the three toggle headings. */
-const ADVANCED_ITEMS: readonly SlashItem[] = [
-	{ kind: 'th1', label: () => m.slash_toggle_heading({ n: '1' }), hint: () => m.slash_toggle_heading_hint(), icon: Heading1, keywords: 'toggle heading h1 раскрывающийся заголовок свернуть' },
-	{ kind: 'th2', label: () => m.slash_toggle_heading({ n: '2' }), hint: () => m.slash_toggle_heading_hint(), icon: Heading2, keywords: 'toggle heading h2 раскрывающийся заголовок свернуть' },
-	{ kind: 'th3', label: () => m.slash_toggle_heading({ n: '3' }), hint: () => m.slash_toggle_heading_hint(), icon: Heading3, keywords: 'toggle heading h3 раскрывающийся заголовок свернуть' }
-];
-
-const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };
 
 interface SlashState {
 	assist: AssistCtx;
@@ -256,12 +218,7 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 			return;
 		}
 		focusId = target;
-		if (kind === 'th1' || kind === 'th2' || kind === 'th3') {
-			model.convert(target, HEADING_OF[kind]);
-			model.set(target, { toggle: true, open: true });
-			return;
-		}
-		model.convert(target, kind);
+		convertTo(model, target, kind);
 	});
 	if (focusId !== '') nav.focus(focusId, 'end');
 }
