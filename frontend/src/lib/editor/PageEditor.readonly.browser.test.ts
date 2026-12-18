@@ -152,7 +152,8 @@ describe('the read-only editor', () => {
 	});
 
 	it('the live editor leaves a keystroke inside a dialog alone and answers one outside it', async () => {
-		// Catches: the dialog guard missing; the guard swallowing every key.
+		// Catches: the open-modal check dropped (focus on `<body>` under an open panel undoes the page
+		// behind it); the guard swallowing every key.
 		const ids: Record<string, string> = {};
 		const ed = setup(false, (model) => Object.assign(ids, shapePage(model)));
 		const user = userEvent.setup();
@@ -162,13 +163,20 @@ describe('the read-only editor', () => {
 		await vi.waitFor(() => expect(ed.model.block(ids['p']!)?.html).toContain('x'));
 		const dialog = document.createElement('div');
 		dialog.setAttribute('role', 'dialog');
+		dialog.setAttribute('data-open', ''); // how the kit marks a dialog that stands open
 		const button = document.createElement('button');
 		dialog.append(button);
 		document.body.append(dialog);
 		key('keydown', button, { key: 'z', ctrlKey: true });
 		await tick();
 		expect(ed.model.block(ids['p']!)?.html).toContain('x'); // the page behind the dialog keeps its text
-		key('keydown', document.body, { key: 'z', ctrlKey: true }); // outside any dialog the chord still undoes
+		// Focus fallen to `<body>` under the open panel: the chord must not undo the page behind it.
+		key('keydown', document.body, { key: 'z', ctrlKey: true });
+		await tick();
+		expect(ed.model.block(ids['p']!)?.html).toContain('x');
+		// With no dialog standing, the chord undoes.
+		dialog.remove();
+		key('keydown', document.body, { key: 'z', ctrlKey: true });
 		await vi.waitFor(() => expect(ed.model.block(ids['p']!)?.html).not.toContain('x'));
 	});
 

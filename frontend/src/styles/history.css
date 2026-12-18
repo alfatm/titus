@@ -238,3 +238,93 @@
 	margin: 0 auto;
 	display: block;
 }
+
+/* Naming and restoring (H11d): the head becomes a row of lines and buttons; the name field is offidia's
+   `.xp-name` (trash-template-history.css:24-25) at header size; the note says why writes are off; and the
+   confirmation stands over the panel — in place, in the top layer, inside `.hist-panel` — so its buttons
+   read as the panel's own `.xb` without a rule of their own. */
+.hist-head {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+}
+
+.hist-lines {
+	flex: 1;
+	min-width: 0;
+}
+
+.hist-name-in {
+	display: block;
+	width: 100%;
+	font: inherit;
+	font-size: 15px;
+	font-weight: 600;
+	color: inherit;
+	background: none;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	padding: 1px 4px;
+	margin: -2px -5px;
+	outline: none;
+}
+
+.hist-name-in:hover {
+	border-color: var(--line);
+}
+
+.hist-name-in:focus {
+	border-color: var(--accent);
+	background: var(--bg);
+}
+
+.hist-note {
+	margin: 0;
+	font-size: 12.5px;
+	color: var(--muted);
+}
+
+.hist-name-now {
+	width: 100%;
+}
+
+.hist-confirm-backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 60;
+	background: rgba(15, 15, 15, 0.35);
+}
+
+.hist-confirm {
+	position: fixed;
+	z-index: 61;
+	top: 30vh;
+	left: 50%;
+	translate: -50% 0;
+	width: min(420px, calc(100% - 40px));
+	padding: 18px 20px 16px;
+	background: var(--bg);
+	color: var(--fg);
+	border-radius: 12px;
+	box-shadow: var(--glass-shadow);
+	font-family: var(--font);
+}
+
+.hist-confirm-title {
+	margin: 0 0 8px;
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.hist-confirm-body {
+	margin: 0 0 14px;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--muted);
+}
+
+.hist-confirm-bar {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}

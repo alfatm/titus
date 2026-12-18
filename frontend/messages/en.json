@@ -184,6 +184,7 @@
 
 	"history_title": "Version history — {title}",
 	"history_menu_open": "Version history",
+	"history_menu_name": "Name current version",
 	"history_close": "Close (Esc)",
 	"history_list_label": "Versions",
 	"history_today": "Today",
@@ -197,6 +198,24 @@
 	"history_retry": "Try again",
 	"history_empty": "No versions yet. They appear as the page is edited.",
 	"history_load_older": "Show older versions",
+	"history_name": "Name version",
+	"history_rename": "Rename",
+	"history_name_label": "Version name",
+	"history_name_placeholder": "Name (empty removes it)",
+	"history_named": "Named the version “{name}”",
+	"history_name_cleared": "Removed the version's name",
+	"history_name_too_long": "A version name holds at most 100 characters.",
+	"history_name_failed": "Could not name the version.",
+	"history_nothing_to_name": "Nothing to name yet: the page has no edits.",
+	"history_restore": "Restore this version",
+	"history_restore_title": "Restore this version?",
+	"history_restore_body": "The page will read as it did on {when}, for everyone on it. Nothing is lost: the restore becomes a new version, and restoring the version just before it brings the page back. Ctrl+Z does not undo a restore.",
+	"history_restore_confirm": "Restore",
+	"history_cancel": "Cancel",
+	"history_restored": "Restored the version of {when}",
+	"history_restore_same": "The page already reads as this version.",
+	"history_restore_failed": "Could not restore the version.",
+	"history_blocked_trashed": "This page is in the trash: its history can be read but not changed.",
 
 	"menu_no_results": "No results"
 }

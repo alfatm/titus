@@ -159,6 +159,11 @@
 	function onKeydown(event: KeyboardEvent): void {
 		if (readonly) return; // the preview's editor answers no key
 		if (event.isComposing) return;
+		// A key never reaches the live page while a modal dialog is open — even with focus fallen to
+		// `<body>` under the panel, the chord must not undo the page behind it. An open dialog marks
+		// its content `data-open`; a closed one is out of the document and blocks nothing.
+		const openDialog = document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]');
+		if (openDialog !== null) return;
 		const target = event.target;
 		if (target instanceof Element) {
 			const name = target.tagName;
@@ -166,8 +171,6 @@
 			if (name === 'TEXTAREA' || textInput) return;
 			const editable = target instanceof HTMLElement && target.isContentEditable;
 			if (editable && (root === null || !root.contains(target))) return;
-			// With the history panel open, Ctrl+Z on the version list must not undo the page behind it.
-			if (target.closest('[role="dialog"], [role="alertdialog"]') !== null) return;
 		}
 		// A keystroke a block's editable already answered (`blockKeydown` prevents what it takes, the
 		// Ctrl+Alt+T chord included — it keeps the caret then) is not the page's to answer a second time.
@@ -198,6 +201,9 @@
 	 * offidia's `beforeinput` guard does (events.js:20-25). */
 	function onBeforeInput(event: InputEvent): void {
 		if (readonly) return;
+		// The same guard as `onKeydown`: an open modal dialog keeps its page's undo to itself.
+		const openDialog = document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]');
+		if (openDialog !== null) return;
 		if (event.inputType === 'historyUndo') {
 			event.preventDefault();
 			applyRestore(undo.undo());

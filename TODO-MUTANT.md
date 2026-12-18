@@ -41,7 +41,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/search/pickers.test.ts › folds the words as the search’s fold folds them: `İ` stands, `ёлка` arrives as `елка`: pickers kept its private whole-string `toLowerCase()` fold (the `İ` comes back as an `i` with a combining dot, a word no folded title holds).
 - frontend/src/lib/editor/move-to.svelte.test.ts › covers the subtree: a move of a block holds its child — the child’s own *Move to* before the answer writes nothing: the in-flight set added only the named ids (the move of `b` sends `c` with it, and the concurrent move of `c` runs too — `c` lands on the target twice).
 - frontend/src/lib/editor/keys-chords.browser.test.ts › answers from anywhere on the page: with the focus on the title, it opens two closed toggles as ONE step: `PageEditor.svelte`'s window listener does not answer the Ctrl+Alt+T chord (with the caret in the title the chord does nothing).
-
 - frontend/src/lib/editor/turn-page.svelte.test.ts › folds a text block’s HTML to plain words and takes only a code block’s first line: the HTML kept in the title; a code block's whole text taken.
 - frontend/src/lib/editor/turn-page.svelte.test.ts › writes the nested blocks one level shallower with the title to the new child page, then turns the block and drops the children as ONE step: the depths not lowered; two steps; the children kept.
 - frontend/src/lib/editor/turn-page.svelte.test.ts › changes nothing when the page cannot be made or the write fails, and calls nothing further: the block turned after a failure.
@@ -56,3 +55,24 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/model/block-data.test.ts › falls for a changed html: the `html` left out of the comparison.
 - frontend/src/lib/editor/model/block-data.test.ts › falls for one changed field, a to-do’s `checked`: a field of `DATA_FIELDS` left out of the comparison.
 - frontend/src/lib/editor/model/block-data.test.ts › falls for a different length — a child added or gone: the length check dropped.
+- frontend/src/lib/history/history.svelte.test.ts › says when naming and restoring are off: `writeBlocked` answering null for `gone` (the trash not blocked); a live status blocked that should not be.
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › names the chosen version on Enter and updates its row: the row sought by the answer's grown `seq` instead of its `first_seq` (it never updates); the field left open after a save.
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › clears a name, and calls nothing for nothing: the clear sending `name: ''` instead of no `name` key; a call for nothing (an unchanged or blank name saving).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › closes the name field on Escape, and on a selection, never the panel: Escape not held in the field closing the panel with it.
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › carries a refusal: a long name keeps the field, the trash closes writes: `page_trashed` handled as a plain failure (the panel keeps offering writes, no note, no disabled buttons).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › asks before a restore, and only the answer restores: a restore with no confirmation; the newest row offered a restore button.
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › leaves the panel as it was on a no-op and on a failure: `changed: false` playing the restored toast and closing the panel; a failure leaving the button disabled.
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › says why naming and restoring are off: `blocked` ignored (write buttons enabled, Ctrl+Alt+S opening the field instead of toasting the reason).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › opens on the newest name field when asked: `nameOnOpen` not honored after the first load; Ctrl+Alt+S ignored inside the panel.
+- frontend/src/lib/history/PageHistory.browser.test.ts › offers two rows whose first action opens the panel on the live title: the ⋯ losing the *Version history* row or the two trading places.
+- frontend/src/lib/history/PageHistory.browser.test.ts › offers a naming row, and Ctrl+Alt+S opens the panel on the newest name field: the request not passed to the panel (`nameRequested` never reaching `nameOnOpen`).
+- frontend/src/lib/history/PageHistory.browser.test.ts › names nothing while the page sits in the trash: `writeBlocked` not wired (the row enabled, Ctrl+Alt+S opening the panel, no blocked note).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › gives the list the focus a saved name leaves, and leaves the page edit alone: `editing = false` instead of `closeNameField()` (focus falls to `<body>` under the panel, and the next chord rides the live page).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › keeps Ctrl+Alt+S silent while the confirmation stands: the `confirming` early return dropped (the field opens under the dialog).
+- frontend/src/lib/history/HistoryPanel.browser.test.ts › toasts the cleared name when the answer holds none: `answer.name ?? name` (the toast reads *Named "Draft"* for a name the server cleared).
+- frontend/src/lib/editor/PageEditor.readonly.browser.test.ts › the live editor leaves a keystroke inside a dialog alone and answers one outside it: the open-modal check dropped (Ctrl+Z on `<body>` under an open panel undoes the page behind it).
+- frontend/src/lib/history/HistoryPanel.svelte `saveName`: `if (saving) return;` dropped (a held Enter sends two `setName`).
+- frontend/src/lib/history/HistoryPanel.svelte: `if (restoring) return;` dropped, and `|| saving` / `|| restoring` dropped from the guards and `disabled` (double calls; buttons live while a call runs).
+- frontend/src/lib/history/HistoryPanel.svelte: `restore(chosen)` / `seq: chosen.seq` instead of `pending`/`target` (no test moves the selection during the call).
+- frontend/src/lib/history/HistoryPanel.svelte: the Dialog's escape-key `onOpenChange` branch removed (only Escape inside the field is tested).
+- frontend/src/lib/history/PageHistory.svelte: the second ⋯ row's `action` replaced by `open = true`; `nameRequested = false` dropped from `onClose` (the naming request rides the next opening).

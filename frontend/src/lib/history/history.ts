@@ -7,6 +7,7 @@
  */
 
 import { api } from '#lib/api';
+import type { CollabStatus } from '#lib/collab/provider';
 import type {
 	PageVersion,
 	PageVersionDocument,
@@ -35,6 +36,22 @@ export const historyApi: HistoryApi = {
 	setName: (input) => api.historyservice.setName.call(input),
 	restore: (input) => api.historyservice.restore.call(input)
 };
+
+/** Why naming and restoring are off for a page in this status, or null when they are on: the trash
+ * (`gone`), or a tab that cannot reach the server (`offline`, `signed-out`), named by the page's own
+ * status text. Reading, the list and the preview stay on whatever the answer. */
+export function writeBlocked(status: CollabStatus): string | null {
+	switch (status.kind) {
+		case 'gone':
+			return m.history_blocked_trashed();
+		case 'offline':
+			return m.page_status_offline();
+		case 'signed-out':
+			return m.page_status_signed_out();
+		default:
+			return null;
+	}
+}
 
 /** A loaded version and its place in the loaded list (what the selection indexes). */
 export interface VersionRow {
