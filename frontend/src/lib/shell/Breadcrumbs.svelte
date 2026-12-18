@@ -1,0 +1,166 @@
+<!--
+	@component
+	The topbar's breadcrumbs: where the open page sits, its ancestors root down and itself, `/` between.
+	Each crumb is the page's icon and title (the live title for the open page, as the tree shows it,
+	*Untitled* while nothing names it); the ancestors are links, the last crumb is plain text marked
+	`aria-current="page"`.
+
+	Notion's rule for deep pages: past four crumbs the trail folds to the first crumb, a `…` button and the
+	last two; the `…` opens the menu kit's menu listing the hidden pages, root-most first, each going to its
+	page. The tree query is read here itself — the cache the sidebar's tree fills serves it too — so
+	nothing shows while no page is open, until the query has answered, or when the open page is not in
+	the tree: no flicker of a lone title.
+-->
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { api } from '#lib/api';
+	import type { Page } from '#lib/api/generated';
+	import * as m from '#lib/paraglide/messages.js';
+	import { openTitle } from '#lib/collab/open-title.svelte';
+	import type { MenuEntry } from '#lib/ui/menu';
+	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import { crumbTrail, foldTrail } from './breadcrumbs';
+	import type { TreePage } from './page-tree';
+
+	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
+
+	/** The tree's pages, in the server's order; no answer yet is no pages to draw. */
+	const pages: TreePage[] = $derived(
+		(tree.data ?? []).map((one: Page): TreePage => {
+			return { id: one.id, parentId: one.parent_id ?? null, title: one.title, icon: one.icon ?? null };
+		})
+	);
+
+	/** The crumbs to draw, folded; null while nothing here can answer: no page open, no answer yet, or the page not in the tree. */
+	const folded = $derived.by(() => {
+		const id = openTitle.id;
+		if (id === null) return null;
+		const trail = crumbTrail(pages, id);
+		if (trail.length === 0) return null;
+		return foldTrail(trail);
+	});
+
+	/** A crumb's title as the tree shows it: the live one while the editor holds the page, *Untitled* while nothing names it. */
+	function crumbTitle(page: TreePage): string {
+		const title = openTitle.id === page.id ? openTitle.title : page.title;
+		return title === '' ? m.editor_ph_title() : title;
+	}
+
+	/** The `…` of a folded trail: the menu kit's menu with the hidden pages, root-most first, each going to its page. */
+	function openHidden(event: MouseEvent): void {
+		const current = folded;
+		const anchor = event.currentTarget;
+		if (current === null || !(anchor instanceof HTMLElement)) return;
+		const entries: MenuEntry[] = current.hidden.map((page): MenuEntry => {
+			return { label: crumbTitle(page), action: () => void goto(`/p/${page.id}`) };
+		});
+		openMenu(anchor, entries);
+	}
+</script>
+
+{#if folded !== null}
+	<nav class="crumbs" aria-label={m.shell_breadcrumbs()}>
+		{#each folded.head as page, index (page.id)}
+			{@const last = folded.hidden.length === 0 && index === folded.head.length - 1}
+			{#if index > 0}
+				<span class="sep" aria-hidden="true">/</span>
+			{/if}
+			{@render crumb(page, last)}
+		{/each}
+		{#if folded.hidden.length > 0}
+			<span class="sep" aria-hidden="true">/</span>
+			<button
+				type="button"
+				class="more"
+				title={m.shell_breadcrumbs_more()}
+				aria-label={m.shell_breadcrumbs_more()}
+				aria-haspopup="menu"
+				onclick={openHidden}
+			>
+				…
+			</button>
+			<span class="sep" aria-hidden="true">/</span>
+		{/if}
+		{#each folded.tail as page, index (page.id)}
+			{@const last = index === folded.tail.length - 1}
+			{@render crumb(page, last)}
+			{#if !last}
+				<span class="sep" aria-hidden="true">/</span>
+			{/if}
+		{/each}
+	</nav>
+{/if}
+
+{#snippet crumb(page: TreePage, current: boolean)}
+	<span class="crumb">
+		{#if page.icon}
+			<span class="ti">{page.icon}</span>
+		{/if}
+		{#if current}
+			<span class="tt" aria-current="page">{crumbTitle(page)}</span>
+		{:else}
+			<a class="tt" href="/p/{page.id}">{crumbTitle(page)}</a>
+		{/if}
+	</span>
+{/snippet}
+
+<style>
+	/* One line, never wrapping; each crumb cuts its title with an ellipsis past 160px. */
+	.crumbs {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		min-width: 0;
+		white-space: nowrap;
+	}
+
+	.crumb {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+		max-width: 160px;
+	}
+
+	.ti {
+		flex: none;
+	}
+
+	.tt {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	a.tt {
+		color: var(--muted);
+		text-decoration: none;
+	}
+
+	a.tt:hover {
+		color: var(--fg);
+	}
+
+	[aria-current='page'] {
+		color: var(--fg);
+	}
+
+	.sep {
+		color: var(--faint);
+	}
+
+	.more {
+		border: 0;
+		background: none;
+		padding: 0 2px;
+		font: inherit;
+		color: var(--muted);
+		cursor: pointer;
+	}
+
+	.more:hover {
+		color: var(--fg);
+	}
+</style>
