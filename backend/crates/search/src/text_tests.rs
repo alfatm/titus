@@ -1,0 +1,131 @@
+//! The port of the editor's reading: `htmlToText` with its quote-aware tag scan and entity window, the
+//! document read that refuses a history with a hole in it, and the per-block text a reader sees. Plain
+//! `#[test]`s — nothing here needs a database.
+
+use crate::text::{BODY_MAX_CHARS, BlockText, blocks, document, html_to_text};
+use erris::be;
+use erris::prelude::*;
+use yrs::updates::decoder::Decode;
+use yrs::{Doc, GetString, Map, MapPrelim, MapRef, ReadTxn, Text, TextPrelim, Transact, TransactionMut};
+
+/// Mutation this catches: quotes not tracked in a tag; `<br` matched without the character after it; a
+/// case-sensitive `br`.
+#[test]
+fn html_to_text_drops_tags_and_breaks_lines() {
+    assert_eq!(html_to_text("<b>Hi</b> <i>there</i>"), "Hi there");
+    assert_eq!(html_to_text("a<br>b<br/>c<BR >d"), "a\nb\nc\nd");
+    assert_eq!(html_to_text("a<bra>b"), "ab");
+    assert_eq!(html_to_text("a<br"), "a");
+    assert_eq!(html_to_text(r#"<a href="x>y">t</a>"#), "t");
+    assert_eq!(html_to_text("x<b"), "x");
+}
+
+/// Mutation this catches: names outside the six decoded; a surrogate or 0 decoded (or a panic); decoding
+/// across a tag.
+#[test]
+fn html_to_text_decodes_entities_as_the_editor_does() {
+    assert_eq!(html_to_text("&amp;&lt;&gt;&quot;&apos;&nbsp;"), "&<>\"'\u{a0}");
+    assert_eq!(html_to_text("&#65;&#x42;&#X43;"), "ABC");
+    assert_eq!(html_to_text("&#0;&#xD800;&#1114112;"), "\u{fffd}\u{fffd}\u{fffd}");
+    assert_eq!(html_to_text("&copy; &unknown;"), "&copy; &unknown;");
+    assert_eq!(html_to_text("&am<b></b>p;"), "&amp;");
+    assert_eq!(html_to_text("&#; & x"), "&#; & x");
+    let too_long = format!("&#{};", "7".repeat(31));
+    assert_eq!(html_to_text(&too_long), too_long);
+}
+
+/// One text-showing block as the editor writes it: `pos`, its `type` when it has one, and the shared
+/// `html`.
+fn page(root: &MapRef, txn: &mut TransactionMut<'_>, id: &str, pos: &str, kind: Option<&str>, html: &str) {
+    let entry = root.insert(txn, id, MapPrelim::default());
+    entry.insert(txn, "pos", pos);
+    if let Some(kind) = kind {
+        entry.insert(txn, "type", kind);
+    }
+    entry.insert(txn, "html", TextPrelim::new(html));
+}
+
+/// One page document as the editor's own writes make it: `blocks` entries with their `pos`, `type` and
+/// shared `html` — and the entries a reader never sees text of: a marked block, a hidden type, a type the
+/// editor reads as a paragraph, a block with none, a blank, a control character, one over the cap, and a
+/// root entry that is no map at all.
+fn reader_doc() -> Doc {
+    let doc = Doc::new();
+    // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of
+    // its own and would deadlock beside a live one.
+    let root = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    page(&root, &mut txn, "b-par", "p0", Some("p"), "<b>Hello</b> world");
+    page(&root, &mut txn, "b-code", "p1", Some("code"), "a &lt; b<br>c");
+    page(&root, &mut txn, "b-odd", "p2", Some("zz"), "odd");
+    page(&root, &mut txn, "b-plain", "p3", None, "plain");
+    let file = root.insert(&mut txn, "b-file", MapPrelim::default());
+    file.insert(&mut txn, "pos", "p4");
+    file.insert(&mut txn, "type", "file");
+    file.insert(&mut txn, "name", "report.pdf");
+    file.insert(&mut txn, "html", TextPrelim::new("hidden too"));
+    page(&root, &mut txn, "b-ctl", "p5", Some("p"), "a\u{0}b");
+    page(&root, &mut txn, "b-long", "p6", Some("p"), "я".repeat(20_005).as_str());
+    let deleted = root.insert(&mut txn, "b-del", MapPrelim::default());
+    deleted.insert(&mut txn, "pos", "p7");
+    deleted.insert(&mut txn, "type", "p");
+    deleted.insert(&mut txn, "html", TextPrelim::new("gone"));
+    deleted.insert(&mut txn, "deleted", true);
+    page(&root, &mut txn, "b-div", "p8", Some("divider"), "hidden");
+    page(&root, &mut txn, "b-img", "p9", Some("image"), "caption");
+    page(&root, &mut txn, "b-blank", "pA", Some("p"), "   ");
+    root.insert(&mut txn, "junk", "not a block");
+    drop(txn);
+    doc
+}
+
+/// Mutation this catches: a deleted block indexed; hidden text of a divider or an image indexed; an
+/// unknown type skipped; a control character (NUL) kept; the cap gone.
+#[test]
+fn blocks_hold_what_a_reader_sees() -> erris::Result<()> {
+    let doc = reader_doc();
+    let found = blocks(&doc);
+    let wanted = vec![
+        BlockText { id: "b-par".to_owned(), pos: "p0".to_owned(), body: "Hello world".to_owned() },
+        BlockText { id: "b-code".to_owned(), pos: "p1".to_owned(), body: "a < b c".to_owned() },
+        BlockText { id: "b-odd".to_owned(), pos: "p2".to_owned(), body: "odd".to_owned() },
+        BlockText { id: "b-plain".to_owned(), pos: "p3".to_owned(), body: "plain".to_owned() },
+        BlockText { id: "b-file".to_owned(), pos: "p4".to_owned(), body: "report.pdf".to_owned() },
+        BlockText { id: "b-ctl".to_owned(), pos: "p5".to_owned(), body: "a b".to_owned() },
+        BlockText { id: "b-long".to_owned(), pos: "p6".to_owned(), body: "я".repeat(BODY_MAX_CHARS) },
+    ];
+    be::eq!(found, wanted, "the blocks a reader sees, in `(pos, id)` order")?;
+    Ok(())
+}
+
+/// Mutation this catches: the pending check dropped.
+#[test]
+fn document_refuses_what_the_journal_could_not_hold() -> erris::Result<()> {
+    let junk = document(&[vec![0xFF, 0xFF, 0xFF]]);
+    let report = be::err!(junk, "bytes that decode to no update are refused")?;
+    be::sure!(report.to_string().contains("does not decode"), "the refusal names the update it gave up on")?;
+
+    // Two edits of one document, as two journals would hold them: the first's whole state, then the diff
+    // that only makes sense after it.
+    let author = Doc::new();
+    let text = author.get_or_insert_text("t");
+    text.insert(&mut author.transact_mut(), 0, "x");
+    let u1 = author.transact().encode_state_as_update_v1(&yrs::StateVector::default());
+
+    let peer = Doc::new();
+    let decoded = be::ok!(yrs::Update::decode_v1(&u1), "the first update decodes")?;
+    be::ok!(peer.transact_mut().apply_update(decoded), "the first update applies to the peer")?;
+    let after_first = peer.transact().state_vector();
+
+    text.insert(&mut author.transact_mut(), 1, "y");
+    let u2 = author.transact().encode_diff_v1(&after_first);
+
+    let alone = document(std::slice::from_ref(&u2));
+    let report = be::err!(alone, "a diff whose base the journal does not hold is refused")?;
+    be::sure!(report.to_string().contains("waiting"), "the pending document is refused, not answered half-read")?;
+    let whole = document(&[u1, u2])?;
+    let read = whole.get_or_insert_text("t");
+    let seen = read.get_string(&whole.transact());
+    be::eq!(seen, "xy", "the two updates together are the page")?;
+    Ok(())
+}
