@@ -26,12 +26,6 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/create")
         @throws(codes: ["not_found", "page_trashed"])
 
-    "The page's icon, whole; absent clears it, and so does one empty after trimming."
-    setIcon(input: PageSetIconInput!): Page!
-        @mutation
-        @rpc(path: "/api/pages/page/icon/set")
-        @throws(codes: ["not_found", "icon_too_long"])
-
     "Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing."
     setPlace(input: PageSetPlaceInput!): Page!
         @mutation
@@ -71,7 +65,7 @@ type Page {
     "The tree's copy of the title typed in the page: control characters folded to spaces, trimmed, at most five hundred characters. Empty while the page is untitled."
     title: String!
 
-    "The icon: a short mark to show beside the title, when one is set."
+    "The tree's copy of the icon set in the page (D-021): a short mark to show beside the title; absent when the page has none, or one the tree cannot show."
     icon: String
 
     "The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything."
@@ -115,15 +109,6 @@ input PageCreateInput {
 
     "The sibling to stand behind, a child of `parent_id`; absent means first among the siblings."
     afterId: UUID
-}
-
-"How to set a page's icon."
-input PageSetIconInput {
-    "The page's id."
-    id: UUID!
-
-    "The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most."
-    icon: String
 }
 
 "How to move a page."

@@ -551,8 +551,6 @@ async fn a_trashed_page_reads_and_unknown_ids_answer_not_found() -> erris::Resul
     let gone = PageId::generate();
     let report = be::err!(pages::get(pool, gone).await.into_std(), "getting an unknown id is refused")?;
     be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(id) if *id == gone)), "naming the id")?;
-    let report = be::err!(pages::set_icon(pool, gone, Some("x")).await.into_std(), "so is setting its icon")?;
-    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(_))), "as absent")?;
     let report = be::err!(pages::move_to(pool, gone, None, None).await.into_std(), "so is moving it")?;
     be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(_))), "as absent")?;
     let report = be::err!(pages::trash(pool, gone, author).await.into_std(), "so is trashing it")?;
@@ -589,41 +587,6 @@ async fn the_creator_is_recorded_and_shown_by_name() -> erris::Result<()> {
     be::eq!(entry.trashed_by, boris, "sent by Boris")?;
     be::eq!(entry.trashed_by_name, "Boris Trasher", "named")?;
     be::sure!(entry.trashed_at_ms >= page.created_at_ms, "trashed after it was made")?;
-    Ok(())
-}
-
-/// The icon: kept to thirty-two bytes or refused, cleared with none, and cleared too by one that is empty
-/// after trimming — a mark of nothing is no mark. The limit is in bytes, so a page can carry eight crab
-/// emojis or thirty-two letters, and nine crabs do not fit.
-///
-/// Mutation this catches: counting characters instead of bytes — a thirty-three-byte emoji icon would slip
-/// past; `None` treated as a refusal — there would be no way to clear an icon; a whitespace-only icon
-/// stored whole — the web would draw an empty chip beside the title.
-#[tokio::test]
-#[ignore = "database"]
-async fn an_icon_fits_thirty_two_bytes_or_is_refused() -> erris::Result<()> {
-    let database = Database::migrated().await?;
-    let pool = database.pool();
-    let author = be::ok!(member(pool, "author").await, "a member")?;
-    let page = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
-
-    be::ok!(pages::set_icon(pool, page.id, Some("🦀🦀🦀🦀🦀🦀🦀🦀")).await, "thirty-two bytes of crab pass")?;
-    let page = be::ok!(pages::get(pool, page.id).await, "the page reads back")?;
-    be::eq!(page.icon.as_deref(), Some("🦀🦀🦀🦀🦀🦀🦀🦀"), "and reads as set")?;
-    let outcome = pages::set_icon(pool, page.id, Some("🦀🦀🦀🦀🦀🦀🦀🦀🦀")).await.into_std();
-    let report = be::err!(outcome, "thirty-three bytes are refused")?;
-    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::IconTooLong)), "as too long")?;
-    let page = be::ok!(pages::get(pool, page.id).await, "the refusal changed nothing")?;
-    be::eq!(page.icon.as_deref(), Some("🦀🦀🦀🦀🦀🦀🦀🦀"), "the old icon still stands")?;
-
-    be::ok!(pages::set_icon(pool, page.id, None).await, "none clears it")?;
-    let page = be::ok!(pages::get(pool, page.id).await, "the page reads back")?;
-    be::eq!(page.icon, None, "gone")?;
-
-    be::ok!(pages::set_icon(pool, page.id, Some("🌿")).await, "a small icon stands again")?;
-    be::ok!(pages::set_icon(pool, page.id, Some("  ")).await, "spaces are no icon")?;
-    let page = be::ok!(pages::get(pool, page.id).await, "the page reads back")?;
-    be::eq!(page.icon, None, "the empty-after-trimming mark cleared the slot, not filled it")?;
     Ok(())
 }
 

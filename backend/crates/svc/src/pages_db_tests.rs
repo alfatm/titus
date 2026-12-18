@@ -123,7 +123,6 @@ async fn every_operation_refuses_a_browser_without_a_session() -> erris::Result<
         ("/v1/api/pages/tree", json!({})),
         ("/v1/api/pages/page/get", json!({"id": no_page})),
         ("/v1/api/pages/page/create", json!({})),
-        ("/v1/api/pages/page/icon/set", json!({"id": no_page})),
         ("/v1/api/pages/page/place/set", json!({"id": no_page})),
         ("/v1/api/pages/page/delete", json!({"id": no_page})),
         ("/v1/api/pages/page/restore", json!({"id": no_page})),
@@ -317,7 +316,7 @@ async fn the_trash_round_trip_names_the_member_and_the_moment() -> erris::Result
 }
 
 /// The refusals the SDL declares, each answered by name: an id that is no page, a move under one's own
-/// descendant, an icon past thirty-two bytes, and a body the input type refuses outright.
+/// descendant, and a body the input type refuses outright.
 ///
 /// Mutation this catches: a refusal mapped to `internal_error` (the web cannot branch on it), or the input
 /// type not refusing a missing field (the operation would invent an id).
@@ -357,12 +356,6 @@ async fn each_declared_refusal_answers_by_name() -> erris::Result<()> {
         "the cycle move answers",
     )?;
     be::eq!(code_of(&cycle)?.as_str(), "page_cycle", "a parent under its child is refused by name")?;
-
-    let (_, icon) = be::ok!(
-        call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": parent_id, "icon": "x".repeat(33)})).await,
-        "the long icon answers",
-    )?;
-    be::eq!(code_of(&icon)?.as_str(), "icon_too_long", "past thirty-two bytes by name")?;
     Ok(())
 }
 
@@ -451,14 +444,15 @@ async fn a_trashed_parent_hides_the_branch_and_refuses_new_children() -> erris::
     Ok(())
 }
 
-/// An icon is set, read back, and cleared: the field answers while set and disappears from the envelope
-/// once cleared — `null` and absent are the same answer here, and the wire says absent.
+/// The tree's copy of the icon answers the wire: nothing sets it through the API any more (D-021), so a
+/// fresh page answers no icon; a copy written to the row — what the journal's append does — reads back on
+/// `page/get`, and clearing it takes the field out of the envelope.
 ///
-/// Mutation this catches: clearing writing an empty string instead of `NULL` (the web would draw an empty
-/// icon chip forever), or `setIcon` with no field refusing.
+/// Mutation this catches: the wire mapping of `icon` dropped (the sidebar could never show a page's mark)
+/// or answering an empty string where the row holds none (the web would draw an empty chip forever).
 #[tokio::test]
 #[ignore = "database"]
-async fn an_icon_is_set_read_and_cleared() -> erris::Result<()> {
+async fn the_page_answers_the_trees_icon_copy() -> erris::Result<()> {
     let database = Database::migrated().await?;
     let pool = database.pool();
     let user = be::ok!(member(pool, "pages-icon").await, "a signed-in member")?;
@@ -470,20 +464,20 @@ async fn an_icon_is_set_read_and_cleared() -> erris::Result<()> {
     let fresh = be::ok!(data_of(&made), "its data")?;
     be::sure!(fresh.get("icon").is_none(), "a fresh page answers no icon")?;
     let id = be::ok!(id_of(&fresh), "its id")?;
+    let id = be::ok!(uuid::Uuid::parse_str(&id), "and the id is a uuid")?;
 
-    let (_, set) = be::ok!(
-        call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": id, "icon": "🌿"})).await,
-        "the set answers",
-    )?;
-    let set_page = be::ok!(data_of(&set), "the set answers its page")?;
+    sqlx::query("UPDATE pages SET icon = '🌿' WHERE id = $1").bind(id).execute(pool).await?;
+    let (_, gotten) = be::ok!(call(&state, "/v1/api/pages/page/get", sign_in, json!({"id": id})).await, "get answers")?;
+    let gotten = be::ok!(data_of(&gotten), "and its page")?;
     be::eq!(
-        be::some!(set_page.get("icon").and_then(Value::as_str), "the icon reads back")?,
+        be::some!(gotten.get("icon").and_then(Value::as_str), "the copy reads back")?,
         "🌿",
-        "the set icon stands"
+        "the tree's copy stands on the wire"
     )?;
 
+    sqlx::query("UPDATE pages SET icon = NULL WHERE id = $1").bind(id).execute(pool).await?;
     let (_, cleared) =
-        be::ok!(call(&state, "/v1/api/pages/page/icon/set", sign_in, json!({"id": id})).await, "the clear answers")?;
+        be::ok!(call(&state, "/v1/api/pages/page/get", sign_in, json!({"id": id})).await, "get answers again")?;
     let cleared = be::ok!(data_of(&cleared), "and its page")?;
     be::sure!(cleared.get("icon").is_none(), "and the field leaves the envelope")?;
     Ok(())

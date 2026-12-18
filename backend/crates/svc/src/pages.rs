@@ -20,14 +20,12 @@ use generated_api::generated::{
     PageDeleteInput,
     PageGetInput,
     PageRestoreInput,
-    PageSetIconInput,
     PageSetPlaceInput,
     PagesServiceCreateCodes,
     PagesServiceDeleteCodes,
     PagesServiceGetCodes,
     PagesServiceRestoreCodes,
     PagesServiceService,
-    PagesServiceSetIconCodes,
     PagesServiceSetPlaceCodes,
     PagesServiceTrashCodes,
     PagesServiceTreeCodes,
@@ -81,17 +79,6 @@ impl PagesServiceService for Pages {
             pages::create(&self.pool, ctx.member.id, input.parent_id.map(PageId), input.after_id.map(PageId)).await,
         )?;
         Ok(success(answered(to_wire(created))?))
-    }
-
-    async fn set_icon(
-        &self,
-        _ctx: &Caller,
-        input: PageSetIconInput,
-    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceSetIconCodes>> {
-        let id = PageId(input.id);
-        answered(pages::set_icon(&self.pool, id, input.icon.as_deref()).await)?;
-        let page = answered(pages::get(&self.pool, id).await)?;
-        Ok(success(answered(to_wire(page))?))
     }
 
     async fn set_place(
@@ -169,9 +156,6 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         }
         Some(pages::Error::NotASibling(id)) => {
             error_and_message(ErrorCode::not_found, format!("page {id} is not a child of the parent named"))
-        }
-        Some(pages::Error::IconTooLong) => {
-            error_and_message(ErrorCode::icon_too_long, "an icon may not exceed 32 bytes")
         }
         None => {
             tracing::warn!(error = %report, "pages: a failure no operation's code explains");
