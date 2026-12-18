@@ -19,9 +19,6 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 /// One stored append, as the room gave it.
 struct Appended {
     page: PageId,
-    // Recorded for the store path lane H9 restores through; no reader in this lane.
-    #[expect(dead_code)]
-    author: UserId,
     update: Vec<u8>,
     title: Option<String>,
     icon: Option<Option<String>>,
@@ -166,7 +163,7 @@ impl Journal for TestJournal {
         TrackedResult::Ok(through)
     }
 
-    async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
+    async fn append(&self, page: PageId, _author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         {
             let mut store = self.store.lock();
             let count = store.arrived.entry(page).or_default();
@@ -183,7 +180,6 @@ impl Journal for TestJournal {
         store.pages.entry(page).or_default().push(update.to_vec());
         store.appends.push(Appended {
             page,
-            author,
             update: update.to_vec(),
             title: meta.title.map(str::to_owned),
             icon: meta.icon.map(|icon| icon.map(str::to_owned)),
