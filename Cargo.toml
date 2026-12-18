@@ -57,6 +57,7 @@ pages = { path = "backend/crates/pages" }
 parking_lot = "0.12"
 reqwest = { version = "0.13", default-features = false, features = ["form", "rustls"] }
 s3store = { path = "backend/crates/s3store" }
+search = { path = "backend/crates/search" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs", "uuid"] }

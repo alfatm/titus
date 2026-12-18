@@ -33,6 +33,6 @@ pub async fn run(action: Action, config: crate::Config) -> erris::Result<()> {
 
 /// The operator's answer goes to stdout, not to the log: the one place this command prints.
 #[expect(clippy::disallowed_macros)]
-fn say(line: &str) {
+pub(super) fn say(line: &str) {
     println!("{line}");
 }

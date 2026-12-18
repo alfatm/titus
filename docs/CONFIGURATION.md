@@ -31,6 +31,11 @@ the header (MinIO before late 2024, older Ceph RGW) overwrites silently: today o
 a key names its run of edits, but write-once then rests on the journal alone. The bucket must already exist — the server
 never creates it.
 
+The schema creates the PostgreSQL extension `pg_trgm`, which the database's owner may create (a role that does
+not own the database needs it created beforehand); search narrows non-Latin text through its index only when the
+database's `LC_CTYPE` is a UTF-8 locale (`en_US.UTF-8`, `C.UTF-8` — the official image's default is one); under
+`C` it gives the same answers, more slowly.
+
 Register `<TITUS_PUBLIC_URL>/v1/auth/callback` with the provider as this install's redirect URI: the sign-in
 ends there, and the provider compares the address the browser returns with byte for byte what was registered.
 
@@ -41,6 +46,7 @@ ends there, and the provider compares the address the browser returns with byte 
 | `titus-server run` | serves the HTTP API; refuses to start while a migration is pending (`run` alone, as no subcommand) |
 | `titus-server migrate up` | applies every pending migration and exits |
 | `titus-server migrate status` | lists the applied and the pending migrations, applying nothing |
+| `titus-server search rebuild` | re-reads every page into the search index now and prints each page it could not read; exits non-zero if there was one. The running server keeps the index current by itself: this is for a server that is down, or an index wanted at once |
 
 ## For tests
 

@@ -28,12 +28,19 @@ pub(crate) fn router(state: svc::State) -> Router {
 /// Connect, refuse to start while a migration is pending, and serve the router until SIGINT or SIGTERM.
 pub(crate) async fn serve(config: Config) -> erris::Result<()> {
     let pool = db::connect(&config.database).await?;
-    let schema = db::migrate::status(&pool, &config.migrations_dir).await?;
+    ensure_schema(&pool, &config.migrations_dir).await?;
+    serve_ready(config, pool).await
+}
+
+/// Refuse to serve while a migration stands pending: `run` never migrates, `migrate up` alone applies the
+/// schema. Shared by [`serve`] and the CLI commands that read the schema's tables.
+pub(crate) async fn ensure_schema(pool: &PgPool, migrations_dir: &std::path::Path) -> erris::Result<()> {
+    let schema = db::migrate::status(pool, migrations_dir).await?;
     if !schema.pending.is_empty() {
         let pending = schema.pending.iter().map(|file| format!("  pending   {file}")).collect::<Vec<_>>().join("\n");
         return Err(report!("{} migration(s) not applied:\n{pending}\nrun `{MIGRATE_UP}` first", schema.pending.len()));
     }
-    serve_ready(config, pool).await
+    Ok(())
 }
 
 /// The bound listener, the router, and the stop race.
@@ -45,6 +52,9 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let store = Arc::new(s3store::S3Store::new(&config.s3)?);
     let journal = Arc::new(journal::PgJournal::new(pool.clone(), store, journal::SealLimits::default()));
     let rooms = Arc::new(collab::Rooms::new(Arc::clone(&journal), collab::Limits::default()));
+    // The indexer keeps its own handle on the pool before the state takes it: it is a background task,
+    // not part of any request's state.
+    let index_pool = pool.clone();
     // The stop signal every co-editing socket watches, and the tracker holding the running drivers, of
     // which the serve below keeps a clone to wait on.
     let (stopping_tx, stopping_rx) = watch::channel(false);
@@ -68,9 +78,16 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let interrupt = signal(SignalKind::interrupt()).wrap_report("installing the SIGINT listener")?;
     let terminate = signal(SignalKind::terminate()).wrap_report("installing the SIGTERM listener")?;
     let app = router(state);
-    // The seal scheduler runs for as long as the server serves, and is asked to stop — and waited
-    // out — once serving ends, whether it ended well or not, so a stop wastes no write.
+    // The seal scheduler and the search indexer run for as long as the server serves, and are asked to
+    // stop — and waited out — once serving ends, whether it ended well or not, so a stop wastes no write
+    // and leaves no half-written page in the index.
     let (stop_tx, stop_rx) = watch::channel(false);
+    let indexing = tokio::spawn(crate::indexer::run(
+        index_pool,
+        Arc::clone(&journal),
+        crate::indexer::Timing::default(),
+        stop_rx.clone(),
+    ));
     let sealing = tokio::spawn(crate::seal::run(journal, config.seal_interval, stop_rx));
     tracing::info!(%addr, "titus-server listening");
     let served = axum::serve(listener, app)
@@ -93,6 +110,10 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let joined = sealing.await;
     if let std::result::Result::Err(err) = joined {
         tracing::warn!(error = %err, "the seal scheduler task did not finish its stop cleanly");
+    }
+    let joined = indexing.await;
+    if let std::result::Result::Err(err) = joined {
+        tracing::warn!(error = %err, "the search indexer task did not finish its stop cleanly");
     }
     served.wrap_report("the HTTP server")?;
     tracing::info!("titus-server stopped");

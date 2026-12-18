@@ -1,0 +1,346 @@
+//! The index over a real PostgreSQL and a store that refuses everything: what a reindex writes, what the
+//! sweep calls stale, and what a rebuild does when a page cannot be read. Every test takes a database of
+//! its own from `testkit` and carries `#[ignore = "database"]`; they run under `just test-db -p search`.
+//! The store answers `Err` to `put` and `get` because neither must ever be reached: appends stay in
+//! `edits` and loads read them back from there.
+
+use crate::index;
+use crate::index::Reindexed;
+use erris::be;
+use erris::prelude::*;
+use journal::{ObjectStore, PgJournal, SealLimits};
+use model::id::{PageId, UserId};
+use model::journal::{EditMeta, Journal};
+use sqlx::PgPool;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use testkit::Database;
+use yrs::{Doc, Map, MapPrelim, Out, ReadTxn, StateVector, Text, TextPrelim, Transact};
+
+/// The store that keeps nothing: a test that reaches it fails loudly, which is the point — pages here are
+/// small and unsealed, and the journal should never ask this store for anything.
+#[derive(Debug)]
+struct RefusingStore;
+
+impl ObjectStore for RefusingStore {
+    async fn put(&self, _key: &str, _bytes: Vec<u8>) -> erris::Result<()> {
+        Err(erris::report!("the test store refuses to keep anything"))
+    }
+
+    async fn get(&self, _key: &str) -> erris::Result<Option<Vec<u8>>> {
+        Err(erris::report!("the test store keeps nothing to read"))
+    }
+}
+
+/// A member to author edits: `edits` demands a `users` row.
+async fn member(pool: &PgPool) -> erris::Result<UserId> {
+    let author = UserId::generate();
+    sqlx::query("INSERT INTO users (id, oidc_issuer, oidc_subject, name) VALUES ($1, $2, $3, $4)")
+        .bind(author.0)
+        .bind("http://issuer.test")
+        .bind(format!("subject-{author}"))
+        .bind("A member")
+        .execute(pool)
+        .await?;
+    Ok(author)
+}
+
+/// A page of the tree: `pages` needs a row for the sweep, and the index cascades from it.
+async fn tree_page(pool: &PgPool, page: PageId, author: UserId) -> erris::Result<()> {
+    sqlx::query("INSERT INTO pages (id, position, title, created_by) VALUES ($1, $2, $3, $4)")
+        .bind(page.0)
+        .bind(page.to_string())
+        .bind("A page")
+        .bind(author.0)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// The whole current state of `doc` as the update to append: the journal's document read then applies
+/// exactly what the page document holds now.
+fn full_state(doc: &Doc) -> Vec<u8> {
+    doc.transact().encode_state_as_update_v1(&StateVector::default())
+}
+
+/// A page document holding these blocks — `(id, body, deleted)`, every one a `p` whose `pos` is its id.
+fn page_doc(blocks: &[(&str, &str, bool)]) -> Doc {
+    let doc = Doc::new();
+    // The root before the transaction: `get_or_insert_map` takes a write transaction of its own.
+    let root = doc.get_or_insert_map("blocks");
+    {
+        let mut txn = doc.transact_mut();
+        for (id, body, deleted) in blocks {
+            let entry = root.insert(&mut txn, *id, MapPrelim::default());
+            entry.insert(&mut txn, "type", "p");
+            entry.insert(&mut txn, "pos", *id);
+            entry.insert(&mut txn, "html", TextPrelim::new(*body));
+            if *deleted {
+                entry.insert(&mut txn, "deleted", true);
+            }
+        }
+    }
+    doc
+}
+
+/// A one-edit page: the whole state of a fresh document holding these blocks.
+fn page_update(blocks: &[(&str, &str, bool)]) -> Vec<u8> {
+    full_state(&page_doc(blocks))
+}
+
+/// The next edit of a page, as an editor makes it: the same document is changed and its whole state
+/// appended again. A fresh document each time would be a second replica, and merging two replicas'
+/// competing writes to one key falls to client-id luck, not to the order of the edits.
+fn set_body(doc: &Doc, id: &str, body: &str) -> erris::Result<()> {
+    let root = doc.get_or_insert_map("blocks");
+    let entry = be::some!(root.get(&doc.transact(), id), "no block stands under `{id}`")?;
+    let Out::YMap(map) = entry else {
+        return Err(erris::report!("`{id}` holds no block map"));
+    };
+    let html = be::some!(map.get(&doc.transact(), "html"), "the block carries no `html`")?;
+    let Out::YText(html) = html else {
+        return Err(erris::report!("the block's `html` is no shared text"));
+    };
+    let mut txn = doc.transact_mut();
+    let length = html.len(&txn);
+    html.remove_range(&mut txn, 0, length);
+    html.insert(&mut txn, 0, body);
+    Ok(())
+}
+
+/// Marks the block `deleted`, as the editor's `remove` does.
+fn mark_deleted(doc: &Doc, id: &str) -> erris::Result<()> {
+    let root = doc.get_or_insert_map("blocks");
+    let entry = be::some!(root.get(&doc.transact(), id), "no block stands under `{id}`")?;
+    let Out::YMap(map) = entry else {
+        return Err(erris::report!("`{id}` holds no block map"));
+    };
+    map.insert(&mut doc.transact_mut(), "deleted", true);
+    Ok(())
+}
+
+/// The page's block rows, in page order.
+async fn rows(pool: &PgPool, page: PageId) -> erris::Result<Vec<(String, String)>> {
+    let read: Vec<(String, String)> =
+        sqlx::query_as("SELECT block_id, body FROM search_blocks WHERE page_id = $1 ORDER BY pos, block_id")
+            .bind(page.0)
+            .fetch_all(pool)
+            .await?;
+    Ok(read)
+}
+
+/// A journal on this pool: sealed runs would need the store, and nothing here ever seals.
+fn journal(pool: &PgPool) -> PgJournal<RefusingStore> {
+    PgJournal::new(pool.clone(), Arc::new(RefusingStore), SealLimits::default())
+}
+
+/// Mutation this catches: rows added instead of replaced; the mark not moved; the fold not applied; the
+/// edit time of another edit (or none) recorded.
+#[tokio::test]
+#[ignore = "database"]
+async fn reindex_writes_a_page_and_replaces_it_whole() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let journal = journal(pool);
+
+    // One page document, edited as an editor edits it: append its state, change it, append it again.
+    let doc = page_doc(&[("A", "alpha one", false), ("B", "beta two", false)]);
+    let update = full_state(&doc);
+    journal.append(page, author, &update, EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(done, Reindexed { seq: 1, blocks: 2 }, "the first reindex writes both blocks")?;
+    let standing = rows(pool, page).await?;
+    be::eq!(
+        standing,
+        vec![("A".to_owned(), "alpha one".to_owned()), ("B".to_owned(), "beta two".to_owned())],
+        "the rows stand in page order"
+    )?;
+    let mark: i64 = sqlx::query_scalar("SELECT indexed_seq FROM search_pages WHERE page_id = $1")
+        .bind(page.0)
+        .fetch_one(pool)
+        .await?;
+    be::eq!(mark, 1, "the mark stands at the head")?;
+
+    // A second edit: A says something else now (in `Ё`, for the fold), B is deleted.
+    set_body(&doc, "A", "ЁЛКА")?;
+    mark_deleted(&doc, "B")?;
+    let update = full_state(&doc);
+    journal.append(page, author, &update, EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(done, Reindexed { seq: 2, blocks: 1 }, "the reindex replaces the page whole")?;
+    let standing: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT block_id, body, folded FROM search_blocks WHERE page_id = $1 ORDER BY pos, block_id")
+            .bind(page.0)
+            .fetch_all(pool)
+            .await?;
+    be::eq!(
+        standing,
+        vec![("A".to_owned(), "ЁЛКА".to_owned(), "елка".to_owned())],
+        "the deleted block is gone and the fold folds `ё` to `е`"
+    )?;
+
+    // The edit time is the time of the edit the mark names, to the millisecond the SQL crosses.
+    let exact: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM search_pages s JOIN edits e ON e.page_id = s.page_id AND e.seq = 2 \
+         WHERE s.page_id = $1 \
+           AND floor(extract(epoch FROM s.edited_at) * 1000) = floor(extract(epoch FROM e.at) * 1000)",
+    )
+    .bind(page.0)
+    .fetch_one(pool)
+    .await?;
+    be::eq!(exact, 1, "`edited_at` names edit 2's time to the millisecond")?;
+    Ok(())
+}
+
+/// Mutation this catches: the join on `pages` dropped; `<=` for `<`.
+#[tokio::test]
+#[ignore = "database"]
+async fn stale_lists_pages_whose_head_passed_their_mark() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let journal = journal(pool);
+
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let doc = page_doc(&[("A", "one block", false)]);
+    let update = full_state(&doc);
+    journal.append(page, author, &update, EditMeta::default()).await?;
+    let stale = index::stale(pool).await?;
+    be::eq!(stale, vec![(page, 1)], "an edited page with no mark is stale at its head")?;
+
+    index::reindex(pool, &journal, page).await?;
+    let stale = index::stale(pool).await?;
+    be::empty!(&stale, "a page caught up to its head is not stale")?;
+
+    set_body(&doc, "A", "one block, better")?;
+    let update = full_state(&doc);
+    journal.append(page, author, &update, EditMeta::default()).await?;
+    let stale = index::stale(pool).await?;
+    be::eq!(stale, vec![(page, 2)], "the head moving past the mark makes the page stale again")?;
+
+    // A page of the journal alone is nothing to search, and a page no one edited has no head to pass.
+    let journal_only = PageId::generate();
+    journal.append(journal_only, author, &update, EditMeta::default()).await?;
+    let no_edits = PageId::generate();
+    tree_page(pool, no_edits, author).await?;
+    let stale = index::stale(pool).await?;
+    let listed: Vec<PageId> = stale.iter().map(|(page, _head)| *page).collect();
+    be::sure!(!listed.contains(&journal_only), "a page outside the tree is never listed")?;
+    be::sure!(!listed.contains(&no_edits), "a page with no edit is never listed")?;
+    Ok(())
+}
+
+/// The journal that edits itself while you read it: the first `load` appends one more edit of its own —
+/// a peer's keystroke landing exactly between reading the head and loading the page — after the updates
+/// are read and before they are answered.
+struct LateJournal {
+    inner: PgJournal<RefusingStore>,
+    author: UserId,
+    extra: Vec<u8>,
+    appended: AtomicBool,
+}
+
+impl Journal for LateJournal {
+    async fn load(&self, page: PageId) -> erris::Result<Vec<Vec<u8>>> {
+        let updates = self.inner.load(page).await?;
+        let extra = self.extra.clone();
+        let once = !self.appended.swap(true, Ordering::SeqCst);
+        if once {
+            self.inner.append(page, self.author, &extra, EditMeta::default()).await?;
+        }
+        Ok(updates)
+    }
+
+    async fn load_through(&self, page: PageId, seq: i64) -> erris::Result<Option<Vec<Vec<u8>>>> {
+        self.inner.load_through(page, seq).await
+    }
+
+    async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
+        self.inner.append(page, author, update, meta).await
+    }
+}
+
+/// Mutation this catches: the head read after the load — the mark would say 2 while the rows lack edit
+/// 2, and the page would never be due again.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_mark_is_the_head_read_before_the_load() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let inner = journal(pool);
+
+    let update = page_update(&[("A", "first edit", false)]);
+    inner.append(page, author, &update, EditMeta::default()).await?;
+    let extra = page_update(&[("A", "first edit", false), ("B", "a keystroke mid-read", false)]);
+    let journal = LateJournal { inner, author, extra, appended: AtomicBool::new(false) };
+
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(done.seq, 1, "the mark names the head read before the load, not the one after it")?;
+    let standing = rows(pool, page).await?;
+    be::eq!(standing, vec![("A".to_owned(), "first edit".to_owned())], "the rows hold edit 1 alone")?;
+    let stale = index::stale(pool).await?;
+    be::eq!(stale, vec![(page, 2)], "the edit that landed mid-read leaves the page due again")?;
+    Ok(())
+}
+
+/// Mutation this catches: a rebuild that stops at the first failure; a compare that skips the write when
+/// the stored mark is higher.
+#[tokio::test]
+#[ignore = "database"]
+async fn rebuild_rewrites_every_page_and_names_the_ones_it_cannot_read() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let journal = journal(pool);
+
+    // A good page, planted with a mark above its head and a row that is not its text.
+    let good = PageId::generate();
+    tree_page(pool, good, author).await?;
+    let update = page_update(&[("G", "the good words", false)]);
+    journal.append(good, author, &update, EditMeta::default()).await?;
+    sqlx::query("INSERT INTO search_pages (page_id, indexed_seq, edited_at) VALUES ($1, 99, NULL)")
+        .bind(good.0)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO search_blocks (page_id, block_id, pos, body) VALUES ($1, 'planted', '', 'stale words')")
+        .bind(good.0)
+        .execute(pool)
+        .await?;
+
+    // A page whose history is not a history: bytes no document decodes.
+    let broken = PageId::generate();
+    tree_page(pool, broken, author).await?;
+    journal.append(broken, author, &[0xFF; 4], EditMeta::default()).await?;
+
+    let rebuilt = index::rebuild(pool, &journal).await?;
+    be::eq!(rebuilt.indexed, 1, "the page after the failure was indexed just the same")?;
+    be::eq!(
+        rebuilt.failed.iter().map(|(page, _reason)| *page).collect::<Vec<_>>(),
+        vec![broken],
+        "the unreadable page is named"
+    )?;
+    let standing = rows(pool, good).await?;
+    be::eq!(
+        standing,
+        vec![("G".to_owned(), "the good words".to_owned())],
+        "the planted row gave way to the page's own"
+    )?;
+    let mark: i64 = sqlx::query_scalar("SELECT indexed_seq FROM search_pages WHERE page_id = $1")
+        .bind(good.0)
+        .fetch_one(pool)
+        .await?;
+    be::eq!(mark, 1, "even a planted mark above the head gives way: a lower bound overwrites it")?;
+    let broken_mark: Option<i64> = sqlx::query_scalar("SELECT indexed_seq FROM search_pages WHERE page_id = $1")
+        .bind(broken.0)
+        .fetch_optional(pool)
+        .await?;
+    be::none!(broken_mark, "the failure leaves no half a row")?;
+    Ok(())
+}

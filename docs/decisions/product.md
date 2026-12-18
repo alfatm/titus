@@ -169,6 +169,46 @@ page open, which is work of its own. The cost: Recent does not follow a member t
 change everyone's sidebar); Recent on the server (a write on every page open for a convenience list); offidia's view
 and edit modes; the inbox in the first version without reminders behind it (nothing to show).
 
+## D-018. Search finds words as offidia does, over the tree's titles and a block index kept behind the edits (2026-12-18)
+
+**Problem:** members find a page by a word of its title or its text, from a dialog that behaves as offidia's:
+every word typed must appear in the page, found while it is half typed, and a hit names the block to jump to. A
+page's text lives only in its document — a history of edits, partly sealed in the object store — which nothing can
+query, and keeping a copy of it current must never cost an edit.
+
+**Decision:** Derived (never lose an edit; the editor behaves as offidia's).
+
+| What | In Titus |
+|---|---|
+| Matching | the query is split into words; a page matches when every word appears inside its title or inside one of its blocks; case does not matter, `ё` reads as `е`, in any language |
+| Order | the title equal to the query first, then starting with it, containing it, holding every word, holding some; a match in the text adds a little; among equals the most recently edited first |
+| Marks | the words found are marked in the title and in each snippet |
+| Titles | read from the tree's copy (D-014): found the moment the edit that typed them is stored |
+| Text | an index the server rebuilds page by page from the journal: a few seconds after typing pauses, at most about thirty seconds while it goes on |
+| What text | what a reader sees in each block: text blocks, code, a file's name; never a deleted block or the hidden text of a type that shows none; at most 20 000 characters of one block |
+| The trash | a page in the trash, or hidden under one, is never answered; it is found again the moment it is restored |
+| An index failure | a line in the log and a retry; an edit is never refused, delayed or failed by search |
+| Limits | at most 200 characters and 10 words; at most 50 pages per answer, with how many matched in all; up to three blocks per page, each with its snippet |
+| An empty query | answers nothing: the dialog shows the browser's Recent pages (D-015) |
+| Rebuilding | the index is derived and may be thrown away; the server catches up on its own, and `titus-server search rebuild` re-reads every page at once |
+
+**Why:** offidia's substring search is the behaviour of the dialog being ported; it needs no language setting for
+text that mixes English and Russian and finds a word half typed, and a trigram index keeps it fast. Text indexed
+behind the edits keeps the first principle whole: a slow or failing index costs freshness, never an edit. The
+cost: no word forms — a search for `редактора` does not find a page that only says `редактором`; text is found a
+few seconds late; a one- or two-letter word reads every block (under a second at two hundred thousand); the index
+narrows non-Latin text only on a database whose character type is a UTF-8 locale, and on a `C` database the same
+answers come slower; a block's text past 20 000 characters is not found; a page is reloaded from its history for
+every pause in its editing.
+
+**Rejected:** PostgreSQL full-text search (the `russian` configuration stems English words too) — it finds word
+forms but not a word half typed inside another, and the dialog would stop behaving as offidia's; both full-text
+and trigrams — two indexes and two meanings of a match for little gain at one workspace's size; writing the text
+index in the edit's own transaction, as the title copy is — every keystroke would rewrite index rows under the
+edit lock, and an index that fails would refuse the edit; feeding the index from the open room's document — the
+room cannot say which stored edit its document has reached, so a crash between the two would leave text unfound
+with nothing to notice; searching in the browser — every tab would need every page's document.
+
 ## D-021. A page's icon lives in its document; the tree keeps a copy (2026-12-18)
 
 **Problem:** the icon was a tree column set by its own call, outside the page's history: no co-editing, no
