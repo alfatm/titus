@@ -1,0 +1,586 @@
+//! Unit tests for the blocks write — [`append_update`] plain, [`Rooms::append`] under a paused clock: every
+//! test names the mutation it exists to catch. The fixture and the helpers are the ones `restore_tests.rs`
+//! uses — copied here, never edited there. No test depends on wall-clock timing: the runtime's clock is
+//! paused, the journal's gates make callers really yield, and a silence is proven by a timer the paused clock
+//! only reaches when nothing else can run.
+
+use crate::append::{Append, Field, NewBlock, append_update};
+use crate::room::{Appended, Event, Limits, Refusal, Rooms, Session};
+use crate::test_journal::TestJournal;
+use erris::prelude::*;
+use erris::{WrapReport, be};
+use model::id::{PageId, UserId};
+use std::sync::Arc;
+use tokio::task::yield_now;
+use tokio::time::{Duration, timeout};
+use yrs::updates::decoder::Decode;
+use yrs::{Any, Doc, GetString, Map, MapPrelim, MapRef, Number, Out, ReadTxn, Text, TextPrelim, Transact, Update};
+
+/// Long enough that only a broken promise (or a paused clock with nothing else to run) reaches it.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// A page's room, its journal and the page id, the way the server would hold them.
+struct Fixture {
+    journal: Arc<TestJournal>,
+    rooms: Arc<Rooms<TestJournal>>,
+    page: PageId,
+}
+
+fn fixture() -> Fixture {
+    fixture_with(Limits::default())
+}
+
+fn fixture_with(limits: Limits) -> Fixture {
+    let journal = Arc::new(TestJournal::new());
+    let rooms = Arc::new(Rooms::new(Arc::clone(&journal), limits));
+    Fixture { journal, rooms, page: PageId::generate() }
+}
+
+fn user() -> UserId {
+    UserId::generate()
+}
+
+/// Join `page`'s room as a fresh member.
+async fn join(f: &Fixture) -> erris::Result<Session<TestJournal>> {
+    f.rooms.join(f.page, user()).await
+}
+
+/// Runs `work` under the promise that the room answers every call it takes; a call that sits past the paused
+/// clock's patience fails the test instead of hanging it.
+async fn within<T>(work: impl std::future::Future<Output = T>) -> erris::Result<T> {
+    let done = timeout(PATIENCE, work).await;
+    match done.ok() {
+        Some(value) => Ok(value),
+        None => Err(erris::report!("the room sat on a call it owes an answer to")),
+    }
+}
+
+/// The next event, under the promise that the room delivers what it acknowledged.
+async fn next_within(session: &mut Session<TestJournal>) -> erris::Result<Option<Event>> {
+    within(session.next()).await
+}
+
+/// Reads everything the session's queue holds and then goes quiet; bounded and clock-paused, so it ends when
+/// the queue is simply empty — `next` having answered `None`.
+async fn drain(session: &mut Session<TestJournal>) -> Vec<Event> {
+    let mut events = Vec::new();
+    for _ in 0..32 {
+        let arrived = timeout(PATIENCE, session.next()).await;
+        match arrived.ok() {
+            Some(Some(event)) => events.push(event),
+            _ => break,
+        }
+    }
+    events
+}
+
+/// Lets every other task on this runtime run its ready steps, `rounds` times over.
+async fn settled(rounds: usize) {
+    for _ in 0..rounds {
+        yield_now().await;
+    }
+}
+
+/// Waits (by yielding, never by the clock) until `want` appends of `page` have reached the journal.
+async fn reached_appends(f: &Fixture, page: PageId, want: usize) -> erris::Result<()> {
+    for _ in 0..2000 {
+        let arrived = f.journal.arrived(page);
+        if arrived == want {
+            return Ok(());
+        }
+        settled(1).await;
+    }
+    let at = f.journal.arrived(page);
+    Err(erris::report!(format!("the journal saw {at} appends of page {page}, not the {want} the test waits for")))
+}
+
+/// The `Event::Edit` the session must hear, past any `Left` that comes first.
+async fn heard(session: &mut Session<TestJournal>) -> erris::Result<Arc<[u8]>> {
+    let event = next_within(session).await?;
+    let event = be::some!(event, "the session hears of the page")?;
+    let event = match event {
+        Event::Left { .. } => {
+            let event = next_within(session).await?;
+            be::some!(event, "the session hears of the page after the server's session leaves")?
+        }
+        other => other,
+    };
+    expect_edit(event)
+}
+
+fn expect_edit(event: Event) -> erris::Result<Arc<[u8]>> {
+    match event {
+        Event::Edit(update) => Ok(update),
+        other => Err(erris::report!(format!("expected an Edit event, the room sent {other:?}"))),
+    }
+}
+
+/// One block of a page state a test builds: (id, pos, type, indent, html, deleted).
+type Seed = (&'static str, &'static str, &'static str, u8, &'static str, bool);
+
+/// A whole page state (a Yjs v1 update) as `seed::doc::page_update` writes one: the root `title` text, and one
+/// nested map per block under `blocks`, each holding its `pos`, `type`, `indent` and `html`.
+fn page_state(title: &str, blocks: &[Seed]) -> Vec<u8> {
+    let doc = Doc::new();
+    let title_text = doc.get_or_insert_text("title");
+    let blocks_map = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    if !title.is_empty() {
+        title_text.push(&mut txn, title);
+    }
+    for (id, pos, kind, indent, html, deleted) in blocks {
+        let entry = blocks_map.insert(&mut txn, *id, MapPrelim::default());
+        entry.insert(&mut txn, "pos", *pos);
+        entry.insert(&mut txn, "type", *kind);
+        entry.insert(&mut txn, "indent", Any::from(i64::from(*indent)));
+        entry.insert(&mut txn, "html", TextPrelim::new(*html));
+        if *deleted {
+            entry.insert(&mut txn, "deleted", true);
+        }
+    }
+    txn.encode_update_v1()
+}
+
+/// A client's edit that writes one block of its own into the page: pos, type, indent and html as the editor
+/// stores them.
+fn block_edit(id: &str, pos: &str, html: &str) -> Vec<u8> {
+    let doc = Doc::new();
+    let blocks = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let entry = blocks.insert(&mut txn, id, MapPrelim::default());
+    entry.insert(&mut txn, "pos", pos);
+    entry.insert(&mut txn, "type", "p");
+    entry.insert(&mut txn, "indent", Any::from(0_i64));
+    entry.insert(&mut txn, "html", TextPrelim::new(html));
+    txn.encode_update_v1()
+}
+
+/// One block as read back: the tuple the tests read in page order, plus the `pos` and `color` tests 1 and 2
+/// read beyond it.
+#[derive(Debug)]
+struct ReadBlock {
+    id: String,
+    pos: String,
+    kind: String,
+    /// The integer its `indent` is stored as, `None` for any other kind of value.
+    indent: Option<i64>,
+    html: String,
+    deleted: bool,
+    /// Its `color` field, when it holds one.
+    color: Option<String>,
+}
+
+/// The page read back from whole states applied in order: the title, and every block map in page order
+/// (ascending (pos, id)).
+fn read_back(updates: &[&[u8]]) -> erris::Result<(String, Vec<ReadBlock>)> {
+    let doc = Doc::new();
+    let mut txn = doc.transact_mut();
+    for update in updates {
+        let decoded = Update::decode_v1(update).wrap_report(format_args!("a state does not decode"))?;
+        txn.apply_update(decoded).wrap_report(format_args!("a state does not apply"))?;
+    }
+    let title = match txn.get_text("title") {
+        Some(text) => text.get_string(&txn),
+        None => String::new(),
+    };
+    let mut blocks: Vec<(String, String, ReadBlock)> = Vec::new();
+    if let Some(map) = txn.get_map("blocks") {
+        for (id, value) in map.iter(&txn) {
+            let held = match value {
+                Out::YMap(block) => block,
+                _ => continue,
+            };
+            let pos = string_of(&held, &txn, "pos");
+            let indent = match held.get(&txn, "indent") {
+                Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
+                _ => None,
+            };
+            let html = match held.get(&txn, "html") {
+                Some(Out::YText(text)) => text.get_string(&txn),
+                _ => String::new(),
+            };
+            let deleted = matches!(held.get(&txn, "deleted"), Some(Out::Any(Any::Bool(true))));
+            let color = match held.get(&txn, "color") {
+                Some(Out::Any(Any::String(found))) => Some(found.to_string()),
+                _ => None,
+            };
+            let block = ReadBlock {
+                id: id.to_string(),
+                pos: pos.clone(),
+                kind: string_of(&held, &txn, "type"),
+                indent,
+                html,
+                deleted,
+                color,
+            };
+            blocks.push((pos, id.to_string(), block));
+        }
+    }
+    blocks.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    let ordered: Vec<ReadBlock> = blocks.into_iter().map(|(_, _, block)| block).collect();
+    Ok((title, ordered))
+}
+
+/// The string a block map holds under `key`, reading as empty when it holds none.
+fn string_of<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> String {
+    match map.get(txn, key) {
+        Some(Out::Any(Any::String(held))) => held.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// One block to append: type, depth, text, no fields.
+fn block(kind: &str, indent: u8, html: &str) -> NewBlock {
+    NewBlock { kind: kind.to_string(), indent, html: html.to_string(), fields: Vec::new() }
+}
+
+/// A page of "One" and "Two": the appended blocks land after them, in order, under fresh ids that differ; the
+/// depth reads back as the integer the editor stores, the colour as the editor's string, and each new key is
+/// past the page's last one and ends in a character other than `0`.
+///
+/// Mutation this catches: blocks put first; ids reused; indent stored as a float.
+#[test]
+fn blocks_go_after_the_last_one_with_fresh_ids() -> erris::Result<()> {
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false), ("y", "a1", "p", 0, "Two", false)]);
+    let append = Append {
+        title: None,
+        blocks: vec![
+            NewBlock {
+                kind: "h2".to_string(),
+                indent: 0,
+                html: "New".to_string(),
+                fields: vec![("color".to_string(), Field::Text("red".to_string()))],
+            },
+            NewBlock { kind: "p".to_string(), indent: 1, html: "Kid".to_string(), fields: Vec::new() },
+        ],
+    };
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "an append with blocks writes an edit")?;
+    let (title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
+    be::eq!(&title, &"Page".to_owned(), "the title stands")?;
+    be::sure!(blocks.len() == 4, "the page holds the two blocks and the two appended ones")?;
+    let own: Vec<&str> = blocks.iter().take(2).map(|held| held.id.as_str()).collect();
+    let fresh: Vec<&ReadBlock> = blocks.iter().skip(2).collect();
+    be::eq!(&own, &vec!["x", "y"], "the page's own blocks keep their place, first")?;
+    let h2 = be::some!(fresh.first(), "the first appended block")?;
+    let kid = be::some!(fresh.get(1), "the second appended block")?;
+    be::eq!(&h2.kind, &"h2".to_owned(), "the h2 lands third, after the last block")?;
+    be::eq!(&h2.html, &"New".to_owned(), "with its text")?;
+    be::eq!(&h2.color, &Some("red".to_owned()), "and the colour as the editor's string")?;
+    be::eq!(&kid.kind, &"p".to_owned(), "the paragraph lands after it")?;
+    be::eq!(&kid.indent, &Some(1_i64), "the depth reads back as the integer the editor stores")?;
+    be::eq!(&kid.html, &"Kid".to_owned(), "with its text")?;
+    be::sure!(
+        h2.id != "x" && h2.id != "y" && kid.id != "x" && kid.id != "y" && h2.id != kid.id,
+        "the ids are fresh and differ"
+    )?;
+    for new in fresh {
+        let beyond = new.pos.as_str() > "a1";
+        be::sure!(beyond, "each appended key is past the page's last one, a1")?;
+        let last = new.pos.chars().last();
+        be::sure!(matches!(last, Some(c) if c != '0'), "and ends in a character other than `0`")?;
+    }
+    Ok(())
+}
+
+/// A deleted block stands past where the live ones end: the new block's key is drawn after the greatest one —
+/// the deleted block's — so a block an undo brings back lands among the old ones, not among the new.
+///
+/// Mutation this catches: the end computed over live blocks only.
+#[test]
+fn a_deleted_block_with_a_later_key_stays_behind_the_new_ones() -> erris::Result<()> {
+    let state = page_state("", &[("x", "a0", "p", 0, "One", false), ("z", "a5", "p", 0, "Zed", true)]);
+    let append = Append { title: None, blocks: vec![block("p", 0, "New")] };
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "the append writes an edit")?;
+    let (_title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
+    be::sure!(blocks.len() == 3, "the page holds both old blocks and the new one")?;
+    let last = be::some!(blocks.last(), "the page has a last block")?;
+    be::sure!(last.id != "x" && last.id != "z", "the last is the new block")?;
+    let beyond = last.pos.as_str() > "a5";
+    be::sure!(beyond, "its key was drawn after the deleted block's a5, not the live last's a0")?;
+    Ok(())
+}
+
+/// The lone empty paragraph gives way — marked deleted, still in the map — and the appended block is the only
+/// live one; a paragraph holding text, and a pair of empty ones, keep their places.
+///
+/// Mutation this catches: the empty line kept; a block removed instead of marked; a text-holding line dropped.
+#[test]
+fn the_lone_empty_paragraph_gives_way() -> erris::Result<()> {
+    let append = Append { title: None, blocks: vec![block("p", 0, "New")] };
+
+    let state = page_state("", &[("p1", "a0", "p", 0, "", false)]);
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "the append writes an edit")?;
+    let (_title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
+    be::sure!(blocks.len() == 2, "the lone paragraph is still in the map beside the new block")?;
+    let first = be::some!(blocks.first(), "the page has blocks")?;
+    be::eq!(&first.id, &"p1".to_owned(), "the one beside it is the lone paragraph")?;
+    be::sure!(first.deleted, "it is marked deleted, not removed")?;
+    let live = blocks.iter().filter(|held| !held.deleted).count();
+    be::sure!(live == 1, "the new block is the only live one")?;
+
+    let state = page_state("", &[("p1", "a0", "p", 0, "x", false)]);
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "the append writes an edit")?;
+    let (_title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
+    let first = be::some!(blocks.first(), "the page has blocks")?;
+    be::sure!(first.id == "p1" && !first.deleted, "a paragraph holding text is kept")?;
+
+    let state = page_state("", &[("p1", "a0", "p", 0, "", false), ("p2", "a1", "p", 0, "", false)]);
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "the append writes an edit")?;
+    let (_title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
+    be::sure!(blocks.len() == 3, "both paragraphs stay in the map")?;
+    let marked = blocks.iter().filter(|held| held.deleted).count();
+    be::sure!(marked == 0, "neither of the two empty paragraphs gives way")?;
+    Ok(())
+}
+
+/// The title is written into an empty one — *Turn into page* names the new page — and a titled page keeps its
+/// title.
+///
+/// Mutation this catches: a title overwritten.
+#[test]
+fn the_title_is_written_only_into_an_empty_one() -> erris::Result<()> {
+    let append = Append { title: Some("Moved".to_string()), blocks: vec![block("p", 0, "New")] };
+
+    let state = page_state("", &[("x", "a0", "p", 0, "One", false)]);
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "the append writes an edit")?;
+    let (title, _blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
+    be::eq!(&title, &"Moved".to_owned(), "an empty title takes the moved-in page's name")?;
+
+    let state = page_state("Keep", &[("x", "a0", "p", 0, "One", false)]);
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "the append writes an edit")?;
+    let (title, _blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
+    be::eq!(&title, &"Keep".to_owned(), "a titled page keeps its title")?;
+    Ok(())
+}
+
+/// Nothing to write writes nothing: an empty append on a page with blocks, and a title for a titled page with
+/// no blocks, both answer no edit.
+///
+/// Mutation this catches: an empty edit stored as a version.
+#[test]
+fn nothing_to_write_writes_nothing() -> erris::Result<()> {
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false), ("y", "a1", "p", 0, "Two", false)]);
+    let empty = append_update(&state, &Append::default())?;
+    be::sure!(empty.is_none(), "an empty append on a page with blocks writes nothing")?;
+
+    let titled = page_state("Here", &[]);
+    let append = Append { title: Some("T".to_string()), blocks: Vec::new() };
+    let written = append_update(&titled, &append)?;
+    be::sure!(written.is_none(), "a title for a titled page with no blocks writes nothing")?;
+    Ok(())
+}
+
+/// Two appends over one state draw different keys, and both land when applied to one document: both blocks
+/// live, neither lost.
+///
+/// Mutation this catches: a key drawn without the random tail.
+#[test]
+fn two_appends_at_once_keep_both() -> erris::Result<()> {
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    let append = Append { title: None, blocks: vec![block("p", 0, "First"), block("p", 0, "Second")] };
+    let one = append_update(&state, &append)?;
+    let one = be::some!(one, "the first append writes an edit")?;
+    let two = append_update(&state, &append)?;
+    let two = be::some!(two, "the second append writes an edit")?;
+
+    let (_title, first_read) = read_back(&[state.as_slice(), one.as_slice()])?;
+    let first_key = be::some!(first_read.last(), "the first append's page has blocks")?;
+    let (_title, second_read) = read_back(&[state.as_slice(), two.as_slice()])?;
+    let second_key = be::some!(second_read.last(), "the second append's page has blocks")?;
+    let differ = first_key.pos != second_key.pos;
+    be::sure!(differ, "two appends over one state draw different keys")?;
+
+    let (_title, blocks) = read_back(&[state.as_slice(), one.as_slice(), two.as_slice()])?;
+    be::sure!(blocks.len() == 5, "the page holds its block and both appended ones")?;
+    let live = blocks.iter().filter(|held| !held.deleted).count();
+    be::sure!(live == 5, "neither appended block was lost")?;
+    Ok(())
+}
+
+/// Nobody in the room: the append loads the page for this, files one edit — as a member's edit, not a
+/// restore's — and leaves no room open.
+///
+/// Mutation this catches: the edit filed as a restore; the room kept open.
+#[tokio::test(start_paused = true)]
+async fn the_room_stores_one_edit_by_the_member() -> erris::Result<()> {
+    let f = fixture();
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    f.journal.set_page(f.page, vec![state]);
+
+    let append = Append { title: None, blocks: vec![block("p", 0, "New")] };
+    let appended = f.rooms.append(f.page, user(), append).await?;
+    be::sure!(appended == Appended::Written, "the append is stored as one edit")?;
+
+    let stored = f.journal.appends(f.page);
+    be::sure!(stored.len() == 1, "exactly one edit was stored")?;
+    let restores = f.journal.restores(f.page);
+    be::eq!(&restores, &vec![None], "the edit is filed as a member's edit, not a restore")?;
+    let open = f.rooms.open_pages();
+    be::sure!(open.is_empty(), "the append leaves no room open")?;
+    Ok(())
+}
+
+/// A and B are on the page: each hears the blocks as an `Event::Edit` exactly as stored, and a witness holding
+/// the page and those bytes reads the appended block.
+///
+/// Mutation this catches: the fan-out skipped.
+#[tokio::test(start_paused = true)]
+async fn everyone_on_the_page_receives_the_blocks() -> erris::Result<()> {
+    let f = fixture();
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    f.journal.set_page(f.page, vec![state.clone()]);
+    let a = join(&f).await;
+    let mut a = be::ok!(a, "A joins")?;
+    let b = join(&f).await;
+    let mut b = be::ok!(b, "B joins")?;
+
+    let append = Append { title: None, blocks: vec![block("p", 0, "New")] };
+    let appended = f.rooms.append(f.page, user(), append).await?;
+    be::sure!(appended == Appended::Written, "the append is stored")?;
+    let stored = f.journal.appends(f.page);
+    be::sure!(stored.len() == 1, "exactly one edit was stored")?;
+
+    let a_update = heard(&mut a).await?;
+    let b_update = heard(&mut b).await?;
+    let same_a = match stored.first() {
+        Some(first) => a_update.as_ref() == first.as_slice(),
+        None => false,
+    };
+    let same_b = match stored.first() {
+        Some(first) => b_update.as_ref() == first.as_slice(),
+        None => false,
+    };
+    be::sure!(same_a && same_b, "both sessions received the edit exactly as stored")?;
+
+    let (title, blocks) = read_back(&[state.as_slice(), a_update.as_ref()])?;
+    be::eq!(&title, &"Page".to_owned(), "the witness reads the page")?;
+    be::sure!(blocks.len() == 2, "the witness holds the old block and the appended one")?;
+    Ok(())
+}
+
+/// The edit past the client's limit is refused whole: nothing stored, nobody told, and the room goes on taking
+/// the clients' edits.
+///
+/// Mutation this catches: the client's limit dropped; the room closed on a refusal.
+#[tokio::test(start_paused = true)]
+async fn blocks_past_the_limit_are_refused_whole() -> erris::Result<()> {
+    let f = fixture_with(Limits { max_update_bytes: 256, ..Limits::default() });
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    f.journal.set_page(f.page, vec![state]);
+    let a = join(&f).await;
+    let mut a = be::ok!(a, "A joins")?;
+
+    let big = "A".repeat(1000);
+    let append = Append { title: None, blocks: vec![block("p", 0, &big)] };
+    let appended = f.rooms.append(f.page, user(), append).await?;
+    be::sure!(appended == Appended::TooLarge { limit: 256 }, "the append past the limit is refused")?;
+    be::sure!(f.journal.appends(f.page).is_empty(), "nothing was stored")?;
+
+    let events = drain(&mut a).await;
+    let told = events.iter().any(|event| matches!(event, Event::Edit(_)));
+    be::sure!(!told, "A was told nothing")?;
+    let took = a.edit(block_edit("m", "aZ", "Later")).await;
+    be::sure!(took.is_ok(), "the room still takes an edit")?;
+    Ok(())
+}
+
+/// A's edit holds the room's edit lock while its append waits at the journal: the append computes against the
+/// document under that lock — which holds A's block by then — and lands after the edit.
+///
+/// Mutation this catches: no edit lock (the append would reach the journal ahead of, or between, the edit
+/// before it).
+#[tokio::test(start_paused = true)]
+async fn an_append_waits_for_the_edit_ahead_of_it() -> erris::Result<()> {
+    let f = fixture();
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    f.journal.set_page(f.page, vec![state.clone()]);
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds this page's appends at the journal")?;
+    let mine = block_edit("m", "aZ", "Amine");
+    let expected_first = mine.clone();
+    let handle = tokio::spawn(async move { a.edit(mine).await });
+    reached_appends(&f, f.page, 1).await?;
+
+    let appending = {
+        let rooms = Arc::clone(&f.rooms);
+        let page = f.page;
+        let append = Append { title: None, blocks: vec![block("p", 0, "Appended")] };
+        tokio::spawn(async move { rooms.append(page, user(), append).await })
+    };
+    // The append's wait is polled, not merely yielded through, as the restore's test does: on a paused clock
+    // the window runs until the journal's count says the append reached its append — or 2000 yields pass.
+    let mut seen = f.journal.arrived(f.page);
+    for _ in 0..2000 {
+        if seen == 2 {
+            break;
+        }
+        settled(1).await;
+        seen = f.journal.arrived(f.page);
+    }
+    let pends = !appending.is_finished();
+    be::sure!(pends, "the append waits behind the edit for the room's edit lock")?;
+    be::sure!(seen == 1, "the journal still saw only the append held at its door")?;
+
+    drop(gate);
+    let edit = be::ok!(within(handle).await?, "the edit task does not die")?;
+    be::sure!(edit.is_ok(), "the edit ahead of the append is taken")?;
+    let joined = within(appending).await?;
+    let outcome = be::ok!(joined, "the append task does not die")?;
+    let appended = be::ok!(outcome, "the append answers with a verdict")?;
+    be::sure!(appended == Appended::Written, "the append lands after the edit")?;
+
+    let stored = f.journal.appends(f.page);
+    be::sure!(stored.len() == 2, "exactly two edits were stored")?;
+    let first = match stored.first() {
+        Some(first) => first == &expected_first,
+        None => false,
+    };
+    be::sure!(first, "the journal saw A's edit first and the append's second")?;
+    let refs: Vec<&[u8]> = std::iter::once(state.as_slice()).chain(stored.iter().map(<Vec<u8>>::as_slice)).collect();
+    let (_title, blocks) = read_back(&refs)?;
+    be::sure!(blocks.len() == 3, "the page holds the seeded block, A's and the appended one")?;
+    let ids: Vec<&str> = blocks.iter().map(|held| held.id.as_str()).collect();
+    let own: Vec<&str> = ids.iter().take(2).copied().collect();
+    let fresh: Vec<&str> = ids.iter().skip(2).copied().collect();
+    be::eq!(&own, &vec!["x", "m"], "the page holds the seeded block and A's, in order")?;
+    let last = be::some!(blocks.last(), "the page has a last block")?;
+    let appended_last = last.id != "x" && last.id != "m";
+    let fresh_last = fresh.len() == 1 && fresh.contains(&last.id.as_str());
+    be::sure!(appended_last && fresh_last, "the appended block is last, after the seeded two")?;
+    Ok(())
+}
+
+/// The journal refuses the append: the room closes with the edit applied to its document and its storage
+/// unknown; A hears nothing of it, a later call answers Closed, and `next` ends at `None`.
+///
+/// Mutation this catches: a room living on with an edit of unknown storage.
+#[tokio::test(start_paused = true)]
+async fn an_append_the_journal_did_not_store_closes_the_room() -> erris::Result<()> {
+    let f = fixture();
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    f.journal.set_page(f.page, vec![state]);
+    let a = join(&f).await;
+    let mut a = be::ok!(a, "A joins")?;
+
+    f.journal.fail_next_append();
+    let append = Append { title: None, blocks: vec![block("p", 0, "New")] };
+    let refused = f.rooms.append(f.page, user(), append).await.err();
+    be::sure!(refused.is_some(), "an append the journal did not store fails")?;
+
+    let events = drain(&mut a).await;
+    let told = events.iter().any(|event| matches!(event, Event::Edit(_)));
+    be::sure!(!told, "the closed room told A nothing of the blocks it did not store")?;
+    let late = a.edit(block_edit("m", "aZ", "Later")).await.err();
+    let closed = matches!(late, Some(Refusal::Closed));
+    be::sure!(closed, "a later call to the closed room answers Closed")?;
+    Ok(())
+}

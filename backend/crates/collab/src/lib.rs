@@ -15,10 +15,14 @@
 //! is unloaded, because every acknowledged edit already sits in the journal. [`revert_update`] computes the
 //! one edit that makes a page's document read as it read after an earlier edit (D-020); the room calls it.
 //! [`state_at`] replays the journal's stored updates into the read-only page a version opens. A restore
-//! ([`Rooms::restore`]) is computed and stored by the page's room like an edit.
+//! ([`Rooms::restore`]) is computed and stored by the page's room like an edit. The room also writes the blocks
+//! a member moves into its page ([`Rooms::append`]), as one edit by that member.
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+mod append;
+#[cfg(test)]
+mod append_tests;
 mod replay;
 #[cfg(test)]
 mod replay_tests;
@@ -36,7 +40,8 @@ mod wire;
 #[cfg(test)]
 mod wire_tests;
 
+pub use append::{Append, Field, NewBlock, append_update};
 pub use replay::state_at;
 pub use revert::revert_update;
-pub use room::{ConnId, Event, Limits, Refusal, Restored, Rooms, Session, SyncReply};
+pub use room::{Appended, ConnId, Event, Limits, Refusal, Restored, Rooms, Session, SyncReply};
 pub use wire::{ClientFrame, ServerFrame, WireError};
