@@ -119,6 +119,22 @@ describe('the actions rows', () => {
 		rowOf(entries, 'Turn into').action?.();
 		expect(act.mock.calls).toEqual([['duplicate'], ['delete'], ['turn']]);
 	});
+
+	it('*Move to* joins *Actions* after *Delete* only when the editor can move blocks, and the query finds it by its words', () => {
+		// Mutation caught: the row offered with no way to move; the words missing.
+		const act = vi.fn<(action: SlashAction) => void>();
+		expect(shown(slashEntries('', () => {}, () => {}, act, true)).slice(-5)).toEqual([
+			'Actions',
+			'Duplicate',
+			'Delete',
+			'Move to',
+			'Turn into'
+		]);
+		expect(shown(slashEntries('', () => {}, () => {}, act))).not.toContain('Move to');
+		expect(labels(slashEntries('movet', () => {}, () => {}, act, true))[0]).toBe('Move to');
+		rowOf(slashEntries('', () => {}, () => {}, act, true), 'Move to').action?.();
+		expect(act.mock.calls).toEqual([['moveto']]);
+	});
 });
 
 describe('the seam for later sections', () => {

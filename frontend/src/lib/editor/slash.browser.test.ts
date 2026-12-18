@@ -13,9 +13,13 @@ import * as Y from 'yjs';
 import '../../app.css';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu, menuKeydown } from '#lib/ui/menu-state.svelte';
+import PageEditor from './PageEditor.svelte';
 import { setCaret } from './caret';
 import { caretState, focusAt, mountEditor, pinned, setup, shape, state, syncInto } from './editor-test-utils';
 import { PageModel } from './model/page';
+import type { BlockData } from './model/page';
+import { PageUndo } from './model/undo';
+import type { PageOps } from './page-ops';
 
 /** The open slash menu's content, or null while none stands. */
 const menuBox = (): HTMLElement | null =>
@@ -76,6 +80,58 @@ async function fourBlocks(): Promise<{
 	await tick();
 	await focusAt(user, ed.txt(b), 3);
 	return { ed, user, a, b };
+}
+
+/** Mount the editor over `a` "Alpha" and `b` "Bee", the caret at the end of `b`, with the fake `ops` of
+ * `move-to.svelte.test.ts`: `targets` answers one page *Target*, `append` records its call and answers
+ * `{ ok: true, count: 1 }`. The test tears the editor down through `cleanup`. */
+async function beePage(): Promise<{
+	model: PageModel;
+	txt: (id: string) => HTMLElement;
+	user: ReturnType<typeof userEvent.setup>;
+	b: string;
+	calls: Array<{ id: string; blocks: BlockData[] }>;
+	cleanup: () => void;
+}> {
+	const calls: Array<{ id: string; blocks: BlockData[] }> = [];
+	let a = '';
+	let b = '';
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	[a] = model.insert({}, [{ type: 'p', html: 'Alpha', indent: 0 }]);
+	[b] = model.insert({ after: a }, [{ type: 'p', html: 'Bee', indent: 0 }]);
+	const undo = new PageUndo(model);
+	const ops: PageOps = {
+		targets: async () => [{ id: 'T', title: 'Target', icon: null, parentTitle: '' }],
+		append: async (id, blocks) => {
+			calls.push({ id, blocks });
+			return { ok: true, count: 1 };
+		}
+	};
+	const container = document.createElement('div');
+	document.body.append(container);
+	const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', ops } });
+	const user = userEvent.setup();
+	await tick();
+	const txt = (id: string): HTMLElement => {
+		const el = container.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(id)}"] .txt`);
+		if (el === null) throw new Error(`no editable for ${id}`);
+		return el;
+	};
+	await focusAt(user, txt(b), 3);
+	return {
+		model,
+		txt,
+		user,
+		b,
+		calls,
+		cleanup: () => {
+			void unmount(app);
+			undo.destroy();
+			doc.destroy();
+			container.remove();
+		}
+	};
 }
 
 describe('the slash menu', () => {
@@ -674,6 +730,52 @@ describe('the slash menu', () => {
 			await closedMenu();
 			expect(ed.txt(b).textContent).toBe('Bee/turn');
 			expect(ed.model.block(b)?.type).toBe('p');
+		});
+	});
+
+	describe('the move row', () => {
+		it('/moveto Enter cuts the query and opens the picker over the block; picking *Target* moves the block in a step of its own: one Ctrl+Z brings it back, a second the query', async () => {
+			// Mutation caught: `/moveto` sent along; the cut and the move in one step (one Ctrl+Z would
+			// bring back `/moveto` with the block).
+			const page = await beePage();
+			const { user, b, calls } = page;
+			try {
+				await user.keyboard('/moveto');
+				await opened();
+				await user.keyboard('{Enter}');
+				await expect.poll(() => page.txt(b).textContent).toBe('Bee'); // the query cut, nothing moved yet
+				await expect.poll(() => document.querySelector('.menu-filter') !== null).toBe(true);
+				expect(document.activeElement).toBe(document.querySelector('.menu-filter')); // the input holds the focus
+				await user.keyboard('{Enter}'); // *Target* — the picker's first row
+				await vi.waitFor(() => expect(shape(page.model)).toEqual([['p', 'Alpha', 0]]));
+				expect(calls).toEqual([{ id: 'T', blocks: [{ type: 'p', indent: 0, html: 'Bee' }] }]);
+				await user.keyboard('{Control>}z{/Control}');
+				await vi.waitFor(() => expect(shape(page.model)).toEqual([['p', 'Alpha', 0], ['p', 'Bee', 0]]));
+				expect(page.txt(b).textContent).toBe('Bee');
+				await user.keyboard('{Control>}z{/Control}');
+				await vi.waitFor(() => expect(page.txt(b).textContent).toBe('Bee/moveto'));
+			} finally {
+				page.cleanup();
+			}
+		});
+
+		it('/moveto Enter, Escape closes the picker without a pick: the block stands as the cut left it, nothing written', async () => {
+			// Mutation caught: a move without a pick.
+			const page = await beePage();
+			const { user, b, calls } = page;
+			try {
+				await user.keyboard('/moveto');
+				await opened();
+				await user.keyboard('{Enter}');
+				await expect.poll(() => document.querySelector('.menu-filter') !== null).toBe(true);
+				await user.keyboard('{Escape}');
+				await expect.poll(() => document.querySelector('.menu-filter') === null).toBe(true);
+				expect(page.txt(b).textContent).toBe('Bee');
+				expect(shape(page.model)).toEqual([['p', 'Alpha', 0], ['p', 'Bee', 0]]);
+				expect(calls.length).toBe(0);
+			} finally {
+				page.cleanup();
+			}
 		});
 	});
 });
