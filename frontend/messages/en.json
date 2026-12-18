@@ -173,6 +173,7 @@
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",
+	"slash_section_media": "Media",
 	"slash_shortcut": "Shortcut: {keys}",
 	"slash_text": "Text",
 	"slash_text_hint": "Plain paragraph",
@@ -193,6 +194,10 @@
 	"slash_divider": "Divider",
 	"slash_toggle_heading": "Toggle heading {n}",
 	"slash_toggle_heading_hint": "Heading that can be collapsed",
+	"slash_image": "Image",
+	"slash_image_hint": "Upload a picture",
+	"slash_file": "File",
+	"slash_file_hint": "Upload a file to download",
 
 	"block_delete": "Delete",
 	"block_duplicate": "Duplicate",

@@ -18,12 +18,13 @@
 // in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
 // (`slashMenu`), so later lanes add theirs — the block actions (lane 3) — with no change to the layout,
 // the matching or the miss rule; the colour rows (`color.ts`) are in. The rows left out come from the
-// lanes that bring them: block actions (lane 3), sub-page and page link (lane 14), image and file
-// (lane 20), table (lane 21), table of contents (v1-sized); the rest — bookmark, video, audio, PDF,
+// lanes that bring them: block actions (lane 3), sub-page and page link (lane 14),
+// table (lane 21), table of contents (v1-sized); the rest — bookmark, video, audio, PDF,
 // embed, columns, breadcrumb, equations, templates, button, synced block and the databases — wait for
 // after the first version.
 
-import { Repeat } from '@lucide/svelte';
+import { Image, Paperclip, Repeat } from '@lucide/svelte';
+import type { LucideIcon } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
@@ -38,6 +39,11 @@ import { colorSection } from './color';
 import { ADVANCED_ITEMS, BASIC_ITEMS, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
+import type { MediaKind } from './media/files';
+import { pickFile } from './media/pick';
+import { uploadAsset } from './media/upload';
+import { uploads } from './media/uploads.svelte';
+import type { UploadCtx } from './media/uploads.svelte';
 
 export type { SlashKind } from './kinds';
 
@@ -122,15 +128,22 @@ export function slashMenu(query: string, sections: readonly SlashSection[]): Men
 
 /** The slash menu's entries for `query`: the block rows, the colour rows and the block actions
  * (Duplicate, Delete, Turn into, and *Move to* after Delete when `moves`); `pick` runs for a chosen block
- * row, `paint` for a chosen colour row, `act` for a chosen action row. */
+ * row, `paint` for a chosen colour row, `act` for a chosen action row. With `media`, the *Media* rows for
+ * the two v1 kinds stand after *Advanced blocks*, and `media` runs for a chosen one. */
 export function slashEntries(
 	query: string,
 	pick: (kind: SlashKind) => void,
 	paint: (color: string) => void,
 	act: (action: SlashAction) => void,
-	moves = false
+	moves = false,
+	media?: (kind: MediaKind) => void
 ): MenuEntry[] {
-	return slashMenu(query, [...blockSections(pick), colorSection(paint), actionSection(act, moves)]);
+	return slashMenu(query, [
+		...blockSections(pick),
+		...(media === undefined ? [] : [mediaSection(media)]),
+		colorSection(paint),
+		actionSection(act, moves)
+	]);
 }
 
 /** Whether the slash menu offers *Move to* for its block: the editor can reach other pages, and no move of
@@ -166,7 +179,8 @@ export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 			(kind) => applySlash(kind, state),
 			(color) => paintSlash(color, state),
 			(action) => actSlash(action, state),
-			moves
+			moves,
+			(kind) => applyMedia(kind, state)
 		),
 		{
 			keyboard: true,
@@ -212,7 +226,8 @@ export function updateSlash(): boolean {
 		(kind) => applySlash(kind, state),
 		(color) => paintSlash(color, state),
 		(action) => actSlash(action, state),
-		moves
+		moves,
+		(kind) => applyMedia(kind, state)
 	);
 	const found = entries.some((entry) => !isSection(entry));
 	state.miss = found ? 0 : state.miss + 1;
@@ -239,6 +254,21 @@ function blockSections(pick: (kind: SlashKind) => void): SlashSection[] {
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
 		{ title: m.slash_section_advanced(), rows: ADVANCED_ITEMS.map(row) }
 	];
+}
+
+/** The *Media* section: the two v1 kinds (offidia's rows 15 and 19), each opening the system's picker at once. */
+function mediaSection(media: (kind: MediaKind) => void): SlashSection {
+	const row = (kind: MediaKind, label: () => string, hint: () => string, icon: LucideIcon, keywords: string): SlashRow => ({
+		item: { label: label(), hint: hint(), icon, action: () => media(kind) },
+		words: [...keywords.split(' '), kind]
+	});
+	return {
+		title: m.slash_section_media(),
+		rows: [
+			row('image', m.slash_image, m.slash_image_hint, Image, 'image picture photo img картинка изображение фото рисунок'),
+			row('file', m.slash_file, m.slash_file_hint, Paperclip, 'file attachment upload document файл вложение документ')
+		]
+	};
 }
 
 /** The *Actions* section (owner C6 b): Duplicate, Delete, then *Move to* after Delete when the editor can
@@ -296,6 +326,43 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 		convertTo(model, target, kind);
 	});
 	if (focusId !== '') nav.focus(focusId, 'end');
+}
+
+/** offidia's `applySlash` (ui-slash.js:112-118) for the *Media* rows: cut `/query` and place the media block —
+ * the empty one converted, else a fresh one after it — as one step, then the picker opens at once and the file
+ * it brings uploads into that block. A closed picker leaves the empty block, which offers to add one (Notion
+ * leaves it too). */
+function applyMedia(kind: MediaKind, state: SlashState): void {
+	state.picked = true;
+	const { model, undo, id, el } = state.assist;
+	const view = model.block(id);
+	if (view === undefined || !el.isConnected) return;
+	const end = state.start + 1 + state.query.length;
+	const intact = (el.textContent ?? '').slice(state.start, end) === '/' + state.query;
+	if (!intact) return;
+	let target = id;
+	undo.structural({ caret: { id, offset: end } }, () => {
+		rangeOf(el, state.start, end).deleteContents();
+		model.setText(id, el.innerHTML);
+		const empty = (el.textContent ?? '').trim() === '';
+		if (empty) {
+			model.convert(id, kind);
+			return;
+		}
+		const inserted = model.insert({ after: id }, [{ type: kind, indent: view.indent }]);
+		target = inserted[0] ?? '';
+	});
+	if (target === '') return;
+	void pickInto({ model, undo }, kind, target);
+}
+
+/** The picker for a media row, and the upload its file starts in `fill` mode: the block stays empty and says
+ * it is uploading until the asset lands. */
+async function pickInto(ctx: UploadCtx, kind: MediaKind, target: string): Promise<void> {
+	const accept = kind === 'image' ? 'image/*' : '';
+	const file = await pickFile(accept);
+	if (file === null) return;
+	await uploads.start(ctx, target, kind, file, 'fill', uploadAsset);
 }
 
 /** The end of the menu's `/query` when it still stands where the menu opened, else null (`applySlash`'s check). */

@@ -79,3 +79,6 @@ removed in the commit that fixes them.
   `:fire:` becomes leaves the caret at 4 in `a 🔥`, not 3 (the ES1 brief's prose miscounted), and `pointAt`/
   `setCaret` can rest a caret between an emoji's surrogate halves, where the browser's own caret never walks.
 - frontend/src/lib/editor/media/uploads.svelte.test.ts:182: "a later start supersedes" covers only the later upload landing first; the earlier replace landing first, and two `fill` starts on one block, have no test (with the `current` check dropped the earlier replace would write its file into the block).
+- frontend/src/lib/editor/slash.ts:21: the header's left-out-rows sentence still names block actions (lane 3), in ever since lane 3 merged — the contract took only "image and file (lane 20)" out of it.
+- backlog/offidia-port/behaviour.md:137: the two §5 layout rows (137, 138) still say Media has no rows, and offidia's order there stands Media after *Basic blocks* while the built section stands after *Advanced* (the contract's choice); both rows sat outside the lane's edit list.
+- backlog/offidia-port/features.md:97: the slash menu row still counts block actions missing — the *Actions* rows are in since lane 3; naming them sat outside this lane's edit list.

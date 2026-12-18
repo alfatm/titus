@@ -26,7 +26,10 @@
 	`assist.ts` after the write: a markdown line start (`# `, `- `, `---` …) converts the block and
 	`->`-style pairs rewrite what was just typed. Every key that changes the page is one undo step.
 	A `/` typed anywhere in a text block opens the slash menu (`slash.ts`), which then takes the block's input
-	and keys; block selection and the other menus come later. The block wears its colour as offidia does:
+	and keys; block selection and the other menus come later. A paste whose clipboard carries files and no text
+	beside them (a copied picture) is the editor's — the files go into blocks after this one, or in its place when
+	it is an empty paragraph (`media/paste.ts`, `media/insert.ts`); a paste with text beside the files is left to
+	the browser. The block wears its colour as offidia does:
 	`data-fg` and `--tc` paint its text, `data-bg` and `--bgc` a rounded ground behind the row.
 
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
@@ -47,6 +50,9 @@
 	import { openLangMenu } from './code-lang';
 	import { blockColor } from './color';
 	import { blockKeydown } from './keys';
+	import { insertFiles } from './media/insert';
+	import type { FilePlace } from './media/insert';
+	import { pastedFiles } from './media/paste';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
 	import type { PageModel } from './model/page';
@@ -303,6 +309,25 @@
 		verifyShown();
 	}
 
+	/** A paste carrying files and no plain text beside them (offidia's paste of picture files,
+	 * import-html-blocks.js:345-346): they go in through `insertFiles` — in an empty paragraph's place, else
+	 * as blocks right after this one, at its indent — and the event is prevented. A paste that also carries
+	 * text is left to the browser: cells copied from a spreadsheet carry a rendered picture beside their
+	 * text, and the text is what was meant. */
+	function onPaste(event: ClipboardEvent): void {
+		const files = pastedFiles(event.clipboardData);
+		if (files.length === 0) return;
+		const node = txt;
+		if (node === null) return;
+		const offset = caretAt(node); // the caret before anything changes
+		const empty = view.type === 'p' && (node.textContent ?? '') === '';
+		const place: FilePlace = empty
+			? { at: { after: id }, indent: view.indent, replace: id }
+			: { at: { after: id }, indent: view.indent };
+		event.preventDefault();
+		void insertFiles({ model, undo }, files, place, { caret: { id, offset } });
+	}
+
 	/** One checkbox click or marker click = one undo step (offidia's `commit`). It records a caret only
 	 * when the caret actually sits in this block: a click from elsewhere must not pull the focus here
 	 * when the step is taken back. */
@@ -419,6 +444,7 @@
 			onkeydown={readonly ? undefined : onKeydown}
 			oninput={readonly ? undefined : onInput}
 			oncompositionend={readonly ? undefined : onCompositionEnd}
+			onpaste={readonly ? undefined : onPaste}
 		></div>
 	{/snippet}
 
