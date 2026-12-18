@@ -195,6 +195,7 @@
 	"media_file_unreadable": "This file's address cannot be opened",
 	"media_open": "Open",
 	"media_caption": "Caption",
+	"media_resize": "Drag to resize",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",
