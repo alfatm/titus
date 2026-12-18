@@ -73,8 +73,8 @@ export function dropPlace(
 	if (dragged === undefined || onto === undefined) return null;
 	if (!canDropOn(pages, draggedId, target.id)) return null;
 
-	// offidia ds:122: the line under an open row sits above its first child — dropping on that line makes
-	// the page the target's first child, not its neighbour, unless the target's only other child is gone.
+	// offidia ds:122: the line under an open row sits above its first child, so a drop there makes the page
+	// that first child, not the row's neighbour — when the row has a child other than the dragged page.
 	const asFirstChild =
 		target.zone === 'after' &&
 		expanded.has(onto.id) &&
@@ -83,7 +83,6 @@ export function dropPlace(
 	let parentId: string | null;
 	let afterId: string | null;
 	if (asFirstChild) {
-		// The line under an open row sits above its first child: the page becomes that first child.
 		parentId = onto.id;
 		afterId = null;
 	} else if (target.zone === 'in') {

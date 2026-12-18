@@ -147,7 +147,7 @@ shown.
 | **Pages** tree: fold, icon, title, `.on` for the open page, ancestors unfold on arrival | view-sidebar.js | 102 | done (PageTree.svelte, page-tree.ts, page-tree-folds) | done |
 | tree row hover buttons: `+` (add sub-page) and `⋯` (page menu) | view-sidebar.js | ~5 | partial: `+` done; the trash button stands where offidia's `⋯` is; no `⋯` | — |
 | right-click on any sidebar page row (Pages, Favorites, Recent) opens the same page menu | favorites.js `onSideContext` | ~10 | missing | — |
-| drag pages in the tree (before / after / inside; drop into the body = sub-page block) | drag-sidebar.js | 141 | partial: the tree drag is done (tree-drag.ts, PageTree.svelte, pinned by page-tree-drag.browser.test.ts); the drop into the body is not | no (`setPlace` exists) |
+| drag pages in the tree (before / after / inside; drop into the body = sub-page block) | drag-sidebar.js | 141 | partial: before / after / inside done; the drop into the body waits for the sub-page block | no (`setPlace` exists) |
 | sidebar resize; peek on hover while hidden; narrow-screen mode | view-shell.js | ~90 | missing (toggle only) | no |
 
 ### 5a. The page row `⋯` menu, item by item (ui-page-menu.js `openPageMenu` + `pageMenuExtra`, 148 lines)

@@ -645,4 +645,66 @@
 			pointer-events: auto;
 		}
 	}
+
+	/* The line at the edge a `before`/`after` drop lands at (offidia gutter-select.css:7): thin, in the
+	   accent, and nowhere the pointer can catch on it. */
+	.drop-line {
+		position: fixed;
+		z-index: 60;
+		height: 4px;
+		background: var(--accent);
+		opacity: 0.6;
+		border-radius: 2px;
+		pointer-events: none;
+	}
+
+	/* The ghost the pointer drags (offidia gutter-select.css:9 and sidebar.css:65–69): it rides at the
+	   pointer's translate, holds the row's icon and title as the row shows them, and answers nothing. */
+	.drag-ghost {
+		position: fixed;
+		left: 0;
+		top: 0;
+		z-index: 70;
+		pointer-events: none;
+		opacity: 0.6;
+		background: var(--bg);
+		border-radius: 6px;
+		box-shadow: var(--shadow);
+		max-height: 260px;
+		overflow: hidden;
+	}
+
+	.tree-ghost {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		max-width: 260px;
+		padding: 4px 10px;
+		font-size: 14px;
+	}
+
+	.tree-ghost .ti {
+		width: 20px;
+		flex: none;
+		text-align: center;
+	}
+
+	.tree-ghost .tt {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	/* Dragging: no line of a row gets picked into a selection while the pointer drags across the tree
+	   (offidia sidebar.css:63). */
+	.tree {
+		user-select: none;
+	}
+
+	/* The row a drop would land *inside*: offidia's `.drop-in` (sidebar.css:64). */
+	.tnode.drop-in {
+		background: var(--sel);
+		box-shadow: inset 0 0 0 1px var(--accent);
+	}
 </style>

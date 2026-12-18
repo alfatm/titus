@@ -183,6 +183,11 @@ describe('dragging a page in the tree', () => {
 		if (ghost === null) throw new Error('no ghost');
 		expect(ghost.textContent?.trim()).toBe('Top two');
 		expect(ghost.style.transform).toBe(`translate(${over.x + 12}px, ${over.y + 8}px)`);
+		// The ghost rides above the tree and must never catch the pointer: one that did would stand between
+		// the pointer and every row it passes. Mutation caught: its `position: fixed` or `pointer-events: none` lost.
+		const box = ghost.getBoundingClientRect();
+		expect(getComputedStyle(ghost).position).toBe('fixed');
+		expect(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest('.tree-ghost')).toBeNull();
 		expect(dragging()).toBe(true);
 		const trees = treeCalls();
 		await pointer('pointerup', over.x, over.y);
@@ -210,6 +215,9 @@ describe('dragging a page in the tree', () => {
 		await expect.poll(() => lineEl()?.style.top).toBe(`${rect.top - 2}px`);
 		const line = lineEl();
 		if (line === null) throw new Error('no line');
+		// The line marks a place and catches nothing. Mutation caught: its `pointer-events: none` lost.
+		const bar = line.getBoundingClientRect();
+		expect(document.elementFromPoint(bar.left + bar.width / 2, bar.top + bar.height / 2)?.closest('.drop-line')).toBeNull();
 		expect(line.style.left).toBe(`${rect.left + 38}px`); // depth 1: left + 1·14 + 24
 		expect(rowEl('k2').classList.contains('drop-in')).toBe(false);
 		await pointer('pointerup', x, y);
