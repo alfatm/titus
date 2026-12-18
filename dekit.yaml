@@ -1,0 +1,47 @@
+# `just dev`: the development services, the schema, the server (rebuilt and restarted on every Rust change) and the
+# web client's dev server, under dekit. The browser opens http://127.0.0.1:5173, the address TITUS_PUBLIC_URL and the
+# development dex's redirect name; Vite passes `/v1` on to the server.
+tasks:
+  services:
+    # The database, the object store and its bucket, the identity provider; a no-op for those already up.
+    type: job
+    cmd: just services-up
+  deps:
+    # Installs the pnpm workspace on each start: a fresh checkout or a changed pnpm-lock.yaml; a no-op otherwise.
+    type: job
+    cmd: pnpm install --frozen-lockfile
+  migrate:
+    type: job
+    cmd: cargo run -p server -- migrate up
+    deps: [services]
+  server:
+    cmd:
+      - watchexec
+      - --restart
+      - --stop-signal=SIGTERM
+      - --stop-timeout=10s
+      - --debounce=500ms
+      - --watch=backend/crates
+      - --watch=Cargo.toml
+      - --watch=Cargo.lock
+      - --exts=rs,toml,lock
+      # Only sources are watched, so no ignore file is needed; a checkout under an ignored directory (a worktree in
+      # .claude/) would otherwise have every change ignored by the enclosing repository's .gitignore.
+      - --no-vcs-ignore
+      - --
+      - cargo
+      - run
+      - -p
+      - server
+      - --
+      - run
+    deps: [migrate]
+    ready: {log: "titus-server listening"}
+    autostart: true
+  ui:
+    cmd: pnpm --filter ./frontend dev --host 127.0.0.1 --port 5173 --strictPort
+    deps: [deps]
+    ready: {log: "Local:"}
+    autostart: true
+defaults:
+  log: {dir: .dekit/logs, mode: truncate}
