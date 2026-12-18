@@ -15,12 +15,12 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
 ## Paths
 
 1. **Every route is versioned.** Every `@service` carries `@version(n: 1)` and mounts at `/v1/api/...`.
-2. **Segment 2 is the audience domain**: `instance` today; `pages` and its kinds arrive with the page tree. A domain
-   is not a service: several services may mount under one domain.
+2. **Segment 2 is the audience domain**: `instance` today; `assets` and `pages` and their kinds arrive with the
+   uploads and the page tree. A domain is not a service: several services may mount under one domain.
 3. **Resources, not screens.** A segment names a resource, never a UI concept. The resource words so far: `page`,
-   `tree`, `trash`, `search`, `recent`, `info`, `session`, `whoami`, a page's slot `place` (its parent and the sibling it
-   stands behind), a page's `version`, a page's `blocks` (written at its end by `create`), and a version's slot `name`
-   (the name a member gives a version).
+   `tree`, `trash`, `search`, `recent`, `info`, `session`, `whoami`, `asset` (an uploaded file), a page's slot `place`
+   (its parent and the sibling it stands behind), a page's `version`, a page's `blocks` (written at its end by
+   `create`), and a version's slot `name` (the name a member gives a version).
 4. **Compound words are kebab-case** (`page-tree`): one case on the wire, since the router is case-sensitive.
 5. **A bare resource is a read; every write carries a verb** from the dictionary below.
 

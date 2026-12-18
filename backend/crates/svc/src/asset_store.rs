@@ -79,10 +79,20 @@ pub async fn keep<S: journal::ObjectStore>(
     claimed: &str,
     bytes: Vec<u8>,
 ) -> erris::Result<pages::assets::AssetRow> {
-    let id = asset_id(&bytes);
+    // The hash reads the whole upload: it goes off the runtime, where a large file cannot stall the
+    // server's other work.
+    let claimed = claimed.to_owned();
+    let hashed = tokio::task::spawn_blocking(move || {
+        let id = asset_id(&bytes);
+        let media = media_type(&claimed, &bytes);
+        (id, media, bytes)
+    })
+    .await
+    .wrap_report("the hash of the upload did not finish")?;
+    let (id, media, bytes) = hashed;
     let size = i64::try_from(bytes.len()).wrap_report("the upload is too large to note")?;
-    let row = pages::assets::AssetRow { id: id.clone(), size, media_type: media_type(claimed, &bytes).to_owned() };
-    store.put(&object_key(&id), bytes).await?;
+    let row = pages::assets::AssetRow { id, size, media_type: media.to_owned() };
+    store.put(&object_key(&row.id), bytes).await?;
     pages::assets::record(pool, &row, member).await
 }
 

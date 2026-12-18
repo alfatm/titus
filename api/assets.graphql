@@ -1,0 +1,35 @@
+"""
+Bytes as the API carries them: an upload's request body, never JSON.
+"""
+scalar Binary @scalar(rust: "Vec<u8>", typescript: "Blob", openapiType: "string", openapiFormat: "binary")
+
+"""
+Uploaded files (D-025): a picture or a file a member puts into a page. The bytes are kept once per distinct content
+and never deleted; a block names one as `asset:<id>`, and the browser reads it at `GET /v1/assets/<id>`.
+"""
+type AssetService @service @version(n: 1) @auth(require: session) {
+    "Keep the request body as an asset and answer it. The same bytes again answer the same asset and keep nothing twice. A body larger than the install's upload limit (`InstanceInfo.uploadMaxBytes`) is refused and nothing is kept."
+    create(input: AssetCreateInput!): Asset!
+        @mutation
+        @rpc(path: "/api/assets/asset/create")
+        @raw(request: ["application/octet-stream"], stream: true)
+        @throws(codes: ["asset_too_large"])
+}
+
+"An upload."
+input AssetCreateInput {
+    "The type the browser names for the file, as `image/png`: a hint the server checks against the bytes, never trusts."
+    type: String!
+    "The file's bytes: the request body."
+    body: Binary!
+}
+
+"An uploaded file."
+type Asset {
+    "The BLAKE3 hash of the bytes, 64 lowercase hex digits."
+    id: String!
+    "The size in bytes."
+    size: Float!
+    "What the server serves the bytes as: a picture type it recognised in them, else `application/octet-stream`."
+    mediaType: String!
+}

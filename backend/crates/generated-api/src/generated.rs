@@ -5,7 +5,7 @@ pub use api_types::generated::*;
 // What implementing a service trait names — the envelope and everything that
 // builds one, the refusal, the context contract, the stream and body types —
 // re-exported so it takes a single import.
-pub use ::treat::rpc::server::{Refusal, ResolveContext};
+pub use ::treat::rpc::server::{RawRequest, Refusal, ResolveContext};
 pub use ::treat::{ApiError, ApiResponse, ErrorMessage, error, error_and_message, failure, success};
 
 /// The runtime's helpers — reading an input, answering with a result — for
@@ -23,6 +23,38 @@ type Rt = ::treat::rpc::Runtime<ErrorCode>;
 /// it holds, so it does not collide with the type that satisfies it, which is
 /// often called `RequestContext` itself.
 pub trait FromRequestContext: ::treat::rpc::server::ResolveContext {}
+
+/// Uploaded files (D-025): a picture or a file a member puts into a page. The bytes are kept once per distinct content
+/// and never deleted; a block names one as `asset:<id>`, and the browser reads it at `GET /v1/assets/<id>`.
+#[::async_trait::async_trait]
+pub trait AssetServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// Keep the request body as an asset and answer it. The same bytes again answer the same asset and keep nothing twice. A body larger than the install's upload limit (`InstanceInfo.uploadMaxBytes`) is refused and nothing is kept.
+    ///
+    /// The request body arrives unread as `body`; `input.body` is always empty.
+    /// No size limit is applied to it: this method must bound it — see
+    /// [`treat::rpc::server::RawRequest`].
+    async fn create(&self, ctx: &Self::Ctx, input: AssetCreateInput, body: ::treat::rpc::server::RawRequest) -> Result<::treat::ApiResponse<Asset>, ::treat::ApiError<AssetServiceCreateCodes>>;
+}
+
+/// Axum router for the `AssetService` service.
+pub fn asset_service_router<S: AssetServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/assets/asset/create", ::axum::routing::post(asset_service_create::<S>))
+        .with_state(service)
+}
+
+async fn asset_service_create<S: AssetServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, raw: ::treat::rpc::server::RawRequest) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::require_content_type(raw.headers(), wire::ASSET_SERVICE_CREATE_TYPES)?;
+    let input = Rt::query_input(raw.query(), wire::ASSET_SERVICE_CREATE_FIELDS)?;
+    let result = service.create(&ctx, input, raw).await;
+    Ok(Rt::respond(result))
+}
 
 /// A page's history (D-007, D-019): every edit is kept forever, and the history reads as versions — runs of edits
 /// closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;

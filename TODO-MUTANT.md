@@ -170,6 +170,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/svc/src/asset_store_db_tests.rs › a_refused_put_writes_no_row: the row recorded before the put (a refused put leaves a row naming an object that never landed).
 - backend/crates/svc/src/asset_store_db_tests.rs › a_row_without_its_bytes_is_an_error: `None` answered for a lost object (a store fault reads as "no such asset").
 - backend/crates/svc/src/asset_store_db_tests.rs › the_same_bytes_twice_are_one_asset: the id drawn at random instead of hashed (the same content lands as two objects and two rows).
+- backend/crates/svc/src/assets_db_tests.rs › an_upload_answers_the_asset_the_bytes_are: the claimed type answered (a png claimed gif would answer `image/gif`); the row skipped (the find would answer no row).
+- backend/crates/svc/src/assets_db_tests.rs › an_upload_past_the_limit_keeps_nothing: `>=` for `>` (16 bytes would be refused); the body read unbounded and kept (17 bytes would land and answer 200).
+- backend/crates/svc/src/assets_db_tests.rs › an_upload_without_a_session_is_refused: `@auth` dropped from the service (an anonymous upload would run and keep).
+- backend/crates/svc/src/instance_tests.rs › info_answers_the_upload_limit: a constant answered (every install would read the same limit, whatever it takes).
 - backend/crates/server/src/config_tests.rs › upload_max_is_1_to_1024_mebibytes: × 1000 × 1000 instead of mebibytes; the range off by one at either end (`0` accepted, or `1025` over the promise).
 - frontend/src/lib/ui/emoji.svelte.test.ts › rocket holds 🚀; every hit of “red heart” holds both words, and ❤️ is among them: the every over the terms weakened to some (a word-matching one term would ride in); the query not lower-cased.
 - frontend/src/lib/ui/emoji.svelte.test.ts › the emoji itself is the first term and answers as a hit; a blank query answers none: the `emoji === terms[0]` arm dropped (a pasted 🚀 finds nothing); the empty terms array reaching `every` (every emoji answers).

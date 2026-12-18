@@ -3,11 +3,13 @@
 //! the database nor the provider.
 
 use crate::caller_tests::closed_state;
+use crate::instance::Instance;
 use crate::router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use erris::be;
 use erris::prelude::*;
+use generated_api::generated::instance_service_router;
 use tower::ServiceExt;
 
 /// The whole router over the closed-pool state: nothing here may need a database or a provider.
@@ -54,5 +56,31 @@ async fn get_on_the_operation_path_is_refused() -> erris::Result<()> {
     let answer = be::ok!(closed_router(), "the router builds")?.oneshot(request).await;
     let response = be::some!(answer.ok(), "the router answers")?;
     be::eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "the route serves POST alone")?;
+    Ok(())
+}
+
+/// The upload limit the service was built with, beside the build's own version: a router over
+/// `Instance::new(5 * 1024 * 1024)` answers `upload_max_bytes` 5242880.
+///
+/// Mutation this catches: a constant answered (every install would read the same limit, whatever it takes).
+#[tokio::test]
+async fn info_answers_the_upload_limit() -> erris::Result<()> {
+    let router = instance_service_router(Instance::new(5 * 1024 * 1024));
+    let request = be::ok!(
+        Request::builder()
+            .method("POST")
+            .uri("/v1/api/instance/info")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}")),
+        "the request builds"
+    )?;
+    let answer = be::some!(router.oneshot(request).await.ok(), "the router answers")?;
+    let bytes = be::ok!(axum::body::to_bytes(answer.into_body(), usize::MAX).await, "the body arrives")?;
+    let value: serde_json::Value = be::ok!(serde_json::from_slice(&bytes), "the body is JSON")?;
+    let data = be::some!(value.get("data"), "the answer carries data")?;
+    let limit = be::some!(data.get("upload_max_bytes").and_then(|v| v.as_f64()), "the answer names the limit")?;
+    be::eq!(limit, 5242880.0, "the limit the service was built with")?;
+    let version = be::some!(data.get("version").and_then(|v| v.as_str()), "the answer names a version")?;
+    be::eq!(version, env!("CARGO_PKG_VERSION"), "the workspace's own version")?;
     Ok(())
 }
