@@ -64,6 +64,8 @@ svc = { path = "backend/crates/svc" }
 tempfile = "3"
 testkit = { path = "backend/crates/testkit" }
 thiserror = "2"
+# The `server` crate's library is named `titus`, and members import it under that name: the key carries it.
+titus = { package = "server", path = "backend/crates/server" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
 # The version axum's `ws` feature resolves, pinned so the lock holds one copy beside axum's socket.
 tokio-tungstenite = "0.29"

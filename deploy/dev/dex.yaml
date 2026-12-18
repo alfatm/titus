@@ -1,8 +1,10 @@
-# Dex as Titus's development identity provider: in-memory, one static client, one static user.
-# Started by `docker compose up -d dex` (container `titus-dex`, http://127.0.0.1:5556/dex).
+# Dex as Titus's development identity provider: in-memory, one static client, two static users.
+# Started by `just services-up` — not by a lone `docker compose up -d dex`; services-up brings the whole
+# development stack up together.
 #
-# The sign-in user is dev@titus.local with the password `password`. The hash below is dex's own documented bcrypt
-# of that word; a development value, never a production one.
+# The sign-in users are dev@titus.local and dev2@titus.local, both with the password `password`; `just seed`
+# fills the development database with a demo workspace whose pages are made by these very users.
+# The hash below is dex's own documented bcrypt of that word; a development value, never a production one.
 
 issuer: http://127.0.0.1:5556/dex
 
@@ -31,3 +33,8 @@ staticPasswords:
       hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
       username: dev
       userID: 00000000-0000-4000-8000-000000000001
+    - email: dev2@titus.local
+      # the same bcrypt hash of the string "password"
+      hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+      username: dev2
+      userID: 00000000-0000-4000-8000-000000000002

@@ -1,0 +1,477 @@
+//! The document as Titus's editor would read it: the update applied to a fresh `yrs::Doc`, the title text
+//! read back, one map per block under offidia's own block id, `html` a shared text, the `pos` keys ascending
+//! in the order the blocks were given, the fields Titus does not store dropped, offidia's Korean translated
+//! and its links answered with Titus ids — and its numbers carrying the tags the browser's own `Y.Map.set`
+//! gives them.
+
+use crate::dataset::English;
+use crate::doc::{self, BlockOut, Converted, Reading, page_update, text_to_html};
+use erris::be;
+use erris::prelude::*;
+use model::id::PageId;
+use serde_json::json;
+use std::collections::{BTreeMap, HashMap};
+use yrs::updates::decoder::Decode;
+use yrs::{Any, Doc, GetString, Map, MapRef, Number, Out, TextRef, Transact, Transaction, Update};
+
+/// A dictionary over given entries, each key its English, or `null` where offidia leaves the original.
+fn dictionary(entries: &[(&str, Option<&str>)]) -> English {
+    let t = entries.iter().map(|(key, word)| ((*key).to_string(), (*word).map(|word| word.to_string()))).collect();
+    English { t, assets: HashMap::new() }
+}
+
+/// English assets: an asset id to the data URL offidia lettered.
+fn lettered(entries: &[(impl AsRef<str>, impl AsRef<str>)]) -> HashMap<String, String> {
+    entries.iter().map(|(id, url)| (id.as_ref().to_string(), url.as_ref().to_string())).collect()
+}
+
+/// The Titus ids a test answers offidia's page ids with.
+fn titus_ids(pairs: &[(&str, PageId)]) -> BTreeMap<String, PageId> {
+    pairs.iter().map(|(id, page)| ((*id).to_string(), *page)).collect()
+}
+
+/// Nothing to translate, no assets, no seeded pages: the reading a shape test needs.
+fn no_dictionary() -> English {
+    English::default()
+}
+
+/// One block, read with nothing to translate and no page to answer.
+fn read(one: serde_json::Value) -> erris::Result<Converted> {
+    let english = English::default();
+    let assets = HashMap::new();
+    let pages = BTreeMap::new();
+    let reading = Reading { english: &english, assets: &assets, pages: &pages };
+    let map = be::some!(one.as_object(), "the test's block is a JSON object")?;
+    doc::convert(map, &reading)
+}
+
+/// The blocks of a JSON array, read as one page's with a given dictionary, document assets and page ids —
+/// and refused here if any of them would be skipped, which the caller did not come to test.
+fn written(
+    list: serde_json::Value,
+    english: &English,
+    assets: &HashMap<String, String>,
+    pages: &BTreeMap<String, PageId>,
+) -> erris::Result<Vec<BlockOut>> {
+    let reading = Reading { english, assets, pages };
+    let items = be::some!(list.as_array(), "the test's blocks are a JSON array")?;
+    let mut blocks = Vec::with_capacity(items.len());
+    for item in items {
+        let map = be::some!(item.as_object(), "the test's block is a JSON object")?;
+        let converted = doc::convert(map, &reading)?;
+        match converted {
+            Converted::Write(out) => blocks.push(out),
+            Converted::Skip(skipped) => {
+                return Err(erris::report!("the test fed a block the seed skips: {skipped:?}"));
+            }
+        }
+    }
+    Ok(blocks)
+}
+
+/// A page written and applied to a fresh doc, with the update's bytes beside it.
+fn applied(title: &str, blocks: &[BlockOut]) -> erris::Result<(Doc, Vec<u8>)> {
+    let update = page_update(title, blocks)?;
+    let doc = Doc::new();
+    let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
+    let outcome = doc.transact_mut().apply_update(decoded);
+    be::ok!(outcome, "the update applies to a fresh doc")?;
+    Ok((doc, update))
+}
+
+/// The `blocks` root, taken before any transaction opens: `Doc::get_or_insert_map` takes its own write
+/// transaction and would deadlock beside a live one.
+fn blocks_root(doc: &Doc) -> MapRef {
+    doc.get_or_insert_map("blocks")
+}
+
+/// The map one block stands under.
+fn map_of(blocks: &MapRef, txn: &Transaction<'_>, id: &str) -> erris::Result<MapRef> {
+    let entry = blocks.get(txn, id);
+    let entry = be::some!(entry, "no block stands under `{id}`")?;
+    match entry {
+        Out::YMap(map) => Ok(map),
+        other => Err(erris::report!("`{id}` holds {other:?} where a block map belongs")),
+    }
+}
+
+/// A block's field as the string the editor would read, `None` when it holds anything else or nothing.
+fn text_field(map: &MapRef, txn: &Transaction<'_>, key: &str) -> Option<String> {
+    match map.get(txn, key) {
+        Some(Out::Any(Any::String(s))) => Some(s.to_string()),
+        _other => None,
+    }
+}
+
+/// A block's field as the number the editor would read.
+fn number_field(map: &MapRef, txn: &Transaction<'_>, key: &str) -> Option<Number> {
+    match map.get(txn, key) {
+        Some(Out::Any(Any::Number(number))) => Some(number),
+        _other => None,
+    }
+}
+
+/// A block's `html` text, which every block must carry.
+fn html_text(map: &MapRef, txn: &Transaction<'_>) -> erris::Result<TextRef> {
+    match map.get(txn, "html") {
+        Some(Out::YText(text)) => Ok(text),
+        other => Err(erris::report!("the block carries {other:?} where its `html` text belongs")),
+    }
+}
+
+/// The keys of one block's map.
+fn held(map: &MapRef, txn: &Transaction<'_>) -> Vec<String> {
+    map.iter(txn).map(|(key, _out)| key.to_string()).collect()
+}
+
+/// Every entry of the `blocks` root: its key, its `pos`, and its map.
+fn entries(blocks: &MapRef, txn: &Transaction<'_>) -> erris::Result<Vec<(String, MapRef)>> {
+    let mut read = Vec::new();
+    for (key, out) in blocks.iter(txn) {
+        let Out::YMap(map) = out else {
+            return Err(erris::report!("`{key}` holds {out:?} where a block map belongs"));
+        };
+        read.push((key.to_string(), map));
+    }
+    Ok(read)
+}
+
+/// The tag an encoded field stands on: the byte lib0 wrote for the value stored under `key`. yrs puts a
+/// one-byte marker (`1` for a value, `2` for a shared text) between a key and what it carries, so the tag is
+/// the second byte behind the key.
+fn tag_under(update: &[u8], key: &str) -> erris::Result<u8> {
+    let name = key.as_bytes();
+    let mut tags: Vec<u8> = Vec::new();
+    for window in update.windows(name.len().saturating_add(2)) {
+        if window.get(..name.len()) == Some(name) && window.get(name.len()) == Some(&1) {
+            let tag = be::some!(window.last(), "a byte stands behind the field `{key}`")?;
+            tags.push(*tag);
+        }
+    }
+    be::eq!(tags.len(), 1, "the update stores the field `{key}` exactly once, on a value marker")?;
+    let tag = be::some!(tags.first(), "the update stores the field `{key}`")?;
+    Ok(*tag)
+}
+
+/// A `code` block reads as the editor reads one: its plain text translated and then escaped, its `lang` kept,
+/// and the key it stands under still offidia's.
+///
+/// Mutation this catches: the escape dropped — a `<` stored raw becomes markup the renderer parses, and a
+/// newline loses its `<br>`; the translation dropped for a code block — offidia's Korean stands in an English
+/// page; `lang` dropped — the language offidia chose is gone.
+#[test]
+fn a_code_block_is_translated_then_escaped_as_the_editor_escapes_it() -> erris::Result<()> {
+    const KOREAN: &str = "대포 열기 < 겹치기 >& 기호";
+    const ENGLISH: &str = "cannon open < overlap >& sign\nnext line";
+    let one = json!({ "id": "b-1", "type": "code", "lang": "rust", "text": KOREAN });
+    let english = dictionary(&[(KOREAN, Some(ENGLISH))]);
+    let assets = HashMap::new();
+    let pages = BTreeMap::new();
+    let converted = read_via(&one, &english, &assets, &pages)?;
+    let out = match converted {
+        Converted::Write(out) => Some(out),
+        Converted::Skip(_skipped) => None,
+    };
+    let out = be::some!(out, "a code block is a block Titus shows")?;
+    be::eq!(out.id.as_str(), "b-1", "offidia's block id is the key")?;
+    be::eq!(
+        out.html.as_str(),
+        "cannon open &lt; overlap &gt;&amp; sign<br>next line",
+        "translated whole, then escaped the way sanitize.ts escapes it"
+    )?;
+    let lang = out.fields.iter().find_map(|(key, value)| (key == "lang").then(|| value.clone()));
+    let lang = be::some!(lang, "`lang` is one of the fields copied")?;
+    be::eq!(lang, Any::from("rust"), "kept as the string it is")?;
+    Ok(())
+}
+
+/// One block read with the readings a test names.
+fn read_via(
+    one: &serde_json::Value,
+    english: &English,
+    assets: &HashMap<String, String>,
+    pages: &BTreeMap<String, PageId>,
+) -> erris::Result<Converted> {
+    let map = be::some!(one.as_object(), "the test's block is a JSON object")?;
+    doc::convert(map, &Reading { english, assets, pages })
+}
+
+/// A block of a type Titus has none for is skipped and counted under that type; a field Titus does not store
+/// reaches no document, and a flag that is not set is no field at all.
+///
+/// Mutation this catches: the type list ignored — a `table` is stored as a block the editor reads back as a
+/// paragraph and its rows are lost in silence; unknown fields copied — a `foo` sits in a document the editor
+/// never writes; an unset flag written — the document carries `wrap: false`, which `createBlock` never stores.
+#[test]
+fn a_type_titus_has_none_for_is_skipped_and_a_field_it_has_none_for_is_dropped() -> erris::Result<()> {
+    let table = json!({ "id": "b-1", "type": "table", "rows": [["a"]], "hrow": true });
+    let converted = read(table)?;
+    let skip = match converted {
+        Converted::Skip(skip) => Some(skip),
+        Converted::Write(_) => None,
+    };
+    let skip = be::some!(skip, "a table is not a block Titus has")?;
+    match skip {
+        doc::Skipped::Kind(kind) => be::eq!(kind.as_str(), "table", "counted under its own type")?,
+        other => return Err(erris::report!("a table was refused for the wrong reason: {other:?}")),
+    }
+    let blocks = written(
+        json!([
+            {
+                "id": "b-2",
+                "type": "p",
+                "html": "line",
+                "foo": "bar",
+                "wrap": false,
+                "checked": true,
+                "align": "center"
+            }
+        ]),
+        &no_dictionary(),
+        &HashMap::new(),
+        &BTreeMap::new(),
+    )?;
+    let (doc, _update) = applied("t", &blocks)?;
+    let root = blocks_root(&doc);
+    let txn = doc.transact();
+    let map = map_of(&root, &txn, "b-2")?;
+    let keys = held(&map, &txn);
+    for absent in ["foo", "wrap"] {
+        be::sure!(!keys.iter().any(|key| key == absent), "the document carries no `{absent}`: {keys:?}")?;
+    }
+    let checked = map.get(&txn, "checked");
+    be::sure!(matches!(checked, Some(Out::Any(Any::Bool(true)))), "a flag that is set is written: {checked:?}")?;
+    be::eq!(text_field(&map, &txn, "align").as_deref(), Some("center"), "and a string field rides along")?;
+    Ok(())
+}
+
+/// An image's `asset:` source becomes the English picture the dictionary carries; a picture the dictionary
+/// has nothing for falls back to the document's own; one in neither place drops the field; and a plain source
+/// stands as it is.
+///
+/// Mutation this catches: the dictionary arm dropped — the seeded image keeps Korean lettering; the document
+/// arm dropped — an image offidia never relettered vanishes from the page; a missing asset kept as
+/// `asset:id` — the editor is handed a source it cannot open.
+#[test]
+fn an_images_asset_becomes_the_english_picture_and_a_missing_one_no_field_at_all() -> erris::Result<()> {
+    let english = English { t: HashMap::new(), assets: lettered(&[("img-hero", "data:en")]) };
+    let assets = lettered(&[("img-hero", "data:ko"), ("img-mood", "data:doc")]);
+    let blocks = written(
+        json!([
+            { "id": "b-1", "type": "image", "src": "asset:img-hero" },
+            { "id": "b-2", "type": "image", "src": "asset:img-mood" },
+            { "id": "b-3", "type": "image", "src": "asset:img-gone" },
+            { "id": "b-4", "type": "image", "src": "https://example.test/pic.png" }
+        ]),
+        &english,
+        &assets,
+        &BTreeMap::new(),
+    )?;
+    let (doc, _update) = applied("t", &blocks)?;
+    let root = blocks_root(&doc);
+    let txn = doc.transact();
+    let src_of = |id: &str| -> erris::Result<Option<String>> { Ok(text_field(&map_of(&root, &txn, id)?, &txn, "src")) };
+    be::eq!(src_of("b-1")?.as_deref(), Some("data:en"), "the English lettering wins")?;
+    be::eq!(src_of("b-2")?.as_deref(), Some("data:doc"), "the document's own picture answers the rest")?;
+    be::eq!(src_of("b-3")?, None, "a picture nobody has is no field")?;
+    be::eq!(src_of("b-4")?.as_deref(), Some("https://example.test/pic.png"), "and a plain source stands")?;
+    Ok(())
+}
+
+/// offidia's links inside a block's text are answered with the Titus pages the seed wrote — a page link, a
+/// block link and a `data-page` — while a link to a page the seed left out stands as offidia wrote it.
+///
+/// Mutation this catches: the rewrite dropped — every link of the demo points at an offidia `#p/…` the Titus
+/// router has no route for; the block form missed — a block link lands at the top of the page; `data-page`
+/// missed — the editor's link chip names a page that does not exist; an unseeded page rewritten too — a link
+/// points at an id no page answers to.
+#[test]
+fn offidias_links_are_answered_with_the_pages_the_seed_wrote() -> erris::Result<()> {
+    let start = PageId::generate();
+    let tour = PageId::generate();
+    let pages = titus_ids(&[("p-start", start), ("p-demo", tour)]);
+    let html = "<a href=\"#p/p-start\" data-page=\"p-start\">시작</a> \
+                <a href=\"#p/p-demo/b/b-help028\" data-page=\"p-demo\">블록</a> \
+                <a href=\"#p/p-dm-tasks\" data-page=\"p-dm-tasks\">작업</a>";
+    let blocks =
+        written(json!([{ "id": "b-1", "type": "p", "html": html }]), &no_dictionary(), &HashMap::new(), &pages)?;
+    let out = be::some!(blocks.first(), "the block is written")?;
+    let want = format!(
+        "<a href=\"/p/{start}\" data-page=\"{start}\">시작</a> <a href=\"/p/{tour}#b-help028\" \
+         data-page=\"{tour}\">블록</a> <a href=\"#p/p-dm-tasks\" data-page=\"p-dm-tasks\">작업</a>"
+    );
+    be::eq!(out.html.as_str(), want.as_str(), "two pages rewritten, the waiting one left alone")?;
+    Ok(())
+}
+
+/// A sub-page block stores the Titus id of the page it names, and one pointing at a page the seed does not
+/// write is skipped and counted as a sub-page.
+///
+/// Mutation this catches: offidia's id kept — the editor opens a page id that answers to nothing; the block
+/// written anyway — a link to a database that was never seeded; the block counted under a type — the report
+/// blames the editor for a page that waits for its own wave.
+#[test]
+fn a_page_block_stores_the_titus_id_of_the_page_it_names() -> erris::Result<()> {
+    let kickoff = PageId::generate();
+    let pages = titus_ids(&[("p-dm-kickoff", kickoff)]);
+    let blocks = written(
+        json!([{ "id": "b-1", "type": "page", "page": "p-dm-kickoff" }]),
+        &no_dictionary(),
+        &HashMap::new(),
+        &pages,
+    )?;
+    let out = be::some!(blocks.first(), "the sub-page block is written")?;
+    let field = out.fields.iter().find_map(|(key, value)| (key == "page").then(|| value.clone()));
+    let field = be::some!(field, "`page` is one of the fields")?;
+    be::eq!(field, Any::from(kickoff.to_string()), "the Titus id of the page offidia named")?;
+    let waiting = json!({ "id": "b-2", "type": "page", "page": "p-dm-tasks" });
+    let converted = read_via(&waiting, &no_dictionary(), &HashMap::new(), &pages)?;
+    let skip = match converted {
+        Converted::Skip(skip) => Some(skip),
+        Converted::Write(_) => None,
+    };
+    let skip = be::some!(skip, "a page the seed left out is no block to write")?;
+    match skip {
+        doc::Skipped::SubPage(target) => {
+            be::eq!(target.as_str(), "p-dm-tasks", "counted as a sub-page, not as a type")?;
+        }
+        other => return Err(erris::report!("the block was refused for the wrong reason: {other:?}")),
+    }
+    Ok(())
+}
+
+/// A file block's name is lettering, and offidia translates it with the block; a callout made without an icon
+/// gets the light bulb `createBlock` gives it, and so does one marked with an offidia asset, which no icon slot
+/// shows; no other type gets an icon of its own.
+///
+/// Mutation this catches: the name left untranslated — a Korean file name in an English page; the default
+/// dropped — the callout renders iconless where the editor always gives it one; the default spread — a
+/// paragraph carries an icon chip; an `asset:` icon kept — the callout shows the reference as text.
+#[test]
+fn a_files_name_is_lettered_and_a_callouts_icon_is_the_editors_default() -> erris::Result<()> {
+    const KOREAN: &str = "작업 요약.csv";
+    let english = dictionary(&[(KOREAN, Some("task-summary.csv"))]);
+    let blocks = written(
+        json!([
+            { "id": "b-1", "type": "file", "name": KOREAN, "src": "data:csv", "size": 220 },
+            { "id": "b-2", "type": "callout", "html": "note" },
+            { "id": "b-3", "type": "p", "html": "line" },
+            { "id": "b-4", "type": "callout", "html": "brand", "icon": "asset:emoji-offidia" }
+        ]),
+        &english,
+        &HashMap::new(),
+        &BTreeMap::new(),
+    )?;
+    let (doc, _update) = applied("t", &blocks)?;
+    let root = blocks_root(&doc);
+    let txn = doc.transact();
+    let field_of =
+        |id: &str, key: &str| -> erris::Result<Option<String>> { Ok(text_field(&map_of(&root, &txn, id)?, &txn, key)) };
+    be::eq!(field_of("b-1", "name")?.as_deref(), Some("task-summary.csv"), "the file's name, lettered")?;
+    let size = number_field(&map_of(&root, &txn, "b-1")?, &txn, "size");
+    let size = be::some!(size, "a file's size is a number the editor reads")?;
+    be::sure!(matches!(size, Number::Int(220)), "a whole number, written as one: {size:?}")?;
+    be::eq!(field_of("b-2", "icon")?.as_deref(), Some("💡"), "the light bulb for the callout")?;
+    be::eq!(field_of("b-3", "icon")?, None, "and none for the paragraph")?;
+    be::eq!(field_of("b-4", "icon")?.as_deref(), Some("💡"), "an asset is no mark: the light bulb instead")?;
+    Ok(())
+}
+
+/// A page applied whole: the title reads back, every block has its map under offidia's id with its `html`
+/// text, and the maps sorted by `pos` come in the order the blocks were given; `indent` is yrs's integer
+/// number on lib0's integer tag, a fractional `width` stays a float on one of its tags, and a block with no
+/// indent carries no `indent` key.
+///
+/// Mutation this catches: the maps compared in insertion order and never sorted by `pos` — a page whose keys
+/// were drawn in reverse would read as a shuffled page; `indent` written as a float where offidia wrote a
+/// whole number — the bytes stop being the ones `Y.Map.set` makes for `2`; a fractional number forced to an
+/// integer — a half of a pixel is a whole one; a block written without its `html` text — the editor expects
+/// the shared text of every block from birth.
+#[test]
+fn the_update_holds_the_title_and_one_map_per_block_in_the_order_of_its_keys() -> erris::Result<()> {
+    let blocks = written(
+        json!([
+            { "id": "b-1", "type": "p", "html": "first" },
+            { "id": "b-2", "type": "bullet", "html": "under", "indent": 2 },
+            { "id": "b-3", "type": "image", "src": "https://example.test/pic.png", "width": 48.5 },
+            { "id": "b-4", "type": "todo", "html": "a task", "checked": true }
+        ]),
+        &no_dictionary(),
+        &HashMap::new(),
+        &BTreeMap::new(),
+    )?;
+    let title = "Getting started";
+    let (doc, update) = applied(title, &blocks)?;
+    let title_root = doc.get_or_insert_text("title");
+    let root = blocks_root(&doc);
+    let txn = doc.transact();
+    be::eq!(title_root.get_string(&txn).as_str(), title, "the title text reads back")?;
+
+    let mut in_order = entries(&root, &txn)?;
+    be::eq!(in_order.len(), blocks.len(), "one entry per block")?;
+    for (_key, map) in &in_order {
+        be::ok!(html_text(map, &txn), "every entry is a map whose `html` is a text")?;
+    }
+    in_order.sort_by(|(left, _lhs), (right, _rhs)| left.cmp(right));
+
+    let mut chain: Vec<String> = Vec::with_capacity(blocks.len());
+    let mut prev: Option<String> = None;
+    for _ in &blocks {
+        let key = be::ok!(model::position::key_between(prev.as_deref(), None), "the chain the blocks were placed on")?;
+        chain.push(key.clone());
+        prev = Some(key);
+    }
+    for (index, (id, map)) in in_order.iter().enumerate() {
+        let want_key = be::some!(chain.get(index), "the chain reaches {index}")?;
+        let got_key = text_field(map, &txn, "pos");
+        be::eq!(got_key.as_deref(), Some(want_key.as_str()), "the `pos` keys are the chain a0, a1, … in order")?;
+        let want_id = be::some!(blocks.get(index), "a block was placed at {index}")?;
+        be::eq!(id.as_str(), want_id.id.as_str(), "each under offidia's own block id")?;
+        let want_type = type_of(&blocks, index);
+        let got_type = text_field(map, &txn, "type").unwrap_or_default();
+        be::eq!(
+            got_type.as_str(),
+            want_type.as_str(),
+            "the {index}th map in `pos` order is the {index}th block given"
+        )?;
+    }
+
+    let indented = map_of(&root, &txn, "b-2")?;
+    let indent = number_field(&indented, &txn, "indent");
+    let indent = be::some!(indent, "the `indent: 2` block carries its indent")?;
+    be::sure!(matches!(indent, Number::Int(2)), "a whole number is yrs's integer, not a float: {indent:?}")?;
+    be::eq!(tag_under(&update, "indent")?, 125, "lib0's integer tag, the bytes the browser writes, not bigint's 122")?;
+    let image = map_of(&root, &txn, "b-3")?;
+    let width = number_field(&image, &txn, "width");
+    let width = be::some!(width, "the `width: 48.5` block carries its width")?;
+    let fractional = matches!(width, Number::Float(value) if value == 48.5);
+    be::sure!(fractional, "a fractional number stays a float; got {width:?}")?;
+    let tag = tag_under(&update, "width")?;
+    be::sure!(tag == 123 || tag == 124, "a float on a float tag, which Yjs reads as a number; got {tag}")?;
+    let plain = map_of(&root, &txn, "b-1")?;
+    be::sure!(plain.get(&txn, "indent").is_none(), "a block with no indent carries no `indent` key")?;
+    Ok(())
+}
+
+/// The `type` field of the block a test wrote at `index`, to read the same block back.
+fn type_of(blocks: &[BlockOut], index: usize) -> String {
+    let field = blocks
+        .get(index)
+        .and_then(|out| out.fields.iter().find(|(key, _value)| key == "type"))
+        .map(|(_key, value)| value.to_string());
+    field.unwrap_or_default()
+}
+
+/// The escapes themselves: `&`, `<`, `>` and U+00A0 take the serializer's entities and every newline stands
+/// as `<br>` — a `&` in the input is never eaten by a later substitution.
+///
+/// Mutation this catches: escaping `&` after the other entities — `&lt;` would come out as `&amp;lt;`; the
+/// U+00A0 arm dropped — a non-breaking space reaches the editor raw.
+#[test]
+fn text_to_html_escapes_in_the_right_order() -> erris::Result<()> {
+    be::eq!(text_to_html("a & b").as_str(), "a &amp; b", "a bare & escapes once")?;
+    be::eq!(text_to_html("<a>&\u{a0}").as_str(), "&lt;a&gt;&amp;&nbsp;", "all four at once")?;
+    be::eq!(text_to_html("one\ntwo").as_str(), "one<br>two", "a newline is a break")?;
+    be::eq!(text_to_html("plain").as_str(), "plain", "and plain text passes whole")?;
+    Ok(())
+}
