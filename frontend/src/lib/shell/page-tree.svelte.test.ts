@@ -118,13 +118,13 @@ const stored = (): string[] => JSON.parse(localStorage.getItem('titus:expanded')
 
 describe('PageTree', () => {
 	// Compiling `PageTree` and the test wrapper is most of the first test's cost; a hook pays it once, with
-	// its own roomier budget, instead of the first test racing the compile against the default 5s.
+	// its own roomier budget (below), instead of the first test racing the compile against the default 5s.
 	beforeAll(async () => {
 		const testing = await import('@testing-library/svelte');
 		await testing.setup();
 		await import('./PageTree.svelte');
 		await import('#lib/test-support/QueryClientWrapper.svelte');
-	});
+	}, 60_000); // a cold compile, @lucide/svelte with it, outlasts the default 10s hook budget
 
 	beforeEach(async () => {
 		localStorage.clear();
