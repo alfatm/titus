@@ -66,20 +66,24 @@ test-s3-up:
 test-s3-down:
     docker compose --profile test rm -f -s s3-test s3-test-init
 
-# Start the development database.
+# Start the development database and wait until its healthcheck answers.
 db-up:
-    docker compose up -d postgres
+    docker compose up -d --wait postgres
+
+# Start the database, the object store and the identity provider, wait until each answers, then make the bucket (apart: `up --wait` fails on a one-shot that exited, even with 0).
+services-up:
+    docker compose up -d --wait postgres s3 dex
+    docker compose run --rm mc
 
 # Destroy every development volume (the database and the object store), start the database fresh and apply the schema.
 db-reset:
     docker compose down -v
-    docker compose up -d postgres
+    docker compose up -d --wait postgres
     cargo run -p server -- migrate up
 
-# The server for development: database, schema, then serve.
-dev: db-up
-    cargo run -p server -- migrate up
-    cargo run -p server -- run
+# Everything for development under dekit (dekit.yaml): services, schema, the server restarted on Rust changes, the web client on http://127.0.0.1:5173.
+dev:
+    trap 'dekit runner stop' HUP INT TERM; dekit
 
 # Install the web client's packages as the lockfile names them.
 frontend-install:

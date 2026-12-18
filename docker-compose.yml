@@ -1,8 +1,8 @@
-# Titus development services, for `just db-up` and `just dev`. Everything binds the host's loopback address only;
-# every credential here is a development value, never a production one.
+# Titus development services, for `just db-up`, `just services-up` and `just dev`. Everything binds the host's
+# loopback address only; every credential here is a development value, never a production one.
 #
 #   just db-up        the database alone
-#   docker compose up -d             the database, the object store and the OIDC provider together
+#   just services-up  the database, the object store with its bucket, and the OIDC provider together
 #   just db-reset     destroy every volume (database and object store) and start the database fresh
 #
 # Every image tag is pinned. The object store is Silo, the maintained fork of archived MinIO Community: the
@@ -12,6 +12,10 @@
 # The schema is applied by `titus-server migrate up` only (`just dev` runs it before `run`). Postgres's own
 # docker-entrypoint-initdb.d is NOT fed ./migrations: it would apply every file without recording it in
 # `schema_migrations`, and the first `migrate up` would then re-run 00001_init.sql against existing tables.
+
+# One project name for every checkout: the containers have fixed names, so a worktree would otherwise start a project of
+# its own (named after its directory) that collides with the main checkout's containers instead of using them.
+name: titus
 
 services:
     postgres:
