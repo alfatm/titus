@@ -168,6 +168,7 @@
 	"history_restored_earlier": "{who}: восстановлена более ранняя версия",
 	"history_loading": "Загрузка…",
 	"history_load_failed": "Не удалось загрузить историю.",
+	"history_version_failed": "Не удалось прочитать эту версию.",
 	"history_retry": "Повторить",
 	"history_empty": "Версий пока нет. Они появятся, когда страницу начнут править.",
 	"history_load_older": "Показать более ранние версии",

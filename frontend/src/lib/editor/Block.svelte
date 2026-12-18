@@ -14,7 +14,7 @@
 	the content and puts the caret after the same character it was after; a change this block made itself
 	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
 	only when the caret really sits in this block; the language button and the callout icon only show,
-	their menus come with a later lane.
+	their menus come with a later lane. With `readonly` the block cannot change (the history preview).
 
 	The block keys answer through `keys.ts` on the editable's `keydown`, offidia's behaviour as it
 	stands: Enter, Backspace, Delete and Tab split, merge and indent; the arrows cross into the
@@ -54,8 +54,9 @@
 		undo,
 		id,
 		view,
-		num
-	}: { model: PageModel; undo: PageUndo; id: string; view: BlockView; num: number } = $props();
+		num,
+		readonly = false
+	}: { model: PageModel; undo: PageUndo; id: string; view: BlockView; num: number; readonly?: boolean } = $props();
 
 	let txt = $state<HTMLDivElement | null>(null);
 	/** The caret of the input currently arriving, taken by its `beforeinput` (offidia's `preInput`). */
@@ -298,7 +299,7 @@
 	data-bg={paint.bg}
 	data-toggle={isHeading && view.toggle === true ? '' : undefined}
 	class:done={view.type === 'todo' && view.checked === true}
-	class:open={isToggle && view.open === true}
+	class:open={isToggle && (readonly || view.open === true)}
 	class:wrap={isCode && view.wrap === true}
 	style="--indent:{view.indent}"
 	style:--tc={paint.fg === undefined ? undefined : 'var(--t-' + paint.fg + ')'}
@@ -310,30 +311,39 @@
 		<div class="marker">{numLabel(num, view.indent)}</div>
 	{:else if view.type === 'todo'}
 		<div class="marker">
-			<input type="checkbox" checked={view.checked === true} aria-label={m.editor_todo_done()} onchange={onCheck} />
+			<input
+				type="checkbox"
+				checked={view.checked === true}
+				disabled={readonly}
+				aria-label={m.editor_todo_done()}
+				onchange={onCheck}
+			/>
 		</div>
 	{:else if isToggle}
 		<!-- The play-triangle marker (offidia's `svgIcon('play','tri')`, rotating 90° when open); its click
 		     is the lane's whole toggle interaction — menus and drag come later. -->
-		<button class="marker" type="button" title={m.editor_toggle_hint()} onclick={onToggleMarker}>▶</button>
+		<button class="marker" type="button" title={m.editor_toggle_hint()} disabled={readonly} onclick={onToggleMarker}
+			>▶</button
+		>
 	{/if}
 
 	{#snippet text()}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div
 			class="txt"
 			data-edit={id}
 			data-ph={ph}
-			role="textbox"
-			aria-multiline="true"
-			tabindex="0"
-			contenteditable={isCode ? 'plaintext-only' : 'true'}
+			role={readonly ? undefined : 'textbox'}
+			aria-multiline={readonly ? undefined : 'true'}
+			tabindex={readonly ? undefined : 0}
+			contenteditable={readonly ? 'false' : isCode ? 'plaintext-only' : 'true'}
 			spellcheck={isCode ? 'false' : undefined}
 			use:firstContent
 			bind:this={txt}
-			onbeforeinput={onBeforeInput}
-			onkeydown={onKeydown}
-			oninput={onInput}
-			oncompositionend={onCompositionEnd}
+			onbeforeinput={readonly ? undefined : onBeforeInput}
+			onkeydown={readonly ? undefined : onKeydown}
+			oninput={readonly ? undefined : onInput}
+			oncompositionend={readonly ? undefined : onCompositionEnd}
 		></div>
 	{/snippet}
 
@@ -540,6 +550,12 @@
 
 	.blk[data-type='toggle'].open .marker {
 		transform: rotate(90deg);
+	}
+
+	/* A disabled marker looks as offidia's read-only one, not greyed. */
+	.blk .marker:disabled {
+		cursor: default;
+		opacity: 1;
 	}
 
 	/* Toggle headings rotate their marker too (offidia's block-toggle-heading.css, in short). */

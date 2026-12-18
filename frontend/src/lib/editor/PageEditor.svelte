@@ -17,6 +17,9 @@
 	Beside the rows stands the gutter (`Gutter.svelte`): `+` adds a block, `⋮⋮` opens the block menu.
 	Left for lane E1c and after: the arrows between blocks, the remaining Ctrl chords, inline format keys,
 	auto-replace, Escape/Ctrl+A block selection, block drag.
+
+	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
+	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy } from 'svelte';
@@ -31,7 +34,8 @@
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 
-	let { model, undo, pageId }: { model: PageModel; undo: PageUndo; pageId: string } = $props();
+	let { model, undo, pageId, readonly = false }: { model: PageModel; undo: PageUndo; pageId: string; readonly?: boolean } =
+		$props();
 
 	let root = $state<HTMLDivElement | null>(null);
 	let blocksEl = $state<HTMLDivElement | null>(null);
@@ -47,7 +51,7 @@
 	});
 	onDestroy(stopObserve);
 
-	const rows = $derived(rowsOf(version, model));
+	const rows = $derived(rowsOf(version, model, readonly));
 
 	/**
 	 * The rows to render, in page order: offidia's `renderRange` without columns — after a closed toggle
@@ -55,7 +59,7 @@
 	 * per indent level, reset by any block that is not a `number` (`view-page.js:118-127`). `_version` is
 	 * read only so the derived list re-runs on every change.
 	 */
-	function rowsOf(_version: number, page: PageModel): Array<{ view: BlockView; num: number }> {
+	function rowsOf(_version: number, page: PageModel, readonly: boolean): Array<{ view: BlockView; num: number }> {
 		const out: Array<{ view: BlockView; num: number }> = [];
 		const counters: number[] = [];
 		let hideBelow = -1;
@@ -68,6 +72,7 @@
 			counters.length = ind + 1;
 			counters[ind] = view.type === 'number' ? (counters[ind] ?? 0) + 1 : 0;
 			out.push({ view, num: counters[ind] });
+			if (readonly) continue; // offidia's read-only preview: every toggle shows its children
 			const headingToggle =
 				view.toggle === true && (view.type === 'h1' || view.type === 'h2' || view.type === 'h3');
 			if ((view.type === 'toggle' || headingToggle) && view.open !== true) hideBelow = ind;
@@ -128,6 +133,7 @@
 	]);
 
 	function onKeydown(event: KeyboardEvent): void {
+		if (readonly) return; // the preview's editor answers no key
 		if (event.isComposing) return;
 		const target = event.target;
 		if (target instanceof Element) {
@@ -136,6 +142,8 @@
 			if (name === 'TEXTAREA' || textInput) return;
 			const editable = target instanceof HTMLElement && target.isContentEditable;
 			if (editable && (root === null || !root.contains(target))) return;
+			// With the history panel open, Ctrl+Z on the version list must not undo the page behind it.
+			if (target.closest('[role="dialog"], [role="alertdialog"]') !== null) return;
 		}
 		const mod = event.ctrlKey || event.metaKey;
 		if (!mod || event.altKey) return;
@@ -155,6 +163,7 @@
 	/** The native contenteditable undo of the same keys: prevented, and routed to the model instead, as
 	 * offidia's `beforeinput` guard does (events.js:20-25). */
 	function onBeforeInput(event: InputEvent): void {
+		if (readonly) return;
 		if (event.inputType === 'historyUndo') {
 			event.preventDefault();
 			applyRestore(undo.undo());
@@ -168,11 +177,13 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="page" bind:this={root} onbeforeinput={onBeforeInput}>
-	<Title {model} {undo} />
+	<Title {model} {undo} {readonly} />
 	<div class="blocks" bind:this={blocksEl}>
-		<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
+		{#if !readonly}
+			<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
+		{/if}
 		{#each rows as row (row.view.id)}
-			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} />
+			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} />
 		{/each}
 	</div>
 </div>

@@ -220,3 +220,21 @@
 		width: calc(100% - 20px);
 	}
 }
+
+/* offidia's `.hist-prev` padding and its `.hist-prev h1`: inside the preview the page column drops its
+   centring and its own padding, and the title reads at 26px. */
+.hist-prev .page {
+	max-width: none;
+	margin: 0;
+	padding: 14px 24px 30px 30px;
+}
+
+.hist-prev .page-title {
+	font-size: 26px;
+	line-height: 1.3;
+}
+
+.hist-version .hist-empty + .xb {
+	margin: 0 auto;
+	display: block;
+}

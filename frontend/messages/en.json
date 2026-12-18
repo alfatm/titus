@@ -168,6 +168,7 @@
 	"history_restored_earlier": "{who} restored an earlier version",
 	"history_loading": "Loading…",
 	"history_load_failed": "Could not load the history.",
+	"history_version_failed": "Could not read this version.",
 	"history_retry": "Try again",
 	"history_empty": "No versions yet. They appear as the page is edited.",
 	"history_load_older": "Show older versions",
