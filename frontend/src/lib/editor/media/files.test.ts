@@ -1,0 +1,45 @@
+/**
+ * What a chosen file becomes: its block, its card's shape, its size for people. The mutations these catch:
+ * any `image/` type made a picture (a HEIC no browser shows), an extension compared case-sensitively
+ * (`Report.PDF` an `other`), and bytes counted in steps of 1000 or a decimal kept at 10 of a unit.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { fileShape, fmtBytes, kindOfFile } from './files';
+
+describe('kindOfFile', () => {
+	it('makes a shown picture an image and everything else a file', () => {
+		// the mutation: `type.startsWith('image/')` — `image/heic` would become an image no browser shows
+		expect(kindOfFile({ type: 'image/png' })).toBe('image');
+		expect(kindOfFile({ type: 'image/svg+xml' })).toBe('image');
+		expect(kindOfFile({ type: 'image/heic' })).toBe('file');
+		expect(kindOfFile({ type: 'application/pdf' })).toBe('file');
+		expect(kindOfFile({ type: '' })).toBe('file');
+	});
+});
+
+describe('fileShape', () => {
+	it('reads the last extension, case ignored, and falls back to other', () => {
+		// the mutation: the extension compared case-sensitively — `PDF` and `XLSX` would land in `other`
+		expect(fileShape('Report.PDF')).toBe('pdf');
+		expect(fileShape('a.tar.gz')).toBe('archive');
+		expect(fileShape('sheet.XLSX')).toBe('sheet');
+		expect(fileShape('README')).toBe('other');
+	});
+});
+
+describe('fmtBytes', () => {
+	it('writes a size in steps of 1024, one decimal under 10 of a unit', () => {
+		// the mutation: steps of 1000 (1536 would read `1.5 KB` by luck, 1023 `1 KB`), or the decimal
+		// kept at 10 of a unit and above (`10.0 MB`)
+		expect(fmtBytes(0)).toBe('');
+		expect(fmtBytes(-5)).toBe('');
+		expect(fmtBytes(Number.NaN)).toBe('');
+		expect(fmtBytes(Number.POSITIVE_INFINITY)).toBe('');
+		expect(fmtBytes(1023)).toBe('1023 B');
+		expect(fmtBytes(1536)).toBe('1.5 KB');
+		expect(fmtBytes(10_485_760)).toBe('10 MB');
+		expect(fmtBytes(5_368_709_120)).toBe('5 GB');
+	});
+});

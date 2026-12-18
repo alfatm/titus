@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { LOCAL, PageModel } from './page';
+import { LOCAL, PageModel, UPLOADED } from './page';
 import type { NewBlock } from './schema';
 import { PageUndo } from './undo';
 
@@ -952,7 +952,7 @@ describe('blockData', () => {
 				color: 'red',
 				src: 'https://example.dev/f.png',
 				name: 'f.png',
-				align: 'center',
+				align: 'left',
 				page: 'PAGEID',
 				size: 1234,
 				width: 80
@@ -972,11 +972,63 @@ describe('blockData', () => {
 				color: 'red',
 				src: 'https://example.dev/f.png',
 				name: 'f.png',
-				align: 'center',
+				align: 'left',
 				page: 'PAGEID',
 				size: 1234,
 				width: 80
 			}
 		]);
+	});
+});
+
+describe('attachAsset', () => {
+	it('writes an upload into the empty block it names and leaves every other block alone', () => {
+		// the mutation: the `taken` check dropped — the write would overwrite a peer's picture
+		const { model } = freshPage();
+		const src = 'asset:' + 'a'.repeat(64);
+		const [empty] = model.insert({}, [{ type: 'image', indent: 0 }]);
+		expect(model.attachAsset(empty, 'image', { src, name: 'a.png', size: 4096 })).toBe('written');
+		expect(model.block(empty)).toMatchObject({ src, name: 'a.png', size: 4096 });
+		const [peer] = model.insert({}, [{ type: 'image', indent: 0, src: 'https://x.test/p.png' }]);
+		expect(model.attachAsset(peer, 'image', { src: 'asset:' + 'b'.repeat(64) })).toBe('taken');
+		expect(model.block(peer)?.src).toBe('https://x.test/p.png');
+		const [removed] = model.insert({}, [{ type: 'image', indent: 0 }]);
+		model.remove([removed]);
+		expect(model.attachAsset(removed, 'image', { src })).toBe('gone');
+		const [converted] = model.insert({}, [{ type: 'image', indent: 0 }]);
+		model.convert(converted, 'p');
+		expect(model.attachAsset(converted, 'image', { src })).toBe('gone');
+		expect(model.block(converted)?.src).toBeUndefined();
+	});
+
+	it('writes with the UPLOADED origin', () => {
+		// the mutation: `LOCAL` used — the observer sees that origin instead, and the write would become
+		// an undo step of its own (the other test here is the one that feels it)
+		const { model } = freshPage();
+		const [id] = model.insert({}, [{ type: 'file', indent: 0 }]);
+		const origins: unknown[] = [];
+		const stop = model.observe((_changed, origin) => origins.push(origin));
+		const answer = model.attachAsset(id, 'file', { src: 'asset:' + 'c'.repeat(64) });
+		stop();
+		expect(answer).toBe('written');
+		expect(origins).toEqual([UPLOADED]);
+	});
+});
+
+describe('default alignment', () => {
+	it('keeps `left` and `right`, and reads a peer\'s `center` as no alignment', () => {
+		// the mutation: `'center'` left in the read or the write — a `center` written straight into the
+		// `Y.Map` would survive in the view instead of reading as the centred default
+		const { model } = freshPage();
+		const [left] = model.insert({}, [{ type: 'p', indent: 0, align: 'left' }]);
+		expect(model.block(left)?.align).toBe('left');
+		model.set(left, { align: 'right' });
+		expect(model.block(left)?.align).toBe('right');
+		const [stored] = model.insert({}, [{ type: 'p', indent: 0 }]);
+		model.doc.transact(() => {
+			const m = model.doc.getMap('blocks').get(stored);
+			if (m instanceof Y.Map) m.set('align', 'center');
+		}, REMOTE);
+		expect(model.block(stored)?.align).toBeUndefined();
 	});
 });

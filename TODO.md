@@ -39,3 +39,11 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/Sidebar.svelte:158: a second press overwrites `endRz` without detaching the first press's
   window listeners, and no `setPointerCapture` guards the stream — a release lost outside the window (offidia shares
   this) leaves a stale drag moving the sidebar, `side-resizing` on the body, until a release finally lands.
+- frontend/src/lib/editor/model/page.ts:418: `attachAsset` writes the `src` it is given as it stands — it never runs
+  it through `mediaUrl`, so a caller (the M5+ lanes) can store a `javascript:` or a relative `src`; the model trusts
+  plain fields and the renders filter, but the upload path holds the helper right beside it and does not use it.
+- frontend/src/lib/editor/model/page.ts:420: `attachAsset` writes a `size` as given — 0, a negative or a non-finite
+  one is stored, where `set` would delete the key and `numField` reads it back as none (the card shows no size).
+- frontend/src/lib/editor/media/files.ts:99: the brief's prose (one decimal under 10 of a unit) and its own test
+  (5×1024³ → `5 GB`, where offidia's `toFixed(1)` writes `5.0 GB`) disagree; the test won — at most one decimal,
+  trailing zero dropped — and the jsdoc says so.

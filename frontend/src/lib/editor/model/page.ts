@@ -17,7 +17,9 @@
 // undo takes the mark back — bringing with it any typing a peer put into the block meanwhile. A local edit is
 // applied as one delete plus one insert (text-diff.ts), so concurrent typing merges by character. `insert` and
 // `setText` run rich HTML through the sanitiser; every mutation runs in a transaction whose origin is the
-// exported `LOCAL` symbol, and updates from the server carry any other origin.
+// exported `LOCAL` symbol, and updates from the server carry any other origin. A finished upload filling
+// the block it was inserted for is the one exception: it writes with the exported `UPLOADED` origin, which
+// no undo tracks — the insert was the step.
 //
 // Stored strings are not trusted by renders: `blocks()` hands back what is stored, and the editor sanitises
 // before inserting anything into the DOM — the HTML, and the plain fields a peer can set too (`src`, `page`,
@@ -41,11 +43,18 @@ import type { BlockType, BlockView, NewBlock } from './schema';
 /** The transaction origin of this person's local edits; remote updates carry any other origin. */
 export const LOCAL: unique symbol = Symbol('titus.local');
 
+/** The origin of a finished upload filling the block it was inserted for (D-0MA): sent to the server like
+ * every change made here, but tracked by no undo manager — the insert was the step. */
+export const UPLOADED: unique symbol = Symbol('titus.uploaded');
+
 /** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-021). */
 export const ICON_MAX_BYTES = 64;
 
 type YBlock = Y.Map<unknown>;
 type YBlocks = Y.Map<YBlock>;
+
+/** What `attachAsset` did. */
+export type AttachResult = 'written' | 'taken' | 'gone';
 
 /** The ordering facts of a stored block; the page order is ascending `(pos, id)`. */
 interface OrderedBlock {
@@ -389,6 +398,32 @@ export class PageModel {
 	}
 
 	/**
+	 * Fill block `id`, an empty `type` block, with an upload: `src`, and `name` and `size` when given, in
+	 * one transaction with the `UPLOADED` origin. `gone`, nothing written: the block is absent (removed,
+	 * undone, never there) or no longer of `type`. `taken`, nothing written: it holds a `src` already — a
+	 * peer's, never overwritten.
+	 */
+	attachAsset(id: string, type: 'image' | 'file', fields: { src: string; name?: string; size?: number }): AttachResult {
+		let result: AttachResult = 'gone';
+		this.doc.transact(() => {
+			const m = this.live(id);
+			if (m === undefined) return;
+			const kind = blockType(m);
+			if (kind !== type) return;
+			const held = strField(m, 'src');
+			if (held !== undefined) {
+				result = 'taken';
+				return;
+			}
+			m.set('src', fields.src);
+			if (fields.name !== undefined) m.set('name', fields.name);
+			if (fields.size !== undefined) m.set('size', fields.size);
+			result = 'written';
+		}, UPLOADED);
+		return result;
+	}
+
+	/**
 	 * Change the type of a block, offidia's `convertBlock` (edit-block-ops.js:7-30) without columns:
 	 * rich to rich writes nothing; going to code only deletes the formatting tags around the text, and
 	 * coming back from code writes nothing because a code block's text is stored in that same tagless
@@ -679,7 +714,7 @@ export class PageModel {
 			const v = numField(m, key);
 			if (v !== undefined) view[key] = v;
 		}
-		if (align === 'center' || align === 'right') view.align = align;
+		if (align === 'left' || align === 'right') view.align = align;
 		return view;
 	}
 
@@ -746,7 +781,7 @@ export class PageModel {
 		if (nb.name) m.set('name', nb.name);
 		if (nb.size) m.set('size', nb.size);
 		if (nb.width) m.set('width', nb.width);
-		if (nb.align === 'center' || nb.align === 'right') m.set('align', nb.align);
+		if (nb.align === 'left' || nb.align === 'right') m.set('align', nb.align);
 		if (nb.page) m.set('page', nb.page);
 	}
 
