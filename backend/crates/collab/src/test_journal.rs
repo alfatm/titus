@@ -16,14 +16,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+/// One stored append, as the room gave it.
+struct Appended {
+    page: PageId,
+    update: Vec<u8>,
+    title: Option<String>,
+    icon: Option<Option<String>>,
+}
+
 /// What the journal holds: the page contents by page, the log of `append` calls, and per-page counts of the
 /// calls that arrived.
 #[derive(Default)]
 struct Store {
     pages: HashMap<PageId, Vec<Vec<u8>>>,
     /// One entry per `append` call that stored, oldest first: this order is what the room promises the document
-    /// matches. The title is the copy the append was given, `None` when the edit changed no title.
-    appends: Vec<(PageId, UserId, Vec<u8>, Option<String>)>,
+    /// matches.
+    appends: Vec<Appended>,
     /// Appends that reached the journal per page — before any hold gate: a held append counts here but stores
     /// nothing.
     arrived: HashMap<PageId, usize>,
@@ -57,14 +65,21 @@ impl TestJournal {
     /// The page's updates as stored by `append` (seeding is not an append), oldest first.
     pub(crate) fn appends(&self, page: PageId) -> Vec<Vec<u8>> {
         let store = self.store.lock();
-        store.appends.iter().filter(|(at, _, _, _)| *at == page).map(|(_, _, update, _title)| update.clone()).collect()
+        store.appends.iter().filter(|at| at.page == page).map(|at| at.update.clone()).collect()
     }
 
     /// The titles the page's appends were given, oldest first — the title copies the room said rode with
     /// those edits, `None` where the edit changed no title.
     pub(crate) fn titles(&self, page: PageId) -> Vec<Option<String>> {
         let store = self.store.lock();
-        store.appends.iter().filter(|(at, _, _, _)| *at == page).map(|(_, _, _, title)| title.clone()).collect()
+        store.appends.iter().filter(|at| at.page == page).map(|at| at.title.clone()).collect()
+    }
+
+    /// The icon copies the page's appends were given, oldest first: `None` where the edit changed no icon,
+    /// `Some(None)` where it cleared the tree's icon.
+    pub(crate) fn icons(&self, page: PageId) -> Vec<Option<Option<String>>> {
+        let store = self.store.lock();
+        store.appends.iter().filter(|at| at.page == page).map(|at| at.icon.clone()).collect()
     }
 
     /// How many appends stored, on any page.
@@ -148,7 +163,7 @@ impl Journal for TestJournal {
         TrackedResult::Ok(through)
     }
 
-    async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
+    async fn append(&self, page: PageId, _author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         {
             let mut store = self.store.lock();
             let count = store.arrived.entry(page).or_default();
@@ -163,7 +178,12 @@ impl Journal for TestJournal {
         }
         let mut store = self.store.lock();
         store.pages.entry(page).or_default().push(update.to_vec());
-        store.appends.push((page, author, update.to_vec(), meta.title.map(str::to_owned)));
+        store.appends.push(Appended {
+            page,
+            update: update.to_vec(),
+            title: meta.title.map(str::to_owned),
+            icon: meta.icon.map(|icon| icon.map(str::to_owned)),
+        });
         TrackedResult::Ok(())
     }
 }

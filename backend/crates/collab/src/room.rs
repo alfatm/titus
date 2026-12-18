@@ -12,6 +12,8 @@
 //! - an update this room cannot apply cleanly (it errors, or leaves the document waiting for updates the journal
 //!   does not hold) was never stored, and an append that fails leaves storage unknown: both close the room for
 //!   everyone ([`Room::close`]), so the next join reloads the page from the journal — the one thing still trusted;
+//! - the title and the icon live in the document, and their copies for the tree ride to the journal with the
+//!   edit that changed them, in the same transaction ([`Room::store_edit`]);
 //! - a slow client is closed alone, and the others hear its `Left` at once, so queues stay bounded and no ghost
 //!   cursor outlives the client that stopped reading ([`Room::fan_out`]);
 //! - a room is only as durable as its journal: every acknowledged edit sits in it, so a room nobody is in is
@@ -55,7 +57,7 @@ use tokio::sync::{mpsc, watch};
 use yrs::encoding::read::Cursor;
 use yrs::updates::decoder::{Decode, Decoder, DecoderV1};
 use yrs::updates::encoder::Encode;
-use yrs::{Doc, GetString, ReadTxn, StateVector, Transact, Update};
+use yrs::{Any, Doc, GetString, Map, Out, ReadTxn, StateVector, Transact, Update};
 
 /// What a room refuses to grow past. A room answers with [`Refusal::TooLarge`] instead of taking the bytes;
 /// nothing is stored and the room's document is unchanged.
@@ -541,12 +543,13 @@ impl<J: Journal> Room<J> {
         let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
         // Apply first: an update the document cannot take cleanly was never stored, so the room answers
         // `Malformed` and closes its (clean) document away with a reload that cannot lose anything. The
-        // document's title is read on both sides of the apply, under the same document lock: when this edit
-        // changed it, the title's copy for the tree rides to the journal with the edit (D-014).
-        let (applied, title) = {
+        // document's title and icon are read on both sides of the apply, under the same document lock: when
+        // this edit changed one, its copy for the tree rides to the journal with the edit (D-014, D-021).
+        let (applied, title, icon) = {
             let doc = self.doc.lock();
             let mut txn = doc.transact_mut();
-            let before = document_title(&txn);
+            let title_before = document_title(&txn);
+            let icon_before = document_icon(&txn);
             let decoded = Update::decode_v1(&update);
             let applied = match decoded {
                 Err(_) => Apply::Rejected,
@@ -566,21 +569,24 @@ impl<J: Journal> Room<J> {
                     }
                 }
             };
-            let after = document_title(&txn);
-            let changed = applied == Apply::Applied && before != after;
-            let title = changed.then(|| model::title::title_copy(&after));
-            (applied, title)
+            let title_after = document_title(&txn);
+            let icon_after = document_icon(&txn);
+            let changed = applied == Apply::Applied && title_before != title_after;
+            let title = changed.then(|| model::title::title_copy(&title_after));
+            let icon_changed = applied == Apply::Applied && icon_before != icon_after;
+            let icon: Option<Option<String>> =
+                icon_changed.then(|| icon_after.as_deref().and_then(model::icon::icon_copy));
+            (applied, title, icon)
         };
         if applied != Apply::Applied {
             self.close("an update this room could not apply cleanly to its document arrived");
             return Err(Refusal::Malformed);
         }
-        // The bytes travel to the journal, and to the others, exactly as the client sent them; the title
-        // copy travels with them in the one transaction the journal opens for this edit.
-        let appended = self
-            .journal
-            .append(self.page, user, &update, EditMeta { title: title.as_deref(), ..EditMeta::default() })
-            .await;
+        // The bytes travel to the journal, and to the others, exactly as the client sent them; the title and
+        // icon copies travel with them in the one transaction the journal opens for this edit.
+        let meta =
+            EditMeta { title: title.as_deref(), icon: icon.as_ref().map(|icon| icon.as_deref()), restored_from: None };
+        let appended = self.journal.append(self.page, user, &update, meta).await;
         let unknown = appended.err();
         if let Some(report) = unknown {
             // The edit sits in the document while whether it is in the journal is unknown — the one doubt
@@ -928,6 +934,28 @@ fn document_title<R: ReadTxn>(txn: &R) -> String {
     match txn.get_text(TITLE_ROOT) {
         Some(title) => title.get_string(txn),
         None => String::new(),
+    }
+}
+
+/// The page document's root map of page-wide fields, and its key holding the page's icon — the icon's truth
+/// (D-021), the names the web editor gives them ([`model::icon`] keeps the copy the tree shows).
+const PAGE_ROOT: &str = "page";
+const ICON_KEY: &str = "icon";
+
+/// The document's icon: the string under [`ICON_KEY`] of the root map [`PAGE_ROOT`], read through the given
+/// transaction. Like [`document_title`] it reads and creates nothing; no root, no key, or a value that is not
+/// a string all read as `None`.
+fn document_icon<R: ReadTxn>(txn: &R) -> Option<String> {
+    let root = txn.get_map(PAGE_ROOT);
+    match root {
+        None => None,
+        Some(map) => {
+            let held = map.get(txn, ICON_KEY);
+            match held {
+                Some(Out::Any(Any::String(icon))) => Some(icon.to_string()),
+                _ => None,
+            }
+        }
     }
 }
 
