@@ -168,3 +168,25 @@ page open, which is work of its own. The cost: Recent does not follow a member t
 **Rejected:** favourites shared by the workspace, as offidia's shared document makes them (one member's mark would
 change everyone's sidebar); Recent on the server (a write on every page open for a convenience list); offidia's view
 and edit modes; the inbox in the first version without reminders behind it (nothing to show).
+
+## D-021. A page's icon lives in its document; the tree keeps a copy (2026-12-18)
+
+**Problem:** the icon was a tree column set by its own call, outside the page's history: no co-editing, no
+undo, and a restored version could not bring its icon back.
+
+**Decision:** Owner decision. The icon lives in the page's document, beside the title, and the server copies it
+into the tree with the edit that changed it, in the same transaction, as D-014 does for the title. No API sets an
+icon.
+
+| The document's icon | The tree's copy |
+|---|---|
+| a mark of up to 64 bytes | the mark, trimmed |
+| empty, absent, longer than 64 bytes, or holding a control character | none |
+
+**Why:** one source of truth, co-edited, undoable, in history and restored with its version. 64 bytes hold an
+emoji, a flag, or a named icon with its colour. The cost: the tree shows no icon for a mark over 64 bytes, which
+the editor's picker never writes.
+
+**Rejected:** the icon in the tree alone (outside history and undo); a server call that writes the document (a
+second writer beside the room, which D-014 refused for the title); 32 bytes (too short for named icons with a
+colour).
