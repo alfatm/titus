@@ -34,7 +34,7 @@ const PNG =
 const WIDE_PNG =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAABCAAAAAANsFRhAAAAcElEQVR4AQFlAJr/AICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIDd7DIBtlYRuwAAAABJRU5ErkJggg==';
 
-/** The pill's buttons in order: align left, centre, right, Download, Replace. */
+/** The pill's buttons in order: align left, centre, right, Download, Full screen, Replace, Caption. */
 const pillButtons = (container: HTMLElement, id: string): NodeListOf<HTMLButtonElement> =>
 	container.querySelectorAll<HTMLButtonElement>(`.blk[data-id="${id}"] .img-tools button`);
 
@@ -78,7 +78,7 @@ describe('ImageBlock', () => {
 		const figure = ed.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] figure`);
 		expect(figure?.hasAttribute('data-align')).toBe(false); // centred by default
 		const buttons = pillButtons(ed.container, id);
-		expect(buttons).toHaveLength(6);
+		expect(buttons).toHaveLength(7);
 		expect(buttons[1]!.getAttribute('aria-pressed')).toBe('true'); // centre is the current placement
 		await user.click(buttons[2]! as HTMLElement);
 		expect(ed.model.block(id)?.align).toBe('right');
@@ -136,7 +136,7 @@ describe('ImageBlock', () => {
 			id = img as string;
 		});
 		await tick();
-		await user.click(pillButtons(ed.container, id)[4]! as HTMLElement);
+		await user.click(pillButtons(ed.container, id)[5]! as HTMLElement);
 		await vi.waitFor(() => expect(ed.container.querySelector(`.blk[data-id="${id}"] [role="status"]`)).not.toBeNull());
 		expect(ed.container.querySelector<HTMLImageElement>(`.blk[data-id="${id}"] img`)?.getAttribute('src')).toBe(PNG);
 		const landed = land as (asset: { src: string; size: number; mediaType: string }) => void;
@@ -167,7 +167,7 @@ describe('ImageBlock', () => {
 		expect(ed.container.querySelector(`.blk[data-id="${id}"] img`)).toBeNull();
 	});
 
-	it('the read-only preview shows the picture with Download only, and nothing on an empty block', async () => {
+	it('the read-only preview shows the picture with Download and Full screen, and nothing on an empty block', async () => {
 		// Mutation caught: the tools drawn in the history preview — an align or Replace button in a
 		// page that cannot change, or the Add button on its empty block.
 		const doc = new Y.Doc();
@@ -188,8 +188,9 @@ describe('ImageBlock', () => {
 			const shownBlk = container.querySelector<HTMLElement>(`.blk[data-id="${shown}"]`);
 			expect(shownBlk?.querySelector('img')?.getAttribute('src')).toBe(PNG);
 			const buttons = pillButtons(container, shown as string);
-			expect(buttons).toHaveLength(1);
+			expect(buttons).toHaveLength(2);
 			expect(buttons[0]!.getAttribute('aria-label')).toBe(m.media_download());
+			expect(buttons[1]!.getAttribute('aria-label')).toBe(m.media_full_screen());
 		} finally {
 			void unmount(app);
 			undo.destroy();

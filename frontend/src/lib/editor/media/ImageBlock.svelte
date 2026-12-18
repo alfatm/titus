@@ -1,15 +1,26 @@
 <!--
-	The image block as offidia draws it (view-page.js:229-246, block-image-tools.js:1-34,83-104 and
+	The image block as offidia draws it (view-page.js:229-246, block-image-tools.js:1-34,83-104,105-165 and
 	gutter-select.css:59-100): the picture at its natural size (or its `width`), centred unless the model's
-	`align` places it left or right, offidia's dark tool pill on hover — align, Download, Replace, Caption.
+	`align` places it left or right, offidia's dark tool pill on hover — align, Download, Full screen, Replace,
+	Caption.
 	An empty block offers to add one; a `src` that is not one of the safe forms, or a picture that fails to
 	load, says so instead of showing a broken icon. Under the frame sits the block's own shared text as its
 	caption (D-026), in the `figcaption` offidia gives it: `Block.svelte` owns the editable and hands it in
 	as `caption`, and `onCaption` is the pill's ask for one. The frame's two dark edge handles drag the
-	picture's width (M11) — one undo step on release, Escape takes the drag back; full screen (M12) comes next.
+	picture's width (M11), and a double click on a shown picture (a click where the page cannot change) opens
+	it full screen (M12, `open-lightbox.ts`).
 -->
 <script lang="ts">
-	import { AlignCenterHorizontal, AlignEndHorizontal, AlignStartHorizontal, Captions, Download, ImagePlus, Replace } from '@lucide/svelte';
+	import {
+		AlignCenterHorizontal,
+		AlignEndHorizontal,
+		AlignStartHorizontal,
+		Captions,
+		Download,
+		ImagePlus,
+		Maximize2,
+		Replace
+	} from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
@@ -18,6 +29,7 @@
 	import type { PageModel } from '../model/page';
 	import type { PageUndo } from '../model/undo';
 	import { downloadUrl } from './download';
+	import { openLightbox } from './open-lightbox';
 	import { pickFile } from './pick';
 	import { resizedWidth } from './resize';
 	import { mediaUrl } from './src';
@@ -90,6 +102,22 @@
 	function onError(): void {
 		broken = true;
 	}
+
+	// ---- full screen (M12, offidia's `openLightbox`, block-image-tools.js:105-165) ------------------------
+
+	/** The close of the viewer this block opened, undefined while none is open. */
+	let closeViewer: (() => void) | undefined;
+
+	/** Shows the picture full screen (only a shown one can ask: the button and the picture's own click live
+	 * in the branch that draws it). */
+	function fullScreen(): void {
+		closeViewer = openLightbox(view);
+	}
+
+	// A destroy with the viewer open takes it with it.
+	$effect(() => () => {
+		closeViewer?.();
+	});
 
 	// ---- resizing by the edges (M11, offidia's `startImageResize`, block-image-tools.js:36-71) -----------
 
@@ -232,13 +260,18 @@
 			class:resizing={resizing}
 			style={frameStyle}
 		>
+			<!-- svelte-ignore a11y_click_events_have_key_events: the picture's own click opens the viewer. -->
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions: the click is offidia's (block-image-tools.js:23). -->
 			<img
 				src={url}
 				alt={view.name ?? ''}
 				loading="lazy"
 				referrerpolicy="no-referrer"
 				draggable="false"
+				class:zoomable={readonly}
 				onerror={onError}
+				ondblclick={readonly ? undefined : fullScreen}
+				onclick={readonly ? fullScreen : undefined}
 			/>
 			<div class="img-tools" role="toolbar" aria-label={m.media_image_tools()}>
 				{#if !readonly}
@@ -274,6 +307,13 @@
 					onmousedown={keepCaret}
 					onclick={download}
 				><Download size={14} /></button>
+				<button
+					type="button"
+					title={m.media_full_screen()}
+					aria-label={m.media_full_screen()}
+					onmousedown={keepCaret}
+					onclick={fullScreen}
+				><Maximize2 size={14} /></button>
 				{#if !readonly}
 					<button
 						type="button"
@@ -391,6 +431,11 @@
 		display: block;
 		max-width: 100%;
 		border-radius: 4px;
+	}
+
+	/* the read-only picture answers a click with the full-screen viewer (offidia's zoom-in cursor). */
+	img.zoomable {
+		cursor: zoom-in;
 	}
 
 	/* offidia's `.img-frame` (gutter-select.css:75-80): the picture at its natural size, centred by
