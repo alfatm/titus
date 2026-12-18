@@ -1,0 +1,160 @@
+/**
+ * Files dropped from the desktop in real Chromium (`media/drop.ts` over the editor from
+ * `editor-test-utils.ts`): the line over the blocks and the drop putting the image block where the line
+ * showed, the read-only page taking the drop prevented and inserting nothing, a drop outside the editor
+ * prevented, and a text drag left alone. The page is `a` p "A", `b` p "B"; the uploader and the limit are
+ * mocked (`./upload`). Each test names in a comment the mutation it catches.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mount, tick, unmount } from 'svelte';
+import * as Y from 'yjs';
+
+import PageEditor from '../PageEditor.svelte';
+import { setup, shape } from '../editor-test-utils';
+import { PageModel } from '../model/page';
+import { PageUndo } from '../model/undo';
+
+const mocks = vi.hoisted(() => ({
+	uploadAsset: vi.fn(),
+	uploadLimit: vi.fn()
+}));
+
+vi.mock('./upload', () => ({ uploadAsset: mocks.uploadAsset, uploadLimit: mocks.uploadLimit }));
+
+/** A picture the browser loads for itself: a 1×1 png as a `data:` URL, one of the safe `src` forms. */
+const PNG =
+	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+/** A `DataTransfer` carrying one png file from the desktop. */
+function fileTransfer(): DataTransfer {
+	const dt = new DataTransfer();
+	dt.items.add(new File([new Uint8Array([1, 2])], 'pic.png', { type: 'image/png' }));
+	return dt;
+}
+
+/** The drag event at (`x`, `y`) carrying `dt`, cancelable as the browser's own are. */
+function drag(type: string, dt: DataTransfer, x: number, y: number): DragEvent {
+	return new DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt });
+}
+
+/** Lets a started `insertFiles` run its microtasks (the limit read, the step, the uploads). */
+function settled(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** The two-block page the drop tests use: `a` p "A", `b` p "B"; the ids land in `ids`. */
+function page(): ReturnType<typeof setup> & { ids: { a: string; b: string } } {
+	const ids = { a: '', b: '' };
+	const ed = setup((model) => {
+		[ids.a, ids.b] = model.insert({}, [
+			{ type: 'p', html: 'A', indent: 0 },
+			{ type: 'p', html: 'B', indent: 0 }
+		]);
+	});
+	return Object.assign(ed, { ids });
+}
+
+describe('file drop', () => {
+	beforeEach(() => {
+		mocks.uploadAsset.mockReset();
+		mocks.uploadLimit.mockReset();
+		mocks.uploadLimit.mockResolvedValue(10_485_760);
+		mocks.uploadAsset.mockResolvedValue({ src: PNG, size: 2, mediaType: 'image/png' });
+	});
+
+	it('a drop at the lower half of a puts the image between a and b, the line shown at dragover and gone after', async () => {
+		// Mutation: the block put at the page's end; the line left behind.
+		const ed = page();
+		await tick();
+		const rect = ed.txt(ed.ids.a).getBoundingClientRect();
+		const x = rect.left + rect.width / 2;
+		const y = rect.top + rect.height * 0.75; // the lower half of a: the gap goes before b
+		const dt = fileTransfer();
+		// The `dropEffect` the handler sets cannot be read back: a constructed `DataTransfer` keeps its mode
+		// outside a real drag session, so the test asserts the line and the block instead.
+		const over = drag('dragover', dt, x, y);
+		window.dispatchEvent(over);
+		expect(over.defaultPrevented).toBe(true);
+		const line = document.querySelector<HTMLElement>('.drop-line');
+		expect(line).not.toBeNull();
+		expect(line?.hidden).toBe(false);
+		const drop = drag('drop', dt, x, y);
+		window.dispatchEvent(drop);
+		expect(drop.defaultPrevented).toBe(true);
+		await vi.waitFor(() =>
+			expect(shape(ed.model)).toEqual([
+				['p', 'A', 0],
+				['image', '', 0],
+				['p', 'B', 0]
+			])
+		);
+		expect(document.querySelector('.drop-line')).toBeNull();
+	});
+
+	it('a read-only page takes the drop prevented and inserts no block', async () => {
+		// Mutation: readonly not checked — the preview would write blocks into a page that cannot change.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const ids: string[] = model.insert({}, [
+			{ type: 'p', html: 'A', indent: 0 },
+			{ type: 'p', html: 'B', indent: 0 }
+		]);
+		const undo = new PageUndo(model);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', readonly: true } });
+		try {
+			await tick();
+			const rect = container.querySelector<HTMLElement>(`.blk[data-id="${ids[0]}"] .txt`)!.getBoundingClientRect();
+			const x = rect.left + rect.width / 2;
+			const y = rect.top + rect.height * 0.75;
+			const dt = fileTransfer();
+			const over = drag('dragover', dt, x, y);
+			window.dispatchEvent(over);
+			expect(over.defaultPrevented).toBe(true);
+			const drop = drag('drop', dt, x, y);
+			window.dispatchEvent(drop);
+			expect(drop.defaultPrevented).toBe(true);
+			await settled();
+			expect(shape(model)).toEqual([
+				['p', 'A', 0],
+				['p', 'B', 0]
+			]);
+			expect(document.querySelector('.drop-line')).toBeNull();
+		} finally {
+			void unmount(app);
+			undo.destroy();
+			doc.destroy();
+			container.remove();
+		}
+	});
+
+	it('a drop with files outside the editor is prevented and inserts nothing', async () => {
+		// Mutation: drops outside the editor let through — the browser opens the file and the page is left.
+		const ed = page();
+		await tick();
+		const dt = fileTransfer();
+		const drop = drag('drop', dt, 5, 5); // above the page's head, outside the blocks box
+		document.body.dispatchEvent(drop);
+		expect(drop.defaultPrevented).toBe(true);
+		await settled();
+		expect(shape(ed.model)).toEqual([
+			['p', 'A', 0],
+			['p', 'B', 0]
+		]);
+		expect(mocks.uploadAsset).not.toHaveBeenCalled();
+	});
+
+	it('a dragover carrying only text is not prevented', async () => {
+		// Mutation: every drag prevented — a text drop would land in an editable break.
+		const ed = page();
+		await tick();
+		const rect = ed.txt(ed.ids.a).getBoundingClientRect();
+		const dt = new DataTransfer();
+		dt.setData('text/plain', 'x');
+		const over = drag('dragover', dt, rect.left + rect.width / 2, rect.top + rect.height / 2);
+		window.dispatchEvent(over);
+		expect(over.defaultPrevented).toBe(false);
+		expect(document.querySelector('.drop-line')).toBeNull();
+	});
+});

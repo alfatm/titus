@@ -85,3 +85,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/RecentSection.svelte:71: the fold head carries no title, where offidia's and PageTree's `.tw` name the fold on hover — a mouse reader gets no hint that clicking the section's head folds it.
 - frontend/src/lib/editor/media/ImageBlock.svelte:132: the align icons are `AlignStartHorizontal`/`AlignCenterHorizontal`/`AlignEndHorizontal` — this lucide version has no `AlignLeft`/`AlignCenter`/`AlignRight` (renamed upstream); offidia's own glyph is three bars with the middle one shifted, which none of these draws.
 - frontend/src/lib/editor/media/FileBlock.svelte:68: an asset block with no stored `name` saves under the localized placeholder (*Untitled file*, *Файл без названия*) — offidia falls back to `nameOfUrl(src)` and its type label instead; Titus has no name to read off an `asset:` src, so the download of an unnamed asset gets the placeholder words as its file name.
+- frontend/src/lib/editor/media/drop.ts:89,113: the "over" test is the `.blocks` box's rect — the page's own
+  padding below the last block (`PageEditor.svelte:254`, 40vh) stands outside it, so a file dropped in that empty
+  space is prevented but inserts nothing, where offidia takes it (its `closest('.blk')` is null, the images go in at
+  the page's end, drop-files.js:43-48).
+- frontend/src/lib/editor/media/drop.ts:89: a read-only editor (the history preview) leaves `dropEffect` alone so it cannot overrule the live editor's `copy` while both are mounted; no test holds it, since Chromium's constructed `DataTransfer` ignores `dropEffect` writes outside a real drag.

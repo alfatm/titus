@@ -277,7 +277,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | After drop | One undo step; selection kept (focus sink); rows slide via FLIP 300ms (drag-blocks.js:199-200, motion.js:286-318) | **missing** |
 | Drag a sidebar page into the body | Same drop line; a page block is placed there and the page re-parented under the current page (drag-sidebar.js:77-80) | **missing** |
 | Native image drag on the page | Prevented (events.js:19) | **missing** |
-| Drop image files on the page | Inserted as image blocks after the hovered block; view mode toast "Switch to edit mode to add images" (drop-files.js:43-48) | **missing** |
+| Drop image files on the page | Inserted as image blocks after the hovered block; view mode toast "Switch to edit mode to add images" (drop-files.js:43-48) | **done** — media/drop.ts: every file drag prevented, one block per file at the drop line's row and depth; offidia's view-mode toast has no mode here |
 
 ## 10. Inline format toolbar
 
