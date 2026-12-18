@@ -196,6 +196,11 @@
 	"media_open": "Open",
 	"media_caption": "Caption",
 	"media_resize": "Drag to resize",
+	"media_full_screen": "View full screen",
+	"media_zoom_in": "Zoom in (+)",
+	"media_zoom_out": "Zoom out (−)",
+	"media_fit": "Fit",
+	"media_close": "Close (Esc)",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",

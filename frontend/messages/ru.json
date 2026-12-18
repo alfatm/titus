@@ -196,6 +196,11 @@
 	"media_open": "Открыть",
 	"media_caption": "Подпись",
 	"media_resize": "Потяните, чтобы изменить размер",
+	"media_full_screen": "Открыть на весь экран",
+	"media_zoom_in": "Увеличить (+)",
+	"media_zoom_out": "Уменьшить (−)",
+	"media_fit": "По размеру",
+	"media_close": "Закрыть (Esc)",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
