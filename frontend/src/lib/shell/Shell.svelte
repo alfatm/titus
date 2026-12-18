@@ -10,7 +10,7 @@
 	parent — the tree query answers it from the cache.
 
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
-	The shell also holds the app's one menu, its one toast, its one search dialog and its one trash dialog,
+	The shell also holds the app's one menu, its one toast, and its one search, trash and Library dialogs,
 	whose hosts stand outside the frame they open over. The topbar's right end holds the open page's ☆ star —
 	filled while the page is a favourite — and its ⋯ menu, and only while a page offers one. Between the
 	toggle and the star the breadcrumbs show the open page's ancestors and itself.
@@ -34,6 +34,7 @@
 	import MenuHost from '#lib/ui/MenuHost.svelte';
 	import ToastHost from '#lib/ui/ToastHost.svelte';
 	import Breadcrumbs from './Breadcrumbs.svelte';
+	import LibraryDialog from './LibraryDialog.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import TrashDialog from './TrashDialog.svelte';
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
@@ -195,6 +196,7 @@
 <ToastHost />
 <SearchDialog />
 <TrashDialog />
+<LibraryDialog />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */

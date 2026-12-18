@@ -106,3 +106,6 @@ removed in the commit that fixes them.
   `PageFound.edited_at_ms` (the scored moment) are two reads at two moments — an index write landing between
   them lets one hit tell its `page.edited_at` and `edited_at` apart. The two-read shape is the query's own
   (score, total and blocks read apart likewise), and the two expressions are the same `coalesce`, so it is left.
+- frontend/src/lib/shell/library.ts:63: `pathOf` cannot tell a top-level page from an id `pages` lacks (`ancestorIds` answers `[]` for both and the function answers `top`); the dialog tells them apart by reading the tree's membership before the call, so a page the tree lacks shows no path.
+- frontend/src/lib/shell/library.ts:78: `libraryDay` reads offidia's `t >= dayStart()` — a moment after today's midnight, future included, shows the time; no test builds a future moment (the server's `edited_at` cannot be one), so the stricter "today only" read survives as a mutation.
+- frontend/src/lib/shell/LibraryDialog.browser.test.ts:198: the star's fill after a successful `set` is not pinned — `setFavorite` writes the app's one cache, which the test's client is not (`Shell.svelte.test.ts`'s topbar star test leaves it the same way).

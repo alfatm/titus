@@ -17,7 +17,8 @@
 	for the moment sign-out clears the cache while the gate takes the page down.
 
 	The Search item under the head row opens the search dialog, offidia's `side-btn`; its key hint is the
-	shell's Ctrl+P.
+	shell's Ctrl+P. The Library item under it opens the Library dialog — the whole of each section in
+	one dialog, offidia's library.js.
 
 	The strip over the right border is offidia's `.side-rz`: drag it to set the width, press it without dragging
 	to close the sidebar, or drive the same width from the keyboard once it has focus.
@@ -26,7 +27,7 @@
 	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { LogOut, Moon, Search, Sun, Trash2 } from '@lucide/svelte';
+	import { Library, LogOut, Moon, Search, Sun, Trash2 } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { ComponentProps } from 'svelte';
 	import type { TooltipTrigger } from '@ui-sdk/svelte/tooltip';
@@ -41,6 +42,7 @@
 	import FavoritesSection from './FavoritesSection.svelte';
 	import PageTree from './PageTree.svelte';
 	import RecentSection from './RecentSection.svelte';
+	import { openLibrary } from './library-dialog.svelte';
 	import { clampWidth, SIDE_MIN, SIDE_SHUT, sideMax, sidebar } from './sidebar.svelte';
 	import { openTrash } from './trash-dialog.svelte';
 
@@ -193,6 +195,10 @@
 		<span class="si" aria-hidden="true"><Search size={17} /></span>
 		<span class="sl">{m.search_open()}</span>
 		<span class="sk">{shortcutLabel('Ctrl+P', isApplePlatform())}</span>
+	</button>
+	<button type="button" class="side-btn" onclick={() => openLibrary()}>
+		<span class="si" aria-hidden="true"><Library size={17} /></span>
+		<span class="sl">{m.library_open()}</span>
 	</button>
 	<div class="side-scroll">
 		<FavoritesSection />
