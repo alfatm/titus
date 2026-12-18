@@ -87,6 +87,36 @@ export function emojiByName(name: string): string | null {
 	return hit?.[0] ?? null;
 }
 
+/** offidia's `emojiSuggest` (edit-autoreplace-emoji.js:84-93) without its short-name boost — offidia
+ * folds the short names into the emoji's own words and lets one win a nearer rank; ours are not in the
+ * words: up to `limit` emoji for `query` (underscores read as spaces), `searchEmoji`'s hits ranked — a
+ * word equal to the query first, then a word starting with it, then the rest, ties in `EMOJI_DATA`'s
+ * order — each with the name `:name:` would type it by (a word of its own that `emojiByName` answers it
+ * for, one starting with the query first), or '' when it has none. */
+export function emojiSuggest(query: string, limit = 8): Array<{ emoji: string; name: string }> {
+	const q = query.trim().toLowerCase().replace(/_/g, ' ');
+	if (q === '') return [];
+	const qs = q.replace(/ /g, '_');
+	const wordsOf = (emoji: string): string => EMOJI_DATA.find(([one]) => one === emoji)?.[1] ?? '';
+	const rank = (words: string): number => {
+		let best = 1;
+		for (const word of words.split(' ')) {
+			const one = word === q || word === qs ? 4 : word.startsWith(q) || word.startsWith(qs) ? 2 : 1;
+			if (one > best) best = one;
+		}
+		return best;
+	};
+	const nameOf = (emoji: string): string => {
+		const own = wordsOf(emoji).split(' ').filter((word) => emojiByName(word) === emoji);
+		return own.find((word) => word.startsWith(qs)) ?? own.find((word) => /^[\w+-]+$/.test(word)) ?? own[0] ?? '';
+	};
+	return searchEmoji(q)
+		.map((emoji, i) => ({ emoji, i, rank: rank(wordsOf(emoji)), name: nameOf(emoji) }))
+		.sort((a, b) => b.rank - a.rank || a.i - b.i)
+		.slice(0, limit)
+		.map(({ emoji, name }) => ({ emoji, name }));
+}
+
 /** The emoji picked lately in this browser, newest first, at most twenty; an unreadable or
  * malformed store reads as none, and so does every entry that is not a real string. */
 export function recentEmoji(): string[] {

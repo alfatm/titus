@@ -7,7 +7,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { emojiByName, recentEmoji, rememberEmoji, searchEmoji } from './emoji';
+import { emojiByName, emojiSuggest, recentEmoji, rememberEmoji, searchEmoji } from './emoji';
 import { EMOJI_DATA } from './emoji-data';
 
 /** The key the recent list lives under. */
@@ -59,6 +59,23 @@ describe('emojiByName', () => {
 		expect(emojiByName('xx')).toBeNull();
 		expect(emojiByName('')).toBeNull();
 		expect(emojiByName('zzzzz')).toBeNull();
+	});
+});
+
+describe('emojiSuggest', () => {
+	it('emojiSuggest ranks an exact word first and names each hit', () => {
+		// Mutation caught: the rank dropped (data order wins — 🎆's `fireworks` would ride in before 🚒's
+		// and 🧯's word `fire`); the limit ignored (`he` answers fifty-odd); the name filter dropped (🚒
+		// would call itself `:fire:`, and typing that gets 🔥).
+		expect(emojiSuggest('fire')).toEqual([
+			{ emoji: '🔥', name: 'fire' },
+			{ emoji: '🚒', name: 'engine' },
+			{ emoji: '🧯', name: 'extinguisher' },
+			{ emoji: '🎆', name: 'fireworks' },
+			{ emoji: '🧨', name: 'firecracker' }
+		]);
+		expect(emojiSuggest('he')).toHaveLength(8);
+		expect(emojiSuggest('')).toEqual([]);
 	});
 });
 
