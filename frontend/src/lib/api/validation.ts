@@ -113,6 +113,8 @@ export const PageSearchInputSchema = z.object({
   until: z.string().nullish(),
   /** The order of the pages; absent means `relevance`. */
   sort: PageSearchSortSchema.nullish(),
+  /** Run the sort the other way: oldest first, or the title Z to A (untitled pages still last); absent or false means the sort's own way. `relevance` ignores it. */
+  reverse: z.boolean().nullish(),
 })
 
 /** How to move a page. */

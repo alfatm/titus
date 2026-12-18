@@ -59,3 +59,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/ui/emoji.ts:32: `searchEmoji` matches each term with `words.includes(term)` — offidia's own rule
   (emoji.js:289), so a term that is only *part* of a word hits: `ear` finds *heart eyes*. Word-boundary matching is
   the as-is port's cost; the tests pin the offidia behaviour.
+- backend/crates/search/src/query.rs:302 `PAGES`: a reversed sort keeps the fixed `s.edited DESC, s.id` tie-break,
+  so pages tied on the sorted column (one folded title, one moment) answer in the same order either way — the
+  list does not flip whole. The lane's contract prescribes this `ORDER BY` exactly, so it stands by design.

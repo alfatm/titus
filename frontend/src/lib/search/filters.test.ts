@@ -82,6 +82,28 @@ describe('searchInput', () => {
 			sort: 'title'
 		});
 	});
+
+	it('sends reverse only for a sort that has a direction', () => {
+		// Mutation caught: the default sent — a `reverse: false` on every search, a field the
+		// server reads as nobody moved anything; relevance sent reversed — a direction it has none
+		// of; `reverse` left out of `filtersSet`, so a reversed listing still shows Recent.
+		expect(searchInput('x', moved({ sort: 'title', reverse: true }), NOW)).toEqual({
+			query: 'x',
+			limit: 50,
+			sort: 'title',
+			reverse: true
+		});
+		expect(searchInput('x', moved({ sort: 'relevance', reverse: true }), NOW)).toEqual({
+			query: 'x',
+			limit: 50
+		});
+		expect(searchInput('x', moved({ sort: 'edited', reverse: false }), NOW)).toEqual({
+			query: 'x',
+			limit: 50,
+			sort: 'edited'
+		});
+		expect(filtersSet(moved({ reverse: true }))).toBe(true);
+	});
 });
 
 describe('filtersSet', () => {

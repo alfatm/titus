@@ -172,6 +172,8 @@ export interface PageSearchInput {
   until?: string | null
   /** The order of the pages; absent means `relevance`. */
   sort?: PageSearchSort | null
+  /** Run the sort the other way: oldest first, or the title Z to A (untitled pages still last); absent or false means the sort's own way. `relevance` ignores it. */
+  reverse?: boolean | null
 }
 
 /** What a search found. */

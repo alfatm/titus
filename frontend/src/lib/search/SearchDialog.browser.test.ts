@@ -149,6 +149,9 @@ const dayText = (iso: string): string => new Date(iso).toLocaleDateString(getLoc
 const pickBtns = (): HTMLButtonElement[] => [
 	...document.querySelectorAll<HTMLButtonElement>('.search-dialog .sf .pick-btn')
 ];
+/** The bar's direction button, shown only while the sort has a direction to flip. */
+const dirBtn = (): HTMLButtonElement | null =>
+	document.querySelector<HTMLButtonElement>('.search-dialog .sf .dir');
 /** The open picker's panel, field, and rows. */
 const popEl = (): HTMLElement | null => document.querySelector<HTMLElement>('.search-pick');
 const popField = (): HTMLInputElement => {
@@ -483,6 +486,28 @@ describe('the search dialog', () => {
 		expect(rowDates()).not.toEqual(ALL.map((one) => dayText(one.page.created_at)));
 		await chooseControl(barSelects().at(-1) as HTMLSelectElement, 'relevance');
 		await expect.poll(() => rowDates()).toEqual([null, null, null]);
+	});
+
+	it('the direction button reverses a sort, names its way, and a new sort starts the right way round', async () => {
+		// Mutation caught: the sort change keeping `reverse` — the new sort starts flipped from the
+		// first answer, reversed by a click nobody made; the label not following the sort — the
+		// button promising *Z to A* over a date sort.
+		await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		expect(dirBtn()).toBeNull(); // *Best match* has no direction to flip
+		await chooseControl(barSelects().at(-1) as HTMLSelectElement, 'title');
+		const btn = dirBtn() as HTMLButtonElement;
+		expect(btn.getAttribute('aria-label')).toBe(m.search_sort_az());
+		expect(btn.getAttribute('aria-pressed')).toBe('false');
+		await userEvent.click(btn);
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50, sort: 'title', reverse: true });
+		expect((dirBtn() as HTMLButtonElement).getAttribute('aria-label')).toBe(m.search_sort_za());
+		expect((dirBtn() as HTMLButtonElement).getAttribute('aria-pressed')).toBe('true');
+		await chooseControl(barSelects().at(-1) as HTMLSelectElement, 'edited');
+		const after = dirBtn() as HTMLButtonElement;
+		expect(after.getAttribute('aria-label')).toBe(m.search_sort_newest());
+		expect(after.getAttribute('aria-pressed')).toBe('false');
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50, sort: 'edited' });
 	});
 
 	it('a filter set with nothing typed shows the listing alone, and a fresh open starts with the bar at rest', async () => {

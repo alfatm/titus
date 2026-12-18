@@ -26,6 +26,8 @@ export interface SearchFilters {
 	from: string;
 	to: string;
 	sort: PageSearchSort;
+	/** The sort the other way round; meaningless under `relevance`. */
+	reverse: boolean;
 }
 
 /** The bar at rest: every control at its first option, as every open starts (offidia's fresh `st`). */
@@ -37,7 +39,8 @@ export const NO_FILTERS: Readonly<SearchFilters> = {
 	range: '',
 	from: '',
 	to: '',
-	sort: 'relevance'
+	sort: 'relevance',
+	reverse: false
 };
 
 /** Whether any control differs from its default. */
@@ -50,7 +53,8 @@ export function filtersSet(filters: SearchFilters): boolean {
 		filters.range !== NO_FILTERS.range ||
 		filters.from !== NO_FILTERS.from ||
 		filters.to !== NO_FILTERS.to ||
-		filters.sort !== NO_FILTERS.sort
+		filters.sort !== NO_FILTERS.sort ||
+		filters.reverse !== NO_FILTERS.reverse
 	);
 }
 
@@ -101,6 +105,8 @@ export function searchInput(query: string, filters: SearchFilters, now: Date): P
 		if (until !== null) input.until = until.toISOString();
 	}
 	if (filters.sort !== 'relevance') input.sort = filters.sort;
+	// The direction is a default like the rest: only a sort that has one, run the other way, says it.
+	if (filters.sort !== 'relevance' && filters.reverse) input.reverse = true;
 	return input;
 }
 
