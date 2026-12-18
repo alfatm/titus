@@ -18,4 +18,4 @@ pub(crate) mod seal;
 #[cfg(test)]
 mod seal_tests;
 
-pub(crate) use config::Config;
+pub use config::Config;
