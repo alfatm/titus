@@ -75,3 +75,4 @@ removed in the commit that fixes them.
   not trusted by renders, yet only *local* writes refuse control characters, so a peer's 64-byte string of them stands in the head.
 - frontend/src/lib/editor/PageIcon.svelte:55,71,90: one `open` state feeds the two mutually exclusive popovers — a peer setting the icon
   while the *Add icon* picker stands swaps the branch, and the icon's popover mounts already open with nobody having clicked it.
+- frontend/src/lib/ui/favicon.test.ts:13: the contract's assertions cannot kill the *URL encoding dropped* mutant — `decodeURIComponent` is the identity on an unencoded string and neither given input carries a `#` or `%`; the escape half is caught. The test stands as the contract writes it.

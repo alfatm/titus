@@ -230,6 +230,23 @@ describe('the live page', () => {
 		await vi.advanceTimersByTimeAsync(120_000);
 		expect(offline.sockets.length).toBe(1); // no wait of a destroyed page opens a socket
 	});
+
+	it('icon follows the document’s icon, a peer’s included', () => {
+		// Mutations: the initial read skipped — a page opened on its icon keeps the browser's default
+		// until the icon next changes; the observer not released — a doc change after the destroy
+		// would still move what the destroyed view holds.
+		const h = harness({ roomText: 'x' });
+		const page = h.live;
+		expect(page.icon).toBe(null); // no icon in the doc: the browser's default stands
+		page.model.setIcon('🌿');
+		expect(page.icon).toBe('🌿');
+		const socket = live(h);
+		socket.serverSend(peerChange((peer) => peer.getMap('page').set('icon', '🚀')));
+		expect(page.icon).toBe('🚀'); // a remote change keeps the icon live
+		page.destroy();
+		page.model.setIcon('🌙');
+		expect(page.icon).toBe('🚀'); // the observer left with the page
+	});
 });
 
 describe('the plain answers', () => {

@@ -27,6 +27,7 @@
 	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
 	import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { copyText } from '#lib/ui/clipboard';
+	import { emojiFavicon } from '#lib/ui/favicon';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { toast } from '#lib/ui/toast.svelte';
 	import { openDocument } from './open-document.svelte';
@@ -189,6 +190,9 @@
 
 <svelte:head>
 	<title>{headTitle}</title>
+	{#if live.icon !== null}
+		<link rel="icon" href={emojiFavicon(live.icon)} />
+	{/if}
 </svelte:head>
 
 <p class="status" data-status-line>
