@@ -3,7 +3,8 @@ A page's history (D-007, D-019): every edit is kept forever, and the history rea
 closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;
 nothing here deletes, and only the maintainer's command-line tool ever shortens a history (D-002). A version is
 named by the number of its last edit, and any edit number of the history reads as the page right after that edit.
-A page in the trash reads too: the trash links straight to what it holds (D-012).
+A page in the trash reads too: the trash links straight to what it holds (D-012). A restore brings the page
+back as one new edit and removes nothing.
 """
 type HistoryService @service @version(n: 1) @auth(require: session) {
     "The page's versions, newest first, at most fifty at a time: pass an answer's `next` as `before` to read the older ones."
@@ -23,6 +24,12 @@ type HistoryService @service @version(n: 1) @auth(require: session) {
         @mutation
         @rpc(path: "/api/pages/page/version/name/set")
         @throws(codes: ["not_found", "page_trashed", "version_name_too_long"])
+
+    "Bring the page back to how it read right after edit `seq`, as one new edit by the caller that everyone on the page receives: a version of its own, marked as a restore, whatever its size. Nothing is removed from the history; to go back, restore the version before it. `changed` is false when the page already read so; then nothing is stored. A page in the trash is refused: restore it from the trash first."
+    restore(input: PageVersionRestoreInput!): PageVersionRestored!
+        @mutation
+        @rpc(path: "/api/pages/page/version/restore")
+        @throws(codes: ["not_found", "page_trashed"])
 }
 
 """One answer of the version list."""
@@ -101,4 +108,19 @@ input PageVersionSetNameInput {
 
     "The name; absent or blank clears it."
     name: String
+}
+
+"How to restore a page to one of its edits."
+input PageVersionRestoreInput {
+    "The page's id."
+    id: UUID!
+
+    "The edit number to restore to, from 1 to the page's newest edit."
+    seq: Int!
+}
+
+"""What a restore did."""
+type PageVersionRestored {
+    "True when an edit was stored; false when the page already read so and nothing was."
+    changed: Boolean!
 }

@@ -28,7 +28,8 @@ pub trait FromRequestContext: ::treat::rpc::server::ResolveContext {}
 /// closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;
 /// nothing here deletes, and only the maintainer's command-line tool ever shortens a history (D-002). A version is
 /// named by the number of its last edit, and any edit number of the history reads as the page right after that edit.
-/// A page in the trash reads too: the trash links straight to what it holds (D-012).
+/// A page in the trash reads too: the trash links straight to what it holds (D-012). A restore brings the page
+/// back as one new edit and removes nothing.
 #[::async_trait::async_trait]
 pub trait HistoryServiceService: Clone + Send + Sync + 'static {
     /// The caller, resolved from the request before a guarded operation runs.
@@ -43,6 +44,9 @@ pub trait HistoryServiceService: Clone + Send + Sync + 'static {
     /// The page's versions, newest first, at most fifty at a time: pass an answer's `next` as `before` to read the older ones.
     async fn list(&self, ctx: &Self::Ctx, input: PageVersionListInput) -> Result<::treat::ApiResponse<PageVersions>, ::treat::ApiError<HistoryServiceListCodes>>;
 
+    /// Bring the page back to how it read right after edit `seq`, as one new edit by the caller that everyone on the page receives: a version of its own, marked as a restore, whatever its size. Nothing is removed from the history; to go back, restore the version before it. `changed` is false when the page already read so; then nothing is stored. A page in the trash is refused: restore it from the trash first.
+    async fn restore(&self, ctx: &Self::Ctx, input: PageVersionRestoreInput) -> Result<::treat::ApiResponse<PageVersionRestored>, ::treat::ApiError<HistoryServiceRestoreCodes>>;
+
     /// Give the version holding edit `seq` a name, rename it, or clear its name (`name` absent or blank). Naming closes the version: the next edit opens a new one; clearing keeps it closed. The name is folded and trimmed as a title's copy is, and holds at most one hundred characters. A page in the trash is `page_trashed`: its history reads but does not change.
     async fn set_name(&self, ctx: &Self::Ctx, input: PageVersionSetNameInput) -> Result<::treat::ApiResponse<PageVersion>, ::treat::ApiError<HistoryServiceSetNameCodes>>;
 }
@@ -52,6 +56,7 @@ pub fn history_service_router<S: HistoryServiceService>(service: S) -> ::axum::R
     ::axum::Router::new()
         .route("/v1/api/pages/page/version/get", ::axum::routing::post(history_service_get::<S>))
         .route("/v1/api/pages/page/version/list", ::axum::routing::post(history_service_list::<S>))
+        .route("/v1/api/pages/page/version/restore", ::axum::routing::post(history_service_restore::<S>))
         .route("/v1/api/pages/page/version/name/set", ::axum::routing::post(history_service_set_name::<S>))
         .with_state(service)
 }
@@ -65,6 +70,12 @@ async fn history_service_get<S: HistoryServiceService>(::axum::extract::State(se
 async fn history_service_list<S: HistoryServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.list(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn history_service_restore<S: HistoryServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.restore(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

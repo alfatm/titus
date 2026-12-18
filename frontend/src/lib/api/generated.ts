@@ -145,6 +145,20 @@ export interface PageVersionListInput {
   before?: number | null
 }
 
+/** How to restore a page to one of its edits. */
+export interface PageVersionRestoreInput {
+  /** The page's id. */
+  id: string
+  /** The edit number to restore to, from 1 to the page's newest edit. */
+  seq: number
+}
+
+/** What a restore did. */
+export interface PageVersionRestored {
+  /** True when an edit was stored; false when the page already read so and nothing was. */
+  changed: boolean
+}
+
 /** How to name a version. */
 export interface PageVersionSetNameInput {
   /** The page's id. */
@@ -845,7 +859,8 @@ function syntheticError(status: number): RpcErrorItem {
  * closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;
  * nothing here deletes, and only the maintainer's command-line tool ever shortens a history (D-002). A version is
  * named by the number of its last edit, and any edit number of the history reads as the page right after that edit.
- * A page in the trash reads too: the trash links straight to what it holds (D-012).
+ * A page in the trash reads too: the trash links straight to what it holds (D-012). A restore brings the page
+ * back as one new edit and removes nothing.
  */
 export function createHistoryServiceOperations(client: RpcClient) {
   return {
@@ -855,6 +870,9 @@ export function createHistoryServiceOperations(client: RpcClient) {
     /** The page's versions, newest first, at most fifty at a time: pass an answer's `next` as `before` to read the older ones. */
     list: (input: PageVersionListInput, options?: RpcCallOptions): globalThis.Promise<PageVersions> =>
       client.call<PageVersions>('/v1/api/pages/page/version/list', input, options),
+    /** Bring the page back to how it read right after edit `seq`, as one new edit by the caller that everyone on the page receives: a version of its own, marked as a restore, whatever its size. Nothing is removed from the history; to go back, restore the version before it. `changed` is false when the page already read so; then nothing is stored. A page in the trash is refused: restore it from the trash first. */
+    restore: (input: PageVersionRestoreInput, options?: RpcCallOptions): globalThis.Promise<PageVersionRestored> =>
+      client.call<PageVersionRestored>('/v1/api/pages/page/version/restore', input, options),
     /** Give the version holding edit `seq` a name, rename it, or clear its name (`name` absent or blank). Naming closes the version: the next edit opens a new one; clearing keeps it closed. The name is folded and trimmed as a title's copy is, and holds at most one hundred characters. A page in the trash is `page_trashed`: its history reads but does not change. */
     setName: (input: PageVersionSetNameInput, options?: RpcCallOptions): globalThis.Promise<PageVersion> =>
       client.call<PageVersion>('/v1/api/pages/page/version/name/set', input, options),
@@ -955,6 +973,7 @@ export function createApi(client: RpcClient) {
     historyservice: {
       get: (input: PageVersionGetInput) => queryKey('historyservice', 'get', input),
       list: (input: PageVersionListInput) => queryKey('historyservice', 'list', input),
+      restore: (input: PageVersionRestoreInput) => queryKey('historyservice', 'restore', input),
       setName: (input: PageVersionSetNameInput) => queryKey('historyservice', 'setName', input),
     },
     instanceservice: {
@@ -989,6 +1008,14 @@ export function createApi(client: RpcClient) {
         queryOptions: (input: PageVersionListInput): QueryOptionsResult<PageVersions> => ({
           queryKey: keys.historyservice.list(input),
           queryFn: ({ signal }) => ops.historyservice.list(input, { signal }),
+        }),
+      },
+      restore: {
+        call: ops.historyservice.restore,
+        queryKey: keys.historyservice.restore,
+        mutationOptions: (): MutationOptionsResult<PageVersionRestoreInput, PageVersionRestored> => ({
+          mutationKey: ['historyservice', 'restore'],
+          mutationFn: (input: PageVersionRestoreInput) => ops.historyservice.restore(input),
         }),
       },
       setName: {
@@ -1088,6 +1115,7 @@ export const operationKeys = {
   historyservice: {
     get: ['historyservice', 'get'] as const,
     list: ['historyservice', 'list'] as const,
+    restore: ['historyservice', 'restore'] as const,
     setName: ['historyservice', 'setName'] as const,
   },
   instanceservice: {
