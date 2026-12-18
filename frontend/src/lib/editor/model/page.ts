@@ -190,13 +190,15 @@ export class PageModel {
 		return typeof v === 'string' && v !== '' ? v : null;
 	}
 
-	/** Set the page's icon, trimmed; null or blank clears it. An icon longer than `ICON_MAX_BYTES` bytes of UTF-8
-	 * is refused: nothing is written and the answer is false. One transaction with the `LOCAL` origin; setting
-	 * the icon it already has writes nothing. */
+	/** Set the page's icon, trimmed; null or blank clears it. An icon longer than `ICON_MAX_BYTES` bytes of UTF-8,
+	 * or one holding a control character, is refused — the tree's copy would drop it, and the page and the
+	 * sidebar would disagree: nothing is written and the answer is false. One transaction with the `LOCAL`
+	 * origin; setting the icon it already has writes nothing. */
 	setIcon(icon: string | null): boolean {
 		const trimmed = icon === null ? '' : icon.trim();
 		const bytes = new TextEncoder().encode(trimmed).length;
-		if (trimmed !== '' && bytes > ICON_MAX_BYTES) return false;
+		const control = /\p{Cc}/u.test(trimmed);
+		if (bytes > ICON_MAX_BYTES || control) return false;
 		// the state asked for is the state had: nothing to write, nothing to tell the peers
 		const current = this.icon();
 		if (trimmed === '' ? current === null : current === trimmed) return true;

@@ -187,6 +187,16 @@ describe('PageUndo steps and carets', () => {
 		expect(model.title()).toBe('');
 	});
 
+	it('tracks an icon set made outside any structural step', () => {
+		// the mutation: `setIcon` writing with no `LOCAL` origin — the undo would never see it
+		const { model } = freshPage();
+		const undo = new PageUndo(model);
+		model.setIcon('🔥');
+		expect(undo.canUndo()).toBe(true);
+		undo.undo();
+		expect(model.icon()).toBeNull();
+	});
+
 	it('undoes an icon set as one step and never takes back a peer\'s icon', () => {
 		// the mutation: the `page` map left out of the undo scope (there is nothing to undo) or remote
 		// changes tracked (the undo would take the peer's icon back too)

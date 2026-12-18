@@ -872,8 +872,18 @@ describe('icon', () => {
 			updates++;
 		});
 		expect(model.setIcon(crabs(17))).toBe(false); // 68 bytes
+		expect(model.setIcon(crabs(16) + 'a')).toBe(false); // 65 bytes: one past the limit
 		expect(updates).toBe(0);
 		expect(model.icon()).toBe('old');
+	});
+
+	it('refuses an icon holding a control character, which the tree\'s copy would drop', () => {
+		// the mutation: control characters let through — the page would show an icon the sidebar never does
+		const { model } = freshPage();
+		model.setIcon('🌿');
+		expect(model.setIcon('a\u0007b')).toBe(false);
+		expect(model.setIcon('a\nb')).toBe(false);
+		expect(model.icon()).toBe('🌿');
 	});
 
 	it('reads a peer\'s non-string icon as null', () => {
