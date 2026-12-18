@@ -299,6 +299,40 @@ impl<S: ObjectStore> PgJournal<S> {
         Ok(versions)
     }
 
+    /// Names the version of `page` that holds edit `seq`, renames it, or clears its name (`name` `None`), as
+    /// `by`; answers the version as the list reads it, or `None` when the history holds no edit `seq`. A name
+    /// closes the version: the next edit opens a new one. Clearing keeps it closed. The name arrives checked
+    /// (the API folds and limits it); the table refuses an empty one or one past 100 characters.
+    pub async fn name_version(
+        &self,
+        page: PageId,
+        seq: i64,
+        name: Option<&str>,
+        by: UserId,
+    ) -> erris::Result<Option<Version>> {
+        let last: Option<i64> = sqlx::query_scalar(NAME_VERSION)
+            .bind(page.0)
+            .bind(seq)
+            .bind(name)
+            .bind(by.0)
+            .fetch_optional(&self.pool)
+            .await?;
+        let Some(last) = last else {
+            return Ok(None);
+        };
+        // The version the update named ends at `last`; the list reads it as the newest version ending before
+        // `last + 1`, and the runs partition the history, so that newest one is the version just named.
+        let before = last.checked_add(1).ok_or_report(format_args!(
+            "page {page}: the version ending at edit {last} is at the last number bigint holds"
+        ))?;
+        let found = self.versions(page, Some(before), 1).await?;
+        let version = found
+            .into_iter()
+            .next()
+            .ok_or_report(format_args!("page {page}: the version ending at edit {last} the name just wrote is gone"))?;
+        Ok(Some(version))
+    }
+
     /// The page's segment index and unsealed rows as of one snapshot, and the history they describe: every
     /// update oldest first through `through` when it is given — a load may stop at an edit — the whole
     /// history when it is `None`, or the [`Error`] naming why the history cannot be answered that far.
@@ -533,6 +567,22 @@ const OPEN_VERSION: &str = "
     SELECT $1, $2, $2, e.at, e.at, ARRAY[$3::uuid], $4::bigint
     FROM edits e
     WHERE e.page_id = $1 AND e.seq = $2
+";
+
+/// Gives the version holding edit `$2` the name `$3` by `$4`, or clears it when `$3` is NULL; a name closes the
+/// version, a clear leaves `closed` as it is. Answers the version's last edit, or no row.
+///
+/// A name and an edit racing for the same row are serialised by the row lock: a name that commits first makes
+/// `EXTEND_VERSION` find the version closed (the edit opens a new one); an edit that commits first is inside
+/// the version the name then covers.
+const NAME_VERSION: &str = "
+    UPDATE versions
+    SET name     = $3::text,
+        named_by = CASE WHEN $3::text IS NULL THEN NULL ELSE $4::uuid END,
+        named_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END,
+        closed   = closed OR $3::text IS NOT NULL
+    WHERE page_id = $1 AND first_seq <= $2 AND last_seq >= $2
+    RETURNING last_seq
 ";
 
 /// The page's versions, newest first: the runs' bounds, their times in milliseconds since the epoch, the
