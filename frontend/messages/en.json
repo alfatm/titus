@@ -72,6 +72,10 @@
 
 	"toast_link_copied": "Copied link to page.",
 	"toast_block_link_copied": "Copied link to block.",
+	"toast_moved_to": "Moved to “{title}”",
+	"toast_move_gone": "The page is no longer there.",
+	"toast_move_too_large": "Too much to move at once.",
+	"toast_move_failed": "Couldn't move the blocks.",
 	"toast_copy_failed": "Couldn't copy.",
 	"toast_trashed_one": "Moved “{title}” to trash",
 	"toast_trashed_more": "Moved “{title}” and {n} more to trash",
@@ -131,6 +135,12 @@
 	"block_section_actions": "Actions",
 	"toggles_expanded_all": "Expanded all toggles",
 	"toggles_collapsed_all": "Collapsed all toggles",
+	"block_move_to": "Move to",
+	"block_move_to_hint": "To another page",
+	"move_to_section": "Move block to",
+	"move_to_placeholder": "Search for a page to move to",
+	"move_to_label": "Page to move to",
+	"move_to_none": "No pages to move to",
 
 	"gutter_add": "Click: add a block below\nAlt+click: add above",
 	"gutter_handle": "Drag to move\nClick to open menu",
