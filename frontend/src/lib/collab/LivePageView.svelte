@@ -25,7 +25,7 @@
 	import { revealBlock } from '#lib/editor/reveal';
 	import PageHistory from '#lib/history/PageHistory.svelte';
 	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
-	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
+	import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { copyText } from '#lib/ui/clipboard';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { toast } from '#lib/ui/toast.svelte';
@@ -48,7 +48,8 @@
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects (a `reconnect()` that does nothing unless the page stopped
-	// `signed-out`) once the member is signed in again. Both answers are released when the view is destroyed.
+	// `signed-out`) once the member is signed in again. The page's own Reconnect asks the gate, which resends
+	// only to the same member. All answers are released when the view is destroyed.
 	const releaseUnsaved = holdUnsaved(() => live.unsaved());
 	const releaseSignedIn = onSignedInAgain(() => live.reconnect());
 
@@ -195,7 +196,7 @@
 	<span role="status">{#if alarm}{statusLine(live.status)}{/if}</span>
 	{#if live.status.kind === 'signed-out'}
 		<a class="sign-in" href={signInHref} target="_blank" rel="noopener">{m.signin_button()}</a>
-		<button class="reconnect" type="button" onclick={() => live.reconnect()}>{m.page_reconnect()}</button>
+		<button class="reconnect" type="button" onclick={() => askAgain()}>{m.page_reconnect()}</button>
 	{/if}
 </p>
 

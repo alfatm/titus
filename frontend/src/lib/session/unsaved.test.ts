@@ -3,7 +3,7 @@
  * about the member signing in again. Plain module state, so the tests release everything they register.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { anyUnsaved, holdUnsaved, onSignedInAgain, signedInAgain } from './unsaved';
+import { anyUnsaved, askAgain, holdUnsaved, onAskAgain, onSignedInAgain, signedInAgain } from './unsaved';
 
 const releases: Array<() => void> = [];
 
@@ -51,6 +51,21 @@ describe('unsaved registry', () => {
 		releaseGone();
 
 		signedInAgain();
+		expect(calls).toEqual(['first', 'second']);
+	});
+
+	it('askAgain calls each registered asker once, and none after release', () => {
+		// Mutation: a released asker still called (a closed page keeps asking the gate), or an asker called
+		// twice (one Reconnect click asks `whoami` twice).
+		const calls: string[] = [];
+		const releaseFirst = onAskAgain(() => calls.push('first'));
+		releases.push(releaseFirst);
+		const releaseSecond = onAskAgain(() => calls.push('second'));
+		releases.push(releaseSecond);
+		const releaseGone = onAskAgain(() => calls.push('gone'));
+		releaseGone();
+
+		askAgain();
 		expect(calls).toEqual(['first', 'second']);
 	});
 });

@@ -11,7 +11,7 @@ import * as Y from 'yjs';
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import * as m from '#lib/paraglide/messages.js';
 import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
-import { anyUnsaved } from '#lib/session/unsaved';
+import { anyUnsaved, onAskAgain, signedInAgain } from '#lib/session/unsaved';
 import { openDocument } from './open-document.svelte';
 import { openTitle } from './open-title.svelte';
 import LivePageView from './LivePageView.svelte';
@@ -160,6 +160,8 @@ describe('the open page', () => {
 		// Mutations caught: the editor bound to `synced` alone — every drop then takes the page away
 		// from someone mid-edit; the link missing its `return_to`, target or rel (sign-in would not
 		// come back, or the new tab could reach the opener); and a button that opens no socket.
+		// The click goes through a stand-in for the session gate: Reconnect asks the gate, and this
+		// stand-in answers by telling the pages again, as the real gate does once the same member is back.
 		const gone = mountView({ roomText: 'x', roomTitle: 'T' });
 		const first = gone.last();
 		first.serverOpen();
@@ -188,8 +190,13 @@ describe('the open page', () => {
 		const button = line.querySelector('button');
 		expect(button).not.toBeNull();
 		expect(button?.textContent).toBe(m.page_reconnect());
-		button?.click();
-		expect(out.sockets.length).toBe(2); // the reconnect opens a new socket over the same page
+		const releaseGate = onAskAgain(() => signedInAgain()); // the stand-in gate named above
+		try {
+			button?.click();
+			expect(out.sockets.length).toBe(2); // the reconnect opens a new socket over the same page
+		} finally {
+			releaseGate();
+		}
 	});
 
 	it('leaving warns only with something unsaved, and never for a move within the page', async () => {
