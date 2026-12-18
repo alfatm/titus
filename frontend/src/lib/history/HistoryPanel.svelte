@@ -1,9 +1,10 @@
 <!--
 	@component
 	offidia's history panel (`openHistory`) as a modal dialog: the version list at the right (Notion and
-	Google Docs, where offidia puts it left), grouped by day, paged with `next`; the selected version at
-	the left; the list's keys are the menu kit's (D-016). Mounted only while shown: each opening loads
-	the list afresh; it calls `onClose` once its closing has finished.
+	Google Docs, where offidia puts it left), grouped by day, paged with `next`; the preview box at the
+	left draws the selected version read-only (lane H11c); the list's keys are the menu kit's (D-016).
+	Mounted only while shown: each opening loads the list afresh; it calls `onClose` once its closing has
+	finished.
 -->
 <script lang="ts">
 	import { X } from '@lucide/svelte';
@@ -15,6 +16,7 @@
 	import { groupByDay, headLines, historyApi, rowLines } from './history';
 	import type { HistoryApi } from './history';
 	import { toast } from '#lib/ui/toast.svelte';
+	import VersionView from './VersionView.svelte';
 
 	let {
 		id,
@@ -143,7 +145,11 @@
 				{#if chosen !== undefined}
 					{@const head = headLines(chosen, versions, now, locale)}
 					<div class="hist-head" data-hist-head><b>{head.main}</b><small>{head.sub}</small></div>
-					<div class="hist-prev" data-hist-prev></div>
+					<div class="hist-prev" data-hist-prev>
+						{#key chosen.seq}
+							<VersionView {id} seq={chosen.seq} {api} />
+						{/key}
+					</div>
 				{/if}
 			</div>
 			<div class="hist-side">

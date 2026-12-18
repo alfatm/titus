@@ -8,10 +8,12 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
 import { mount, unmount } from 'svelte';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
+import { PageModel } from '#lib/editor/model/page';
 import type { PageVersion, PageVersions } from '#lib/api/generated';
 import type { HistoryApi } from './history';
 import { headLines, versionStamp } from './history';
@@ -212,6 +214,54 @@ describe('the history panel', () => {
 		expect(headEl()).toBeNull();
 	});
 
+	it('shows the selected version read-only, fetched once the selection settles', async () => {
+		// Catches: the preview not keyed by the selection; every row crossed fetched.
+		const now = new Date();
+		const day = (back: number, hour: number): Date =>
+			new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, hour, 0);
+		const vs = [
+			version(4, 4, day(0, 14)),
+			version(3, 3, day(0, 12)),
+			version(2, 2, day(0, 10)),
+			version(1, 1, day(1, 11))
+		];
+		const list = vi.fn().mockResolvedValue({ versions: vs });
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: versionUpdate('V' + input.seq)
+		}));
+		onClose = vi.fn();
+		app = mount(HistoryPanel, {
+			target: document.body,
+			props: { id: 'p1', title: 'Plan', api: { list, get, setName: vi.fn(), restore: vi.fn() }, onClose }
+		});
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		const prev = (): HTMLElement | null => document.querySelector<HTMLElement>('.hist-prev');
+		const prevTitle = (): string | undefined =>
+			prev()?.querySelector<HTMLElement>('[data-edit="title"]')?.textContent ?? undefined;
+		const fetchedSeqs = (): number[] => get.mock.calls.map((call) => (call[0] as { seq: number }).seq);
+
+		// The newest row's version arrives after the settle and is drawn read-only in the preview box.
+		expect(get).not.toHaveBeenCalled();
+		await expect.poll(() => prevTitle()).toBe('V4');
+		expect(get.mock.calls[0]?.[0]).toEqual({ id: 'p1', seq: 4 });
+		expect(prev()?.querySelector('[data-edit="title"]')?.getAttribute('contenteditable')).toBe('false');
+		expect(prev()?.querySelector('.blk')).not.toBeNull();
+		expect(get).toHaveBeenCalledTimes(1);
+
+		// The selection moves: the new row's version comes after a settle of its own.
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.poll(() => selectedRow()).toBe(1);
+		await expect.poll(() => prevTitle()).toBe('V3');
+
+		// Rows crossed inside one settle are never fetched: only the last row reached is.
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+		await expect.poll(() => selectedRow()).toBe(3);
+		await expect.poll(() => prevTitle()).toBe('V1');
+		await wait(250);
+		expect(fetchedSeqs().filter((seq) => seq === 2)).toHaveLength(0);
+	});
+
 	it('closes by Escape and by the button, calling onClose once', async () => {
 		// Catches: `onClose` called on open, or twice.
 		const list = vi.fn().mockResolvedValue({ versions: fixture() });
@@ -237,6 +287,19 @@ describe('the history panel', () => {
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 });
+
+/** A version's update, base64 as `get` sends it: a page titled `title` with one paragraph. */
+function versionUpdate(title: string): string {
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	model.setTitle(title);
+	model.insert({}, [{ type: 'p', html: 'Before', indent: 0 }]);
+	const state = Y.encodeStateAsUpdate(doc);
+	doc.destroy();
+	let raw = '';
+	for (const byte of state) raw += String.fromCharCode(byte);
+	return btoa(raw);
+}
 
 /** The `ended_at` of the fixture's version with this `seq`, in the local zone. */
 function dated(seq: number): string {
