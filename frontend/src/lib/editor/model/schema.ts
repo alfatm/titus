@@ -85,7 +85,8 @@ export interface BlockView {
 	name?: string;
 	size?: number;
 	width?: number;
-	align?: 'center' | 'right';
+	/** The block's side; absent means centred. */
+	align?: 'left' | 'right';
 	page?: string;
 }
 

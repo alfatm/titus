@@ -127,6 +127,10 @@
 	"editor_hint_image": "Изображение",
 	"editor_hint_file": "Файл",
 	"editor_hint_page": "Страница",
+	"media_size_b": "{n} Б",
+	"media_size_kb": "{n} КБ",
+	"media_size_mb": "{n} МБ",
+	"media_size_gb": "{n} ГБ",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",

@@ -127,6 +127,10 @@
 	"editor_hint_image": "Image",
 	"editor_hint_file": "File",
 	"editor_hint_page": "Page",
+	"media_size_b": "{n} B",
+	"media_size_kb": "{n} KB",
+	"media_size_mb": "{n} MB",
+	"media_size_gb": "{n} GB",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",

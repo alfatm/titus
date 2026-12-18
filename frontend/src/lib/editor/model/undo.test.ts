@@ -215,4 +215,21 @@ describe('PageUndo steps and carets', () => {
 		expect(model.icon()).toBe('🌿');
 		expect(undo.canUndo()).toBe(false); // exactly one step: the peer's set was never tracked
 	});
+
+	it('removes a picture whole on the first undo: the upload filling it is no step of its own', () => {
+		// the mutation: the upload written with `LOCAL` — it becomes its own step, and the first undo
+		// only empties the block instead of taking it away
+		const { model } = freshPage();
+		const undo = new PageUndo(model);
+		let id = '';
+		undo.structural(null, () => {
+			[id] = model.insert({}, [{ type: 'image', indent: 0 }]);
+		});
+		const src = 'asset:' + 'a'.repeat(64);
+		expect(model.attachAsset(id, 'image', { src })).toBe('written');
+		expect(undo.undo()).toBeNull();
+		expect(model.block(id)).toBeUndefined(); // gone whole, not emptied
+		expect(undo.redo()).toBeNull();
+		expect(model.block(id)?.src).toBe(src); // and back with its upload
+	});
 });
