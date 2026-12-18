@@ -106,6 +106,36 @@ async fn edits_in_a_burst_are_one_version() -> erris::Result<()> {
     Ok(())
 }
 
+/// An edit that extends a version moves its end to the edit's own time, so the next pause is measured from
+/// the last edit, not from an older one: steady typing stays one version.
+///
+/// Mutation this catches: `last_at = e.at` dropped from `EXTEND_VERSION` (a pause would be measured from
+/// the version's first edit, and steady typing would split into a new version every 2 minutes).
+#[tokio::test]
+#[ignore = "database"]
+async fn an_extending_edit_moves_the_version_end() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
+    let page = PageId::generate();
+    be::ok!(journal.append(page, author, &blob(1, 4), EditMeta::default()).await, "the first append answers")?;
+    be::ok!(age(pool, page, 1, 1).await, "ageing the version")?;
+    be::ok!(journal.append(page, author, &blob(2, 4), EditMeta::default()).await, "the second append answers")?;
+    let ends_at_edit: bool = be::ok!(
+        sqlx::query_scalar(
+            "SELECT v.last_at = e.at FROM versions v JOIN edits e ON e.page_id = v.page_id AND e.seq = 2 \
+             WHERE v.page_id = $1 AND v.last_seq = 2",
+        )
+        .bind(page.0)
+        .fetch_one(pool)
+        .await,
+        "reading the version's end"
+    )?;
+    be::sure!(ends_at_edit, "the version ends at the time of the edit that extended it")?;
+    Ok(())
+}
+
 /// Two members editing in one burst share the one version, each named once, in the order of their first
 /// edit in it: `(1, 3, [a, b], None)` for a, b, a.
 ///
