@@ -1,9 +1,11 @@
 import { cleanup, render } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import QueryClientWrapper from '#lib/test-support/QueryClientWrapper.svelte';
 import { closeSearch, searchDialog } from '#lib/search/search-dialog.svelte';
+import { menuState } from '#lib/ui/menu-state.svelte';
 import Shell from './Shell.svelte';
+import { offerPageMenu } from './page-menu.svelte';
 import { sidebar } from './sidebar.svelte';
 import { theme } from '#lib/theme/theme.svelte';
 
@@ -105,5 +107,36 @@ describe('Shell hosts', () => {
 		// the region standing is what is pinned here; the toast itself is ToastHost's browser test.)
 		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
 		expect(document.querySelector('.toast-region')).not.toBeNull();
+	});
+
+	it('shows ⋯ only while a page offers entries, and builds them at the click', async () => {
+		// Mutation caught: the entries built at offer time (they would read the page as it stood then,
+		// not as it is at the click); the button shown without an offer.
+		// jsdom has no `scrollIntoView`, which the SDK's popup calls when it focuses the first row of the
+		// menu the shell's own MenuHost opens here.
+		Element.prototype.scrollIntoView = () => {};
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		expect(container.querySelector('[data-page-more]')).toBeNull();
+
+		const builder = vi.fn(() => [{ label: 'Version history' }]);
+		const release = offerPageMenu(builder);
+		try {
+			await tick();
+			const more = container.querySelector<HTMLElement>('[data-page-more]');
+			expect(more).not.toBeNull();
+			expect(more?.getAttribute('aria-label')).toBe('More');
+			expect(builder).not.toHaveBeenCalled();
+
+			more?.click();
+			await tick();
+			expect(builder).toHaveBeenCalledTimes(1);
+			expect(menuState.entries).toEqual([{ label: 'Version history' }]);
+			expect(menuState.anchor).toBe(more);
+		} finally {
+			// The test's own cleanup: no other test may see the offer.
+			release();
+			await tick();
+		}
+		expect(container.querySelector('[data-page-more]')).toBeNull();
 	});
 });

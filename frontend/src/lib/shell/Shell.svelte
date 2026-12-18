@@ -10,10 +10,11 @@
 
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
 	The shell also holds the app's one menu, its one toast and its one search dialog, whose hosts stand outside
-	the frame they open over.
+	the frame they open over. The topbar's right end holds the open page's ⋯ menu, and only while a page offers
+	one.
 -->
 <script lang="ts">
-	import { PanelLeft } from '@lucide/svelte';
+	import { Ellipsis, PanelLeft } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
@@ -21,9 +22,11 @@
 	import { openSearch } from '#lib/search/search-dialog.svelte';
 	import SearchDialog from '#lib/search/SearchDialog.svelte';
 	import { theme } from '#lib/theme/theme.svelte';
+	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import MenuHost from '#lib/ui/MenuHost.svelte';
 	import ToastHost from '#lib/ui/ToastHost.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import { pageMenu } from './page-menu.svelte';
 	import { sidebar } from './sidebar.svelte';
 
 	let { children }: { children: Snippet } = $props();
@@ -64,6 +67,14 @@
 			theme.toggle();
 		}
 	}
+
+	/** The topbar's ⋯: the open page's entries, built now, under the button. */
+	function openPageMenu(event: MouseEvent): void {
+		const entries = pageMenu.entries;
+		const anchor = event.currentTarget;
+		if (entries === null || !(anchor instanceof HTMLElement)) return;
+		openMenu(anchor, entries());
+	}
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
@@ -84,6 +95,18 @@
 			>
 				<PanelLeft size={18} />
 			</Button>
+			{#if pageMenu.entries !== null}
+				<Button
+					class="ml-auto grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--fg)] hover:bg-[color:var(--hover)]"
+					onclick={openPageMenu}
+					title={m.shell_page_more()}
+					aria-label={m.shell_page_more()}
+					aria-haspopup="menu"
+					data-page-more
+				>
+					<Ellipsis size={18} />
+				</Button>
+			{/if}
 		</div>
 		<div class="scroller">
 			{@render children()}
