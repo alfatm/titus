@@ -348,6 +348,23 @@ pub struct PageVersions {
     pub next: Option<i32>,
 }
 
+/// How many Recent pages to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RecentListInput {
+    /// How many pages to answer, one to fifty; absent means thirty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i32>,
+}
+
+/// A page in the caller's Recent list.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RecentPage {
+    /// The page, as the tree shows it.
+    pub page: Page,
+    /// When the caller last opened it, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
+    pub opened_at: String,
+}
+
 /// One part of a snippet.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct SnippetPart {
@@ -482,6 +499,14 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `RecentService.list` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    RecentServiceListCodes := {
+        #[code("limit_out_of_range")] LimitOutOfRange,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `SessionService.whoami` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -600,6 +625,13 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/page/version/restore",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "recentservice_list",
+            method: "POST",
+            path: "/v1/api/pages/recent",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {

@@ -3,7 +3,8 @@
 //! Before the upgrade the handshake answers in plain HTTP, in this order: the shared cross-site gate
 //! ([`crate::auth_routes::cross_site`], `403`), the session cookie (`401`, or `503` when the session store
 //! cannot answer — a member is never bounced by an outage, D-010), a page id that parses (`404`), and the
-//! page's standing (`404` missing, `409` trashed, `503` unreadable). After it, the project's first rule owns
+//! page's standing (`404` missing, `409` trashed, `503` unreadable). A handshake that passes them notes the
+//! page in the member's Recent (D-015); a failure to note it refuses nothing. After it, the project's first rule owns
 //! the connection: an edit is acknowledged (`Stored`) only once the journal has stored it (D-008), and what
 //! the server cannot do it refuses by closing, never by guessing. The close codes and what the client does
 //! at each are the wire module's tables.
@@ -140,6 +141,12 @@ async fn collab(
             return caller::refusal(StatusCode::SERVICE_UNAVAILABLE, "internal_error", "the page could not be read")
                 .into_response();
         }
+    }
+    // Recent (D-015): the member opened this page. A convenience list never costs the member the page, so a
+    // failed write is a line in the log and the socket opens all the same.
+    let noted = pages::recent::note_opened(&state.pool, member.id, page).await.into_std();
+    if let Err(report) = noted {
+        tracing::warn!(page = %page, error = ?report, "collab: the open could not be noted in Recent");
     }
     // A tag byte plus the largest edit the room will take: a bigger message ends at the WebSocket layer,
     // closed `1009`, before the room ever sees it.

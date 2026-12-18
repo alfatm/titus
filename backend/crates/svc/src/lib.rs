@@ -30,6 +30,9 @@ mod pages;
 mod pages_db_tests;
 #[cfg(test)]
 mod pages_tests;
+mod recent;
+#[cfg(test)]
+mod recent_db_tests;
 mod session;
 #[cfg(test)]
 mod session_db_tests;
@@ -45,6 +48,7 @@ use generated_api::generated::{
     history_service_router,
     instance_service_router,
     pages_service_router,
+    recent_service_router,
     session_service_router,
 };
 use sqlx::PgPool;
@@ -81,6 +85,7 @@ pub fn router(state: State) -> Router {
         .merge(instance_service_router(instance::Instance))
         .merge(pages_service_router(pages::Pages::new(state.pool.clone())))
         .merge(history_service_router(history::History::new(state.pool.clone(), Arc::clone(&state.rooms))))
+        .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
         .merge(session_service_router(session::Session))
         .merge(auth_routes::router(state.clone()))
         .merge(collab_route::router(state.clone()))

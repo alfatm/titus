@@ -208,6 +208,33 @@ async fn pages_service_tree<S: PagesServiceService>(::axum::extract::State(servi
     Ok(Rt::respond(result))
 }
 
+/// Each member's Recent pages (D-015): the pages they opened, the latest first, the same list on every device. A page
+/// counts as opened when the member's editor connects to it; nothing here writes.
+#[::async_trait::async_trait]
+pub trait RecentServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored.
+    async fn list(&self, ctx: &Self::Ctx, input: RecentListInput) -> Result<::treat::ApiResponse<Vec<RecentPage>>, ::treat::ApiError<RecentServiceListCodes>>;
+}
+
+/// Axum router for the `RecentService` service.
+pub fn recent_service_router<S: RecentServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/pages/recent", ::axum::routing::post(recent_service_list::<S>))
+        .with_state(service)
+}
+
+async fn recent_service_list<S: RecentServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.list(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
 /// The caller's own session: who the sign-in behind a request belongs to. Session-guarded through and through —
 /// without a live session cookie not even this one answer is given (docs/API-STYLE.md).
 #[::async_trait::async_trait]

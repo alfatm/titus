@@ -154,20 +154,27 @@ members on one server.
 | What | In Titus |
 |---|---|
 | Favorites | each member's own, kept on the server, the same on every device |
-| Recent | kept in the browser: each device has its own list |
+| Recent | each member's own, kept on the server, the same on every device: a page goes to the front of the list each time the member opens it; a page in the trash, or under one, is left out, and returns to its place when restored |
 | Library | in the first version, as in offidia |
 | View mode and "Done" | none: a page is always open for editing |
 | Inbox, dates and reminders | after the first version, together |
 
 **Why:** a favourite one member marks is noise for the others, so it is personal, and a personal list belongs to
-the member, not to one browser. Recent pages are a trace of one screen and cost the server nothing in the browser.
-offidia's view mode protects an HTML file from stray writes; the server stores every edit and history restores any
-of them, so the mode would only add a click. Reminders need the server to know a time has come while nobody has the
-page open, which is work of its own. The cost: Recent does not follow a member to another device.
+the member, not to one browser. Recent is personal by the same rule: Notion, Confluence and Outline keep each
+member's recently visited pages on the server, so the list a member leaves on one device is the one the next shows.
+The server notes an open when the member's editor connects to the page, a connection it already checks, so no
+request is added and the page's document gets no second writer. offidia's view mode protects an HTML file from
+stray writes; the server stores every edit and history restores any of them, so the mode would only add a click.
+Reminders need the server to know a time has come while nobody has the page open, which is work of its own. The
+cost: every page open writes one row, rewritten in place, so the table holds at most one row per member and page;
+a page left open in a background tab moves to the front again when its connection rejoins after a restart or a
+dropped network.
 
 **Rejected:** favourites shared by the workspace, as offidia's shared document makes them (one member's mark would
-change everyone's sidebar); Recent on the server (a write on every page open for a convenience list); offidia's view
-and edit modes; the inbox in the first version without reminders behind it (nothing to show).
+change everyone's sidebar); Recent kept in the browser, as offidia and AFFiNE keep it (each device its own list,
+gone with the browser's storage); a call of its own the browser makes on each open (one more request for what the
+connection already tells the server); offidia's view and edit modes; the inbox in the first version without
+reminders behind it (nothing to show).
 
 ## D-018. Search finds words as offidia does, over the tree's titles and a block index kept behind the edits (2026-12-18)
 
