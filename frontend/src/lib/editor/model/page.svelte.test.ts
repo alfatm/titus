@@ -933,4 +933,50 @@ describe('blockData', () => {
 		expect(model.blockData([d])).toEqual([{ type: 'p', indent: 0, html: 'D' }]);
 		expect(model.blockData(['nope'])).toEqual([]);
 	});
+
+	it('brings every field `dataOf` copies back from `blockData` equal', () => {
+		// Mutations caught: any of `dataOf`'s three copy loops (the booleans, the strings, the numbers)
+		// removed — a field of the moved block would not reach the target page.
+		const { model } = freshPage();
+		const [x] = model.insert({}, [
+			{
+				type: 'p',
+				indent: 0,
+				html: 'All',
+				checked: true,
+				open: true,
+				toggle: true,
+				wrap: true,
+				lang: 'js',
+				icon: '🌿',
+				color: 'red',
+				src: 'https://example.dev/f.png',
+				name: 'f.png',
+				align: 'center',
+				page: 'PAGEID',
+				size: 1234,
+				width: 80
+			}
+		]);
+		expect(model.blockData([x])).toEqual([
+			{
+				type: 'p',
+				indent: 0,
+				html: 'All',
+				checked: true,
+				open: true,
+				toggle: true,
+				wrap: true,
+				lang: 'js',
+				icon: '🌿',
+				color: 'red',
+				src: 'https://example.dev/f.png',
+				name: 'f.png',
+				align: 'center',
+				page: 'PAGEID',
+				size: 1234,
+				width: 80
+			}
+		]);
+	});
 });

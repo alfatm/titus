@@ -12,6 +12,9 @@ export interface EditorNav {
 	pageId: string;
 	/** The pages around this one, or null: no move between pages. */
 	ops: PageOps | null;
+	/** False once this editor is destroyed: a call in flight answers to nothing then — no removal,
+	 * no undo step, no toast. */
+	alive(): boolean;
 	/** The block rendered just before (`-1`) or after (`1`) `id`, skipping blocks hidden under a closed
 	 * toggle; undefined at either end of the page. */
 	neighbor(id: string, dir: -1 | 1): string | undefined;

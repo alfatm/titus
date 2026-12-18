@@ -4,7 +4,7 @@
  * what a failed write leaves untouched, and where the row stands in the block menu. Each test names in a
  * comment the mutation it catches.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { isSection } from '#lib/ui/menu';
@@ -19,9 +19,13 @@ import { PageUndo } from './model/undo';
 import type { EditorNav } from './nav';
 import type { AppendResult, PageTarget } from './page-ops';
 
+/** The toasts are stubbed: what these tests pin is which word each answer shows. */
+const toastStub = vi.hoisted(() => vi.fn());
+vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
+
 /** The page of `block-actions.svelte.test.ts`: `a` p "A", `b` p "B", `c` p "C" indent 1, `d` p "D", over
- * the same fake nav — `ops` null until a test wires a fake in. */
-function page(): { model: PageModel; undo: PageUndo; ctx: ActionCtx; ids: string[] } {
+ * the same fake nav — `ops` null until a test wires a fake in, alive until `destroy` is called. */
+function page(): { model: PageModel; undo: PageUndo; ctx: ActionCtx; ids: string[]; destroy: () => void } {
 	const blocks: NewBlock[] = [
 		{ type: 'p', indent: 0, html: 'A' },
 		{ type: 'p', indent: 0, html: 'B' },
@@ -32,9 +36,11 @@ function page(): { model: PageModel; undo: PageUndo; ctx: ActionCtx; ids: string
 	const model = new PageModel(doc);
 	const ids = model.insert({}, blocks);
 	const undo = new PageUndo(model);
+	let alive = true;
 	const nav: EditorNav = {
 		pageId: 'P',
 		ops: null,
+		alive: () => alive,
 		neighbor: (id, dir) => {
 			const order = model.blocks();
 			const i = order.findIndex((b) => b.id === id);
@@ -44,7 +50,15 @@ function page(): { model: PageModel; undo: PageUndo; ctx: ActionCtx; ids: string
 		el: () => undefined,
 		focus: () => {}
 	};
-	return { model, undo, ctx: { model, undo, nav }, ids };
+	return {
+		model,
+		undo,
+		ctx: { model, undo, nav },
+		ids,
+		destroy: () => {
+			alive = false;
+		}
+	};
 }
 
 const target = (id: string, title = '', icon: string | null = null, parentTitle = ''): PageTarget => ({
@@ -72,6 +86,30 @@ function appendOps(
 	};
 	return { calls };
 }
+
+/** A fake `append` whose answer the test hands over at its own moment: the move waits until `settle`. */
+function heldOps(p: { model: PageModel; ctx: ActionCtx }): {
+	calls: Array<{ id: string; blocks: BlockData[]; live: string[] }>;
+	settle: (result: AppendResult) => void;
+} {
+	const calls: Array<{ id: string; blocks: BlockData[]; live: string[] }> = [];
+	let settle!: (result: AppendResult) => void;
+	const answer = new Promise<AppendResult>((resolve) => {
+		settle = resolve;
+	});
+	p.ctx.nav.ops = {
+		targets: async () => [],
+		append: async (id, blocks) => {
+			calls.push({ id, blocks, live: texts(p.model) });
+			return answer;
+		}
+	};
+	return { calls, settle };
+}
+
+beforeEach(() => {
+	toastStub.mockReset();
+});
 
 /** The rows' labels, the section headings left out. */
 const labels = (entries: MenuEntry[]): string[] =>
@@ -129,6 +167,7 @@ describe('the move', () => {
 		expect(calls[0]?.blocks).toEqual(expected);
 		expect(calls[0]?.live).toEqual(['A', 'B', 'C', 'D']); // the write goes first
 		expect(texts(p.model)).toEqual(['A', 'D']);
+		expect(toastStub).toHaveBeenCalledWith('Moved to “Target”');
 		expect(p.undo.undo()).toEqual({ caret: { id: a, offset: 1 } });
 		expect(texts(p.model)).toEqual(['A', 'B', 'C', 'D']); // one step brought both back
 		expect(p.undo.canUndo()).toBe(false);
@@ -143,6 +182,61 @@ describe('the move', () => {
 			expect(texts(p.model)).toEqual(['A', 'B', 'C', 'D']);
 			expect(p.undo.canUndo()).toBe(false);
 		}
+	});
+
+	it('copies a block that changed while the call ran: the copy toast, and the source stays', async () => {
+		// Mutations caught: the comparison of the sent blocks with the page dropped — the edit is
+		// removed with the block, and the mover is told nothing.
+		const p = page();
+		const { calls, settle } = heldOps(p);
+		const move = moveBlocks(p.ctx, [p.ids[1]], target('T', 'Target'), null);
+		p.model.setText(p.ids[1], 'typed meanwhile');
+		settle({ ok: true, count: 2 });
+		await move;
+		expect(calls.length).toBe(1);
+		expect(texts(p.model)).toEqual(['A', 'typed meanwhile', 'C', 'D']); // the source stands
+		expect(toastStub).toHaveBeenCalledWith(
+			'Copied to “Target”. The block changed meanwhile, so it stays here too.'
+		);
+		// the only step on the stack is the typing itself: undo takes the edit back and nothing else is left
+		p.undo.undo();
+		expect(texts(p.model)).toEqual(['A', 'B', 'C', 'D']);
+		expect(p.undo.canUndo()).toBe(false);
+	});
+
+	it('answers nothing when the editor was destroyed before the answer: no removal, no step, no toast', async () => {
+		// Mutations caught: the `alive` check dropped — a dead editor removes and toasts.
+		const p = page();
+		const { settle } = heldOps(p);
+		const move = moveBlocks(p.ctx, [p.ids[1]], target('T', 'Target'), null);
+		p.destroy();
+		settle({ ok: true, count: 2 });
+		await move;
+		expect(texts(p.model)).toEqual(['A', 'B', 'C', 'D']);
+		expect(p.undo.canUndo()).toBe(false);
+		expect(toastStub).not.toHaveBeenCalled();
+	});
+
+	it('moves one block once: the second *Move to* before the first answer writes nothing', async () => {
+		// Mutations caught: the in-flight set dropped — the same blocks land on the target twice.
+		const p = page();
+		const { calls, settle } = heldOps(p);
+		const first = moveBlocks(p.ctx, [p.ids[1]], target('T', 'Target'), null);
+		const second = moveBlocks(p.ctx, [p.ids[1]], target('T', 'Target'), null);
+		settle({ ok: true, count: 2 });
+		await Promise.all([first, second]);
+		expect(calls.length).toBe(1);
+		expect(texts(p.model)).toEqual(['A', 'D']);
+	});
+
+	it('keeps the source and names the failure when the answer says failed', async () => {
+		// Mutations caught: `failed` read as success — the source removed under a moved toast.
+		const p = page();
+		appendOps(p, { ok: false, reason: 'failed' });
+		await moveBlocks(p.ctx, [p.ids[1]], target('T', 'Target'), null);
+		expect(texts(p.model)).toEqual(['A', 'B', 'C', 'D']);
+		expect(p.undo.canUndo()).toBe(false);
+		expect(toastStub).toHaveBeenCalledWith("Couldn't move the blocks.");
 	});
 });
 

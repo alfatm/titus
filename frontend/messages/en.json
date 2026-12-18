@@ -76,6 +76,7 @@
 	"toast_move_gone": "The page is no longer there.",
 	"toast_move_too_large": "Too much to move at once.",
 	"toast_move_failed": "Couldn't move the blocks.",
+	"move_to_copied_changed": "Copied to “{title}”. The block changed meanwhile, so it stays here too.",
 	"toast_copy_failed": "Couldn't copy.",
 	"toast_trashed_one": "Moved “{title}” to trash",
 	"toast_trashed_more": "Moved “{title}” and {n} more to trash",

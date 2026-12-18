@@ -64,6 +64,13 @@
 	});
 	onDestroy(stopObserve);
 
+	/** Set when this editor is destroyed: a *Move to* call still in flight answers to nothing then
+	 * (`nav.alive`, read by `move-to.ts` when its answer comes back). */
+	let destroyed = false;
+	onDestroy(() => {
+		destroyed = true;
+	});
+
 	const rows = $derived(rowsOf(version, model, readonly));
 
 	/**
@@ -106,6 +113,7 @@
 		pageId,
 		// svelte-ignore state_referenced_locally
 		ops,
+		alive: () => !destroyed,
 		neighbor: (id: string, dir: -1 | 1): string | undefined => {
 			const i = rows.findIndex((row) => row.view.id === id);
 			return i < 0 ? undefined : rows[i + dir]?.view.id;

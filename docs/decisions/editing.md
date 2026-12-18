@@ -302,6 +302,7 @@ the page they left and leaves the target's copy (question 2 a).
 |---|---|
 | The call fails (offline, the target trashed, too large) | a message; nothing is removed |
 | The tab closes between the target's write and the removal | the blocks stand in both pages: a copy too many, nothing lost |
+| The block is edited while the move runs | it is copied and kept: only a block that did not change is removed |
 | Someone types in a moved block before the removal reaches them | the typing is kept in the removed block's history, out of sight (D-011) |
 | Ctrl+Z after a move | the blocks come back; the target keeps its copy |
 | Turn into page: the new page is made, the write fails | an empty untitled page stays in the tree; the block is unchanged |
