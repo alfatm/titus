@@ -167,7 +167,7 @@ never from the page's shared query cache: a cached query failing with "the sessi
 session gate take the page down — and the tab's unsaved edits with it. The cost, in full: nothing is kept
 outside the tab, so closing a tab past the warning loses every edit still unsaved at that moment.
 
-## D-0XX. Menus typed into from the editor are the menu kit's keyboard mode (2026-12-18)
+## D-016. Menus typed into from the editor are the menu kit's keyboard mode (2026-12-18)
 
 **Problem:** the slash menu, and later the block command, the page-link and the emoji menus, filter as you type
 in a block: the caret must stay in the block while the arrows, Enter, Tab and Escape drive the menu.
