@@ -171,6 +171,7 @@
 		syncContent();
 	});
 	onDestroy(stopObserve);
+	onDestroy(() => closeSlashIn(id));
 
 	/** The caret as a model offset: code counts each newline as the character it is stored as. */
 	function caretAt(node: HTMLElement): number {

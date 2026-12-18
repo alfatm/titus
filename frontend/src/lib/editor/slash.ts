@@ -87,6 +87,8 @@ interface SlashState {
 	assist: AssistCtx;
 	/** The plain-text offset of the `/`. */
 	start: number;
+	/** The query the menu last filtered on ('' at open); a pick cuts exactly `/` + it. */
+	query: string;
 	/** Inputs in a row that found nothing. */
 	miss: number;
 }
@@ -112,7 +114,7 @@ export function slashEntries(query: string, pick: (kind: SlashKind) => void): Me
 /** After a `/` typed into a rich block (`ctx.el` holds it, the caret right after it): open the slash menu,
  * wherever the `/` sits. */
 export function slashTrigger(ctx: AssistCtx): void {
-	const state: SlashState = { assist: ctx, start: caretOffset(ctx.el) - 1, miss: 0 };
+	const state: SlashState = { assist: ctx, start: caretOffset(ctx.el) - 1, query: '', miss: 0 };
 	const anchor = caretRect() ?? ctx.el.getBoundingClientRect();
 	openMenu(anchor, slashEntries('', (kind) => applySlash(kind, state)), {
 		keyboard: true,
@@ -139,6 +141,7 @@ export function updateSlash(): boolean {
 		closeMenu();
 		return true;
 	}
+	state.query = query;
 	const entries = slashEntries(query, (kind) => applySlash(kind, state));
 	const found = entries.some((entry) => !isSection(entry));
 	state.miss = found ? 0 : state.miss + 1;
@@ -177,7 +180,13 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 	const { model, undo, nav, id, el } = state.assist;
 	const view = model.block(id);
 	if (view === undefined || !el.isConnected) return;
-	const end = Math.max(caretOffset(el), state.start + 1);
+	const end = state.start + 1 + state.query.length;
+	const text = el.textContent ?? '';
+	const intact = text.slice(state.start, end) === '/' + state.query;
+	if (!intact) {
+		closeMenu();
+		return;
+	}
 	let focusId = '';
 	undo.structural({ caret: { id, offset: end } }, () => {
 		rangeOf(el, state.start, end).deleteContents();

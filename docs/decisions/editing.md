@@ -196,7 +196,7 @@ Outline do: where `/` opens it, how its matches are ordered, and what it offers.
 - Spaces inside the query keep it open, as in offidia, but a space right after the `/` closes it.
 - With a query, the matches form one list ranked by how well they match: the exact label, then a label that
   starts with the query, then a word of the label that does, then an alias or keyword that does, then the query
-  anywhere; ties keep the menu's order. With no query, the sections show in their fixed order.
+  anywhere; ties keep the menu’s order (lane L2c). With no query, the sections show in their fixed order.
 - Notion's documented aliases are typed as in Notion: `plain` for Text, `#`, `##`, `###` for the headings.
 - The slash menu also offers block actions (Duplicate, Delete, Move to, Turn into), as Notion's does; they come
   with the block menu.

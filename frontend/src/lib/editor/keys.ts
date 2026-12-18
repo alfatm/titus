@@ -1,9 +1,9 @@
 // The keys that shape a block: Enter, Backspace, Delete and Tab splitting, merging and indenting, the
 // arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit, the inline
-// format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, and, ahead of them all, the keys of an open slash menu,
-// and the Backspace that takes back an auto-replace — ported from offidia's `edit-keys.js` (`onEnter` :113-174, `onBackspace` :190-223,
-// `onDelete` :224-237, `onTab` :238-243, the chord dispatcher :46-84, the inline keys :74-80, the
-// Backspace hook :85, `arrowNav`/`arrowLR` :244-262).
+// format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, the Backspace that takes back an auto-replace, and,
+// ahead of them all, the keys of an open slash menu — ported from offidia's `edit-keys.js` (`onEnter`
+// :113-174, `onBackspace` :190-223, `onDelete` :224-237, `onTab` :238-243, the chord dispatcher :46-84,
+// the inline keys :74-80, the Backspace hook :85, `arrowNav`/`arrowLR` :244-262).
 //
 // The project's first rule runs through every branch: a split or merge keeps every character — the head
 // and tail are read out of the DOM the `verifyShown` check keeps equal to the model — and every
@@ -17,6 +17,7 @@
 import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { arrowHorizontal, arrowVertical } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
+import { closeSlashIn } from './slash';
 import {
 	caretAtEnd,
 	caretAtStart,
@@ -43,6 +44,11 @@ export interface KeyCtx {
 /** The list kinds whose empty row an Enter outdents or drops to `p` (offidia's `LIST_TYPES`,
  * core-model.js:6). */
 const LIST_TYPES: ReadonlySet<string> = new Set(['bullet', 'number', 'todo', 'toggle']);
+
+/** The caret-only keys — the arrows sideways, Home/End, PageUp/PageDown, with or without modifiers — that
+ * close an open slash menu in the block: a pick cuts exactly its query, so the menu may not outlive the
+ * caret that left it. ArrowUp/Down are the menu's own. */
+const CARET_MOVE_KEYS: readonly string[] = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
 
 /** Ctrl/Cmd+Alt+digit turns a block into this type (offidia's `TURN_KEYS`, edit-keys.js:3). Digit 9 and
  * the global Ctrl+Shift+digit variant are a later lane. */
@@ -130,6 +136,9 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	// `isComposing` already false but the `keyCode` still 229: that Enter belongs to the IME, not
 	// to a split.
 	if (event.isComposing || event.keyCode === 229) return false;
+	// A caret move without typing closes a slash menu open in this block — nothing else it holds is the
+	// query's — and the key falls through to its normal handling below.
+	if (CARET_MOVE_KEYS.includes(event.key)) closeSlashIn(ctx.id);
 	// offidia :31 — an open keyboard menu (the slash menu) takes its keys first: ↑↓ move, Enter and Tab pick,
 	// Esc closes; Enter on an empty one falls through to the split below.
 	const menuKey = menuKeydown(event);
