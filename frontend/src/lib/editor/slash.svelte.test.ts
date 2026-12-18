@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
-import { slashEntries, slashMenu } from './slash';
+import { slashEntries, slashMenu, matchRank, normalQuery, rankRows } from './slash';
 import type { SlashKind, SlashRow, SlashSection } from './slash';
 
 /** The entries' shape as one list: section titles and row labels alike. */
@@ -90,5 +90,61 @@ describe('the seam for later sections', () => {
 		expect(shown(slashMenu('alpha', sections))).toEqual(['Alpha', 'Beta']);
 		expect(labels(slashMenu('one', sections))).toEqual(['Alpha']);
 		expect(slashMenu('zzz', sections)).toEqual([]);
+	});
+});
+
+describe('ranking', () => {
+	it('normalQuery trims, lower-cases and folds each run of whitespace to one space', () => {
+		// Mutation caught: runs of spaces not folded.
+		expect(normalQuery('  Toggle   Heading 2 ')).toBe('toggle heading 2');
+	});
+
+	it('matchRank scores a row 1 to 5, best match first, and 0 for no match', () => {
+		// Mutation caught: the label compared without lower-casing (1 becomes 0); the label-word step
+		// missing (3 becomes 5); steps 2 and 3 swapped; the words left out of step 5.
+		const heading2: SlashRow = { item: { label: 'Heading 2' }, words: [] };
+		const toggleHeading2: SlashRow = { item: { label: 'Toggle heading 2' }, words: [] };
+		const text: SlashRow = { item: { label: 'Text' }, words: ['plain'] };
+		const divider: SlashRow = { item: { label: 'Divider' }, words: ['separator'] };
+		const bulleted: SlashRow = { item: { label: 'Bulleted list' }, words: ['bullet', 'list'] };
+		expect(matchRank('heading 2', heading2)).toBe(1);
+		expect(matchRank('head', heading2)).toBe(2);
+		expect(matchRank('head', toggleHeading2)).toBe(3);
+		expect(matchRank('pla', text)).toBe(4);
+		expect(matchRank('rat', divider)).toBe(5);
+		expect(matchRank('eted', bulleted)).toBe(5);
+		expect(matchRank('zzz', bulleted)).toBe(0);
+	});
+
+	it('prefix words match at their start only, never inside', () => {
+		// Mutation caught: prefix words matched inside.
+		const redBg: SlashRow = {
+			item: { label: 'Red background' },
+			words: ['red background'],
+			prefixWords: ['color', 'bg']
+		};
+		expect(matchRank('col', redBg)).toBe(4);
+		expect(matchRank('bg', redBg)).toBe(4);
+		expect(matchRank('olo', redBg)).toBe(0);
+	});
+
+	it('rankRows keeps matches of every rank in rank order and ties in list order', () => {
+		// Mutation caught: ties sorted by label instead of kept in order (Beta three would come before
+		// Beta two); a non-match kept; the order reversed.
+		const row = (label: string, words: string[] = []): SlashRow => ({ item: { label }, words });
+		const rows = [row('Alpha', ['xbeta']), row('Beta two'), row('Gamma'), row('Beta'), row('Beta three')];
+		expect(rankRows('beta', rows).map((hit) => hit.item.label)).toEqual(['Beta', 'Beta two', 'Beta three', 'Alpha']);
+	});
+
+	it('slashEntries under a query: the rows typed out first, the substring hit last', () => {
+		// Mutation caught: the fixed order kept (Divider would be third).
+		expect(labels(slashEntries('to', () => {}))).toEqual([
+			'To-do list',
+			'Toggle list',
+			'Toggle heading 1',
+			'Toggle heading 2',
+			'Toggle heading 3',
+			'Divider'
+		]);
 	});
 });

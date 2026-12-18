@@ -11,12 +11,15 @@
 //
 // Departures from offidia the owner chose: D1 — a whitespace character right after the `/` closes the menu
 // (a stray Enter in `a / b` must not pick whatever matches `b`); D2 — Notion's documented aliases join the
-// keywords (`plain` for Text, `#`, `##`, `###` for the headings). Rows come in sections (`slashMenu`), so
-// later lanes add theirs — the colours (L2c), the block actions (lane 3) — with no change to the layout, the
-// matching or the miss rule. The rows left out come from the lanes that bring them: colours (L2c), block
-// actions (lane 3), sub-page and page link (lane 14), image and file (lane 20), table (lane 21), table of
-// contents (v1-sized); the rest — bookmark, video, audio, PDF, embed, columns, breadcrumb, equations,
-// templates, button, synced block and the databases — wait for after the first version.
+// keywords (`plain` for Text, `#`, `##`, `###` for the headings); D3 — under a query the matches are ranked
+// by how well they match, the owner's choice over offidia's fixed order (as Outline and AFFiNE rank theirs),
+// in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
+// (`slashMenu`), so later lanes add theirs — the colours (L2c), the block actions (lane 3) — with no change
+// to the layout, the matching or the miss rule. The rows left out come from the lanes that bring them:
+// colours (L2c), block actions (lane 3), sub-page and page link (lane 14), image and file (lane 20), table
+// (lane 21), table of contents (v1-sized); the rest — bookmark, video, audio, PDF, embed, columns,
+// breadcrumb, equations, templates, button, synced block and the databases — wait for after the first
+// version.
 
 import type { LucideIcon } from '@lucide/svelte';
 import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, SquareCheck, Type } from '@lucide/svelte';
@@ -42,12 +45,44 @@ export interface SlashRow {
 	item: MenuItemData;
 	/** What a query matches besides the label: aliases and keywords, English and Russian in every language. */
 	words: readonly string[];
+	/** Words matched only at their start, never inside (offidia's generic colour words, such as `color`). */
+	prefixWords?: readonly string[];
 }
 
 /** A run of rows under one title, shown with the title while the query is empty. */
 export interface SlashSection {
 	title: string;
 	rows: readonly SlashRow[];
+}
+
+/** The query as rows are ranked against it: trimmed, lower-cased, each run of whitespace one space. */
+export function normalQuery(query: string): string {
+	return query.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** How well `q` (from `normalQuery`, not empty) matches `row`, best first: 1 the label is `q`; 2 the label
+ * starts with it; 3 a word of the label does; 4 a word or a prefix word does; 5 the label and the words,
+ * joined, contain it; 0 no match. */
+export function matchRank(q: string, row: SlashRow): number {
+	const label = row.item.label.toLowerCase();
+	if (label === q) return 1;
+	if (label.startsWith(q)) return 2;
+	const labelWord = label.split(' ').some((word) => word.startsWith(q));
+	if (labelWord) return 3;
+	const words = row.words.map((word) => word.toLowerCase());
+	const starts = [...words, ...(row.prefixWords ?? [])].some((word) => word.toLowerCase().startsWith(q));
+	if (starts) return 4;
+	const inside = `${label} ${words.join(' ')}`.includes(q);
+	return inside ? 5 : 0;
+}
+
+/** The rows that match `q`, best rank first; rows of one rank keep their order. */
+export function rankRows(q: string, rows: readonly SlashRow[]): SlashRow[] {
+	return rows
+		.map((row, index) => ({ row, index, rank: matchRank(q, row) }))
+		.filter((hit) => hit.rank > 0)
+		.sort((a, b) => a.rank - b.rank || a.index - b.index)
+		.map((hit) => hit.row);
 }
 
 interface SlashItem {
@@ -100,14 +135,11 @@ interface SlashState {
 let slash: SlashState | null = null;
 
 /** The entries for `query` over `sections` (ui-slash.js:59-69): with an empty query each section under its
- * title; with one, the matching rows of every section in one flat list. */
+ * title; with one, the matching rows of every section in one flat list, ranked by `matchRank`, best first. */
 export function slashMenu(query: string, sections: readonly SlashSection[]): MenuEntry[] {
-	const q = query.trim().toLowerCase();
+	const q = normalQuery(query);
 	if (q === '') return sections.flatMap((section) => [{ section: section.title }, ...section.rows.map((row) => row.item)]);
-	return sections
-		.flatMap((section) => section.rows)
-		.filter((row) => matches(q, row))
-		.map((row) => row.item);
+	return rankRows(q, sections.flatMap((section) => section.rows)).map((row) => row.item);
 }
 
 /** The slash menu's entries for `query`: the block rows; `pick` runs for a chosen row. */
@@ -167,11 +199,6 @@ export function updateSlash(): boolean {
 /** A change from elsewhere rewrote block `id`'s text: the slash menu open in it closes. */
 export function closeSlashIn(id: string): void {
 	if (slash !== null && slash.assist.id === id) closeMenu();
-}
-
-/** offidia's test (ui-slash.js:60): `q` (trimmed, lower-cased, not empty) is inside the label and the words. */
-function matches(q: string, row: SlashRow): boolean {
-	return `${row.item.label} ${row.words.join(' ')}`.toLowerCase().includes(q);
 }
 
 /** The block rows, as *Basic blocks* and *Advanced blocks*. */

@@ -342,16 +342,16 @@ describe('the slash menu', () => {
 			new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'he', isComposing: true })
 		);
 		await tick();
-		// Six heading rows — and To-do list between them: its keyword `checkbox` holds `he`, and the
-		// match is a substring of the label and the words joined (ui-slash.js:60).
+		// Ranked: the six heading rows first (their label, or a word of it, starts with `he`), then
+		// To-do list — its keyword `checkbox` holds `he`, a substring of the label and the words joined.
 		await expect.poll(rowLabels).toEqual([
 			'Heading 1',
 			'Heading 2',
 			'Heading 3',
-			'To-do list',
 			'Toggle heading 1',
 			'Toggle heading 2',
-			'Toggle heading 3'
+			'Toggle heading 3',
+			'To-do list'
 		]);
 		el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true }));
 		await tick();
