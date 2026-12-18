@@ -91,6 +91,7 @@
 	"toast_turn_page_failed": "Не удалось превратить блок в страницу.",
 	"turn_page_copied_changed": "Подстраница «{title}» создана. Блоки тем временем изменились, поэтому остались и здесь.",
 	"toast_copy_failed": "Не удалось скопировать.",
+	"toast_markdown_copied": "Скопировано как Markdown",
 	"toast_trashed_one": "Страница «{title}» перемещена в корзину",
 	"toast_trashed_more": "Страница «{title}» и ещё {n} перемещены в корзину",
 	"toast_undo": "Отменить",
@@ -202,6 +203,8 @@
 	"page_status_refused": "Сервер не принял правку (код {code}). Она есть только в этой вкладке: скопируйте нужное.",
 	"page_reconnect": "Переподключиться",
 	"page_leave_confirm": "Часть правок ещё не сохранена. Всё равно уйти?",
+	"page_copy_markdown": "Копировать как Markdown",
+	"page_download_markdown": "Скачать как Markdown",
 
 	"history_title": "История версий — {title}",
 	"history_menu_open": "История версий",

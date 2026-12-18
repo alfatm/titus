@@ -28,3 +28,8 @@ removed in the commit that fixes them.
   sync clears it). Invisible and harmless, but the DOM and the model differ until then.
 - frontend/src/lib/editor/assist.ts:178: no test types `x*it*`, so offidia's `len` (the `i` rule's match taking the
   character before the opening `*`) is pinned by nothing — dropping the `- 1` deletes the `x` along with the marks.
+- frontend/src/lib/editor/model/markdown.ts:23: the list branch of `mdLineEsc` is unreachable — `inlineMarkdown` always
+  puts a backslash before `[` and `]`, so a list item's text can never start as `/^\[[ xX]?\]\s/` the way offidia's
+  conditionally escaped text could; the branch is the as-is port the contract asks for.
+- frontend/src/lib/editor/model/markdown.ts:114,117: an `image`'s and a `file`'s `name` goes into the link unescaped —
+  a name holding `[`, `]` or `(` breaks the exported line (offidia's `htmlToText` names escape nothing either).

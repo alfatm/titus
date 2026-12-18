@@ -238,7 +238,7 @@ Outside edit mode, offidia shows only items 8–10.
 
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| copy the page as Markdown; download one page as `.md` | ui-more-menu.js `pageToMarkdown`, export.js (md) | ~70+~60 | missing | no |
+| copy the page as Markdown; download one page as `.md` | ui-more-menu.js `pageToMarkdown`, export.js (md) | ~70+~60 | done | no |
 | HTML, PDF, sub-pages, everything, zip | export.js, zip.js | 491+109 | → catalogue | — |
 
 ## 11. Later and not planned, one line each
