@@ -419,3 +419,103 @@ describe('the IME', () => {
 		expect(shape(ed.model)).toEqual([['p', '# ', 0]]); // and the composition's end does not convert
 	});
 });
+
+describe('inline markdown', () => {
+	it('a **bold** turns into a <b> with the caret outside it: the next x joins the tail, not the b', async () => {
+		// Mutation caught: the caret left inside the `<b>` (the `x` would be swallowed by it), or the
+		// DOM-only U+200B reaching the model or still standing in the DOM after the next keystroke.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('a **bold**');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a <b>bold</b>'));
+		expect(ed.model.block(a)?.html).not.toContain('\u200b');
+		await user.keyboard('x');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a <b>bold</b>x'));
+		expect(ed.txt(a).textContent).not.toContain('\u200b');
+	});
+
+	it('Ctrl+Z leaves the typed a **bold** with the caret at its end; another takes the typing', async () => {
+		// Mutation caught: the conversion folded into the typing run (the first Ctrl+Z would take the
+		// characters back instead of leaving `a **bold**`), or the step anchored elsewhere than the
+		// caret as the closing mark arrived.
+		const { ed, user, a } = await emptyP();
+		await user.keyboard('a **bold**');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a <b>bold</b>'));
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a **bold**'));
+		expect(caretState()).toEqual([a, 10]); // the caret where the conversion keystroke arrived
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe(''));
+	});
+
+	// Each rule once, in its own block.
+	for (const [typed, html] of [
+		['`c`', '<code>c</code>'],
+		['~~s~~', '<s>s</s>'],
+		['*it*', '<i>it</i>']
+	] as const) {
+		it(`turns a typed "${typed}" into ${html}`, async () => {
+			// Mutation caught: this rule dropped, the element got the wrong tag or text, or the
+			// marks were left standing next to the element.
+			const { ed, user, a } = await emptyP();
+			await user.keyboard(typed);
+			await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe(html));
+		});
+	}
+
+	it('converts nothing for **, x* *, a**, inside an inline code, or in a code block', async () => {
+		// Mutation caught: the `i` rule's `[^*\s]` or no-`*`-before-the-opening guards dropped
+		// (`**`, `* *` and `a**` would wrap), or the code gates dropped (an inline `<code>`'s or a
+		// code block's text would convert). A bare `* ` is the bullet line rule's, so the italic
+		// guard is tried after a letter.
+		const first = await emptyP();
+		await first.user.keyboard('**');
+		await tick();
+		expect(shape(first.ed.model)).toEqual([['p', '**', 0]]);
+
+		const second = await emptyP();
+		await second.user.keyboard('x* *');
+		await tick();
+		expect(shape(second.ed.model)).toEqual([['p', 'x* *', 0]]);
+
+		const third = await emptyP();
+		await third.user.keyboard('a*');
+		await third.user.keyboard('*');
+		await tick();
+		expect(shape(third.ed.model)).toEqual([['p', 'a**', 0]]);
+
+		let p = '';
+		const fourth = setup((model) => {
+			[p] = model.insert({}, [{ type: 'p', html: 'a<code>b</code>c', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, fourth.txt(p), 2); // inside the <code>, after `b`
+		await user.keyboard('**x**');
+		await vi.waitFor(() => expect(fourth.model.block(p)?.html).toBe('a<code>b**x**</code>c'));
+
+		let c = '';
+		const fifth = setup((model) => {
+			[c] = model.insert({}, [{ type: 'code', text: 'x', indent: 0 }]);
+		});
+		await tick();
+		await focusAt(user, fifth.txt(c), 1);
+		await user.keyboard('**y**');
+		await vi.waitFor(() => expect(fifth.model.block(c)?.text).toBe('x**y**'));
+	});
+
+	it('**b** typed before a tail turns into <b>b</b>tail, and the next character lands between them', async () => {
+		// Mutation caught: the caret put inside the `<b>` (the `x` would join the bold), or before the
+		// element (the `x` would land ahead of `b`), by the next-sibling placement dropped.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'tail', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0); // the whole run is typed before the standing `tail`
+		await user.keyboard('**b**');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('<b>b</b>tail'));
+		await user.keyboard('x');
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('<b>b</b>xtail'));
+	});
+});

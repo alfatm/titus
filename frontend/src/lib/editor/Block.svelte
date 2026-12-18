@@ -36,7 +36,7 @@
 	import { onDestroy } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import { afterTextInput } from './assist';
+	import { afterTextInput, dropZwsp } from './assist';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 	import { blockColor } from './color';
 	import { blockKeydown } from './keys';
@@ -224,7 +224,9 @@
 		if (v === undefined) return;
 		// A Shift+Enter in a `pre-wrap` editable is a `\n` text node, which the model stores as the `<br>` it
 		// renders as; compared raw, every line break would re-render and strand the caret before it.
-		const shown = isCode ? readCodeText(node) : node.innerHTML.replace(/\r\n?|\n/g, '<br>');
+		// A DOM-only U+200B (the caret holder `assist.ts` leaves after an inline element) is never stored,
+		// so it must not count here: compared with it in, every inline markdown keystroke would re-sync.
+		const shown = (isCode ? readCodeText(node) : node.innerHTML.replace(/\r\n?|\n/g, '<br>')).replace(/\u200b/g, '');
 		const stored = isCode ? (v.text ?? '') : sanitizeInline(v.html ?? '');
 		// Code's DOM is one text node: a paste that left `<br>`s or `<div>`s is redrawn, so every later caret
 		// offset counts a newline as the character it is stored as.
@@ -234,6 +236,10 @@
 
 	function onInput(event: Event): void {
 		const input = event as InputEvent;
+		// The keystroke's own character lands in the DOM before this handler: with it in the node that
+		// also holds the inline markdown's U+200B holder, the holder goes out before the read below
+		// (offidia calls `dropZwsp` first too; mid-composition it must not touch the IME's DOM).
+		if (!input.isComposing) dropZwsp();
 		applyText(input.inputType ?? '');
 		// An open slash menu takes every input, a composition's included (offidia edit-input.js:40): it filters
 		// or closes, and no typing assist runs.
@@ -251,7 +257,7 @@
 			if (node !== null && type !== undefined && TEXT_TYPES.has(type)) {
 				// A conversion or replacement is a step of its own, and the block's observer re-syncs the DOM
 				// from what that step stored: the check below has nothing left to find.
-				const changed = afterTextInput({ model, undo, nav, id, el: node });
+				const changed = afterTextInput({ model, undo, nav, id, el: node }, input.data ?? '');
 				if (changed) return;
 				if (input.data === '/') slashTrigger({ model, undo, nav, id, el: node });
 			}

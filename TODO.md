@@ -21,3 +21,11 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/PageTree.svelte:195,253: the menu's places and the *Move to…* picker are built when the menu
   opens and sent when a row is picked — a sibling moved or trashed by another member in between sends the place the
   row meant then (the server places it, refusal only when the ids are gone).
+- frontend/src/lib/editor/assist.ts:201-203: the caret outside a fresh inline element rests on a DOM-only U+200B only
+  because Chromium pulls a caret placed at offset 0 of a non-empty `nextSibling` text into the element (tried; the
+  next typed character joined the bold). A placement that survives without the holder would retire it.
+- frontend/src/lib/editor/Block.svelte:229: `verifyShown` compares with U+200B stripped, so a holder node the caret
+  left without typing stands in the DOM indefinitely — nothing strips it, and the model never holds one (a peer's
+  sync clears it). Invisible and harmless, but the DOM and the model differ until then.
+- frontend/src/lib/editor/assist.ts:178: no test types `x*it*`, so offidia's `len` (the `i` rule's match taking the
+  character before the opening `*`) is pinned by nothing — dropping the `- 1` deletes the `x` along with the marks.
