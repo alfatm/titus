@@ -31,10 +31,11 @@ const KNOWN_TYPES: [&str; 15] = [
 ];
 
 /// The types whose kept `html` shows text to a reader: the rich types of `TEXT_TYPES` and `code`, whose
-/// tagless HTML with `<br>` is text too. `divider`, `image` and `page` keep an `html` out of sight (D-011),
-/// and `file` shows its `name` instead.
-const TEXT_TYPES: [&str; 11] =
-    ["p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code"];
+/// tagless HTML with `<br>` is text too, and `image`, whose kept `html` is its caption (D-026). `divider`
+/// and `page` keep an `html` out of sight (D-011), and `file` shows its `name` before the caption its own
+/// `html` holds.
+const TEXT_TYPES: [&str; 12] =
+    ["p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "image"];
 
 /// The plain text of the editor's inline HTML: the editor's `htmlToText`, ported.
 ///
@@ -267,10 +268,11 @@ pub fn document(updates: &[Vec<u8>]) -> erris::Result<Doc> {
 
 /// The text of every block a reader sees, sorted by `(pos, id)` — the page's own order.
 ///
-/// A block is what the editor's `view` shows: the plain text of its `html` for the types that show text, a
-/// `file`'s `name`, nothing for a deleted block or a type that hides its text. Control characters read as
-/// spaces (a `<br>`'s line break among them), the result is trimmed, and a block longer than
-/// [`BODY_MAX_CHARS`] keeps its first that many characters; what is left empty is no text at all.
+/// A block is what the editor's `view` shows: the plain text of its `html` for the types that show text —
+/// an `image`'s `html` is its caption (D-026) —, a `file`'s `name` and then its caption, nothing for a
+/// deleted block or a type that hides its text. Control characters read as spaces (a `<br>`'s line break
+/// among them), the result is trimmed, and a block longer than [`BODY_MAX_CHARS`] keeps its first that many
+/// characters; what is left empty is no text at all.
 pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of its
     // own and would deadlock beside a live one.
@@ -292,16 +294,29 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
         };
         let shows_html = TEXT_TYPES.contains(&kind.as_str());
         let shows_name = kind == "file";
-        // `divider`, `image` and `page`: their kept `html` is text out of sight (D-011).
+        // `divider` and `page`: their kept `html` is text out of sight (D-011).
         if !shows_html && !shows_name {
             continue;
         }
         let raw = if shows_name {
-            match map.get(&txn, "name") {
+            // The card shows its name, then the caption (D-026); either alone when the other is empty.
+            let name = match map.get(&txn, "name") {
                 Some(Out::Any(Any::String(name))) => name.to_string(),
-                _other => continue,
+                _other => String::new(),
+            };
+            let caption = match map.get(&txn, "html") {
+                Some(Out::YText(text)) => html_to_text(text.get_string(&txn).as_str()),
+                _other => String::new(),
+            };
+            if name.is_empty() {
+                caption
+            } else if caption.is_empty() {
+                name
+            } else {
+                format!("{name} {caption}")
             }
         } else {
+            // A text block's, and an image's caption (D-026): read from the same kept `html`.
             let html = match map.get(&txn, "html") {
                 Some(Out::YText(text)) => text,
                 _other => continue,

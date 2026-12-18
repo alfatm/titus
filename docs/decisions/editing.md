@@ -92,7 +92,7 @@ same time, and two inserts at one place settle to a single order on every machin
 | Two people insert at the same place at the same moment | Each new block gets its own key, drawn with a random tail, so they land side by side in one order. Two blocks share a key only through someone's own data or a repaired key; the next change that places a block then rewrites their keys — which can take back a move one of them made in between |
 | Keys grow longer when blocks keep landing between the same two neighbours | Nothing; the document grows by a few bytes per block |
 | Two people indent a parent and its child at once | The child can end up two levels deeper than its parent, and stays there until someone fixes it |
-| Someone changes a block's type while another types in it | Every block carries its one shared text from birth, and a change of type between rich text and code only removes formatting tags, so the typing survives it in place and two people changing the same block at once do not duplicate it; a change to a type that shows no text keeps that text in the document, out of sight |
+| Someone changes a block's type while another types in it | Every block carries its one shared text from birth, and a change of type between rich text and code only removes formatting tags, so the typing survives it in place and two people changing the same block at once do not duplicate it; a change to a type that shows no text keeps that text in the document, out of sight — a picture or a file shows it as its caption (D-026) |
 | One person changes a block to code while another changes it to a rich type, at once | The text survives; when the rich type wins, the formatting the change to code removed (bold, links) is gone from the block, and only the page's history still holds it |
 | Someone deletes a block | The block stays in the page's document, marked as deleted; nothing in version 1 ever removes it, so a page's document only grows |
 | Someone deletes a block that has children | The children stay and attach to the block above |
@@ -401,3 +401,24 @@ characters (cleaner on a rewrite; a short unchanged run between two changes join
 lines); opaque grounds and offidia's faded removed blocks (they cover a block's colour and dim the text in the dark
 theme); a second renderer for read-only pages (it would copy every block type and drift from the editor); restoring
 without a confirmation (no Ctrl+Z takes a restore back); deleting versions (D-002, D-007).
+
+## D-026. A picture's or file's caption is the block's own text (2026-12-18)
+
+**Problem:** the image and file blocks need a caption, as offidia, Notion and AFFiNE give them, and it must merge
+when two people type in it, as every other text does (D-005).
+
+**Decision:** the caption is the block's one shared text, which every block carries from birth (D-011) and which
+an image or a file kept out of sight until now. It is inline rich text, as a paragraph's.
+
+| What | What the people see |
+|---|---|
+| A caption typed | it shows under the picture or the card; search finds it |
+| An empty caption | nothing shows until someone asks for one |
+| A picture duplicated, moved to another page, or brought back by undo or a restored version | its caption with it |
+| A picture turned into text by the block menu | its caption becomes the paragraph's text |
+
+**Why:** the shared text already merges by character, is sanitised, travels with duplicate and *Move to*, and is
+undone like typing; a second text field would need all of that built again.
+
+**Rejected:** a `caption` field of its own (offidia's): a second shared text per block, copied by hand everywhere a
+block is copied; plain text (AFFiNE's): Notion and offidia format captions.
