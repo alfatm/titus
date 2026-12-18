@@ -12,6 +12,7 @@ import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-suppo
 import * as m from '#lib/paraglide/messages.js';
 import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
 import { anyUnsaved } from '#lib/session/unsaved';
+import { openDocument } from './open-document.svelte';
 import { openTitle } from './open-title.svelte';
 import LivePageView from './LivePageView.svelte';
 import type { CheckAnswer } from './live-page.svelte';
@@ -286,6 +287,27 @@ describe('the open page', () => {
 		await unmount(v.app);
 		v.container.remove();
 		expect(openTitle.id).toBeNull();
+	});
+
+	it('claims the open document once the room has spoken, and lets it go', async () => {
+		// Mutation caught: the store never set, or never released.
+		const v = mountView({ roomText: 'x', roomBlocks: [{ id: 'a', text: 'first' }] });
+		await tick();
+		expect(openDocument.id).toBeNull(); // before the first `Synced` there is no document to search
+
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await tick();
+		expect(openDocument.id).toBe('abc-123');
+		expect(openDocument.model?.blocks().map((one) => one.id)).toEqual(['a']); // the page's own model
+
+		const index = open.indexOf(v);
+		open.splice(index, 1);
+		await unmount(v.app);
+		v.container.remove();
+		expect(openDocument.id).toBeNull();
+		expect(openDocument.model).toBeNull();
 	});
 
 	it('a jump asked before the first sync reveals the block once the room has spoken', async () => {

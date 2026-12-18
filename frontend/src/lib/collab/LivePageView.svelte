@@ -20,6 +20,7 @@
 	import PageHistory from '#lib/history/PageHistory.svelte';
 	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { toast } from '#lib/ui/toast.svelte';
+	import { openDocument } from './open-document.svelte';
 	import { openTitle } from './open-title.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
@@ -40,11 +41,14 @@
 
 	// The tree's row for this page shows the title as typed here, before the server's copy catches up — but
 	// only once the document has arrived: until the first sync the live title is empty, and the row is
-	// better off keeping the server's copy than flashing *Untitled*.
+	// better off keeping the server's copy than flashing *Untitled*. The document itself stands here too,
+	// for the search dialog's *In current page* scope to search inside.
 	$effect(() => {
 		if (!live.ready) return;
 		openTitle.id = id;
 		openTitle.title = live.title;
+		openDocument.id = id;
+		openDocument.model = live.model;
 	});
 
 	// A block link's hash (`#<blockId>`), fresh from the URL or moved by a hash-only navigation: ask
@@ -74,8 +78,12 @@
 		releaseUnsaved();
 		releaseSignedIn();
 		// Let the id go only if it is still this view's own: a new id mounts its view before the old one is
-		// destroyed, and that view's claim must stand.
+		// destroyed, and that view's claim must stand. The document goes with it, by the same rule.
 		if (openTitle.id === id) openTitle.id = null;
+		if (openDocument.id === id) {
+			openDocument.id = null;
+			openDocument.model = null;
+		}
 	});
 
 	/** The tab's title: the document's, or the placeholder while it is empty, kept live. */
