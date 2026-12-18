@@ -26,4 +26,4 @@ The register of decisions in force: what was settled, why, and what it costs. On
 | File | Covers |
 |---|---|
 | [decisions/product.md](decisions/product.md) | scope, members and the maintainer, sign-in and sessions, languages, page tree order and the trash, the page title and its icon, the sidebar's sections and the editing mode, and search |
-| [decisions/editing.md](decisions/editing.md) | the editor, block order, co-editing, history, its versions and restoring one, moving blocks between pages, and where edits are kept |
+| [decisions/editing.md](decisions/editing.md) | the editor, block order, co-editing, history, its versions, restoring one and the history panel, moving blocks between pages, and where edits are kept |

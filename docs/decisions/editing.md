@@ -352,3 +352,52 @@ things depending on the line.
 
 **Rejected:** Notion's *Turn into* submenu: the menu kit's submenu replaces the menu in place with no way back,
 where offidia's flat list is one click.
+
+## D-0HU. The history panel lists versions beside the page and shows what each one changed (2026-12-18)
+
+**Problem:** the history (D-019, D-020) needs a place to be read: the versions, a version as it read, what it
+changed, its name, its restore. offidia's panel is the model (D-004); Notion and Google Docs differ from it in places,
+most of all in what a version's highlight compares.
+
+**Decision:** Owner decision on what a version shows (it is compared with the version before it; the characters
+inside a changed block are marked); otherwise offidia's panel, except where the table says.
+
+| What | In Titus | offidia |
+|---|---|---|
+| Opening | the topbar ⋯ → *Version history*, or Ctrl+Alt+H | the same |
+| The panel | a modal over the page; the versions at the right, newest first, under a heading per day; older ones on request | the list at the left, flat |
+| A version | its name, else its time; who edited it; a restore says which version it restored; the newest is the current version | its kind (auto, manual, before restore) and its block count |
+| Reading a version | the page drawn by the editor, read-only, every toggle open | the same |
+| What changed | *Show changes*, on by default: the version against the version before it — blocks it added or removed marked whole, the characters it inserted or deleted inside a block marked; the first version shows everything as added | the version against the page as it stands, whole blocks only |
+| Naming | *Name version* or *Rename* on any version; *Name current version* and Ctrl+Alt+S name the newest; a blank name removes it | *Save version now* takes a snapshot |
+| Restoring | any version but the newest, after a confirmation; the panel then closes | the same, without the confirmation, undone with Ctrl+Z |
+| A page in the trash, a tab offline | the history reads; naming and restoring are off, and the panel says why | not offered |
+| Deleting versions | none | one version, or a page's whole history |
+
+How the changes read, in both themes:
+
+| Change | Shown as |
+|---|---|
+| a block added | a green bar at its left and a see-through green ground; the block's own colour shows through |
+| a block removed | put back where it stood, with a red bar, a see-through red ground, its text struck through |
+| a block changed | an amber bar; inside it, inserted characters underlined on green, deleted ones struck through on red where they stood |
+| the title or the icon | the bar beside the title, its characters marked as a block's; the tooltip names the title and icon before |
+| a move, a fold, formatting alone | a move and a fold are not marked; formatting alone marks the block changed, with no character marked |
+| the version before cannot be read | the version reads unmarked, and the panel says why and offers to try again |
+
+**Why:** the history answers "who changed what, and when", as Google Docs and Notion read it: each version shows its
+own edits, so a reader walking the list sees the page grow. Compared with the page as it stands, every later edit
+would show on every older version. Characters rather than whole blocks, because one changed word would otherwise
+mark a whole paragraph and leave the reader to find it. The cost: one more read of history for each version opened
+(the version before, read beside it: seconds on a long history, D-019); the panel does not preview what a restore
+would change, so the confirmation says what a restore does instead; a block rewritten past four hundred
+single-character edits reads as deleted and inserted whole; deleted characters take the formatting of the place
+they stood, not their own; with changes shown, copied text carries the deleted characters too.
+
+**Rejected:** comparing with the page as it stands (offidia: free, and shows exactly what a restore would do, but
+answers a question the list does not ask); marking whole blocks only (offidia); marking whole words instead of
+characters (cleaner on a rewrite; a short unchanged run between two changes joins them instead); diffing the HTML
+(tags would read as text and elements would be cut in half); a diff package (a new dependency for about a hundred
+lines); opaque grounds and offidia's faded removed blocks (they cover a block's colour and dim the text in the dark
+theme); a second renderer for read-only pages (it would copy every block type and drift from the editor); restoring
+without a confirmation (no Ctrl+Z takes a restore back); deleting versions (D-002, D-007).

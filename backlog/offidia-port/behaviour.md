@@ -400,7 +400,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Ctrl+P; Ctrl+K without a text selection | Search pages (events.js:54) | **done** (Shell.svelte) |
 | Ctrl+Shift+/ | Keyboard shortcuts dialog (shortcuts.js:26,45-89) | **missing** |
 | Ctrl+Alt+N / Ctrl+Alt+Shift+N | New page / open page in a new window (shortcuts.js:31-32) | **missing** |
-| Ctrl+Alt+H / Ctrl+Alt+S, Ctrl+J | Version history / save version; AI chat (shortcuts.js:28-29) | **n/a** |
+| Ctrl+Alt+H / Ctrl+Alt+S, Ctrl+J | Version history / save version; AI chat (shortcuts.js:28-29) | **done** — Ctrl+Alt+H and Ctrl+Alt+S; Ctrl+J **n/a** |
 
 ---
 

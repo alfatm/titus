@@ -271,9 +271,9 @@ sections 1.1 to 1.11 unless noted.
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
 | Automatic snapshots | version-history.js:1-118 | Whole-page snapshots every 10 minutes while editing and on leave; 50 per page, 1.5 MB per page, thinned automatically; database pages excluded, row pages with properties. | replaced by the journal (D-007, D-008) | partial: every edit stored; no versions API | partly: the mechanism is superseded; the reading as versions stays (D-007) |
-| Version list and preview | version-history.js:190-247 | Panel of versions (auto, manual, before restore) with time; read-only preview; highlight blocks added, removed or changed against now. | yes: list versions grouped by pauses and authors, rebuild a page state at a version, diff | missing [v1] | yes |
-| Restore a version | version-history.js:130-174 | Saves the current state, then restores the old one (row properties too); undoable. | yes: restore as a new edit (D-007) | missing [v1] | yes |
-| Save version now | version-history.js:119-129 | Manual snapshot (Ctrl+Alt+S). | — | missing | n/a as such: every edit is kept; a named marker would be new design |
+| Version list and preview | version-history.js:190-247 | Panel of versions (auto, manual, before restore) with time; read-only preview; highlight blocks added, removed or changed against now. | yes: list versions grouped by pauses and authors, rebuild a page state at a version, diff | present: changes shown against the version before (D-0HU) | yes |
+| Restore a version | version-history.js:130-174 | Saves the current state, then restores the old one (row properties too); undoable. | yes: restore as a new edit (D-007) | present (a server edit, D-020) | yes |
+| Save version now | version-history.js:119-129 | Manual snapshot (Ctrl+Alt+S). | — | present: a name on a version (D-019) | n/a as such: every edit is kept; a named marker would be new design |
 | Clear page / all history | version-history.js:75-83, strings | Delete snapshots to shrink the file. | — | missing | n/a: D-002/D-007 |
 
 ## 14. Page look, icons, emoji, tags (1 600 lines of code + 7 246 lines of icon and emoji data)
