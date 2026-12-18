@@ -38,7 +38,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
 | Any keydown while composing (`isComposing` or `keyCode 229`), view mode, or locked page | Ignored by the editor (edit-keys.js:26-27) | **done** — keys.ts:131 (no view mode / lock in Titus) |
-| Any key without Ctrl/Meta | Hides the block gutter (edit-keys.js:30); mouse move shows it again | **missing** — no gutter |
+| Any key without Ctrl/Meta | Hides the block gutter (edit-keys.js:30); mouse move shows it again | **done** |
 | Key while a keyboard menu is open (slash, link, emoji, colour…) | Menu takes ↑ ↓ Enter Tab Esc first (edit-keys.js:31, ui-menu.js:135-149) | **missing** — no menus |
 | Enter, caret inside a rich block (p, h1-3, bullet, number, todo, toggle, quote, callout) | Selection deleted first; tail (formatting kept) extracted into a new block after this one, same indent; new type = same for bullet/number/todo/toggle, else `p`; caret at new block offset 0; one undo step (edit-keys.js:156-173) | **done** — keys.ts:333-374 |
 | Enter at offset 0 of a block with text (collapsed) | Inserts an empty block **above** (bullet/number/todo keep the type, toggle and others → `p`), same indent; caret stays at start of the current block (edit-keys.js:150-155) | **done** — keys.ts:328-332 |
@@ -130,7 +130,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
 | `/` typed (`insertText`) in a rich block at offset 1 or after whitespace | Opens the slash menu at the caret rect (fallback: the editable's rect), keyboard on, class `menu-slash` (edit-input.js:63-66, ui-slash.js:44-57). Not in code, title, table cells | **done** — opens anywhere in a text block, mid-word too (the owner's choice, as Notion and AFFiNE) |
-| Gutter `+` | New `p` containing `/` below the block's subtree (Alt+click: above), same indent; slash menu opens; closing without a pick removes the `/` (ui-gutter.js:86-98, ui-slash.js:48-54) | **missing** |
+| Gutter `+` | New `p` containing `/` below the block's subtree (Alt+click: above), same indent; slash menu opens; closing without a pick removes the `/` (ui-gutter.js:86-98, ui-slash.js:48-54) | **done** — on an empty paragraph the menu opens in that line (D-0GA) |
 | Typing after `/` | Query = text from after `/` to the caret, trimmed, lower-cased; matches `label + kw + type` substring; refill without the stagger animation (ui-slash.js:59-81, ui-menu.js:87) | **done** — keywords in English and Russian (offidia's Korean left out), plus Notion's aliases plain and # ## ### |
 | Closing | Caret at/before the `/` or `/` deleted; query > 24 chars; more than 3 consecutive inputs with no result; Esc (text stays); outside mousedown; scroll; picking (ui-slash.js:70-79, events.js:36-45) | **done** — also closes on a space right after the slash, and when a change from elsewhere rewrites the block |
 | Keys | ↑/↓ move (wrap), Enter or Tab pick, Esc close; mouse move sets active; mousedown prevented so the caret stays; active row scrolled into view; empty list shows "No results" and Enter closes it and acts normally (ui-menu.js:85-149) | **done** |
@@ -194,19 +194,19 @@ shortcut are the "shortcut text" (Mac shows ⌘⌥⇧ for Ctrl/Alt/Shift, shortc
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Mouse move over the scroller (edit mode, no button down, no drag, page not locked) | One floating gutter follows the row under the pointer (binary search, ±2px); shown while x ∈ [blocks.left − 96, blocks.right + 48]; on a columns block only over the first column's empty area, at the pointer's y (ui-gutter.js:18-28,37-64) | **missing** |
-| Gutter position | left = row.left + indent×26×zoom − 48 (≥ scroller.left+2); vertical centre on the first text line (`.txt` top + padding-top + line-height/2 − 12); code/image: row top + 14; synced: row middle (ui-gutter.js:66-77) | **missing** |
-| Gutter hides | mouseleave scroller, scroll, window resize, typing without Ctrl/Meta, every block re-render, locked page, over a column resize gap (events.js:29,36,39; edit-keys.js:30; view-page.js:112; ui-gutter.js:39,44) | **missing** |
-| Gutter look | Two 22×24 buttons, colour `--faint`, radius 4; hover: bg `--hover`, colour `--muted`; `+` cursor pointer, `⋮⋮` cursor grab, `touch-action:none`; during drag the handle keeps the hover look (`.gutter.active`) (gutter-select.css:2-6); fades in .14s only when it was hidden (motion.css:104); colour/bg transition .12s (motion.css:117) | **missing** |
-| Gutter tooltips (native `title`) | `+`: "Click: add a block below\nAlt+click: add above"; `⋮⋮`: "Drag to move\nClick to open menu" (view-shell.js:44-45) | **missing** |
-| Click `+` | See §5 (new `/` block, slash menu); mousedown prevented; clears block selection (ui-gutter.js:86-98) | **missing** |
+| Mouse move over the scroller (edit mode, no button down, no drag, page not locked) | One floating gutter follows the row under the pointer (binary search, ±2px); shown while x ∈ [blocks.left − 96, blocks.right + 48]; on a columns block only over the first column's empty area, at the pointer's y (ui-gutter.js:18-28,37-64) | **done** — without columns and zoom |
+| Gutter position | left = row.left + indent×26×zoom − 48 (≥ scroller.left+2); vertical centre on the first text line (`.txt` top + padding-top + line-height/2 − 12); code/image: row top + 14; synced: row middle (ui-gutter.js:66-77) | **done** — without columns and zoom |
+| Gutter hides | mouseleave scroller, scroll, window resize, typing without Ctrl/Meta, every block re-render, locked page, over a column resize gap (events.js:29,36,39; edit-keys.js:30; view-page.js:112; ui-gutter.js:39,44) | **done** |
+| Gutter look | Two 22×24 buttons, colour `--faint`, radius 4; hover: bg `--hover`, colour `--muted`; `+` cursor pointer, `⋮⋮` cursor grab, `touch-action:none`; during drag the handle keeps the hover look (`.gutter.active`) (gutter-select.css:2-6); fades in .14s only when it was hidden (motion.css:104); colour/bg transition .12s (motion.css:117) | **done** |
+| Gutter tooltips (native `title`) | `+`: "Click: add a block below\nAlt+click: add above"; `⋮⋮`: "Drag to move\nClick to open menu" (view-shell.js:44-45) | **done** |
+| Click `+` | See §5 (new `/` block, slash menu); mousedown prevented; clears block selection (ui-gutter.js:86-98) | **done** |
 | Drag starting on `+` | Rubber-band selection instead (select-blocks.js:220-224) | **missing** |
-| Press and release `⋮⋮` without moving 4px | Selects the block (unless it is already in the selection) and opens the block menu under the handle (drag-blocks.js:23,31-34) | **missing** |
+| Press and release `⋮⋮` without moving 4px | Selects the block (unless it is already in the selection) and opens the block menu under the handle (drag-blocks.js:23,31-34) | **done** |
 | Press `⋮⋮` and move ≥ 4px | Block drag (§9) | **missing** |
 
 ## 7. Block menu (`⋮⋮` click) and block command (Ctrl+/)
 
-Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. Titus: all **missing**.
+Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. Titus: rows 1–5, 7 and 15 **done** for one block; the rest **missing**.
 
 | # | Item | Hint | Condition / action |
 |---|---|---|---|
