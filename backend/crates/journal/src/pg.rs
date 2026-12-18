@@ -35,9 +35,12 @@ pub enum Error {
     /// The index names an object the store does not have.
     #[error("page {page}: the index names segment object `{object_key}`, which the store does not have")]
     SegmentMissing { page: PageId, object_key: String },
-    /// The walk ended before the page's head: edits the head says were stored are in neither place.
-    #[error("page {page}: the history ends at sequence {through}, but the page's head says {head} edits were stored")]
-    Truncated { page: PageId, head: i64, through: i64 },
+    /// The walk ended before the edit the load reads to: edits that were stored are in neither place.
+    #[error(
+        "page {page}: the history ends at sequence {through}, \
+         but the load reads through sequence {wanted}, which was stored"
+    )]
+    Truncated { page: PageId, wanted: i64, through: i64 },
     /// An object's bytes are not what was sealed (checksum or framing).
     #[error("page {page}: segment object `{object_key}` does not hold what was sealed into it")]
     SegmentCorrupt { page: PageId, object_key: String },
@@ -348,7 +351,7 @@ impl<S: ObjectStore> PgJournal<S> {
         let through_walked = expected.checked_sub(1).ok_or_report("the walk starts at 1")?;
         let want = through.unwrap_or(head);
         if through_walked != want {
-            return Err(Error::Truncated { page, head: want, through: through_walked }.into());
+            return Err(Error::Truncated { page, wanted: want, through: through_walked }.into());
         }
         Ok(Some(updates))
     }

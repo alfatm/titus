@@ -744,7 +744,7 @@ async fn a_history_that_stops_short_of_its_head_is_refused() -> erris::Result<()
     sqlx::query("DELETE FROM edits WHERE page_id = $1 AND seq = 4").bind(page.0).execute(pool).await?;
     let report = be::err!(journal.load(page).await, "a load whose newest row was deleted by hand")?;
     be::sure!(
-        matches!(report.unwrap_ref::<Error>(), Some(Error::Truncated { page: p, head: 4, through: 3 }) if *p == page),
+        matches!(report.unwrap_ref::<Error>(), Some(Error::Truncated { page: p, wanted: 4, through: 3 }) if *p == page),
         "…names where it stops and what the head says, got {report:?}"
     )?;
 
@@ -753,7 +753,7 @@ async fn a_history_that_stops_short_of_its_head_is_refused() -> erris::Result<()
     sqlx::query("DELETE FROM edits WHERE page_id = $1").bind(emptied.0).execute(pool).await?;
     let report = be::err!(journal.load(emptied).await, "a load of a page whose every row was deleted by hand")?;
     be::sure!(
-        matches!(report.unwrap_ref::<Error>(), Some(Error::Truncated { head: 1, through: 0, .. })),
+        matches!(report.unwrap_ref::<Error>(), Some(Error::Truncated { wanted: 1, through: 0, .. })),
         "…is refused, not answered as an empty page, got {report:?}"
     )?;
     Ok(())

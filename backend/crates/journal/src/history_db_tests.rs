@@ -125,6 +125,71 @@ async fn the_list_pages_newest_first() -> erris::Result<()> {
     Ok(())
 }
 
+/// A version of several edits is skipped whole by the cursor: versions [1-2], [3-5] and [6] stand, the
+/// newest aged past the pause between the runs, so the cut before edit 5 answers [1-2] only — never
+/// [3-5] again — and the cut before edit 6 answers [3-5] and then [1-2].
+///
+/// Mutation this catches: the cursor compared with first_seq instead of last_seq.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_cursor_skips_a_version_of_several_edits() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool, "Ada").await?;
+    let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
+    let page = PageId::generate();
+    for n in 1..=2u8 {
+        be::ok!(journal.append(page, author, &blob(n, 4), EditMeta::default()).await, "an append answers")?;
+    }
+    be::ok!(age(pool, page, 3, 3).await, "ageing the version past the pause")?;
+    for n in 3..=5u8 {
+        be::ok!(journal.append(page, author, &blob(n, 4), EditMeta::default()).await, "an append answers")?;
+    }
+    be::ok!(age(pool, page, 3, 3).await, "ageing the newest version past the pause")?;
+    be::ok!(journal.append(page, author, &blob(6, 4), EditMeta::default()).await, "an append answers")?;
+
+    let before5 = be::ok!(journal.versions(page, Some(5), 10).await, "the cut before edit 5 answers")?;
+    be::eq!(last_seqs(&before5), vec![2], "the version [3-5] is skipped whole")?;
+
+    let before6 = be::ok!(journal.versions(page, Some(6), 10).await, "the cut before edit 6 answers")?;
+    be::eq!(last_seqs(&before6), vec![5, 2], "the older page answers [3-5] and [1-2], nothing twice")?;
+    Ok(())
+}
+
+/// A version reads its own times and its own restore: a version of two edits whose first edit is aged
+/// five minutes and whose last edit one minute, then a restore edit that opens a version of its own
+/// naming the edit it restored.
+///
+/// Mutation this catches: first_at_ms and last_at_ms swapped; restored_from dropped.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_version_reads_its_own_times_and_restore() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool, "Ada").await?;
+    let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
+    let page = PageId::generate();
+    for n in 1..=2u8 {
+        be::ok!(journal.append(page, author, &blob(n, 4), EditMeta::default()).await, "an append answers")?;
+    }
+    be::ok!(age(pool, page, 5, 1).await, "ageing the first edit five minutes and the last one minute")?;
+    let meta = EditMeta { restored_from: Some(1), ..Default::default() };
+    be::ok!(journal.append(page, author, &blob(3, 4), meta).await, "a restore edit answers")?;
+
+    let versions = be::ok!(journal.versions(page, None, 10).await, "the list answers")?;
+    be::eq!(last_seqs(&versions), vec![3, 2], "the restore opened a version of its own")?;
+    let restored = be::some!(versions.first(), "the restore version stands")?;
+    be::eq!(restored.restored_from, Some(1), "it names the edit it restored")?;
+    let aged = be::some!(versions.get(1), "the two-edit version stands")?;
+    let ordered = aged.last_at_ms > aged.first_at_ms;
+    be::sure!(ordered, "the version reads its first edit older than its last")?;
+    let since = aged.last_at_ms.checked_sub(aged.first_at_ms);
+    let off = since.map(|ms| (ms - 240_000).unsigned_abs());
+    let about_four_minutes = off.is_some_and(|delta| delta <= 5_000);
+    be::sure!(about_four_minutes, "the two times lie about four minutes apart")?;
+    Ok(())
+}
+
 /// A version carries its name, and the namer need not be an author: a second member — who made no edit —
 /// names it, and the list answers the name with who gave it and when.
 ///
