@@ -1,0 +1,165 @@
+<!--
+	@component
+	The app's one menu (offidia's module-global `menu`): it renders whatever `menu-state.svelte.ts` says
+	is open, at its anchor, with the SDK's `Menu` driven by a controller — opening another menu replaces
+	the open one, and the closing rules are offidia's: an outside press still reaches what it hit, a
+	scroll or a resize anywhere outside closes it, and the window losing focus does not.
+-->
+<script lang="ts">
+	import { Check } from '@lucide/svelte';
+	import { createMenuController, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem } from '@ui-sdk/svelte/menu';
+	import type { ComponentProps } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { isApplePlatform, menuBlocks, sdkAnchor, shortcutLabel } from './menu';
+	import type { MenuItemData } from './menu';
+	import {
+		clearPress,
+		closeMenu,
+		menuOpenChanged,
+		menuState,
+		notePress,
+		showEntries
+	} from './menu-state.svelte';
+
+	const controller = createMenuController<number>();
+
+	/** The last open's row stagger: the content wears `mo-in` until the last row has had its turn. */
+	let entering = $state(false);
+	let enterTimer: ReturnType<typeof setTimeout> | null = null;
+
+	$effect(() => {
+		const generation = menuState.generation;
+		if (generation === 0) return;
+		untrack(() => {
+			const anchor = menuState.anchor;
+			if (anchor !== null) {
+				void controller.open({ anchor: sdkAnchor(anchor), payload: generation, focus: 'first' });
+			}
+			entering = true;
+			if (enterTimer !== null) clearTimeout(enterTimer);
+			enterTimer = setTimeout(() => {
+				entering = false;
+				enterTimer = null;
+			}, 520);
+		});
+	});
+
+	$effect(() => {
+		if (menuState.closes === 0) return;
+		untrack(() => controller.close());
+	});
+
+	/** What the SDK hands `onOpenChange` beside the new state. */
+	type OpenChangeDetails = Parameters<NonNullable<ComponentProps<typeof Menu>['onOpenChange']>>[1];
+
+	function onOpenChange(open: boolean, details: OpenChangeDetails): void {
+		// offidia's menu survives the window losing focus; only the presses it means close it.
+		if (!open && details.reason === 'window-blur') {
+			details.cancel();
+			return;
+		}
+		if (!open && details.reason === 'outside-press') {
+			notePress(details.event?.target ?? null);
+		}
+		menuOpenChanged(open);
+	}
+
+	/** Tab picks the highlighted row (offidia's, ui-menu.js:146) — the SDK's Tab would only close. */
+	function onTab(event: KeyboardEvent): void {
+		if (event.key !== 'Tab') return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (!(event.currentTarget instanceof Element)) return;
+		event.currentTarget.querySelector<HTMLElement>('[data-slot="menu-item"][data-highlighted]')?.click();
+	}
+
+	// offidia closes on the page scroller's scroll and leaves a menu hanging away from its row on a
+	// sidebar scroll; here every outside scroll closes it, the same reaction on both.
+	$effect(() => {
+		if (!menuState.open) return;
+		const onScroll = (event: Event): void => {
+			const target = event.target;
+			if (target instanceof Element && target.closest('[data-slot="menu-content"]') !== null) return;
+			closeMenu();
+		};
+		const onResize = (): void => closeMenu();
+		document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+		window.addEventListener('resize', onResize);
+		return () => {
+			document.removeEventListener('scroll', onScroll, { capture: true });
+			window.removeEventListener('resize', onResize);
+		};
+	});
+
+	// Every new press begins clean (offidia's `popInit`, ui-menu.js:21-30).
+	$effect(() => {
+		const onPointerDown = (): void => clearPress();
+		window.addEventListener('pointerdown', onPointerDown, { capture: true });
+		return () => window.removeEventListener('pointerdown', onPointerDown, { capture: true });
+	});
+
+	onDestroy(() => {
+		if (enterTimer !== null) clearTimeout(enterTimer);
+	});
+
+	/**
+	 * Choosing closes the menu, then runs the action (ui-menu.js:125-126): the microtask keeps an action
+	 * that opens another menu from being closed by this one's closing.
+	 */
+	function choose(item: MenuItemData): void {
+		queueMicrotask(() => {
+			if (item.submenu !== undefined) showEntries(item.submenu);
+			else item.action?.();
+		});
+	}
+</script>
+
+<Menu {controller} modal={false} {onOpenChange}>
+	<MenuContent
+		class={entering ? 'menu mo-in' : 'menu'}
+		side="bottom"
+		align="start"
+		sideOffset={6}
+		collisionPadding={8}
+		onkeydowncapture={onTab}
+	>
+		{#key menuState.generation}
+			{#each menuBlocks(menuState.entries) as block}
+				<MenuGroup>
+					{#if block.heading !== null}
+						<MenuGroupLabel class="sec" style="--mo-i: {Math.min(block.order, 11)}">{block.heading}</MenuGroupLabel>
+					{/if}
+					{#each block.rows as row}
+						{@const item = row.item}
+						<MenuItem
+							class="item"
+							label={item.label}
+							destructive={item.danger}
+							disabled={item.disabled}
+							style="--mo-i: {Math.min(row.order, 11)}"
+							onSelect={() => choose(item)}
+						>
+							{@const icon = item.icon}
+							{#if typeof icon === 'string'}
+								<span class="ic" aria-hidden="true">{icon}</span>
+							{:else if icon !== undefined}
+								{@const Icon = icon}
+								<span class="ic" aria-hidden="true"><Icon size={18} /></span>
+							{/if}
+							<span class="lb">
+								{item.label}
+								{#if item.hint !== undefined}
+									{@const shownHint = shortcutLabel(item.hint, isApplePlatform())}
+									<small title={shownHint}>{shownHint}</small>
+								{/if}
+							</span>
+							{#if item.checked}
+								<span class="mk" aria-hidden="true"><Check size={16} /></span>
+							{/if}
+						</MenuItem>
+					{/each}
+				</MenuGroup>
+			{/each}
+		{/key}
+	</MenuContent>
+</Menu>

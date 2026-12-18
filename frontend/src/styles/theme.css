@@ -129,3 +129,30 @@
 	--b-pink: #4e2c3c;
 	--b-red: #522e2a;
 }
+
+/* The materials and motion (offidia motion.css): the easing curves — the springs written as `linear()`
+   strings, copied whole — and the glass everything floats on. The dark block holds only what offidia's
+   `prefers-color-scheme: dark` block restates; the curves are the same in both appearances. */
+:root {
+	--ease-out: cubic-bezier(.23,1,.32,1);
+	--ease-in-out: cubic-bezier(.77,0,.175,1);
+	--ease-drawer: cubic-bezier(.32,.72,0,1);
+	--spring: linear(0,0.094,0.303,0.54,0.752,0.914,1.02,1.076,1.094,1.089,1.07,1.048,1.027,1.011,1,0.993,0.991,0.991,0.993,0.995,1);
+	--spring-pop: linear(0,0.051,0.172,0.322,0.475,0.616,0.737,0.833,0.907,0.959,0.994,1.016,1.027,1.031,1.031,1.028,1.023,1.018,1.014,1.01,1.006,1.004,1.002,1.001,1);
+	--glass: rgba(255,255,255,.8);
+	--glass-solid: rgba(255,255,255,.9);
+	--glass-line: rgba(0,0,0,.09);
+	--glass-fx: blur(16px) saturate(1.5);
+	--glass-shadow: 0 0 0 .5px var(--glass-line),0 12px 32px rgba(0,0,0,.1),0 2px 8px rgba(0,0,0,.05);
+	--glass-shadow-lg: 0 0 0 .5px var(--glass-line),0 20px 48px rgba(0,0,0,.105),0 3px 10px rgba(0,0,0,.045);
+	--dim: rgba(0,0,0,.3);
+}
+
+:root[data-theme='dark'] {
+	--glass: rgba(42,42,42,.78);
+	--glass-solid: rgba(37,37,37,.9);
+	--glass-line: rgba(255,255,255,.13);
+	--glass-shadow: 0 0 0 .5px var(--glass-line),0 14px 36px rgba(0,0,0,.36);
+	--glass-shadow-lg: 0 0 0 .5px var(--glass-line),0 22px 55px rgba(0,0,0,.42);
+	--dim: rgba(0,0,0,.5);
+}
