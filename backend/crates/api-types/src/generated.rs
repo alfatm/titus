@@ -69,6 +69,9 @@ pub enum ErrorCode {
     /// Refused because a search asked for fewer than one page or more than fifty.
     #[message("limit out of range")]
     limit_out_of_range,
+    /// Refused because a moment was not written as the API writes one: `2026-12-17T08:00:00.123Z`.
+    #[message("invalid date")]
+    invalid_date,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -139,6 +142,17 @@ pub struct PageCreateInput {
     pub after_id: Option<uuid::Uuid>,
 }
 
+/// A moment of a page that a search can read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::rpc::WireEnum)]
+pub enum PageDateField {
+    /// Its last edit, as the search index last read it (a few seconds late); its creation when it has none.
+    #[serde(rename = "edited")]
+    Edited,
+    /// Its creation.
+    #[serde(rename = "created")]
+    Created,
+}
+
 /// How to send one page to the trash.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageDeleteInput {
@@ -174,7 +188,7 @@ pub struct PageRestoreInput {
 /// How to search.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageSearchInput {
-    /// Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once.
+    /// Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once. No word lists every page the other fields admit.
     pub query: String,
     /// Search the titles alone; absent means titles and text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -185,6 +199,21 @@ pub struct PageSearchInput {
     /// How many pages to answer, one to fifty; absent means fifty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<i32>,
+    /// Only pages created by one of these members; absent or empty means anyone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_by: Option<Vec<uuid::Uuid>>,
+    /// Which moment of a page `since` and `until` read; absent means `edited`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_field: Option<PageDateField>,
+    /// Only pages whose moment is this one or later, written as `2026-12-17T08:00:00.123Z`; absent means no bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// Only pages whose moment is before this one, written as `since` is; absent means no bound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    /// The order of the pages; absent means `relevance`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<PageSearchSort>,
 }
 
 /// What a search found.
@@ -194,6 +223,23 @@ pub struct PageSearchResult {
     pub pages: Vec<PageHit>,
     /// How many pages matched in all; more than `pages` holds when the limit cut the list.
     pub total: i32,
+}
+
+/// How a search orders the pages it found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::rpc::WireEnum)]
+pub enum PageSearchSort {
+    /// The best match first: the title equal to the query, then starting with it, containing it, holding every word, holding some; a match in the text adds a little; among equals the most recently edited first. With no word, the most recently edited first.
+    #[serde(rename = "relevance")]
+    Relevance,
+    /// The most recently edited first.
+    #[serde(rename = "edited")]
+    Edited,
+    /// The most recently created first.
+    #[serde(rename = "created")]
+    Created,
+    /// By title, A to Z as character codes order the title's lowercase, `ё` as `е`; untitled pages last.
+    #[serde(rename = "title")]
+    Title,
 }
 
 /// How to move a page.
@@ -383,6 +429,7 @@ pub struct TrashedPage {
         #[code("not_found")] NotFound,
         #[code("query_too_long")] QueryTooLong,
         #[code("limit_out_of_range")] LimitOutOfRange,
+        #[code("invalid_date")] InvalidDate,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }

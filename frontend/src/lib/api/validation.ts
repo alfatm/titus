@@ -25,7 +25,13 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'invalid_date'])
+
+/** A moment of a page that a search can read. */
+export const PageDateFieldSchema = z.enum(['edited', 'created'])
+
+/** How a search orders the pages it found. */
+export const PageSearchSortSchema = z.enum(['relevance', 'edited', 'created', 'title'])
 
 /** How to make a page. */
 export const PageCreateInputSchema = z.object({
@@ -55,7 +61,7 @@ export const PageRestoreInputSchema = z.object({
 
 /** How to search. */
 export const PageSearchInputSchema = z.object({
-  /** Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once. */
+  /** Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once. No word lists every page the other fields admit. */
   query: z.string(),
   /** Search the titles alone; absent means titles and text. */
   titles_only: z.boolean().nullish(),
@@ -63,6 +69,16 @@ export const PageSearchInputSchema = z.object({
   under_id: UUIDSchema.nullish(),
   /** How many pages to answer, one to fifty; absent means fifty. */
   limit: z.number().int().nullish(),
+  /** Only pages created by one of these members; absent or empty means anyone. */
+  created_by: z.array(UUIDSchema).nullish(),
+  /** Which moment of a page `since` and `until` read; absent means `edited`. */
+  date_field: PageDateFieldSchema.nullish(),
+  /** Only pages whose moment is this one or later, written as `2026-12-17T08:00:00.123Z`; absent means no bound. */
+  since: z.string().nullish(),
+  /** Only pages whose moment is before this one, written as `since` is; absent means no bound. */
+  until: z.string().nullish(),
+  /** The order of the pages; absent means `relevance`. */
+  sort: PageSearchSortSchema.nullish(),
 })
 
 /** How to move a page. */

@@ -47,4 +47,7 @@ enum ErrorCode {
 
     "Refused because a search asked for fewer than one page or more than fifty."
     limit_out_of_range @message(text: "limit out of range")
+
+    "Refused because a moment was not written as the API writes one: `2026-12-17T08:00:00.123Z`."
+    invalid_date @message(text: "invalid date")
 }
