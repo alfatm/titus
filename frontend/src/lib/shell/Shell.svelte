@@ -3,18 +3,23 @@
 	The app's frame, as offidia builds it: the sidebar at the left, the main area beside it, and inside the main area a
 	46px head row and a scroll box holding whatever the route shows.
 
-	Two keys work here, both offidia's: Ctrl with the backslash key (Command on a Mac) shows or hides the sidebar,
+	Three keys work here, all offidia's: Ctrl with the backslash key (Command on a Mac) shows or hides the sidebar,
 	Ctrl+Shift+L switches the appearance. offidia takes Ctrl+Alt+L for the same flip as well, because Edge hands
-	Ctrl+Shift+L to its own search-and-paste, so that one goes in with it.
+	Ctrl+Shift+L to its own search-and-paste, so that one goes in with it. Ctrl+P (or Ctrl+K) opens the search
+	dialog.
 
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
-	The shell also holds the app's one menu and its one toast, whose hosts stand outside the frame they open over.
+	The shell also holds the app's one menu, its one toast and its one search dialog, whose hosts stand outside
+	the frame they open over.
 -->
 <script lang="ts">
 	import { PanelLeft } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import { isSearchShortcut } from '#lib/search/search';
+	import { openSearch } from '#lib/search/search-dialog.svelte';
+	import SearchDialog from '#lib/search/SearchDialog.svelte';
 	import { theme } from '#lib/theme/theme.svelte';
 	import MenuHost from '#lib/ui/MenuHost.svelte';
 	import ToastHost from '#lib/ui/ToastHost.svelte';
@@ -37,6 +42,13 @@
 	 * type a character of its own (Polish `ł`), and that is typing, not a shortcut.
 	 */
 	function onWindowKeydown(event: KeyboardEvent): void {
+		// offidia's events.js:54 — Ctrl/Cmd+P always, Ctrl/Cmd+K while nobody took the key; the print
+		// dialog Ctrl+P would open is prevented, as offidia and Notion do.
+		if (isSearchShortcut(event)) {
+			event.preventDefault();
+			openSearch();
+			return;
+		}
 		const mod = event.ctrlKey || event.metaKey;
 		if (!mod) return;
 		const key = (event.key ?? '').toLowerCase();
@@ -81,6 +93,7 @@
 
 <MenuHost />
 <ToastHost />
+<SearchDialog />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */

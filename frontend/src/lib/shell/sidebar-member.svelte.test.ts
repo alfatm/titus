@@ -15,6 +15,7 @@ import QueryClientWrapper, {
 	testQueryClient
 } from '#lib/test-support/QueryClientWrapper.svelte';
 import type { Member } from '#lib/api/generated';
+import { closeSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 import { holdUnsaved } from '#lib/session/unsaved';
 import Sidebar from './Sidebar.svelte';
 
@@ -196,5 +197,18 @@ describe('Sidebar member row', () => {
 		expect(confirmStub).not.toHaveBeenCalled();
 		await waitFor(() => expect(signOutFetch).toHaveBeenCalledTimes(1));
 		await waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/sign-in'));
+	});
+
+	it('opens the search dialog from the Search item under the head row', async () => {
+		// Mutation: the item missing or its click not opening the dialog — the member loses the visible
+		// way to search; the key hint lost, so the dialog has no announced shortcut.
+		const view = renderSidebar();
+		const item = view.container.querySelector<HTMLButtonElement>('.side-btn');
+		expect(item?.textContent).toContain('Search');
+		expect(item?.textContent).toContain('Ctrl+P');
+
+		await fireEvent.click(item as HTMLButtonElement);
+		expect(searchDialog.open).toBe(true);
+		closeSearch();
 	});
 });

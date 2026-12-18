@@ -334,3 +334,99 @@
 	}
 }
 
+/* --------------------------------------------------------- the search dialog */
+
+/*
+ * offidia's Ctrl+P dialog (`search.css`, `icon-cover.css:37-50`): a dim over the page, a rounded
+ * box dropped 12vh from the top, one field, and the results beneath it — the active row on the hover
+ * tone, found words on the mark tone, path and snippet as one elided small line. The SDK portals the
+ * backdrop and the content outside this component, so the rules are global and keyed by the
+ * `data-slot` each part carries; `SearchDialog.svelte` puts `search-back` and `search-dialog`
+ * beside them.
+ */
+.search-back[data-slot='dialog-backdrop'] {
+	position: fixed;
+	inset: 0;
+	z-index: 80;
+	background: rgba(15, 15, 15, 0.45);
+}
+
+.search-dialog[data-slot='dialog-content'] {
+	position: fixed;
+	top: 12vh;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 81;
+	width: min(680px, calc(100% - 48px));
+	background: var(--bg);
+	border-radius: 12px;
+	box-shadow: var(--shadow);
+	padding: 22px 24px 18px;
+	font-size: 14px;
+	color: var(--fg);
+}
+
+.search-dialog .search-input {
+	width: 100%;
+	font: inherit;
+	font-size: 16px;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--bg);
+	color: var(--fg);
+	outline: none;
+}
+
+.search-dialog .results {
+	margin-top: 8px;
+	max-height: 50vh;
+	overflow: auto;
+}
+
+.search-dialog .res {
+	padding: 8px 10px;
+	border-radius: 6px;
+	cursor: pointer;
+	display: flex;
+	gap: 8px;
+}
+
+.search-dialog .res.active {
+	background: var(--hover);
+}
+
+.search-dialog .res .rb {
+	min-width: 0;
+	flex: 1;
+}
+
+.search-dialog .res small {
+	display: block;
+	color: var(--faint);
+	font-size: 12px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.search-dialog .res mark {
+	background: var(--mark);
+	color: inherit;
+	border-radius: 2px;
+}
+
+.search-dialog .sec,
+.search-dialog .msg {
+	padding: 8px 10px 2px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--faint);
+}
+
+.search-dialog .ri {
+	flex: none;
+	width: 20px;
+	text-align: center;
+}
+
