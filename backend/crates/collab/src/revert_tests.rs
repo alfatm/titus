@@ -1,5 +1,5 @@
 //! Unit tests for [`crate::revert`]: the edit that makes a page read as it read after an earlier edit
-//! (D-092). Everything runs over plain documents — no room, no journal — and each test names the mutation
+//! (D-020). Everything runs over plain documents — no room, no journal — and each test names the mutation
 //! of "restore the page, keep every caret and every keystroke" it exists to catch.
 
 use crate::revert::revert_update;
@@ -47,7 +47,7 @@ impl Page {
         txn.encode_update_v1()
     }
 
-    /// Set the page's icon, under the root map `page` (D-093).
+    /// Set the page's icon, under the root map `page` (D-021).
     fn set_icon(&self, icon: &str) -> Vec<u8> {
         let page = self.doc.get_or_insert_map(PAGE);
         let mut txn = self.doc.transact_mut();
@@ -509,7 +509,7 @@ fn an_embed_is_replaced_whole() -> erris::Result<()> {
 }
 
 /// The page's icon is restored with the page: changed value, value the target lacks, and a page root
-/// the current page never had (D-093).
+/// the current page never had (D-021).
 /// Mutation this catches: the `page` root being skipped; a field the target lacks left in place; a
 /// missing target root read as "leave alone".
 #[test]

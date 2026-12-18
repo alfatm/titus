@@ -1,5 +1,5 @@
 // The page model: one page is one `Y.Doc`. `doc.getText('title')` is the title; `doc.getMap('blocks')` maps a
-// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-093).
+// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021).
 // Blocks are flat with an `indent`, as in offidia (no children arrays); a block's subtree is the
 // following blocks with a larger indent. The page order is ascending `(pos, id)`, where
 // `pos` is a fractional-indexing key — a move rewrites `pos` only, so text typed concurrently in a moved block
@@ -41,7 +41,7 @@ import type { BlockType, BlockView, NewBlock } from './schema';
 /** The transaction origin of this person's local edits; remote updates carry any other origin. */
 export const LOCAL: unique symbol = Symbol('titus.local');
 
-/** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-093). */
+/** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-021). */
 export const ICON_MAX_BYTES = 64;
 
 type YBlock = Y.Map<unknown>;

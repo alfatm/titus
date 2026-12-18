@@ -1,4 +1,4 @@
-//! The revert edit: the one edit that makes a page read as it read after an old edit (D-092). The page's
+//! The revert edit: the one edit that makes a page read as it read after an old edit (D-020). The page's
 //! shape is the editor's (`frontend/src/lib/editor/model/page.ts`), and the edit is the smallest one that
 //! does the job: carets and concurrent typing stay where they are (D-005), nothing leaves the document's
 //! history (D-007), and a block the target lacks is marked `deleted` rather than removed (D-011).
@@ -26,7 +26,7 @@ use yrs::{
 
 /// The root text holding the title: the editor's name (`page.ts`).
 const TITLE: &str = "title";
-/// The root map of page-wide fields, its `icon` among them (D-093): the editor's name (`page.ts`).
+/// The root map of page-wide fields, its `icon` among them (D-021): the editor's name (`page.ts`).
 const PAGE: &str = "page";
 /// The root map of block maps: the editor's name (`page.ts`).
 const BLOCKS: &str = "blocks";

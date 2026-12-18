@@ -3,7 +3,7 @@
 // of its own. Each step carries the `Restore` the caller gave when the step began — the caret before the run's
 // first keystroke — and `undo`/`redo` hand it back so the editor can put the caret where it was. Only
 // transactions with the `LOCAL` origin are tracked, so undoing here never takes back another person's edit.
-// The page's icon is undone like the title: the `page` map shares the manager's scope (D-093).
+// The page's icon is undone like the title: the `page` map shares the manager's scope (D-021).
 
 import * as Y from 'yjs';
 
