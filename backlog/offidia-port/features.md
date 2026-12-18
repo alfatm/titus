@@ -84,7 +84,7 @@ stores every edit with its author and time, and nothing reads it back yet.
 | text and background colour | ui-color.js | (in 113) | missing: the sanitiser keeps `span[data-color]`, but there is no UI | no |
 | inline markdown as you type | edit-input.js | ~40 | done: code, bold, italic, strike (math not ported) | no |
 | auto-replace (→ ← ↔ ⇒ —) | edit-autoreplace-emoji.js | ~50 | done (assist.ts) | no |
-| `:emoji:` shortcode | edit-autoreplace-emoji.js | ~100 | missing | no |
+| `:emoji:` shortcode | edit-autoreplace-emoji.js | ~100 | partial: a closed `:name:` becomes its emoji (offidia's short names, then the emoji's words); the suggestion menu while typing is missing | no |
 
 ## 3. Editor menus
 
