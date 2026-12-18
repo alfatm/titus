@@ -136,7 +136,7 @@
 			{/if}
 		</div>
 		{#key shown}
-			<PageEditor model={shown.model} undo={shown.undo} pageId={id} readonly marks={shown.compared?.marks} titleDiff={shown.compared?.title} />
+			<PageEditor model={shown.model} undo={shown.undo} pageId={id} readonly marks={shown.compared?.marks} titleDiff={shown.compared?.title} before={shown.compared?.before} />
 		{/key}
 	{/if}
 </div>

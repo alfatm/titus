@@ -88,4 +88,31 @@ describe('compareModel', () => {
 		top.model.doc.destroy();
 		doc.destroy();
 	});
+
+	it('keeps the base text of each changed block for the character marks', () => {
+		// Catches: the entry missing (no characters marked); an entry for an unchanged text.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('New');
+		const [a, b, todo] = model.insert({}, [
+			{ type: 'p', html: 'one', indent: 0 },
+			{ type: 'p', html: 'two', indent: 0 },
+			{ type: 'todo', html: 'Task', checked: false, indent: 0 }
+		]);
+		const baseUpdate = encodeDoc(doc);
+		model.setText(b ?? '', 'three'); // `b`'s text differs from the base's
+		model.set(todo ?? '', { checked: true }); // only `checked`: the text stays equal
+		model.insert({ after: a ?? '' }, [{ type: 'p', html: 'added', indent: 0 }]);
+		model.remove([a ?? '']);
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+
+		const compared = compareModel(versionUpdate, baseUpdate);
+		expect(compared.marks.get(b ?? '')).toBe('chg');
+		expect(compared.before.get(b ?? '')).toBe('two'); // the base's text of the block whose text changed
+		expect(compared.marks.get(todo ?? '')).toBe('chg');
+		expect(compared.before.has(todo ?? '')).toBe(false); // the text equal: no characters to mark
+		expect(compared.before.size).toBe(1); // the added and removed blocks hold no entry
+		compared.model.doc.destroy();
+	});
 });

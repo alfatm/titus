@@ -229,6 +229,37 @@ describe('the read-only editor', () => {
 		expect(ed.title().getAttribute('title')).toBe(m.history_diff_title_was({ title: '📄 Old' }));
 	});
 
+	it('marks the characters a version changed inside the block and the title, and only when read-only', async () => {
+		// Catches: marks drawn into a live editable (they would be typed into the page on the next input).
+		const marks = (
+			into: Record<string, string>
+		): [(model: PageModel) => void, () => Record<string, unknown>] => [
+			(model) => {
+				model.setTitle('New');
+				const [b, other] = model.insert({}, [
+					{ type: 'p', html: 'one two', indent: 0 },
+					{ type: 'p', html: 'other', indent: 0 }
+				]);
+				Object.assign(into, { b: b ?? '', other: other ?? '' });
+			},
+			() => ({ before: new Map([[into.b ?? '', 'one 2']]), titleDiff: { mark: 'chg' as const, title: 'Old', icon: null } })
+		];
+		const roIds: Record<string, string> = {};
+		const ro = setup(true, ...marks(roIds));
+		await tick();
+		expect(ro.txt(roIds.b ?? '').querySelector('del.d-del')?.textContent).toBe('2');
+		expect(ro.txt(roIds.b ?? '').querySelector('ins.d-ins')?.textContent).toBe('two');
+		expect(ro.title().querySelector('del.d-del')?.textContent).toBe('Old');
+		expect(ro.title().querySelector('ins.d-ins')?.textContent).toBe('New');
+		expect(ro.txt(roIds.other ?? '').querySelectorAll('ins, del')).toHaveLength(0);
+
+		const liveIds: Record<string, string> = {};
+		const live = setup(false, ...marks(liveIds));
+		await tick();
+		expect(live.container.querySelectorAll('ins.d-ins, del.d-del')).toHaveLength(0);
+		expect(live.model.block(liveIds.b ?? '')?.html).toBe('one two');
+	});
+
 	it('without the flag the editor edits and a closed toggle hides its child', async () => {
 		// Catches: the default flipped.
 		const ids: Record<string, string> = {};

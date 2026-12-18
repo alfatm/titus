@@ -240,8 +240,15 @@ describe('the history panel', () => {
 		});
 		await expect.poll(() => panelEl() !== null).toBe(true);
 		const prev = (): HTMLElement | null => document.querySelector<HTMLElement>('.hist-prev');
-		const prevTitle = (): string | undefined =>
-			prev()?.querySelector<HTMLElement>('[data-edit="title"]')?.textContent ?? undefined;
+		// The title as the version reads: the characters its base had and it removed (`del`, D-024's
+		// marks) are shown beside it, but are not its text.
+		const prevTitle = (): string | undefined => {
+			const title = prev()?.querySelector<HTMLElement>('[data-edit="title"]');
+			if (title === null || title === undefined) return undefined;
+			const copy = title.cloneNode(true) as HTMLElement;
+			for (const gone of Array.from(copy.querySelectorAll('del'))) gone.remove();
+			return copy.textContent ?? undefined;
+		};
 		const fetchedSeqs = (): number[] => get.mock.calls.map((call) => (call[0] as { seq: number }).seq);
 
 		// The newest row's version arrives after the settle and is drawn read-only in the preview box:

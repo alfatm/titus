@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { blockSig, diffBlocks } from './diff';
+import { blockSig, diffBlocks, diffText } from './diff';
 import type { BlockView } from './schema';
 
 /** A paragraph block: `html` defaults to the id's upper case, so two blocks share content unless told. */
@@ -50,6 +50,89 @@ describe('diffBlocks', () => {
 		expect(rows.map((row) => [row.block.id, row.mark])).toEqual([
 			['a', 'add'],
 			['b', 'add']
+		]);
+	});
+});
+
+describe('diffText', () => {
+	it('joins a short kept run between two changes and keeps each deletion before its insertion', () => {
+		// Catches: short kept runs not joined (the second case would come back as letter pieces); an
+		// insertion put before its deletion.
+		expect(diffText('cat', 'cut')).toEqual([
+			{ kind: 'same', text: 'c' },
+			{ kind: 'del', text: 'a' },
+			{ kind: 'ins', text: 'u' },
+			{ kind: 'same', text: 't' }
+		]);
+		expect(diffText('the quick brown fox', 'the quick red fox jumps')).toEqual([
+			{ kind: 'same', text: 'the quick ' },
+			{ kind: 'del', text: 'brown' },
+			{ kind: 'ins', text: 'red' },
+			{ kind: 'same', text: ' fox' },
+			{ kind: 'ins', text: ' jumps' }
+		]);
+	});
+
+	it('diffs code points, never UTF-16 halves', () => {
+		// Catches: a diff over UTF-16 units (half a surrogate pair cut from its mate).
+		expect(diffText('a😀b', 'a😃b')).toEqual([
+			{ kind: 'same', text: 'a' },
+			{ kind: 'del', text: '😀' },
+			{ kind: 'ins', text: '😃' },
+			{ kind: 'same', text: 'b' }
+		]);
+	});
+
+	it('round-trips equal, empty and 2,000 fixed-seed pairs of texts', () => {
+		// Catches: a backtrack off by one (a character lost or doubled).
+		expect(diffText('abcabc', 'abcabc')).toEqual([{ kind: 'same', text: 'abcabc' }]);
+		expect(diffText('', '')).toEqual([]);
+		expect(diffText('', 'abc')).toEqual([{ kind: 'ins', text: 'abc' }]);
+		expect(diffText('abc', '')).toEqual([{ kind: 'del', text: 'abc' }]);
+		// A fixed-seed generator (no `Math.random`): the same 2,000 pairs every run.
+		let state = 0x9e3779b9;
+		const roll = (): number => {
+			state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+			return state / 0x100000000;
+		};
+		const text = (): string => {
+			let out = '';
+			const len = 1 + Math.floor(roll() * 30);
+			for (let i = 0; i < len; i += 1) out += 'abcde '[Math.floor(roll() * 6)];
+			return out;
+		};
+		for (let i = 0; i < 2000; i += 1) {
+			const before = text();
+			const after = text();
+			const runs = diffText(before, after);
+			let from = '';
+			let to = '';
+			for (const run of runs) {
+				if (run.kind !== 'ins') from += run.text;
+				if (run.kind !== 'del') to += run.text;
+			}
+			expect(from, `the runs rebuilt ${JSON.stringify(before)}`).toBe(before);
+			expect(to, `the runs rebuilt ${JSON.stringify(after)}`).toBe(after);
+		}
+	});
+
+	it('gives up past MAX_EDITS and trims the common head and tail', () => {
+		// Catches: no cap (the first case would run unbounded); the head and tail not trimmed.
+		const middle = (base: number): string =>
+			Array.from({ length: 600 }, (_, i) => String.fromCodePoint(base + i)).join('');
+		expect(diffText('x' + middle(0x4e00) + 'y', 'x' + middle(0x5000) + 'y')).toEqual([
+			{ kind: 'same', text: 'x' },
+			{ kind: 'del', text: middle(0x4e00) },
+			{ kind: 'ins', text: middle(0x5000) },
+			{ kind: 'same', text: 'y' }
+		]);
+		const head = 'a'.repeat(24_995);
+		const tail = 'b'.repeat(24_995);
+		expect(diffText(head + '0123456789' + tail, head + 'XYZ' + tail)).toEqual([
+			{ kind: 'same', text: head },
+			{ kind: 'del', text: '0123456789' },
+			{ kind: 'ins', text: 'XYZ' },
+			{ kind: 'same', text: tail }
 		]);
 	});
 });

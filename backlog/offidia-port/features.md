@@ -114,13 +114,13 @@ shown.
 
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| **topbar** layout: sidebar toggle · breadcrumbs · version badge · save status · ☆ favourite · `⋯` more menu · Edit/Done | view-shell.js `buildShell` | ~40 of 270 | partial: only the sidebar toggle | see rows below |
+| **topbar** layout: sidebar toggle · breadcrumbs · version badge · save status · ☆ favourite · `⋯` more menu · Edit/Done | view-shell.js `buildShell` | ~40 of 270 | partial: the sidebar toggle and the ⋯ page menu | see rows below |
 | **breadcrumbs**: ancestors with icon and title, each a link, `/` between them | view-sidebar.js `renderCrumbs` | 9 | done (Breadcrumbs.svelte, breadcrumbs.ts) | no (the tree has parents) |
 | version badge (a new release → Update dialog) | app-update.js | 384 | not planned (no self-update; the server version shows as the workspace name's tooltip) | — |
 | save / connection status | app-mode-save.js, sync-progress.js | 201+198 | done in Titus's own form: a status line above the title (connecting, saved, saving, offline, signed-out, gone, refused; LivePageView) | done |
 | Edit / Done mode button | app-mode-save.js | (in 201) | not planned: Titus is always live and editable; offidia needs the mode to gain write access to its file | — |
 | ☆ favourite star in the topbar | view-shell.js `favBtn`, favorites.js | ~10 | missing | yes (see §6) |
-| **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | missing | history: yes; the rest: no |
+| **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: Version history and Name current version; the rest missing | history: yes; the rest: no |
 | title | view-page.js, edit-keys.js `titleKeydown` | ~20 | done (Title.svelte; co-edited, D-014) | done |
 | page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: only the tree shows a stored text icon. No icon above the title, no picker. The icon lives in the document (D-021) and the editor model sets it; the tree keeps a copy of up to 64 bytes | emoji: no; image icons: yes (upload) |
 | hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | missing | no |
@@ -217,11 +217,11 @@ Outside edit mode, offidia shows only items 8–10.
 
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| version list (opens from `⋯` and Ctrl+Alt+H): auto, manual, restore kinds, time | version-history.js | 247 | missing | **yes**: versions grouped by a pause in editing and by who took part (D-007), read from `edits` and `segments` |
-| save a version now (Ctrl+Alt+S) | version-history.js | — | missing; with every edit kept it becomes a named mark | yes |
-| open an old version read-only | version-history.js | — | missing | yes (the document at a seq) |
-| compare with the current page | version-history.js | — | missing | yes (document at a seq) + a client diff |
-| restore | version-history.js | — | missing | yes (a new edit that brings the old state back; removes nothing) |
+| version list (opens from `⋯` and Ctrl+Alt+H): auto, manual, restore kinds, time | version-history.js | 247 | done | **yes**: versions grouped by a pause in editing and by who took part (D-007), read from `edits` and `segments` |
+| save a version now (Ctrl+Alt+S) | version-history.js | — | done: a name on a version (D-019); Ctrl+Alt+S names the current one | yes |
+| open an old version read-only | version-history.js | — | done | yes (the document at a seq) |
+| compare with the current page | version-history.js | — | done differently: each version against the one before it, changed characters marked (D-024) | yes (document at a seq) + a client diff |
+| restore | version-history.js | — | done | yes (a new edit that brings the old state back; removes nothing) |
 | delete versions | version-history.js | — | refused: D-002 and D-007 | — |
 
 ## 9. Settings and help

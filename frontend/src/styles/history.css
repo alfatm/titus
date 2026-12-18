@@ -377,3 +377,33 @@
 	background: var(--diff-chg);
 }
 .hist-prev .page-title.d-add::after { background: var(--diff-add); }
+
+/* The characters a version changed: see-through grounds, an underline and a line through, the text's own colour kept. */
+.hist-prev ins.d-ins {
+	color: inherit;
+	background: var(--diff-add-bg);
+	text-decoration: underline;
+	text-decoration-color: var(--diff-add);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 2px;
+	border-radius: 2px;
+}
+.hist-prev del.d-del {
+	color: inherit;
+	background: var(--diff-del-bg);
+	text-decoration: line-through;
+	text-decoration-color: var(--diff-del);
+	text-decoration-thickness: 2px;
+	border-radius: 2px;
+}
+.hist-legend .d-add {
+	text-decoration: underline;
+	text-decoration-color: var(--diff-add);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 2px;
+}
+.hist-legend .d-del {
+	text-decoration: line-through;
+	text-decoration-color: var(--diff-del);
+	text-decoration-thickness: 2px;
+}
