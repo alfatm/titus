@@ -274,6 +274,16 @@
 	"color_hint_background": "Цвет фона",
 	"color_hint_clear": "Убрать цвет текста и фона",
 
+	"format_bar": "Форматирование",
+	"format_turn_into": "Превратить в",
+	"format_bold": "Жирный ({key})",
+	"format_italic": "Курсив ({key})",
+	"format_underline": "Подчёркнутый ({key})",
+	"format_strike": "Зачёркнутый ({key})",
+	"format_code": "Код ({key})",
+	"format_highlight": "Выделение цветом ({key})",
+	"format_color": "Цвет текста и фона",
+
 	"page_status_connecting": "Подключение…",
 	"page_status_saved": "Сохранено",
 	"page_status_saving": "Сохранение…",

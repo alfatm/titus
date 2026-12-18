@@ -16,8 +16,10 @@
 
 	Beside the rows stands the gutter (`Gutter.svelte`): `+` adds a block, `⋮⋮` opens the block menu.
 	Files dragged from the desktop land on the blocks where the drop line shows, one block per file
-	(`media/drop.ts`). Left for lane E1c and after: the arrows between blocks, the remaining Ctrl chords,
-	inline format keys, auto-replace, Escape/Ctrl+A block selection, block drag.
+	(`media/drop.ts`). Over a selection floats the format bar (`FormatBar.svelte`, offidia's
+	ui-format-toolbar.js), mounted unless the editor is readonly. Left for lane E1c and after: the arrows
+	between blocks, the remaining Ctrl chords, inline format keys, auto-replace, Escape/Ctrl+A block
+	selection, block drag.
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
@@ -28,6 +30,7 @@
 	import { flushSync, onDestroy } from 'svelte';
 
 	import Block from './Block.svelte';
+	import FormatBar from './FormatBar.svelte';
 	import Gutter from './Gutter.svelte';
 	import PageIcon from './PageIcon.svelte';
 	import Title from './Title.svelte';
@@ -244,6 +247,9 @@
 			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} />
 		{/each}
 	</div>
+	{#if !readonly}
+		<FormatBar {model} {undo} {nav} blocks={blocksEl} />
+	{/if}
 </div>
 
 <style>

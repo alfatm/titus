@@ -1,0 +1,218 @@
+/**
+ * The format bar over a selection in real Chromium: when it shows (`format-bar.svelte.ts`'s
+ * `update`), where it stands, and what its buttons write. The selection is made the way the assist
+ * tests make it (a click, then Shift+arrows); the bar's menus are picked through the module store —
+ * no menu host stands in an editor test. Each test names the mutation it catches.
+ */
+
+import { userEvent } from 'vitest/browser';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mount, tick, unmount } from 'svelte';
+import * as Y from 'yjs';
+
+import * as m from '#lib/paraglide/messages.js';
+import { isSection } from '#lib/ui/menu';
+import type { MenuItemData } from '#lib/ui/menu';
+import { menuState } from '#lib/ui/menu-state.svelte';
+
+import PageEditor from './PageEditor.svelte';
+import { rangeOf } from './assist';
+import { focusAt, setup, shape } from './editor-test-utils';
+import type { Editor } from './editor-test-utils';
+import { PageModel } from './model/page';
+import { PageUndo } from './model/undo';
+
+/** The bar in the document, null when it does not show. */
+function fmtbar(): HTMLElement | null {
+	return document.querySelector('.fmtbar');
+}
+
+/** The bar's button named by its `data-fmt` under `root` (two editors can stand at once, each with
+ * its own bar); throws when the bar does not stand. */
+function btn(name: string, root: ParentNode = document): HTMLElement {
+	const el = root.querySelector<HTMLElement>(`.fmtbar [data-fmt="${name}"]`);
+	if (el === null) throw new Error(`no ${name} button on the format bar`);
+	return el;
+}
+
+/** Pick the open menu's row by its label (the module store holds the entries; no host closes it). */
+function pickRow(label: string): void {
+	const rows = menuState.entries.filter((entry): entry is MenuItemData => !isSection(entry));
+	const row = rows.find((item) => item.label === label);
+	expect(row, `no menu row named ${label}`).toBeDefined();
+	row?.action?.();
+}
+
+/** `abcd` in a fresh page, the caret at 1 and `bc` selected — the selection the assist tests use. */
+async function selectBc(): Promise<{ ed: Editor; user: ReturnType<typeof userEvent.setup>; a: string }> {
+	let a = '';
+	const ed = setup((model) => {
+		[a] = model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+	});
+	const user = userEvent.setup();
+	await tick();
+	await focusAt(user, ed.txt(a), 1);
+	await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+	await tick();
+	return { ed, user, a };
+}
+
+/** A read-only editor over one `p` (the history preview's shape): the bar is not mounted over it. */
+const previews: Array<{ app: ReturnType<typeof mount>; undo: PageUndo; doc: Y.Doc; container: HTMLElement }> = [];
+
+function mountReadonly(html: string): HTMLElement {
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	const [id] = model.insert({}, [{ type: 'p', html, indent: 0 }]);
+	const undo = new PageUndo(model);
+	const container = document.createElement('div');
+	document.body.append(container);
+	const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', readonly: true } });
+	previews.push({ app, undo, doc, container });
+	return container.querySelector<HTMLElement>(`.blk[data-id="${id}"] .txt`) as HTMLElement;
+}
+
+afterEach(() => {
+	while (previews.length > 0) {
+		const e = previews.pop() as (typeof previews)[number];
+		void unmount(e.app);
+		e.undo.destroy();
+		e.doc.destroy();
+		e.container.remove();
+	}
+});
+
+describe('the format bar', () => {
+	it('selecting a word in a paragraph shows the bar above it; collapsing the selection hides it', async () => {
+		// Mutation caught: the `isCollapsed` gate dropped (a bare caret would show the bar), the
+		// placement over the selection instead of 8 px above it, or the bar never recomputing on
+		// `selectionchange`.
+		const { user } = await selectBc();
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+		await vi.waitFor(() => {
+			const barRect = fmtbar()?.getBoundingClientRect();
+			const selRect = document.getSelection()?.getRangeAt(0).getBoundingClientRect();
+			expect(barRect).not.toBeNull();
+			expect((barRect as DOMRect).bottom).toBeLessThanOrEqual((selRect as DOMRect).top);
+		});
+		await user.keyboard('{ArrowLeft}'); // the selection collapses to the caret
+		await vi.waitFor(() => expect(fmtbar()).toBeNull());
+	});
+
+	it('no bar over a selection in a code block, in the title, in a read-only editor, or spanning two blocks', async () => {
+		// Mutation caught: any gate of `update` dropped — the code/type gate (a bar over code or the
+		// title), the this-editor gate (a selection spanning two blocks), or the read-only mount
+		// carrying a bar at all.
+		let c = '';
+		const ed = setup((model) => {
+			[c] = model.insert({}, [{ type: 'code', text: 'x', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(c), 0);
+		await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+		await tick();
+		expect(fmtbar()).toBeNull();
+
+		await user.click(ed.title());
+		await user.keyboard('ab');
+		await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+		await tick();
+		expect(fmtbar()).toBeNull();
+
+		const second = setup((model) => {
+			model.insert({}, [
+				{ type: 'p', html: 'aaa', indent: 0 },
+				{ type: 'p', html: 'bbb', indent: 0 }
+			]);
+		});
+		await tick();
+		const [x, y] = second.model.blocks().map((b) => b.id);
+		// a range reaching from one block's editable into the next: its common ancestor stands
+		// outside any `.txt`
+		const across = document.createRange();
+		across.setStart(second.txt(x).firstChild as Node, 2);
+		across.setEnd(second.txt(y).firstChild as Node, 1);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(across);
+		await tick();
+		expect(fmtbar()).toBeNull();
+
+		const ro = mountReadonly('abcd');
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(rangeOf(ro, 1, 3));
+		await tick();
+		expect(fmtbar()).toBeNull();
+	});
+
+	it('Code wraps the selection in <code> as one undo step; one undo takes it back', async () => {
+		// Mutation caught: the toggle recorded no step of its own (one undo would take the typed
+		// text back too), the button acting on mousedown (the selection gone by the click), or the
+		// wrong tag wrapped.
+		const { ed, user, a } = await selectBc();
+		await user.click(btn('code'));
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a<code>bc</code>d'));
+		ed.undo.undo();
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'abcd', 0]]);
+	});
+
+	it('Colour → Red wraps the selection, Default unwraps it, and a recolour never nests a span in another', async () => {
+		// Mutation caught: `liftOut` dropped (the blue span nested inside the red one), the default
+		// left the spans standing, or the colour never reached the model's html.
+		const { ed, user, a } = await selectBc();
+		await user.click(btn('color'));
+		pickRow(m.color_red());
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a<span data-color="red">bc</span>d'));
+		await user.click(btn('color'));
+		pickRow(m.color_default());
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('abcd'));
+
+		// part of a red span recoloured: the red one splits around the blue, none nested in another
+		let p = '';
+		const second = setup((model) => {
+			[p] = model.insert({}, [{ type: 'p', html: '<span data-color="red">abcd</span>', indent: 0 }]);
+		});
+		const secondUser = userEvent.setup();
+		await tick();
+		await focusAt(secondUser, second.txt(p), 1);
+		await secondUser.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+		await tick();
+		await secondUser.click(btn('color', second.container));
+		pickRow(m.color_blue());
+		await vi.waitFor(() =>
+			expect(second.model.block(p)?.html).toBe(
+				'<span data-color="red">a</span><span data-color="blue">bc</span><span data-color="red">d</span>'
+			)
+		);
+		expect(second.txt(p).querySelector('span span')).toBeNull();
+	});
+
+	it('Turn into → Heading 1 turns the block into an h1 with its text; one undo takes it back', async () => {
+		// Mutation caught: the turn recorded no step of its own, the text lost in the conversion, or
+		// the menu's row running the wrong kind.
+		const { ed, user } = await selectBc();
+		await user.click(btn('turn'));
+		pickRow(m.slash_h1());
+		await vi.waitFor(() => expect(shape(ed.model)).toEqual([['h1', 'abcd', 0]]));
+		ed.undo.undo();
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'abcd', 0]]);
+	});
+
+	it('the Highlight button is pressed with the selection inside a <mark>', async () => {
+		// Mutation caught: `insideTag` reading the wrong element or the mark gate always false — the
+		// button would stand unpressed over highlighted text.
+		let p = '';
+		const ed = setup((model) => {
+			[p] = model.insert({}, [{ type: 'p', html: 'a<mark>bc</mark>d', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(p), 1);
+		await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+		await tick();
+		expect(fmtbar()?.querySelector('[data-fmt="highlight"]')?.getAttribute('aria-pressed')).toBe('true');
+		expect(fmtbar()?.querySelector('[data-fmt="bold"]')?.getAttribute('aria-pressed')).toBe('false');
+	});
+});

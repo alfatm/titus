@@ -655,6 +655,91 @@
 		padding: 0 1px;
 	}
 
+	/* The inline colours the format bar's *Colour* writes (`inline-color.ts`): a name paints the text,
+	   a `name_bg` a rounded ground behind the words — the same variables the block colours wear.
+	   `:global` because the spans arrive with typed and pasted content, never with this component's
+	   scope marker. */
+	.txt :global(span[data-color='gray']) {
+		color: var(--t-gray);
+	}
+
+	.txt :global(span[data-color='brown']) {
+		color: var(--t-brown);
+	}
+
+	.txt :global(span[data-color='orange']) {
+		color: var(--t-orange);
+	}
+
+	.txt :global(span[data-color='yellow']) {
+		color: var(--t-yellow);
+	}
+
+	.txt :global(span[data-color='green']) {
+		color: var(--t-green);
+	}
+
+	.txt :global(span[data-color='blue']) {
+		color: var(--t-blue);
+	}
+
+	.txt :global(span[data-color='purple']) {
+		color: var(--t-purple);
+	}
+
+	.txt :global(span[data-color='pink']) {
+		color: var(--t-pink);
+	}
+
+	.txt :global(span[data-color='red']) {
+		color: var(--t-red);
+	}
+
+	.txt :global(span[data-color='gray_bg']) {
+		background: var(--b-gray);
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-color='brown_bg']) {
+		background: var(--b-brown);
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-color='orange_bg']) {
+		background: var(--b-orange);
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-color='yellow_bg']) {
+		background: var(--b-yellow);
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-color='green_bg']) {
+		background: var(--b-green);
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-color='blue_bg']) {
+		background: var(--b-blue);
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-color='purple_bg']) {
+		background: var(--b-purple);
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-color='pink_bg']) {
+		background: var(--b-pink);
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-color='red_bg']) {
+		background: var(--b-red);
+		border-radius: 3px;
+	}
+
 	.blk[data-type='h1'] {
 		margin-top: 1.6em;
 	}

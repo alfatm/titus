@@ -80,7 +80,7 @@ let lastAuto: { id: string; offset: number; after: Y.Snapshot } | null = null;
 
 /** The text node and offset the plain-text `offset` points at inside `el` (offidia's `pointAt`,
  * core-caret.js:25-29), rest at the element's end past the last character. */
-function pointAt(el: HTMLElement, offset: number): [Node, number] {
+export function pointAt(el: HTMLElement, offset: number): [Node, number] {
 	let left = offset;
 	const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -309,7 +309,7 @@ export function forgetAutoReplace(): void {
 
 /** offidia's `insideTag` (ui-format-toolbar.js:19-26): the nearest `tag` element around the
  * selection, only while it sits inside this block's editable. */
-function insideTag(el: HTMLElement, tag: string): Element | null {
+export function insideTag(el: HTMLElement, tag: string): Element | null {
 	const sel = document.getSelection();
 	if (sel === null || sel.rangeCount === 0) return null;
 	const n = sel.getRangeAt(0).commonAncestorContainer;
@@ -321,7 +321,7 @@ function insideTag(el: HTMLElement, tag: string): Element | null {
 /** The first `tag` element around the plain-text character at `offset` in `el`, walking from the text
  * node there up to the editable; null when none. This is how the wrapped element is found again
  * after the step's re-sync built fresh DOM. */
-function tagAround(el: HTMLElement, offset: number, tag: string): Element | null {
+export function tagAround(el: HTMLElement, offset: number, tag: string): Element | null {
 	const [n] = pointAt(el, offset);
 	let cur = n instanceof Text ? n.parentElement : null;
 	while (cur !== null && cur !== el) {

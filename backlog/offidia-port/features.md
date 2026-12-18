@@ -79,9 +79,9 @@ stores every edit with its author and time, and nothing reads it back yet.
 
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| bold, italic, underline, strike, inline code, highlight | ui-format-toolbar.js, edit-keys.js | — | done by keys only (assist.ts, keys.ts, native B/I/U) | no |
+| bold, italic, underline, strike, inline code, highlight | ui-format-toolbar.js, edit-keys.js | — | done by keys and by the format bar (assist.ts, keys.ts, native B/I/U, FormatBar.svelte) | no |
 | link (add, edit, remove; click through) | ui-format-toolbar.js `startLink` | ~25 | missing: the sanitiser keeps a safe `<a href>`, but there is no UI | no |
-| text and background colour | ui-color.js | (in 113) | missing: the sanitiser keeps `span[data-color]`, but there is no UI | no |
+| text and background colour | ui-color.js | (in 113) | done: the format bar's *Colour* writes `span[data-color]` in one undo step (inline-color.ts), coloured by Block.svelte's rules | no |
 | inline markdown as you type | edit-input.js | ~40 | done: code, bold, italic, strike (math not ported) | no |
 | auto-replace (→ ← ↔ ⇒ —) | edit-autoreplace-emoji.js | ~50 | done (assist.ts) | no |
 | `:emoji:` shortcode | edit-autoreplace-emoji.js | ~100 | done: a closed `:name:` becomes its emoji, and a menu lists matches while the name is typed | no |
@@ -97,7 +97,7 @@ editor-keys inventory.
 | slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | partial: Basic blocks, toggle headings, colours and the media rows (Image and File done — each opens the picker at once), ranked filtering, keys, the block actions; sub-page and page link missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done but the drop onto a sidebar page | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Copy link to block, Move to, Turn into page, Turn into; Comment and the per-type rows missing | Move to and Turn into page: yes (they write into another page's document) |
-| format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | missing | no |
+| format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | partial: Turn into ▾, B, I, U, S, code, highlight and colour ▾ done (FormatBar.svelte, format-bar.svelte.ts, inline-color.ts); link, comment and math missing | no |
 | code language menu; callout emoji | ui-page-menu.js (first part) | ~40 | language list; emoji picker | done: the code language menu, and the emoji picker on the callout's icon | no |
 
 The slash menu's sections, from ui-slash.js. The row hint names the markdown shortcut where one exists; no chord keys are
