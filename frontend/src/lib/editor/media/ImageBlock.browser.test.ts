@@ -73,7 +73,7 @@ describe('ImageBlock', () => {
 		const figure = ed.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] figure`);
 		expect(figure?.hasAttribute('data-align')).toBe(false); // centred by default
 		const buttons = pillButtons(ed.container, id);
-		expect(buttons).toHaveLength(5);
+		expect(buttons).toHaveLength(6);
 		expect(buttons[1]!.getAttribute('aria-pressed')).toBe('true'); // centre is the current placement
 		await user.click(buttons[2]! as HTMLElement);
 		expect(ed.model.block(id)?.align).toBe('right');

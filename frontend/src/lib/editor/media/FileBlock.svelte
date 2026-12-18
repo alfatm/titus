@@ -4,11 +4,13 @@
 	with it — and *Download* or *Open*. A click on the card saves the file (Titus has no file viewer in v1):
 	an asset or a `data:` source carries `download`, an `http(s)` one opens in a new tab, `noopener
 	noreferrer`. An empty block offers *Add a file*; a running or failed upload answers through `UploadNote`,
-	as the image block's does; a `src` no browser opens says so where a card would stand. `readonly` shows
-	the card alone.
+	as the image block's does; a `src` no browser opens says so where a card would stand. Under the card
+	sits the block's own shared text as its caption (D-026), the editable `Block.svelte` owns and hands in
+	as `caption`; *Caption* is the card's ask for one. `readonly` shows the card alone.
 -->
 <script lang="ts">
 	import {
+		Captions,
 		File,
 		FileArchive,
 		FileImage,
@@ -19,6 +21,7 @@
 		Paperclip,
 		Presentation
 	} from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
 
@@ -34,12 +37,16 @@
 	import type { UploadMode } from './uploads.svelte';
 	import UploadNote from './UploadNote.svelte';
 
-	let { model, undo, id, view, readonly = false }: {
+	let { model, undo, id, view, readonly = false, caption, onCaption }: {
 		model: PageModel;
 		undo: PageUndo;
 		id: string;
 		view: BlockView;
 		readonly?: boolean;
+		/** The block's caption editable, handed in by `Block.svelte` for as long as one is shown (D-026). */
+		caption?: Snippet;
+		/** Ask for a caption; absent where the block cannot change, and once one is shown. */
+		onCaption?: () => void;
 	} = $props();
 
 	/** The card's Lucide mark by the file's look (offidia's `fileIcon`, block-media.js:94-105). */
@@ -120,7 +127,7 @@
 		<small>{view.src.slice(0, 200)}</small>
 	</div>
 {:else}
-	<div class="file">
+	<figure class="file">
 		<!-- The card is a link: its `mousedown` is the browser's, not prevented. -->
 		<a
 			class="file-card"
@@ -138,10 +145,26 @@
 			<span class="dl">{remote ? m.media_open() : m.media_download()}</span>
 		</a>
 		{#if !readonly}
-			<button class="replace" type="button" onmousedown={keepCaret} onclick={choose}>{m.media_replace()}</button>
+			<div class="file-tools">
+				{#if caption === undefined && onCaption !== undefined}
+					<!-- The caption is asked for, not typed blind: with one shown this button is gone (D-026). -->
+					<button
+						class="cap"
+						type="button"
+						title={m.media_caption()}
+						aria-label={m.media_caption()}
+						onmousedown={keepCaret}
+						onclick={onCaption}
+					><Captions size={14} /></button>
+				{/if}
+				<button class="replace" type="button" onmousedown={keepCaret} onclick={choose}>{m.media_replace()}</button>
+			</div>
 		{/if}
 		{@render note()}
-	</div>
+		{#if caption !== undefined}
+			<figcaption class="media-caption">{@render caption()}</figcaption>
+		{/if}
+	</figure>
 {/if}
 
 <style>
@@ -151,6 +174,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
+		margin: 0; /* the card is a `figure`, so offidia's caption has somewhere to sit */
 	}
 
 	.file-card {
@@ -244,11 +268,17 @@
 		text-overflow: ellipsis;
 	}
 
-	/* *Replace* rides the card's corner, offidia's hover-only tool (`.md-resize`, block-media.css:30). */
-	.replace {
+	/* *Replace* and *Caption* ride the card's corner, offidia's hover-only tool (`.md-resize`,
+	   block-media.css:30). */
+	.file-tools {
 		position: absolute;
 		top: 6px;
 		right: 8px;
+		display: flex;
+		gap: 4px;
+	}
+
+	.replace {
 		border: 1px solid var(--line);
 		background: var(--bg);
 		border-radius: 4px;
@@ -259,8 +289,32 @@
 		opacity: 0;
 	}
 
+	/* *Caption* is the same tool, its word traded for Lucide's caption mark. */
+	.cap {
+		display: grid;
+		place-items: center;
+		border: 1px solid var(--line);
+		background: var(--bg);
+		border-radius: 4px;
+		width: 24px;
+		height: 24px;
+		padding: 0;
+		color: var(--fg);
+		cursor: pointer;
+		opacity: 0;
+	}
+
 	.file:hover .replace,
-	.replace:focus-visible {
+	.replace:focus-visible,
+	.file:hover .cap,
+	.cap:focus-visible {
 		opacity: 1;
+	}
+
+	/* D-026: the block's own text under the card; the 6px above is the column's own gap. */
+	.media-caption {
+		font-size: 14px;
+		color: var(--muted);
+		min-width: 0;
 	}
 </style>

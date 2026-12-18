@@ -1048,3 +1048,20 @@ describe('default alignment', () => {
 		expect(model.block(stored)?.align).toBeUndefined();
 	});
 });
+
+describe('caption', () => {
+	it('reads an image\'s and a file\'s caption as their html, sanitised, and gives a divider none', () => {
+		// the mutation: `createBlock` leaving a captioned block's `html` unsanitised — the `<script>`
+		// would ride into the caption a duplicate or a *Move to* carries along; or `view` handing `html`
+		// to every type — a divider, a page or a peer's unknown type would read as a block with text
+		const { model } = freshPage();
+		const [img, file] = model.insert({}, [
+			{ type: 'image', indent: 0, html: 'a <b>b</b><script>x</script>' },
+			{ type: 'file', indent: 0, html: 'notes' }
+		]);
+		expect(model.block(img)?.html).toBe('a <b>b</b>');
+		expect(model.block(file)?.html).toBe('notes');
+		const [rule] = model.insert({}, [{ type: 'divider', indent: 0 }]);
+		expect(model.block(rule)?.html).toBeUndefined();
+	});
+});

@@ -39,6 +39,9 @@ export const TEXT_TYPES: ReadonlySet<BlockType> = new Set([
 	'callout'
 ]);
 
+/** Types that show their shared text as a caption under what they draw (D-026). */
+export const CAPTIONED: ReadonlySet<BlockType> = new Set(['image', 'file']);
+
 /** The colour names of offidia's core-sanitize.js:4. `x` is a text colour, `x_bg` a background one. */
 export const COLOR_NAMES: readonly string[] = [
 	'gray',

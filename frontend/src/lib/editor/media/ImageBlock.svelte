@@ -1,13 +1,17 @@
 <!--
 	The image block as offidia draws it (view-page.js:229-246, block-image-tools.js:1-34,83-104 and
 	gutter-select.css:59-100): the picture at its natural size (or its `width`), centred unless the model's
-	`align` places it left or right, offidia's dark tool pill on hover — align, Download, Replace. An empty
-	block offers to add one; a `src` that is not one of the safe forms, or a picture that fails to load,
-	says so instead of showing a broken icon. Caption (M10), resize (M11) and full screen (M12) come next;
+	`align` places it left or right, offidia's dark tool pill on hover — align, Download, Replace, Caption.
+	An empty block offers to add one; a `src` that is not one of the safe forms, or a picture that fails to
+	load, says so instead of showing a broken icon. Under the frame sits the block's own shared text as its
+	caption (D-026), in the `figcaption` offidia gives it: `Block.svelte` owns the editable and hands it in
+	as `caption`, and `onCaption` is the pill's ask for one. Resize (M11) and full screen (M12) come next;
 	the pill leaves room for them.
 -->
 <script lang="ts">
-	import { AlignCenterHorizontal, AlignEndHorizontal, AlignStartHorizontal, Download, ImagePlus, Replace } from '@lucide/svelte';
+	import { AlignCenterHorizontal, AlignEndHorizontal, AlignStartHorizontal, Captions, Download, ImagePlus, Replace } from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
+
 	import * as m from '#lib/paraglide/messages.js';
 
 	import type { BlockView } from '../model/schema';
@@ -26,13 +30,19 @@
 		undo,
 		id,
 		view,
-		readonly = false
+		readonly = false,
+		caption,
+		onCaption
 	}: {
 		model: PageModel;
 		undo: PageUndo;
 		id: string;
 		view: BlockView;
 		readonly?: boolean;
+		/** The block's caption editable, handed in by `Block.svelte` for as long as one is shown (D-026). */
+		caption?: Snippet;
+		/** Ask for a caption; absent where the block cannot change, and once one is shown. */
+		onCaption?: () => void;
 	} = $props();
 
 	/** Where the picture is shown from; undefined for a `src` that is not one of the safe forms. */
@@ -166,8 +176,21 @@
 						onclick={() => void choose('replace')}
 					><Replace size={14} /></button>
 				{/if}
+				{#if onCaption !== undefined && caption === undefined}
+					<!-- The caption is asked for, not typed blind: with one shown this button is gone (D-026). -->
+					<button
+						type="button"
+						title={m.media_caption()}
+						aria-label={m.media_caption()}
+						onmousedown={keepCaret}
+						onclick={onCaption}
+					><Captions size={14} /></button>
+				{/if}
 			</div>
 		</div>
+		{#if caption !== undefined}
+			<figcaption class="media-caption">{@render caption()}</figcaption>
+		{/if}
 	</figure>
 	{#if phase !== undefined && !readonly}
 		<UploadNote
@@ -260,6 +283,24 @@
 
 	figure[data-align='right'] .img-frame {
 		margin-right: 0;
+	}
+
+	/* offidia's `.blk[data-type=image] figcaption` (gutter-select.css:61,77-78): the caption under the
+	   picture, muted, and placed as the frame is — no alignment means centred, as the model keeps it. */
+	.media-caption {
+		font-size: 14px;
+		color: var(--muted);
+		padding-top: 6px;
+		max-width: 100%;
+		text-align: center;
+	}
+
+	figure[data-align='left'] .media-caption {
+		text-align: left;
+	}
+
+	figure[data-align='right'] .media-caption {
+		text-align: right;
 	}
 
 	.img-frame.sized img {

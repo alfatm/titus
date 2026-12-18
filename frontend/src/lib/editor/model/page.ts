@@ -37,7 +37,7 @@ import * as Y from 'yjs';
 import { tagEnd } from './caret-map';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
-import { BLOCK_TYPES, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
+import { BLOCK_TYPES, CAPTIONED, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
 import type { BlockType, BlockView, NewBlock } from './schema';
 
 /** The transaction origin of this person's local edits; remote updates carry any other origin. */
@@ -700,11 +700,11 @@ export class PageModel {
 			pos: strField(m, 'pos') ?? '',
 			indent: indentOf(m)
 		};
-		// the one shared text, read through the type: HTML for a rich block, plain text for a code one,
-		// hidden for a type that carries no text
+		// the one shared text, read through the type: HTML for a rich block and for a captioned one
+		// (D-026), plain text for a code one, hidden for a type that carries no text
 		const html = m.get('html');
 		if (html instanceof Y.Text) {
-			if (TEXT_TYPES.has(type)) view.html = html.toString();
+			if (TEXT_TYPES.has(type) || CAPTIONED.has(type)) view.html = html.toString();
 			else if (type === 'code') view.text = htmlToText(html.toString());
 		}
 		const align = strField(m, 'align');
@@ -770,7 +770,10 @@ export class PageModel {
 		if (indent > 0) m.set('indent', indent);
 		if (type === 'code') {
 			m.set('html', new Y.Text(textToHtml(nb.text ?? '')));
-		} else if (TEXT_TYPES.has(type)) {
+		} else if (TEXT_TYPES.has(type) || CAPTIONED.has(type)) {
+			// a captioned type carries a caption the same way a text one carries its text: sanitised on
+			// the way in, so a duplicated or moved picture brings its caption along and a `<script>` in
+			// it never does (D-026)
 			m.set('html', new Y.Text(sanitizeInline(nb.html ?? '')));
 		} else {
 			// even a type that shows no text carries its shared text from birth, so converting such a
