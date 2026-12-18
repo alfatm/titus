@@ -222,7 +222,8 @@ impl<J: Journal> Rooms<J> {
     /// it holds at that instant, the smallest edit that makes the page read so, stores it through
     /// [`Journal::append`] filed as a restore of `seq`, and sends it to everyone on the page. An edit queued behind
     /// the lock lands after the restore and merges with it like any concurrent edit. No size limit applies: the limit
-    /// binds what a client sends. A failure to store closes the room, as for an edit.
+    /// binds what a client sends. A failure to store closes the room, as for an edit. Dropping
+    /// the call stops none of it: once the room has the restore, it is stored and sent whatever the caller does.
     pub async fn restore(&self, page: PageId, user: UserId, seq: i64) -> erris::Result<Restored> {
         // A number the history lacks names no page to restore: no room is joined for it.
         let loaded = self.journal.load_through(page, seq).await?;

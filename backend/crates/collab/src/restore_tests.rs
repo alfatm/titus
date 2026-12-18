@@ -278,13 +278,13 @@ async fn everyone_on_the_page_receives_the_restore() -> erris::Result<()> {
     Ok(())
 }
 
-/// The head already reads as edit 2: the restore stores nothing and tells nobody.
+/// The head already reads as edit 2: the restore stores nothing, tells nobody, and leaves the room open.
 ///
-/// Mutation this catches: an empty edit stored as a version.
+/// Mutation this catches: an empty edit stored as a version; the room closed by a restore that changed nothing.
 #[tokio::test(start_paused = true)]
 async fn a_restore_that_changes_nothing_stores_nothing() -> erris::Result<()> {
     let f = fixture();
-    let (_titled, _one, _two) = seeded(&f, 11);
+    let (titled, _one, _two) = seeded(&f, 11);
     let a = join(&f).await;
     let mut a = be::ok!(a, "A joins")?;
 
@@ -294,6 +294,8 @@ async fn a_restore_that_changes_nothing_stores_nothing() -> erris::Result<()> {
     let events = drain(&mut a).await;
     let told = events.iter().any(|event| matches!(event, Event::Edit(_)));
     be::sure!(!told, "nobody was told anything")?;
+    let took = a.edit(titled.retitle("Later")).await;
+    be::sure!(took.is_ok(), "the room still takes an edit")?;
     Ok(())
 }
 
@@ -470,5 +472,42 @@ async fn a_restore_brings_the_icon_copy_back() -> erris::Result<()> {
     be::eq!(&titles, &vec![Some("One".to_owned())], "the restore carries the title's copy")?;
     let restores = f.journal.restores(f.page);
     be::eq!(&restores, &vec![Some(2_i64)], "the restore's edit is filed as a restore of edit 2")?;
+    Ok(())
+}
+
+/// The edit ahead of a restore fails to store and closes the room: the restore queued behind it answers an
+/// error without storing anything, and the page still opens from the journal.
+///
+/// Mutation this catches: the room's `live` check in `store_restore` read before the edit lock — the restore
+/// would be stored on top of a document the journal never got, and the page would never load again.
+#[tokio::test(start_paused = true)]
+async fn a_restore_behind_an_unstored_edit_stores_nothing() -> erris::Result<()> {
+    let f = fixture();
+    let (titled, _one, _two) = seeded(&f, 11);
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the appends are held")?;
+    f.journal.fail_next_append();
+    let three = titled.retitle("Three");
+    let handle = tokio::spawn(async move { a.edit(three).await });
+    reached_appends(&f, f.page, 1).await?;
+    let restoring = {
+        let rooms = Arc::clone(&f.rooms);
+        let page = f.page;
+        tokio::spawn(async move { rooms.restore(page, user(), 1).await })
+    };
+    // The paused clock runs PATIENCE out only once every task waits: the restore is queued on the lock.
+    let quiet = timeout(PATIENCE, std::future::pending::<()>()).await;
+    be::sure!(quiet.is_err(), "the restore waits on the edit lock")?;
+    drop(gate);
+    let edit = be::ok!(within(handle).await?, "the edit task ends")?;
+    be::sure!(matches!(edit, std::result::Result::Err(Refusal::NotStored(_))), "the edit ahead was not stored")?;
+    let joined = within(restoring).await?;
+    let outcome = be::ok!(joined, "the restore task ends")?;
+    be::sure!(outcome.is_err(), "the restore behind a closed room is refused")?;
+    be::sure!(f.journal.appends(f.page).is_empty(), "nothing was stored")?;
+    let c = join(&f).await;
+    be::sure!(c.is_ok(), "the page still opens from the journal")?;
     Ok(())
 }
