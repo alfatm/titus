@@ -554,11 +554,98 @@ async fn search_walks_the_wire() -> erris::Result<()> {
     Ok(())
 }
 
+/// The filters and the sorts cross the wire whole: a creation window of `date_field` and `until`, a
+/// `sort` of `title`, a `created_by` naming the member, and a moment written wrong refused by name.
+///
+/// Mutation this catches: a wire name or an enum value wrong (`created_by`, `date_field`, `"created"`,
+/// `"title"` — the field would read as absent); the `InvalidDate` arm of `classify` missing (the refusal
+/// would answer `internal_error`).
+#[tokio::test]
+#[ignore = "database"]
+async fn search_filters_cross_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-search-filters").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let mut made = Vec::new();
+    for _ in 0..2 {
+        let (_, page) = be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({})).await, "a page")?;
+        let fresh = be::ok!(data_of(&page), "its data")?;
+        let id_text = be::ok!(id_of(&fresh), "its id")?;
+        made.push(be::ok!(uuid::Uuid::parse_str(&id_text), "and the id is a uuid")?);
+    }
+    let first_made = made.first().copied();
+    let second_made = made.get(1).copied();
+    let first = be::some!(first_made, "the first page was made")?;
+    let second = be::some!(second_made, "the second page was made")?;
+    sqlx::query("UPDATE pages SET title = 'Alpha one', created_at = '2026-01-01T00:00:00Z' WHERE id = $1")
+        .bind(first)
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE pages SET title = 'Alpha two' WHERE id = $1").bind(second).execute(pool).await?;
+
+    let (_, windowed) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/search",
+            sign_in,
+            json!({"query": "alpha", "date_field": "created", "until": "2026-06-01T00:00:00.000Z"}),
+        )
+        .await,
+        "the creation window answers",
+    )?;
+    let data = be::ok!(data_of(&windowed), "its data")?;
+    be::eq!(data.get("total"), Some(&json!(1)), "only the January page stands under the bound")?;
+    let hit = be::some!(
+        data.get("pages").and_then(Value::as_array).and_then(|rows| rows.first()),
+        "one page answers: {data}"
+    )?;
+    let page = be::some!(hit.get("page"), "the hit carries the page")?;
+    be::eq!(text(page, "id").as_str(), first.to_string().as_str(), "and it is the January page")?;
+
+    let (_, titled) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "alpha", "sort": "title"})).await,
+        "the title sort answers",
+    )?;
+    let data = be::ok!(data_of(&titled), "its data")?;
+    let ids: Vec<String> = data
+        .get("pages")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter_map(|row| row.get("page")).map(|page| text(page, "id")).collect())
+        .unwrap_or_default();
+    be::eq!(ids.as_slice(), [first.to_string().as_str(), second.to_string().as_str()], "A to Z: one before two")?;
+
+    let (_, authored) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "alpha", "created_by": [user.to_string()]}))
+            .await,
+        "the author filter answers",
+    )?;
+    let data = be::ok!(data_of(&authored), "its data")?;
+    be::eq!(data.get("total"), Some(&json!(2)), "the member made both pages")?;
+
+    let (_, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "alpha", "since": "2026-02-30T00:00:00.000Z"}))
+            .await,
+        "the impossible day answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "invalid_date", "a February 30th is refused by name")?;
+
+    let (_, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "alpha", "until": "2026-06-01"})).await,
+        "the bare date answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "invalid_date", "and so is a moment not written to the millisecond")?;
+    Ok(())
+}
+
 /// The refusals the search declares, each answered by name on the wire, and the empty query answered as
-/// a success that holds nothing.
+/// a success that lists every page that stands.
 ///
 /// Mutation this catches: a refusal answered as `internal_error` (the `classify` arm missing — the web
-/// cannot branch on it); an empty query refused instead of answering nothing.
+/// cannot branch on it); an empty query refused instead of listing the tree.
 #[tokio::test]
 #[ignore = "database"]
 async fn search_refusals_answer_by_name() -> erris::Result<()> {
@@ -587,14 +674,16 @@ async fn search_refusals_answer_by_name() -> erris::Result<()> {
     )?;
     be::eq!(code_of(&envelope)?.as_str(), "not_found", "an id that is no page is `not_found`")?;
 
+    let standing: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pages WHERE trashed_at IS NULL").fetch_one(pool).await?;
     let (status, empty) = be::ok!(
         call(&state, "/v1/api/pages/search", sign_in, json!({"query": "  "})).await,
         "the blank query answers",
     )?;
     be::eq!(status, StatusCode::OK, "a query with no word is no refusal")?;
     let data = be::ok!(data_of(&empty), "its data")?;
-    be::eq!(data.get("total"), Some(&json!(0)), "and it holds no total")?;
+    be::eq!(data.get("total"), Some(&json!(standing)), "and its total is every page that stands")?;
     let pages = data.get("pages").and_then(Value::as_array);
-    be::eq!(pages.map(Vec::len), Some(0), "and no pages")?;
+    be::eq!(pages.map(Vec::len), Some(standing as usize), "and they all answer")?;
     Ok(())
 }

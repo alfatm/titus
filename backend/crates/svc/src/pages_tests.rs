@@ -1,7 +1,7 @@
 //! The pages service's pure parts: the timestamp told to the wire, and the mapping from a domain refusal to
 //! the code an operation answers. These tests need no database and run in the ordinary `cargo test` pass.
 
-use crate::pages::{answered, civil_from_days, classify, iso_utc};
+use crate::pages::{InvalidDate, answered, civil_from_days, classify, epoch_ms, iso_utc};
 use erris::be;
 use erris::prelude::*;
 use generated_api::generated::{ErrorCode, PagesServiceGetCodes, PagesServiceRestoreCodes};
@@ -53,6 +53,57 @@ fn civil_from_days_keeps_the_leap_rules() -> erris::Result<()> {
     Ok(())
 }
 
+/// A moment read from the wire lands on the epoch milliseconds the API means, and every answer writes back
+/// as the text it was read from: the epoch, a March first across the century skips, the last instant of a
+/// leap day, the contract's own example, and one step before the epoch.
+///
+/// Mutation this catches: the March shift in `days_from_civil` dropped (2000-03-01 and the leap day drift);
+/// a field read at the wrong position.
+#[test]
+fn epoch_ms_reads_the_wire_form() -> erris::Result<()> {
+    let cases = [
+        ("1970-01-01T00:00:00.000Z", 0),
+        ("2000-03-01T00:00:00.000Z", 951_868_800_000),
+        ("2024-02-29T23:59:59.999Z", 1_709_251_199_999),
+        ("2026-12-17T08:00:00.123Z", 1_797_494_400_123),
+        ("1969-12-31T23:59:59.999Z", -1),
+    ];
+    for (text, wanted) in cases {
+        let ms = be::ok!(epoch_ms(text), "the moment is read")?;
+        be::eq!(ms, wanted, "`{text}` reads as the epoch milliseconds it names")?;
+        be::eq!(be::ok!(iso_utc(ms), "the answer writes back")?.as_str(), text, "and writes back as it was written")?;
+    }
+    Ok(())
+}
+
+/// Everything that is not the API's own form is refused with `InvalidDate`: a day the calendar does not
+/// have, an hour or minute out of range, a missing or misplaced separator, an offset, a sign.
+///
+/// Mutation this catches: the write-back check removed (a 29th of February in a common year, an hour 24
+/// accepted); a separator unchecked.
+#[test]
+fn epoch_ms_refuses_anything_else() -> erris::Result<()> {
+    for bad in [
+        "2026-02-29T00:00:00.000Z",
+        "1900-02-29T00:00:00.000Z",
+        "2026-04-31T00:00:00.000Z",
+        "2026-12-17T24:00:00.000Z",
+        "2026-12-17T08:60:00.000Z",
+        "2026-13-01T00:00:00.000Z",
+        "2026-12-00T00:00:00.000Z",
+        "2026-12-17T08:00:00Z",
+        "2026-12-17T08:00:00.123+00:00",
+        "2026-12-17 08:00:00.123Z",
+        "+026-12-17T08:00:00.123Z",
+        "",
+    ] {
+        let outcome = epoch_ms(bad).into_std();
+        let report = be::err!(outcome, "`{bad}` is refused")?;
+        be::sure!(report.unwrap_ref::<InvalidDate>().is_some(), "and the report holds InvalidDate: {bad}")?;
+    }
+    Ok(())
+}
+
 /// A domain refusal answers the registry code its variant names, with a message that repeats the id or the
 /// limit — the part a web client branches on and the parts it shows a member.
 ///
@@ -76,6 +127,13 @@ fn classify_names_the_code_each_refusal_earns() -> erris::Result<()> {
         };
         be::contains!(&message, needle, "and the message carries `{needle}`")?;
     }
+    let failure = classify(InvalidDate("x".into()).into());
+    be::eq!(*failure.code(), ErrorCode::invalid_date, "a moment written wrong answers its own code")?;
+    let message = match failure.message() {
+        Some(message) => message.to_string(),
+        None => String::new(),
+    };
+    be::contains!(&message, "\"x\"", "and the message repeats the text it refused")?;
     Ok(())
 }
 

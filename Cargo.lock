@@ -2991,6 +2991,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "testkit",
+ "thiserror",
  "tokio",
  "tokio-tungstenite",
  "tokio-util",
