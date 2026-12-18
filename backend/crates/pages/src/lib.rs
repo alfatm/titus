@@ -107,6 +107,24 @@ pub async fn get(pool: &PgPool, id: PageId) -> erris::Result<Page> {
     Ok(page_of(&row))
 }
 
+/// The pages with these ids, trashed or not, in no particular order; an id no page answers to is left
+/// out. A search that scored page ids reads its rows back through this, and an id purged in between is
+/// simply not answered.
+pub async fn by_ids(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Page>> {
+    let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
+    let rows = sqlx::query(
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms
+         FROM pages p
+         JOIN users c ON c.id = p.created_by
+         WHERE p.id = ANY($1)",
+    )
+    .bind(uuids)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.iter().map(page_of).collect())
+}
+
 /// A new page under `parent` — the top level when `parent` is none — standing after the sibling `after`, or
 /// first among the siblings when `after` is none. The parent must exist and stand clear of the trash with
 /// its whole ancestry; the `after` sibling must be a child of that parent and must stand too. The page

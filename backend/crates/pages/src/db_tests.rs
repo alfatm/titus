@@ -659,3 +659,33 @@ async fn standing_answers_open_trashed_and_missing() -> erris::Result<()> {
     be::eq!(missing, pages::Standing::Missing, "no row is Missing, not Trashed")?;
     Ok(())
 }
+
+/// Mutation this catches: a trash filter (what the tree hides would also vanish from `by_ids`, which the
+/// search reads back ids through); an error on an unknown id (a page purged between two reads would
+/// fail the whole read instead of being left out).
+#[tokio::test]
+#[ignore = "database"]
+async fn by_ids_answers_the_named_pages_trashed_included() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = be::ok!(member(pool, "Ana by_ids").await, "a member with a name")?;
+    let standing = be::ok!(pages::create(pool, ana, None, None).await, "a page")?;
+    let marked = be::ok!(pages::create(pool, ana, None, Some(standing.id)).await, "a second page")?;
+    be::ok!(pages::trash(pool, marked.id, ana).await, "the second goes to the trash")?;
+
+    let gone = PageId::generate();
+    let ids = vec![standing.id, marked.id, gone];
+    let read = be::ok!(pages::by_ids(pool, &ids).await, "an id no page answers to is no error")?;
+    let mut read_ids: Vec<String> = read.iter().map(|page| page.id.to_string()).collect();
+    read_ids.sort_unstable();
+    let mut wanted = vec![standing.id.to_string(), marked.id.to_string()];
+    wanted.sort_unstable();
+    be::eq!(
+        read_ids.as_slice(),
+        wanted.as_slice(),
+        "both pages answer, in no particular order, the trashed one included"
+    )?;
+    let names: Vec<&str> = read.iter().map(|page| page.created_by_name.as_str()).collect();
+    be::sure!(names.iter().all(|name| *name == "Ana by_ids"), "each carries its author's name")?;
+    Ok(())
+}
