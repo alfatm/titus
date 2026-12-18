@@ -92,7 +92,8 @@ impl Page {
         let blocks = self.doc.get_or_insert_map(BLOCKS);
         let mut txn = self.doc.transact_mut();
         let held = blocks.get(&txn, key);
-        let block = match be::some!(held, "the block the test marks deleted is in the map")? {
+        let found = be::some!(held, "the block the test marks deleted is in the map")?;
+        let block = match found {
             Out::YMap(block) => block,
             _ => return Err(erris::report!("the entry the test marks deleted is not a block map")),
         };
@@ -124,7 +125,8 @@ impl Page {
         let blocks = self.doc.get_or_insert_map(BLOCKS);
         let mut txn = self.doc.transact_mut();
         let held = blocks.get(&txn, key);
-        let block = match be::some!(held, "the block the test nests into is in the map")? {
+        let found = be::some!(held, "the block the test nests into is in the map")?;
+        let block = match found {
             Out::YMap(block) => block,
             _ => return Err(erris::report!("the entry the test names is not a block map")),
         };
@@ -136,12 +138,14 @@ impl Page {
     /// The block's `html` text, the shared text every block holds.
     fn html_of(blocks: &yrs::MapRef, txn: &mut yrs::TransactionMut, key: &str) -> erris::Result<yrs::TextRef> {
         let held = blocks.get(txn, key);
-        let block = match be::some!(held, "the block the test names is in the map")? {
+        let found = be::some!(held, "the block the test names is in the map")?;
+        let block = match found {
             Out::YMap(block) => block,
             _ => return Err(erris::report!("the entry the test names is not a block map")),
         };
         let held = block.get(txn, HTML);
-        match be::some!(held, "the block the test names holds its html")? {
+        let found = be::some!(held, "the block the test names holds its html")?;
+        match found {
             Out::YText(text) => Ok(text),
             _ => Err(erris::report!("the block's html is not a text")),
         }
@@ -155,23 +159,19 @@ fn apply(doc: &Doc, update: &[u8]) -> erris::Result<()> {
     Ok(())
 }
 
-/// Two updates of one document where the second depends on the first's content: the second alone
-/// decodes and applies without error — yrs parks it as pending, waiting for a dependency it will
+/// An update that depends on content an earlier update of its document wrote, without that earlier
+/// update: it decodes and applies without error — yrs parks it as pending, waiting for a dependency it will
 /// never see. That is the state a journal gap leaves behind.
-fn dependent_updates() -> (Vec<u8>, Vec<u8>) {
+fn dependent_update() -> Vec<u8> {
     let source = Doc::with_client_id(7);
     let title = source.get_or_insert_text(TITLE);
-    let first = {
+    {
         let mut txn = source.transact_mut();
         title.push(&mut txn, "hello");
-        txn.encode_update_v1()
-    };
-    let second = {
-        let mut txn = source.transact_mut();
-        title.push(&mut txn, " world");
-        txn.encode_update_v1()
-    };
-    (first, second)
+    }
+    let mut txn = source.transact_mut();
+    title.push(&mut txn, " world");
+    txn.encode_update_v1()
 }
 
 /// A peer's concurrent edit to `current`, merged with the revert's edit toward `target_state` in both
@@ -298,7 +298,8 @@ fn block_of(state: &[u8], key: &str) -> erris::Result<(Doc, yrs::MapRef)> {
         let held = txn.get_map(BLOCKS);
         let blocks_map = be::some!(held, "the state holds the blocks root")?;
         let held = blocks_map.get(&txn, key);
-        match be::some!(held, "the state holds the block the test names")? {
+        let found = be::some!(held, "the state holds the block the test names")?;
+        match found {
             Out::YMap(block) => block,
             _ => return Err(erris::report!("the block the test names is not a map")),
         }
@@ -431,7 +432,8 @@ fn a_block_missing_from_the_map_is_written_anew() -> erris::Result<()> {
     let (doc, block) = block_of(&after, "k")?;
     let txn = doc.transact();
     let held = block.get(&txn, HTML);
-    match be::some!(held, "the fresh block holds its html")? {
+    let found = be::some!(held, "the fresh block holds its html")?;
+    match found {
         Out::YText(_) => Ok(()),
         _ => Err(erris::report!("the fresh block's html was not written as a text")),
     }
@@ -493,7 +495,8 @@ fn an_embed_is_replaced_whole() -> erris::Result<()> {
     let (doc, block) = block_of(&after, "k")?;
     let txn = doc.transact();
     let held = block.get(&txn, HTML);
-    let html = match be::some!(held, "the reverted block holds its html")? {
+    let found = be::some!(held, "the reverted block holds its html")?;
+    let html = match found {
         Out::YText(html) => html,
         _ => return Err(erris::report!("the reverted html is not a text")),
     };
@@ -556,7 +559,7 @@ fn a_state_that_does_not_decode_is_refused() -> erris::Result<()> {
 /// Mutation this catches: the target's `has_missing_updates` check removed.
 #[test]
 fn an_incomplete_target_is_refused() -> erris::Result<()> {
-    let (_first, second) = dependent_updates();
+    let second = dependent_update();
     let current = Page::new(9);
     current.set_title("a full page");
     let refused =
@@ -570,7 +573,7 @@ fn an_incomplete_target_is_refused() -> erris::Result<()> {
 /// Mutation this catches: the current's `has_missing_updates` check removed.
 #[test]
 fn an_incomplete_current_is_refused() -> erris::Result<()> {
-    let (_first, second) = dependent_updates();
+    let second = dependent_update();
     let target = Page::new(9);
     target.set_title("a full page");
     let refused =
@@ -670,17 +673,20 @@ fn nested_maps_and_stray_entries_match_the_target() -> erris::Result<()> {
     let blocks_map = be::some!(txn.get_map(BLOCKS), "the reverted page holds its blocks root")?;
 
     let held = blocks_map.get(&txn, "k");
-    let block = match be::some!(held, "the block is still the block")? {
+    let found = be::some!(held, "the block is still the block")?;
+    let block = match found {
         Out::YMap(block) => block,
         _ => return Err(erris::report!("the block the test names is not a map")),
     };
     let held = block.get(&txn, "meta");
-    let meta = match be::some!(held, "the block still holds its nested map")? {
+    let found = be::some!(held, "the block still holds its nested map")?;
+    let meta = match found {
         Out::YMap(meta) => meta,
         _ => return Err(erris::report!("the block's nested field is not a map")),
     };
     let held = meta.get(&txn, "inner");
-    let inner = match be::some!(held, "the nested map holds its text")? {
+    let found = be::some!(held, "the nested map holds its text")?;
+    let inner = match found {
         Out::YText(inner) => inner,
         _ => return Err(erris::report!("the nested map's field is not a text")),
     };
