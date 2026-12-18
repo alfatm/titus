@@ -1,0 +1,264 @@
+<!--
+	The file block as offidia's file card (`mediaFileCard`, block-media.js:421-437; `.md-file`,
+	block-media.css:33-39): the icon its name's extension picks, the name, its size — a remote file's host
+	with it — and *Download* or *Open*. A click on the card saves the file (Titus has no file viewer in v1):
+	an asset or a `data:` source carries `download`, an `http(s)` one opens in a new tab, `noopener
+	noreferrer`. An empty block offers *Add a file*; a running or failed upload answers through `UploadNote`,
+	as the image block's does; a `src` no browser opens says so where a card would stand. `readonly` shows
+	the card alone.
+-->
+<script lang="ts">
+	import {
+		File,
+		FileArchive,
+		FileAudio,
+		FileImage,
+		FileSpreadsheet,
+		FileText,
+		FileVideo,
+		Paperclip,
+		Presentation
+	} from '@lucide/svelte';
+
+	import * as m from '#lib/paraglide/messages.js';
+
+	import type { PageModel } from '../model/page';
+	import type { BlockView } from '../model/schema';
+	import type { PageUndo } from '../model/undo';
+	import { fileShape, fmtBytes } from './files';
+	import type { FileShape } from './files';
+	import { pickFile } from './pick';
+	import { isRemote, mediaUrl } from './src';
+	import { uploadAsset } from './upload';
+	import { uploads } from './uploads.svelte';
+	import type { UploadMode } from './uploads.svelte';
+	import UploadNote from './UploadNote.svelte';
+
+	let { model, undo, id, view, readonly = false }: {
+		model: PageModel;
+		undo: PageUndo;
+		id: string;
+		view: BlockView;
+		readonly?: boolean;
+	} = $props();
+
+	/** The card's Lucide mark by the file's look (offidia's `fileIcon`, block-media.js:94-105). */
+	const ICON: Record<FileShape, typeof FileText> = {
+		pdf: FileText,
+		video: FileVideo,
+		audio: FileAudio,
+		archive: FileArchive,
+		sheet: FileSpreadsheet,
+		slides: Presentation,
+		doc: FileText,
+		image: FileImage,
+		other: File
+	};
+
+	/** Where the card links: `mediaUrl`'s answer for the stored `src` — an asset, an `http(s)` address or a
+	 * picture's `data:` URL; undefined for anything else, which is the unreadable note's turn. */
+	const url = $derived(mediaUrl(view.src));
+	/** This block's upload in this tab; undefined while none runs and none failed. */
+	const phase = $derived(uploads.of(id));
+	const name = $derived(view.name ?? m.media_file_unnamed());
+	const remote = $derived(isRemote(view.src));
+	/** An asset or a `data:` source saves under the shown name; a remote link's `download` the browser would
+	 * only ignore, so it opens in a new tab instead. */
+	const downloadable = $derived(url !== undefined && !remote);
+	const downloadName = $derived(downloadable ? name : undefined);
+	const host = $derived(remote ? hostOf(view.src ?? '') : '');
+	/** The small line: the size and, for a remote file, its host — either alone when the other is empty. */
+	const sub = $derived([fmtBytes(view.size ?? 0), host].filter((piece) => piece !== '').join(' · '));
+	/** The card's mark, capitalised as Svelte wants a component reference. */
+	const Icon = $derived(ICON[fileShape(name)]);
+
+	/** Offer the person a file, then send it for this block: `fill` while it shows none, `replace` over the
+	 * one it shows — read when the picker answers, so *Choose another* after a failed replace replaces. */
+	async function choose(): Promise<void> {
+		const file = await pickFile('');
+		if (file === null) return;
+		const mode: UploadMode = view.src === undefined ? 'fill' : 'replace';
+		await uploads.start({ model, undo }, id, 'file', file, mode, uploadAsset);
+	}
+
+	/** The press on the button never moves the caret (as the code block's language button does). */
+	function keepCaret(event: MouseEvent): void {
+		event.preventDefault();
+	}
+
+	/** The address's host (offidia's `hostOf`); `''` when `new URL` reads it as nothing — the only `src` that
+	 * reaches the card is one `mediaUrl` already read, so this is a guard, not a branch that fires. */
+	function hostOf(src: string): string {
+		try {
+			return new URL(src).hostname;
+		} catch {
+			return '';
+		}
+	}
+</script>
+
+{#snippet note()}
+	{#if phase !== undefined && !readonly}
+		<UploadNote {phase} onretry={() => uploads.retry(id)} ondismiss={() => uploads.dismiss(id)} onchoose={choose} />
+	{/if}
+{/snippet}
+
+{#if view.src === undefined}
+	<!-- A peer or another tab may have the upload; in a preview the block simply shows nothing. -->
+	{@render note()}
+	{#if phase === undefined && !readonly}
+		<button class="media-add" type="button" onclick={choose}>
+			<Paperclip size={14} />
+			<span>{m.media_add_file()}</span>
+		</button>
+	{/if}
+{:else if url === undefined}
+	<div class="media-missing" role="alert">
+		<span>{m.media_file_unreadable()}</span>
+		<small>{view.src}</small>
+	</div>
+{:else}
+	<div class="file">
+		<!-- The card is a link: its `mousedown` is the browser's, not prevented. -->
+		<a
+			class="file-card"
+			href={url}
+			download={downloadName}
+			target={remote ? '_blank' : undefined}
+			rel={remote ? 'noopener noreferrer' : undefined}
+			draggable="false"
+		>
+			<span class="ic"><Icon size={20} /></span>
+			<span class="nm">
+				<span class="name">{name}</span>
+				{#if sub !== ''}<small>{sub}</small>{/if}
+			</span>
+			<span class="dl">{remote ? m.media_open() : m.media_download()}</span>
+		</a>
+		{#if !readonly}
+			<button class="replace" type="button" onmousedown={keepCaret} onclick={choose}>{m.media_replace()}</button>
+		{/if}
+		{@render note()}
+	</div>
+{/if}
+
+<style>
+	/* ---- offidia's block-media.css:33-39, the `.md-file` card ---- */
+	.file {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.file-card {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 10px 12px;
+		border-radius: 6px;
+		background: var(--callout);
+		color: var(--fg);
+		text-decoration: none;
+		cursor: pointer;
+	}
+
+	.file-card:hover {
+		background: var(--hover);
+	}
+
+	.file-card .ic {
+		flex: none;
+		display: flex;
+	}
+
+	.file-card .nm {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		line-height: 1.4;
+	}
+
+	.file-card .name {
+		font-weight: 500;
+		font-size: 14px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.file-card small {
+		font-size: 12px;
+		color: var(--muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.file-card .dl {
+		flex: none;
+		font-size: 12px;
+		color: var(--muted);
+	}
+
+	/* The empty block's offer: a quiet dashed row, offidia's `.img-remote` ground for want of one of its own. */
+	.media-add {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		border: 1px dashed var(--line);
+		background: none;
+		border-radius: 6px;
+		padding: 10px 14px;
+		font: inherit;
+		font-size: 14px;
+		color: var(--muted);
+		cursor: pointer;
+	}
+
+	.media-add:hover {
+		background: var(--hover);
+		color: var(--fg);
+	}
+
+	/* A `src` no browser opens (offidia's `.img-missing`): the words, and the address small below. */
+	.media-missing {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		background: var(--callout);
+		border-radius: 6px;
+		padding: 10px 14px;
+		color: var(--muted);
+		font-size: 14px;
+	}
+
+	.media-missing small {
+		font-size: 12px;
+		color: var(--faint);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	/* *Replace* rides the card's corner, offidia's hover-only tool (`.md-resize`, block-media.css:30). */
+	.replace {
+		position: absolute;
+		top: 6px;
+		right: 8px;
+		border: 1px solid var(--line);
+		background: var(--bg);
+		border-radius: 4px;
+		padding: 1px 8px;
+		font-size: 12px;
+		color: var(--fg);
+		cursor: pointer;
+		opacity: 0;
+	}
+
+	.file:hover .replace,
+	.replace:focus-visible {
+		opacity: 1;
+	}
+</style>

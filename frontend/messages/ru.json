@@ -170,6 +170,12 @@
 	"media_reason_refused": "сервер отказал",
 	"media_not_placed": "Файлы не удалось вставить: места, куда их бросили, больше нет. Попробуйте ещё раз.",
 	"media_upload_dropped": "{name} загружен, но его блока больше нет: файл нигде не показан.",
+	"media_download": "Скачать",
+	"media_replace": "Заменить",
+	"media_add_file": "Добавить файл",
+	"media_file_unnamed": "Файл без названия",
+	"media_file_unreadable": "Адрес этого файла нельзя открыть",
+	"media_open": "Открыть",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
