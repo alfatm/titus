@@ -243,10 +243,10 @@ async fn the_list_carries_names() -> erris::Result<()> {
 
 /// Fifty to an answer, no more: a history of fifty-two versions answers the newest fifty and a `next` to
 /// read on from; the older rest answer with the last two and no `next` — the walk ends where the page's
-/// first edit stands.
+/// first edit stands. A cut that leaves exactly fifty answers them all, and no `next`.
 ///
 /// Mutation this catches: `next` off by one; the fifty-first version leaking into the answer; `next` set on
-/// the last page.
+/// the last page, or on a full answer that is the last (`>` read as `>=`).
 #[tokio::test]
 #[ignore = "database"]
 async fn the_list_pages_by_fifty() -> erris::Result<()> {
@@ -283,7 +283,8 @@ async fn the_list_pages_by_fifty() -> erris::Result<()> {
     be::eq!(number(&data, "next")?, 3, "and hands the `before` that reads on from 3")?;
 
     let (_, answer) = be::ok!(
-        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id, "before": 3})).await,
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id.clone(), "before": 3}))
+            .await,
         "the older page arrives",
     )?;
     let data = be::ok!(data_of(&answer), "and its versions")?;
@@ -294,6 +295,16 @@ async fn the_list_pages_by_fifty() -> erris::Result<()> {
     }
     be::eq!(rest.as_slice(), [2, 1].as_slice(), "the rest answer 2 and 1")?;
     be::sure!(data.get("next").is_none(), "the last page carries no `next`")?;
+
+    // Exactly fifty older than the cut: a full answer that is also the last one.
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id, "before": 51})).await,
+        "the page of exactly fifty arrives",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "of them")?;
+    be::eq!(versions.len(), 50, "fifty versions stand before 51")?;
+    be::sure!(data.get("next").is_none(), "and a full last page carries no `next` either")?;
     Ok(())
 }
 
