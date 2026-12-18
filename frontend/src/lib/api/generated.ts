@@ -17,7 +17,7 @@
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'icon_too_long'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed'
 
 /** What the install answers about itself. */
 export interface InstanceInfo {
@@ -47,7 +47,7 @@ export interface Page {
   position: string
   /** The tree's copy of the title typed in the page: control characters folded to spaces, trimmed, at most five hundred characters. Empty while the page is untitled. */
   title: string
-  /** The icon: a short mark to show beside the title, when one is set. */
+  /** The tree's copy of the icon set in the page (D-021): a short mark to show beside the title; absent when the page has none, or one the tree cannot show. */
   icon?: string | null
   /** The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything. */
   created_by: PageAuthor
@@ -87,14 +87,6 @@ export interface PageGetInput {
 export interface PageRestoreInput {
   /** The page's id. */
   id: string
-}
-
-/** How to set a page's icon. */
-export interface PageSetIconInput {
-  /** The page's id. */
-  id: string
-  /** The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most. */
-  icon?: string | null
 }
 
 /** How to move a page. */
@@ -821,9 +813,6 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/restore', input, options),
-    /** The page's icon, whole; absent clears it, and so does one empty after trimming. */
-    setIcon: (input: PageSetIconInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
-      client.call<Page>('/v1/api/pages/page/icon/set', input, options),
     /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. */
     setPlace: (input: PageSetPlaceInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/place/set', input, options),
@@ -883,7 +872,6 @@ export function createApi(client: RpcClient) {
       delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
-      setIcon: (input: PageSetIconInput) => queryKey('pagesservice', 'setIcon', input),
       setPlace: (input: PageSetPlaceInput) => queryKey('pagesservice', 'setPlace', input),
       trash: () => queryKey('pagesservice', 'trash', undefined),
       tree: () => queryKey('pagesservice', 'tree', undefined),
@@ -936,14 +924,6 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: PageRestoreInput) => ops.pagesservice.restore(input),
         }),
       },
-      setIcon: {
-        call: ops.pagesservice.setIcon,
-        queryKey: keys.pagesservice.setIcon,
-        mutationOptions: (): MutationOptionsResult<PageSetIconInput, Page> => ({
-          mutationKey: ['pagesservice', 'setIcon'],
-          mutationFn: (input: PageSetIconInput) => ops.pagesservice.setIcon(input),
-        }),
-      },
       setPlace: {
         call: ops.pagesservice.setPlace,
         queryKey: keys.pagesservice.setPlace,
@@ -994,7 +974,6 @@ export const operationKeys = {
     delete: ['pagesservice', 'delete'] as const,
     get: ['pagesservice', 'get'] as const,
     restore: ['pagesservice', 'restore'] as const,
-    setIcon: ['pagesservice', 'setIcon'] as const,
     setPlace: ['pagesservice', 'setPlace'] as const,
     trash: ['pagesservice', 'trash'] as const,
     tree: ['pagesservice', 'tree'] as const,

@@ -77,7 +77,9 @@ fn standing<'a>(tree: &'a [pages::Page], title: &str) -> erris::Result<&'a pages
 /// and in offidia's order, with their emoji marks and one document read back whole; the trash holding offidia's
 /// one deleted page; and the counts the run answers with.
 ///
-/// Mutation this catches: the title copy not passed with the append — the tree stands untitled; the sibling
+/// Mutation this catches: the title copy not passed with the append — the tree stands untitled; the icon
+/// kept out of the document — the page has no mark of its own; the icon copy not passed with the append —
+/// the tree checks below fail, the copy never written; the sibling
 /// order lost — a row answers shuffled, or every page at the head; a parent unresolved — a page lands at the
 /// top level; content missing — a page's journal holds no edit, or not the one carrying its blocks; a page
 /// left out of the count or counted twice — the report the person reads is a lie.
@@ -144,7 +146,7 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     be::eq!(list.len(), 1, "the trash holds one page")?;
     let marked = be::some!(list.first(), "the trash entry")?;
     be::eq!(marked.page.title.as_str(), "Old idea notes", "offidia's deleted page sits there")?;
-    // Mutation this catches: the trash pass written without the icon pass — the deleted page loses its mark.
+    // Mutation this catches: the trash pass appending without the icon's copy — the deleted page loses its mark.
     be::eq!(marked.page.icon.as_deref(), Some("💭"), "with offidia's mark")?;
 
     let start = be::ok!(pages::get(pool, marker.id).await, "the marker page reads by id")?;
@@ -152,9 +154,15 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     be::eq!(updates.len(), 1, "the page carries exactly the one edit the seed appended")?;
     let doc = doc_of(&updates)?;
     let title_root = doc.get_or_insert_text("title");
+    let page_root = doc.get_or_insert_map("page");
     let blocks = doc.get_or_insert_map("blocks");
     let txn = doc.transact();
     be::eq!(title_root.get_string(&txn).as_str(), MARKER, "the document holds the English title")?;
+    let icon = match page_root.get(&txn, "icon") {
+        Some(Out::Any(Any::String(mark))) => Some(mark.to_string()),
+        _other => None,
+    };
+    be::eq!(icon.as_deref(), Some("👋"), "and the mark, under the root `page`'s key `icon`")?;
     let maps = usize::try_from(blocks.len(&txn)).wrap_report("the block count does not fit in a usize")?;
     be::eq!(maps, 27, "and one entry per convertible block of `{MARKER}`")?;
     let tour = standing(&tree, "Block tour")?;

@@ -25,7 +25,7 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'icon_too_long'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed'])
 
 /** How to make a page. */
 export const PageCreateInputSchema = z.object({
@@ -53,14 +53,6 @@ export const PageRestoreInputSchema = z.object({
   id: UUIDSchema,
 })
 
-/** How to set a page's icon. */
-export const PageSetIconInputSchema = z.object({
-  /** The page's id. */
-  id: UUIDSchema,
-  /** The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most. */
-  icon: z.string().nullish(),
-})
-
 /** How to move a page. */
 export const PageSetPlaceInputSchema = z.object({
   /** The page to move. */
@@ -77,7 +69,6 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,
-  '/v1/api/pages/page/icon/set': PageSetIconInputSchema,
   '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
 }
 

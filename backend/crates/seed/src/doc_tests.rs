@@ -12,7 +12,7 @@ use model::id::PageId;
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap};
 use yrs::updates::decoder::Decode;
-use yrs::{Any, Doc, GetString, Map, MapRef, Number, Out, TextRef, Transact, Transaction, Update};
+use yrs::{Any, Doc, GetString, Map, MapRef, Number, Out, ReadTxn, TextRef, Transact, Transaction, Update};
 
 /// A dictionary over given entries, each key its English, or `null` where offidia leaves the original.
 fn dictionary(entries: &[(&str, Option<&str>)]) -> English {
@@ -71,7 +71,7 @@ fn written(
 
 /// A page written and applied to a fresh doc, with the update's bytes beside it.
 fn applied(title: &str, blocks: &[BlockOut]) -> erris::Result<(Doc, Vec<u8>)> {
-    let update = page_update(title, blocks)?;
+    let update = page_update(title, None, blocks)?;
     let doc = Doc::new();
     let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
     let outcome = doc.transact_mut().apply_update(decoded);
@@ -450,6 +450,36 @@ fn the_update_holds_the_title_and_one_map_per_block_in_the_order_of_its_keys() -
     be::sure!(tag == 123 || tag == 124, "a float on a float tag, which Yjs reads as a number; got {tag}")?;
     let plain = map_of(&root, &txn, "b-1")?;
     be::sure!(plain.get(&txn, "indent").is_none(), "a block with no indent carries no `indent` key")?;
+    Ok(())
+}
+
+/// An icon goes into the document's root map `page`, under the key `icon`; a page written without one
+/// leaves no `page` root at all.
+///
+/// Mutation this catches: the icon written into a block or under another key — the copy rule reads a
+/// place nothing writes; an empty `page` root written for every page — every document carries a map
+/// holding nothing, and a page cannot tell "no mark" from "no document".
+#[test]
+fn the_icon_goes_into_the_page_root() -> erris::Result<()> {
+    let update = page_update("T", Some("🌿"), &[])?;
+    let doc = Doc::new();
+    let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
+    be::ok!(doc.transact_mut().apply_update(decoded), "the update applies to a fresh doc")?;
+    let txn = doc.transact();
+    let page = be::some!(txn.get_map("page"), "the document grew a root map `page`")?;
+    let icon = match page.get(&txn, "icon") {
+        Some(Out::Any(Any::String(mark))) => Some(mark.to_string()),
+        _other => None,
+    };
+    be::eq!(icon.as_deref(), Some("🌿"), "and its `icon` is the mark")?;
+    drop(txn);
+
+    let update = page_update("T", None, &[])?;
+    let plain = Doc::new();
+    let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
+    be::ok!(plain.transact_mut().apply_update(decoded), "the update applies to a fresh doc")?;
+    let txn = plain.transact();
+    be::sure!(txn.get_map("page").is_none(), "a page with no icon writes nothing under `page`")?;
     Ok(())
 }
 

@@ -29,9 +29,6 @@ use sqlx::{PgConnection, PgPool, Row as _};
 /// holds the tree. Every tree change takes this lock for its transaction, and nothing else takes it.
 const TREE_LOCK_KEY: i64 = 0x7469_7475_7370_6773; // ASCII `tituspgs`, a value no other advisory key here uses.
 
-/// The longest an icon may run, in bytes.
-const ICON_MAX_BYTES: usize = 32;
-
 /// Why a pages operation refused.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -50,9 +47,6 @@ pub enum Error {
     /// stands in is not the row the new page is joining.
     #[error("page {0} is not a child of the parent named")]
     NotASibling(PageId),
-    /// An icon longer than [`ICON_MAX_BYTES`] bytes.
-    #[error("an icon may not exceed {ICON_MAX_BYTES} bytes")]
-    IconTooLong,
 }
 
 /// A page, with the name of the member who created it.
@@ -63,6 +57,7 @@ pub struct Page {
     /// The key ordering this page among its siblings.
     pub position: String,
     pub title: String,
+    /// The tree's copy of the icon in the page's document (D-021); written only with the edit that changed it.
     pub icon: Option<String>,
     pub created_by: UserId,
     /// The display name the creator's last sign-in carried.
@@ -140,23 +135,6 @@ pub async fn create(pool: &PgPool, by: UserId, parent: Option<PageId>, after: Op
         return Err(erris::report!("the page the insert wrote does not answer to its own id"));
     };
     Ok(page_of(&row))
-}
-
-/// The page's icon, whole: none clears it, and so does one that is empty after trimming — a mark of nothing
-/// is no mark. An icon is a short mark, refused past [`ICON_MAX_BYTES`] bytes.
-pub async fn set_icon(pool: &PgPool, id: PageId, icon: Option<&str>) -> erris::Result<()> {
-    // An icon that is empty once trimmed is no icon at all: the slot is cleared, stored NULL.
-    let icon = icon.filter(|icon| !icon.trim().is_empty());
-    if let Some(icon) = icon
-        && icon.len() > ICON_MAX_BYTES
-    {
-        return Err(Error::IconTooLong.into());
-    }
-    let outcome = sqlx::query("UPDATE pages SET icon = $2 WHERE id = $1").bind(id.0).bind(icon).execute(pool).await?;
-    if outcome.rows_affected() == 0 {
-        return Err(Error::NotFound(id).into());
-    }
-    Ok(())
 }
 
 /// Move the page to stand under `parent` — the top level when none — after the sibling `after`, or first

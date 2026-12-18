@@ -51,9 +51,6 @@ pub enum ErrorCode {
     /// Refused because the page is in the trash, where the operation cannot reach it: restore it first.
     #[message("page is in the trash")]
     page_trashed,
-    /// Refused because an icon is longer than thirty-two bytes.
-    #[message("icon too long")]
-    icon_too_long,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -95,7 +92,7 @@ pub struct Page {
     pub position: String,
     /// The tree's copy of the title typed in the page: control characters folded to spaces, trimmed, at most five hundred characters. Empty while the page is untitled.
     pub title: String,
-    /// The icon: a short mark to show beside the title, when one is set.
+    /// The tree's copy of the icon set in the page (D-021): a short mark to show beside the title; absent when the page has none, or one the tree cannot show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything.
@@ -143,16 +140,6 @@ pub struct PageGetInput {
 pub struct PageRestoreInput {
     /// The page's id.
     pub id: uuid::Uuid,
-}
-
-/// How to set a page's icon.
-#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
-pub struct PageSetIconInput {
-    /// The page's id.
-    pub id: uuid::Uuid,
-    /// The icon, whole; absent clears it, and so does one empty after trimming. Thirty-two bytes at most.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
 }
 
 /// How to move a page.
@@ -220,15 +207,6 @@ pub struct TrashedPage {
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     PagesServiceRestoreCodes := {
         #[code("not_found")] NotFound,
-        #[code("invalid_body")] InvalidBody,
-        #[undeclared] #[code("internal_error")] InternalError,
-    }
-    /// Error codes `PagesService.setIcon` may answer with.
-    #[skip(Display)]
-    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
-    PagesServiceSetIconCodes := {
-        #[code("not_found")] NotFound,
-        #[code("icon_too_long")] IconTooLong,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -332,13 +310,6 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/page/get",
             kind: Kind::Query,
-            auth: Auth::Session,
-        },
-        Operation {
-            id: "pagesservice_seticon",
-            method: "POST",
-            path: "/v1/api/pages/page/icon/set",
-            kind: Kind::Mutation,
             auth: Auth::Session,
         },
         Operation {
