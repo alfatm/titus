@@ -24,7 +24,8 @@
 	`assist.ts` after the write: a markdown line start (`# `, `- `, `---` …) converts the block and
 	`->`-style pairs rewrite what was just typed. Every key that changes the page is one undo step.
 	A `/` typed anywhere in a text block opens the slash menu (`slash.ts`), which then takes the block's input
-	and keys; block selection and the other menus come later.
+	and keys; block selection and the other menus come later. The block wears its colour as offidia does:
+	`data-fg` and `--tc` paint its text, `data-bg` and `--bgc` a rounded ground behind the row.
 
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
@@ -37,6 +38,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { afterTextInput } from './assist';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
+	import { blockColor } from './color';
 	import { blockKeydown } from './keys';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
@@ -126,6 +128,7 @@
 	const ph = $derived(PH[view.type]?.() ?? '');
 	const isHeading = $derived(view.type === 'h1' || view.type === 'h2' || view.type === 'h3');
 	const isToggle = $derived(view.type === 'toggle' || (isHeading && view.toggle === true));
+	const paint = $derived(blockColor(view.color));
 
 	/** The content of a fresh editable: HTML for a rich block, plain text for code. An action, run once
 	 * per element — deliberately not an `$effect`: an effect that reads props re-runs whenever the parent
@@ -291,11 +294,15 @@
 	class="blk"
 	data-id={id}
 	data-type={view.type}
+	data-fg={paint.fg}
+	data-bg={paint.bg}
 	data-toggle={isHeading && view.toggle === true ? '' : undefined}
 	class:done={view.type === 'todo' && view.checked === true}
 	class:open={isToggle && view.open === true}
 	class:wrap={isCode && view.wrap === true}
 	style="--indent:{view.indent}"
+	style:--tc={paint.fg === undefined ? undefined : 'var(--t-' + paint.fg + ')'}
+	style:--bgc={paint.bg === undefined ? undefined : 'var(--b-' + paint.bg + ')'}
 >
 	{#if view.type === 'bullet'}
 		<div class="marker">{BULLETS[view.indent % 3]}</div>
@@ -359,6 +366,33 @@
 		align-items: flex-start;
 		padding-left: calc(var(--indent, 0) * 26px);
 		margin: 2px 0;
+		isolation: isolate;
+	}
+
+	/* offidia's blocks.css:4-7: a block's colour — its text, or a rounded ground behind the row from its
+	   indent; a callout carries its ground on its own box. */
+	.blk[data-fg] {
+		color: var(--tc);
+	}
+
+	.blk[data-bg]::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		top: 0;
+		bottom: 0;
+		left: calc(var(--indent, 0) * 26px);
+		right: 0;
+		background: var(--bgc);
+		border-radius: 4px;
+	}
+
+	.blk[data-type='callout'][data-bg]::before {
+		display: none;
+	}
+
+	.blk[data-type='callout'][data-bg] .body {
+		background: var(--bgc);
 	}
 
 	.blk .marker {

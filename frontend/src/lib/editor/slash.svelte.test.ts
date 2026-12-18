@@ -26,9 +26,9 @@ function rowOf(entries: MenuEntry[], label: string): MenuItemData {
 const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3'];
 
 describe('the block rows', () => {
-	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings', () => {
+	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, then Color with the nineteen colour rows', () => {
 		// Mutation caught: a section missing; the rows' order changed.
-		expect(shown(slashEntries('', () => {}))).toEqual([
+		expect(shown(slashEntries('', () => {}, () => {}))).toEqual([
 			'Basic blocks',
 			'Text',
 			'Heading 1',
@@ -45,31 +45,51 @@ describe('the block rows', () => {
 			'Advanced blocks',
 			'Toggle heading 1',
 			'Toggle heading 2',
-			'Toggle heading 3'
+			'Toggle heading 3',
+			'Color',
+			'Default',
+			'Gray',
+			'Brown',
+			'Orange',
+			'Yellow',
+			'Green',
+			'Blue',
+			'Purple',
+			'Pink',
+			'Red',
+			'Gray background',
+			'Brown background',
+			'Orange background',
+			'Yellow background',
+			'Green background',
+			'Blue background',
+			'Purple background',
+			'Pink background',
+			'Red background'
 		]);
 	});
 
 	it('a query matches the labels, the keywords and the kinds — trimmed and lower-cased, flat, no sections', () => {
 		// Mutation caught: no trim or lower-case; the keywords or the kind left out of the haystack; the
 		// sections kept while filtering; D2's aliases missing.
-		expect(labels(slashEntries('head', () => {}))).toEqual(HEADINGS);
-		expect(labels(slashEntries('заголов', () => {}))).toEqual(HEADINGS);
-		expect(labels(slashEntries('  LIST ', () => {}))).toEqual([
+		expect(labels(slashEntries('head', () => {}, () => {}))).toEqual(HEADINGS);
+		expect(labels(slashEntries('заголов', () => {}, () => {}))).toEqual(HEADINGS);
+		expect(labels(slashEntries('  LIST ', () => {}, () => {}))).toEqual([
 			'Bulleted list',
 			'Numbered list',
 			'To-do list',
 			'Toggle list'
 		]);
-		expect(labels(slashEntries('th2', () => {}))).toEqual(['Toggle heading 2']);
-		expect(labels(slashEntries('plain', () => {}))).toEqual(['Text']);
-		expect(labels(slashEntries('##', () => {}))).toEqual(['Heading 2', 'Heading 3']);
-		expect(labels(slashEntries('zzz', () => {}))).toEqual([]);
+		expect(labels(slashEntries('th2', () => {}, () => {}))).toEqual(['Toggle heading 2']);
+		expect(labels(slashEntries('plain', () => {}, () => {}))).toEqual(['Text']);
+		expect(labels(slashEntries('##', () => {}, () => {}))).toEqual(['Heading 2', 'Heading 3']);
+		expect(labels(slashEntries('zzz', () => {}, () => {}))).toEqual([]);
 	});
 
 	it('a row runs its kind through `pick`', () => {
 		// Mutation caught: a row wired to the wrong kind.
 		const pick = vi.fn<(kind: SlashKind) => void>();
-		const entries = slashEntries('', pick);
+		const entries = slashEntries('', pick, () => {});
 		rowOf(entries, 'Quote').action?.();
 		rowOf(entries, 'Toggle heading 1').action?.();
 		expect(pick.mock.calls).toEqual([['quote'], ['th1']]);
@@ -138,7 +158,7 @@ describe('ranking', () => {
 
 	it('slashEntries under a query: the rows typed out first, the substring hit last', () => {
 		// Mutation caught: the fixed order kept (Divider would be third).
-		expect(labels(slashEntries('to', () => {}))).toEqual([
+		expect(labels(slashEntries('to', () => {}, () => {}))).toEqual([
 			'To-do list',
 			'Toggle list',
 			'Toggle heading 1',
@@ -146,5 +166,10 @@ describe('ranking', () => {
 			'Toggle heading 3',
 			'Divider'
 		]);
+	});
+
+	it('a colour name typed ranks its rows among the block rows, not after them', () => {
+		// Mutation caught: the colour rows left out of the ranking (appended after the block rows).
+		expect(labels(slashEntries('red', () => {}, () => {}))).toEqual(['Red', 'Red background', 'Numbered list']);
 	});
 });

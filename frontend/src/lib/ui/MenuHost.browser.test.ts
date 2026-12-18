@@ -231,6 +231,22 @@ describe('the menu kit', () => {
 		expect(box.querySelector('.sec, .item')?.classList.contains('sec')).toBe(true);
 	});
 
+	it('a text icon carries its `iconStyle`', async () => {
+		// Mutation caught: `iconStyle` not applied — the colour swatch's `A` would wear the row's colour.
+		mountHost();
+		const button = makeAnchor(
+			'anchor',
+			[{ label: 'Red', icon: 'A', iconStyle: 'color: rgb(255, 0, 0);' }],
+			'left:40px;top:40px'
+		);
+		const user = userEvent.setup();
+		await user.click(button);
+		const box = await openedBox();
+		const swatch = box.querySelector('.ic span') as HTMLElement;
+		expect(swatch.textContent).toBe('A');
+		expect(getComputedStyle(swatch).color).toBe('rgb(255, 0, 0)');
+	});
+
 	it('drives by keys: arrows wrap, Enter and Tab pick, a disabled row runs nothing', async () => {
 		// Mutation caught: `loop` off (ArrowUp from the first row stays); Enter not picking; the Tab
 		// handler gone (Tab only closes, the action never runs); an action run synchronously before

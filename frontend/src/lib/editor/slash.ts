@@ -14,12 +14,12 @@
 // keywords (`plain` for Text, `#`, `##`, `###` for the headings); D3 — under a query the matches are ranked
 // by how well they match, the owner's choice over offidia's fixed order (as Outline and AFFiNE rank theirs),
 // in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
-// (`slashMenu`), so later lanes add theirs — the colours (L2c), the block actions (lane 3) — with no change
-// to the layout, the matching or the miss rule. The rows left out come from the lanes that bring them:
-// colours (L2c), block actions (lane 3), sub-page and page link (lane 14), image and file (lane 20), table
-// (lane 21), table of contents (v1-sized); the rest — bookmark, video, audio, PDF, embed, columns,
-// breadcrumb, equations, templates, button, synced block and the databases — wait for after the first
-// version.
+// (`slashMenu`), so later lanes add theirs — the block actions (lane 3) — with no change to the layout,
+// the matching or the miss rule; the colour rows (`color.ts`) are in. The rows left out come from the
+// lanes that bring them: block actions (lane 3), sub-page and page link (lane 14), image and file
+// (lane 20), table (lane 21), table of contents (v1-sized); the rest — bookmark, video, audio, PDF,
+// embed, columns, breadcrumb, equations, templates, button, synced block and the databases — wait for
+// after the first version.
 
 import type { LucideIcon } from '@lucide/svelte';
 import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, SquareCheck, Type } from '@lucide/svelte';
@@ -32,6 +32,7 @@ import { caretRect } from './arrows';
 import { rangeOf } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
+import { colorSection } from './color';
 import type { BlockType } from './model/schema';
 
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
@@ -142,9 +143,14 @@ export function slashMenu(query: string, sections: readonly SlashSection[]): Men
 	return rankRows(q, sections.flatMap((section) => section.rows)).map((row) => row.item);
 }
 
-/** The slash menu's entries for `query`: the block rows; `pick` runs for a chosen row. */
-export function slashEntries(query: string, pick: (kind: SlashKind) => void): MenuEntry[] {
-	return slashMenu(query, blockSections(pick));
+/** The slash menu's entries for `query`: the block rows and the colour rows; `pick` runs for a chosen
+ * block row, `paint` for a chosen colour row. */
+export function slashEntries(
+	query: string,
+	pick: (kind: SlashKind) => void,
+	paint: (color: string) => void
+): MenuEntry[] {
+	return slashMenu(query, [...blockSections(pick), colorSection(paint)]);
 }
 
 /** After a `/` typed into a rich block (`ctx.el` holds it, the caret right after it): open the slash menu,
@@ -154,7 +160,7 @@ export function slashTrigger(ctx: AssistCtx): void {
 	const tail = (ctx.el.textContent ?? '').slice(at);
 	const state: SlashState = { assist: ctx, start: at - 1, query: '', tail, miss: 0 };
 	const anchor = caretRect() ?? ctx.el.getBoundingClientRect();
-	openMenu(anchor, slashEntries('', (kind) => applySlash(kind, state)), {
+	openMenu(anchor, slashEntries('', (kind) => applySlash(kind, state), (color) => paintSlash(color, state)), {
 		keyboard: true,
 		cls: 'menu-slash',
 		onClose: () => {
@@ -185,7 +191,7 @@ export function updateSlash(): boolean {
 		return true;
 	}
 	state.query = query;
-	const entries = slashEntries(query, (kind) => applySlash(kind, state));
+	const entries = slashEntries(query, (kind) => applySlash(kind, state), (color) => paintSlash(color, state));
 	const found = entries.some((entry) => !isSection(entry));
 	state.miss = found ? 0 : state.miss + 1;
 	if (state.miss > 3) {
@@ -211,6 +217,20 @@ function blockSections(pick: (kind: SlashKind) => void): SlashSection[] {
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
 		{ title: m.slash_section_advanced(), rows: ADVANCED_ITEMS.map(row) }
 	];
+}
+
+/** offidia's `applyColorSlash` (ui-color.js:106-112): one undo step; the caret back where the `/` was. */
+function paintSlash(color: string, state: SlashState): void {
+	const { model, undo, nav, id, el } = state.assist;
+	const view = model.block(id);
+	if (view === undefined || !el.isConnected) return;
+	const end = Math.max(caretOffset(el), state.start + 1);
+	undo.structural({ caret: { id, offset: end } }, () => {
+		rangeOf(el, state.start, end).deleteContents();
+		model.setText(id, el.innerHTML);
+		model.set(id, { color });
+	});
+	nav.focus(id, state.start);
 }
 
 /** offidia's `applySlash` (ui-slash.js:82-119) for the kinds Titus has: one undo step. */

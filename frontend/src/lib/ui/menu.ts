@@ -10,6 +10,8 @@ export interface MenuItemData {
 	label: string;
 	/** A Lucide icon, or a short text mark (an emoji, a glyph). */
 	icon?: LucideIcon | string;
+	/** The inline style of a text icon, such as a colour swatch's `A`. */
+	iconStyle?: string;
 	/** The second, smaller line: a description or a shortcut such as `Ctrl+Shift+↑`. */
 	hint?: string;
 	danger?: boolean;
