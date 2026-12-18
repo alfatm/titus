@@ -115,7 +115,7 @@ shown.
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
 | **topbar** layout: sidebar toggle · breadcrumbs · version badge · save status · ☆ favourite · `⋯` more menu · Edit/Done | view-shell.js `buildShell` | ~40 of 270 | partial: only the sidebar toggle | see rows below |
-| **breadcrumbs**: ancestors with icon and title, each a link, `/` between them | view-sidebar.js `renderCrumbs` | 9 | missing | no (the tree has parents) |
+| **breadcrumbs**: ancestors with icon and title, each a link, `/` between them | view-sidebar.js `renderCrumbs` | 9 | done (Breadcrumbs.svelte, breadcrumbs.ts) | no (the tree has parents) |
 | version badge (a new release → Update dialog) | app-update.js | 384 | not planned (no self-update; the server version shows as the workspace name's tooltip) | — |
 | save / connection status | app-mode-save.js, sync-progress.js | 201+198 | done in Titus's own form: a status line above the title (connecting, saved, saving, offline, signed-out, gone, refused; LivePageView) | done |
 | Edit / Done mode button | app-mode-save.js | (in 201) | not planned: Titus is always live and editable; offidia needs the mode to gain write access to its file | — |

@@ -11,7 +11,7 @@
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
 	The shell also holds the app's one menu, its one toast and its one search dialog, whose hosts stand outside
 	the frame they open over. The topbar's right end holds the open page's ⋯ menu, and only while a page offers
-	one.
+	one. Between the toggle and the ⋯ the breadcrumbs show the open page's ancestors and itself.
 -->
 <script lang="ts">
 	import { Ellipsis, PanelLeft } from '@lucide/svelte';
@@ -25,6 +25,7 @@
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import MenuHost from '#lib/ui/MenuHost.svelte';
 	import ToastHost from '#lib/ui/ToastHost.svelte';
+	import Breadcrumbs from './Breadcrumbs.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import { pageMenu } from './page-menu.svelte';
 	import { sidebar } from './sidebar.svelte';
@@ -95,6 +96,7 @@
 			>
 				<PanelLeft size={18} />
 			</Button>
+			<Breadcrumbs />
 			{#if pageMenu.entries !== null}
 				<Button
 					class="ml-auto grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--fg)] hover:bg-[color:var(--hover)]"
