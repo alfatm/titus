@@ -137,6 +137,9 @@
 	"editor_hint_page": "Страница",
 
 	"callout_icon_change": "Сменить значок",
+	"page_icon_add": "Добавить иконку",
+	"page_icon_change": "Сменить иконку",
+	"emoji_remove": "Убрать",
 
 	"emoji_search_placeholder": "Поиск (например, book, heart, rocket)",
 	"emoji_search_label": "Поиск эмодзи",

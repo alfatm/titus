@@ -1,7 +1,7 @@
 <!--
-	The editor over one page model: the title, then the page's blocks in order, as offidia's `renderRange`
-	draws them (`view-page.js:109-138`) — the deeper blocks after a closed toggle are not rendered
-	(`hideBelow`), and the numbered-list counter runs per visual indent level.
+	The editor over one page model: the page's icon above its title, then the page's blocks in order,
+	as offidia's `renderRange` draws them (`view-page.js:109-138`) — the deeper blocks after a closed
+	toggle are not rendered (`hideBelow`), and the numbered-list counter runs per visual indent level.
 
 	The list is re-read whenever `model.observe` reports a change; the blocks keep their DOM (the `each` is
 	keyed by id), so the caret in an untouched block survives every re-render. The undo keys are routed
@@ -28,6 +28,7 @@
 
 	import Block from './Block.svelte';
 	import Gutter from './Gutter.svelte';
+	import PageIcon from './PageIcon.svelte';
 	import Title from './Title.svelte';
 	import { setCaret } from './caret';
 	import { isToggleAllKey, toggleAll } from './keys';
@@ -229,7 +230,10 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="page" bind:this={root} onbeforeinput={onBeforeInput}>
-	<Title {model} {undo} {readonly} diff={titleDiff} />
+	<div class="page-head">
+		<PageIcon {model} {undo} {readonly} />
+		<Title {model} {undo} {readonly} diff={titleDiff} />
+	</div>
 	<div class="blocks" bind:this={blocksEl}>
 		{#if !readonly}
 			<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />

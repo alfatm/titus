@@ -5,6 +5,9 @@
 	grid of `searchEmoji` hits or *No results*. A jump button scrolls its section to the top; Enter in
 	the field picks the first hit. A pick stores it as recent and hands it to `onPick`.
 
+	With the optional `onRemove` a *Remove* text button stands at the right end of the search field's
+	row and a click on it calls that — closing the popover stays the caller's.
+
 	The content of a popover, not a popover: the caller owns the `Popover` (as `PlacePicker` does its).
 	The kit's `initialFocus` default — the content's first focusable element — lands the focus in the
 	search field, which stands first, when it opens. Styles follow offidia's `.ep-*` and `.emoji-grid`
@@ -16,7 +19,7 @@
 	import type { EmojiCategory } from './emoji-data';
 	import { EMOJI_CATS, recentEmoji, rememberEmoji, searchEmoji } from './emoji';
 
-	let { onPick }: { onPick: (emoji: string) => void } = $props();
+	let { onPick, onRemove }: { onPick: (emoji: string) => void; onRemove?: () => void } = $props();
 
 	let scroll = $state<HTMLDivElement | null>(null);
 	let words = $state('');
@@ -79,15 +82,20 @@
 </script>
 
 <div class="ep">
-	<input
-		bind:value={words}
-		class="ep-field"
-		type="text"
-		spellcheck="false"
-		placeholder={m.emoji_search_placeholder()}
-		aria-label={m.emoji_search_label()}
-		onkeydown={onFieldKeydown}
-	/>
+	<div class="ep-row">
+		<input
+			bind:value={words}
+			class="ep-field"
+			type="text"
+			spellcheck="false"
+			placeholder={m.emoji_search_placeholder()}
+			aria-label={m.emoji_search_label()}
+			onkeydown={onFieldKeydown}
+		/>
+		{#if onRemove !== undefined}
+			<button type="button" class="ep-remove" onclick={onRemove}>{m.emoji_remove()}</button>
+		{/if}
+	</div>
 	<div class="ep-cats" class:hidden={searching}>
 		{#if recent.length > 0}
 			<button type="button" title={m.emoji_recent()} onclick={() => jump('recent')}>🕘</button>
@@ -144,8 +152,15 @@
 		padding: 8px;
 	}
 
+	.ep-row {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+	}
+
 	.ep-field {
-		width: 100%;
+		flex: 1;
+		min-width: 0;
 		font: inherit;
 		font-size: 13px;
 		padding: 5px 8px;
@@ -154,6 +169,24 @@
 		background: var(--bg);
 		color: var(--fg);
 		outline: none;
+	}
+
+	/* *Remove*, at the field's row end: offidia's picker footer as a plain text button. */
+	.ep-remove {
+		border: 0;
+		background: none;
+		font: inherit;
+		font-size: 12px;
+		color: var(--faint);
+		padding: 5px 8px;
+		border-radius: 6px;
+		cursor: pointer;
+		white-space: nowrap;
+	}
+
+	.ep-remove:hover {
+		background: var(--hover);
+		color: var(--muted);
 	}
 
 	.ep-cats {

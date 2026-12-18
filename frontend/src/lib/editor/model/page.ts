@@ -263,6 +263,16 @@ export class PageModel {
 		return true;
 	}
 
+	/** Call `fn` after every transaction that changed the page's icon, a peer's included. Returns the unsubscribe. */
+	observeIcon(fn: () => void): () => void {
+		// `observe` (not deep): one event for the `page` map itself per transaction
+		const handler = (event: Y.YEvent<Y.Map<unknown>>): void => {
+			if ((event as Y.YMapEvent<Y.Map<unknown>>).changes.keys.has('icon')) fn();
+		};
+		this.pageMap.observe(handler);
+		return () => this.pageMap.unobserve(handler);
+	}
+
 	/**
 	 * Insert `blocks` in order at the place given by `at`: before / after a block, or (with neither) at the
 	 * end. An anchor that is not in the page inserts nothing. Returns the new ids, in page order.
