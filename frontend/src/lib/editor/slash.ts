@@ -37,7 +37,7 @@ import { caretOffset } from './caret';
 import { colorSection } from './color';
 import { ADVANCED_ITEMS, BASIC_ITEMS, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
-import { openMoveTo } from './move-to';
+import { anyInFlight, openMoveTo } from './move-to';
 
 export type { SlashKind } from './kinds';
 
@@ -133,6 +133,14 @@ export function slashEntries(
 	return slashMenu(query, [...blockSections(pick), colorSection(paint), actionSection(act, moves)]);
 }
 
+/** Whether the slash menu offers *Move to* for its block: the editor can reach other pages, and no move of
+ * the block (or of a block above it) is running. */
+function canMove(state: SlashState): boolean {
+	const { nav, model, id } = state.assist;
+	if (nav.ops === null) return false;
+	return !anyInFlight(model, [id]);
+}
+
 /** After a `/` typed into a rich block (`ctx.el` holds it, the caret right after it): open the slash menu,
  * wherever the `/` sits. `fromPlus`: the gutter's `+` opened this menu — closed without a pick, it takes back
  * the `/` it wrote. */
@@ -150,7 +158,7 @@ export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 		mode: 'insert'
 	};
 	const anchor = caretRect() ?? ctx.el.getBoundingClientRect();
-	const moves = state.assist.nav.ops !== null;
+	const moves = canMove(state);
 	openMenu(
 		anchor,
 		slashEntries(
@@ -198,7 +206,7 @@ export function updateSlash(): boolean {
 		return true;
 	}
 	state.query = query;
-	const moves = state.assist.nav.ops !== null;
+	const moves = canMove(state);
 	const entries = slashEntries(
 		query,
 		(kind) => applySlash(kind, state),
@@ -300,7 +308,8 @@ function queryEnd(state: SlashState): number | null {
 }
 
 /** A row of *Actions*: Duplicate and Delete cut `/query` and run their plan as one step; Move to cuts
- * `/query` as a step of its own and opens the picker over the block; Turn into opens its menu. */
+ * `/query` as a step of its own and opens the picker over the block — unless a move of the block started
+ * since the row was offered, then it says nothing and the text stands; Turn into opens its menu. */
 function actSlash(action: SlashAction, state: SlashState): void {
 	state.picked = true;
 	if (action === 'turn') {
@@ -308,6 +317,8 @@ function actSlash(action: SlashAction, state: SlashState): void {
 		return;
 	}
 	if (action === 'moveto') {
+		const busy = !canMove(state);
+		if (busy) return;
 		const end = queryEnd(state);
 		if (end === null) return;
 		const { model, undo, nav, id, el } = state.assist;
