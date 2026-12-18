@@ -12,7 +12,8 @@
 	import { onDestroy, tick, untrack } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import { blockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
+	import { blockIdOf } from '#lib/editor/block-link';
+	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import { revealBlock } from '#lib/editor/reveal';
 	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
@@ -22,7 +23,7 @@
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
 
-	let { id, deps }: { id: string; deps?: LivePageDeps } = $props();
+	let { id, deps, hash = '' }: { id: string; deps?: LivePageDeps; hash?: string } = $props();
 
 	// Deliberately bound to the initial `id` and `deps`: a new id is a new page — the route remounts
 	// this view under `{#key}` — and the deps stand for the life of the connection.
@@ -44,7 +45,15 @@
 		openTitle.title = live.title;
 	});
 
-	// A jump asked for this page (search; later block links): once the document shows, reveal the block.
+	// A block link's hash (`#<blockId>`), fresh from the URL or moved by a hash-only navigation: ask
+	// for the jump; the effect below reveals it, the document shown or not.
+	$effect(() => {
+		const blockId = blockIdOf(hash);
+		if (blockId !== null) untrack(() => requestBlockJump(id, blockId));
+	});
+
+	// A jump asked for this page (search; block links arrive as the hash above): once the document
+	// shows, reveal the block.
 	$effect(() => {
 		const pending = blockJump.pending;
 		if (!live.ready || pending === null || pending.pageId !== id) return;
@@ -52,7 +61,7 @@
 			const blockId = takeBlockJump(id);
 			if (blockId === null) return;
 			void tick().then(() => {
-				const shown = revealBlock(document, live.model, blockId);
+				const shown = revealBlock(document, live.model, live.undo, blockId);
 				if (!shown) toast(m.search_block_missing());
 			});
 		});
