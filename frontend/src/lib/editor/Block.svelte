@@ -33,6 +33,8 @@
 
 	An `image` block is offidia's figure — `media/ImageBlock.svelte`: the picture at its natural size or its
 	`width`, placed left, centre or right, with the dark tool pill on hover (add, download, replace).
+	A `file` block is offidia's file card, `media/FileBlock.svelte`: the icon its extension picks, the name,
+	the size, and Download or Open.
 
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
@@ -53,6 +55,7 @@
 	import { blockColor } from './color';
 	import { closeEmojiIn, emojiTrigger, updateEmojiMenu } from './emoji-menu';
 	import { blockKeydown } from './keys';
+	import FileBlock from './media/FileBlock.svelte';
 	import ImageBlock from './media/ImageBlock.svelte';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
@@ -154,9 +157,8 @@
 		callout: m.editor_ph_callout
 	};
 
-	/** The media and page kinds render a muted one-liner naming them; their editing is lane E5. */
+	/** A sub-page block renders a muted one-liner naming it until its own lane. */
 	const HINTS: Partial<Record<BlockType, string>> = {
-		file: m.editor_hint_file(),
 		page: m.editor_hint_page()
 	};
 
@@ -475,6 +477,8 @@
 		<div class="body"><hr /></div>
 	{:else if view.type === 'image'}
 		<div class="body"><ImageBlock {model} {undo} {id} {view} {readonly} /></div>
+	{:else if view.type === 'file'}
+		<div class="body"><FileBlock {model} {undo} {id} {view} {readonly} /></div>
 	{:else if HINTS[view.type] !== undefined}
 		<div class="body"><span class="hint">{HINTS[view.type]}</span></div>
 	{:else}

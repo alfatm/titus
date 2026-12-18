@@ -134,7 +134,6 @@
 	"editor_toggle_hint": "Expand/collapse",
 	"editor_todo_done": "Done",
 	"editor_code_plain": "plain text",
-	"editor_hint_file": "File",
 	"editor_hint_page": "Page",
 
 	"callout_icon_change": "Change icon",
@@ -181,6 +180,10 @@
 	"media_align_right": "Align right",
 	"media_download": "Download",
 	"media_replace": "Replace",
+	"media_add_file": "Add a file",
+	"media_file_unnamed": "Untitled file",
+	"media_file_unreadable": "This file's address cannot be opened",
+	"media_open": "Open",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",

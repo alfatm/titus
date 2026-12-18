@@ -134,7 +134,6 @@
 	"editor_toggle_hint": "Развернуть/свернуть",
 	"editor_todo_done": "Выполнено",
 	"editor_code_plain": "обычный текст",
-	"editor_hint_file": "Файл",
 	"editor_hint_page": "Страница",
 
 	"callout_icon_change": "Сменить значок",
@@ -181,6 +180,10 @@
 	"media_align_right": "По правому краю",
 	"media_download": "Скачать",
 	"media_replace": "Заменить",
+	"media_add_file": "Добавить файл",
+	"media_file_unnamed": "Файл без названия",
+	"media_file_unreadable": "Адрес этого файла нельзя открыть",
+	"media_open": "Открыть",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",

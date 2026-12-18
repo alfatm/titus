@@ -168,7 +168,7 @@ describe('rendering', () => {
 
 		expect(ed.blk(div).querySelector('.body > hr')).not.toBeNull();
 		expect(ed.blk(img).querySelector('.media-add')?.textContent?.trim()).toBe(m.media_add_image());
-		expect(ed.blk(file).textContent?.trim()).toBe(m.editor_hint_file());
+		expect(ed.blk(file).querySelector('.media-add')?.textContent?.trim()).toBe(m.media_add_file());
 		expect(ed.blk(page).textContent?.trim()).toBe(m.editor_hint_page());
 	});
 
