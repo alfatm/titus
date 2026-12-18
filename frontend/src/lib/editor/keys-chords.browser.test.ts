@@ -22,6 +22,14 @@ import {
 } from './editor-test-utils';
 import { altGrText } from './keys';
 
+// The toast is another lane's component: what these tests pin is *that* the fold flip speaks and with
+// what words, so the queue stands in as a spy. The real module still backs every other export.
+const toastSpy = vi.hoisted(() => vi.fn());
+vi.mock('#lib/ui/toast.svelte', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/ui/toast.svelte')>();
+	return { ...actual, toast: toastSpy };
+});
+
 describe('the arrows', () => {
 	it('↓ and ↑ keep the caret’s x across two blocks', async () => {
 		// Mutation caught: landing at 0 or at the end instead of at the caret’s old x.
@@ -436,6 +444,68 @@ describe('Ctrl+Alt+digit', () => {
 		await tick();
 		expect(shape(ed.model)).toEqual([['p', 'stay', 0]]);
 		expect(caretState()).toEqual([a, 2]);
+		expect(ed.undo.canUndo()).toBe(false);
+	});
+});
+
+describe('Ctrl+Alt+T', () => {
+	it('opens every closed toggle as ONE step and says so in a toast', async () => {
+		// Mutation caught: a `model.set` per fold outside `structural` — each fold would be its own
+		// undo step, and one Ctrl+Z would reopen only the last fold while the other stayed closed.
+		let a = '';
+		let t1 = '';
+		let t2 = '';
+		const ed = setup((model) => {
+			[a, t1, , t2] = model.insert({}, [
+				{ type: 'p', html: 'caret', indent: 0 },
+				{ type: 'toggle', html: 'T1', indent: 0 }, // closed: no `open` stored
+				{ type: 'p', html: 'kid', indent: 1 },
+				{ type: 'toggle', html: 'T2', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 3);
+		await user.keyboard('{Control>}{Alt>}{KeyT}{/Alt}{/Control}');
+		await tick();
+		expect(ed.model.block(t1)?.open).toBe(true);
+		expect(ed.model.block(t2)?.open).toBe(true);
+		expect(toastSpy).toHaveBeenCalledWith('Expanded all toggles');
+		expect(caretState()).toEqual([a, 3]); // the caret kept in its block at its offset
+
+		await user.keyboard('{Control>}z{/Control}'); // ONE step back: both close again
+		await vi.waitFor(() => {
+			expect(ed.model.block(t1)?.open).toBeFalsy();
+			expect(ed.model.block(t2)?.open).toBeFalsy();
+		});
+		expect(caretState()).toEqual([a, 3]); // where the keystroke arrived
+	});
+
+	it('leaves AltGr typing its character: AltGr arriving as Ctrl+Alt+T flips no fold', () => {
+		// Mutation caught: the `altGrText` guard dropped — on a layout where AltGr arrives as Ctrl+Alt,
+		// the letter being typed would also flip every fold of the page and eat the keystroke.
+		let a = '';
+		let t = '';
+		const ed = setup((model) => {
+			[a, t] = model.insert({}, [
+				{ type: 'p', html: 'ab', indent: 0 },
+				{ type: 'toggle', html: 'T', indent: 0 }
+			]);
+		});
+		const el = ed.txt(a);
+		const altGr = new KeyboardEvent('keydown', {
+			key: 'ţ',
+			code: 'KeyT',
+			ctrlKey: true,
+			altKey: true,
+			modifierAltGraph: true,
+			bubbles: true,
+			cancelable: true
+		} as KeyboardEventInit);
+		el.dispatchEvent(altGr);
+		expect(altGr.defaultPrevented).toBe(false); // the key stays the IME's to type with
+		expect(ed.model.block(t)?.open).toBeFalsy();
+		expect(ed.model.block(a)?.html).toBe('ab');
 		expect(ed.undo.canUndo()).toBe(false);
 	});
 });

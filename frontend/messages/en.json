@@ -129,6 +129,8 @@
 	"block_command_placeholder": "Filter block commands…",
 	"block_command_label": "Block commands",
 	"block_section_actions": "Actions",
+	"toggles_expanded_all": "Expanded all toggles",
+	"toggles_collapsed_all": "Collapsed all toggles",
 
 	"gutter_add": "Click: add a block below\nAlt+click: add above",
 	"gutter_handle": "Drag to move\nClick to open menu",

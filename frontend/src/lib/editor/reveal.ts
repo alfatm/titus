@@ -10,6 +10,7 @@ import { flushSync } from 'svelte';
 
 import type { PageModel } from './model/page';
 import type { PageUndo } from './model/undo';
+import { folds } from './toggle-all';
 
 /** The flash offidia plays on a block it jumps to (comments.css `blk-flash`). */
 export const FLASH_KEYFRAMES: Keyframe[] = [
@@ -18,11 +19,6 @@ export const FLASH_KEYFRAMES: Keyframe[] = [
 	{ background: 'rgba(255, 212, 0, 0)', offset: 1 }
 ];
 export const FLASH_MS = 1600;
-
-/** Whether the block folds its subtree: a `toggle`, or a heading carrying `toggle` (as `rowsOf` reads it). */
-function folds(type: string, toggle: boolean | undefined): boolean {
-	return type === 'toggle' || (toggle === true && (type === 'h1' || type === 'h2' || type === 'h3'));
-}
 
 /**
  * Show block `blockId` of the page under `root`: open the collapsed toggles that hide it as one undo

@@ -1,7 +1,10 @@
 import { cleanup, render } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import QueryClientWrapper from '#lib/test-support/QueryClientWrapper.svelte';
+import { api } from '#lib/api';
+import type { Page } from '#lib/api/generated';
+import { openTitle } from '#lib/collab/open-title.svelte';
+import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { closeSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 import { menuState } from '#lib/ui/menu-state.svelte';
 import Shell from './Shell.svelte';
@@ -9,8 +12,25 @@ import { offerPageMenu } from './page-menu.svelte';
 import { sidebar } from './sidebar.svelte';
 import { theme } from '#lib/theme/theme.svelte';
 
+// `goto` stands in as a spy: what these tests pin is *when* the shell navigates and where.
+const gotoStub = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto: gotoStub }));
+
 /** The shell with nothing in its main area: the routes that fill it are not the point here. */
 const noContent = createRawSnippet(() => ({ render: () => '<div class="no-content"></div>' }));
+
+/** A row of the tree answer; only `id` and `parent_id` matter to the parent lookup. */
+function treePage(id: string, parentId: string | null): Page {
+	return {
+		id,
+		parent_id: parentId,
+		position: `pos-${id}`,
+		title: id,
+		icon: null,
+		created_by: { id: 'm1', name: 'Ada Lovelace' },
+		created_at: '2026-12-17T08:00:00.000Z'
+	};
+}
 
 /** offidia's global keys: `Ctrl` is the modifier a test presses; the letter or symbol rides with it. */
 function pressCombo(combo: KeyboardEventInit): void {
@@ -29,6 +49,8 @@ describe('Shell shortcuts', () => {
 
 	afterEach(() => {
 		cleanup();
+		openTitle.id = null;
+		gotoStub.mockClear();
 	});
 
 	it('Ctrl+\\ hides the sidebar, and shows it again', async () => {
@@ -93,6 +115,81 @@ describe('Shell shortcuts', () => {
 		expect(searchDialog.open).toBe(true);
 		expect(event.defaultPrevented).toBe(true);
 		closeSearch();
+	});
+
+	it('Ctrl+[ goes back and Ctrl+] goes forward in the visit history', () => {
+		// Mutation caught: the two swapped (Ctrl+[ walking forward); the key not prevented, so the
+		// browser fires its own binding on top.
+		const backSpy = vi.spyOn(history, 'back').mockImplementation(() => {});
+		const forwardSpy = vi.spyOn(history, 'forward').mockImplementation(() => {});
+		try {
+			render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+
+			const back = new KeyboardEvent('keydown', {
+				key: '[',
+				code: 'BracketLeft',
+				ctrlKey: true,
+				cancelable: true
+			});
+			window.dispatchEvent(back);
+			expect(backSpy).toHaveBeenCalledTimes(1);
+			expect(back.defaultPrevented).toBe(true);
+
+			const forward = new KeyboardEvent('keydown', {
+				key: ']',
+				code: 'BracketRight',
+				ctrlKey: true,
+				cancelable: true
+			});
+			window.dispatchEvent(forward);
+			expect(forwardSpy).toHaveBeenCalledTimes(1);
+			expect(forward.defaultPrevented).toBe(true);
+		} finally {
+			backSpy.mockRestore();
+			forwardSpy.mockRestore();
+		}
+	});
+
+	it('Ctrl+Shift+U opens the open page\'s parent, and a top-level page leaves the key alone', () => {
+		// Mutation caught: a top-level page going to `/p/null` (the parentless read as a string), or
+		// the key taken (prevented) even when no parent is known.
+		// The tree is fed through the cache the shell is mounted with — the answer the sidebar's own
+		// query holds; the shell only reads it.
+		const client = testQueryClient();
+		client.setQueryData(api.pagesservice.tree.queryKey(), [
+			treePage('top', null),
+			treePage('kid', 'top')
+		]);
+		render(Shell, { props: { children: noContent } }, {
+			wrapper: QueryClientWrapper,
+			wrapperProps: { client }
+		});
+
+		openTitle.id = 'kid';
+		const kid = new KeyboardEvent('keydown', {
+			key: 'U',
+			code: 'KeyU',
+			ctrlKey: true,
+			shiftKey: true,
+			cancelable: true
+		});
+		window.dispatchEvent(kid);
+		expect(gotoStub).toHaveBeenCalledTimes(1);
+		expect(gotoStub).toHaveBeenCalledWith('/p/top');
+		expect(kid.defaultPrevented).toBe(true);
+
+		gotoStub.mockClear();
+		openTitle.id = 'top'; // the very page is top-level: no parent, nothing happens
+		const top = new KeyboardEvent('keydown', {
+			key: 'U',
+			code: 'KeyU',
+			ctrlKey: true,
+			shiftKey: true,
+			cancelable: true
+		});
+		window.dispatchEvent(top);
+		expect(gotoStub).not.toHaveBeenCalled();
+		expect(top.defaultPrevented).toBe(false);
 	});
 });
 

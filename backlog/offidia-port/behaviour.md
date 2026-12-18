@@ -107,8 +107,8 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Caret placed by the editor (`setCaret`) | Focus with `preventScroll`, then `scrollIntoView({block:'nearest'})` only when the editable is within 40px of the scroller's top/bottom (core-caret.js:37-48) | **partial** — caret.ts:44-56 never scrolls (the arrows scroll themselves) |
 | ↑/↓, ←/→ in a table cell | Cell above/below, or out of the table to the neighbouring editable; ←/→ as `arrowLR`; Shift at the text edge starts a cell-range selection (block-table.js:344-358) | **n/a** |
 | Home / End / PageUp / PageDown | No handler: browser default inside the editable | **done** — none either |
-| Ctrl+[ / Ctrl+] | Back / forward in the visit history (shortcuts.js:23) | **missing** |
-| Ctrl+Shift+U | Go to the parent page (shortcuts.js:24) | **missing** |
+| Ctrl+[ / Ctrl+] | Back / forward in the visit history (shortcuts.js:23) | **done** — Shell.svelte; the browser's own history rather than offidia's own NAV stack |
+| Ctrl+Shift+U | Go to the parent page (shortcuts.js:24) | **done** — Shell.svelte, the parent read from the cached tree query; the key stays the browser's while no parent is known (offidia took it) |
 
 ## 4. Markdown shortcuts and typing assists
 
@@ -231,7 +231,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 |---|---|---|
 | Ctrl/Cmd+/ (edit mode, not composing) | Block command: a filter input ("Filter block commands…", glass, 240px, radius 10) below the caret block or the first selected block, and a keyboard menu under it: section "Turn into" (11 types + 3 toggle headings + Page), section "Actions" (Delete, Duplicate, Move up, Move down, Comment, Copy link to block, Move to, image/code items), then colours. Typing filters by label+keywords into a flat list; blur closes; closing restores the caret or the selection. Pressing Ctrl+/ again closes (ui-block-command.js:11-61, shortcuts.js:34) | **done** for the caret's block — the rows ranked as the slash menu's |
 | Turn menu from the toolbar's type button | "Turn into" list with ✓ on the current type (`  ✓` → check icon at right), toggle headings, Page; caret to the end of the block (ui-color.js:57-63) | **missing** |
-| Ctrl+Alt+T | Expand all toggles if any is closed, else collapse all; toast "Expanded all toggles" / "Collapsed all toggles" (ui-block-command.js:65-77) | **missing** |
+| Ctrl+Alt+T | Expand all toggles if any is closed, else collapse all; toast "Expanded all toggles" / "Collapsed all toggles" (ui-block-command.js:65-77) | **done** — keys.ts from a block's editable (offidia's is global); one structural step, the caret kept |
 
 ## 8. Block selection
 
