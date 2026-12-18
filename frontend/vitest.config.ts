@@ -2,6 +2,7 @@
 // `document` and `localStorage`, and a `browser` project running real Chromium.
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { playwright } from '@vitest/browser-playwright';
+import type { Plugin } from 'vite';
 import { defineConfig, mergeConfig } from 'vitest/config';
 import viteConfig from './vite.config.ts';
 import { compileI18n } from './scripts/compile-i18n.mjs';
@@ -17,6 +18,24 @@ const NODE_TESTS = ['src/**/*.{test,spec}.ts', 'scripts/**/*.test.mjs'];
 // that count plain-text offsets across remote edits run in Chromium instead.
 const BROWSER_TESTS = ['src/**/*.browser.test.ts'];
 
+/**
+ * Keeps a styled component's compiled code out of `fsModuleCache`. Its `<style>` is a separate virtual module that
+ * vite-plugin-svelte fills from the component's compile in the same process; a run that stopped after caching the
+ * component but before reaching its style (a timed-out hook, a failing import, an interrupt) left every later run
+ * serving the component from disk with nothing to fill the style from, and the raw `.svelte` file went to Tailwind
+ * as CSS. Compiling these few each run costs little; their styles and everything else stay cached.
+ */
+function svelteStyleCacheGuard(): Plugin {
+	return {
+		name: 'titus:svelte-style-cache-guard',
+		configureVitest({ defineCacheKeyGenerator }) {
+			defineCacheKeyGenerator(({ id, sourceCode }) =>
+				id.endsWith('.svelte') && /<style[\s>]/.test(sourceCode) ? false : undefined
+			);
+		}
+	};
+}
+
 // `vite.config.ts` is a function of the command, so it is called with this run's environment before the merge.
 // The paraglide output is compiled here rather than left to the merged plugin's hooks, which a Vitest run need not
 // drive: every test that renders the shell imports `m` from it.
@@ -25,6 +44,7 @@ export default defineConfig(async (env) => {
 	return mergeConfig(
 		await viteConfig(env),
 		defineConfig({
+			plugins: [svelteStyleCacheGuard()],
 			test: {
 				// Transforming modules is most of a small run; this keeps the transforms on disk across runs.
 				fsModuleCache: true,
