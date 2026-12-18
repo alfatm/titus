@@ -12,6 +12,8 @@
 //! - a restore is the room's own edit: it takes the same edit lock, is computed against the document under that
 //!   lock, and rides the same store path — with no size limit, since the limit binds what a client sends
 //!   (D-020) ([`Rooms::restore`]);
+//! - blocks written into the page take the same edit lock and store path, computed against the document under
+//!   the lock, under the client's limit, since a move arrives as the client's own request ([`Rooms::append`]);
 //! - an update this room cannot apply cleanly (it errors, or leaves the document waiting for updates the journal
 //!   does not hold) was never stored, and an append that fails leaves storage unknown: both close the room for
 //!   everyone ([`Room::close`]), so the next join reloads the page from the journal — the one thing still trusted;
@@ -48,6 +50,7 @@
 //! append that room started. A room closes only under its edit lock (a failed load apart, which no
 //! session ever entered), so no append of a closed room is in flight when its successor loads.
 
+use crate::append::Append;
 use erris::tracked::TrackedResult;
 use erris::{Report, WrapReport};
 use model::id::{PageId, UserId};
@@ -158,6 +161,17 @@ pub enum Restored {
     NoSuchEdit,
 }
 
+/// How [`Rooms::append`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Appended {
+    /// The blocks (and the title) were stored as one edit and sent to everyone on the page.
+    Written,
+    /// There was nothing to write: nothing stored, nobody told.
+    Unchanged,
+    /// The edit would pass the limit on one edit: nothing stored, nobody told.
+    TooLarge { limit: usize },
+}
+
 /// How opening a room went wrong, for a [`Rooms::join`] that fails; it rides inside the returned report.
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -247,6 +261,24 @@ impl<J: Journal> Rooms<J> {
             Err(refusal) => {
                 TrackedResult::Err(erris::report!("page {page}: the restore to edit {seq} was refused: {refusal}"))
             }
+        }
+    }
+
+    /// Writes `append` at the end of `page`, as one edit authored by `user`: the page's room — loaded for this
+    /// when nobody has the page open — computes it under its edit lock against the document it holds at that
+    /// instant, stores it through [`Journal::append`] and sends it to everyone on the page. The client's limit on
+    /// one edit applies. A failure to store closes the room, as for an edit.
+    pub async fn append(&self, page: PageId, user: UserId, append: Append) -> erris::Result<Appended> {
+        let session = self.join(page, user).await?;
+        let appended = session.append(append).await;
+        drop(session);
+        match appended {
+            Ok(outcome) => TrackedResult::Ok(outcome),
+            // Storage unknown: as for an edit, the room closed and the report names why.
+            Err(Refusal::NotStored(report)) => TrackedResult::Err(report),
+            // The bytes are a client's, so the client's limit refused them: nothing stored, the room goes on.
+            Err(Refusal::TooLarge { limit }) => TrackedResult::Ok(Appended::TooLarge { limit }),
+            Err(refusal) => TrackedResult::Err(erris::report!("page {page}: the blocks were refused: {refusal}")),
         }
     }
 
@@ -634,6 +666,60 @@ impl<J: Journal> Room<J> {
             TrackedResult::Ok(Some(edit)) => {
                 self.apply_and_store(conn, user, edit, Some(restored_from), &mut unfinished).await?;
                 Ok(Restored::Changed)
+            }
+        }
+    }
+
+    /// The whole life of one write of blocks into the page, in its own task, as [`Room::store_restore`] runs a
+    /// restore: the edit is computed against the document under the same edit lock and rides the one store path,
+    /// under the client's limit, since the move arrives as the client's own request. An append that writes
+    /// nothing stores nothing and tells nobody; one past the limit is refused whole and leaves the room open;
+    /// one that cannot be computed left the document untouched and the room open.
+    async fn store_append(
+        self: Arc<Self>,
+        conn: ConnId,
+        user: UserId,
+        mine: Arc<AtomicBool>,
+        append: Append,
+    ) -> Result<Appended, Refusal> {
+        let _edit = self.edit_lock.lock().await;
+        // Enough may have happened while the lock was waited for: this session closed, or the room with it.
+        let live = self.live(&mine);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
+        // The page as the room holds it at this instant — the very document the blocks' edit will apply to.
+        let current = {
+            let doc = self.doc.lock();
+            let txn = doc.transact();
+            txn.encode_state_as_update_v1(&StateVector::default())
+        };
+        let written = crate::append::append_update(&current, &append);
+        match written {
+            TrackedResult::Err(report) => {
+                unfinished.armed = false;
+                tracing::error!(
+                    page = %self.page,
+                    error = %report,
+                    "blocks could not be written; nothing was stored"
+                );
+                Err(Refusal::Malformed)
+            }
+            TrackedResult::Ok(None) => {
+                unfinished.armed = false;
+                Ok(Appended::Unchanged)
+            }
+            TrackedResult::Ok(Some(edit)) => {
+                // The client's bytes, the client's limit; the comparison bound to a local, as the crate's rule.
+                let limit = self.limits.max_update_bytes;
+                let past = edit.len() > limit;
+                if past {
+                    unfinished.armed = false;
+                    return Err(Refusal::TooLarge { limit });
+                }
+                self.apply_and_store(conn, user, edit, None, &mut unfinished).await?;
+                Ok(Appended::Written)
             }
         }
     }
@@ -1214,6 +1300,32 @@ impl<J: Journal> Session<J> {
         match done {
             Ok(answer) => answer,
             // The task died mid-restore and closed the room on its way, under the edit lock; or the runtime is
+            // going down and it never ran. Either way there is no answer to give but that nothing is known.
+            Err(_) => Err(Refusal::Closed),
+        }
+    }
+
+    /// Runs the write of `append` in a task of its own, as [`Session::restore`] runs a restore: dropping this
+    /// future stops none of it. The client's limit applies — the edit past it is refused, nothing stored, and
+    /// the room goes on.
+    async fn append(&self, append: Append) -> Result<Appended, Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let inflight = EditGuard::new(Arc::clone(&self.room));
+        let task_room = Arc::clone(&self.room);
+        let mine = Arc::clone(&self.closed);
+        let conn = self.conn;
+        let user = self.user;
+        let task = tokio::spawn(async move {
+            let _inflight = inflight;
+            task_room.store_append(conn, user, mine, append).await
+        });
+        let done = task.await;
+        match done {
+            Ok(answer) => answer,
+            // The task died mid-write and closed the room on its way, under the edit lock; or the runtime is
             // going down and it never ran. Either way there is no answer to give but that nothing is known.
             Err(_) => Err(Refusal::Closed),
         }
