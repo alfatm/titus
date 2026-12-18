@@ -95,6 +95,20 @@
 	"toast_trashed_more": "Страница «{title}» и ещё {n} перемещены в корзину",
 	"toast_undo": "Отменить",
 
+	"trash_open": "Корзина",
+	"trash_label": "Корзина",
+	"trash_filter_placeholder": "Фильтр по названию",
+	"trash_row_meta": "{from} · удалил(а) {who}, {when}",
+	"trash_from_top": "Верхний уровень",
+	"trash_from_in_trash": "{title} (в корзине)",
+	"trash_restore": "Восстановить",
+	"trash_empty": "Корзина пуста",
+	"trash_no_match": "Ничего не найдено",
+	"trash_load_failed": "Не удалось загрузить корзину.",
+	"toast_restored": "«{title}» восстановлена",
+	"toast_restored_top": "«{title}» восстановлена на верхний уровень: прежнего места нет",
+	"toast_restore_failed": "Не удалось восстановить страницу",
+
 	"home_pick_page": "Выберите страницу слева или создайте новую.",
 
 	"editor_ph_title": "Без названия",
