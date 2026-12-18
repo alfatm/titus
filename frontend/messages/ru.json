@@ -127,6 +127,7 @@
 	"page_leave_confirm": "Часть правок ещё не сохранена. Всё равно уйти?",
 
 	"history_title": "История версий — {title}",
+	"history_menu_open": "История версий",
 	"history_close": "Закрыть (Esc)",
 	"history_list_label": "Версии",
 	"history_today": "Сегодня",
