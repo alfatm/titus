@@ -22,6 +22,7 @@ struct Appended {
     update: Vec<u8>,
     title: Option<String>,
     icon: Option<Option<String>>,
+    restored_from: Option<i64>,
 }
 
 /// What the journal holds: the page contents by page, the log of `append` calls, and per-page counts of the
@@ -80,6 +81,12 @@ impl TestJournal {
     pub(crate) fn icons(&self, page: PageId) -> Vec<Option<Option<String>>> {
         let store = self.store.lock();
         store.appends.iter().filter(|at| at.page == page).map(|at| at.icon.clone()).collect()
+    }
+
+    /// The edits the page's appends restored, oldest first: `None` for an edit a client sent.
+    pub(crate) fn restores(&self, page: PageId) -> Vec<Option<i64>> {
+        let store = self.store.lock();
+        store.appends.iter().filter(|at| at.page == page).map(|at| at.restored_from).collect()
     }
 
     /// How many appends stored, on any page.
@@ -183,6 +190,7 @@ impl Journal for TestJournal {
             update: update.to_vec(),
             title: meta.title.map(str::to_owned),
             icon: meta.icon.map(|icon| icon.map(str::to_owned)),
+            restored_from: meta.restored_from,
         });
         TrackedResult::Ok(())
     }
