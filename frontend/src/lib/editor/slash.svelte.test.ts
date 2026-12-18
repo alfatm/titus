@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { slashEntries, slashMenu, matchRank, normalQuery, rankRows } from './slash';
-import type { SlashKind, SlashRow, SlashSection } from './slash';
+import type { SlashAction, SlashKind, SlashRow, SlashSection } from './slash';
 
 /** The entries' shape as one list: section titles and row labels alike. */
 const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : entry.label));
@@ -28,7 +28,7 @@ const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Toggle heading 1', 'To
 describe('the block rows', () => {
 	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, then Color with the nineteen colour rows', () => {
 		// Mutation caught: a section missing; the rows' order changed.
-		expect(shown(slashEntries('', () => {}, () => {}))).toEqual([
+		expect(shown(slashEntries('', () => {}, () => {}, () => {}))).toEqual([
 			'Basic blocks',
 			'Text',
 			'Heading 1',
@@ -65,34 +65,59 @@ describe('the block rows', () => {
 			'Blue background',
 			'Purple background',
 			'Pink background',
-			'Red background'
+			'Red background',
+			'Actions',
+			'Duplicate',
+			'Delete',
+			'Turn into'
 		]);
 	});
 
 	it('a query matches the labels, the keywords and the kinds — trimmed and lower-cased, flat, no sections', () => {
 		// Mutation caught: no trim or lower-case; the keywords or the kind left out of the haystack; the
 		// sections kept while filtering; D2's aliases missing.
-		expect(labels(slashEntries('head', () => {}, () => {}))).toEqual(HEADINGS);
-		expect(labels(slashEntries('заголов', () => {}, () => {}))).toEqual(HEADINGS);
-		expect(labels(slashEntries('  LIST ', () => {}, () => {}))).toEqual([
+		expect(labels(slashEntries('head', () => {}, () => {}, () => {}))).toEqual(HEADINGS);
+		expect(labels(slashEntries('заголов', () => {}, () => {}, () => {}))).toEqual(HEADINGS);
+		expect(labels(slashEntries('  LIST ', () => {}, () => {}, () => {}))).toEqual([
 			'Bulleted list',
 			'Numbered list',
 			'To-do list',
 			'Toggle list'
 		]);
-		expect(labels(slashEntries('th2', () => {}, () => {}))).toEqual(['Toggle heading 2']);
-		expect(labels(slashEntries('plain', () => {}, () => {}))).toEqual(['Text']);
-		expect(labels(slashEntries('##', () => {}, () => {}))).toEqual(['Heading 2', 'Heading 3']);
-		expect(labels(slashEntries('zzz', () => {}, () => {}))).toEqual([]);
+		expect(labels(slashEntries('th2', () => {}, () => {}, () => {}))).toEqual(['Toggle heading 2']);
+		expect(labels(slashEntries('plain', () => {}, () => {}, () => {}))).toEqual(['Text']);
+		expect(labels(slashEntries('##', () => {}, () => {}, () => {}))).toEqual(['Heading 2', 'Heading 3']);
+		expect(labels(slashEntries('zzz', () => {}, () => {}, () => {}))).toEqual([]);
 	});
 
 	it('a row runs its kind through `pick`', () => {
 		// Mutation caught: a row wired to the wrong kind.
 		const pick = vi.fn<(kind: SlashKind) => void>();
-		const entries = slashEntries('', pick, () => {});
+		const entries = slashEntries('', pick, () => {}, () => {});
 		rowOf(entries, 'Quote').action?.();
 		rowOf(entries, 'Toggle heading 1').action?.();
 		expect(pick.mock.calls).toEqual([['quote'], ['th1']]);
+	});
+});
+
+describe('the actions rows', () => {
+	it('an empty query ends with Actions: Duplicate, Delete, Turn into; the query finds them and a pick runs the action', () => {
+		// Mutation caught: the section missing or out of place; a row wired to the wrong action.
+		const act = vi.fn<(action: SlashAction) => void>();
+		expect(shown(slashEntries('', () => {}, () => {}, act)).slice(-4)).toEqual([
+			'Actions',
+			'Duplicate',
+			'Delete',
+			'Turn into'
+		]);
+		expect(labels(slashEntries('dup', () => {}, () => {}, act))[0]).toBe('Duplicate');
+		expect(labels(slashEntries('удал', () => {}, () => {}, act))[0]).toBe('Delete');
+		expect(labels(slashEntries('turn', () => {}, () => {}, act))[0]).toBe('Turn into');
+		const entries = slashEntries('', () => {}, () => {}, act);
+		rowOf(entries, 'Duplicate').action?.();
+		rowOf(entries, 'Delete').action?.();
+		rowOf(entries, 'Turn into').action?.();
+		expect(act.mock.calls).toEqual([['duplicate'], ['delete'], ['turn']]);
 	});
 });
 
@@ -158,18 +183,19 @@ describe('ranking', () => {
 
 	it('slashEntries under a query: the rows typed out first, the substring hit last', () => {
 		// Mutation caught: the fixed order kept (Divider would be third).
-		expect(labels(slashEntries('to', () => {}, () => {}))).toEqual([
+		expect(labels(slashEntries('to', () => {}, () => {}, () => {}))).toEqual([
 			'To-do list',
 			'Toggle list',
 			'Toggle heading 1',
 			'Toggle heading 2',
 			'Toggle heading 3',
-			'Divider'
+			'Divider',
+			'Turn into'
 		]);
 	});
 
 	it('a colour name typed ranks its rows among the block rows, not after them', () => {
 		// Mutation caught: the colour rows left out of the ranking (appended after the block rows).
-		expect(labels(slashEntries('red', () => {}, () => {}))).toEqual(['Red', 'Red background', 'Numbered list']);
+		expect(labels(slashEntries('red', () => {}, () => {}, () => {}))).toEqual(['Red', 'Red background', 'Numbered list']);
 	});
 });

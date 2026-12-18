@@ -5,7 +5,8 @@
 // the block — a composition's included: the text is written to the model as always, the menu refills, and no
 // typing assist runs for it. A second `/` is part of the query, not a new menu. The `/query` stays ordinary
 // text while the menu is open; a pick cuts it out and places the block in one undo step. The gutter's `+`
-// opens the menu too (G3B), and the `/` it wrote goes when nothing is picked.
+// opens the menu too (G3B), and the `/` it wrote goes when nothing is picked. The *Actions* section runs the
+// block actions on the menu's own block (owner C6 b), its *Turn into* row through a second menu.
 //
 // A change from elsewhere to the block closes the menu (Titus only, `closeSlashIn`): the `/` offset it holds
 // may no longer point at the `/`, and a pick must never delete text that is not the query.
@@ -22,6 +23,7 @@
 // embed, columns, breadcrumb, equations, templates, button, synced block and the databases — wait for
 // after the first version.
 
+import { Repeat } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
@@ -29,12 +31,17 @@ import { closeMenu, fillMenu, openMenu } from '#lib/ui/menu-state.svelte';
 import { caretRect } from './arrows';
 import { rangeOf } from './assist';
 import type { AssistCtx } from './assist';
+import { planDelete, planDuplicate, runPlan } from './block-actions';
+import { ACTION_WORDS, actionItem, currentKind, turnRows } from './block-menu';
 import { caretOffset } from './caret';
 import { colorSection } from './color';
 import { ADVANCED_ITEMS, BASIC_ITEMS, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 
 export type { SlashKind } from './kinds';
+
+/** The block actions the slash menu offers (owner C6 b). */
+export type SlashAction = 'duplicate' | 'delete' | 'turn';
 
 /** One row of the slash menu, whatever it does: a block type here; a colour (L2c) or a block action (lane 3). */
 export interface SlashRow {
@@ -98,6 +105,8 @@ interface SlashState {
 	fromPlus: boolean;
 	/** A row of this menu was picked: the close leaves the `/` to the pick. */
 	picked: boolean;
+	/** `'insert'` for the slash menu; `'turn'` for the *Turn into* menu its row opens, which any input closes. */
+	mode: 'insert' | 'turn';
 }
 /** The open slash menu, or null (offidia's `slash`). */
 let slash: SlashState | null = null;
@@ -110,14 +119,16 @@ export function slashMenu(query: string, sections: readonly SlashSection[]): Men
 	return rankRows(q, sections.flatMap((section) => section.rows)).map((row) => row.item);
 }
 
-/** The slash menu's entries for `query`: the block rows and the colour rows; `pick` runs for a chosen
- * block row, `paint` for a chosen colour row. */
+/** The slash menu's entries for `query`: the block rows, the colour rows and the block actions
+ * (Duplicate, Delete, Turn into); `pick` runs for a chosen block row, `paint` for a chosen colour row,
+ * `act` for a chosen action row. */
 export function slashEntries(
 	query: string,
 	pick: (kind: SlashKind) => void,
-	paint: (color: string) => void
+	paint: (color: string) => void,
+	act: (action: SlashAction) => void
 ): MenuEntry[] {
-	return slashMenu(query, [...blockSections(pick), colorSection(paint)]);
+	return slashMenu(query, [...blockSections(pick), colorSection(paint), actionSection(act)]);
 }
 
 /** After a `/` typed into a rich block (`ctx.el` holds it, the caret right after it): open the slash menu,
@@ -126,16 +137,34 @@ export function slashEntries(
 export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 	const at = caretOffset(ctx.el);
 	const tail = (ctx.el.textContent ?? '').slice(at);
-	const state: SlashState = { assist: ctx, start: at - 1, query: '', tail, miss: 0, fromPlus, picked: false };
+	const state: SlashState = {
+		assist: ctx,
+		start: at - 1,
+		query: '',
+		tail,
+		miss: 0,
+		fromPlus,
+		picked: false,
+		mode: 'insert'
+	};
 	const anchor = caretRect() ?? ctx.el.getBoundingClientRect();
-	openMenu(anchor, slashEntries('', (kind) => applySlash(kind, state), (color) => paintSlash(color, state)), {
-		keyboard: true,
-		cls: 'menu-slash',
-		onClose: () => {
-			if (slash === state) slash = null;
-			afterClose(state);
+	openMenu(
+		anchor,
+		slashEntries(
+			'',
+			(kind) => applySlash(kind, state),
+			(color) => paintSlash(color, state),
+			(action) => actSlash(action, state)
+		),
+		{
+			keyboard: true,
+			cls: 'menu-slash',
+			onClose: () => {
+				if (slash === state) slash = null;
+				afterClose(state);
+			}
 		}
-	});
+	);
 	slash = state;
 }
 
@@ -144,6 +173,11 @@ export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 export function updateSlash(): boolean {
 	const state = slash;
 	if (state === null) return false;
+	// The *Turn into* menu has no query: any input closes it, and the input types as usual.
+	if (state.mode === 'turn') {
+		closeMenu();
+		return false;
+	}
 	const el = state.assist.el;
 	const off = caretOffset(el);
 	const text = el.textContent ?? '';
@@ -160,7 +194,12 @@ export function updateSlash(): boolean {
 		return true;
 	}
 	state.query = query;
-	const entries = slashEntries(query, (kind) => applySlash(kind, state), (color) => paintSlash(color, state));
+	const entries = slashEntries(
+		query,
+		(kind) => applySlash(kind, state),
+		(color) => paintSlash(color, state),
+		(action) => actSlash(action, state)
+	);
 	const found = entries.some((entry) => !isSection(entry));
 	state.miss = found ? 0 : state.miss + 1;
 	if (state.miss > 3) {
@@ -186,6 +225,18 @@ function blockSections(pick: (kind: SlashKind) => void): SlashSection[] {
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
 		{ title: m.slash_section_advanced(), rows: ADVANCED_ITEMS.map(row) }
 	];
+}
+
+/** The *Actions* section (owner C6 b): Duplicate, Delete, Turn into. */
+function actionSection(act: (action: SlashAction) => void): SlashSection {
+	return {
+		title: m.block_section_actions(),
+		rows: [
+			{ item: actionItem('duplicate', () => act('duplicate')), words: ACTION_WORDS.duplicate },
+			{ item: actionItem('delete', () => act('delete')), words: ACTION_WORDS.delete },
+			{ item: { label: m.block_turn_into(), icon: Repeat, action: () => act('turn') }, words: ACTION_WORDS.turn }
+		]
+	};
 }
 
 /** offidia's `applyColorSlash` (ui-color.js:106-112): one undo step; the caret back where the `/` was. */
@@ -229,6 +280,69 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 		convertTo(model, target, kind);
 	});
 	if (focusId !== '') nav.focus(focusId, 'end');
+}
+
+/** The end of the menu's `/query` when it still stands where the menu opened, else null (`applySlash`'s check). */
+function queryEnd(state: SlashState): number | null {
+	const { model, id, el } = state.assist;
+	if (model.block(id) === undefined || !el.isConnected) return null;
+	const end = state.start + 1 + state.query.length;
+	const intact = (el.textContent ?? '').slice(state.start, end) === '/' + state.query;
+	return intact ? end : null;
+}
+
+/** A row of *Actions*: Duplicate and Delete cut `/query` and run their plan as one step; Turn into opens its menu. */
+function actSlash(action: SlashAction, state: SlashState): void {
+	state.picked = true;
+	if (action === 'turn') {
+		openTurnMenu(state);
+		return;
+	}
+	const end = queryEnd(state);
+	if (end === null) return;
+	const { model, undo, nav, id, el } = state.assist;
+	const ctx = { model, undo, nav };
+	const plan = action === 'delete' ? planDelete(ctx, [id]) : planDuplicate(ctx, [id]);
+	if (plan === null) return;
+	runPlan(ctx, { caret: { id, offset: end } }, {
+		run: () => {
+			rangeOf(el, state.start, end).deleteContents();
+			model.setText(id, el.innerHTML);
+			plan.run();
+		},
+		then: plan.then
+	});
+}
+
+/** The *Turn into* menu over the slash menu's block, at the caret. */
+function openTurnMenu(state: SlashState): void {
+	const { model, undo, nav, id, el } = state.assist;
+	const turn: SlashState = { ...state, mode: 'turn', picked: false };
+	const current = currentKind({ model, undo, nav }, [id]);
+	const anchor = caretRect() ?? el.getBoundingClientRect();
+	openMenu(anchor, turnRows(current, (kind) => turnSlash(kind, turn)).map((row) => row.item), {
+		keyboard: true,
+		cls: 'menu-slash',
+		onClose: () => {
+			if (slash === turn) slash = null;
+			afterClose(turn);
+		}
+	});
+	slash = turn;
+}
+
+/** A kind picked in the *Turn into* menu: cut `/query` and turn the block, one step; the caret where the `/` was. */
+function turnSlash(kind: SlashKind, state: SlashState): void {
+	state.picked = true;
+	const end = queryEnd(state);
+	if (end === null) return;
+	const { model, undo, nav, id, el } = state.assist;
+	undo.structural({ caret: { id, offset: end } }, () => {
+		rangeOf(el, state.start, end).deleteContents();
+		model.setText(id, el.innerHTML);
+		convertTo(model, id, kind);
+	});
+	nav.focus(id, state.start);
 }
 
 /** offidia's `openSlash` close (ui-slash.js:48-54): a menu the `+` opened, closed without a pick, takes back
