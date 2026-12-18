@@ -5,10 +5,16 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { setQueryClientContext } from '@tanstack/svelte-query';
+import type { QueryClient } from '@tanstack/svelte-query';
 import { mount, tick, unmount } from 'svelte';
+import type { Component } from 'svelte';
 import * as Y from 'yjs';
 
+import { api } from '#lib/api';
+import { RpcError } from '#lib/api/generated';
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
+import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
 import { anyUnsaved, onAskAgain, signedInAgain } from '#lib/session/unsaved';
@@ -49,6 +55,8 @@ interface View {
 	/** The mounted component, kept so nothing can garbage-collect the tree mid-test. */
 	app: ReturnType<typeof mount>;
 	container: HTMLElement;
+	/** The cache the view's tree watch reads — the test seeds it to stand in for a restore elsewhere. */
+	client: QueryClient;
 	sockets: FakeSocket[];
 	last: () => FakeSocket;
 	/** Answer the socket's `Sync` with the room's own state. */
@@ -60,6 +68,17 @@ interface View {
 	/** The editor's title editable, or null while the editor is not in the DOM. */
 	title: () => HTMLElement | null;
 }
+
+/** The frame that sets the query client on context as `QueryClientProvider` does, then renders the
+ * view under it: the browser project mounts with plain Svelte, so there is no `wrapper`, and the
+ * view's tree watch reads the client the test seeds. */
+const frame = ((anchor: unknown, props: { client: QueryClient; viewProps: Record<string, unknown> }) => {
+	setQueryClientContext(props.client);
+	(LivePageView as unknown as (anchor: unknown, props: Record<string, never>) => void)(
+		anchor,
+		props.viewProps as Record<string, never>
+	);
+}) as unknown as Component<{ client: QueryClient; viewProps: Record<string, unknown> }>;
 
 const open: View[] = [];
 
@@ -91,24 +110,28 @@ function mountView(
 		}
 	});
 	const sockets: FakeSocket[] = [];
+	const client = testQueryClient();
 	const container = document.createElement('div');
 	document.body.append(container);
-	const app = mount(LivePageView, {
+	const app = mount(frame, {
 		target: container,
 		props: {
-			id: 'abc-123',
-			hash: options.hash ?? '',
-			trashed: options.trashed,
-			deps: {
-				open: () => {
-					const socket = new FakeSocket();
-					sockets.push(socket);
-					return socket;
-				},
-				// These tests never let a socket close without opening; if one ever does, this keeps
-				// the check away from the real API.
-				check: options.check ?? (async (): Promise<CheckAnswer> => 'retry'),
-				loc: { protocol: 'https:', host: 'test.example' }
+			client,
+			viewProps: {
+				id: 'abc-123',
+				hash: options.hash ?? '',
+				trashed: options.trashed,
+				deps: {
+					open: () => {
+						const socket = new FakeSocket();
+						sockets.push(socket);
+						return socket;
+					},
+					// These tests never let a socket close without opening; if one ever does, this keeps
+					// the check away from the real API.
+					check: options.check ?? (async (): Promise<CheckAnswer> => 'retry'),
+					loc: { protocol: 'https:', host: 'test.example' }
+				}
 			}
 		}
 	});
@@ -116,6 +139,7 @@ function mountView(
 		room,
 		app,
 		container,
+		client,
 		sockets,
 		last: () => sockets[sockets.length - 1],
 		handshake: (socket) => {
@@ -219,20 +243,19 @@ describe('the open page', () => {
 
 	it('a stop keeps the shown editor, and signed-out offers the sign-in link and a reconnect', async () => {
 		// Mutations caught: the editor bound to `synced` alone — every drop then takes the page away
-		// from someone mid-edit; the link missing its `return_to`, target or rel (sign-in would not
-		// come back, or the new tab could reach the opener); and a button that opens no socket.
+		// from someone mid-edit; the banner missing mid-edit, its words not announced in the status
+		// span; the link missing its `return_to`, target or rel (sign-in would not come back, or the
+		// new tab could reach the opener); and a button that opens no socket.
 		// The click goes through a stand-in for the session gate: Reconnect asks the gate, and this
 		// stand-in answers by telling the pages again, as the real gate does once the same member is back.
-		const gone = mountView({ roomText: 'x', roomTitle: 'T' });
+		const gone = mountView({ roomText: 'x', roomTitle: 'T', trashed: trashedDeps() });
 		const first = gone.last();
 		first.serverOpen();
 		gone.handshake(first);
 		await tick();
 		first.serverClose(4404); // the room says: this page is in the trash
-		await tick();
-		const banner = bannerOf(gone);
-		expect(banner).not.toBeNull(); // (D-028) the banner takes the gone line's place
-		expect(banner?.textContent).toContain(m.page_in_trash());
+		await expect.poll(() => bannerOf(gone), { timeout: 5000 }).not.toBeNull(); // the probe answers: trashed
+		expect(gone.announced()).toContain(m.page_in_trash_editing());
 		expect(gone.status().textContent).not.toContain(m.page_status_gone());
 		expect(gone.title()).not.toBeNull(); // once shown, the editor stays shown
 		expect(gone.title()?.getAttribute('contenteditable')).toBe('plaintext-only'); // and stays editable
@@ -449,12 +472,14 @@ describe('the open page', () => {
 
 	it('opened while gone: the banner, the newest version read-only', async () => {
 		// Mutations caught: the page shown with today's line only (no content, no way back); the
-		// version drawn editable (typing into a page the room refuses); the read run for a page that
-		// never went gone.
+		// banner's words not announced (a filled `role="status"` node arriving — screen readers often
+		// skip that); the version drawn editable (typing into a page the room refuses); the read run
+		// for a page that never went gone.
 		const v = mountView({ check: async () => 'gone', trashed: trashedDeps() });
 		v.last().serverClose(1006); // never opened: `check()` decides — and answers `gone`
 		await expect.poll(() => bannerOf(v), { timeout: 5000 }).not.toBeNull();
-		expect(bannerOf(v)?.textContent).toContain(m.page_in_trash());
+		expect(bannerOf(v)?.querySelector('button')?.textContent).toBe(m.page_restore());
+		expect(v.announced()).toContain(m.page_in_trash());
 		const title = v.container.querySelector<HTMLElement>('[data-edit="title"]');
 		expect(title?.textContent).toBe('Gone title');
 		expect(title?.getAttribute('contenteditable')).toBe('false'); // read-only, as the history preview
@@ -486,8 +511,10 @@ describe('the open page', () => {
 
 	it('gone mid-edit: the typed text stays in an editable editor, under the banner', async () => {
 		// Mutations caught: the gone page taking the editor away mid-edit (the kept edits vanish from
-		// sight); the read-only version model swapped into the open editor; the banner missing.
-		const v = mountView({ roomTitle: 'Room title' });
+		// sight); the read-only version model swapped into the open editor; the banner missing; the
+		// edits-matter words missing from the announcement (the plain trash line mid-edit would drop
+		// the one warning that the edits are not stored).
+		const v = mountView({ roomTitle: 'Room title', trashed: trashedDeps() });
 		const socket = v.last();
 		socket.serverOpen();
 		v.handshake(socket);
@@ -506,9 +533,95 @@ describe('the open page', () => {
 		expect(v.title()?.textContent).toBe('Room title typed');
 
 		socket.serverClose(4404); // the room says: this page is in the trash
-		await tick();
-		expect(bannerOf(v)?.textContent).toContain(m.page_in_trash());
+		await expect.poll(() => bannerOf(v)?.querySelector('button'), { timeout: 5000 }).not.toBeNull();
+		expect(v.announced()).toContain(m.page_in_trash_editing());
 		expect(v.title()?.textContent).toBe('Room title typed'); // the editor as it was
 		expect(v.title()?.getAttribute('contenteditable')).toBe('plaintext-only'); // still editable
+	});
+
+	it('gone mid-edit with the page deleted for good: the gone line only, the editor kept', async () => {
+		// Mutations caught: the deleted page dressed as trashed (a banner whose Restore can only
+		// fail); every probe failure read as trashed (the way back over a page gone for good); the
+		// editor taken away or frozen with it.
+		let probed = false;
+		const v = mountView({
+			roomTitle: 'Room title',
+			trashed: {
+				get: async () => {
+					probed = true;
+					throw new RpcError(404, [{ code: 'not_found' }]);
+				}
+			}
+		});
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await tick();
+		const title = v.title();
+		expect(title).not.toBeNull();
+		title?.focus();
+		const sel = document.getSelection();
+		const range = document.createRange();
+		range.selectNodeContents(title as HTMLElement);
+		range.collapse(false);
+		sel?.removeAllRanges();
+		sel?.addRange(range);
+		document.execCommand('insertText', false, ' typed');
+		await tick();
+		expect(v.title()?.textContent).toBe('Room title typed');
+
+		socket.serverClose(4404); // the room says: this page is in the trash — for good
+		await expect.poll(() => probed, { timeout: 5000 }).toBe(true);
+		await tick();
+		expect(bannerOf(v)).toBeNull();
+		expect(v.announced()).toContain(m.page_status_gone());
+		expect(v.title()?.textContent).toBe('Room title typed'); // the editor as it was
+		expect(v.title()?.getAttribute('contenteditable')).toBe('plaintext-only'); // still editable
+	});
+
+	it('a failed restore leaves the banner standing and opens no socket', async () => {
+		// Mutations caught: a failed restore answering `restored` (the provider reconnects to a page
+		// still in the trash, and the banner comes down over it); the failure un-toasted.
+		toastStub.mockClear();
+		const v = mountView({
+			check: async () => 'gone',
+			trashed: trashedDeps(async () => {
+				throw new Error('the restore api is down');
+			})
+		});
+		v.last().serverClose(1006); // never opened: `check()` decides — and answers `gone`
+		await expect.poll(() => bannerOf(v)?.querySelector('button'), { timeout: 5000 }).not.toBeNull();
+		bannerOf(v)?.querySelector('button')?.click();
+		await expect
+			.poll(() => toastStub.mock.calls.map((call) => call[0]), { timeout: 5000 })
+			.toContain(m.toast_restore_failed());
+		expect(v.sockets.length).toBe(1); // no new socket: nothing was restored
+		expect(bannerOf(v)).not.toBeNull(); // the banner stands for another click
+	});
+
+	it('restored elsewhere: the tree shows the page again, and the tab rejoins once', async () => {
+		// Mutations caught: the tree not watched (a restore made elsewhere — the dialog, another
+		// member — leaves the open tab saying "in the trash" until someone clicks Restore); another
+		// socket per tree answer.
+		const v = mountView({ check: async () => 'gone', trashed: trashedDeps() });
+		v.last().serverClose(1006); // never opened: `check()` decides — and answers `gone`
+		await expect.poll(() => bannerOf(v), { timeout: 5000 }).not.toBeNull();
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]); // another member restored it
+		await expect.poll(() => v.sockets.length, { timeout: 5000 }).toBe(2); // the tab rejoined
+	});
+
+	it('restored elsewhere: a tree answer from before the gone stop neither rejoins nor spends the rejoin', async () => {
+		// Mutations caught: every tree answer read, whenever it was fetched — a cache that still holds the
+		// page (it has not seen the trashing) rejoins at once, the stop answers gone again, and the one
+		// rejoin is spent before the real restore (or, without the once, the tab loops sockets).
+		const v = mountView({ check: async () => 'gone', trashed: trashedDeps() });
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]); // the sidebar's cache, before the trashing
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		v.last().serverClose(1006);
+		await expect.poll(() => bannerOf(v), { timeout: 5000 }).not.toBeNull();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(v.sockets.length).toBe(1); // the stale answer is not a restore
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]); // a fresh answer: restored elsewhere
+		await expect.poll(() => v.sockets.length, { timeout: 5000 }).toBe(2);
 	});
 });

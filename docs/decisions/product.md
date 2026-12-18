@@ -287,8 +287,9 @@ read-only under a "page in the trash" menu.
 | The page | What the view shows |
 |---|---|
 | Opened while in the trash | its newest version read-only, under the banner "This page is in the trash" with *Restore* |
-| Trashed while open | the editor exactly as it is — the kept edits stay visible — the same banner and *Restore*; after Restore the kept edits rejoin the room and are saved |
-| Deleted for good | the gone line only |
+| Trashed while open | the editor exactly as it is — the kept edits stay visible — the banner's words (the edits stay in this tab and are saved once it is restored) and *Restore*; after Restore the kept edits rejoin the room and are saved |
+| Deleted for good | the gone line only — also when it was deleted while open |
+| Restored elsewhere | the open tab rejoins once the tree shows the page again |
 
 **Why:** a link to a trashed page should show what it holds and the way back (offidia does); an editor that
 disappears mid-edit would hide edits the tab still holds.

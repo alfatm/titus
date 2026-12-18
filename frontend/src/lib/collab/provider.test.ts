@@ -241,26 +241,26 @@ describe('the provider', () => {
 		expect(h.sockets.length).toBe(2);
 	});
 
-	it('resumes after a gone stop: a new socket opens and the kept edit is sent after Synced', () => {
+	it('resumes after a gone stop: a rejoin over the limit still goes in runs', () => {
 		// Mutations: the `resume` guard left `signed-out`-only — Restore brings the page back but the
-		// tab never rejoins, its kept edits unsaved for good; the resume dropping the kept edits — the
-		// room would end behind the doc.
+		// tab never rejoins, its kept edits unsaved for good; `resume` dropping the kept edits (as the
+		// signed-out resume test over the limit): the difference is over the limit with nothing kept,
+		// so the rejoin is refused (1009) and the afternoon can never be stored.
 		const h = harness({ roomText: 'x' });
 		const first = live(h);
-		type(h, ' kept through the trash');
-		expect(h.statuses.at(-1)).toEqual({ kind: 'saving' });
 		first.serverClose(4404); // the room says: this page is in the trash
 		expect(h.statuses.at(-1)).toEqual({ kind: 'gone' });
 		expect(h.sockets.length).toBe(1);
+		const chunk = 'z'.repeat(600_000);
+		for (let piece = 0; piece < 3; piece += 1) {
+			h.doc.transact(() => h.doc.getText('t').insert(h.doc.getText('t').length, chunk), LOCAL);
+		}
 		h.provider.resume();
 		expect(h.sockets.length).toBe(2); // the Restore's reconnect opens anew
 		const second = h.last();
 		second.serverOpen();
-		h.handshake(second);
-		const edit = clientFrame(second.sent[1]);
-		expect(edit.tag).toBe(1); // the kept edit goes as the catch-up difference
-		Y.applyUpdate(h.room, edit.body, 'room');
-		second.serverSend(STORED);
+		h.handshake(second); // the diff is over the limit — so the kept updates go piece by piece
+		expect(h.storeAll(second)).toBe(3);
 		expect(h.statuses.at(-1)).toEqual({ kind: 'synced' });
 		sameState(h);
 	});

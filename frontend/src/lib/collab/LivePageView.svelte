@@ -4,8 +4,10 @@
 	shown it stays shown, whatever the status. The status line above it names where the edits stand;
 	leaving with unsaved ones warns: a `leave` navigation is cancelled so the browser asks natively,
 	an in-app one asks through the confirm. A page the room calls gone (D-028) shows under the banner
-	"This page is in the trash" with *Restore*: the editor stays exactly as it is when it was open,
-	and one opened while gone shows its newest version read-only. A new id is a new page: the route
+	with *Restore* — its words naming the kept edits mid-edit — while the page stands in the trash; one
+	deleted for good shows the gone line only. The editor stays exactly as it is when it was open, one
+	opened while gone shows its newest version read-only, and one restored elsewhere rejoins once the
+	tree shows the page again. A new id is a new page: the route
 	keys this view by id, and leaving the view destroys the provider. A jump asked for this page (from
 	the search dialog or a block link) reveals its block once the document shows. The page's history
 	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
@@ -14,6 +16,7 @@
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
 	import { Copy, Download } from '@lucide/svelte';
+	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 
 	import { api } from '#lib/api';
@@ -40,7 +43,7 @@
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
 	import { TrashedPage } from './trashed-page.svelte';
-	import type { TrashedDeps, TrashedView } from './trashed-page.svelte';
+	import type { TrashedDeps, TrashedState, TrashedView } from './trashed-page.svelte';
 
 	let { id, deps, hash = '', trashed: trashedDeps = {} }: { id: string; deps?: LivePageDeps; hash?: string; trashed?: Partial<TrashedDeps> } = $props();
 
@@ -63,6 +66,13 @@
 	let trashedLoadStarted = false;
 	let restoring = $state(false);
 
+	// The mid-edit probe (D-028): what a page gone while open answers — trashed, deleted for good,
+	// or a read that failed (unknown: the way back stays). Null while it is on its way; set once per
+	// `gone` stop. A `restore` answering `deleted` takes the banner down for the gone line too.
+	let probeState = $state<TrashedState | null>(null);
+	let probedGone = false;
+	let restoreDeleted = $state(false);
+
 	// The gone page read once, only when it went before the editor ever showed (D-028): its newest
 	// version, or the word that it holds none. A page trashed while open keeps its editor as it is.
 	$effect(() => {
@@ -74,29 +84,77 @@
 		});
 	});
 
-	/** The banner: the page the room calls gone and the view can show — open when it went (its editor
-	 * stays as is), or read while it never opened and something stands to show (a version, or the
-	 * empty trash). Deleted for good, or a read that failed, leaves today's gone line. */
+	// The mid-edit probe, once per `gone` stop (not on every render): deleted for good leaves the
+	// gone line, trashed or unknown keeps the banner (D-028's 2b).
+	$effect(() => {
+		if (live.status.kind !== 'gone') {
+			probedGone = false;
+			probeState = null;
+			return;
+		}
+		if (!live.ready || probedGone) return;
+		probedGone = true;
+		void trashedPage.probe().then((state) => {
+			probeState = state;
+		});
+	});
+
+	/** The banner: mid-edit, the probe says the page still stands (or its read failed — unknown keeps
+	 * the way back); opened while gone, the read found something to show (a version, or the empty
+	 * trash). Deleted for good — probed or restored into — leaves today's gone line. */
 	const trashBanner = $derived(
 		live.status.kind === 'gone' &&
-			(live.ready || trashedView?.kind === 'version' || trashedView?.kind === 'empty')
+			!restoreDeleted &&
+			(live.ready
+				? probeState === 'trashed' || probeState === 'failed'
+				: trashedView?.kind === 'version' || trashedView?.kind === 'empty')
 	);
 
+	/** The banner's words: the edits-matter line mid-edit (they stay in this tab until the page is
+	 * restored), the plain one while the page was opened in the trash. */
+	const trashBannerText = $derived(live.ready ? m.page_in_trash_editing() : m.page_in_trash());
+
 	/** *Restore*: the page back into the tree (D-028), then the provider rejoins with every edit it
-	 * kept; a failure leaves the banner standing for another click. */
+	 * kept; a page the server no longer knows takes the banner down for the gone line; a failure
+	 * leaves the banner standing for another click. */
 	function restoreNow(): void {
 		if (restoring) return;
 		restoring = true;
-		void trashedPage.restore().then((ok) => {
+		void trashedPage.restore().then((result) => {
 			restoring = false;
-			if (ok) live.reconnect();
+			if (result === 'restored') live.reconnect();
+			else if (result === 'deleted') restoreDeleted = true;
 		});
 	}
 
+	// A restore made elsewhere — the Trash dialog, another member (D-028): while the status is gone
+	// and the banner stands, the shared tree query (the cache the sidebar already fills) is watched;
+	// the page's id in a tree answer fetched after this gone stop means the page is back, and the tab
+	// rejoins. An answer from before the stop still holds the page it has not yet seen trashed: it is
+	// ignored, so a stale cache neither spends the rejoin nor loops one (each new gone stop starts later).
+	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
+	/** When the current gone stop came, 0 while the status is anything else. */
+	let goneAt = 0;
+
+	$effect(() => {
+		if (live.status.kind !== 'gone') {
+			goneAt = 0;
+			return;
+		}
+		if (goneAt === 0) goneAt = Date.now();
+		const pages = tree.data;
+		if (!trashBanner || pages === undefined || tree.dataUpdatedAt < goneAt) return;
+		if (!pages.some((one) => one.id === id)) return;
+		goneAt = Number.POSITIVE_INFINITY; // this stop rejoins once; the next gone stop starts afresh
+		live.reconnect();
+	});
+
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
-	// instead of taking it down, and it reconnects (a `reconnect()` that does nothing unless the page stopped
-	// `signed-out`) once the member is signed in again. The page's own Reconnect asks the gate, which resends
-	// only to the same member. All answers are released when the view is destroyed.
+	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes
+	// a `signed-out` or a `gone` stop — a sign-in resumes a gone page too, harmless: unless the page was
+	// restored, the next `check()` answers `gone` again and the provider stops `gone` again. The page's own
+	// Reconnect asks the gate, which resends only to the same member. All answers are released when the
+	// view is destroyed.
 	const releaseUnsaved = holdUnsaved(() => live.unsaved());
 	const releaseSignedIn = onSignedInAgain(() => live.reconnect());
 
@@ -248,7 +306,7 @@
 
 <p class="status" data-status-line>
 	<span>{#if !alarm}{statusLine(live.status)}{/if}</span>
-	<span role="status">{#if alarm && !trashBanner}{statusLine(live.status)}{/if}</span>
+	<span role="status">{#if alarm && trashBanner}{trashBannerText}{:else if alarm}{statusLine(live.status)}{/if}</span>
 	{#if live.status.kind === 'signed-out'}
 		<a class="sign-in" href={signInHref} target="_blank" rel="noopener">{m.signin_button()}</a>
 		<button class="reconnect" type="button" onclick={() => askAgain()}>{m.page_reconnect()}</button>
@@ -256,8 +314,7 @@
 </p>
 
 {#if trashBanner}
-	<div class="trash-banner" role="status">
-		<span>{m.page_in_trash()}</span>
+	<div class="trash-banner">
 		<button class="reconnect" type="button" disabled={restoring} onclick={restoreNow}>{m.page_restore()}</button>
 	</div>
 {/if}
@@ -298,7 +355,8 @@
 		cursor: pointer;
 	}
 
-	/* The trash banner (D-028): the gone line's place, the way back beside the words. */
+	/* The trash banner (D-028): the gone line's place; its words stand in the status line above (one
+	   announcement), so this holds the way back only. */
 	.trash-banner {
 		max-width: 780px;
 		margin: 0 auto;

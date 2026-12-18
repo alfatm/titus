@@ -320,6 +320,7 @@
 	"page_status_refused": "The server refused an edit (code {code}). It stays only in this tab: copy what you need.",
 	"page_reconnect": "Reconnect",
 	"page_in_trash": "This page is in the trash.",
+	"page_in_trash_editing": "This page is in the trash. Your edits stay in this tab and are saved once it is restored.",
 	"page_restore": "Restore",
 	"page_leave_confirm": "Some edits are not saved yet. Leave anyway?",
 	"page_copy_markdown": "Copy as Markdown",
