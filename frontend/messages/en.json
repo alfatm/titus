@@ -121,6 +121,7 @@
 
 	"gutter_add": "Click: add a block below\nAlt+click: add above",
 	"gutter_handle": "Drag to move\nClick to open menu",
+	"drag_more": "+{n} more",
 
 	"color_section": "Color",
 	"color_default": "Default",
