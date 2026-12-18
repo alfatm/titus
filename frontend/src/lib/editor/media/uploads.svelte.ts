@@ -12,6 +12,7 @@ import { SvelteMap } from 'svelte/reactivity';
 
 import { RpcError } from '#lib/api/generated';
 import * as m from '#lib/paraglide/messages.js';
+import { toast } from '#lib/ui/toast.svelte';
 
 import type { PageModel } from '../model/page';
 import type { PageUndo } from '../model/undo';
@@ -136,6 +137,9 @@ export class Uploads {
 			if (result === 'taken') {
 				// A peer filled the block first: the upload lands in a new block of the same kind right after it.
 				this.insertAfter(job, asset, name);
+			} else if (result === 'gone' && !superseded) {
+				// The block went (a peer, or an undo) while the upload ran: the file is up, but nothing shows it.
+				toast(m.media_upload_dropped({ name: job.file.name }));
 			}
 		} else {
 			// A replace: one undo step over the block it still is, so Ctrl+Z brings the old picture back.
@@ -147,6 +151,9 @@ export class Uploads {
 					// A peer replaced the picture meanwhile: this upload lands in a new block right after it.
 					this.insertAfter(job, asset, name);
 				}
+			} else if (!superseded) {
+				// The block went, or became another type, while the upload ran: nothing is written, and this tab says so.
+				toast(m.media_upload_dropped({ name: job.file.name }));
 			}
 		}
 		if (!superseded) {
@@ -168,9 +175,11 @@ export class Uploads {
 	}
 
 	private async markFailed(job: Job, error: unknown): Promise<void> {
-		// A superseded job writes no failed entry and no phase: the later start holds the block's story.
-		if (this.current.get(job.id) !== job) return;
+		// The reason first: reading it can await the network, and a later start may come meanwhile. A
+		// superseded job — checked after that wait — writes no failed entry and no phase: the later start holds
+		// the block's story.
 		const reason = await reasonOf(error);
+		if (this.current.get(job.id) !== job) return;
 		this.failedJobs.set(job.id, job);
 		this.phases.set(job.id, { phase: 'failed', name: job.file.name, size: job.file.size, reason });
 		this.current.delete(job.id);

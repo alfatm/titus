@@ -215,3 +215,5 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/media/insert.svelte.test.ts › places the files when the limit cannot be read: the rejection let through — insertFiles throws and the files are lost without a word.
 - frontend/src/lib/editor/media/uploads.svelte.test.ts › a replace over a picture a peer changed lands beside it: `was` not compared — the peer's new picture overwritten with the upload's.
 - frontend/src/lib/editor/media/uploads.svelte.test.ts › a later start supersedes an earlier one: the `current` check dropped — the earlier job lands a block of its own, or its failure sets a `failed` phase over the later job's write.
+- frontend/src/lib/editor/media/uploads.svelte.test.ts › a failure whose reason waits on the network never covers a later start: the `current` check made before `reasonOf` — the earlier failure overwrites the later upload's phase and drops it from `current`.
+- frontend/src/lib/editor/media/uploads.svelte.test.ts › says so when the block went while its upload ran: the `gone` answer dropped without the toast.

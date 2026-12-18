@@ -8,10 +8,12 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { RpcError } from '#lib/api/generated';
+import * as m from '#lib/paraglide/messages.js';
 
 import { PageModel } from '../model/page';
 import type { NewBlock } from '../model/schema';
 import { PageUndo } from '../model/undo';
+import { uploadLimit } from './upload';
 import type { UploadedAsset, Uploader } from './upload';
 
 vi.mock('./upload', () => ({
@@ -20,6 +22,9 @@ vi.mock('./upload', () => ({
 	}),
 	uploadLimit: vi.fn(async () => 10_485_760) // 10 MB: the limit the reason quotes
 }));
+
+const toastStub = vi.hoisted(() => vi.fn());
+vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
 
 import { uploads } from './uploads.svelte';
 import type { UploadCtx } from './uploads.svelte';
@@ -210,6 +215,41 @@ describe('Uploads', () => {
 		await doneD;
 		third.reject(new RpcError(200, [{ code: 'asset_too_large' }]));
 		await doneC;
+		expect(uploads.of(id)).toBeUndefined();
+	});
+
+	it('a failure whose reason waits on the network never covers a later start', async () => {
+		// Mutation: the `current` check made before `reasonOf` — the earlier failure, resuming after the limit
+		// is read, sets `failed` over the later upload, drops it from `current`, and the later replace writes nothing.
+		const { model, ctx } = page();
+		const [id] = inserted(model, ctx.undo, { type: 'image', indent: 0, html: '', src: PEER });
+		let openGate!: (limit: number) => void;
+		vi.mocked(uploadLimit).mockImplementationOnce(() => new Promise<number>((resolve) => (openGate = resolve)));
+		const first = deferred();
+		const second = deferred();
+		const doneA = uploads.start(ctx, id, 'image', png('a.png'), 'replace', first.uploader);
+		first.reject(new RpcError(200, [{ code: 'asset_too_large' }]));
+		await settled(); // A's failure now waits on the limit
+		const doneC = uploads.start(ctx, id, 'image', png('c.png'), 'replace', second.uploader);
+		openGate(10_485_760);
+		await doneA;
+		second.resolve({ src: ASSET, size: 3, mediaType: 'image/png' });
+		await doneC;
+		expect(model.block(id)?.src).toBe(ASSET);
+		expect(uploads.of(id)).toBeUndefined();
+	});
+
+	it('says so when the block went while its upload ran', async () => {
+		// Mutation: the `gone` answer dropped in silence — the file is on the server and nothing tells the person.
+		toastStub.mockClear();
+		const { model, ctx } = page();
+		const [id] = inserted(model, ctx.undo, { type: 'image', indent: 0, html: '' });
+		const wait = deferred();
+		const done = uploads.start(ctx, id, 'image', png('gone.png'), 'fill', wait.uploader);
+		ctx.undo.undo(); // the block the upload was for goes
+		wait.resolve({ src: ASSET, size: 3, mediaType: 'image/png' });
+		await done;
+		expect(toastStub).toHaveBeenCalledWith(m.media_upload_dropped({ name: 'gone.png' }));
 		expect(uploads.of(id)).toBeUndefined();
 	});
 

@@ -166,6 +166,7 @@
 	"media_reason_offline": "сервер недоступен",
 	"media_reason_refused": "сервер отказал",
 	"media_not_placed": "Файлы не удалось вставить: места, куда их бросили, больше нет. Попробуйте ещё раз.",
+	"media_upload_dropped": "{name} загружен, но его блока больше нет: файл нигде не показан.",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
