@@ -67,6 +67,8 @@
 	"signin_error_oidc": "Sign-in did not complete. Try again.",
 	"signin_error_provider": "The sign-in service cannot be reached right now.",
 
+	"side_section_recent": "Recent",
+
 	"tree_section_pages": "Pages",
 	"tree_new_page": "New page",
 	"tree_add_inside": "Add a page inside",

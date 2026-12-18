@@ -4,7 +4,8 @@
 	fixed sidebar button of `Shell.svelte` sits, a scrolling middle that holds the page tree, and the workspace name
 	at the bottom, over a hairline of its own.
 
-	The middle is the page tree: the *Pages* head and its rows, in `PageTree`. The buttons at the foot are the
+	The middle is Recent above the page tree: the member's recent pages, in `RecentSection`, then the
+	*Pages* head and its rows, in `PageTree`. The buttons at the foot are the
 	trash door, the member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries
 	them in offidia waits for the actions it would offer. The workspace name shows the server's version as a
 	hover tip once the query answers; while the answer is unknown or failed it carries none — a missing version
@@ -37,6 +38,7 @@
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 	import Tip from '#lib/ui/Tip.svelte';
 	import PageTree from './PageTree.svelte';
+	import RecentSection from './RecentSection.svelte';
 	import { clampWidth, SIDE_MIN, SIDE_SHUT, sideMax, sidebar } from './sidebar.svelte';
 	import { openTrash } from './trash-dialog.svelte';
 
@@ -191,6 +193,7 @@
 		<span class="sk">{shortcutLabel('Ctrl+P', isApplePlatform())}</span>
 	</button>
 	<div class="side-scroll">
+		<RecentSection />
 		<PageTree />
 	</div>
 	{#if member}
