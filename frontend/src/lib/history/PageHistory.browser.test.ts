@@ -1,22 +1,28 @@
 /**
  * The Chromium project (see `vitest.config.ts`): the page's history entry points where the dialog and the keys
- * are real — the ⋯ row's label and hint, its action opening the panel on the page's live title, Ctrl+Alt+H and
- * the presses that are not it, the panel mounted only while open, and the offer taken back when the view goes
- * away. A fake `HistoryApi` stands for the wire; the keys ride on `window`, where the view listens. Each test
- * names in a comment the mutation it catches.
+ * are real — the ⋯ rows' labels and hints, their actions opening the panel on the page's live title, Ctrl+Alt+H
+ * and Ctrl+Alt+S and the presses that are not them, the panel mounted only while open, and the offer taken back
+ * when the view goes away. A fake `HistoryApi` stands for the wire; the keys ride on `window`, where the view
+ * listens. Each test names in a comment the mutation it catches.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
 import '../../app.css';
+import * as m from '#lib/paraglide/messages.js';
 import { PageModel } from '#lib/editor/model/page';
+import type { CollabStatus } from '#lib/collab/provider';
+import type { PageVersion } from '#lib/api/generated';
 import { pageMenu } from '#lib/shell/page-menu.svelte';
 import { isSection } from '#lib/ui/menu';
 import type { MenuItemData } from '#lib/ui/menu';
 import PageHistory from './PageHistory.svelte';
 import type { HistoryApi } from './history';
+
+const toastStub = vi.hoisted(() => vi.fn());
+vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
 
 let app: ReturnType<typeof mount> | null = null;
 
@@ -24,14 +30,18 @@ function fakeApi(list: HistoryApi['list']): HistoryApi {
 	return { list, get: vi.fn(), setName: vi.fn(), restore: vi.fn() };
 }
 
-/** The page's history view, mounted plain: a title, a synced status, an empty doc, a fake wire. */
-function mountPage(title = 'Plan'): ReturnType<typeof vi.fn> {
-	const list = vi.fn().mockResolvedValue({ versions: [] });
+/** The page's history view, mounted plain: a title, a status, an empty doc, a fake wire. */
+function mountPage(
+	title = 'Plan',
+	status: CollabStatus = { kind: 'synced' },
+	versions: PageVersion[] = []
+): ReturnType<typeof vi.fn> {
+	const list = vi.fn().mockResolvedValue({ versions });
 	app = mount(PageHistory, {
 		target: document.body,
 		props: {
 			id: 'p1',
-			live: { title, status: { kind: 'synced' }, model: new PageModel(new Y.Doc()) },
+			live: { title, status, model: new PageModel(new Y.Doc()) },
 			api: fakeApi(list)
 		}
 	});
@@ -48,13 +58,15 @@ async function drop(): Promise<void> {
 	await wait(250);
 }
 
-/** The offered rows of the mounted view (its one row, as it stands today). */
+/** The offered rows of the mounted view (today its two rows). */
 function offeredRows(): MenuItemData[] {
 	return (pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one));
 }
 
 /** The key offidia's `X_SHORTCUT` takes; a test bends it to a press that is not. */
 const historyKey: KeyboardEventInit = { key: 'h', code: 'KeyH', ctrlKey: true, altKey: true };
+/** The *Name current version* key (offidia's Ctrl+Alt+S). */
+const nameKey: KeyboardEventInit = { key: 's', code: 'KeyS', ctrlKey: true, altKey: true };
 
 /** One keydown on the window, as the view hears it; the answer is whether the view took it. */
 function press(combo: KeyboardEventInit): boolean {
@@ -69,15 +81,19 @@ const listEl = (): HTMLElement | null => document.querySelector<HTMLElement>('[d
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("the page's history entry points", () => {
+	beforeEach(() => {
+		toastStub.mockReset();
+	});
+
 	afterEach(async () => {
 		await drop();
 	});
 
-	it('offers one row whose action opens the panel on the live title', async () => {
+	it('offers two rows whose first action opens the panel on the live title', async () => {
 		// Catches: the row missing its hint; the placeholder not used for an untitled page.
 		const list = mountPage();
 		const rows = offeredRows();
-		expect(rows).toHaveLength(1);
+		expect(rows).toHaveLength(2);
 		expect(rows[0]?.label).toBe('Version history');
 		expect(rows[0]?.hint).toBe('Ctrl+Alt+H');
 		rows[0]?.action?.();
@@ -136,5 +152,42 @@ describe("the page's history entry points", () => {
 		expect(pageMenu.entries).not.toBeNull();
 		await drop();
 		expect(pageMenu.entries).toBeNull();
+	});
+
+	it('offers a naming row, and Ctrl+Alt+S opens the panel on the newest name field', async () => {
+		// Catches: the request not passed to the panel.
+		const at = new Date().toISOString();
+		const one: PageVersion = {
+			seq: 1,
+			first_seq: 1,
+			started_at: at,
+			ended_at: at,
+			authors: [{ id: 'a', name: 'Ada' }]
+		};
+		const list = mountPage('Plan', { kind: 'synced' }, [one]);
+		const rows = offeredRows();
+		expect(rows[1]?.label).toBe('Name current version');
+		expect(rows[1]?.hint).toBe('Ctrl+Alt+S');
+		expect(rows[1]?.disabled).toBe(false);
+		expect(press(nameKey)).toBe(true);
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		await expect.poll(() => document.querySelector('[data-hist-name]') !== null).toBe(true);
+		expect(document.querySelector('.hist-item')?.getAttribute('aria-selected')).toBe('true');
+		expect(list).toHaveBeenCalledTimes(1);
+	});
+
+	it('names nothing while the page sits in the trash', async () => {
+		// Catches: `writeBlocked` not wired.
+		mountPage('Plan', { kind: 'gone' });
+		expect(offeredRows()[1]?.disabled).toBe(true);
+		expect(press(nameKey)).toBe(true);
+		await wait(50);
+		expect(panelEl()).toBeNull();
+		expect(toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_blocked_trashed());
+		expect(press(historyKey)).toBe(true);
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		expect(document.querySelector('[data-hist-blocked]')?.textContent?.trim()).toBe(
+			m.history_blocked_trashed()
+		);
 	});
 });

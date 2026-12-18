@@ -177,6 +177,7 @@
 
 	"history_title": "История версий — {title}",
 	"history_menu_open": "История версий",
+	"history_menu_name": "Назвать текущую версию",
 	"history_close": "Закрыть (Esc)",
 	"history_list_label": "Версии",
 	"history_today": "Сегодня",
@@ -190,6 +191,24 @@
 	"history_retry": "Повторить",
 	"history_empty": "Версий пока нет. Они появятся, когда страницу начнут править.",
 	"history_load_older": "Показать более ранние версии",
+	"history_name": "Назвать версию",
+	"history_rename": "Переименовать",
+	"history_name_label": "Название версии",
+	"history_name_placeholder": "Название (пустое — убрать)",
+	"history_named": "Версия названа «{name}»",
+	"history_name_cleared": "Название версии убрано",
+	"history_name_too_long": "Название версии — не длиннее 100 символов.",
+	"history_name_failed": "Не удалось назвать версию.",
+	"history_nothing_to_name": "Называть пока нечего: у страницы нет правок.",
+	"history_restore": "Восстановить эту версию",
+	"history_restore_title": "Восстановить эту версию?",
+	"history_restore_body": "Страница станет такой, какой была {when}, у всех, кто в ней. Ничего не потеряется: восстановление станет новой версией, а восстановление версии перед ним вернёт страницу. Ctrl+Z восстановление не отменяет.",
+	"history_restore_confirm": "Восстановить",
+	"history_cancel": "Отмена",
+	"history_restored": "Восстановлена версия от {when}",
+	"history_restore_same": "Страница уже совпадает с этой версией.",
+	"history_restore_failed": "Не удалось восстановить версию.",
+	"history_blocked_trashed": "Страница в корзине: её историю можно читать, но не менять.",
 
 	"menu_no_results": "Ничего не найдено"
 }

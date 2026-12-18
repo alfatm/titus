@@ -14,7 +14,8 @@ import {
 	restoreNote,
 	rowLines,
 	versionStamp,
-	versionTime
+	versionTime,
+	writeBlocked
 } from './history';
 
 /** A version as `list` answers it: `started_at` one minute before `ended`, one author unless told. */
@@ -126,5 +127,16 @@ describe('the version labels', () => {
 		const head = headLines(named, [named], now, 'en');
 		expect(head.main).toBe('Draft');
 		expect(head.sub.startsWith(versionStamp(ended.toISOString(), now, 'en'))).toBe(true);
+	});
+
+	it('says when naming and restoring are off', () => {
+		// Catches: a status blocked that should not be; the trash not blocked.
+		expect(writeBlocked({ kind: 'gone' })).toBe(m.history_blocked_trashed());
+		expect(writeBlocked({ kind: 'offline', retryInMs: 1000 })).toBe(m.page_status_offline());
+		expect(writeBlocked({ kind: 'signed-out' })).toBe(m.page_status_signed_out());
+		expect(writeBlocked({ kind: 'synced' })).toBeNull();
+		expect(writeBlocked({ kind: 'saving' })).toBeNull();
+		expect(writeBlocked({ kind: 'connecting' })).toBeNull();
+		expect(writeBlocked({ kind: 'refused', code: 1009 })).toBeNull();
 	});
 });
