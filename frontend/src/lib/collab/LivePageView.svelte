@@ -4,15 +4,19 @@
 	shown it stays shown, whatever the status. The status line above it names where the edits stand;
 	leaving with unsaved ones warns: a `leave` navigation is cancelled so the browser asks natively,
 	an in-app one asks through the confirm. A new id is a new page: the route keys this view by id,
-	and leaving the view destroys the provider.
+	and leaving the view destroys the provider. A jump asked for this page (from the search dialog,
+	later from block links) reveals its block once the document shows.
 -->
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
+	import { blockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
+	import { revealBlock } from '#lib/editor/reveal';
 	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
+	import { toast } from '#lib/ui/toast.svelte';
 	import { openTitle } from './open-title.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
@@ -38,6 +42,20 @@
 		if (!live.ready) return;
 		openTitle.id = id;
 		openTitle.title = live.title;
+	});
+
+	// A jump asked for this page (search; later block links): once the document shows, reveal the block.
+	$effect(() => {
+		const pending = blockJump.pending;
+		if (!live.ready || pending === null || pending.pageId !== id) return;
+		untrack(() => {
+			const blockId = takeBlockJump(id);
+			if (blockId === null) return;
+			void tick().then(() => {
+				const shown = revealBlock(document, live.model, blockId);
+				if (!shown) toast(m.search_block_missing());
+			});
+		});
 	});
 
 	onDestroy(() => {

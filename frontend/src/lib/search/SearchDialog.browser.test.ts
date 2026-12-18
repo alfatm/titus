@@ -11,15 +11,19 @@ import { mount, tick, unmount } from 'svelte';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
-import type { Page, PageHit } from '#lib/api/generated';
+import type { Page, PageHit, RecentPage } from '#lib/api/generated';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import SearchDialogProbe from '#lib/test-support/SearchDialogProbe.svelte';
+import { blockJump } from '#lib/editor/block-jump.svelte';
 import { closeSearch, openSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
 const fetchStub = vi.hoisted(() => vi.fn());
+/** `$app/state`'s page params over an object the test sets: which page the route says is open. */
+const pageParams = vi.hoisted(() => ({} as Record<string, string | undefined>));
 
 vi.mock('$app/navigation', () => ({ goto: gotoStub }));
+vi.mock('$app/state', () => ({ page: { params: pageParams } }));
 vi.mock('#lib/api', async () => {
 	const generated = await import('#lib/api/generated');
 	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
@@ -51,13 +55,17 @@ function hit(page: Page, title: Array<[string, boolean]>, blocks: PageHit['block
 }
 
 const NOTES = wire('g1', { parent: 'c1', title: 'Meeting notes', icon: '📝' });
-const TREE: Page[] = [wire('t1', { title: 'Top', icon: '🗂' }), wire('c1', { parent: 't1', title: 'Child' }), NOTES];
+const TOP = wire('t1', { title: 'Top', icon: '🗂' });
+const CHILD = wire('c1', { parent: 't1', title: 'Child' });
+const TREE: Page[] = [TOP, CHILD, NOTES];
 /** What the empty query answers: every page, this stub's server order. */
-const ALL = [NOTES, wire('t1', { title: 'Top', icon: '🗂' }), wire('c1', { parent: 't1', title: 'Child' })].map(
-	(one) => hit(one, [[one.title, false]])
-);
+const ALL = [NOTES, TOP, CHILD].map((one) => hit(one, [[one.title, false]]));
 /** Fifty of a hundred and twenty: the line under the rows counts them. */
 const MANY = Array.from({ length: 50 }, (_one, i) => hit(wire(`m${i}`, { title: `Many ${i}` }), [[`Many ${i}`, false]]));
+/** A page of the caller's Recent list, as the server answers it. */
+function recentOf(page: Page): RecentPage {
+	return { page: { ...page }, opened_at: '2026-12-18T08:00:00.000Z' };
+}
 
 const searchBody = (init: unknown): Record<string, unknown> =>
 	JSON.parse(String((init as { body: string }).body)) as Record<string, unknown>;
@@ -78,6 +86,22 @@ const searchQueries = (): unknown[] =>
 	fetchStub.mock.calls
 		.filter(([url]) => String(url).endsWith('/api/pages/search'))
 		.map(([, init]) => searchBody(init).query);
+/** What `/api/pages/recent` answers for the next test: pages, or a failure. Reset every test. */
+const recentState = vi.hoisted(() => ({
+	pages: [] as Array<{ page: unknown; opened_at: string }>,
+	fail: false
+}));
+const headTexts = (): string[] =>
+	[...document.querySelectorAll('.search-dialog .results .sec')].map((one) => one.textContent ?? '');
+/** The words of a row's title: the text before its path, unmarked or inside `mark`s. */
+const rowTitle = (row: HTMLElement): string =>
+	[...(row.querySelector('.rb')?.childNodes ?? [])]
+		.filter(
+			(node) =>
+				node.nodeName === 'MARK' || (node.nodeType === Node.TEXT_NODE && node.textContent?.trim() !== '')
+		)
+		.map((node) => node.textContent ?? '')
+		.join('');
 
 /** Open the dialog and wait for the field. */
 async function open(): Promise<HTMLInputElement> {
@@ -92,9 +116,17 @@ describe('the search dialog', () => {
 	beforeEach(() => {
 		fetchStub.mockReset();
 		gotoStub.mockReset();
+		recentState.pages = [];
+		recentState.fail = false;
+		blockJump.pending = null;
+		for (const key of Object.keys(pageParams)) delete pageParams[key];
 		fetchStub.mockImplementation(async (url: unknown, init: unknown) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE.map((one) => ({ ...one })) });
+			if (path.endsWith('/api/pages/recent')) {
+				if (recentState.fail) throw new TypeError('Failed to fetch');
+				return envelope({ data: recentState.pages.map((one) => ({ ...one })) });
+			}
 			if (path.endsWith('/api/pages/search')) {
 				const query = String(searchBody(init).query);
 				if (query === 'boom') throw new TypeError('Failed to fetch');
@@ -250,5 +282,77 @@ describe('the search dialog', () => {
 		expect(again.value).toBe('');
 		await expect.poll(() => rowEls().length).toBe(3);
 		expect(activeRow()).toBe(0);
+	});
+
+	it('with nothing typed, Recent pages head the list and the listing follows without them', async () => {
+		// Mutation caught: a Recent page shown twice (not filtered out of the listing); Recent not
+		// first; a head counted as a row by the arrows; both heads kept under a typed query.
+		recentState.pages = [recentOf(CHILD), recentOf(NOTES)];
+		await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		expect(headTexts()).toEqual([m.search_recent(), m.search_all()]);
+		expect(rowEls().map(rowTitle)).toEqual(['Child', 'Meeting notes', 'Top']);
+		// A Recent row carries its path and no snippet.
+		expect(rowEls()[0]?.querySelector('.rp')?.textContent).toBe('Top');
+		expect(rowEls()[0]?.querySelector('.rs')).toBeNull();
+
+		// From the last Recent row ↓ lands on the first listed row — the heads are not rows.
+		expect(activeRow()).toBe(0);
+		await userEvent.keyboard('{ArrowDown}');
+		expect(activeRow()).toBe(1);
+		await userEvent.keyboard('{ArrowDown}');
+		expect(activeRow()).toBe(2);
+		expect(rowTitle(rowEls()[2] as HTMLElement)).toBe('Top');
+
+		const input = inputEl();
+		await userEvent.type(input, 'notes');
+		await expect.poll(() => rowEls().length).toBe(1);
+		expect(headTexts()).toEqual([]);
+	});
+
+	it('a Recent answer that failed leaves the listing alone, with no head and no error line', async () => {
+		// Mutation caught: Recent's failure shown as the search's — the member is told the search
+		// broke while it stands there showing every standing page.
+		recentState.fail = true;
+		await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		expect(headTexts()).toEqual([]);
+		expect(msgText()).toBe('');
+	});
+
+	it('a hit with a block asks for the jump, and goes to the page unless it is the open one', async () => {
+		// Mutation caught: offidia's rule (`if (id !== S.pageId || !block) go(id)`) inverted —
+		// leaving the open page it named (its editor goes with the navigation) or staying put on a
+		// page that is not open (the jump waits for a view that never mounts).
+		await open();
+		await userEvent.type(inputEl(), 'notes');
+		await expect.poll(() => rowEls().length).toBe(1);
+
+		// Another page: go, and leave the jump for its view.
+		await userEvent.click(rowEls()[0] as HTMLElement);
+		await expect.poll(() => gotoStub.mock.calls.flat()).toEqual([`/p/${NOTES.id}`]);
+		await expect.poll(() => dialogEl() === null).toBe(true);
+		expect(blockJump.pending).toMatchObject({ pageId: NOTES.id, blockId: 'b1' });
+
+		// The open page: no go, the jump still asked.
+		gotoStub.mockClear();
+		blockJump.pending = null;
+		pageParams.id = NOTES.id;
+		await open();
+		await userEvent.type(inputEl(), 'notes');
+		await expect.poll(() => rowEls().length).toBe(1);
+		await userEvent.click(rowEls()[0] as HTMLElement);
+		await tick();
+		expect(gotoStub).not.toHaveBeenCalled();
+		expect(blockJump.pending).toMatchObject({ pageId: NOTES.id, blockId: 'b1' });
+
+		// A row without a block on the open page: it goes as ever.
+		gotoStub.mockClear();
+		blockJump.pending = null;
+		await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		await userEvent.click(rowEls()[0] as HTMLElement); // NOTES in the empty listing, no block
+		await expect.poll(() => gotoStub.mock.calls.flat()).toEqual([`/p/${NOTES.id}`]);
+		expect(blockJump.pending).toBeNull();
 	});
 });

@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { Page, PageHit, PageSearchResult } from '#lib/api/generated';
-import { isSearchShortcut, moreCount, pathOf, resultRows, stepActive } from './search';
+import type { Page, PageHit, PageSearchResult, RecentPage } from '#lib/api/generated';
+import { emptyQueryRows, isSearchShortcut, moreCount, pathOf, resultRows, stepActive } from './search';
 
 function page(id: string, parent: string | null, title: string, icon: string | null = null): Page {
 	return {
@@ -100,6 +100,56 @@ describe('resultRows', () => {
 		// The icon passes through: absent stays absent, for the row draws the tree's default.
 		expect(rows[1]?.icon).toBe('📄');
 		expect(resultRows(answer([hit(page('p3', null, 'x', null), [])], 1), [], 'Untitled')[0]?.icon).toBeNull();
+	});
+});
+
+describe('emptyQueryRows', () => {
+	const rec = (one: Page): RecentPage => ({ page: one, opened_at: '2026-12-18T08:00:00.000Z' });
+
+	it('puts Recent first, shows each page once, and counts every row against the listing total', () => {
+		// Mutation caught: a Recent page shown twice (not filtered out of the listing); Recent not
+		// first; "n of total" taken from the listing alone (n 49 of 60, not the 51 rows shown).
+		const rows = emptyQueryRows(
+			[rec(page('B', null, 'B')), rec(page('A', null, 'A'))],
+			answer(
+				[hit(page('C', null, 'C'), []), hit(page('A', null, 'A'), []), hit(page('D', null, 'D'), [])],
+				4
+			),
+			[],
+			'Untitled'
+		);
+		expect(rows.rows.map((one) => one.id)).toEqual(['B', 'A', 'C', 'D']);
+		expect(rows.recentCount).toBe(2);
+		expect(rows.more).toBeNull();
+
+		const fifty = Array.from({ length: 49 }, (_one, i) => hit(page(`x${i}`, null, `x${i}`), []));
+		const cut = emptyQueryRows(
+			[rec(page('B', null, 'B')), rec(page('A', null, 'A'))],
+			answer([...fifty, hit(page('A', null, 'A'), [])], 60),
+			[],
+			'Untitled'
+		);
+		expect(cut.rows).toHaveLength(51);
+		expect(cut.more).toEqual({ n: 51, total: 60 });
+	});
+
+	it('draws a Recent row unmarked, *Untitled* when its title is empty, with no snippet', () => {
+		// Mutation caught: a Recent title drawn marked as if it had matched a query; an untitled
+		// Recent page leaving the row with no words at all.
+		const rows = emptyQueryRows([rec(page('u', null, '', '🌿'))], answer([], 1), [], 'Untitled');
+		expect(rows.rows[0]?.title).toEqual([{ text: 'Untitled', hit: false }]);
+		expect(rows.rows[0]?.icon).toBe('🌿');
+		expect(rows.rows[0]?.snippet).toBeNull();
+		expect(rows.rows[0]?.blockId).toBeNull();
+	});
+
+	it('without Recent answers the listing as it is, the head away and the count its own', () => {
+		// Mutation caught: an empty Recent answer dropping the listing — the dialog says no results
+		// while the server just listed every standing page.
+		const rows = emptyQueryRows([], answer([hit(page('C', null, 'C'), []), hit(page('D', null, 'D'), [])], 2), [], 'Untitled');
+		expect(rows.recentCount).toBe(0);
+		expect(rows.rows.map((one) => one.id)).toEqual(['C', 'D']);
+		expect(rows.more).toBeNull();
 	});
 });
 
