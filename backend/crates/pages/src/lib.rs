@@ -18,6 +18,9 @@
 
 #[cfg(test)]
 mod db_tests;
+pub mod recent;
+#[cfg(test)]
+mod recent_db_tests;
 
 use erris::prelude::*;
 use model::id::{PageId, UserId};
