@@ -134,7 +134,6 @@
 	"editor_toggle_hint": "Expand/collapse",
 	"editor_todo_done": "Done",
 	"editor_code_plain": "plain text",
-	"editor_hint_image": "Image",
 	"editor_hint_file": "File",
 	"editor_hint_page": "Page",
 
@@ -173,6 +172,15 @@
 	"media_reason_refused": "the server refused it",
 	"media_not_placed": "The files could not be placed: the spot they were dropped at is gone. Try again.",
 	"media_upload_dropped": "{name} was uploaded, but its block is gone: nothing shows it.",
+	"media_add_image": "Add an image",
+	"media_image_unreadable": "This image's address cannot be shown",
+	"media_image_broken": "The image could not be loaded",
+	"media_image_tools": "Image tools",
+	"media_align_left": "Align left",
+	"media_align_center": "Align center",
+	"media_align_right": "Align right",
+	"media_download": "Download",
+	"media_replace": "Replace",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",

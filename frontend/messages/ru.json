@@ -134,7 +134,6 @@
 	"editor_toggle_hint": "Развернуть/свернуть",
 	"editor_todo_done": "Выполнено",
 	"editor_code_plain": "обычный текст",
-	"editor_hint_image": "Изображение",
 	"editor_hint_file": "Файл",
 	"editor_hint_page": "Страница",
 
@@ -173,6 +172,15 @@
 	"media_reason_refused": "сервер отказал",
 	"media_not_placed": "Файлы не удалось вставить: места, куда их бросили, больше нет. Попробуйте ещё раз.",
 	"media_upload_dropped": "{name} загружен, но его блока больше нет: файл нигде не показан.",
+	"media_add_image": "Добавить изображение",
+	"media_image_unreadable": "Адрес этого изображения нельзя показать",
+	"media_image_broken": "Не удалось загрузить изображение",
+	"media_image_tools": "Инструменты изображения",
+	"media_align_left": "По левому краю",
+	"media_align_center": "По центру",
+	"media_align_right": "По правому краю",
+	"media_download": "Скачать",
+	"media_replace": "Заменить",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
