@@ -184,3 +184,40 @@ row.
 per block; an unmatched query closes its list; it is a second popup beside the one-menu store); the listbox's
 virtual focus (focus stays on the list, not in the block); the SDK menu's own items (a hover moves focus into the
 menu).
+
+## D-017. The slash menu departs from offidia where the owner chose (2026-12-18)
+
+**Problem:** the slash menu is offidia's (D-004), and in places offidia's goes against what Notion, AFFiNE and
+Outline do: where `/` opens it, how its matches are ordered, and what it offers.
+
+**Decision:** Owner decision. The slash menu is offidia's, except:
+- `/` opens it anywhere in a text block, after a letter and inside a URL too; Escape closes it and leaves the
+  `/`. Code blocks and the page title never open it, nor does a `/` typed inside an input method's composition.
+- Spaces inside the query keep it open, as in offidia, but a space right after the `/` closes it.
+- Moving the caret, by a key or without one (a touch trackpad, an IME arrow, a drop), closes it. offidia keeps
+  it open and rebuilds the query up to the caret, so a pick could delete text the user never typed after `/`.
+- With a query, the matches form one list ranked by how well they match: the exact label, then a label that
+  starts with the query, then a word of the label that does, then an alias or keyword that does, then the query
+  anywhere; ties keep the menu’s order (lane L2c). With no query, the sections show in their fixed order.
+- Notion's documented aliases are typed as in Notion: `plain` for Text, `#`, `##`, `###` for the headings.
+- The slash menu also offers block actions (Duplicate, Delete, Move to, Turn into), as Notion's does; they come
+  with the block menu.
+
+Tab picks the highlighted row, and *No results* stays until the fourth input that finds nothing, as in offidia:
+the other editors disagree among themselves there.
+
+**Why:** the menu is one `/` away wherever the writer is, as in Notion and AFFiNE; the cost is an Escape when a
+`/` in `and/or`, a date or a path is followed by a word that matches a row. A space right after `/` is someone
+writing a slash, and without that rule a stray Enter in `a / b` turned the block into whatever matched `b`.
+Ranking puts the row typed out in full at the top as the list grows with colours, actions and media; the cost is
+rows that move as one types. Actions in the menu save a trip to the block menu, at the cost of two lists of the same
+actions kept in step. The order of the ranking is fixed and readable, so a row's place can be told from its
+words.
+
+**Rejected:** opening only at the block's start or after whitespace (offidia; Outline also after `(` and `+`);
+opening on a `/` an input method commits (AFFiNE): Titus's languages type `/` without one, and browsers order the
+end of a composition differently; closing on any space (Outline's block menu, AFFiNE): multi-word labels such as
+*Toggle heading 1* could not be typed out; the fixed order (offidia); a fuzzy score (Outline's command score after
+its sections and priorities, AFFiNE's fuzzy match sorted by a substring score): rows that share only scattered
+letters match, and their order cannot be predicted from their words; block actions only in the block menu (offidia,
+Outline).

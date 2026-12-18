@@ -129,18 +129,18 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| `/` typed (`insertText`) in a rich block at offset 1 or after whitespace | Opens the slash menu at the caret rect (fallback: the editable's rect), keyboard on, class `menu-slash` (edit-input.js:63-66, ui-slash.js:44-57). Not in code, title, table cells | **missing** |
+| `/` typed (`insertText`) in a rich block at offset 1 or after whitespace | Opens the slash menu at the caret rect (fallback: the editable's rect), keyboard on, class `menu-slash` (edit-input.js:63-66, ui-slash.js:44-57). Not in code, title, table cells | **done** — opens anywhere in a text block, mid-word too (the owner's choice, as Notion and AFFiNE) |
 | Gutter `+` | New `p` containing `/` below the block's subtree (Alt+click: above), same indent; slash menu opens; closing without a pick removes the `/` (ui-gutter.js:86-98, ui-slash.js:48-54) | **missing** |
-| Typing after `/` | Query = text from after `/` to the caret, trimmed, lower-cased; matches `label + kw + type` substring; refill without the stagger animation (ui-slash.js:59-81, ui-menu.js:87) | **missing** |
-| Closing | Caret at/before the `/` or `/` deleted; query > 24 chars; more than 3 consecutive inputs with no result; Esc (text stays); outside mousedown; scroll; picking (ui-slash.js:70-79, events.js:36-45) | **missing** |
-| Keys | ↑/↓ move (wrap), Enter or Tab pick, Esc close; mouse move sets active; mousedown prevented so the caret stays; active row scrolled into view; empty list shows "No results" and Enter closes it and acts normally (ui-menu.js:85-149) | **missing** |
-| Unfiltered layout | Sections in order: Basic blocks · Media · Advanced blocks · Database · Color (ui-slash.js:66-68, ui-color.js:102) | **missing** |
-| Filtered layout | Flat: matching basic+media+advanced (SLASH_ITEMS order), then MORE_SLASH, then database; colour items appended, or put first when the query is exactly a colour name (`/red`, `/red background`, `/default`) (ui-slash.js:64, ui-color.js:88-105) | **missing** |
-| Pick | Deletes `/query`; block now empty → converted in place, caret at end; else a new block of that type inserted after, caret at its end. Divider always adds a `p` after it and focuses it. Media types open the media dialog; Image opens the file picker; Subpage creates a page after the current page's descendants and navigates to it with the title selected; Link to page opens the page-link menu in block mode; Templates opens the templates dialog; registered items `make` (replace empty block, else insert after the subtree), `convert`, or `run` (ui-slash.js:82-119, block-extra-common.js:14-35) | **missing** |
+| Typing after `/` | Query = text from after `/` to the caret, trimmed, lower-cased; matches `label + kw + type` substring; refill without the stagger animation (ui-slash.js:59-81, ui-menu.js:87) | **done** — keywords in English and Russian (offidia's Korean left out), plus Notion's aliases plain and # ## ### |
+| Closing | Caret at/before the `/` or `/` deleted; query > 24 chars; more than 3 consecutive inputs with no result; Esc (text stays); outside mousedown; scroll; picking (ui-slash.js:70-79, events.js:36-45) | **done** — also closes on a space right after the slash, and when a change from elsewhere rewrites the block |
+| Keys | ↑/↓ move (wrap), Enter or Tab pick, Esc close; mouse move sets active; mousedown prevented so the caret stays; active row scrolled into view; empty list shows "No results" and Enter closes it and acts normally (ui-menu.js:85-149) | **done** |
+| Unfiltered layout | Sections in order: Basic blocks · Media · Advanced blocks · Database · Color (ui-slash.js:66-68, ui-color.js:102) | **partial** — Basic blocks and Advanced blocks (toggle headings); Media, Database and Color have no rows yet |
+| Filtered layout | Flat: matching basic+media+advanced (SLASH_ITEMS order), then MORE_SLASH, then database; colour items appended, or put first when the query is exactly a colour name (`/red`, `/red background`, `/default`) (ui-slash.js:64, ui-color.js:88-105) | **partial** — the rows Titus has, in the list's order; no colour rows, no ranking yet |
+| Pick | Deletes `/query`; block now empty → converted in place, caret at end; else a new block of that type inserted after, caret at its end. Divider always adds a `p` after it and focuses it. Media types open the media dialog; Image opens the file picker; Subpage creates a page after the current page's descendants and navigates to it with the title selected; Link to page opens the page-link menu in block mode; Templates opens the templates dialog; registered items `make` (replace empty block, else insert after the subtree), `convert`, or `run` (ui-slash.js:82-119, block-extra-common.js:14-35) | **partial** — the block types Titus has and toggle headings; media, sub-page, page link and templates missing |
 | Colour pick | Sets the block colour (`x` text, `x_bg` background, Default clears); caret back at the `/` position (ui-color.js:106-112) | **missing** |
 
 Every item, in unfiltered order (label — hint shown as the second line — icon). Hints that name a Markdown
-shortcut are the "shortcut text" (Mac shows ⌘⌥⇧ for Ctrl/Alt/Shift, shortcuts.js:4-10). Titus: all **missing**.
+shortcut are the "shortcut text" (Mac shows ⌘⌥⇧ for Ctrl/Alt/Shift, shortcuts.js:4-10). Titus: rows 1–12 and 22–24 **done**; every other row **missing**.
 
 | # | Group | Label | Hint | Icon | Source |
 |---|---|---|---|---|---|
@@ -340,7 +340,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 |---|---|---|
 | Keydown during composition (incl. Safari's commit Enter, keyCode 229) | Ignored (edit-keys.js:26) | **done** — keys.ts:131, Title.svelte:256 |
 | Input during composition | Written to the model; assists (Markdown, inline rules, slash `/`) skipped (edit-input.js:36,43) | **done** — Block.svelte:191-244 |
-| Menus during composition | Slash/link/emoji menus refilled; an empty result does not count as a miss while composing (mention-page.js:41, edit-autoreplace-emoji.js:122) | **missing** — no menus |
+| Menus during composition | Slash/link/emoji menus refilled; an empty result does not count as a miss while composing (mention-page.js:41, edit-autoreplace-emoji.js:122) | **partial** — the slash menu refills mid-composition; the page-link and emoji menus do not exist yet |
 | Composition end in code | Re-highlight on the next tick unless a new composition began (events.js:7-15) | **partial** — final read done (Block.svelte:246-251), no highlighting |
 | Page-changing global shortcut while composing | Composition committed by blurring first (shortcuts.js:16-21) | **missing** |
 | Composition in the selection sink / Ctrl+/ filter | Sink resets after composition; filter input ignores keys while composing (select-blocks.js:64-65, events.js:51) | **missing** |

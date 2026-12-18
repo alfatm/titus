@@ -23,7 +23,8 @@
 	`mark`, and a Backspace right after an auto-replace takes it back. Typing answers through
 	`assist.ts` after the write: a markdown line start (`# `, `- `, `---` …) converts the block and
 	`->`-style pairs rewrite what was just typed. Every key that changes the page is one undo step.
-	Block selection and the menus come later.
+	A `/` typed anywhere in a text block opens the slash menu (`slash.ts`), which then takes the block's input
+	and keys; block selection and the other menus come later.
 
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
@@ -37,6 +38,7 @@
 	import { afterTextInput } from './assist';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 	import { blockKeydown } from './keys';
+	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
 	import type { PageModel } from './model/page';
 	import { sanitizeInline } from './model/sanitize';
@@ -164,9 +166,12 @@
 	const stopObserve = model.observe((changed, origin) => {
 		if (!changed.has(id)) return;
 		if (origin === LOCAL && selfEdit) return;
+		// A change from elsewhere moves the text under the menu's `/`.
+		closeSlashIn(id);
 		syncContent();
 	});
 	onDestroy(stopObserve);
+	onDestroy(() => closeSlashIn(id));
 
 	/** The caret as a model offset: code counts each newline as the character it is stored as. */
 	function caretAt(node: HTMLElement): number {
@@ -226,6 +231,13 @@
 	function onInput(event: Event): void {
 		const input = event as InputEvent;
 		applyText(input.inputType ?? '');
+		// An open slash menu takes every input, a composition's included (offidia edit-input.js:40): it filters
+		// or closes, and no typing assist runs.
+		const slashOpen = updateSlash();
+		if (slashOpen) {
+			if (!input.isComposing) verifyShown();
+			return;
+		}
 		// Typed a character into a text block, not mid-composition: the markdown line start and the
 		// auto-replace get the first say (`assist.ts`). When one changed the page its own step stored
 		// what the DOM now shows, so the check below has nothing to add.
@@ -237,6 +249,7 @@
 				// from what that step stored: the check below has nothing left to find.
 				const changed = afterTextInput({ model, undo, nav, id, el: node });
 				if (changed) return;
+				if (input.data === '/') slashTrigger({ model, undo, nav, id, el: node });
 			}
 		}
 		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.
