@@ -14,12 +14,16 @@ import * as m from '#lib/paraglide/messages.js';
 import type { Page, PageHit, RecentPage } from '#lib/api/generated';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import SearchDialogProbe from '#lib/test-support/SearchDialogProbe.svelte';
+import { blockJump } from '#lib/editor/block-jump.svelte';
 import { closeSearch, openSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
 const fetchStub = vi.hoisted(() => vi.fn());
+/** `$app/state`'s page params over an object the test sets: which page the route says is open. */
+const pageParams = vi.hoisted(() => ({} as Record<string, string | undefined>));
 
 vi.mock('$app/navigation', () => ({ goto: gotoStub }));
+vi.mock('$app/state', () => ({ page: { params: pageParams } }));
 vi.mock('#lib/api', async () => {
 	const generated = await import('#lib/api/generated');
 	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
@@ -113,6 +117,8 @@ describe('the search dialog', () => {
 		gotoStub.mockReset();
 		recentState.pages = [];
 		recentState.fail = false;
+		blockJump.pending = null;
+		for (const key of Object.keys(pageParams)) delete pageParams[key];
 		fetchStub.mockImplementation(async (url: unknown, init: unknown) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE.map((one) => ({ ...one })) });
@@ -311,5 +317,41 @@ describe('the search dialog', () => {
 		await expect.poll(() => rowEls().length).toBe(3);
 		expect(headTexts()).toEqual([]);
 		expect(msgText()).toBe('');
+	});
+
+	it('a hit with a block asks for the jump, and goes to the page unless it is the open one', async () => {
+		// Mutation caught: offidia's rule (`if (id !== S.pageId || !block) go(id)`) inverted —
+		// leaving the open page it named (its editor goes with the navigation) or staying put on a
+		// page that is not open (the jump waits for a view that never mounts).
+		await open();
+		await userEvent.type(inputEl(), 'notes');
+		await expect.poll(() => rowEls().length).toBe(1);
+
+		// Another page: go, and leave the jump for its view.
+		await userEvent.click(rowEls()[0] as HTMLElement);
+		await expect.poll(() => gotoStub.mock.calls.flat()).toEqual([`/p/${NOTES.id}`]);
+		await expect.poll(() => dialogEl() === null).toBe(true);
+		expect(blockJump.pending).toMatchObject({ pageId: NOTES.id, blockId: 'b1' });
+
+		// The open page: no go, the jump still asked.
+		gotoStub.mockClear();
+		blockJump.pending = null;
+		pageParams.id = NOTES.id;
+		await open();
+		await userEvent.type(inputEl(), 'notes');
+		await expect.poll(() => rowEls().length).toBe(1);
+		await userEvent.click(rowEls()[0] as HTMLElement);
+		await tick();
+		expect(gotoStub).not.toHaveBeenCalled();
+		expect(blockJump.pending).toMatchObject({ pageId: NOTES.id, blockId: 'b1' });
+
+		// A row without a block on the open page: it goes as ever.
+		gotoStub.mockClear();
+		blockJump.pending = null;
+		await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		await userEvent.click(rowEls()[0] as HTMLElement); // NOTES in the empty listing, no block
+		await expect.poll(() => gotoStub.mock.calls.flat()).toEqual([`/p/${NOTES.id}`]);
+		expect(blockJump.pending).toBeNull();
 	});
 });

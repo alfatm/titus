@@ -4,8 +4,8 @@
 	search (D-018) with those words marked in the title and in one block's snippet, the page's path
 	beneath, and "Showing n of total results" when the limit cut the list. With nothing typed the
 	member's Recent pages (D-015) come first under *Recent pages*, the standing pages not among them
-	under *All pages* (offidia's two heads); the jump to a block from a hit follows in this lane's
-	second commit, the filter bar in S4c.
+	under *All pages* (offidia's two heads). A hit naming a block asks for the jump to it (offidia's
+	`if (id !== S.pageId || !block) go(id)`), which the page's view carries out. The filter bar is S4c.
 
 	A modal from `@ui-sdk/svelte/dialog`, not the menu kit's popup: a modal makes everything outside it
 	inert, the kit's one popup included, and the results sit inside the dialog as in offidia. The rows
@@ -19,12 +19,14 @@
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
 	import { FileText } from '@lucide/svelte';
 	import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/svelte/dialog';
 	import { tick } from 'svelte';
 	import { api } from '#lib/api';
 	import { RpcError } from '#lib/api/generated';
+	import { requestBlockJump } from '#lib/editor/block-jump.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { closeSearch, searchDialog } from './search-dialog.svelte';
 	import {
@@ -129,7 +131,11 @@
 		const row = rows[index];
 		if (row === undefined) return;
 		closeSearch();
-		void goto(`/p/${row.id}`);
+		if (row.blockId !== null) requestBlockJump(row.id, row.blockId);
+		// offidia's rule: a block jump on the page already open stays put — its own view takes the
+		// jump; everything else, a plain row above all, goes to the page.
+		const stays = row.blockId !== null && page.params.id === row.id;
+		if (!stays) void goto(`/p/${row.id}`);
 	}
 </script>
 

@@ -10,6 +10,7 @@ import * as Y from 'yjs';
 
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import * as m from '#lib/paraglide/messages.js';
+import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
 import { anyUnsaved } from '#lib/session/unsaved';
 import { openTitle } from './open-title.svelte';
 import LivePageView from './LivePageView.svelte';
@@ -22,6 +23,10 @@ vi.mock('$app/navigation', () => ({
 		guards.push(guard);
 	}
 }));
+
+/** The toast the view calls when the page holds no such block. */
+const toastStub = vi.hoisted(() => vi.fn());
+vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
 
 /** A navigation as SvelteKit hands it to the guard, with `cancel` counted. */
 function navigation(type: string, to: string | null): { cancelled: number; nav: unknown } {
@@ -56,11 +61,21 @@ interface View {
 
 const open: View[] = [];
 
-function mountView(options: { roomText?: string; roomTitle?: string } = {}): View {
+function mountView(options: { roomText?: string; roomTitle?: string; roomBlocks?: Array<{ id: string; text: string }> } = {}): View {
 	const room = new Y.Doc();
 	room.transact(() => {
 		if (options.roomText !== undefined) room.getText('t').insert(0, options.roomText);
 		if (options.roomTitle !== undefined) room.getText('title').insert(0, options.roomTitle);
+		if (options.roomBlocks !== undefined) {
+			const map = room.getMap('blocks');
+			options.roomBlocks.forEach((one, i) => {
+				const block = new Y.Map<unknown>();
+				block.set('type', 'p');
+				block.set('pos', `a${i}`);
+				block.set('html', new Y.Text(one.text));
+				map.set(one.id, block);
+			});
+		}
 	});
 	const sockets: FakeSocket[] = [];
 	const container = document.createElement('div');
@@ -263,5 +278,36 @@ describe('the open page', () => {
 		await unmount(v.app);
 		v.container.remove();
 		expect(openTitle.id).toBeNull();
+	});
+
+	it('a jump asked before the first sync reveals the block once the room has spoken', async () => {
+		// Mutation caught: the jump run before the document shows — there is no row yet to flash,
+		// and the ask is lost; the jump left pending after its page took it.
+		toastStub.mockClear();
+		blockJump.pending = null;
+		const v = mountView({ roomBlocks: [{ id: 'a', text: 'first' }, { id: 'b', text: 'second' }] });
+		requestBlockJump('abc-123', 'b');
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		const rowB = () => v.container.querySelector<HTMLElement>('.blk[data-id="b"]');
+		await expect.poll(() => rowB()?.getAnimations().length ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
+		expect(blockJump.pending).toBeNull();
+
+		// A block the page lacks: the member is told, and the jump is spent all the same.
+		const firstIndex = open.indexOf(v);
+		open.splice(firstIndex, 1);
+		await unmount(v.app);
+		v.container.remove();
+
+		const bare = mountView({ roomBlocks: [{ id: 'a', text: 'first' }] });
+		requestBlockJump('abc-123', 'gone');
+		const second = bare.last();
+		second.serverOpen();
+		bare.handshake(second);
+		await expect
+			.poll(() => toastStub.mock.calls.map((call) => call[0]), { timeout: 5000 })
+			.toContain(m.search_block_missing());
+		expect(blockJump.pending).toBeNull();
 	});
 });

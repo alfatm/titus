@@ -17,6 +17,7 @@
 	"search_too_long": "A search holds at most 10 words and 200 characters.",
 	"search_recent": "Recent pages",
 	"search_all": "All pages",
+	"search_block_missing": "Couldn't find the linked block.",
 	"session_server_unreachable": "Could not reach the server.",
 	"session_try_again": "Try again",
 	"session_ended_held": "Your session has ended. Sign in in a new tab, then come back: this page's unsaved edits are sent once you are signed in.",
