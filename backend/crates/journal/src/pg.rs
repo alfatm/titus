@@ -7,7 +7,9 @@
 //!   the tree's copies of the edit's title (D-014) and icon (D-021) ride in that very transaction;
 //! - [`load`](model::journal::Journal::load) reads the segment index and the unsealed edits in one snapshot,
 //!   so a seal committing meanwhile cannot leave an edit in neither place or in both, and it refuses a
-//!   history with a hole, a missing object or a changed object instead of returning less than everything;
+//!   history with a hole, a missing object or a changed object instead of returning less than everything —
+//!   and a load may stop at an edit ([`load_through`](model::journal::Journal::load_through)), reading the
+//!   page exactly as it read right after that edit;
 //! - [`seal`](PgJournal::seal) writes the object and reads it back before it deletes anything, and the delete
 //!   rides in the same transaction as the index row that replaces the rows it removes.
 
@@ -18,6 +20,7 @@ use model::id::{PageId, UserId};
 use model::journal::{EditMeta, Journal};
 use sqlx::postgres::{PgAdvisoryLock, PgConnection};
 use sqlx::{Connection, PgPool};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -69,6 +72,43 @@ pub struct Sealed {
     pub last_seq: i64,
     /// Where the object lives: [`PgJournal`]'s key for that run, derived from the numbers alone.
     pub object_key: String,
+}
+
+/// One version of a page's history (D-019): a run of consecutive edits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    /// The number of its first edit.
+    pub first_seq: i64,
+    /// The number of its last edit: what names the version.
+    pub last_seq: i64,
+    /// When its first edit was stored, in milliseconds since the Unix epoch.
+    pub first_at_ms: i64,
+    /// When its last edit was stored, in milliseconds since the Unix epoch.
+    pub last_at_ms: i64,
+    /// Everyone who made an edit in it, in the order of their first edit in it.
+    pub authors: Vec<VersionAuthor>,
+    /// The edit whose page this version restored, when it is a restore (D-020).
+    pub restored_from: Option<i64>,
+    /// The name a member gave it, with who gave it and when; `None` for a version never named or whose
+    /// name was cleared.
+    pub name: Option<VersionName>,
+}
+
+/// A member as a version lists them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionAuthor {
+    pub id: UserId,
+    /// The display name the member's last sign-in carried.
+    pub name: String,
+}
+
+/// A version's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionName {
+    pub text: String,
+    pub by: VersionAuthor,
+    /// When it was given, in milliseconds since the Unix epoch.
+    pub at_ms: i64,
 }
 
 /// The journal of [`model::journal::Journal`]: every acknowledged edit stands in PostgreSQL's `edits` until
@@ -198,18 +238,87 @@ impl<S: ObjectStore> PgJournal<S> {
         Ok(Some(Sealed { first_seq, last_seq, object_key: key }))
     }
 
-    /// The page's segment index and unsealed rows as of one snapshot, and the whole history they describe:
-    /// every update oldest first, or the [`Error`] naming why the history cannot be answered whole.
-    async fn load_snapshot(&self, page: PageId) -> erris::Result<Vec<Vec<u8>>> {
+    /// The page's versions, newest first: at most `limit`, and only those whose last edit comes before edit
+    /// `before` when it is given. A page never edited, or one the tree does not know, answers none.
+    pub async fn versions(&self, page: PageId, before: Option<i64>, limit: i64) -> erris::Result<Vec<Version>> {
+        let rows: Vec<VersionRow> =
+            sqlx::query_as(VERSIONS_OF).bind(page.0).bind(before).bind(limit).fetch_all(&self.pool).await?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Every member id the rows name — every author, and the namer where there is one — in one query.
+        let mut ids: HashSet<Uuid> = HashSet::new();
+        for row in &rows {
+            ids.extend(row.4.iter().copied());
+            ids.extend(row.7);
+        }
+        let id_list: Vec<Uuid> = ids.into_iter().collect();
+        let members: Vec<(Uuid, String)> = sqlx::query_as(MEMBER_NAMES).bind(id_list).fetch_all(&self.pool).await?;
+        let names: HashMap<Uuid, String> = members.into_iter().collect();
+        let mut versions: Vec<Version> = Vec::new();
+        for row in rows {
+            let (first_seq, last_seq, first_at_ms, last_at_ms, authors, restored_from, name, named_by, named_at) = row;
+            let mut listed: Vec<VersionAuthor> = Vec::new();
+            for id in &authors {
+                let name = names.get(id).ok_or_report(format_args!(
+                    "page {page}: the version {first_seq}-{last_seq} lists author {id}, \
+                     who has no users row"
+                ))?;
+                listed.push(VersionAuthor { id: UserId(*id), name: name.clone() });
+            }
+            let named = match (name, named_by, named_at) {
+                (Some(text), Some(by), Some(at_ms)) => {
+                    let by_name = names.get(&by).ok_or_report(format_args!(
+                        "page {page}: the version {first_seq}-{last_seq} was named by {by}, \
+                         who has no users row"
+                    ))?;
+                    let by = VersionAuthor { id: UserId(by), name: by_name.clone() };
+                    Some(VersionName { text, by, at_ms })
+                }
+                (None, None, None) => None,
+                _ => {
+                    return Err(erris::report!(
+                        "page {page}: the version {first_seq}-{last_seq} holds a name with no namer or no time; \
+                         the table's CHECK makes this impossible"
+                    ));
+                }
+            };
+            versions.push(Version {
+                first_seq,
+                last_seq,
+                first_at_ms,
+                last_at_ms,
+                authors: listed,
+                restored_from,
+                name: named,
+            });
+        }
+        Ok(versions)
+    }
+
+    /// The page's segment index and unsealed rows as of one snapshot, and the history they describe: every
+    /// update oldest first through `through` when it is given — a load may stop at an edit — the whole
+    /// history when it is `None`, or the [`Error`] naming why the history cannot be answered that far.
+    async fn load_snapshot(&self, page: PageId, through: Option<i64>) -> erris::Result<Option<Vec<Vec<u8>>>> {
+        let limit = through.unwrap_or(i64::MAX);
         // One snapshot for both reads: a seal committing between them must not be able to leave an edit
         // in neither place (deleted from `edits`, absent from the index already read) nor in both.
         // `REPEATABLE READ` pins what these two SELECTs see; `READ ONLY` promises this transaction
         // changes nothing.
         let mut tx = self.pool.begin_with(SNAPSHOT_BEGIN).await?;
-        let segments: Vec<SegmentIndex> = sqlx::query_as(SEGMENTS_OF).bind(page.0).fetch_all(&mut *tx).await?;
-        let edits: Vec<(i64, Vec<u8>)> = sqlx::query_as(EDITS_OF).bind(page.0).fetch_all(&mut *tx).await?;
+        let segments: Vec<SegmentIndex> =
+            sqlx::query_as(SEGMENTS_OF).bind(page.0).bind(limit).fetch_all(&mut *tx).await?;
+        let edits: Vec<(i64, Vec<u8>)> = sqlx::query_as(EDITS_OF).bind(page.0).bind(limit).fetch_all(&mut *tx).await?;
         let head: Option<i64> = sqlx::query_scalar(HEAD_OF).bind(page.0).fetch_optional(&mut *tx).await?;
         tx.commit().await?;
+        let head = head.unwrap_or(0);
+        let lacking = match through {
+            Some(seq) => seq < 1 || seq > head,
+            None => false,
+        };
+        if lacking {
+            return Ok(None);
+        }
 
         // Segments are read after the snapshot closed, never inside it: they are immutable and nothing
         // ever deletes one, so the store may answer them at its own pace without holding a database
@@ -219,6 +328,11 @@ impl<S: ObjectStore> PgJournal<S> {
         for row in &segments {
             let records = self.read_segment(page, row).await?;
             for record in records {
+                // Only the last segment can hold edits past the limit, and `decode` has checked the whole
+                // object; the walk stops at the edit the load reads to.
+                if record.seq > limit {
+                    break;
+                }
                 let advanced = walk(expected, record.seq, page)?;
                 expected = advanced;
                 updates.push(record.payload);
@@ -229,14 +343,14 @@ impl<S: ObjectStore> PgJournal<S> {
             expected = advanced;
             updates.push(payload);
         }
-        // A walk without a hole can still stop short: the newest rows, or everything, lost. The head is
-        // the number of edits ever acknowledged, so the walk must end exactly there.
-        let through = expected.checked_sub(1).ok_or_report("the walk starts at 1")?;
-        let head = head.unwrap_or(0);
-        if through != head {
-            return Err(Error::Truncated { page, head, through }.into());
+        // A walk without a hole can still stop short: the newest rows, or everything, lost. The walk must
+        // end exactly at the edit the load reads to — `through`, or the head for a whole load.
+        let through_walked = expected.checked_sub(1).ok_or_report("the walk starts at 1")?;
+        let want = through.unwrap_or(head);
+        if through_walked != want {
+            return Err(Error::Truncated { page, head: want, through: through_walked }.into());
         }
-        Ok(updates)
+        Ok(Some(updates))
     }
 
     /// The object one index row names, checked against that row and decoded: length and checksum first, so
@@ -265,7 +379,14 @@ impl<S: ObjectStore> PgJournal<S> {
 impl<S: ObjectStore> Journal for PgJournal<S> {
     /// The page's stored updates, oldest first; a page nothing was appended to loads as no updates.
     async fn load(&self, page: PageId) -> erris::Result<Vec<Vec<u8>>> {
-        self.load_snapshot(page).await
+        let updates = self.load_snapshot(page, None).await?;
+        updates.ok_or_report(format_args!("page {page}: a whole load always answers"))
+    }
+
+    /// The page's stored updates through edit `seq`, oldest first; `None` when the history holds no such
+    /// edit — the page as it read right after that edit.
+    async fn load_through(&self, page: PageId, seq: i64) -> erris::Result<Option<Vec<Vec<u8>>>> {
+        self.load_snapshot(page, Some(seq)).await
     }
 
     /// Stores one edit of `author` after every edit stored before it, answering `Ok` only once the commit
@@ -319,6 +440,11 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 
 /// One `segments` row: what an object is and where its edits sit.
 type SegmentIndex = (i64, i64, String, i64, String);
+
+/// One `versions` row as [`PgJournal::versions`] reads it: the run's first and last edit, their times in
+/// milliseconds since the epoch, the authors, the edit the version restored, and the name with its namer
+/// and time.
+type VersionRow = (i64, i64, i64, i64, Vec<Uuid>, Option<i64>, Option<String>, Option<Uuid>, Option<i64>);
 
 /// One step of walking a page's history in order: the numbers must run 1, 2, 3 …; anything else is a hole
 /// or a double, and the walk refuses by naming both numbers.
@@ -406,29 +532,48 @@ const OPEN_VERSION: &str = "
     WHERE e.page_id = $1 AND e.seq = $2
 ";
 
+/// The page's versions, newest first: the runs' bounds, their times in milliseconds since the epoch, the
+/// authors, the edit each restored, and the name with its namer and time — only those whose last edit
+/// comes before `$2` when it is not NULL, at most `$3` of them.
+const VERSIONS_OF: &str = "
+    SELECT first_seq, last_seq,
+           (floor(extract(epoch FROM first_at) * 1000))::bigint,
+           (floor(extract(epoch FROM last_at) * 1000))::bigint,
+           authors, restored_from, name, named_by,
+           (floor(extract(epoch FROM named_at) * 1000))::bigint
+    FROM versions
+    WHERE page_id = $1 AND ($2::bigint IS NULL OR last_seq < $2)
+    ORDER BY first_seq DESC
+    LIMIT $3
+";
+
+/// The display names of the members a version list names: every id it carries, in one query.
+const MEMBER_NAMES: &str = "SELECT id, name FROM users WHERE id = ANY ($1)";
+
 /// The page's head: how many edits were ever acknowledged for it.
 const HEAD_OF: &str = "SELECT last_seq FROM page_heads WHERE page_id = $1";
 
 /// The last sealed edit of the page, `NULL` when nothing is sealed yet.
 const SEALED_THROUGH: &str = "SELECT max(last_seq) FROM segments WHERE page_id = $1";
 
-/// The segment index of one page, oldest run first.
+/// The segment index of one page, oldest run first, up to the run holding edit `$2`.
 const SEGMENTS_OF: &str = "
     SELECT first_seq, last_seq, object_key, bytes, checksum
     FROM segments
-    WHERE page_id = $1
+    WHERE page_id = $1 AND first_seq <= $2
     ORDER BY first_seq
 ";
 
-/// The page's unsealed payloads, oldest first — the whole history a snapshot reads, minus the objects.
+/// The page's unsealed payloads up to edit `$2`, oldest first — the history a snapshot reads, minus the objects.
 const EDITS_OF: &str = "
     SELECT seq, payload
     FROM edits
-    WHERE page_id = $1
+    WHERE page_id = $1 AND seq <= $2
     ORDER BY seq
 ";
 
-/// Opens the one snapshot [`load`](model::journal::Journal::load) reads its two queries under.
+/// Opens the one snapshot [`load`](model::journal::Journal::load) and
+/// [`load_through`](model::journal::Journal::load_through) read their two queries under.
 const SNAPSHOT_BEGIN: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
 
 /// The oldest unsealed edits up to `$2` bytes of payload: every run whose bytes so far fit, and always the

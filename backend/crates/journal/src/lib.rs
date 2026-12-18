@@ -18,6 +18,8 @@
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 #[cfg(test)]
+mod history_db_tests;
+#[cfg(test)]
 mod journal_db_tests;
 mod pg;
 mod segment;
@@ -29,5 +31,5 @@ mod test_store;
 #[cfg(test)]
 mod versions_db_tests;
 
-pub use pg::{Error, PgJournal, SealLimits, Sealed};
+pub use pg::{Error, PgJournal, SealLimits, Sealed, Version, VersionAuthor, VersionName};
 pub use store::ObjectStore;
