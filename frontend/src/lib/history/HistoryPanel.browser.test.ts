@@ -15,6 +15,7 @@ import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
 import { PageModel } from '#lib/editor/model/page';
 import type { PageVersion, PageVersions } from '#lib/api/generated';
+import { RpcError } from '#lib/api/generated';
 import type { HistoryApi } from './history';
 import { headLines, versionStamp } from './history';
 import HistoryPanel from './HistoryPanel.svelte';
@@ -309,3 +310,268 @@ function dated(seq: number): string {
 	const at: Record<number, Date> = { 1: day(1, 11), 2: day(0, 9), 3: day(0, 14) };
 	return (at[seq] ?? day(0, 0)).toISOString();
 }
+
+describe('naming and restoring', () => {
+	beforeEach(() => {
+		toastStub.mockReset();
+	});
+
+	afterEach(async () => {
+		if (app !== null) void unmount(app);
+		app = null;
+		await wait(250); // the closing, so no half-removed dialog rides into the next test
+	});
+
+	const nameField = (): HTMLInputElement | null =>
+		document.querySelector<HTMLInputElement>('[data-hist-name]');
+	const nameBtn = (): HTMLButtonElement | null =>
+		document.querySelector<HTMLButtonElement>('[data-hist-name-btn]');
+	const restoreBtn = (): HTMLButtonElement | null =>
+		document.querySelector<HTMLButtonElement>('[data-hist-restore]');
+	const nameNowBtn = (): HTMLButtonElement | null =>
+		document.querySelector<HTMLButtonElement>('[data-hist-name-now]');
+	const blockedNote = (): HTMLElement | null =>
+		document.querySelector<HTMLElement>('[data-hist-blocked]');
+	const confirmEl = (): HTMLElement | null =>
+		document.querySelector<HTMLElement>('[data-hist-confirm]');
+
+	/** Three plain versions — none named, so the field prefills stamps and every name is a change. */
+	function plainFixture(): PageVersion[] {
+		const now = new Date();
+		const day = (back: number, hour: number): Date =>
+			new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, hour, 0);
+		return [version(3, 3, day(0, 14)), version(2, 2, day(0, 9)), version(1, 1, day(1, 11))];
+	}
+
+	/** The panel with every call a spy; `get` answers any seq, the way H11c's test has it. */
+	async function openWrites(
+		versions: PageVersion[],
+		props: { blocked?: string | null; nameOnOpen?: boolean } = {}
+	): Promise<{ setName: ReturnType<typeof vi.fn>; restore: ReturnType<typeof vi.fn> }> {
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: versionUpdate('V' + input.seq)
+		}));
+		const setName = vi.fn();
+		const restore = vi.fn();
+		const list = vi.fn().mockResolvedValue({ versions });
+		onClose = vi.fn();
+		app = mount(HistoryPanel, {
+			target: document.body,
+			props: { id: 'p1', title: 'Plan', api: { list, get, setName, restore }, onClose, ...props }
+		});
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		await expect.poll(() => rowEls().length).toBe(versions.length);
+		return { setName, restore };
+	}
+
+	it('names the chosen version on Enter and updates its row', async () => {
+		// Catches: the row matched by `seq` (it would not update); the field left open.
+		const vs = plainFixture();
+		const { setName } = await openWrites(vs);
+		await userEvent.click(rowEls()[1]!);
+		await expect.poll(() => selectedRow()).toBe(1);
+		expect(nameBtn()?.textContent?.trim()).toBe('Name version');
+		await userEvent.click(nameBtn()!);
+		await expect.poll(() => document.activeElement === nameField()).toBe(true);
+		expect(nameField()?.value).toBe(versionStamp(vs[1]!.ended_at, new Date(), 'en'));
+		// The answer names the row with a bigger `seq`: the list's row was loaded at the older one.
+		setName.mockResolvedValue(version(5, 2, new Date(vs[1]!.ended_at), { name: 'Draft' }));
+		await userEvent.clear(nameField()!);
+		await userEvent.type(nameField()!, 'Draft');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => setName.mock.calls.length).toBe(1);
+		expect(setName.mock.calls[0]?.[0]).toEqual({ id: 'p1', seq: 2, name: 'Draft' });
+		await expect.poll(() => nameField()).toBeNull();
+		expect(rowEls()[1]?.textContent).toContain('Draft');
+		expect(rowEls().map((one) => one.dataset.seq)).toEqual(['3', '5', '1']);
+		expect(nameBtn()?.textContent?.trim()).toBe('Rename');
+		expect(toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_named({ name: 'Draft' }));
+	});
+
+	it('clears a name, and calls nothing for nothing', async () => {
+		// Catches: `name: ''` sent; a call for nothing.
+		const vs = plainFixture();
+		const { setName } = await openWrites(vs);
+		// An unnamed row whose field was emptied says nothing.
+		await userEvent.click(nameBtn()!);
+		await expect.poll(() => nameField() !== null).toBe(true);
+		await userEvent.clear(nameField()!);
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => nameField()).toBeNull();
+		expect(setName).not.toHaveBeenCalled();
+		// A named row: the same name, Enter, nothing.
+		setName.mockResolvedValue(version(3, 3, new Date(vs[0]!.ended_at), { name: 'Draft' }));
+		await userEvent.click(nameBtn()!); // row 0, unnamed: the field opens on its stamp
+		await userEvent.clear(nameField()!);
+		await userEvent.type(nameField()!, 'Draft');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => setName.mock.calls.length).toBe(1);
+		setName.mockResolvedValue(version(3, 3, new Date(vs[0]!.ended_at)));
+		await userEvent.click(nameBtn()!); // now named: *Rename* opens with *Draft* in it
+		await expect.poll(() => nameField()?.value).toBe('Draft');
+		await userEvent.keyboard('{Enter}'); // unchanged
+		await expect.poll(() => nameField()).toBeNull();
+		expect(setName.mock.calls.length).toBe(1);
+		// A named row emptied clears the name — with no `name` key at all.
+		setName.mockResolvedValue(version(3, 3, new Date(vs[0]!.ended_at), { name: 'Draft' }));
+		await userEvent.click(nameBtn()!);
+		await expect.poll(() => nameField()?.value).toBe('Draft');
+		setName.mockResolvedValue(version(3, 3, new Date(vs[0]!.ended_at)));
+		await userEvent.clear(nameField()!);
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => setName.mock.calls.length).toBe(2);
+		expect(setName.mock.calls[1]?.[0]).toEqual({ id: 'p1', seq: 3 });
+		expect(toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_name_cleared());
+		await expect.poll(() => nameField()).toBeNull();
+	});
+
+	it('closes the name field on Escape, and on a selection, never the panel', async () => {
+		// Catches: Escape closing the panel.
+		const vs = plainFixture();
+		await openWrites(vs);
+		await userEvent.click(rowEls()[1]!);
+		await userEvent.click(nameBtn()!);
+		await expect.poll(() => nameField() !== null).toBe(true);
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => nameField()).toBeNull();
+		expect(panelEl()).not.toBeNull();
+		expect(onClose).not.toHaveBeenCalled();
+		await expect.poll(() => document.activeElement === listEl()).toBe(true);
+		// Another row's row chosen while the field is open: the field goes, the panel stays.
+		await userEvent.click(nameBtn()!);
+		await expect.poll(() => nameField() !== null).toBe(true);
+		await userEvent.click(rowEls()[2]!);
+		await expect.poll(() => nameField()).toBeNull();
+		expect(panelEl()).not.toBeNull();
+		expect(onClose).not.toHaveBeenCalled();
+		expect(selectedRow()).toBe(2);
+	});
+
+	it('carries a refusal: a long name keeps the field, the trash closes writes', async () => {
+		// Catches: `page_trashed` handled as a plain failure (the panel would keep offering writes).
+		const vs = plainFixture();
+		const tooLong = await openWrites(vs);
+		tooLong.setName.mockRejectedValue(
+			new RpcError(200, [{ code: 'version_name_too_long', message: 'too long' }])
+		);
+		await userEvent.click(nameBtn()!);
+		await userEvent.clear(nameField()!);
+		await userEvent.type(nameField()!, 'x');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_name_too_long());
+		expect(nameField()).not.toBeNull();
+
+		if (app !== null) void unmount(app);
+		app = null;
+		await wait(250);
+		const trashed = await openWrites(vs);
+		trashed.setName.mockRejectedValue(new RpcError(200, [{ code: 'page_trashed', message: 'gone' }]));
+		await userEvent.click(rowEls()[2]!); // an older row, so the restore button is up too
+		await expect.poll(() => restoreBtn() !== null).toBe(true);
+		await userEvent.click(nameBtn()!);
+		await userEvent.clear(nameField()!);
+		await userEvent.type(nameField()!, 'x');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_blocked_trashed());
+		await expect.poll(() => blockedNote()?.textContent?.trim()).toBe(m.history_blocked_trashed());
+		expect(nameBtn()?.disabled).toBe(true);
+		expect(restoreBtn()?.disabled).toBe(true);
+		expect(nameNowBtn()?.disabled).toBe(true);
+		expect(panelEl()).not.toBeNull();
+	});
+
+	it('asks before a restore, and only the answer restores', async () => {
+		// Catches: no confirmation; the newest offered; Escape closing both dialogs.
+		const vs = plainFixture();
+		const { restore } = await openWrites(vs);
+		expect(restoreBtn()).toBeNull(); // the newest row is the page as it stands
+		await userEvent.click(rowEls()[2]!);
+		await expect.poll(() => restoreBtn() !== null).toBe(true);
+		await userEvent.click(restoreBtn()!);
+		await expect.poll(() => confirmEl() !== null).toBe(true);
+		expect(confirmEl()?.textContent).toContain(versionStamp(vs[2]!.ended_at, new Date(), 'en'));
+		await userEvent.keyboard('{Escape}'); // the answer to the question is not a ride through the panel
+		await expect.poll(() => confirmEl()).toBeNull();
+		expect(panelEl()).not.toBeNull();
+		await userEvent.click(restoreBtn()!);
+		await expect.poll(() => confirmEl() !== null).toBe(true);
+		await userEvent.click(buttonNamed(m.history_cancel())!);
+		await expect.poll(() => confirmEl()).toBeNull();
+		expect(restore).not.toHaveBeenCalled();
+		await userEvent.click(restoreBtn()!);
+		await expect.poll(() => confirmEl() !== null).toBe(true);
+		restore.mockResolvedValue({ changed: true });
+		await userEvent.click(buttonNamed(m.history_restore_confirm())!);
+		await expect.poll(() => restore.mock.calls.length).toBe(1);
+		expect(restore.mock.calls[0]?.[0]).toEqual({ id: 'p1', seq: 1 });
+		await expect.poll(() => panelEl()).toBeNull();
+		await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+		expect(toastStub.mock.calls.at(-1)?.[0]).toBe(
+			m.history_restored({ when: versionStamp(vs[2]!.ended_at, new Date(), 'en') })
+		);
+	});
+
+	it('leaves the panel as it was on a no-op and on a failure', async () => {
+		// Catches: closing on a no-op; the button left disabled.
+		const vs = plainFixture();
+		const { restore } = await openWrites(vs);
+		await userEvent.click(rowEls()[1]!);
+		await expect.poll(() => restoreBtn() !== null).toBe(true);
+		await userEvent.click(restoreBtn()!);
+		await expect.poll(() => confirmEl() !== null).toBe(true);
+		restore.mockResolvedValue({ changed: false });
+		await userEvent.click(buttonNamed(m.history_restore_confirm())!);
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_restore_same());
+		expect(panelEl()).not.toBeNull();
+		expect(onClose).not.toHaveBeenCalled();
+		restore.mockRejectedValue(new TypeError('Failed to fetch'));
+		await userEvent.click(restoreBtn()!);
+		await expect.poll(() => confirmEl() !== null).toBe(true);
+		await userEvent.click(buttonNamed(m.history_restore_confirm())!);
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_restore_failed());
+		expect(panelEl()).not.toBeNull();
+		await expect.poll(() => restoreBtn()?.disabled).toBe(false);
+	});
+
+	it('says why naming and restoring are off', async () => {
+		// Catches: `blocked` ignored.
+		const vs = plainFixture();
+		await openWrites(vs, { blocked: 'Offline.' });
+		await expect.poll(() => blockedNote()?.textContent?.trim()).toBe('Offline.');
+		expect(nameBtn()?.disabled).toBe(true);
+		expect(nameNowBtn()?.disabled).toBe(true);
+		await userEvent.click(rowEls()[1]!);
+		await expect.poll(() => restoreBtn() !== null).toBe(true);
+		expect(restoreBtn()?.disabled).toBe(true);
+		await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe('Offline.');
+		expect(nameField()).toBeNull();
+	});
+
+	it('opens on the newest name field when asked', async () => {
+		// Catches: the field opened before the list (no version to name); the key ignored in the panel.
+		const vs = plainFixture();
+		await openWrites(vs, { nameOnOpen: true });
+		await expect.poll(() => nameField() !== null).toBe(true);
+		expect(selectedRow()).toBe(0);
+		expect(nameField()?.value).toBe(versionStamp(vs[0]!.ended_at, new Date(), 'en'));
+
+		if (app !== null) void unmount(app);
+		app = null;
+		await wait(250);
+		await openWrites([], { nameOnOpen: true });
+		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe(m.history_nothing_to_name());
+		expect(nameField()).toBeNull();
+
+		if (app !== null) void unmount(app);
+		app = null;
+		await wait(250);
+		await openWrites(vs);
+		await userEvent.click(rowEls()[2]!);
+		await expect.poll(() => selectedRow()).toBe(2);
+		await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
+		await expect.poll(() => nameField() !== null).toBe(true);
+		expect(selectedRow()).toBe(0);
+	});
+});

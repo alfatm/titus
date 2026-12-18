@@ -3,17 +3,30 @@
 	offidia's history panel (`openHistory`) as a modal dialog: the version list at the right (Notion and
 	Google Docs, where offidia puts it left), grouped by day, paged with `next`; the preview box at the
 	left draws the selected version read-only (lane H11c); the list's keys are the menu kit's (D-016).
+	Naming (D-019) and restoring (D-020) ride the preview header: a name field over the chosen version,
+	*Name current version* at the head of the list and on Ctrl+Alt+S, and a restore asked first in an alert
+	dialog. Both are off, with the reason under the header, while the page is in the trash or the tab
+	cannot reach the server.
 	Mounted only while shown: each opening loads the list afresh; it calls `onClose` once its closing has
 	finished.
 -->
 <script lang="ts">
 	import { X } from '@lucide/svelte';
+	import {
+		AlertDialog,
+		AlertDialogBackdrop,
+		AlertDialogClose,
+		AlertDialogContent,
+		AlertDialogDescription,
+		AlertDialogTitle
+	} from '@ui-sdk/svelte/alert-dialog';
 	import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/svelte/dialog';
 	import { onMount, tick } from 'svelte';
+	import { RpcError } from '#lib/api/generated';
 	import type { PageVersion } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { groupByDay, headLines, historyApi, rowLines } from './history';
+	import { groupByDay, headLines, historyApi, rowLines, versionStamp } from './history';
 	import type { HistoryApi } from './history';
 	import { toast } from '#lib/ui/toast.svelte';
 	import VersionView from './VersionView.svelte';
@@ -22,6 +35,8 @@
 		id,
 		title,
 		api = historyApi,
+		blocked = null,
+		nameOnOpen = false,
 		onClose
 	}: {
 		/** The page's id. */
@@ -29,6 +44,10 @@
 		/** The page's title as the tab shows it (the placeholder when untitled). */
 		title: string;
 		api?: HistoryApi;
+		/** Why naming and restoring are off (`writeBlocked`); null or absent when they are on. */
+		blocked?: string | null;
+		/** Open the newest version's name field once the list has loaded (Ctrl+Alt+S from the page). */
+		nameOnOpen?: boolean;
 		/** Runs once the dialog has finished closing; the owner unmounts the panel then. */
 		onClose: () => void;
 	} = $props();
@@ -39,6 +58,15 @@
 	let phase = $state<'loading' | 'ready' | 'failed'>('loading');
 	let loadingOlder = $state(false);
 	let selected = $state(0);
+	let trashed = $state(false);
+	let editing = $state(false);
+	let draft = $state('');
+	let saving = $state(false);
+	let confirming = $state(false);
+	let restoring = $state(false);
+	let pending = $state.raw<PageVersion | null>(null);
+	// On the first successful load only: Ctrl+Alt+S from the page asks to name the newest version.
+	let namedOnOpen = false;
 
 	const uid = $props.id();
 	const locale = getLocale();
@@ -47,8 +75,13 @@
 
 	const days = $derived(groupByDay(versions, now, locale));
 	const chosen = $derived(versions[selected]);
+	// Why writes are off: a `page_trashed` answer wins over the owner's word, then the owner's own `blocked`.
+	const stop = $derived(trashed ? m.history_blocked_trashed() : blocked);
+	// The version the confirmation asks about, timed for its body.
+	const when = $derived(pending === null ? '' : versionStamp(pending.ended_at, now, locale));
 
 	async function loadFirst(): Promise<void> {
+		const first = !namedOnOpen;
 		phase = 'loading';
 		try {
 			const answer = await api.list({ id });
@@ -56,6 +89,10 @@
 			next = answer.next ?? null;
 			selected = 0;
 			phase = 'ready';
+			if (first) {
+				namedOnOpen = true;
+				if (nameOnOpen) nameNewest();
+			}
 		} catch (error) {
 			console.warn('could not load the history', error);
 			phase = 'failed';
@@ -79,9 +116,140 @@
 
 	async function select(index: number): Promise<void> {
 		selected = index;
+		editing = false; // a name half-typed belongs to the version it started on
 		await tick();
 		const row = document.getElementById(optionId(index));
 		if (row !== null) row.scrollIntoView({ block: 'nearest' });
+	}
+
+	/** Open the chosen version's name field, prefilled with its name or its stamp (Google Docs). */
+	function startNaming(): void {
+		if (stop !== null) {
+			toast(stop);
+			return;
+		}
+		const version = chosen;
+		if (version === undefined) return;
+		draft = version.name ?? versionStamp(version.ended_at, now, locale);
+		editing = true;
+	}
+
+	/** *Name current version*: the newest version's name field (offidia's *Save version now*). */
+	function nameNewest(): void {
+		if (versions.length === 0) {
+			toast(m.history_nothing_to_name());
+			return;
+		}
+		void select(0);
+		startNaming();
+	}
+
+	/** Enter in the field: name the version, or clear its name on a blank; nothing for nothing. */
+	async function saveName(): Promise<void> {
+		if (saving) return;
+		const version = chosen;
+		if (version === undefined) return;
+		const name = draft.trim();
+		if (name === (version.name ?? '')) {
+			editing = false;
+			return;
+		}
+		saving = true;
+		try {
+			let answer: PageVersion;
+			if (name === '') {
+				answer = await api.setName({ id, seq: version.seq });
+				toast(m.history_name_cleared());
+			} else {
+				answer = await api.setName({ id, seq: version.seq, name });
+				toast(m.history_named({ name: answer.name ?? name }));
+			}
+			// The answer stands for the row: its `seq` may have grown since the list loaded.
+			versions = versions.map((one) => (one.first_seq === version.first_seq ? answer : one));
+			editing = false;
+		} catch (error) {
+			refused(error, m.history_name_failed());
+		} finally {
+			saving = false;
+		}
+	}
+
+	/** *Restore this version*: ask first — a rewrite lands on everyone reading the page (D-020). */
+	function askRestore(): void {
+		pending = chosen ?? null;
+		confirming = true;
+	}
+
+	async function restore(target: PageVersion): Promise<void> {
+		if (restoring) return;
+		restoring = true;
+		try {
+			const answer = await api.restore({ id, seq: target.seq });
+			if (answer.changed) {
+				const restamped = versionStamp(target.ended_at, now, locale);
+				toast(m.history_restored({ when: restamped }));
+				shown = false; // offidia's `P.close()`: the page reads as the version now
+			} else {
+				toast(m.history_restore_same());
+			}
+		} catch (error) {
+			refused(error, m.history_restore_failed());
+		} finally {
+			restoring = false;
+		}
+	}
+
+	/** What a refused call means: the trash closes writes for good, a long name keeps its field
+	 * open, anything else is the caller's own word. */
+	function refused(error: unknown, fallback: string): void {
+		const trashedNow = error instanceof RpcError && error.is('page_trashed');
+		const tooLong = error instanceof RpcError && error.is('version_name_too_long');
+		if (trashedNow) {
+			trashed = true;
+			editing = false;
+			toast(m.history_blocked_trashed());
+		} else if (tooLong) {
+			toast(m.history_name_too_long());
+		} else {
+			console.warn('a history call failed', error);
+			toast(fallback);
+		}
+	}
+
+	/** The name field closes by itself; Escape never takes the panel with it. */
+	async function closeNameField(): Promise<void> {
+		editing = false;
+		await tick();
+		const list = document.querySelector<HTMLElement>('[data-hist-list]');
+		if (list !== null) list.focus();
+	}
+
+	function onNameKeydown(event: KeyboardEvent): void {
+		if (event.key === 'Enter' && !event.isComposing) {
+			event.preventDefault();
+			void saveName();
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			event.stopPropagation();
+			void closeNameField();
+		}
+	}
+
+	// Ctrl+Alt+S (Cmd+Alt+S on a Mac), the page's *Name current version* carried into the panel; the
+	// field's own typing keeps it silent.
+	function onPanelKeydown(event: KeyboardEvent): void {
+		if (event.isComposing || editing) return;
+		const mod = event.ctrlKey || event.metaKey;
+		if (!mod || !event.altKey || event.shiftKey) return;
+		if ((event.key ?? '').toLowerCase() !== 's') return;
+		event.preventDefault();
+		nameNewest();
+	}
+
+	/** The name field opens focused, its text selected: the writer types over it at once. */
+	function focusSelect(node: HTMLInputElement): void {
+		node.focus();
+		node.select();
 	}
 
 	// The menu kit's keys (D-016): the arrows move the selection and wrap, Home and End stand at the
@@ -128,12 +296,19 @@
 
 <Dialog
 	bind:open={shown}
+	onOpenChange={(open, details) => {
+		// Escape lands on the name field first; this holds the panel open whichever listener is first.
+		if (!open && details.reason === 'escape-key' && editing) {
+			details.cancel();
+			void closeNameField();
+		}
+	}}
 	onOpenChangeComplete={(open) => {
 		if (!open) onClose();
 	}}
 >
 	<DialogBackdrop class="hist-backdrop" />
-	<DialogContent class="hist-panel" initialFocus="[data-hist-list]" data-history-panel>
+	<DialogContent class="hist-panel" initialFocus="[data-hist-list]" data-history-panel onkeydown={onPanelKeydown}>
 		<div class="hist-top">
 			<DialogTitle class="hist-title">{m.history_title({ title })}</DialogTitle>
 			<DialogClose class="hist-x" aria-label={m.history_close()} title={m.history_close()}
@@ -144,15 +319,62 @@
 			<div class="hist-view">
 				{#if chosen !== undefined}
 					{@const head = headLines(chosen, versions, now, locale)}
-					<div class="hist-head" data-hist-head><b>{head.main}</b><small>{head.sub}</small></div>
+					<div class="hist-head" data-hist-head>
+						<div class="hist-lines">
+							{#if editing}
+								<input
+									class="hist-name-in"
+									data-hist-name
+									maxlength="100"
+									bind:value={draft}
+									aria-label={m.history_name_label()}
+									placeholder={m.history_name_placeholder()}
+									onkeydown={onNameKeydown}
+									use:focusSelect
+								/>
+							{:else}
+								<b>{head.main}</b>
+							{/if}
+							<small>{head.sub}</small>
+						</div>
+						<button
+							type="button"
+							class="xb"
+							data-hist-name-btn
+							disabled={stop !== null || saving}
+							onclick={startNaming}
+							>{chosen.name ? m.history_rename() : m.history_name()}</button
+						>
+						{#if selected !== 0}
+							<button
+								type="button"
+								class="xb primary"
+								data-hist-restore
+								disabled={stop !== null || restoring}
+								onclick={askRestore}
+								>{m.history_restore()}</button
+							>
+						{/if}
+					</div>
 					<div class="hist-prev" data-hist-prev>
 						{#key chosen.seq}
 							<VersionView {id} seq={chosen.seq} {api} />
 						{/key}
 					</div>
 				{/if}
+				{#if stop !== null}
+					<p class="hist-note" data-hist-blocked>{stop}</p>
+				{/if}
 			</div>
 			<div class="hist-side">
+				<button
+					type="button"
+					class="xb hist-name-now"
+					data-hist-name-now
+					disabled={stop !== null || phase !== 'ready'}
+					onclick={nameNewest}
+					>{m.history_menu_name()}</button
+				>
 				<div
 					class="hist-list"
 					data-hist-list
@@ -207,5 +429,21 @@
 				{/if}
 			</div>
 		</div>
+		<AlertDialog
+			bind:open={confirming}
+			onOpenChange={(open, details) => {
+				if (!open && details.returnValue === 'confirm' && pending !== null) void restore(pending);
+			}}
+		>
+			<AlertDialogBackdrop class="hist-confirm-backdrop" />
+			<AlertDialogContent class="hist-confirm" data-hist-confirm>
+				<AlertDialogTitle class="hist-confirm-title">{m.history_restore_title()}</AlertDialogTitle>
+				<AlertDialogDescription class="hist-confirm-body">{m.history_restore_body({ when })}</AlertDialogDescription>
+				<div class="hist-confirm-bar">
+					<AlertDialogClose class="xb">{m.history_cancel()}</AlertDialogClose>
+					<AlertDialogClose class="xb primary" value="confirm">{m.history_restore_confirm()}</AlertDialogClose>
+				</div>
+			</AlertDialogContent>
+		</AlertDialog>
 	</DialogContent>
 </Dialog>

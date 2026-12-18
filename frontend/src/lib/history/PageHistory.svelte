@@ -5,15 +5,16 @@
 	list afresh.
 -->
 <script lang="ts">
-	import { History } from '@lucide/svelte';
+	import { BookmarkPlus, History } from '@lucide/svelte';
 	import { onDestroy } from 'svelte';
 	import type { LivePage } from '#lib/collab/live-page.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
+	import { toast } from '#lib/ui/toast.svelte';
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import HistoryPanel from './HistoryPanel.svelte';
-	import { historyApi } from './history';
+	import { historyApi, writeBlocked } from './history';
 	import type { HistoryApi } from './history';
 
 	let {
@@ -29,7 +30,10 @@
 	} = $props();
 
 	let open = $state(false);
+	let nameRequested = $state(false);
 	const apple = isApplePlatform();
+	// Naming and restoring are off while the page sits in the trash or the tab cannot reach the server.
+	const blocked = $derived(writeBlocked(live.status));
 
 	/** The page's ⋯ entries (offidia's `moreMenuPageX`). */
 	function entries(): MenuEntry[] {
@@ -41,8 +45,25 @@
 				action: () => {
 					open = true;
 				}
+			},
+			{
+				label: m.history_menu_name(),
+				icon: BookmarkPlus,
+				hint: shortcutLabel('Ctrl+Alt+S', apple),
+				disabled: blocked !== null,
+				action: nameCurrent
 			}
 		];
+	}
+
+	/** *Name current version* (offidia's *Save version now*): the panel opens on the newest name field. */
+	function nameCurrent(): void {
+		if (blocked !== null) {
+			toast(blocked);
+			return;
+		}
+		nameRequested = true;
+		open = true;
 	}
 
 	// The offer stands while this view lives, and the topbar shows ⋯ for as long as it does.
@@ -50,17 +71,21 @@
 	onDestroy(release);
 
 	/**
-	 * Ctrl+Alt+H (Cmd+Alt+H on a Mac). The modifier is Ctrl or Meta; Alt rides with it, Shift does not. The key
-	 * is read as the plain letter, never off the physical key: where AltGr arrives as Ctrl+Alt, the same key
-	 * types a letter of its own. Nothing runs while the panel already stands, as offidia returns.
+	 * Ctrl+Alt+H opens the panel; Ctrl+Alt+S asks to name the newest version (the same modifier rules).
+	 * Nothing runs while the panel already stands: it takes Ctrl+Alt+S as its own.
 	 */
 	function onWindowKeydown(event: KeyboardEvent): void {
 		if (event.isComposing || open) return;
 		const mod = event.ctrlKey || event.metaKey;
 		if (!mod || !event.altKey || event.shiftKey) return;
-		if ((event.key ?? '').toLowerCase() !== 'h') return;
-		event.preventDefault();
-		open = true;
+		const key = (event.key ?? '').toLowerCase();
+		if (key === 'h') {
+			event.preventDefault();
+			open = true;
+		} else if (key === 's') {
+			event.preventDefault();
+			nameCurrent();
+		}
 	}
 </script>
 
@@ -71,8 +96,11 @@
 		{id}
 		title={live.title === '' ? m.editor_ph_title() : live.title}
 		{api}
+		{blocked}
+		nameOnOpen={nameRequested}
 		onClose={() => {
 			open = false;
+			nameRequested = false;
 		}}
 	/>
 {/if}
