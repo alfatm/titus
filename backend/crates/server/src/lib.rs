@@ -13,6 +13,9 @@ mod config_tests;
 pub(crate) mod health;
 #[cfg(test)]
 mod health_tests;
+pub(crate) mod indexer;
+#[cfg(test)]
+mod indexer_tests;
 mod logging;
 pub(crate) mod seal;
 #[cfg(test)]

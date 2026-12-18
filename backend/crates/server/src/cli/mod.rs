@@ -2,6 +2,7 @@
 //! the only command that applies the schema, and `run` refuses a pending one instead.
 
 mod migrate;
+mod search;
 
 use crate::Config;
 use clap::{Parser, Subcommand};
@@ -23,6 +24,11 @@ enum Command {
         #[command(subcommand)]
         action: migrate::Action,
     },
+    /// The search index (derived from the journal; the running server keeps it current by itself).
+    Search {
+        #[command(subcommand)]
+        action: search::Action,
+    },
 }
 
 /// No subcommand means `run`.
@@ -41,6 +47,10 @@ pub async fn run() -> erris::Result<()> {
         Command::Migrate { action } => {
             let config = init_config_and_logging()?;
             migrate::run(action, config).await
+        }
+        Command::Search { action } => {
+            let config = init_config_and_logging()?;
+            search::run(action, config).await
         }
     }
 }
