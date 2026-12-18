@@ -15,7 +15,8 @@
 	Shift, Ctrl, Meta or bare — goes into the page, into the first block when it is an empty text one,
 	else into a fresh `p` opened above it, one structural step; and ArrowDown at the title's end follows
 	to the first block that shows an editable, opening one when the page has none — a simplification of
-	offidia's last-line test that lane E1c replaces with real arrow navigation.
+	offidia's last-line test that lane E1c replaces with real arrow navigation. With `readonly` the title
+	cannot change (the history preview).
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -28,7 +29,7 @@
 	import { getEditorNav } from './nav';
 	import { caretAtEnd, caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
 
-	let { model, undo }: { model: PageModel; undo: PageUndo } = $props();
+	let { model, undo, readonly = false }: { model: PageModel; undo: PageUndo; readonly?: boolean } = $props();
 
 	let el = $state<HTMLHeadingElement | null>(null);
 
@@ -155,12 +156,12 @@
 	bind:this={el}
 	data-edit="title"
 	data-ph={m.editor_ph_title()}
-	contenteditable="plaintext-only"
+	contenteditable={readonly ? 'false' : 'plaintext-only'}
 	spellcheck="false"
-	onbeforeinput={onBeforeInput}
-	onkeydown={onKeydown}
-	oninput={onInput}
-	oncompositionend={onCompositionEnd}
+	onbeforeinput={readonly ? undefined : onBeforeInput}
+	onkeydown={readonly ? undefined : onKeydown}
+	oninput={readonly ? undefined : onInput}
+	oncompositionend={readonly ? undefined : onCompositionEnd}
 ><!-- rendered once; the effect above owns this element's text from then on -->{model.title()}</h1>
 
 <style>
