@@ -70,7 +70,7 @@ stores every edit with its author and time, and nothing reads it back yet.
 | sub-page block | view-page.js, ui-slash.js | ~40 | missing: hint row only | no (`create` exists; the title comes from the tree) |
 | page link block | mention-page.js | part of 106 | missing | no |
 | image (v1) | block-image.js, block-image-tools.js, drop-files.js | 119+179+50 | partial: upload, align, download, replace, caption, drop from the desktop, paste, resize; full screen comes with M12 | yes: upload, S3 assets, serving |
-| file (v1) | block-media.js (file part) | ~100 | partial: upload, card, download, replace, caption, drop from the desktop, paste | yes: upload and download |
+| file (v1) | block-media.js (file part) | ~100 | done: upload, card, download, replace, caption, drop from the desktop, paste | yes: upload and download |
 | simple table (v1) | block-table.js, block-table-sel.js | 433+270 | missing (not in `BlockType`) | no (needs a mergeable text per cell) |
 | toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | missing | no |
 | bookmark, video, audio, PDF, embed, Mermaid, equations, synced, button, columns, database | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
