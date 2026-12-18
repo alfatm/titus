@@ -61,9 +61,11 @@ function live(h: Harness): FakeSocket {
 	return socket;
 }
 
-/** A change of the peer's own doc, sent as the room sends it. */
-function peerChange(edit: (peer: Y.Doc) => void): Uint8Array {
+/** A change of the peer's own doc, sent as the room sends it; with `seen`, the peer has that doc's
+ * state first, so its change comes after it rather than beside it. */
+function peerChange(edit: (peer: Y.Doc) => void, seen?: Y.Doc): Uint8Array {
 	const peer = new Y.Doc();
+	if (seen !== undefined) Y.applyUpdate(peer, Y.encodeStateAsUpdate(seen));
 	peer.transact(() => edit(peer));
 	return editFrame(Y.encodeStateAsUpdate(peer));
 }
@@ -241,7 +243,9 @@ describe('the live page', () => {
 		page.model.setIcon('🌿');
 		expect(page.icon).toBe('🌿');
 		const socket = live(h);
-		socket.serverSend(peerChange((peer) => peer.getMap('page').set('icon', '🚀')));
+		// The peer has seen the local icon, so its own replaces it: two writes of one key made side by
+		// side would be settled by Yjs on the client ids, which are random — half the runs would keep 🌿.
+		socket.serverSend(peerChange((peer) => peer.getMap('page').set('icon', '🚀'), page.model.doc));
 		expect(page.icon).toBe('🚀'); // a remote change keeps the icon live
 		page.destroy();
 		page.model.setIcon('🌙');
