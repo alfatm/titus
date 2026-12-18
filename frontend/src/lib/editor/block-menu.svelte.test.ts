@@ -145,4 +145,19 @@ describe('the menu', () => {
 		const rows = Object.values(actionRows(ctx, [ids[0]], 'P', null));
 		expect(shown(slashMenu('удалить', [{ title: 'A', rows }]))).toEqual(['Delete']);
 	});
+
+	it('the block menu over one image carries an Image section before Turn into, and none over a selection of two', () => {
+		// Mutation caught: the media section shown for a multi-block selection, or placed after the turn rows.
+		const { ctx, ids, model } = page();
+		const [one, two] = model.insert({}, [
+			{ type: 'image', indent: 0, src: 'asset:' + 'a'.repeat(64) },
+			{ type: 'image', indent: 0, src: 'asset:' + 'b'.repeat(64) }
+		]);
+		const single = shown(blockMenuEntries(ctx, [one], 'P', null));
+		expect(single).toContain('Image');
+		expect(single.indexOf('Image')).toBeLessThan(single.indexOf('Turn into'));
+		expect(single[single.indexOf('Turn into') - 1]).toBe('Replace');
+		expect(shown(blockMenuEntries(ctx, [one, two], 'P', null))).not.toContain('Image');
+		expect(shown(blockMenuEntries(ctx, ids, 'P', null))).not.toContain('Image');
+	});
 });
