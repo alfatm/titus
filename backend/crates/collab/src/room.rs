@@ -9,6 +9,9 @@
 //!   task applies, then stores, under one edit lock per room — which is what makes the journal's order the apply
 //!   order, and makes `sync` wait behind an append instead of reading an applied-but-unstored edit
 //!   ([`Room::store_edit`], [`Session::sync`]);
+//! - a restore is the room's own edit: it takes the same edit lock, is computed against the document under that
+//!   lock, and rides the same store path — with no size limit, since the limit binds what a client sends
+//!   (D-020) ([`Rooms::restore`]);
 //! - an update this room cannot apply cleanly (it errors, or leaves the document waiting for updates the journal
 //!   does not hold) was never stored, and an append that fails leaves storage unknown: both close the room for
 //!   everyone ([`Room::close`]), so the next join reloads the page from the journal — the one thing still trusted;
@@ -144,6 +147,17 @@ pub enum Refusal {
     Closed,
 }
 
+/// How [`Rooms::restore`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Restored {
+    /// The page now reads as it did right after the named edit: one edit was stored and sent to everyone on it.
+    Changed,
+    /// The page already read so: nothing was stored and nobody was told anything.
+    Unchanged,
+    /// The page's history holds no edit with that number: nothing was loaded, stored or told.
+    NoSuchEdit,
+}
+
 /// How opening a room went wrong, for a [`Rooms::join`] that fails; it rides inside the returned report.
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -201,6 +215,38 @@ impl<J: Journal> Rooms<J> {
             }
         }
         TrackedResult::Err(Error::RetriedTooOften { page }.into())
+    }
+
+    /// Restores `page` to how it read right after edit `seq`, as one new edit authored by `user` (D-020): the page's
+    /// room — loaded for this when nobody has the page open — computes, under its edit lock and against the document
+    /// it holds at that instant, the smallest edit that makes the page read so, stores it through
+    /// [`Journal::append`] filed as a restore of `seq`, and sends it to everyone on the page. An edit queued behind
+    /// the lock lands after the restore and merges with it like any concurrent edit. No size limit applies: the limit
+    /// binds what a client sends. A failure to store closes the room, as for an edit.
+    pub async fn restore(&self, page: PageId, user: UserId, seq: i64) -> erris::Result<Restored> {
+        // A number the history lacks names no page to restore: no room is joined for it.
+        let loaded = self.journal.load_through(page, seq).await?;
+        let Some(updates) = loaded else {
+            return TrackedResult::Ok(Restored::NoSuchEdit);
+        };
+        // The replay, off the runtime and outside any lock.
+        let replayed = tokio::task::spawn_blocking(move || crate::replay::state_at(page, &updates))
+            .await
+            .wrap_report(format_args!("page {page}: the replay through edit {seq} did not finish"))?;
+        let target = replayed?;
+        // A session of the server's own, counted like any: it keeps the room from retiring until the restore is
+        // done. It never sends presence; dropping it leaves as any session does.
+        let session = self.join(page, user).await?;
+        let restored = session.restore(target, seq).await;
+        drop(session);
+        match restored {
+            Ok(outcome) => TrackedResult::Ok(outcome),
+            // Storage unknown: as for an edit, the room closed and the report names why.
+            Err(Refusal::NotStored(report)) => TrackedResult::Err(report),
+            Err(refusal) => {
+                TrackedResult::Err(erris::report!("page {page}: the restore to edit {seq} was refused: {refusal}"))
+            }
+        }
     }
 
     /// One attempt at [`Rooms::join`]: `Ok(None)` means the room closed under this join and another room should
@@ -541,6 +587,66 @@ impl<J: Journal> Room<J> {
         // panic under it) closes the room while the lock is still held, before any waiter can read a document
         // that may be ahead of the journal.
         let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
+        self.apply_and_store(conn, user, update, None, &mut unfinished).await
+    }
+
+    /// The whole life of one restore, in its own task, as [`store_edit`] runs an edit: the revert is computed
+    /// against the document under the same edit lock, and the edit it computes rides the one store path. A
+    /// revert that changes nothing stores nothing and tells nobody; one that cannot be computed left the
+    /// document untouched and the room open.
+    async fn store_restore(
+        self: Arc<Self>,
+        conn: ConnId,
+        user: UserId,
+        mine: Arc<AtomicBool>,
+        target: Vec<u8>,
+        restored_from: i64,
+    ) -> Result<Restored, Refusal> {
+        let _edit = self.edit_lock.lock().await;
+        // Enough may have happened while the lock was waited for: this session closed, or the room with it.
+        let live = self.live(&mine);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
+        // The page as the room holds it at this instant — the very document the revert's edit will apply to.
+        let current = {
+            let doc = self.doc.lock();
+            let txn = doc.transact();
+            txn.encode_state_as_update_v1(&StateVector::default())
+        };
+        let reverted = crate::revert::revert_update(&current, &target);
+        match reverted {
+            TrackedResult::Err(report) => {
+                unfinished.armed = false;
+                tracing::error!(
+                    page = %self.page,
+                    error = %report,
+                    "a restore could not be computed; nothing was stored"
+                );
+                Err(Refusal::Malformed)
+            }
+            TrackedResult::Ok(None) => {
+                unfinished.armed = false;
+                Ok(Restored::Unchanged)
+            }
+            TrackedResult::Ok(Some(edit)) => {
+                self.apply_and_store(conn, user, edit, Some(restored_from), &mut unfinished).await?;
+                Ok(Restored::Changed)
+            }
+        }
+    }
+
+    /// Apply, store, tell — the one path a client's edit and a restore both ride, under the edit lock its
+    /// caller holds: the difference is only what the edit's [`EditMeta`] files as `restored_from`.
+    async fn apply_and_store(
+        &self,
+        conn: ConnId,
+        user: UserId,
+        update: Vec<u8>,
+        restored_from: Option<i64>,
+        unfinished: &mut CloseUnlessFinished<'_, J>,
+    ) -> Result<(), Refusal> {
         // Apply first: an update the document cannot take cleanly was never stored, so the room answers
         // `Malformed` and closes its (clean) document away with a reload that cannot lose anything. The
         // document's title and icon are read on both sides of the apply, under the same document lock: when
@@ -584,8 +690,7 @@ impl<J: Journal> Room<J> {
         }
         // The bytes travel to the journal, and to the others, exactly as the client sent them; the title and
         // icon copies travel with them in the one transaction the journal opens for this edit.
-        let meta =
-            EditMeta { title: title.as_deref(), icon: icon.as_ref().map(|icon| icon.as_deref()), restored_from: None };
+        let meta = EditMeta { title: title.as_deref(), icon: icon.as_ref().map(|icon| icon.as_deref()), restored_from };
         let appended = self.journal.append(self.page, user, &update, meta).await;
         let unknown = appended.err();
         if let Some(report) = unknown {
@@ -1082,6 +1187,32 @@ impl<J: Journal> Session<J> {
         match done {
             Ok(answer) => answer,
             // The task died mid-edit and closed the room on its way, under the edit lock; or the runtime is
+            // going down and it never ran. Either way there is no answer to give but that nothing is known.
+            Err(_) => Err(Refusal::Closed),
+        }
+    }
+
+    /// Runs a restore to the state `target` (a whole state as a Yjs v1 update) in a task of its own, as
+    /// [`Session::edit`] runs an edit: dropping this future stops none of it. No size limit applies — the
+    /// restore is computed from the journal's own history, and the limit binds what a client sends (D-020).
+    async fn restore(&self, target: Vec<u8>, restored_from: i64) -> Result<Restored, Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let inflight = EditGuard::new(Arc::clone(&self.room));
+        let task_room = Arc::clone(&self.room);
+        let mine = Arc::clone(&self.closed);
+        let conn = self.conn;
+        let user = self.user;
+        let task = tokio::spawn(async move {
+            let _inflight = inflight;
+            task_room.store_restore(conn, user, mine, target, restored_from).await
+        });
+        let done = task.await;
+        match done {
+            Ok(answer) => answer,
+            // The task died mid-restore and closed the room on its way, under the edit lock; or the runtime is
             // going down and it never ran. Either way there is no answer to give but that nothing is known.
             Err(_) => Err(Refusal::Closed),
         }
