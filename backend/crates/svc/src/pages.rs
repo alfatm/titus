@@ -424,6 +424,7 @@ fn found_to_wire(found: search::query::Found) -> erris::Result<PageSearchResult>
             page: to_wire(hit.page)?,
             title_parts: hit.title_parts.into_iter().map(part_to_wire).collect(),
             blocks,
+            edited_at: iso_utc(hit.edited_at_ms)?,
         });
     }
     let total = i32::try_from(found.total).wrap_report("the total does not fit the wire's Int")?;

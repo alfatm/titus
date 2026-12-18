@@ -245,6 +245,8 @@ pub struct PageHit {
     pub title_parts: Vec<SnippetPart>,
     /// Up to three of its blocks that hold words of the query: those holding the most first, then in page order. Empty when only the title matched, or when titles alone were searched.
     pub blocks: Vec<BlockHit>,
+    /// The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. The moment the `edited` sort and window read.
+    pub edited_at: String,
 }
 
 /// How to bring one page out of the trash.

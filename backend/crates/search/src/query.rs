@@ -97,6 +97,9 @@ pub struct PageFound {
     pub page: pages::Page,
     pub title_parts: Vec<snippet::Part>,
     pub blocks: Vec<BlockFound>,
+    /// The page's last edit as the index last read it, its creation when it has none, in epoch milliseconds:
+    /// the moment the `edited` sort and window read.
+    pub edited_at_ms: i64,
 }
 
 /// One block of a found page that holds a word: where to jump, and the text around the first hit.
@@ -164,7 +167,7 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
     let created_by: Vec<Uuid> = ask.created_by.iter().map(|creator| creator.0).collect();
     let reads_created = ask.date_field == DateField::Created;
     let order = ask.order.as_sql();
-    let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(PAGES)
+    let rows: Vec<(Uuid, i64, i64, i64)> = sqlx::query_as(PAGES)
         .bind(&patterns)
         .bind(&whole)
         .bind(&whole_like)
@@ -179,10 +182,10 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
         .fetch_all(pool)
         .await?;
     let empty_found = || Found { pages: Vec::new(), total: 0 };
-    let Some((_first_id, _first_score, total)) = rows.first().copied() else {
+    let Some((_first_id, _first_score, total, _edited)) = rows.first().copied() else {
         return erris::Result::Ok(empty_found());
     };
-    let ids: Vec<Uuid> = rows.iter().map(|(id, _score, _total)| *id).collect();
+    let ids: Vec<Uuid> = rows.iter().map(|(id, _score, _total, _edited)| *id).collect();
     // Blocks are searched only when there is a word to find in them.
     let has_words = !words.is_empty();
     let search_blocks = has_words && !ask.titles_only;
@@ -202,12 +205,12 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
     }
     // The pages in the score's order; an id `by_ids` did not answer was purged between the two reads.
     let mut pages: Vec<PageFound> = Vec::new();
-    for (id, _score, _total) in &rows {
+    for (id, _score, _total, edited) in &rows {
         let standing = by_id.remove(id);
         let Some(page) = standing else { continue };
         let title_parts = snippet::mark(&page.title, &folded_words);
         let blocks = best.remove(id).unwrap_or_default();
-        pages.push(PageFound { page, title_parts, blocks });
+        pages.push(PageFound { page, title_parts, blocks, edited_at_ms: *edited });
     }
     Ok(Found { pages, total })
 }
@@ -216,7 +219,8 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
 /// them all). Visible = not trashed and under no trashed ancestor. `score` is offidia's; among equals
 /// the most recently edited page leads (`search_pages.edited_at`, the page's creation when it has no
 /// edit yet), then the id. `total` is `count(*) OVER ()`: how many matched before the limit cut the
-/// list. With no word every page the filters admit matches, at score 0, and the order asked stands.
+/// list. Among what it answers: the page's edited moment in epoch ms. With no word every page the
+/// filters admit matches, at score 0, and the order asked stands.
 const PAGES: &str = "
     -- PAGES: $1 text[] LIKE patterns (empty: no word), $2 the words joined by one space, $3 the same LIKE-escaped,
     -- $4 titles only, $5 the page to search under or NULL, $6 how many pages, $7 uuid[] creators (empty: anyone),
@@ -286,7 +290,7 @@ const PAGES: &str = "
                END AS score
         FROM matched m
     )
-    SELECT s.id, s.score, count(*) OVER () AS total
+    SELECT s.id, s.score, count(*) OVER () AS total, (floor(extract(epoch FROM s.edited) * 1000))::bigint AS edited_ms
     FROM scored s
     ORDER BY CASE WHEN $11::text = 'relevance' THEN s.score ELSE 0 END DESC,
              CASE WHEN $11::text = 'created' THEN s.created END DESC,
