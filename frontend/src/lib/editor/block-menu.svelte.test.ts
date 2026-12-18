@@ -1,0 +1,145 @@
+/**
+ * The client project (see `vitest.config.ts`): the block menu's entries over the same fake page as
+ * `block-actions.svelte.test.ts` — its rows and sections, the ✓ of the current kind, what a row's action
+ * runs, and the words the Ctrl+/ filter (G3C) and the slash menu (G3D) rank the rows by. Each test names
+ * in a comment the mutation it catches.
+ */
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+
+import { isSection } from '#lib/ui/menu';
+import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
+import type { ActionCtx } from './block-actions';
+import { actionRows, blockMenuEntries, currentKind, turnRows } from './block-menu';
+import { PageModel } from './model/page';
+import { PageUndo } from './model/undo';
+import type { EditorNav } from './nav';
+import { slashMenu } from './slash';
+
+/** The page of `block-actions.svelte.test.ts`: `a` p "A", `b` p "B", `c` p "C" indent 1, `d` p "D", over
+ * the same fake nav. */
+function page(): {
+	model: PageModel;
+	undo: PageUndo;
+	ctx: ActionCtx;
+	ids: string[];
+} {
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	const ids = model.insert({}, [
+		{ type: 'p', indent: 0, html: 'A' },
+		{ type: 'p', indent: 0, html: 'B' },
+		{ type: 'p', indent: 1, html: 'C' },
+		{ type: 'p', indent: 0, html: 'D' }
+	]);
+	const undo = new PageUndo(model);
+	const nav: EditorNav = {
+		neighbor: (id, dir) => {
+			const order = model.blocks();
+			const i = order.findIndex((b) => b.id === id);
+			if (i < 0) return undefined;
+			return order[i + dir]?.id;
+		},
+		el: () => undefined,
+		focus: () => {}
+	};
+	return { model, undo, ctx: { model, undo, nav }, ids };
+}
+
+/** The entries' shape as one list: section titles and row labels alike. */
+const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : entry.label));
+/** The row drawn with `label`, or a failure naming it. */
+function rowOf(entries: MenuEntry[], label: string): MenuItemData {
+	for (const entry of entries) {
+		if (!isSection(entry) && entry.label === label) return entry;
+	}
+	throw new Error(`no row ${label}`);
+}
+const TURN_LABELS = [
+	'Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'To-do list',
+	'Toggle list', 'Quote', 'Callout', 'Code', 'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3'
+];
+const NAMES = ['Gray', 'Brown', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Pink', 'Red'];
+
+describe('the menu', () => {
+	it('its entries are Delete, Duplicate, Move up, Move down, Color, Copy link to block, then the Turn into section and its fourteen rows', () => {
+		// Mutation caught: the divider in the turn list; a colour section head missing; the order changed.
+		const { ctx, ids } = page();
+		const entries = blockMenuEntries(ctx, [ids[0]], 'P', null);
+		expect(shown(entries)).toEqual([
+			'Delete',
+			'Duplicate',
+			'Move up',
+			'Move down',
+			'Color',
+			'Copy link to block',
+			'Turn into',
+			...TURN_LABELS
+		]);
+		expect(rowOf(entries, 'Delete').danger).toBe(true);
+		expect(rowOf(entries, 'Delete').hint).toBe('Delete');
+		expect(rowOf(entries, 'Duplicate').hint).toBe('Ctrl+D');
+		expect(rowOf(entries, 'Move up').hint).toBe('Ctrl+Shift+↑');
+		expect(rowOf(entries, 'Move down').hint).toBe('Ctrl+Shift+↓');
+		expect(rowOf(entries, 'Color').hint).toBe('Text color · Background color');
+
+		const sub = rowOf(entries, 'Color').submenu ?? [];
+		expect(shown(sub)).toEqual([
+			'Text color',
+			'Default',
+			...NAMES,
+			'Background color',
+			...NAMES.map((name) => `${name} background`)
+		]);
+	});
+
+	it('the turn rows check the block’s own kind — the toggle heading as itself — and a selection of two checks none', () => {
+		// Mutation caught: the toggle heading read as its plain heading.
+		const { ctx, ids } = page();
+		const checked = (entries: MenuEntry[]): string[] =>
+			entries.filter((entry) => !isSection(entry) && entry.checked === true).map((entry) => (isSection(entry) ? '' : entry.label));
+		const rows = (current: ReturnType<typeof currentKind>): MenuEntry[] => turnRows(current, () => {}).map((row) => row.item);
+		expect(checked(rows(currentKind(ctx, [ids[0]])))).toEqual(['Text']);
+
+		const toggle = page();
+		const [h] = toggle.model.insert({}, [{ type: 'h2', indent: 0, html: 'H', toggle: true, open: true }]);
+		expect(currentKind(toggle.ctx, [h])).toBe('th2');
+		const onToggle = rows(currentKind(toggle.ctx, [h]));
+		expect(checked(onToggle)).toEqual(['Toggle heading 2']);
+		expect(rowOf(onToggle, 'Heading 2').checked).toBe(false);
+
+		expect(currentKind(ctx, [ids[0], ids[1]])).toBeUndefined();
+	});
+
+	it('the rows run their plans: Delete takes the subtree in one undo step, Red paints, Heading 1 turns', () => {
+		// Mutation caught: a row wired to the wrong plan.
+		const { model, undo, ctx, ids } = page();
+		const [a, b] = ids;
+		const entries = blockMenuEntries(ctx, [b], 'P', { caret: { id: b, offset: 1 } });
+
+		rowOf(entries, 'Delete').action?.();
+		expect(model.blocks().map((v) => v.html)).toEqual(['A', 'D']);
+		expect(undo.undo()).toEqual({ caret: { id: b, offset: 1 } });
+		expect(model.blocks().map((v) => v.html)).toEqual(['A', 'B', 'C', 'D']);
+
+		const sub = rowOf(entries, 'Color').submenu ?? [];
+		rowOf(sub, 'Red').action?.();
+		expect(model.block(b)?.color).toBe('red');
+		undo.undo();
+		expect(model.block(b)?.color).toBeUndefined();
+
+		rowOf(entries, 'Heading 1').action?.();
+		expect(model.block(b)?.type).toBe('h1');
+		expect(model.block(a)?.type).toBe('p');
+	});
+
+	it('the rows enter a slash filter by their words: "turn" finds the fourteen turn rows, "удалить" only Delete', () => {
+		// Mutation caught: the words missing (the filters of G3C and G3D would not find the rows).
+		const turn = slashMenu('turn', [{ title: 'T', rows: turnRows(undefined, () => {}) }]);
+		expect(turn.length).toBe(14);
+
+		const { ctx, ids } = page();
+		const rows = Object.values(actionRows(ctx, [ids[0]], 'P', null));
+		expect(shown(slashMenu('удалить', [{ title: 'A', rows }]))).toEqual(['Delete']);
+	});
+});

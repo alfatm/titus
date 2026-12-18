@@ -7,7 +7,7 @@
 // start — as offidia matches them (ui-color.js:88-105).
 
 import * as m from '#lib/paraglide/messages.js';
-import type { MenuItemData } from '#lib/ui/menu';
+import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { COLOR_NAMES } from './model/schema';
 import type { SlashSection } from './slash';
 
@@ -50,6 +50,19 @@ export function colorRows(apply: (color: string) => void): MenuItemData[] {
 		});
 	}
 	return rows;
+}
+
+/** offidia's `colorItems` with its section heads (ui-color.js:4-13): *Text color* over Default and the nine text
+ * colours, *Background color* over the nine backgrounds — the block menu's colour submenu. */
+export function colorEntries(apply: (color: string) => void): MenuEntry[] {
+	const rows = colorRows(apply);
+	const text = COLOR_NAMES.length + 1;
+	return [
+		{ section: m.color_hint_text() },
+		...rows.slice(0, text),
+		{ section: m.color_hint_background() },
+		...rows.slice(text)
+	];
 }
 
 /** The slash menu's *Color* section (offidia's `withColorSlash`, ui-color.js:88-105): the colour rows

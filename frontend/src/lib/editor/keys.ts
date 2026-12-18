@@ -17,6 +17,7 @@
 import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { arrowHorizontal, arrowVertical } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
+import { afterSubtree, planDuplicate, planMove, runPlan } from './block-actions';
 import { closeSlashIn } from './slash';
 import {
 	caretAtEnd,
@@ -94,14 +95,6 @@ function isToggle(v: BlockView): boolean {
 	return (
 		v.type === 'toggle' || (v.toggle === true && (v.type === 'h1' || v.type === 'h2' || v.type === 'h3'))
 	);
-}
-
-/** The anchor for a block that leaves `id`'s whole subtree behind: the block at `subtreeEnd`, else the
- * page's end (offidia splices there for a closed toggle, edit-keys.js:169-171). */
-function afterSubtreeAnchor(model: PageModel, id: string): { before?: string } {
-	const order = model.blocks();
-	const next = order[model.subtreeEnd(id)];
-	return next === undefined ? {} : { before: next.id };
 }
 
 /** The caret offset an undo anchor records: a code block is measured by `codeCaretOffset`, as
@@ -251,42 +244,22 @@ function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
  * goes to the end of the copy, and `preventDefault` keeps the browser from opening a bookmark dialog. */
 function onDuplicate(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	event.preventDefault();
-	const before = { caret: { id: ctx.id, offset: anchorOffset(ctx) } } as const;
-	let copyId = '';
-	ctx.undo.structural(before, () => {
-		copyId = ctx.model.duplicate(ctx.id);
-	});
-	if (copyId !== '') ctx.nav.focus(copyId, 'end');
+	const plan = planDuplicate(ctx, [ctx.id]);
+	if (plan !== null) runPlan(ctx, { caret: { id: ctx.id, offset: anchorOffset(ctx) } }, plan);
 	return true;
 }
 
 /**
  * Ctrl+Shift+↑/↓ moves the block with its subtree one row (offidia :83's `moveBlockBy`), the caret
- * following at its offset. At the page's edge nothing moves — and no undo step is recorded: the order
- * is consulted first, exactly as `moveBy` reads it. `preventDefault` either way.
+ * following at its offset. At the page's edge nothing moves — and no undo step is recorded: the edge
+ * logic lives in `canMoveBy`, which `planMove` asks first. `preventDefault` either way.
  */
 function onMoveBy(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	event.preventDefault();
-	const { model, id } = ctx;
 	const dir: 1 | -1 = event.key === 'ArrowUp' ? -1 : 1;
-	const order = model.blocks();
-	const i = order.findIndex((b) => b.id === id);
-	if (i < 0) return true;
-	const ind = order[i].indent;
-	const end = model.subtreeEnd(id);
-	let moves: boolean;
-	if (dir < 0) {
-		// the row above: the nearest preceding block at the chunk's depth or shallower (as `moveBy`)
-		let j = i - 1;
-		while (j >= 0 && order[j].indent > ind) j--;
-		moves = j >= 0;
-	} else {
-		moves = end < order.length;
-	}
-	if (!moves) return true;
 	const offset = anchorOffset(ctx);
-	ctx.undo.structural({ caret: { id, offset } }, () => model.moveBy(id, dir));
-	ctx.nav.focus(id, offset);
+	const plan = planMove(ctx, ctx.id, dir, offset);
+	if (plan !== null) runPlan(ctx, { caret: { id: ctx.id, offset } }, plan);
 	return true;
 }
 
@@ -368,7 +341,7 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 		// offidia :168-171 — a closed toggle keeps its hidden subtree together: the new row lands after
 		// it, at the toggle's indent; a plain toggle splits into a twin toggle, a toggle-heading's tail
 		// into a `p`.
-		anchor = afterSubtreeAnchor(model, id);
+		anchor = afterSubtree(model, id);
 		type = v.type === 'toggle' ? 'toggle' : 'p';
 		indent = v.indent;
 	} else {

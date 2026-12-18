@@ -1,0 +1,218 @@
+// The block actions of offidia's block menu, block command and keys (`deleteSelection`,
+// `duplicateSelection`, `moveSelection`, `turnInto`, `setBlockColor`), each as a plan: what to write, and
+// where the caret goes afterwards. A caller runs one as its own undo step (`runPlan`) or wraps it with its
+// own change in the same step — the slash menu cuts its `/query` in the very same one. The actions take id
+// lists: today every caller passes one id; a block selection (a later area) passes many unchanged.
+
+import * as m from '#lib/paraglide/messages.js';
+import { copyText } from '#lib/ui/clipboard';
+import { caretInside, caretOffset, codeCaretOffset } from './caret';
+import { convertTo, kindOf } from './kinds';
+import type { SlashKind } from './kinds';
+import type { PageModel } from './model/page';
+import { TEXT_TYPES } from './model/schema';
+import type { PageUndo, Restore } from './model/undo';
+import type { EditorNav } from './nav';
+
+/** What an action needs from the editor. */
+export interface ActionCtx {
+	model: PageModel;
+	undo: PageUndo;
+	nav: EditorNav;
+}
+
+/** Where the caret goes once an action's step is done: an editable (`'title'` or a block id) at an offset or its
+ * end, or nowhere (left where it is). */
+export type CaretTo = { key: string; at: number | 'end' } | null;
+
+/** One action: `run` writes it (inside the caller's undo step); `then`, asked after the step, says where the caret
+ * goes. */
+export interface Plan {
+	run: () => void;
+	then: () => CaretTo;
+}
+
+/** Run `plan` as one undo step that restores `before`, then put the caret where the plan says. */
+export function runPlan(ctx: ActionCtx, before: Restore, plan: Plan): void {
+	ctx.undo.structural(before, plan.run);
+	const to = plan.then();
+	if (to !== null) ctx.nav.focus(to.key, to.at);
+}
+
+/** The `Restore` for an action on block `id`: the caret where it sits when it is in that block's editable (code
+ * measured as code), the block's start when it is elsewhere, nothing when the block shows no editable. */
+export function restoreAt(ctx: ActionCtx, id: string): Restore {
+	const el = ctx.nav.el(id);
+	if (el === undefined) return null;
+	if (!caretInside(el)) return { caret: { id, offset: 0 } };
+	const view = ctx.model.block(id);
+	const code = view !== undefined && view.type === 'code';
+	const offset = code ? codeCaretOffset(el) : caretOffset(el);
+	return { caret: { id, offset } };
+}
+
+/** The anchor for a block that goes after `id`'s whole subtree: the block at `subtreeEnd`, else the page's end
+ * (offidia splices there for a closed toggle, edit-keys.js:169-171). */
+export function afterSubtree(model: PageModel, id: string): { before?: string } {
+	const order = model.blocks();
+	const next = order[model.subtreeEnd(id)];
+	return next === undefined ? {} : { before: next.id };
+}
+
+/** Whether block `id` can move one row up (-1) or down (1): at the page's edge it cannot (the logic of
+ * `keys.ts`'s `onMoveBy`, which asks it before recording a step). */
+export function canMoveBy(model: PageModel, id: string, dir: 1 | -1): boolean {
+	const order = model.blocks();
+	const i = order.findIndex((b) => b.id === id);
+	if (i < 0) return false;
+	if (dir < 0) {
+		// the row above: the nearest preceding block at the chunk's depth or shallower (as `moveBy`)
+		const ind = order[i].indent;
+		let j = i - 1;
+		while (j >= 0 && order[j].indent > ind) j--;
+		return j >= 0;
+	}
+	return model.subtreeEnd(id) < order.length;
+}
+
+/** The listed ids whose block is live, in page order, without an id that lies inside another listed id's
+ * subtree: the heads an action takes, as offidia's `selHeads`. */
+function heads(model: PageModel, ids: readonly string[]): string[] {
+	const chosen = new Set(ids);
+	const out: string[] = [];
+	let covered = 0;
+	model.blocks().forEach((b, i) => {
+		if (i < covered || !chosen.has(b.id)) return;
+		out.push(b.id);
+		covered = model.subtreeEnd(b.id);
+	});
+	return out;
+}
+
+/** Each head followed by its whole subtree, in page order: every id the action removes or copies. */
+function members(model: PageModel, heads: readonly string[]): string[] {
+	const order = model.blocks();
+	const out: string[] = [];
+	for (const id of heads) {
+		const i = model.index(id);
+		if (i < 0) continue;
+		for (const b of order.slice(i, model.subtreeEnd(id))) out.push(b.id);
+	}
+	return out;
+}
+
+/** Whether block `id` is live and shows text a caret can sit in. */
+function hasText(model: PageModel, id: string): boolean {
+	const view = model.block(id);
+	return view !== undefined && (TEXT_TYPES.has(view.type) || view.type === 'code');
+}
+
+/** Delete each block with its whole subtree (offidia's `deleteSelection`, select-blocks.js:146-161); a page
+ * emptied this way gets its one empty `p` in the same step. */
+export function planDelete(ctx: ActionCtx, ids: readonly string[]): Plan | null {
+	const firsts = heads(ctx.model, ids);
+	if (firsts.length === 0) return null;
+	const first = firsts[0];
+	const index = ctx.model.index(first);
+	const prev = ctx.nav.neighbor(first, -1);
+	const all = members(ctx.model, firsts);
+	let refill = '';
+	return {
+		run: () => {
+			ctx.model.remove(all);
+			if (ctx.model.blocks().length === 0) {
+				const fresh = ctx.model.insert({}, [{ type: 'p', indent: 0 }]);
+				refill = fresh[0] ?? '';
+			}
+		},
+		then: () => {
+			if (refill !== '') return { key: refill, at: 0 };
+			if (prev !== undefined && hasText(ctx.model, prev)) return { key: prev, at: 'end' };
+			const now = ctx.model.blocks()[index];
+			if (now !== undefined && hasText(ctx.model, now.id)) return { key: now.id, at: 0 };
+			return { key: 'title', at: 'end' };
+		}
+	};
+}
+
+/** Copy each block with its subtree right after its own subtree (offidia's `duplicateSelection`); the caret
+ * goes to the end of the last copy. */
+export function planDuplicate(ctx: ActionCtx, ids: readonly string[]): Plan | null {
+	const firsts = heads(ctx.model, ids);
+	if (firsts.length === 0) return null;
+	let last = '';
+	return {
+		run: () => {
+			for (const id of firsts) {
+				const copy = ctx.model.duplicate(id);
+				if (copy !== '') last = copy;
+			}
+		},
+		then: () => {
+			if (last === '') return null;
+			return { key: last, at: 'end' };
+		}
+	};
+}
+
+/** Move the block with its subtree one row up or down (offidia's `moveSelection`, one id of it): at the
+ * page's edge nothing moves and no step is recorded.
+ * `caret`: the offset the caret follows the block at, or null to leave the caret alone. */
+export function planMove(ctx: ActionCtx, id: string, dir: 1 | -1, caret: number | null): Plan | null {
+	const live = ctx.model.block(id) !== undefined;
+	const moves = live && canMoveBy(ctx.model, id, dir);
+	if (!moves) return null;
+	return {
+		run: () => ctx.model.moveBy(id, dir),
+		then: () => {
+			if (caret === null) return null;
+			return { key: id, at: caret };
+		}
+	};
+}
+
+/** Turn each block into `kind` (offidia's `turnInto` and `turnIntoToggleHeading`): one already of that kind
+ * is skipped, and when none is left no step is recorded. With one block turned the caret goes to its end. */
+export function planTurn(ctx: ActionCtx, ids: readonly string[], kind: SlashKind): Plan | null {
+	const turned = ids.filter((id) => {
+		const view = ctx.model.block(id);
+		return view !== undefined && kindOf(view) !== kind;
+	});
+	if (turned.length === 0) return null;
+	return {
+		run: () => {
+			for (const id of turned) convertTo(ctx.model, id, kind);
+		},
+		then: () => {
+			if (turned.length !== 1) return null;
+			return { key: turned[0], at: 'end' };
+		}
+	};
+}
+
+/** Paint each block `color` (`''` clears — offidia's `setBlockColor`): one already wearing it is skipped,
+ * and when none is left no step is recorded. The caret stays. */
+export function planPaint(ctx: ActionCtx, ids: readonly string[], color: string): Plan | null {
+	const painted = ids.filter((id) => {
+		const view = ctx.model.block(id);
+		return view !== undefined && (view.color ?? '') !== color;
+	});
+	if (painted.length === 0) return null;
+	return {
+		run: () => {
+			for (const id of painted) ctx.model.set(id, { color });
+		},
+		then: () => null
+	};
+}
+
+/** A link to block `blockId` of page `pageId`: `<origin>/p/<page>#<block>`, the form the seed writes for
+ * offidia's block links (`backend/crates/seed/src/doc.rs:188-206`). */
+export function blockLink(origin: string, pageId: string, blockId: string): string {
+	return `${origin}/p/${pageId}#${blockId}`;
+}
+
+/** Copy the link to a block and say so (offidia's `copyBlockLink`). */
+export function copyBlockLink(pageId: string, blockId: string): void {
+	void copyText(blockLink(location.origin, pageId, blockId), m.toast_block_link_copied());
+}

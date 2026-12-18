@@ -31,6 +31,7 @@
 	"tree_collapse": "Свернуть",
 
 	"toast_link_copied": "Ссылка на страницу скопирована.",
+	"toast_block_link_copied": "Ссылка на блок скопирована.",
 	"toast_copy_failed": "Не удалось скопировать.",
 	"toast_trashed_one": "Страница «{title}» перемещена в корзину",
 	"toast_trashed_more": "Страница «{title}» и ещё {n} перемещены в корзину",
@@ -77,6 +78,14 @@
 	"slash_divider": "Разделитель",
 	"slash_toggle_heading": "Раскрывающийся заголовок {n}",
 	"slash_toggle_heading_hint": "Заголовок, который можно свернуть",
+
+	"block_delete": "Удалить",
+	"block_duplicate": "Дублировать",
+	"block_move_up": "Переместить вверх",
+	"block_move_down": "Переместить вниз",
+	"block_color_hint": "Цвет текста · цвет фона",
+	"block_copy_link": "Копировать ссылку на блок",
+	"block_turn_into": "Преобразовать в",
 
 	"color_section": "Цвет",
 	"color_default": "По умолчанию",

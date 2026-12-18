@@ -31,6 +31,7 @@
 	"tree_collapse": "Collapse",
 
 	"toast_link_copied": "Copied link to page.",
+	"toast_block_link_copied": "Copied link to block.",
 	"toast_copy_failed": "Couldn't copy.",
 	"toast_trashed_one": "Moved “{title}” to trash",
 	"toast_trashed_more": "Moved “{title}” and {n} more to trash",
@@ -77,6 +78,14 @@
 	"slash_divider": "Divider",
 	"slash_toggle_heading": "Toggle heading {n}",
 	"slash_toggle_heading_hint": "Heading that can be collapsed",
+
+	"block_delete": "Delete",
+	"block_duplicate": "Duplicate",
+	"block_move_up": "Move up",
+	"block_move_down": "Move down",
+	"block_color_hint": "Text color · Background color",
+	"block_copy_link": "Copy link to block",
+	"block_turn_into": "Turn into",
 
 	"color_section": "Color",
 	"color_default": "Default",
