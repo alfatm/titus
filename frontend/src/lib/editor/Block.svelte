@@ -29,6 +29,9 @@
 	and keys; block selection and the other menus come later. The block wears its colour as offidia does:
 	`data-fg` and `--tc` paint its text, `data-bg` and `--bgc` a rounded ground behind the row.
 
+	An `image` block is offidia's figure — `media/ImageBlock.svelte`: the picture at its natural size or its
+	`width`, placed left, centre or right, with the dark tool pill on hover (add, download, replace).
+
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
 	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
@@ -47,6 +50,7 @@
 	import { openLangMenu } from './code-lang';
 	import { blockColor } from './color';
 	import { blockKeydown } from './keys';
+	import ImageBlock from './media/ImageBlock.svelte';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
 	import type { PageModel } from './model/page';
@@ -149,7 +153,6 @@
 
 	/** The media and page kinds render a muted one-liner naming them; their editing is lane E5. */
 	const HINTS: Partial<Record<BlockType, string>> = {
-		image: m.editor_hint_image(),
 		file: m.editor_hint_file(),
 		page: m.editor_hint_page()
 	};
@@ -458,6 +461,8 @@
 		</div>
 	{:else if view.type === 'divider'}
 		<div class="body"><hr /></div>
+	{:else if view.type === 'image'}
+		<div class="body"><ImageBlock {model} {undo} {id} {view} {readonly} /></div>
 	{:else if HINTS[view.type] !== undefined}
 		<div class="body"><span class="hint">{HINTS[view.type]}</span></div>
 	{:else}

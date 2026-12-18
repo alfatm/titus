@@ -69,7 +69,7 @@ stores every edit with its author and time, and nothing reads it back yet.
 | block colour (text and background) | ui-color.js | 113 | partial: drawn, and set from the slash menu; the block menu's Color comes with lane 3 | no |
 | sub-page block | view-page.js, ui-slash.js | ~40 | missing: hint row only | no (`create` exists; the title comes from the tree) |
 | page link block | mention-page.js | part of 106 | missing | no |
-| image (v1) | block-image.js, block-image-tools.js, drop-files.js | 119+179+50 | missing: hint row only (the model has src, width, align) | yes: upload, S3 assets, serving |
+| image (v1) | block-image.js, block-image-tools.js, drop-files.js | 119+179+50 | partial: upload, align, download, replace; caption, resize, full screen, paste and drop come with M8-M12 | yes: upload, S3 assets, serving |
 | file (v1) | block-media.js (file part) | ~100 | missing: hint row only | yes: upload and download |
 | simple table (v1) | block-table.js, block-table-sel.js | 433+270 | missing (not in `BlockType`) | no (needs a mergeable text per cell) |
 | toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | missing | no |
