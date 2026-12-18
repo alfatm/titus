@@ -5,9 +5,9 @@
  * walks it. jsdom hovers nothing, which is why this behaviour is pinned here. Each test names in a
  * comment the mutation it catches.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { mount, unmount } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 
 import '../../app.css';
 import TipProbe from '../test-support/TipProbe.svelte';
@@ -49,30 +49,28 @@ afterEach(async () => {
 
 describe('the hover tip', () => {
 	it('opens after a 400ms rest, centred 8px under its trigger, in offidia’s dark', async () => {
-		// Mutation caught: the SDK's 600ms default delay (opens ~615ms after rest, outside the
-		// 520ms bound); no delay at all (opens before the 350ms bound); `sideOffset` 4 (the gap is
-		// wrong); the `.hint-tip` rule missing (no dark ground, wrong colours).
+		// Mutation caught: the SDK's 600ms default delay (still shut at 400ms); no delay at all (open
+		// before 399ms); `sideOffset` 4 (the gap is wrong); the `.hint-tip` rule missing (no dark
+		// ground, wrong colours).
 		mountProbe({ text: 'Titus 0.1.0', place: 'left:160px;top:120px' });
 		const user = userEvent.setup();
 
-		// The rest is the pointer's own clock — the timer starts at the `pointerover`. This box
-		// stalls its timers by hundreds of milliseconds at worst (measured 409…858 for one 400ms
-		// rest), so three rests are timed and the least is read: a stall can only delay an
-		// opening, never hasten it, and no tooltip group is in play to open the tip at once.
-		let fastestRest = Number.POSITIVE_INFINITY;
-		for (let round = 0; round < 3; round++) {
-			if (round > 0) {
-				await user.unhover(probe());
-				await wait(600); // closed, and its exit over, before the next rest
-			}
-			let restedAt = -1;
-			probe().addEventListener('pointerover', () => (restedAt = Date.now()), { once: true });
-			await user.hover(probe());
-			await expect.poll(() => openTip() !== null, { timeout: 3000 }).toBe(true);
-			fastestRest = Math.min(fastestRest, Date.now() - restedAt);
+		// The rest is timed on a fake clock: the pointer arrives, and 399ms later the tip is still
+		// shut, 1ms after that it stands — offidia's 400, exactly, whatever the machine's load.
+		flushSync(); // the trigger's listeners are bound
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			probe().dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }));
+			vi.advanceTimersByTime(399);
+			flushSync();
+			expect(openTip()).toBeNull(); // not before the rest is over
+			vi.advanceTimersByTime(1);
+			flushSync();
+			expect(openTip()).not.toBeNull(); // offidia's 400, not the SDK's 600
+		} finally {
+			vi.useRealTimers();
 		}
-		expect(fastestRest).toBeGreaterThanOrEqual(350); // not instant: the pointer must rest
-		expect(fastestRest).toBeLessThanOrEqual(520); // offidia's 400, not the SDK's 600
+		await user.hover(probe()); // the real pointer now rests on it, for the place and the colours
 
 		const tip = await openedTip();
 		expect(tip.textContent?.trim()).toBe('Titus 0.1.0');

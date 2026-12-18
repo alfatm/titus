@@ -45,7 +45,8 @@ export function toast(message: string, options?: { action?: ToastAction; duratio
 				: { label: action.label, onAction: (): void => { action.run(); } }
 	};
 	// Update first: the SDK rides the toast's version, and a version change restarts the countdown.
-	if (toaster.update(TOAST_ID, data)) {
+	const replaced = toaster.update(TOAST_ID, data);
+	if (replaced) {
 		toastBumps.count += 1; // offidia's `moBump`: a word over a live toast bounces it again
 		return;
 	}

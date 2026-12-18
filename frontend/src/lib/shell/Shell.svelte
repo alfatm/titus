@@ -80,6 +80,7 @@
 </div>
 
 <MenuHost />
+<ToastHost />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */

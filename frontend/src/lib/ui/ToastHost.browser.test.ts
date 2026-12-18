@@ -85,8 +85,7 @@ describe('the toast', () => {
 
 	it('a message over a live toast bumps it, the first one only arrives', async () => {
 		// Mutation caught: the bump effect removed (no bounce over a live toast); offidia's 442ms
-		// / `--spring-pop` replaced by any other curve or length. (The count-0 guard in the host
-		// only guards a re-mount over a live toast — no test sequence can reach it.)
+		// replaced by another length, or the spring by a curve that is not a `linear()` one.
 		mountHost();
 		const animateSpy = vi.spyOn(Element.prototype, 'animate');
 		const isBump = (call: unknown[]): boolean => {
@@ -139,5 +138,18 @@ describe('the toast', () => {
 		await expect.poll(() => reading('Plain again')).toBe(true);
 		expect(document.querySelector('.toast-act')).toBeNull();
 		expect(run).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not outlive its host: a remount after sign-out shows no old toast', async () => {
+		// Mutation caught: no dismiss on the host's destroy — the SDK keeps the toast queued with its
+		// timer paused, and the next host (the next member's shell) would offer the last one's *Undo*.
+		mountHost();
+		toast('Moved Plans to trash', { action: { label: 'Undo', run: () => {} } });
+		await expect.poll(() => toastEl() !== null).toBe(true);
+		if (app !== null) void unmount(app);
+		app = null;
+		mountHost();
+		await wait(300);
+		expect(toastEl()).toBeNull();
 	});
 });
