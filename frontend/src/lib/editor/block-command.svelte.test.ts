@@ -1,0 +1,95 @@
+/**
+ * The client project (see `vitest.config.ts`): the block command's sections over the same fake page as
+ * `block-menu.svelte.test.ts` — their titles and counts, what the slash menu's rule makes of a typed
+ * query, and the Ctrl+/ key test. Each test names in a comment the mutation it catches.
+ */
+import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
+
+import { isSection } from '#lib/ui/menu';
+import type { MenuEntry } from '#lib/ui/menu';
+import type { ActionCtx } from './block-actions';
+import { blockCommandSections, isCommandKey } from './block-command';
+import { PageModel } from './model/page';
+import { PageUndo } from './model/undo';
+import type { EditorNav } from './nav';
+import { slashMenu } from './slash';
+
+/** The page of `block-menu.svelte.test.ts`: `a` p "A", `b` p "B", `c` p "C" indent 1, `d` p "D", over
+ * the same fake nav. */
+function page(): {
+	model: PageModel;
+	undo: PageUndo;
+	ctx: ActionCtx;
+	ids: string[];
+} {
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	const ids = model.insert({}, [
+		{ type: 'p', indent: 0, html: 'A' },
+		{ type: 'p', indent: 0, html: 'B' },
+		{ type: 'p', indent: 1, html: 'C' },
+		{ type: 'p', indent: 0, html: 'D' }
+	]);
+	const undo = new PageUndo(model);
+	const nav: EditorNav = {
+		pageId: 'P',
+		neighbor: (id, dir) => {
+			const order = model.blocks();
+			const i = order.findIndex((b) => b.id === id);
+			if (i < 0) return undefined;
+			return order[i + dir]?.id;
+		},
+		el: () => undefined,
+		focus: () => {}
+	};
+	return { model, undo, ctx: { model, undo, nav }, ids };
+}
+
+/** The first row's label of a ranked menu; a failure naming the entry when it is a section or none. */
+function firstLabel(entries: MenuEntry[]): string {
+	const entry = entries[0];
+	if (entry === undefined || isSection(entry)) throw new Error('no first row');
+	return entry.label;
+}
+
+describe('the block command', () => {
+	it('its sections are Turn into (14), Actions (5), Text color (10) and Background color (9), the actions named', () => {
+		// Mutation caught: the colour split off by one; an action missing.
+		const { ctx, ids } = page();
+		const sections = blockCommandSections(ctx, [ids[0]], 'P', null);
+		expect(sections.map((section) => section.title)).toEqual([
+			'Turn into',
+			'Actions',
+			'Text color',
+			'Background color'
+		]);
+		expect(sections.map((section) => section.rows.length)).toEqual([14, 5, 10, 9]);
+		expect(sections[1]?.rows.map((row) => row.item.label)).toEqual([
+			'Delete',
+			'Duplicate',
+			'Move up',
+			'Move down',
+			'Copy link to block'
+		]);
+	});
+
+	it('typed text ranks the rows as the slash menu does: "h2" leads to Heading 2, "red" to Red, "del" to Delete', () => {
+		// Mutation caught: the words not reaching the filter.
+		const { ctx, ids } = page();
+		const sections = blockCommandSections(ctx, [ids[0]], 'P', null);
+		expect(firstLabel(slashMenu('h2', sections))).toBe('Heading 2');
+		expect(firstLabel(slashMenu('red', sections))).toBe('Red');
+		expect(firstLabel(slashMenu('del', sections))).toBe('Delete');
+	});
+
+	it('isCommandKey is Ctrl+/ or Cmd+/ on any layout, and never with Alt', () => {
+		// Mutation caught: the key read by `key` only; Alt let through.
+		const key = (init: KeyboardEventInit): KeyboardEvent => new KeyboardEvent('keydown', init);
+		// a Russian layout: the physical Slash key answers `.`
+		expect(isCommandKey(key({ ctrlKey: true, code: 'Slash', key: '.' }))).toBe(true);
+		expect(isCommandKey(key({ metaKey: true, key: '/' }))).toBe(true);
+		expect(isCommandKey(key({ ctrlKey: true, altKey: true, code: 'Slash' }))).toBe(false);
+		expect(isCommandKey(key({ key: '/' }))).toBe(false);
+	});
+});

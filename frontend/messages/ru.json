@@ -95,6 +95,9 @@
 	"block_color_hint": "Цвет текста · цвет фона",
 	"block_copy_link": "Копировать ссылку на блок",
 	"block_turn_into": "Преобразовать в",
+	"block_command_placeholder": "Найти команду блока…",
+	"block_command_label": "Команды блока",
+	"block_section_actions": "Действия",
 
 	"gutter_add": "Щелчок: добавить блок ниже\nAlt+щелчок: добавить выше",
 	"gutter_handle": "Перетащите, чтобы переместить\nЩёлкните, чтобы открыть меню",

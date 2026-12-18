@@ -1,0 +1,70 @@
+// offidia's block command (ui-block-command.js) over the caret's block until there is a block selection;
+// its rows are the block menu's actions (G3A), ranked by the slash menu's rule (D-017) under the filter
+// input (G3C's `menu-filter.ts`). *Turn into*, *Actions*, *Text color*, *Background color* — offidia's
+// order, without Comment, Move to, Turn into page and the image and code rows, which come with their lanes.
+
+import * as m from '#lib/paraglide/messages.js';
+import { openFilterMenu } from '#lib/ui/menu-filter';
+import { planDelete, planDuplicate, planMove, planPaint, planTurn, restoreAt, runPlan } from './block-actions';
+import type { ActionCtx, Plan } from './block-actions';
+import { actionRows, currentKind, turnRows } from './block-menu';
+import { colorSection } from './color';
+import type { KeyCtx } from './keys';
+import { COLOR_NAMES } from './model/schema';
+import type { Restore } from './model/undo';
+import { slashMenu } from './slash';
+import type { SlashSection } from './slash';
+
+/** The command's sections over `ids` (ui-block-command.js:21-36): *Turn into*, *Actions*, *Text color*,
+ * *Background color*; every row runs its plan as one step restoring `before` (a plan that changes nothing
+ * records nothing, as in `block-menu.ts`). */
+export function blockCommandSections(
+	ctx: ActionCtx,
+	ids: readonly string[],
+	pageId: string,
+	before: Restore
+): SlashSection[] {
+	const run = (plan: Plan | null): void => {
+		if (plan !== null) runPlan(ctx, before, plan);
+	};
+	const rows = actionRows(ctx, ids, pageId, before);
+	const colors = colorSection((color) => run(planPaint(ctx, ids, color))).rows;
+	return [
+		{
+			title: m.block_turn_into(),
+			rows: turnRows(currentKind(ctx, ids), (kind) => run(planTurn(ctx, ids, kind)))
+		},
+		{ title: m.block_section_actions(), rows: [rows.delete, rows.duplicate, rows.up, rows.down, rows.link] },
+		{ title: m.color_hint_text(), rows: colors.slice(0, COLOR_NAMES.length + 1) },
+		{ title: m.color_hint_background(), rows: colors.slice(COLOR_NAMES.length + 1) }
+	];
+}
+
+/** Ctrl+/ or Cmd+/, on any layout. */
+export function isCommandKey(event: KeyboardEvent): boolean {
+	return (event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'Slash' || event.key === '/');
+}
+
+/** Ctrl+/ in block `ctx.id`'s editable: the command over that block. */
+export function openBlockCommand(ctx: KeyCtx): void {
+	const { model, undo, nav, id, el } = ctx;
+	const row = el.closest<HTMLElement>('.blk');
+	if (row === null || model.block(id) === undefined) return;
+	const actx: ActionCtx = { model, undo, nav };
+	const before = restoreAt(actx, id);
+	const sections = blockCommandSections(actx, [id], nav.pageId, before);
+	row.setAttribute('data-picked', '');
+	openFilterMenu({
+		under: row.getBoundingClientRect(),
+		placeholder: m.block_command_placeholder(),
+		label: m.block_command_label(),
+		entries: (query) => slashMenu(query, sections),
+		closeKey: isCommandKey,
+		onClose: () => {
+			row.removeAttribute('data-picked');
+			// The caret goes back where it was (ui-block-command.js:44-49); a picked row's action then
+			// runs and puts it where its plan says.
+			if (before !== null && 'caret' in before) nav.focus(before.caret.id, before.caret.offset);
+		}
+	});
+}
