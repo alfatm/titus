@@ -4,6 +4,7 @@
 	"shell_workspace_name": "Workspace",
 	"shell_sidebar_label": "Navigation",
 	"shell_sidebar_toggle": "Sidebar ({mod}\\)",
+	"shell_page_more": "More",
 	"shell_pages_empty": "No pages yet",
 	"shell_theme_switch_light": "Switch to light theme",
 	"shell_theme_switch_dark": "Switch to dark theme",
@@ -145,6 +146,7 @@
 	"page_leave_confirm": "Some edits are not saved yet. Leave anyway?",
 
 	"history_title": "Version history — {title}",
+	"history_menu_open": "Version history",
 	"history_close": "Close (Esc)",
 	"history_list_label": "Versions",
 	"history_today": "Today",

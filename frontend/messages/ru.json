@@ -4,6 +4,7 @@
 	"shell_workspace_name": "Рабочая область",
 	"shell_sidebar_label": "Навигация",
 	"shell_sidebar_toggle": "Боковая панель ({mod}\\)",
+	"shell_page_more": "Ещё",
 	"shell_pages_empty": "Пока нет страниц",
 	"shell_theme_switch_light": "Включить светлую тему",
 	"shell_theme_switch_dark": "Включить тёмную тему",
@@ -145,6 +146,7 @@
 	"page_leave_confirm": "Часть правок ещё не сохранена. Всё равно уйти?",
 
 	"history_title": "История версий — {title}",
+	"history_menu_open": "История версий",
 	"history_close": "Закрыть (Esc)",
 	"history_list_label": "Версии",
 	"history_today": "Сегодня",

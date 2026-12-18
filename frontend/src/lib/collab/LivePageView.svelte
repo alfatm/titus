@@ -4,8 +4,9 @@
 	shown it stays shown, whatever the status. The status line above it names where the edits stand;
 	leaving with unsaved ones warns: a `leave` navigation is cancelled so the browser asks natively,
 	an in-app one asks through the confirm. A new id is a new page: the route keys this view by id,
-	and leaving the view destroys the provider. A jump asked for this page (from the search dialog,
-	later from block links) reveals its block once the document shows.
+	and leaving the view destroys the provider. A jump asked for this page (from the search dialog or a block
+	link) reveals its block once the document shows. The page's history opens from here — the
+	topbar ⋯'s *Version history* row and Ctrl+Alt+H — while this view stands.
 -->
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
@@ -16,6 +17,7 @@
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import { revealBlock } from '#lib/editor/reveal';
+	import PageHistory from '#lib/history/PageHistory.svelte';
 	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { toast } from '#lib/ui/toast.svelte';
 	import { openTitle } from './open-title.svelte';
@@ -134,6 +136,8 @@
 {#if live.ready}
 	<PageEditor model={live.model} undo={live.undo} pageId={id} />
 {/if}
+
+<PageHistory {id} {live} />
 
 <style>
 	/* offidia's faint tone: one quiet line above the title, nothing to click unless the session died. */

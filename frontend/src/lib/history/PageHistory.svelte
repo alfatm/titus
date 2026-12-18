@@ -1,0 +1,78 @@
+<!--
+	@component
+	The open page's history entry points: the topbar ⋯'s *Version history* row and Ctrl+Alt+H (offidia's
+	`moreMenuPageX` and `X_SHORTCUT`), and the panel itself — mounted only while open, so every opening loads the
+	list afresh.
+-->
+<script lang="ts">
+	import { History } from '@lucide/svelte';
+	import { onDestroy } from 'svelte';
+	import type { LivePage } from '#lib/collab/live-page.svelte';
+	import * as m from '#lib/paraglide/messages.js';
+	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
+	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
+	import type { MenuEntry } from '#lib/ui/menu';
+	import HistoryPanel from './HistoryPanel.svelte';
+	import { historyApi } from './history';
+	import type { HistoryApi } from './history';
+
+	let {
+		id,
+		live,
+		api = historyApi
+	}: {
+		/** The page's id. */
+		id: string;
+		/** What the history reads of the open page: its title now; its status and model in later lanes. */
+		live: Pick<LivePage, 'title' | 'status' | 'model'>;
+		api?: HistoryApi;
+	} = $props();
+
+	let open = $state(false);
+	const apple = isApplePlatform();
+
+	/** The page's ⋯ entries (offidia's `moreMenuPageX`). */
+	function entries(): MenuEntry[] {
+		return [
+			{
+				label: m.history_menu_open(),
+				icon: History,
+				hint: shortcutLabel('Ctrl+Alt+H', apple),
+				action: () => {
+					open = true;
+				}
+			}
+		];
+	}
+
+	// The offer stands while this view lives, and the topbar shows ⋯ for as long as it does.
+	const release = offerPageMenu(entries);
+	onDestroy(release);
+
+	/**
+	 * Ctrl+Alt+H (Cmd+Alt+H on a Mac). The modifier is Ctrl or Meta; Alt rides with it, Shift does not. The key
+	 * is read as the plain letter, never off the physical key: where AltGr arrives as Ctrl+Alt, the same key
+	 * types a letter of its own. Nothing runs while the panel already stands, as offidia returns.
+	 */
+	function onWindowKeydown(event: KeyboardEvent): void {
+		if (event.isComposing || open) return;
+		const mod = event.ctrlKey || event.metaKey;
+		if (!mod || !event.altKey || event.shiftKey) return;
+		if ((event.key ?? '').toLowerCase() !== 'h') return;
+		event.preventDefault();
+		open = true;
+	}
+</script>
+
+<svelte:window onkeydown={onWindowKeydown} />
+
+{#if open}
+	<HistoryPanel
+		{id}
+		title={live.title === '' ? m.editor_ph_title() : live.title}
+		{api}
+		onClose={() => {
+			open = false;
+		}}
+	/>
+{/if}

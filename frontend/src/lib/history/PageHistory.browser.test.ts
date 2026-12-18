@@ -1,0 +1,140 @@
+/**
+ * The Chromium project (see `vitest.config.ts`): the page's history entry points where the dialog and the keys
+ * are real — the ⋯ row's label and hint, its action opening the panel on the page's live title, Ctrl+Alt+H and
+ * the presses that are not it, the panel mounted only while open, and the offer taken back when the view goes
+ * away. A fake `HistoryApi` stands for the wire; the keys ride on `window`, where the view listens. Each test
+ * names in a comment the mutation it catches.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { mount, tick, unmount } from 'svelte';
+import * as Y from 'yjs';
+
+import '../../app.css';
+import { PageModel } from '#lib/editor/model/page';
+import { pageMenu } from '#lib/shell/page-menu.svelte';
+import { isSection } from '#lib/ui/menu';
+import type { MenuItemData } from '#lib/ui/menu';
+import PageHistory from './PageHistory.svelte';
+import type { HistoryApi } from './history';
+
+let app: ReturnType<typeof mount> | null = null;
+
+function fakeApi(list: HistoryApi['list']): HistoryApi {
+	return { list, get: vi.fn(), setName: vi.fn(), restore: vi.fn() };
+}
+
+/** The page's history view, mounted plain: a title, a synced status, an empty doc, a fake wire. */
+function mountPage(title = 'Plan'): ReturnType<typeof vi.fn> {
+	const list = vi.fn().mockResolvedValue({ versions: [] });
+	app = mount(PageHistory, {
+		target: document.body,
+		props: {
+			id: 'p1',
+			live: { title, status: { kind: 'synced' }, model: new PageModel(new Y.Doc()) },
+			api: fakeApi(list)
+		}
+	});
+	return list;
+}
+
+/** Drops the mounted view, a tick after it mounted, and waits the closing out. */
+async function drop(): Promise<void> {
+	if (app === null) return;
+	await tick();
+	const gone = unmount(app);
+	app = null;
+	await gone;
+	await wait(250);
+}
+
+/** The offered rows of the mounted view (its one row, as it stands today). */
+function offeredRows(): MenuItemData[] {
+	return (pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one));
+}
+
+/** The key offidia's `X_SHORTCUT` takes; a test bends it to a press that is not. */
+const historyKey: KeyboardEventInit = { key: 'h', code: 'KeyH', ctrlKey: true, altKey: true };
+
+/** One keydown on the window, as the view hears it; the answer is whether the view took it. */
+function press(combo: KeyboardEventInit): boolean {
+	const event = new KeyboardEvent('keydown', { ...combo, cancelable: true });
+	window.dispatchEvent(event);
+	return event.defaultPrevented;
+}
+
+const panelEl = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-history-panel]');
+const titleEl = (): HTMLElement | null => document.querySelector<HTMLElement>('.hist-title');
+const listEl = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-hist-list]');
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("the page's history entry points", () => {
+	afterEach(async () => {
+		await drop();
+	});
+
+	it('offers one row whose action opens the panel on the live title', async () => {
+		// Catches: the row missing its hint; the placeholder not used for an untitled page.
+		const list = mountPage();
+		const rows = offeredRows();
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.label).toBe('Version history');
+		expect(rows[0]?.hint).toBe('Ctrl+Alt+H');
+		rows[0]?.action?.();
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		expect(titleEl()?.textContent?.trim()).toBe('Version history — Plan');
+		expect(list).toHaveBeenCalledTimes(1);
+		expect(list.mock.calls[0]?.[0]).toEqual({ id: 'p1' });
+
+		await drop();
+		mountPage('');
+		offeredRows()[0]?.action?.();
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		expect(titleEl()?.textContent?.trim()).toBe('Version history — Untitled');
+	});
+
+	it('opens on Ctrl+Alt+H, refuses a second press while open, and loads afresh after a close', async () => {
+		// Catches: the panel kept mounted when closed, so the next opening would not load the list; a
+		// second press stacking a second panel.
+		const list = mountPage();
+		expect(press(historyKey)).toBe(true);
+		await expect.poll(() => panelEl() !== null).toBe(true);
+		await expect.poll(() => document.activeElement === listEl()).toBe(true);
+		expect(list).toHaveBeenCalledTimes(1);
+
+		press(historyKey);
+		await wait(50);
+		expect(document.querySelectorAll('[data-history-panel]')).toHaveLength(1);
+		expect(list).toHaveBeenCalledTimes(1);
+
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => panelEl()).toBeNull();
+		await wait(350); // the closing finishes, so the view is free to open again
+		press(historyKey);
+		await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+	});
+
+	it('is not opened by the presses that are not it', async () => {
+		// Catches: the key read off the physical key (`event.code`); Shift ignored; Meta not counted.
+		const list = mountPage();
+		press({ key: 'ł', code: 'KeyH', ctrlKey: true, altKey: true }); // AltGr typing a letter
+		press({ key: 'H', code: 'KeyH', ctrlKey: true, altKey: true, shiftKey: true });
+		press({ key: 'h', code: 'KeyH', altKey: true }); // no Ctrl, no Meta
+		press({ key: 'h', code: 'KeyH', ctrlKey: true }); // no Alt
+		press({ ...historyKey, isComposing: true }); // an input method's letter
+		await wait(50);
+		expect(panelEl()).toBeNull();
+		expect(list).not.toHaveBeenCalled();
+
+		press({ key: 'h', code: 'KeyH', metaKey: true, altKey: true }); // a Mac's Ctrl
+		await expect.poll(() => panelEl() !== null).toBe(true);
+	});
+
+	it('takes the offer back when the view goes away', async () => {
+		// Catches: the offer never taken back — the topbar would keep ⋯ over a page that is gone.
+		mountPage();
+		expect(pageMenu.entries).not.toBeNull();
+		await drop();
+		expect(pageMenu.entries).toBeNull();
+	});
+});
