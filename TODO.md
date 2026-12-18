@@ -47,3 +47,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/media/files.ts:99: the brief's prose (one decimal under 10 of a unit) and its own test
   (5×1024³ → `5 GB`, where offidia's `toFixed(1)` writes `5.0 GB`) disagree; the test won — at most one decimal,
   trailing zero dropped — and the jsdoc says so.
+- frontend/src/lib/editor/code-lang.ts:43: a `lang` outside `CODE_LANGS` (the model admits any `[\w#+.-]` word — a
+  peer's `mermaid`, say) leaves the menu with no row marked current and no row naming it; the button shows it, only
+  a pick of plain text takes it away.
+- frontend/src/lib/editor/Block.svelte:653: a read-only code block's language button keeps `cursor: pointer` and the
+  hover ground while it answers nothing (the toggle marker takes `disabled` instead) — it reads clickable in the
+  history preview.
