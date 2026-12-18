@@ -2524,7 +2524,6 @@ dependencies = [
  "sqlx",
  "testkit",
  "tokio",
- "uuid",
  "yrs",
 ]
 

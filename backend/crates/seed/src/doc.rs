@@ -1,17 +1,161 @@
-//! One page's document as a Yjs update: the same shape the editor's `createBlock` writes, so the seeded
-//! page is indistinguishable from one a person made by hand — the same nested `Map`s under `blocks`, the
-//! same `Text`es, the same fractional `pos` keys, and the code block's text escaped exactly the way
-//! `sanitize.ts`'s `textToHtml` escapes it.
+//! One offidia block, and one page of them, as Titus's editor keeps them: a nested `Map` per block under
+//! `blocks`, keyed by offidia's block id so offidia's block links keep pointing at it, carrying the fields
+//! `createBlock` copies, the numbers the editor's own bytes make, and a `Text` of `html` — offidia's Korean
+//! read through offidia's dictionary, its links answered with the Titus pages they point at.
+//!
+//! A block whose type Titus has none for, and a sub-page block pointing at a page the seed does not write,
+//! are skipped and counted rather than guessed at: what the editor cannot show, the seed does not write.
 
-use crate::dataset::BlockSpec;
+use crate::dataset::{ASSET, Block, English, translate};
 use erris::prelude::*;
-use yrs::{Any, Doc, Map, MapPrelim, Number, Text, TextPrelim, Transact};
+use model::id::PageId;
+use std::collections::{BTreeMap, HashMap};
+use yrs::{Any, Doc, Map, MapPrelim, Text, TextPrelim, Transact};
 
 /// The icon the editor gives a callout that was made without one.
 const CALLOUT_DEFAULT_ICON: &str = "💡";
 
-/// The whole page document as one Yjs update, v1 encoding.
-pub fn page_update(title: &str, blocks: &[BlockSpec]) -> erris::Result<Vec<u8>> {
+/// The `href="` that opens both link forms, spelled once so the patterns cannot drift apart.
+const HREF: &str = "href=\"";
+
+/// The block types Titus's editor knows — `BLOCK_TYPES` of
+/// `frontend/src/lib/editor/model/schema.ts`. A block of any other type offidia's demo carries waits for
+/// the wave that ports it.
+const BLOCK_TYPES: [&str; 15] = [
+    "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "image",
+    "file", "page",
+];
+
+/// What a field must be for the document to keep it, as the editor's `createBlock` writes it.
+#[derive(Debug, Clone, Copy)]
+enum Shape {
+    /// A string; an empty one is no value.
+    Text,
+    /// A number, integer or not.
+    Number,
+    /// A boolean, and only a set one is written at all.
+    Flag,
+}
+
+/// The fields the seed copies through: `page.ts`'s `COPY_KEYS` without `pos`, which the seed draws itself,
+/// and without `html`, which it translates. Nothing else of an offidia block reaches a Titus document.
+const COPY: [(&str, Shape); 15] = [
+    ("type", Shape::Text),
+    ("indent", Shape::Number),
+    ("checked", Shape::Flag),
+    ("open", Shape::Flag),
+    ("toggle", Shape::Flag),
+    ("lang", Shape::Text),
+    ("wrap", Shape::Flag),
+    ("icon", Shape::Text),
+    ("color", Shape::Text),
+    ("src", Shape::Text),
+    ("name", Shape::Text),
+    ("size", Shape::Number),
+    ("width", Shape::Number),
+    ("align", Shape::Text),
+    ("page", Shape::Text),
+];
+
+/// One block as the seed writes it: the key its map stands under, the fields to store, and the text of its
+/// `html`.
+#[derive(Debug)]
+pub struct BlockOut {
+    /// offidia's block id, kept: the target of offidia's block links.
+    pub id: String,
+    /// The fields, in the order `createBlock` reaches them.
+    pub fields: Vec<(String, Any)>,
+    /// The shared text: translated, escaped where the editor escapes it, and its links rewritten.
+    pub html: String,
+}
+
+/// Why a block is not written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Skipped {
+    /// Its type is one Titus has no block for; the type is what the count is kept under.
+    Kind(String),
+    /// A sub-page block whose page the seed does not write.
+    SubPage(String),
+}
+
+/// What reading one offidia block came to.
+#[derive(Debug)]
+pub enum Converted {
+    /// The block, ready to write.
+    Write(BlockOut),
+    /// No block, and why.
+    Skip(Skipped),
+}
+
+/// What a block is read against: offidia's dictionary, offidia's own assets, and the Titus ids of the pages
+/// the seed wrote — what `page` fields and links are answered with.
+pub struct Reading<'a> {
+    /// offidia's English dictionary.
+    pub english: &'a English,
+    /// The document's own assets, for a picture the dictionary has no English lettering of.
+    pub assets: &'a HashMap<String, String>,
+    /// offidia's page id to the Titus page the seed wrote for it.
+    pub pages: &'a BTreeMap<String, PageId>,
+}
+
+impl Reading<'_> {
+    /// A block's source: an `asset:` reference answered with the English picture the dictionary carries,
+    /// else with the document's own; a plain source as it stands; nothing when neither place holds the
+    /// asset — a block of a picture nobody has is no block to show.
+    fn source(&self, src: &str) -> Option<String> {
+        let Some(id) = src.strip_prefix(ASSET) else {
+            return Some(src.to_string());
+        };
+        let url = self.english.assets.get(id).or_else(|| self.assets.get(id));
+        url.map(|url| url.to_string())
+    }
+}
+
+/// One offidia block, read for the seed.
+pub fn convert(block: &Block, reading: &Reading<'_>) -> erris::Result<Converted> {
+    let id = text(block, "id").ok_or_report("an offidia block carries no `id`: the seed has no key for it")?;
+    let kind = text(block, "type").ok_or_report(format_args!("block `{id}` carries no `type`"))?;
+    if !BLOCK_TYPES.contains(&kind) {
+        return Ok(Converted::Skip(Skipped::Kind(kind.to_string())));
+    }
+    // A sub-page block names a page of the document: its offidia id gives way to the Titus id of the page the
+    // seed wrote, and a block pointing at a page the seed left out goes the way of the databases.
+    let mut subpage: Option<PageId> = None;
+    if let Some(target) = text(block, "page") {
+        let mapped = reading.pages.get(target).copied();
+        let Some(mapped) = mapped else {
+            return Ok(Converted::Skip(Skipped::SubPage(target.to_string())));
+        };
+        subpage = Some(mapped);
+    }
+    let mut fields: Vec<(String, Any)> = Vec::with_capacity(COPY.len());
+    for (key, shape) in COPY {
+        let value = match (key, block.get(key)) {
+            ("page", _) => subpage.map(|mapped| Any::from(mapped.to_string())),
+            // A file's name is lettering, and offidia translates it with the block.
+            ("name", Some(value)) => text_of(value).map(|name| Any::from(translate(reading.english, id, name))),
+            ("src", Some(value)) => text_of(value).and_then(|src| reading.source(src)).map(Any::from),
+            (_, Some(value)) => keep(value, shape),
+            (_, None) => None,
+        };
+        let Some(value) = value else {
+            continue;
+        };
+        fields.push((key.to_string(), value));
+    }
+    // What `createBlock` does: the light bulb for a callout made without an icon, and no icon for any other
+    // type that was not given one.
+    let iconless_callout = kind == "callout" && text(block, "icon").is_none();
+    if iconless_callout {
+        fields.push(("icon".to_string(), Any::from(CALLOUT_DEFAULT_ICON)));
+    }
+    let html = block_html(block, reading, kind, id);
+    Ok(Converted::Write(BlockOut { id: id.to_string(), fields, html }))
+}
+
+/// The whole page document as one Yjs update, v1 encoding: the root `title` text and one nested `Map` per
+/// block under `blocks`, each holding its `pos` — the keys chained in order — and its `html` text.
+pub fn page_update(title: &str, blocks: &[BlockOut]) -> erris::Result<Vec<u8>> {
     // The roots are taken before the transaction opens: `Doc::get_or_insert_*` takes its own write
     // transaction and would deadlock beside a live one.
     let doc = Doc::new();
@@ -20,54 +164,86 @@ pub fn page_update(title: &str, blocks: &[BlockSpec]) -> erris::Result<Vec<u8>> 
     let mut txn = doc.transact_mut();
     title_text.push(&mut txn, title);
     let mut prev: Option<String> = None;
-    for spec in blocks {
+    for block in blocks {
         let pos = next_pos(prev.as_deref())?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let block = blocks_map.insert(&mut txn, id.as_str(), MapPrelim::default());
-        block.insert(&mut txn, "type", spec.kind.as_str());
-        block.insert(&mut txn, "pos", pos.as_str());
-        if spec.indent > 0 {
-            // A JS number, never `Number::Int`: Yjs encodes an integer as a bigint, which the
-            // editor's `typeof v === 'number'` refuses.
-            block.insert(&mut txn, "indent", Any::Number(Number::Float(f64::from(spec.indent))));
+        let entry = blocks_map.insert(&mut txn, block.id.as_str(), MapPrelim::default());
+        entry.insert(&mut txn, "pos", pos.as_str());
+        for (key, value) in &block.fields {
+            entry.insert(&mut txn, key.as_str(), value.clone());
         }
-        let html = block_html(spec);
-        block.insert(&mut txn, "html", TextPrelim::new(html));
-        if spec.checked {
-            block.insert(&mut txn, "checked", true);
-        }
-        if spec.open {
-            block.insert(&mut txn, "open", true);
-        }
-        if let Some(lang) = &spec.lang {
-            block.insert(&mut txn, "lang", lang.as_str());
-        }
-        if let Some(color) = &spec.color {
-            block.insert(&mut txn, "color", color.as_str());
-        }
-        if spec.kind == "callout" {
-            // What `createBlock` does: a callout with no icon, or one of blanks, gets the light bulb.
-            let icon = spec.icon.as_deref().filter(|icon| !icon.trim().is_empty()).unwrap_or(CALLOUT_DEFAULT_ICON);
-            block.insert(&mut txn, "icon", icon);
-        }
+        entry.insert(&mut txn, "html", TextPrelim::new(block.html.as_str()));
         prev = Some(pos);
     }
     Ok(txn.encode_update_v1())
 }
 
-/// The key the block at `prev`'s place is followed by: the dataset's order, chained from the first key.
+/// offidia's links inside a translated text, answered with the pages the seed wrote: a block link
+/// `href="#p/P/b/B"` becomes `href="/p/U#B"`, a page link `href="#p/P"` becomes `href="/p/U"`, and a
+/// `data-page` attribute carries the Titus id. Plain replacements over the ids it is given, so a link to a
+/// page the seed left out stands exactly as offidia wrote it.
+pub fn rewrite_links(html: &str, pages: &BTreeMap<String, PageId>) -> String {
+    let mut text = html.to_string();
+    for (offidia, id) in pages {
+        let block_link = format!("{HREF}#p/{offidia}/b/");
+        let anchor = format!("{HREF}/p/{id}#");
+        text = text.replace(block_link.as_str(), anchor.as_str());
+        let page_link = format!("{HREF}#p/{offidia}\"");
+        let here = format!("{HREF}/p/{id}\"");
+        text = text.replace(page_link.as_str(), here.as_str());
+        let attribute = format!("data-page=\"{offidia}\"");
+        let titus = format!("data-page=\"{id}\"");
+        text = text.replace(attribute.as_str(), titus.as_str());
+    }
+    text
+}
+
+/// The key the block at `prev`'s place is followed by: the document's order, chained from the first key.
 fn next_pos(prev: Option<&str>) -> erris::Result<String> {
     model::position::key_between(prev, None).wrap_report(format_args!("drawing the block order key after {prev:?}"))
 }
 
-/// The block's `html` text: the inline HTML for the rich types, the escaped plain text for a code block,
-/// and nothing at all for a divider — which carries its shared text empty, as `createBlock` does.
-fn block_html(spec: &BlockSpec) -> String {
-    match spec.kind.as_str() {
-        "code" => text_to_html(spec.text.as_deref().unwrap_or_default()),
-        "divider" => String::new(),
-        _ => spec.html.clone().unwrap_or_default(),
+/// The block's shared text: its inline HTML translated, a code block's plain text translated and escaped the
+/// way the editor writes one, and an empty text for a block that carries neither — every block holds its
+/// shared text from birth.
+fn block_html(block: &Block, reading: &Reading<'_>, kind: &str, id: &str) -> String {
+    let html = text(block, "html");
+    let plain = text(block, "text");
+    let translated = match (kind, html, plain) {
+        ("code", _, Some(text)) => text_to_html(&translate(reading.english, id, text)),
+        (_, Some(html), _) => translate(reading.english, id, html),
+        (_, None, Some(text)) => text_to_html(&translate(reading.english, id, text)),
+        (_, None, None) => String::new(),
+    };
+    rewrite_links(&translated, reading.pages)
+}
+
+/// A field of the document, kept the way the editor writes it: a non-empty string, a number, or a flag that
+/// is set — `createBlock` stores no flag that is not.
+fn keep(value: &serde_json::Value, shape: Shape) -> Option<Any> {
+    match shape {
+        Shape::Text => text_of(value).map(Any::from),
+        Shape::Number => number(value),
+        Shape::Flag => value.as_bool().filter(|set| *set).map(Any::from),
     }
+}
+
+/// A JSON number as the editor writes one: an integer as yrs's integer number — lib0's tag `125`, the bytes
+/// `Y.Map.set` makes in the browser, which Yjs hands back as a plain JS number — and a fractional one as a
+/// float. `serde_json` answers an integral literal as an integer and a fractional one as a float only.
+fn number(value: &serde_json::Value) -> Option<Any> {
+    let integer = value.as_i64().map(Any::from);
+    integer.or_else(|| value.as_f64().map(Any::from))
+}
+
+/// A field of the block as a string that says something: offidia's fields are absent, not empty, but an
+/// empty one carries nothing the editor would show.
+fn text<'a>(block: &'a Block, key: &str) -> Option<&'a str> {
+    block.get(key).and_then(text_of)
+}
+
+/// A JSON value as a non-empty string.
+fn text_of(value: &serde_json::Value) -> Option<&str> {
+    value.as_str().filter(|text| !text.is_empty())
 }
 
 /// The HTML of a plain string, as `sanitize.ts`'s `textToHtml` gives it: the serializer's escapes —

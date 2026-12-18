@@ -1,26 +1,34 @@
-//! The dataset's own verdicts: the embedded demo reads whole, and every refusal `parse` promises has a
-//! test fed the minimal JSON that earns it — beside it, the very same JSON with the one offending value
-//! fixed, which the parse must accept.
+//! The dataset's own verdicts: the embedded document reads whole, offidia's lookup answers as offidia's
+//! `i18n.js` answers, and every refusal `parse` promises has a test fed the minimal document that earns it —
+//! beside it, the very same document with the one offending value fixed, which the parse must accept.
 
-use crate::dataset::{demo, parse, walk};
+use crate::dataset::{self, Demo, English, demo, parse, plan};
 use erris::be;
 use erris::prelude::*;
+use std::collections::HashMap;
 
-/// One member, enough for any page to name its author.
-const MEMBERS: &str = r#"[{"key":"dev","subject":"subject-1","name":"dev","email":"dev@example.test"}]"#;
-
-/// A dataset over given members and pages.
-fn dataset_with(members: &str, pages: &str) -> String {
-    format!(r#"{{"members": {members}, "pages": {pages}}}"#)
+/// An offidia document over given pages and trash entries.
+fn doc(pages: &str, trash: &str) -> String {
+    format!(r#"{{"pages": {pages}, "trash": {trash}, "assets": {{}}}}"#)
 }
 
-/// A one-page dataset whose single page carries exactly one block.
-fn one_block(block: &str) -> String {
-    let pages = format!(r#"[{{"title":"T","author":"dev","blocks": [{block}]}}]"#);
-    dataset_with(MEMBERS, &pages)
+/// One page of a minimal document: its id, and the raw JSON of its `parent` (`null` at the top level).
+fn page(id: &str, parent: &str) -> String {
+    format!(r#"{{"id": "{id}", "title": "{id}", "parent": {parent}, "blocks": []}}"#)
 }
 
-/// The parse refuses this JSON, and the refusal says the named thing.
+/// A `pages` array holding one page.
+fn one(id: &str, parent: &str) -> String {
+    format!("[{}]", page(id, parent))
+}
+
+/// One trash entry: its root, the parent it came from, and its pages.
+fn trash(root: &str, from: &str, pages: &str) -> String {
+    let entry = format!(r#"{{"root": "{root}", "from": "{from}", "pages": {pages}}}"#);
+    format!("[{entry}]")
+}
+
+/// The parse refuses this document, and the refusal says the named thing.
 fn refused(json: &str, named: &str) -> erris::Result<()> {
     let outcome = parse(json).into_std();
     let report = be::err!(outcome, "the parse accepted what it must refuse: {json}")?;
@@ -29,174 +37,230 @@ fn refused(json: &str, named: &str) -> erris::Result<()> {
     Ok(())
 }
 
-/// The parse accepts this JSON.
+/// The parse accepts this document.
 fn accepted(json: &str) -> erris::Result<()> {
     let outcome = parse(json).into_std();
     be::ok!(outcome, "the parse refused what it must accept: {json}")?;
     Ok(())
 }
 
-/// The embedded demo reads: two members, two top-level pages, seven pages in the tree, and the one
-/// trashed page is the leaf the contract says it is.
+/// A dictionary over given entries, each `key` to its English or to offidia's `null`.
+fn dictionary(entries: &[(&str, Option<&str>)]) -> English {
+    let t = entries.iter().map(|(key, word)| ((*key).to_string(), (*word).map(|word| word.to_string()))).collect();
+    English { t, assets: HashMap::new() }
+}
+
+/// The ids of the pages a plan writes.
+fn ids<'a>(pages: &[&'a dataset::OffidiaPage]) -> Vec<&'a str> {
+    pages.iter().map(|page| page.id.as_str()).collect()
+}
+
+/// The embedded demo reads: offidia's thirty pages and one trash entry, the marker standing at the top under
+/// its English title, and the assets both files are asked to carry.
 ///
-/// Mutation this catches: a broken `demo.json` — a typo, a stray field, an author key no member carries,
-/// any of it makes the seed refuse its own dataset before it reaches a database.
+/// Mutation this catches: an embedded file that no longer reads — a typo in `doc.json`, a dictionary that is
+/// not the one for this document, a page id offidia's links name but the document does not carry. Any of it
+/// makes the seed refuse its own demo before it reaches a database.
 #[test]
 fn the_embedded_demo_reads() -> erris::Result<()> {
-    let demo = demo()?;
-    be::eq!(demo.members.len(), 2, "two members")?;
-    be::eq!(demo.pages.len(), 2, "two top-level pages")?;
-    let mut pages = Vec::new();
-    walk(&demo.pages, &mut pages);
-    be::eq!(pages.len(), 7, "seven pages in the tree")?;
-    let trashed = be::some!(pages.iter().copied().find(|page| page.trashed), "one page is trashed")?;
-    be::eq!(trashed.title.as_str(), "Старый черновик", "the trashed page is the old draft")?;
-    be::sure!(trashed.children.is_empty(), "and it is a leaf")?;
-    let welcome = be::some!(demo.pages.first(), "the first top-level page")?;
-    be::eq!(welcome.icon.as_deref(), Some("👋"), "the demo opens with the waving page")?;
+    let (demo, english) = demo()?;
+    be::eq!(demo.pages.len(), 30, "offidia's thirty pages")?;
+    be::eq!(demo.trash.len(), 1, "and one trash entry")?;
+    be::sure!(!demo.assets.is_empty(), "the document carries its own assets")?;
+    be::sure!(!english.t.is_empty(), "and the dictionary carries its strings")?;
+    let marker = be::ok!(dataset::marker(&demo), "a top-level page stands")?;
+    be::eq!(marker.id.as_str(), "p-start", "offidia's start page heads the document")?;
+    let title = be::ok!(dataset::marker_title(&demo, &english), "the marker's title reads")?;
+    be::eq!(title.as_str(), "Getting started", "in the words offidia's dictionary translates it into")?;
     Ok(())
 }
 
-/// A dataset with no pages is refused; the same dataset with one page is accepted.
+/// offidia's lookup: the `{id}::{original}` entry wins inside the place that names it, the plain entry answers
+/// everywhere else, and an entry that holds nothing — a `null`, an empty string, or no key at all — lets the
+/// original stand. A `null` under the keyed form falls through to the plain one, as offidia's `tr` does.
 ///
-/// Mutation this catches: the empty-tree check dropped — a run would "succeed" and fill the database
-/// with nothing.
+/// Mutation this catches: the plain key read first — every place-specific translation in offidia's dictionary
+/// becomes dead weight; a `null` value taken for a word — a string the dictionary deliberately leaves
+/// untranslated comes out empty; a keyed `null` treated as the answer rather than as no answer — the plain
+/// translation offidia still shows is dropped.
 #[test]
-fn pages_empty_is_refused_beside_one_page() -> erris::Result<()> {
-    refused(&dataset_with(MEMBERS, "[]"), "no pages")?;
-    accepted(&one_block(r#"{"type": "p", "html": "x"}"#))
+fn the_dictionary_looks_up_the_place_then_the_string() -> erris::Result<()> {
+    let english = dictionary(&[
+        ("목록", Some("List")),
+        ("b-1::목록", Some("Lists")),
+        ("사본", Some("Copy")),
+        ("b-2::사본", None),
+        ("여백", Some("")),
+        ("그림", None),
+    ]);
+    be::eq!(dataset::translate(&english, "b-1", "목록").as_str(), "Lists", "the key that names the block wins")?;
+    be::eq!(dataset::translate(&english, "b-9", "목록").as_str(), "List", "another block reads the plain key")?;
+    be::eq!(
+        dataset::translate(&english, "b-2", "사본").as_str(),
+        "Copy",
+        "a keyed null falls through to the plain key"
+    )?;
+    be::eq!(dataset::translate(&english, "b-1", "여백").as_str(), "여백", "an empty value shows the original")?;
+    be::eq!(dataset::translate(&english, "b-1", "그림").as_str(), "그림", "and so does a null one")?;
+    be::eq!(dataset::translate(&english, "b-1", "없는 글").as_str(), "없는 글", "and a key the dictionary has not")?;
+    Ok(())
 }
 
-/// A member key standing twice is refused; the same members with distinct keys are accepted.
+/// The seeded set: a database, a row of one and a row under the other are all left out, their standing
+/// siblings are written, and every written page hangs under one written before it. Beside the embedded
+/// document, the two shapes offidia's document does not show — a row at the top level, and a plain page under
+/// a database — each with the sibling that must still be written.
 ///
-/// Mutation this catches: the duplicate-key check dropped — two members would answer one author name
-/// and the first's identity would win pages the second wrote.
+/// Mutation this catches: the database arm dropped — `p-dm-tasks` is created as a plain page, a tree the app
+/// shows as an empty one, and `p-row` likewise; the row arm dropped — `p-dm-t1` and `p-help-r1` are created as
+/// ordinary pages, and the top-level `p-row` stands with a `props` Titus cannot show; the ancestor rule
+/// dropped — `p-under-db` is created under a database that was never written.
 #[test]
-fn a_member_key_twice_is_refused_beside_distinct_keys() -> erris::Result<()> {
-    let twice = r#"[
-        {"key": "dev", "subject": "s-1", "name": "one", "email": "one@example.test"},
-        {"key": "dev", "subject": "s-2", "name": "two", "email": "two@example.test"}
-    ]"#;
-    let distinct = r#"[
-        {"key": "dev", "subject": "s-1", "name": "one", "email": "one@example.test"},
-        {"key": "dev2", "subject": "s-2", "name": "two", "email": "two@example.test"}
-    ]"#;
-    let pages = r#"[{"title": "T", "author": "dev", "blocks": []}]"#;
-    refused(&dataset_with(twice, pages), "stands")?;
-    accepted(&dataset_with(distinct, pages))
+fn the_databases_and_their_rows_wait_while_their_siblings_are_written() -> erris::Result<()> {
+    let (demo, _english) = demo()?;
+    let plan = plan(&demo);
+    let written = ids(&plan.standing);
+    for left in ["p-dm-tasks", "p-dm-t1", "p-help-r1"] {
+        be::sure!(!written.contains(&left), "`{left}` is a database or a row: it waits for that wave")?;
+    }
+    for kept in ["p-start", "p-demo", "p-dm-proj"] {
+        be::sure!(written.contains(&kept), "`{kept}` is a standing page: it is written")?;
+    }
+    be::eq!(written.len(), 10, "ten of offidia's thirty pages stand")?;
+    be::eq!(plan.databases, 20, "the other twenty are databases, rows, or below either")?;
+    for (index, page) in plan.standing.iter().enumerate() {
+        let parent = page.parent.as_deref();
+        let parent_index = parent.and_then(|parent| written.iter().position(|id| *id == parent));
+        let Some(at) = parent_index else {
+            be::sure!(parent.is_none(), "`{}` hangs under `{parent:?}`, which is not written", page.id)?;
+            continue;
+        };
+        let earlier = be::some!(written.get(at), "the plan wrote a page at {at}")?;
+        be::sure!(at < index, "`{earlier}` is created before `{}` hangs under it", page.id)?;
+    }
+    let entry = be::some!(plan.trash.first(), "the document's one trash entry is planned")?;
+    be::eq!(entry.root.id.as_str(), "p-dm-old", "its root")?;
+    be::eq!(entry.from, Some("p-start"), "came from offidia's start page")?;
+
+    let edges = be::ok!(
+        parse(&doc(
+            &format!(
+                "[{}, {}, {}, {}]",
+                fielded("p-row", "null", r#""props": {"title": "x"}"#),
+                fielded("p-db", "null", r#""db": {"columns": []}"#),
+                page("p-under-db", "\"p-db\""),
+                page("p-plain", "null")
+            ),
+            "[]",
+        )),
+        "a document with a row, a database and a page under either reads"
+    )?;
+    let edges = ids(&dataset::plan(&edges).standing);
+    be::eq!(edges.as_slice(), ["p-plain"], "only the plain page is written")?;
+    Ok(())
 }
 
-/// A page whose author names no member is refused; the same page naming a real member is accepted.
-///
-/// Mutation this catches: the author check dropped — the run would crash mid-seed on the map lookup,
-/// after it had already written pages.
-#[test]
-fn an_author_that_names_no_member_is_refused_beside_a_real_one() -> erris::Result<()> {
-    let ghost = r#"[{"title": "T", "author": "ghost", "blocks": []}]"#;
-    refused(&dataset_with(MEMBERS, ghost), "ghost")?;
-    let nested =
-        dataset_with(MEMBERS, r#"[{"title": "T", "author": "dev", "children": [{"title": "C", "author": "ghost"}]}]"#);
-    refused(&nested, "ghost")?;
-    accepted(&dataset_with(
-        MEMBERS,
-        r#"[{"title": "T", "author": "dev", "children": [{"title": "C", "author": "dev"}]}]"#,
-    ))
+/// One page of a minimal document with one extra field of offidia's, spelled as raw JSON.
+fn fielded(id: &str, parent: &str, extra: &str) -> String {
+    format!(r#"{{"id": "{id}", "title": "{id}", "parent": {parent}, "blocks": [], {extra}}}"#)
 }
 
-/// A block of a kind outside the twelve the seed writes is refused — `image` included, which would need
-/// an upload; the same page with a known kind is accepted.
+/// A page id standing twice is refused; the same document with two ids is accepted.
 ///
-/// Mutation this catches: the kind list loosened or dropped — the editor would read an unknown type as
-/// a paragraph and the seeded page would not hold what the dataset promised.
+/// Mutation this catches: the id check dropped — two pages answer to one Titus id, the second overwrites the
+/// first's content, and a link says nothing about which page it meant.
 #[test]
-fn a_block_kind_outside_the_twelve_is_refused_beside_a_known_one() -> erris::Result<()> {
-    refused(&one_block(r#"{"type": "image", "html": "x"}"#), "image")?;
-    refused(&one_block(r#"{"type": "p ", "html": "x"}"#), "p ")?;
-    accepted(&one_block(r#"{"type": "divider"}"#))
+fn a_page_id_twice_is_refused_beside_two_distinct_ids() -> erris::Result<()> {
+    let twice = doc(&format!("[{}, {}]", page("p-a", "null"), page("p-a", "null")), "[]");
+    refused(&twice, "stands twice")?;
+    accepted(&doc(&format!("[{}, {}]", page("p-a", "null"), page("p-b", "null")), "[]"))
 }
 
-/// An indent past eight is refused; the deepest indent the editor keeps, eight, is accepted.
+/// A parent that names no page is refused; the same page naming a page the document carries is accepted.
 ///
-/// Mutation this catches: the bound moved off the editor's own eight — the editor clamps the stored
-/// indent and the page reads back indented differently than it was written.
+/// Mutation this catches: the parent check dropped — the page lands at the top level where it meant to hang
+/// under a page, and the seeded tree is not offidia's.
 #[test]
-fn an_indent_past_eight_is_refused_beside_eight() -> erris::Result<()> {
-    refused(&one_block(r#"{"type": "p", "html": "x", "indent": 9}"#), "indent 9")?;
-    accepted(&one_block(r#"{"type": "p", "html": "x", "indent": 8}"#))
+fn a_parent_that_names_no_page_is_refused_beside_a_real_one() -> erris::Result<()> {
+    let ghost = doc(&format!("[{}, {}]", page("p-a", "null"), page("p-b", "\"p-gone\"")), "[]");
+    refused(&ghost, "p-gone")?;
+    accepted(&doc(&format!("[{}, {}]", page("p-a", "null"), page("p-b", "\"p-a\"")), "[]"))
 }
 
-/// A code block must carry its `text` and no `html`; a code block with the text alone is accepted.
+/// A page that stands before its parent in the document is refused in both arrays the seed creates from —
+/// the standing pages and a trash entry — beside the same document with the parent first.
 ///
-/// Mutation this catches: the two arms collapsed — a code block fed `html` would store markup inside the
-/// plain-text escaping, and one with neither would store an empty block the dataset never said was empty.
+/// Mutation this catches: the order check dropped — the run asks the tree for a child before it has made the
+/// parent, and either stops mid-seed or hangs the page where nothing was meant to be.
 #[test]
-fn a_code_block_without_its_text_alone_is_refused_beside_one_with_it() -> erris::Result<()> {
-    refused(&one_block(r#"{"type": "code"}"#), "text alone")?;
-    refused(&one_block(r#"{"type": "code", "text": "x", "html": "<b>x</b>"}"#), "text alone")?;
-    accepted(&one_block(r#"{"type": "code", "text": "x"}"#))
-}
-
-/// A text type must carry its `html` and no `text`; the same block with `html` alone is accepted.
-///
-/// Mutation this catches: the check reading only for `html` and missing `text` — the seed would drop the
-/// text a JSON author put in the only field the editor will read.
-#[test]
-fn a_text_block_without_its_html_alone_is_refused_beside_one_with_it() -> erris::Result<()> {
-    refused(&one_block(r#"{"type": "p"}"#), "inline HTML")?;
-    refused(&one_block(r#"{"type": "h2", "html": "x", "text": "y"}"#), "inline HTML")?;
-    accepted(&one_block(r#"{"type": "quote", "html": "x"}"#))
-}
-
-/// A divider carries neither `html` nor `text`; the bare divider is accepted.
-///
-/// Mutation this catches: dividers fed like the text types — a divider with content would seed a block
-/// that shows text the editor says it cannot show.
-#[test]
-fn a_divider_with_content_is_refused_beside_a_bare_one() -> erris::Result<()> {
-    refused(&one_block(r#"{"type": "divider", "html": "x"}"#), "divider with content")?;
-    refused(&one_block(r#"{"type": "divider", "text": "x"}"#), "divider with content")?;
-    accepted(&one_block(r#"{"type": "divider"}"#))
-}
-
-/// A colour outside the editor's nine — even dressed as `_bg` twice — is refused; a colour name and its
-/// `_bg` form are accepted.
-///
-/// Mutation this catches: the `_bg` suffix accepted on any word, or the list dropped — the editor reads
-/// an unknown colour as none and the seeded colour silently disappears.
-#[test]
-fn a_colour_outside_the_nine_is_refused_beside_the_nine_and_their_bg() -> erris::Result<()> {
-    refused(&one_block(r#"{"type": "p", "html": "x", "color": "rainbow"}"#), "rainbow")?;
-    refused(&one_block(r#"{"type": "p", "html": "x", "color": "blue_bg_bg"}"#), "blue_bg_bg")?;
-    refused(&one_block(r#"{"type": "p", "html": "x", "color": "bg"}"#), "`bg`")?;
-    accepted(&one_block(r#"{"type": "p", "html": "x", "color": "blue"}"#))?;
-    accepted(&one_block(r#"{"type": "p", "html": "x", "color": "yellow_bg"}"#))
-}
-
-/// A trashed page with children is refused; the trashed leaf is accepted.
-///
-/// Mutation this catches: the leaf rule dropped — the seed would hide a subtree under a trashed parent
-/// and the tree would show none of it with no way the demo says to bring it back.
-#[test]
-fn a_trashed_page_with_children_is_refused_beside_a_trashed_leaf() -> erris::Result<()> {
-    let with_child = dataset_with(
-        MEMBERS,
-        r#"[{"title": "T", "author": "dev", "trashed": true, "children": [{"title": "C", "author": "dev"}]}]"#,
+fn a_child_before_its_parent_is_refused_beside_the_order_the_seed_creates_in() -> erris::Result<()> {
+    let backwards = doc(&format!("[{}, {}]", page("p-b", "\"p-a\""), page("p-a", "null")), "[]");
+    refused(&backwards, "stands before its parent")?;
+    let in_trash = doc(
+        &one("p-a", "null"),
+        &trash("p-x", "p-a", &format!("[{}, {}]", page("p-y", "\"p-x\""), page("p-x", "null"))),
     );
-    refused(&with_child, "children")?;
-    let leaf = dataset_with(MEMBERS, r#"[{"title": "T", "author": "dev", "trashed": true}]"#);
-    accepted(&leaf)
+    refused(&in_trash, "stands before")?;
+    let ordered = doc(
+        &one("p-a", "null"),
+        &trash("p-x", "p-a", &format!("[{}, {}]", page("p-x", "null"), page("p-y", "\"p-x\""))),
+    );
+    accepted(&ordered)
 }
 
-/// A field the dataset types do not carry is refused, wherever it stands — beside the same JSON
-/// without it.
+/// A trash entry that does not hold its own root is refused; the entry that holds it is accepted.
 ///
-/// Mutation this catches: `deny_unknown_fields` dropped — a misspelt field (`tilte`) would read as its
-/// default and the seed would write a page nobody described.
+/// Mutation this catches: the root check dropped — the entry's pages are created and nothing is ever marked,
+/// so the seed leaves the deleted page standing in the tree.
 #[test]
-fn an_unknown_field_is_refused_beside_the_same_json_without_it() -> erris::Result<()> {
-    let misspelt = dataset_with(MEMBERS, r#"[{"tilte": "T", "author": "dev"}]"#);
-    refused(&misspelt, "reading the demo dataset")?;
-    let block_field = one_block(r#"{"type": "p", "html": "x", "checked": false, "cheked": false}"#);
-    refused(&block_field, "reading the demo dataset")?;
-    accepted(&dataset_with(MEMBERS, r#"[{"title": "T", "author": "dev"}]"#))
+fn a_trash_entry_without_its_root_is_refused_beside_one_that_holds_it() -> erris::Result<()> {
+    let headless = doc(&one("p-a", "null"), &trash("p-gone", "p-a", &format!("[{}]", page("p-x", "null"))));
+    refused(&headless, "holds no such page")?;
+    accepted(&doc(&one("p-a", "null"), &trash("p-x", "p-a", &format!("[{}]", page("p-x", "null")))))
+}
+
+/// The marker page — the first top-level page — sent to the trash is refused; the same document with the
+/// marker standing is accepted.
+///
+/// Mutation this catches: this check dropped — a trashed marker answers to no title in the tree, so the
+/// marker check never fires and every further run plants another copy of the whole demo.
+#[test]
+fn a_trashed_marker_is_refused_beside_a_standing_one() -> erris::Result<()> {
+    let trashed = doc(
+        &format!("[{}, {}]", page("p-a", "null"), page("p-b", "\"p-a\"")),
+        &trash("p-a", "null", &one("p-a", "null")),
+    );
+    refused(&trashed, "is in the trash")?;
+    let standing = doc(
+        &format!("[{}, {}]", page("p-a", "null"), page("p-c", "null")),
+        &trash("p-b", "p-a", &one("p-b", "\"p-a\"")),
+    );
+    accepted(&standing)
+}
+
+/// A page with no id at all is refused by the read itself, beside the same page carrying one.
+///
+/// Mutation this catches: the id made optional — a page the seed cannot name, cannot hang a child under and
+/// cannot link to, would be created and unreachable.
+#[test]
+fn a_page_without_an_id_is_refused_beside_one_that_carries_it() -> erris::Result<()> {
+    let nameless = doc(r#"[{"title": "T", "blocks": []}]"#, "[]");
+    refused(&nameless, "reading offidia's demo document")?;
+    accepted(&doc(&one("p-a", "null"), "[]"))
+}
+
+/// The document's shape is read as far as Titus stores it and no further: fields the seed has no place for
+/// (`cover`, `fav`, `tpl`) ride along without a refusal, and a page whose `blocks` are absent reads as one
+/// with none.
+///
+/// Mutation this catches: `deny_unknown_fields` added — offidia's format carries much the seed ignores, so
+/// the whole document would be refused; `blocks` made required — an empty page would fail the read.
+#[test]
+fn offidias_extra_fields_are_read_and_left_alone() -> erris::Result<()> {
+    let json = doc(r#"[{"id": "p-a", "title": "A", "cover": "asset:img", "fav": true, "tpl": "x", "db": null}]"#, "[]");
+    let demo: Demo = be::ok!(parse(&json), "offidia's extra fields are nobody's business")?;
+    let first = be::some!(demo.pages.first(), "the page read")?;
+    be::sure!(first.blocks.is_empty(), "and a page with no `blocks` is a page with none")?;
+    be::sure!(first.db.is_none(), "a `db` that is null is not a database")?;
+    Ok(())
 }
