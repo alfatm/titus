@@ -300,7 +300,16 @@
 	"format_strike": "Зачёркнутый ({key})",
 	"format_code": "Код ({key})",
 	"format_highlight": "Выделение цветом ({key})",
+	"format_link": "Ссылка ({key})",
 	"format_color": "Цвет текста и фона",
+
+	"link_placeholder": "Вставьте или введите ссылку — пусто уберёт её",
+	"link_apply": "Применить",
+	"link_unsafe": "Этот адрес не может быть ссылкой",
+	"link_open": "Открыть",
+	"link_edit": "Изменить",
+	"link_remove": "Убрать",
+	"link_card": "Ссылка",
 
 	"page_status_connecting": "Подключение…",
 	"page_status_saved": "Сохранено",

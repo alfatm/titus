@@ -1,8 +1,9 @@
 // The format bar over a selection (offidia's ui-format-toolbar.js): when it shows and where it
 // stands (`update` and `place`, offidia's `updateFmt` :43-51 and :84-88), and the actions its
 // buttons run. `FormatBar.svelte` is the bar itself, mounted once by `PageEditor` unless the editor
-// is readonly. `linkOpen` is the field the LK1 lane's link input keeps — while it stands the bar
-// hides (offidia's `fmtLink` check, :44) — and this lane never sets it.
+// is readonly. `linkOpen` is the field the link input stands under (offidia's `fmtLink` check, :44):
+// while it does the bar keeps its place over the selection and shows the address field instead of
+// its buttons; `startLink` raises it and `finishLink` / `cancelLink` put it down.
 
 import { planTurn, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
@@ -12,12 +13,16 @@ import { colorEntries } from './color';
 import { applyInlineColor } from './inline-color';
 import { kindOf } from './kinds';
 import type { SlashKind } from './kinds';
+import { applyLink, linkAt, removeLink } from './link';
 import type { PageModel } from './model/page';
 import type { PageUndo, Restore } from './model/undo';
 import { CAPTIONED, TEXT_TYPES } from './model/schema';
+import { safeHref } from './model/sanitize';
 import type { EditorNav } from './nav';
+import * as m from '#lib/paraglide/messages.js';
 import { openMenu } from '#lib/ui/menu-state.svelte';
-import { insideTag, toggleInline } from './assist';
+import { toast } from '#lib/ui/toast.svelte';
+import { insideTag, rangeOf, toggleInline } from './assist';
 import type { AssistCtx } from './assist';
 
 /** What the bar needs from its editor: the page, its undo, the nav, and the column the blocks stand
@@ -49,20 +54,31 @@ class FormatBar {
 	code = $state(false);
 	mark = $state(false);
 	colored = $state(false);
+	link = $state(false);
 	/** Where the bar stands, once `place` has measured it. */
 	left = $state(0);
 	top = $state(0);
 	/** The selection's box at the last recompute, in viewport coordinates; `place` centres over it. */
 	anchor = $state.raw<DOMRect | null>(null);
-	/** Whether the link input stands (offidia's `fmtLink`): LK1's field, always false in this lane. */
-	linkOpen = false;
+	/** Whether the link input stands (offidia's `fmtLink`, :44): while it does, the bar keeps its
+	 * place over the selection and shows the address field instead of its buttons. */
+	linkOpen = $state(false);
+	/** What the standing field works on — plain fields, read only while `linkOpen` stands: the
+	 * block's plain-text range, the link around its start, and the href the field starts with. */
+	linkFrom = 0;
+	linkTo = 0;
+	linkTag: HTMLAnchorElement | null = null;
+	linkHref = '';
 
 	/** offidia's `updateFmt` (:43-51): show only over a real selection whose both ends sit inside one
 	 * rich-text or captioned block's editable of this editor, with a box to stand over; hide
 	 * otherwise. The title has no `.txt` and a code block is no text type, so neither ever qualifies. */
 	update(host: BarHost): void {
 		const sel = document.getSelection();
-		if (this.linkOpen || sel === null || sel.rangeCount === 0 || sel.isCollapsed) return this.hide();
+		// A standing input keeps the bar exactly where it stands (offidia's `fmtLink` check, :44):
+		// the caret sits in the field now, so there is nothing to recompute and nothing to hide.
+		if (this.linkOpen) return;
+		if (sel === null || sel.rangeCount === 0 || sel.isCollapsed) return this.hide();
 		const r = sel.getRangeAt(0);
 		const n = r.commonAncestorContainer;
 		const txt = (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest<HTMLDivElement>('.txt') ?? null;
@@ -85,6 +101,7 @@ class FormatBar {
 		this.code = insideTag(txt, 'code') !== null;
 		this.mark = insideTag(txt, 'mark') !== null;
 		this.colored = insideTag(txt, 'span[data-color]') !== null;
+		this.link = insideTag(txt, 'a') !== null;
 		this.visible = true;
 	}
 
@@ -95,12 +112,15 @@ class FormatBar {
 		this.anchor = null;
 	}
 
-	/** Forget the last selection: the state is module-wide, so a fresh editor starts with no bar. */
+	/** Forget the last selection: the state is module-wide, so a fresh editor starts with no bar —
+	 * and no link input standing over the old one. */
 	clear(): void {
 		this.hide();
 		this.id = '';
 		this.kind = undefined;
 		this.turnable = false;
+		this.linkOpen = false;
+		this.linkTag = null;
 	}
 
 	/** offidia's placement (:84-88): centred over the selection's box, 8 px above it, below it when
@@ -164,4 +184,99 @@ export function openColorMenu(host: BarHost, anchor: HTMLElement): void {
 	const ctx = barCtx(host);
 	if (ctx === null) return;
 	openMenu(anchor, colorEntries((color) => applyInlineColor(ctx, color)), { keyboard: true });
+}
+
+/** Put the selection back over the plain-text characters `from..to` of the bar's editable (offidia's
+ * `back`, :100). */
+function putBack(el: HTMLElement, from: number, to: number): void {
+	const sel = document.getSelection();
+	if (sel === null) return;
+	sel.removeAllRanges();
+	sel.addRange(rangeOf(el, from, to));
+}
+
+/**
+ * offidia's `startLink` (:90-119): stand the bar's address field over the selection. With a
+ * non-collapsed selection in a rich-text or captioned block of this editor, remember the block, the
+ * selection's plain-text range and the link around its start (if any); with a collapsed caret inside
+ * a link, the link's characters are selected first and the same happens. Nothing otherwise. The bar
+ * stands over the selection as it already stood; `linkOpen` keeps it there (offidia's `fmtLink`).
+ */
+export function startLink(host: BarHost): boolean {
+	const sel = document.getSelection();
+	if (sel === null || sel.rangeCount === 0 || host.blocks === null) return false;
+	let r = sel.getRangeAt(0);
+	const n = r.startContainer;
+	const e = n.nodeType === 1 ? (n as Element) : n.parentElement;
+	const txt = e?.closest<HTMLDivElement>('.txt') ?? null;
+	if (txt === null || !host.blocks.contains(txt)) return false;
+	const id = txt.closest('.blk')?.getAttribute('data-id') ?? '';
+	const view = host.model.block(id);
+	if (view === undefined || view.type === 'code' || (!TEXT_TYPES.has(view.type) && !CAPTIONED.has(view.type)))
+		return false;
+	const link = linkAt(txt);
+	if (r.collapsed) {
+		if (link === null) return false; // a bare caret outside a link: nothing to ask an address for
+		const over = document.createRange();
+		over.selectNodeContents(link);
+		if (over.toString() === '') return false; // a link with no characters of its own
+		sel.removeAllRanges();
+		sel.addRange(over);
+		r = sel.getRangeAt(0);
+	}
+	const pre = document.createRange();
+	pre.selectNodeContents(txt);
+	pre.setEnd(r.startContainer, r.startOffset);
+	const from = pre.toString().length;
+	pre.setEnd(r.endContainer, r.endOffset);
+	const to = pre.toString().length;
+	if (to <= from) return false;
+	bar.id = id;
+	bar.el = txt;
+	bar.linkFrom = from;
+	bar.linkTo = to;
+	bar.linkTag = link;
+	bar.linkHref = link?.getAttribute('href') ?? '';
+	bar.link = link !== null;
+	bar.anchor = r.getBoundingClientRect();
+	bar.visible = true;
+	bar.linkOpen = true;
+	return true;
+}
+
+/**
+ * Enter or *Apply* on the standing field (offidia's `apply`, :101-110): an empty address removes the
+ * remembered link; anything else `applyLink`s the range. An address `safeHref` refuses is answered
+ * with the word *That address cannot be a link* and the field stays as it stood. The selection goes
+ * back over the same characters and the bar recomputes.
+ */
+export function finishLink(host: BarHost, raw: string): void {
+	const el = bar.el;
+	const ctx = barCtx(host);
+	if (el === null || ctx === null) {
+		bar.linkOpen = false;
+		return;
+	}
+	const value = raw.trim();
+	if (value === '') {
+		const a = bar.linkTag;
+		if (a !== null && el.contains(a)) removeLink(ctx, a);
+	} else if (!applyLink(ctx, bar.linkFrom, bar.linkTo, value) && safeHref(value) === undefined) {
+		toast(m.link_unsafe());
+		return; // the field keeps its place and its text
+	}
+	bar.linkOpen = false;
+	bar.linkTag = null;
+	putBack(el, bar.linkFrom, bar.linkTo);
+	bar.update(host);
+}
+
+/** Escape on the standing field (offidia's `Escape`, :112): the field goes, the selection goes back,
+ * nothing changed. */
+export function cancelLink(host: BarHost): void {
+	const el = bar.el;
+	bar.linkOpen = false;
+	bar.linkTag = null;
+	if (el !== null) putBack(el, bar.linkFrom, bar.linkTo);
+	bar.update(host);
 }

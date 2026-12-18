@@ -1,17 +1,28 @@
 <!--
 	The format bar over a selection (offidia's ui-format-toolbar.js), mounted once by `PageEditor`
-	unless the editor is readonly: *Turn into* ▾ over a rich-text block, then B, I, U, S, Code and
-	Highlight, then *Colour* ▾ — a `mousedown` on the bar is prevented so the selection stays, and
-	every button acts on `click`. The state, the recompute and the actions are `format-bar.svelte.ts`.
+	unless the editor is readonly: *Turn into* ▾ over a rich-text block, then B, I, U, S, Code,
+	Highlight and Link, then *Colour* ▾ — a `mousedown` on the bar is prevented so the selection stays,
+	and every button acts on `click`. While the link input stands (`bar.linkOpen`) the bar keeps its
+	place and shows the address field and *Apply* instead of its buttons. The state, the recompute and
+	the actions are `format-bar.svelte.ts`.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 
-	import { ChevronDown, Code, Highlighter } from '@lucide/svelte';
+	import { ChevronDown, Code, Highlighter, Link } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
-	import { bar, openColorMenu, openTurnMenu, runInlineToggle, runWordCommand } from './format-bar.svelte';
+	import {
+		bar,
+		cancelLink,
+		finishLink,
+		openColorMenu,
+		openTurnMenu,
+		runInlineToggle,
+		runWordCommand,
+		startLink
+	} from './format-bar.svelte';
 	import type { BarHost } from './format-bar.svelte';
 	import { TURN_ITEMS } from './kinds';
 	import type { PageModel } from './model/page';
@@ -50,6 +61,33 @@
 
 	/** The turn button's face: the current kind's label (offidia's `kind.label`, :69). */
 	const turnLabel = $derived(TURN_ITEMS.find((item) => item.kind === bar.kind)?.label() ?? m.format_turn_into());
+
+	let linkInput = $state<HTMLInputElement | null>(null);
+
+	/** The address field mounts prefilled and focused (offidia's `input.value` / `input.focus()`,
+	 * :102 and :118); the bar's own `onmousedown` guard keeps the block's selection while it is used. */
+	function linkField(el: HTMLInputElement): void {
+		el.value = bar.linkHref;
+		el.focus();
+	}
+
+	/** Enter or *Apply* (offidia's `apply`, :101): the field's text is the address, empty removes. */
+	function applyLinkField(): void {
+		finishLink(host(), linkInput?.value ?? '');
+	}
+
+	/** The field's own keys (offidia's `keydown`, :111-114): Enter applies, Escape puts the field
+	 * down and the selection back. */
+	function linkKeydown(event: KeyboardEvent): void {
+		if (event.isComposing) return;
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			applyLinkField();
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			cancelLink(host());
+		}
+	}
 </script>
 
 {#if bar.visible}
@@ -62,77 +100,97 @@
 		style="left:{bar.left}px; top:{bar.top}px"
 		onmousedown={(event) => event.preventDefault()}
 	>
-		{#if bar.turnable}
+		{#if bar.linkOpen}
+			<input
+				data-fmt="link-input"
+				type="text"
+				spellcheck="false"
+				placeholder={m.link_placeholder()}
+				bind:this={linkInput}
+				use:linkField
+				onkeydown={linkKeydown}
+			/>
+			<button type="button" data-fmt="link-apply" onclick={applyLinkField}>{m.link_apply()}</button>
+		{:else}
+			{#if bar.turnable}
+				<button
+					type="button"
+					class="turn"
+					data-fmt="turn"
+					title={m.format_turn_into()}
+					onclick={(event) => openTurnMenu(host(), event.currentTarget)}
+				>
+					{turnLabel}
+					<ChevronDown size={13} />
+				</button>
+				<span class="sep"></span>
+			{/if}
 			<button
 				type="button"
-				class="turn"
-				data-fmt="turn"
-				title={m.format_turn_into()}
-				onclick={(event) => openTurnMenu(host(), event.currentTarget)}
+				data-fmt="bold"
+				class="bold"
+				title={m.format_bold({ key: key('Ctrl+B') })}
+				aria-pressed={bar.bold}
+				onclick={() => runWordCommand(host(), 'bold')}
+			>B</button>
+			<button
+				type="button"
+				data-fmt="italic"
+				class="italic"
+				title={m.format_italic({ key: key('Ctrl+I') })}
+				aria-pressed={bar.italic}
+				onclick={() => runWordCommand(host(), 'italic')}
+			>I</button>
+			<button
+				type="button"
+				data-fmt="underline"
+				class="underline"
+				title={m.format_underline({ key: key('Ctrl+U') })}
+				aria-pressed={bar.underline}
+				onclick={() => runWordCommand(host(), 'underline')}
+			>U</button>
+			<button
+				type="button"
+				data-fmt="strike"
+				class="strike"
+				title={m.format_strike({ key: key('Ctrl+Shift+S') })}
+				aria-pressed={bar.strike}
+				onclick={() => runInlineToggle(host(), 's')}
+			>S</button>
+			<button
+				type="button"
+				data-fmt="code"
+				title={m.format_code({ key: key('Ctrl+E') })}
+				aria-pressed={bar.code}
+				onclick={() => runInlineToggle(host(), 'code')}
+			><Code size={14} /></button>
+			<button
+				type="button"
+				data-fmt="highlight"
+				title={m.format_highlight({ key: key('Ctrl+Shift+H') })}
+				aria-pressed={bar.mark}
+				onclick={() => runInlineToggle(host(), 'mark')}
+			><Highlighter size={14} /></button>
+			<button
+				type="button"
+				data-fmt="link"
+				title={m.format_link({ key: key('Ctrl+K') })}
+				aria-pressed={bar.link}
+				onclick={() => startLink(host())}
+			><Link size={14} /></button>
+			<span class="sep"></span>
+			<button
+				type="button"
+				data-fmt="color"
+				class="color"
+				title={m.format_color()}
+				aria-pressed={bar.colored}
+				onclick={(event) => openColorMenu(host(), event.currentTarget)}
 			>
-				{turnLabel}
+				A
 				<ChevronDown size={13} />
 			</button>
-			<span class="sep"></span>
 		{/if}
-		<button
-			type="button"
-			data-fmt="bold"
-			class="bold"
-			title={m.format_bold({ key: key('Ctrl+B') })}
-			aria-pressed={bar.bold}
-			onclick={() => runWordCommand(host(), 'bold')}
-		>B</button>
-		<button
-			type="button"
-			data-fmt="italic"
-			class="italic"
-			title={m.format_italic({ key: key('Ctrl+I') })}
-			aria-pressed={bar.italic}
-			onclick={() => runWordCommand(host(), 'italic')}
-		>I</button>
-		<button
-			type="button"
-			data-fmt="underline"
-			class="underline"
-			title={m.format_underline({ key: key('Ctrl+U') })}
-			aria-pressed={bar.underline}
-			onclick={() => runWordCommand(host(), 'underline')}
-		>U</button>
-		<button
-			type="button"
-			data-fmt="strike"
-			class="strike"
-			title={m.format_strike({ key: key('Ctrl+Shift+S') })}
-			aria-pressed={bar.strike}
-			onclick={() => runInlineToggle(host(), 's')}
-		>S</button>
-		<button
-			type="button"
-			data-fmt="code"
-			title={m.format_code({ key: key('Ctrl+E') })}
-			aria-pressed={bar.code}
-			onclick={() => runInlineToggle(host(), 'code')}
-		><Code size={14} /></button>
-		<button
-			type="button"
-			data-fmt="highlight"
-			title={m.format_highlight({ key: key('Ctrl+Shift+H') })}
-			aria-pressed={bar.mark}
-			onclick={() => runInlineToggle(host(), 'mark')}
-		><Highlighter size={14} /></button>
-		<span class="sep"></span>
-		<button
-			type="button"
-			data-fmt="color"
-			class="color"
-			title={m.format_color()}
-			aria-pressed={bar.colored}
-			onclick={(event) => openColorMenu(host(), event.currentTarget)}
-		>
-			A
-			<ChevronDown size={13} />
-		</button>
 	</div>
 {/if}
 
@@ -173,6 +231,18 @@
 
 	.fmtbar button[aria-pressed='true'] {
 		background: var(--sel);
+	}
+
+	/* the link's address field, in the bar's own shape (offidia builds it as the bar's only child) */
+	.fmtbar input {
+		font: inherit;
+		font-size: 13px;
+		color: var(--fg);
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		padding: 4px 6px;
+		width: 260px;
 	}
 
 	.fmtbar .bold {

@@ -300,7 +300,16 @@
 	"format_strike": "Strikethrough ({key})",
 	"format_code": "Code ({key})",
 	"format_highlight": "Highlight ({key})",
+	"format_link": "Link ({key})",
 	"format_color": "Text and background color",
+
+	"link_placeholder": "Paste or type a link — empty removes it",
+	"link_apply": "Apply",
+	"link_unsafe": "That address cannot be a link",
+	"link_open": "Open",
+	"link_edit": "Edit",
+	"link_remove": "Remove",
+	"link_card": "Link",
 
 	"page_status_connecting": "Connecting…",
 	"page_status_saved": "Saved",

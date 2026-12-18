@@ -422,3 +422,22 @@ undone like typing; a second text field would need all of that built again.
 
 **Rejected:** a `caption` field of its own (offidia's): a second shared text per block, copied by hand everywhere a
 block is copied; plain text (AFFiNE's): Notion and offidia format captions.
+
+## D-027. A link opens from its card or with Ctrl+click (2026-12-18)
+
+**Decision:** Owner decision.
+
+| What you do | What you see |
+|---|---|
+| A plain click on a link | the caret where it was put, and the card under the link: *Open*, *Edit*, *Remove* |
+| A Ctrl/⌘+click on a link | it opens at once |
+| A page mention | it opens in this tab; any other link opens in a new tab |
+| A Ctrl/⌘+K, or the bar's *Link* button | the address field |
+| An empty address | removes the link |
+| An address the sanitiser refuses | refused with a word |
+
+**Why:** a page is always open for editing (D-015), so a plain click must keep placing the caret; the card is the
+door a mouse finds.
+
+**Rejected:** offidia's edit-mode rule alone (Ctrl+click only: nobody finds it), Notion's click-opens (the caret can
+no longer be put inside a link by mouse).
