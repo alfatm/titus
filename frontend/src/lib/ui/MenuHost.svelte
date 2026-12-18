@@ -243,7 +243,8 @@
 {#snippet rowBody(item: MenuItemData)}
 	{@const icon = item.icon}
 	{#if typeof icon === 'string'}
-		<span class="ic" aria-hidden="true">{icon}</span>
+		<!-- The style rides an inner span, so a colour swatch's ground hugs the mark instead of the whole icon box. -->
+		<span class="ic" aria-hidden="true"><span style={item.iconStyle}>{icon}</span></span>
 	{:else if icon !== undefined}
 		{@const Icon = icon}
 		<span class="ic" aria-hidden="true"><Icon size={18} /></span>

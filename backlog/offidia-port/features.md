@@ -66,7 +66,7 @@ stores every edit with its author and time, and nothing reads it back yet.
 | callout | view-page.js, ui-page-menu.js | ~20 | partial: icon shown (💡); no picker to change it | no |
 | code | block-code.js, code-highlight.js | 64+168 | partial: editing is done. Missing: syntax highlighting, the language menu (the button is inert), copy, caption, wrap toggle | no |
 | divider | view-page.js | core | done | no |
-| block colour (text and background) | ui-color.js | 113 | missing: the `color` field is in the schema, but nothing renders it or sets it | no |
+| block colour (text and background) | ui-color.js | 113 | partial: drawn, and set from the slash menu; the block menu's Color comes with lane 3 | no |
 | sub-page block | view-page.js, ui-slash.js | ~40 | missing: hint row only | no (`create` exists; the title comes from the tree) |
 | page link block | mention-page.js | part of 106 | missing | no |
 | image (v1) | block-image.js, block-image-tools.js, drop-files.js | 119+179+50 | missing: hint row only (the model has src, width, align) | yes: upload, S3 assets, serving |
@@ -94,7 +94,7 @@ editor-keys inventory.
 | menu | offidia file(s) | lines | what it holds in offidia | Titus status | server? |
 |---|---|---|---|---|---|
 | menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys, a keyboard mode that leaves the caret in the editor, a refill in place, No results); popover, dialog, custom select and date inputs missing | no |
-| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | partial: Basic blocks and toggle headings, filtering, keys; colours, ranking, block actions, media, sub-page and page link missing | sub-page: no |
+| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | partial: Basic blocks, toggle headings and colours, ranked filtering, keys; block actions, media, sub-page and page link missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | missing | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | missing | Move to and Turn into page: yes (they write into another page's document) |
 | format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | missing | no |

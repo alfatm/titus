@@ -6,7 +6,7 @@
  * mutation it catches.
  */
 import { userEvent } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
@@ -342,16 +342,16 @@ describe('the slash menu', () => {
 			new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'he', isComposing: true })
 		);
 		await tick();
-		// Six heading rows — and To-do list between them: its keyword `checkbox` holds `he`, and the
-		// match is a substring of the label and the words joined (ui-slash.js:60).
+		// Ranked: the six heading rows first (their label, or a word of it, starts with `he`), then
+		// To-do list — its keyword `checkbox` holds `he`, a substring of the label and the words joined.
 		await expect.poll(rowLabels).toEqual([
 			'Heading 1',
 			'Heading 2',
 			'Heading 3',
-			'To-do list',
 			'Toggle heading 1',
 			'Toggle heading 2',
-			'Toggle heading 3'
+			'Toggle heading 3',
+			'To-do list'
 		]);
 		el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, isComposing: true }));
 		await tick();
@@ -484,5 +484,53 @@ describe('the slash menu', () => {
 		ed.undo.destroy();
 		ed.doc.destroy();
 		ed.container.remove();
+	});
+
+	describe('colour rows', () => {
+		it('a colour pick cuts `/query` and colours the block in one step, the caret back where the `/` was', async () => {
+			// Mutation caught: the cut and the colour in two steps; the caret not put back at the `/`.
+			let a = '';
+			const ed = setup((model) => {
+				[a] = model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
+			});
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 2);
+			await user.keyboard(' /red');
+			await opened();
+			await user.keyboard('{Enter}');
+			await tick();
+			expect(ed.model.block(a)?.color).toBe('red');
+			expect(shape(ed.model)).toEqual([['p', 'ab ', 0]]);
+			expect(caretState()).toEqual([a, 3]);
+			await user.keyboard('{Control>}z{/Control}');
+			await vi.waitFor(() => expect(shape(ed.model)).toEqual([['p', 'ab /red', 0]]));
+			expect(ed.model.block(a)?.color).toBeUndefined();
+			expect(caretState()).toEqual([a, 7]);
+		});
+
+		it('a background name gives `x_bg` and keeps the type; Default clears a colour set before', async () => {
+			// Mutation caught: the background value; Default not clearing.
+			const { ed, user, a } = await emptyP();
+			await user.keyboard('/blue background');
+			await opened();
+			await user.keyboard('{Enter}');
+			await tick();
+			expect(ed.model.block(a)?.color).toBe('blue_bg');
+			expect(ed.model.block(a)?.type).toBe('p');
+
+			let b = '';
+			const second = setup((model) => {
+				[b] = model.insert({}, [{ type: 'p', html: 'red', indent: 0, color: 'red' }]);
+			});
+			const user2 = userEvent.setup();
+			await tick();
+			await focusAt(user2, second.txt(b), 3);
+			await user2.keyboard(' /default');
+			await opened();
+			await user2.keyboard('{Enter}');
+			await tick();
+			expect(second.model.block(b)?.color).toBeUndefined();
+		});
 	});
 });
