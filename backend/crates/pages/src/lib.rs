@@ -21,6 +21,9 @@ pub mod assets;
 mod assets_db_tests;
 #[cfg(test)]
 mod db_tests;
+pub mod favorites;
+#[cfg(test)]
+mod favorites_db_tests;
 pub mod recent;
 #[cfg(test)]
 mod recent_db_tests;
@@ -354,7 +357,7 @@ async fn lock_tree(conn: &mut PgConnection) -> erris::Result<()> {
 
 /// A key between `before` and `after`, the position refusal carried as the typed [`position::PositionError`]
 /// inside the report.
-fn key_between(before: Option<&str>, after: Option<&str>) -> erris::Result<String> {
+pub(crate) fn key_between(before: Option<&str>, after: Option<&str>) -> erris::Result<String> {
     match position::key_between(before, after) {
         std::result::Result::Ok(key) => Ok(key),
         std::result::Result::Err(err) => Err(err.into()),
@@ -447,7 +450,7 @@ async fn standing_on(conn: &mut PgConnection, id: PageId) -> erris::Result<Stand
 /// — a page buried under a marked ancestor is as out of reach as one marked itself, and the trash hides a
 /// page from every operation but `restore` and `get`. The tree's own writes answer this per transaction;
 /// [`standing`] is the same question asked of the pool.
-async fn ensure_standing(conn: &mut PgConnection, id: PageId) -> erris::Result<()> {
+pub(crate) async fn ensure_standing(conn: &mut PgConnection, id: PageId) -> erris::Result<()> {
     let standing = standing_on(conn, id).await?;
     match standing {
         Standing::Open => Ok(()),

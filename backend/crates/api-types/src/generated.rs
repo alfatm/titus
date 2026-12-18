@@ -114,6 +114,25 @@ impl ::treat::rpc::RuntimeCodes for ErrorCode {
     const INTERNAL_ERROR: Self = Self::internal_error;
 }
 
+/// How to mark or unmark a favourite.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct FavoriteSetInput {
+    /// The page.
+    pub page_id: uuid::Uuid,
+    /// True marks it, false unmarks it.
+    pub favorite: bool,
+}
+
+/// How to move a favourite.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct FavoriteSetPlaceInput {
+    /// The favourite to move.
+    pub page_id: uuid::Uuid,
+    /// The favourite to stand behind; absent means first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+}
+
 /// What the install answers about itself.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct InstanceInfo {
@@ -497,6 +516,30 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `FavoritesService.list` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    FavoritesServiceListCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `FavoritesService.set` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    FavoritesServiceSetCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `FavoritesService.setPlace` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    FavoritesServiceSetPlaceCodes := {
+        #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `HistoryService.get` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -692,6 +735,20 @@ pub mod operations {
             auth: Auth::Public,
         },
         Operation {
+            id: "favoritesservice_setplace",
+            method: "POST",
+            path: "/v1/api/pages/favorite/place/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "favoritesservice_list",
+            method: "POST",
+            path: "/v1/api/pages/favorites",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
             id: "pagesservice_createblocks",
             method: "POST",
             path: "/v1/api/pages/page/blocks/create",
@@ -709,6 +766,13 @@ pub mod operations {
             id: "pagesservice_delete",
             method: "POST",
             path: "/v1/api/pages/page/delete",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "favoritesservice_set",
+            method: "POST",
+            path: "/v1/api/pages/page/favorite/set",
             kind: Kind::Mutation,
             auth: Auth::Session,
         },

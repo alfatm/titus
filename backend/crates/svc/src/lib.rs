@@ -30,6 +30,9 @@ mod collab_route;
 #[cfg(test)]
 mod collab_route_db_tests;
 mod cookies;
+mod favorites;
+#[cfg(test)]
+mod favorites_db_tests;
 mod history;
 #[cfg(test)]
 mod history_db_tests;
@@ -57,6 +60,7 @@ pub use collab_route::{SocketTimings, drain_sockets};
 pub use cookies::Cookies;
 use generated_api::generated::{
     asset_service_router,
+    favorites_service_router,
     history_service_router,
     instance_service_router,
     pages_service_router,
@@ -109,6 +113,7 @@ pub fn router(state: State) -> Router {
         .merge(pages_service_router(pages::Pages::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(history_service_router(history::History::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
+        .merge(favorites_service_router(favorites::Favorites::new(state.pool.clone())))
         .merge(session_service_router(session::Session))
         .merge(asset_service_router(assets::AssetsApi::new(
             state.pool.clone(),

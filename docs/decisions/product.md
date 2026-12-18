@@ -156,7 +156,7 @@ members on one server.
 
 | What | In Titus |
 |---|---|
-| Favorites | each member's own, kept on the server, the same on every device |
+| Favorites | each member's own, kept on the server, the same on every device, in the member's own order: a page marked goes to the end, and the member reorders by drag; a page in the trash, or under one, is left out and keeps its seat, returning there when restored; a trashed page cannot be marked, only unmarked |
 | Recent | each member's own, kept on the server, the same on every device: a page goes to the front of the list each time the member opens it; a page in the trash, or under one, is left out, and returns to its place when restored |
 | Library | in the first version, as in offidia |
 | View mode and "Done" | none: a page is always open for editing |
