@@ -34,6 +34,8 @@ function page(): {
 	const undo = new PageUndo(model);
 	const nav: EditorNav = {
 		pageId: 'P',
+		ops: null,
+		alive: () => true,
 		neighbor: (id, dir) => {
 			const order = model.blocks();
 			const i = order.findIndex((b) => b.id === id);

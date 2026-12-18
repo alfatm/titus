@@ -905,3 +905,78 @@ describe('icon', () => {
 		expect(updates).toBe(1);
 	});
 });
+
+describe('blockData', () => {
+	it('takes the block with its whole subtree, rebases the depths, reads the stored text and the view’s fields, takes an id inside another’s subtree once, and nothing for an absent id', () => {
+		// Mutations caught: the subtree missed; the depths not rebased; a head counted twice;
+		// the text read through the sanitiser (a code block's `&lt;` decoded, an html block's rewritten).
+		const { doc, model } = freshPage();
+		const [a, b, c, d] = model.insert({}, [
+			{ type: 'p', indent: 1, html: 'A' },
+			{ type: 'h2', indent: 2, html: 'B', color: 'red' },
+			{ type: 'code', indent: 3, lang: 'js', text: 'x < y' },
+			{ type: 'p', indent: 1, html: 'D' }
+		]);
+		const stored = ((doc.getMap('blocks').get(c) as Y.Map<unknown>).get('html') as Y.Text).toString();
+		expect(stored).toBe('x &lt; y');
+		expect(model.blockData([a])).toEqual([
+			{ type: 'p', indent: 0, html: 'A' },
+			{ type: 'h2', indent: 1, html: 'B', color: 'red' },
+			{ type: 'code', indent: 2, html: 'x &lt; y', lang: 'js' }
+		]);
+		expect(model.blockData([a])[2]?.html).toBe(stored);
+		// `c` stands inside `b`'s subtree: named with it, it is taken once, after its head
+		expect(model.blockData([b, c])).toEqual([
+			{ type: 'h2', indent: 0, html: 'B', color: 'red' },
+			{ type: 'code', indent: 1, html: 'x &lt; y', lang: 'js' }
+		]);
+		expect(model.blockData([d])).toEqual([{ type: 'p', indent: 0, html: 'D' }]);
+		expect(model.blockData(['nope'])).toEqual([]);
+	});
+
+	it('brings every field `dataOf` copies back from `blockData` equal', () => {
+		// Mutations caught: any of `dataOf`'s three copy loops (the booleans, the strings, the numbers)
+		// removed — a field of the moved block would not reach the target page.
+		const { model } = freshPage();
+		const [x] = model.insert({}, [
+			{
+				type: 'p',
+				indent: 0,
+				html: 'All',
+				checked: true,
+				open: true,
+				toggle: true,
+				wrap: true,
+				lang: 'js',
+				icon: '🌿',
+				color: 'red',
+				src: 'https://example.dev/f.png',
+				name: 'f.png',
+				align: 'center',
+				page: 'PAGEID',
+				size: 1234,
+				width: 80
+			}
+		]);
+		expect(model.blockData([x])).toEqual([
+			{
+				type: 'p',
+				indent: 0,
+				html: 'All',
+				checked: true,
+				open: true,
+				toggle: true,
+				wrap: true,
+				lang: 'js',
+				icon: '🌿',
+				color: 'red',
+				src: 'https://example.dev/f.png',
+				name: 'f.png',
+				align: 'center',
+				page: 'PAGEID',
+				size: 1234,
+				width: 80
+			}
+		]);
+	});
+});

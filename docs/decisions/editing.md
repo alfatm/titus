@@ -302,6 +302,7 @@ the page they left and leaves the target's copy (question 2 a).
 |---|---|
 | The call fails (offline, the target trashed, too large) | a message; nothing is removed |
 | The tab closes between the target's write and the removal | the blocks stand in both pages: a copy too many, nothing lost |
+| The block is edited while the move runs | it is copied and kept: only a block that did not change is removed |
 | Someone types in a moved block before the removal reaches them | the typing is kept in the removed block's history, out of sight (D-011) |
 | Ctrl+Z after a move | the blocks come back; the target keeps its copy |
 | Turn into page: the new page is made, the write fails | an empty untitled page stays in the tree; the block is unchanged |
@@ -326,7 +327,8 @@ place go against what Notion and Outline do: `+` on an empty line adds another l
 **Decision:** Derived (the editor behaves as offidia's). One floating `+`/`⋮⋮` stands beside the row under the
 pointer. `+` adds a block below the row's subtree (Alt: above) and opens the slash menu in it; closed without a
 pick, the menu takes its `/` back. `⋮⋮` clicked opens the block menu: Delete, Duplicate, Move up, Move down,
-Color, Copy link to block, then the *Turn into* list with the toggle headings. Pressed and moved, it drags the
+Color, Copy link to block, Move to, then the *Turn into* list with the toggle headings. *Move to* writes the
+block and what is nested under it at the end of the page picked (D-022). Pressed and moved, it drags the
 block with what is nested under it between the rows; the distance dragged sideways sets its depth, as offidia's
 does, and Escape cancels. Ctrl+/ opens the same actions
 over the caret's block under a filter input; typed text ranks them as the slash menu ranks its rows (D-017).
