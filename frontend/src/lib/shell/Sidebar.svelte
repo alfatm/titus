@@ -5,9 +5,10 @@
 	at the bottom, over a hairline of its own.
 
 	The middle is the page tree: the *Pages* head and its rows, in `PageTree`. The buttons at the foot are the
-	member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries them in offidia waits
-	for the actions it would offer. The workspace name shows the server's version as a hover tip once the query
-	answers; while the answer is unknown or failed it carries none — a missing version is not worth a broken corner.
+	trash door, the member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries
+	them in offidia waits for the actions it would offer. The workspace name shows the server's version as a
+	hover tip once the query answers; while the answer is unknown or failed it carries none — a missing version
+	is not worth a broken corner.
 
 	The member row above the workspace belongs to the session gate: the sidebar under it shows who is signed in,
 	and a sign-out POST ends that session at the server. The row follows the gate's latest answer, and drops out
@@ -19,7 +20,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { LogOut, Moon, Search, Sun } from '@lucide/svelte';
+	import { LogOut, Moon, Search, Sun, Trash2 } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { ComponentProps } from 'svelte';
 	import type { TooltipTrigger } from '@ui-sdk/svelte/tooltip';
@@ -32,6 +33,7 @@
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 	import Tip from '#lib/ui/Tip.svelte';
 	import PageTree from './PageTree.svelte';
+	import { openTrash } from './trash-dialog.svelte';
 
 	/** The trigger props `Tip` hands its snippet; the workspace name spreads them onto its own `<span>`. */
 	type TipTriggerProps = Parameters<NonNullable<ComponentProps<typeof TooltipTrigger>['render']>>[0]['props'];
@@ -134,6 +136,14 @@
 			<span class="ws-name">{m.shell_workspace_name()}</span>
 		{/if}
 		<div class="ws-actions">
+			<Button
+				class="grid h-7 w-[26px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--muted)] hover:bg-[color:var(--hover)]"
+				onclick={() => openTrash()}
+				title={m.trash_open()}
+				aria-label={m.trash_open()}
+			>
+				<Trash2 size={16} />
+			</Button>
 			<Button
 				class="grid h-7 w-[26px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--muted)] hover:bg-[color:var(--hover)]"
 				onclick={() => theme.toggle()}

@@ -181,16 +181,16 @@ Outside edit mode, offidia shows only items 8–10.
 |---|---|---|---|---|
 | workspace icon (click opens the icon picker) | view-shell.js `renderWsIcon`, `pickDocIcon` | ~15 | missing | yes (no workspace name or icon in the API; `instance.info` has the version only) |
 | workspace name; a click opens the **document menu**. Document: Rename · Change icon · Members… Settings: Theme (system / light / dark) · Keyboard shortcuts (Ctrl+Shift+/) · Language · Date format · AI provider · Check for updates · Privacy policy · Mermaid CDN. Templates…, Trash…, New document…, Download a copy, Split document…, Connect to cloud / file / WebDAV… | ui-more-menu.js `openDocumentMenu`, shortcuts.js `moreMenuExtra`, trash-template-history-common.js `moreMenuDocX` | ~60 | partial: name shown with the version tooltip; no menu. Titus puts the member row (sign-out) and a theme flip button here | rename / icon: yes. Theme menu, shortcut help, language: no. Members: yes (a member list API). The rest: not planned or later → catalogue |
-| footer **Trash** button | view-shell.js | 1 | missing | no (`trash` list exists) |
+| footer **Trash** button | view-shell.js | 1 | done | no (`trash` list exists) |
 | footer **Import** button (the down-arrow icon is *Import*, not download) | view-shell.js, import*.js | — | not planned → catalogue | — |
 
 ### 5c. Trash
 
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| Trash dialog: newest first, filter, who and when | trash.js | 198 | missing | no (`trash` returns trashedBy and trashedAt) |
+| Trash dialog: newest first, filter, who and when | trash.js | 198 | done: filter by title only (the trash answers no text); who and when | no (`trash` returns trashedBy and trashedAt) |
 | open a trashed page read-only, with a "page in the trash" `⋯` menu | trash-template-history-common.js `trashMoreMenu` | ~30 | missing | no (`get` answers a trashed page; the collab room says `gone` → read-only view needed) |
-| restore to its old place, or the top level | trash.js | — | missing UI | no (`restore` ready, D-012) |
+| restore to its old place, or the top level | trash.js | — | done | no (`restore` ready, D-012) |
 | delete forever; auto-clean after N days | trash.js | — | refused: D-002 and D-012 (maintainer CLI only) | — |
 
 ## 6. Marks on pages

@@ -88,6 +88,20 @@
 	"toast_trashed_more": "Moved “{title}” and {n} more to trash",
 	"toast_undo": "Undo",
 
+	"trash_open": "Trash",
+	"trash_label": "Trash",
+	"trash_filter_placeholder": "Filter by title",
+	"trash_row_meta": "{from} · trashed by {who}, {when}",
+	"trash_from_top": "Top level",
+	"trash_from_in_trash": "{title} (in the trash)",
+	"trash_restore": "Restore",
+	"trash_empty": "The trash is empty",
+	"trash_no_match": "No pages match",
+	"trash_load_failed": "Could not load the trash.",
+	"toast_restored": "Restored “{title}”",
+	"toast_restored_top": "Restored “{title}” to the top level: its old place is gone",
+	"toast_restore_failed": "Could not restore the page",
+
 	"home_pick_page": "Pick a page in the sidebar, or make a new one.",
 
 	"editor_ph_title": "Untitled",

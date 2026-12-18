@@ -56,3 +56,15 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/model/block-data.test.ts › falls for a changed html: the `html` left out of the comparison.
 - frontend/src/lib/editor/model/block-data.test.ts › falls for one changed field, a to-do’s `checked`: a field of `DATA_FIELDS` left out of the comparison.
 - frontend/src/lib/editor/model/block-data.test.ts › falls for a different length — a child added or gone: the length check dropped.
+- frontend/src/lib/shell/trash.test.ts › an empty query answers every row, in the order given: the empty-query branch dropped (nothing shows until a word is typed); the answer reordered.
+- frontend/src/lib/shell/trash.test.ts › a query matches its words in any title, whatever the case: the `toLowerCase` fold dropped (`MEET` finds nothing); the needle not trimmed; matching on equality instead of holding.
+- frontend/src/lib/shell/trash.test.ts › an untitled page matches as the untitled word: the empty title folded to `''` — no word any query can hold, the page hiding from the very word its row shows.
+- frontend/src/lib/shell/trash.test.ts › a standing parent answers its title: a standing parent answered through `inTrash`; an empty parent title answering `''` — a second line naming no place.
+- frontend/src/lib/shell/trash.test.ts › a parent in the trash answers inTrash of its title: the trashed parent answered its bare title (the reader is told it stands); the untitled trashed parent answered `''` inside the words.
+- frontend/src/lib/shell/trash.test.ts › a page with no parent answers the top level: the missing parent falling through to a title or an in-the-trash line.
+- frontend/src/lib/shell/trash.test.ts › a parent in neither answer answers the top level: the unknown parent id answered as the raw id, or as in-the-trash for a page the trash does not hold.
+- frontend/src/lib/shell/TrashDialog.browser.test.ts › lists the trashed pages newest first, each with who and when: the rows oldest first or sorted by title; the meta line losing the who or the when; `enabled` inverted, the list never asked.
+- frontend/src/lib/shell/TrashDialog.browser.test.ts › typing filters the rows to the titles that hold the words: the filter case-sensitive; the rows drawn from the unfiltered answer, typing changing nothing.
+- frontend/src/lib/shell/TrashDialog.browser.test.ts › restoring sends that page’s id and toasts the restored line: another row's id sent; no toast; the trash never refetched after a restore (the row stays as if nothing happened).
+- frontend/src/lib/shell/TrashDialog.browser.test.ts › a page whose old place is gone comes back at the top level, and the toast says so: the plain restored toast for a page the server lifted — the member believes it stands under its old parent.
+- frontend/src/lib/shell/TrashDialog.browser.test.ts › an empty trash says so: the empty bin shown as *No pages match* (the member hunts for words over nothing); the empty line never shown.
