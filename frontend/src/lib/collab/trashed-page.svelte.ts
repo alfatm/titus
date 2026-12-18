@@ -16,7 +16,12 @@ import { historyApi } from '#lib/history/history';
 import { versionModel } from '#lib/history/version-doc';
 import * as m from '#lib/paraglide/messages.js';
 import { refreshFavorites } from '#lib/shell/favorites.svelte';
+import { restoredToast } from '#lib/shell/restored-toast';
 import { toast } from '#lib/ui/toast.svelte';
+
+/** What a probe of a gone page answers: the page stands (in the trash), it is deleted for good, or
+ * the read failed (unknown — the view keeps the way back). */
+export type TrashedState = 'trashed' | 'deleted' | 'failed';
 
 /** What the read of a gone page answers: its newest version, no stored version at all, deleted for
  * good, or a read that failed. */
@@ -45,22 +50,35 @@ const DEPS: TrashedDeps = {
 export class TrashedPage {
 	private readonly id: string;
 	private readonly deps: TrashedDeps;
+	/** The page as the probe's `get` read it — the restore toast's `before`; null while no probe
+	 * has answered (a restore without one toasts over the restored page itself). */
+	private before: Page | null = null;
 
 	constructor(id: string, deps: Partial<TrashedDeps> = {}) {
 		this.id = id;
 		this.deps = { ...DEPS, ...deps };
 	}
 
+	/** Whether the page still stands: `get` answering → `'trashed'` (the page it read stands as the
+	 * toast's `before`), a `not_found` `RpcError` → `'deleted'`, anything else → `'failed'` (logged).
+	 * Never throws. */
+	async probe(): Promise<TrashedState> {
+		try {
+			this.before = await this.deps.get({ id: this.id });
+			return 'trashed';
+		} catch (error) {
+			if (error instanceof RpcError && error.is('not_found')) return 'deleted';
+			console.warn('could not read a trashed page', error);
+			return 'failed';
+		}
+	}
+
 	/** The page and its newest version, read as the history panel reads one; every failure answers
 	 * `failed`, logged, and only a `not_found` `get` answers `deleted`. Never throws. */
 	async load(): Promise<TrashedView> {
-		try {
-			await this.deps.get({ id: this.id });
-		} catch (error) {
-			if (error instanceof RpcError && error.is('not_found')) return { kind: 'deleted' };
-			console.warn('could not read a trashed page', error);
-			return { kind: 'failed' };
-		}
+		const state = await this.probe();
+		if (state === 'deleted') return { kind: 'deleted' };
+		if (state === 'failed') return { kind: 'failed' };
 		try {
 			const versions = await this.deps.history.list({ id: this.id });
 			if (versions.versions.length === 0) return { kind: 'empty' };
@@ -74,22 +92,25 @@ export class TrashedPage {
 	}
 
 	/** The page back into the tree, as the trash dialog restores it: the tree and trash queries
-	 * refresh, the Favorites and Recent seats return, and a toast names the page. False when the
-	 * call failed (logged and toasted); the banner stays. Never throws. */
-	async restore(): Promise<boolean> {
+	 * refresh, the Favorites and Recent seats return, and the toast names the page — the dialog's
+	 * own toast. `'restored'` when the page is back, `'deleted'` when the server no longer knows
+	 * it (no toast), `'failed'` when the call failed (logged and toasted): the banner stays in the
+	 * last case. Never throws. */
+	async restore(): Promise<'restored' | 'deleted' | 'failed'> {
 		let page: Page;
 		try {
 			page = await this.deps.restore({ id: this.id });
 		} catch (error) {
+			if (error instanceof RpcError && error.is('not_found')) return 'deleted';
 			console.warn('could not restore a page from the trash', error);
 			toast(m.toast_restore_failed());
-			return false;
+			return 'failed';
 		}
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.trash.queryKey() });
 		refreshFavorites();
 		void queryClient.invalidateQueries({ queryKey: ['recentservice', 'list'] });
-		toast(m.toast_restored({ title: page.title }));
-		return true;
+		restoredToast(this.before ?? page, page);
+		return 'restored';
 	}
 }

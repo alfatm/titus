@@ -149,12 +149,12 @@ describe('the trashed page', () => {
 
 	it('a restore refreshes the tree and toasts the page, and a failed one says so', async () => {
 		// Mutations: the tree query left unrefreshed (the restored page missing from the sidebar); the
-		// toast missing; the failure answering true (the view would reconnect to a page still in the
-		// trash); the failure un-toasted.
+		// toast missing; the failure answering `restored` (the view would reconnect to a page still in
+		// the trash); the failure un-toasted.
 		const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue(undefined as never);
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const ok = new TrashedPage(ID, deps());
-		expect(await ok.restore()).toBe(true);
+		expect(await ok.restore()).toBe('restored');
 		const keys = invalidate.mock.calls.map((call) => call[0]?.queryKey);
 		expect(keys).toContainEqual(api.pagesservice.tree.queryKey());
 		expect(keys).toContainEqual(api.pagesservice.trash.queryKey());
@@ -167,9 +167,61 @@ describe('the trashed page', () => {
 				throw new Error('no');
 			}
 		});
-		expect(await bad.restore()).toBe(false);
+		expect(await bad.restore()).toBe('failed');
 		expect(invalidate).not.toHaveBeenCalled();
 		expect(toastStub).toHaveBeenCalledWith(m.toast_restore_failed());
 		expect(warn).toHaveBeenCalled();
+	});
+
+	it('a probe that reads neither the page nor `not_found` answers failed, and the load with it', async () => {
+		// Mutations: the plain failure read as `deleted` (a read that failed tells the member a page
+		// still stands is gone for good, the way back down with it); the failure escaping `probe`
+		// (never throws) or the history asked for a page that could not be read.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const asked: string[] = [];
+		const broken = new TrashedPage(ID, deps({
+			get: async () => {
+				asked.push('get');
+				throw new Error('the api is down');
+			},
+			history: {
+				list: async () => {
+					asked.push('list');
+					return versions(7);
+				},
+				get: async () => versionDoc('Gone title', 'Gone text')
+			}
+		}));
+		expect(await broken.probe()).toBe('failed');
+		expect(await broken.load()).toEqual({ kind: 'failed' });
+		expect(asked).toEqual(['get', 'get']); // the load starts with the probe; the history never asked
+		expect(warn).toHaveBeenCalled();
+	});
+
+	it('an undecodable version document reads failed', async () => {
+		// Mutations: the decode throw escaping `load` (the view would take it down); the version
+		// dressed as `empty` (the member told a page holds nothing).
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const broken = new TrashedPage(ID, deps({
+			history: {
+				list: async () => versions(7),
+				get: async () => ({ seq: 7, update: 'nope!!' })
+			}
+		}));
+		expect(await broken.load()).toEqual({ kind: 'failed' });
+		expect(warn).toHaveBeenCalled();
+	});
+
+	it('a restore the server does not know answers deleted, and toasts nothing', async () => {
+		// Mutations: `not_found` from the restore toasting the failure (the page deleted for good is
+		// not a failed restore); the answer `failed` (the banner would stand over a page that is
+		// gone, its Restore able only to fail again).
+		const gone = new TrashedPage(ID, {
+			restore: async () => {
+				throw new RpcError(404, [{ code: 'not_found' }]);
+			}
+		});
+		expect(await gone.restore()).toBe('deleted');
+		expect(toastStub).not.toHaveBeenCalled();
 	});
 });

@@ -156,7 +156,7 @@ signed-out, gone, refused) are announced to a screen reader; saving and saved ch
 | saving | *Saving…* | warns |
 | offline | *Offline. Edits are kept in this tab while it stays open.* | warns |
 | signed-out | *Signed out. Sign in in a new tab, then reconnect.* — with a sign-in link opening a new tab back to this page, and a reconnect button | warns |
-| gone | *This page is in the trash or deleted. Edits made here are not saved.* | warns |
+| gone | the banner with *Restore* while the page is in the trash; this line only when it is deleted for good | warns |
 | refused | *The server refused an edit (code …). It stays only in this tab: copy what you need.* | warns |
 
 Reconnecting after a sign-out resumes the same connection's state: every edit it kept stays kept and

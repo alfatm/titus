@@ -26,6 +26,7 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { toast } from '#lib/ui/toast.svelte';
 	import { refreshFavorites } from './favorites.svelte';
+	import { restoredToast } from './restored-toast';
 	import { trashDialog } from './trash-dialog.svelte';
 	import { trashFrom, trashRows } from './trash';
 
@@ -76,14 +77,11 @@
 
 	/**
 	 * `restore` through TanStack: on success both lists refresh — the page leaves the trash and
-	 * stands in the tree again — and the toast says where it landed. A trashed page that had a
-	 * place and comes back without one was brought to the top level (D-012), and the toast says
-	 * that instead. A failure changes nothing on screen: `console.warn` for whoever looks, a toast
-	 * for the member, and the row stays to be tried again.
+	 * stands in the tree again — and the toast is the one restore toast (the trashed-page banner
+	 * toasts the same). A failure changes nothing on screen: `console.warn` for whoever looks, a
+	 * toast for the member, and the row stays to be tried again.
 	 */
 	async function restore(item: TrashedPage): Promise<void> {
-		const title = rowTitle(item);
-		const hadPlace = item.page.parent_id !== undefined && item.page.parent_id !== null;
 		restoringId = item.page.id;
 		let restored: Page;
 		try {
@@ -100,8 +98,7 @@
 		// The page returns to its seats in the member's Favorites and Recent, which left it out while trashed.
 		refreshFavorites();
 		void queryClient.invalidateQueries({ queryKey: ['recentservice', 'list'] });
-		const toTop = hadPlace && (restored.parent_id === undefined || restored.parent_id === null);
-		toast(toTop ? m.toast_restored_top({ title }) : m.toast_restored({ title }));
+		restoredToast(item.page, restored);
 	}
 </script>
 
