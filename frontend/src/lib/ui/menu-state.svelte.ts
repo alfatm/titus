@@ -18,6 +18,8 @@ class MenuState {
 	generation = $state(0);
 	/** Bumped by every `closeMenu`; the host closes the menu on each bump. */
 	closes = $state(0);
+	/** The `generation` the last `closeMenu` closed; an open after it supersedes that close. */
+	closedAt = 0;
 	/** Whether the menu is open, as the host last reported. */
 	open = $state(false);
 	/** Whether the menu shown last is a keyboard menu (offidia's `keyboard`). */
@@ -80,6 +82,7 @@ export function openMenu(anchor: MenuAnchor, entries: MenuEntry[], options: Menu
 
 export function closeMenu(): void {
 	closed();
+	menuState.closedAt = menuState.generation;
 	menuState.closes += 1;
 }
 
@@ -95,7 +98,8 @@ export function fillMenu(entries: MenuEntry[]): void {
  * The keys of an open keyboard menu, for an editor to call first on its keydown (offidia's `menuKeydown`,
  * ui-menu.js:135-149). True when the key was the menu's (it is then `preventDefault`ed); false leaves it to
  * the editor — always so while no keyboard menu is open, and for Enter or Tab on a menu with no rows, which
- * closes it first.
+ * closes it first. A caller skips the keys of an input method's composition (`event.isComposing`) before
+ * it calls this: those keys belong to the composition, not to the menu.
  */
 export function menuKeydown(event: KeyboardEvent): boolean {
 	if (!keysLive) return false;

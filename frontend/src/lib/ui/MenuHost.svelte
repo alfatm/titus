@@ -62,9 +62,14 @@
 		});
 	});
 
+	// A close asked before a newer open is that open's to replace, not to close: `closeMenu();
+	// openMenu(…)` in one tick shows the new menu, as offidia's `openMenu` closes first and opens.
 	$effect(() => {
 		if (menuState.closes <= mountedAt.closes) return;
-		untrack(() => controller.close());
+		untrack(() => {
+			if (menuState.generation > menuState.closedAt) return;
+			controller.close();
+		});
 	});
 
 	// A refill shows at once, without the opening stagger (offidia's `fillMenu`, ui-menu.js:86-87).
@@ -150,7 +155,16 @@
 
 	onDestroy(() => {
 		if (enterTimer !== null) clearTimeout(enterTimer);
+		// The SDK says nothing when its menu goes with the host: an open menu would keep the editor's
+		// keys and its `onClose` would never run. Closing it here keeps the store true to the screen.
+		if (menuState.open) menuOpenChanged(false);
 	});
+
+	/** A keyboard menu keeps the caret in the block: no press anywhere on it — a row, a section head,
+	 * the No results line, the padding — may take focus out of the editor. */
+	function keepCaret(event: MouseEvent): void {
+		if (menuState.keyboard) event.preventDefault();
+	}
 
 	/**
 	 * Choosing closes the menu, then runs the action (ui-menu.js:125-126): the microtask keeps an action
@@ -172,6 +186,7 @@
 		sideOffset={6}
 		collisionPadding={8}
 		onkeydowncapture={onTab}
+		onmousedown={keepCaret}
 	>
 		{#key menuState.generation}
 			{#each blocks as block}
@@ -183,10 +198,10 @@
 						{@const item = row.item}
 						{#if menuState.keyboard}
 							<!-- The keyboard mode's own row: focus never leaves the editor, so the store's
-							     `active` is the highlight and the press is kept off the caret. `tabindex="-1"`
-							     satisfies the a11y rule for an interactive role; the prevented `mousedown` keeps
-							     the row from ever taking focus. The keys are the editor's — `menuKeydown` takes
-							     them where the caret is — so the row has no handler of its own. -->
+							     `active` is the highlight, and the content's `keepCaret` keeps the press off
+							     the caret. `tabindex="-1"` satisfies the a11y rule for an interactive role. The
+							     keys are the editor's — `menuKeydown` takes them where the caret is — so the row
+							     has no handler of its own. -->
 							<!-- svelte-ignore a11y_click_events_have_key_events -->
 							<div
 								class="item"
@@ -197,7 +212,6 @@
 								data-destructive={item.danger === true ? '' : undefined}
 								data-disabled={item.disabled === true ? '' : undefined}
 								style="--mo-i: {Math.min(row.order, 11)}"
-								onmousedown={(event) => event.preventDefault()}
 								onmousemove={() => setActive(row.index)}
 								onclick={() => pickRow(row.index)}
 							>

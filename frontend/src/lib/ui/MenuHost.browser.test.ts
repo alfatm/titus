@@ -110,6 +110,11 @@ async function openedWith(labels: string[]): Promise<HTMLElement> {
 /** The keyboard mode's own rows: the host draws them, so they carry no `data-slot`. */
 const keyboardRows = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('.item')];
 /** Which row stands highlighted, or -1 for none. */
+/** The labels of the keyboard rows the open menu shows now; none while no menu stands. */
+const keyboardTexts = (): string[] => {
+	const box = content();
+	return box === null ? [] : keyboardRows(box).map((row) => row.textContent?.trim() ?? '');
+};
 const highlightedRow = (rows: HTMLElement[]): number =>
 	rows.findIndex((row) => row.hasAttribute('data-highlighted'));
 
@@ -481,13 +486,16 @@ describe('the keyboard mode', () => {
 	it('keeps the caret, lets typing through, and takes the arrows and the hover', async () => {
 		// Mutation caught: the row's `mousemove` handler gone — the hover would not move the
 		// highlight; anything that pulls focus out of the block on open — the caret would leave the
-		// editable and the typed characters would never land in it. (The SDK's own `focus: 'first'`
-		// finds no item to pull to: the keyboard rows are the host's, not the SDK's.)
+		// editable and the typed characters would never land in it; the highlight counted by entry
+		// instead of by row — the section head before the rows would put it one row off. (The SDK's
+		// own `focus: 'first'` finds no item to pull to: the keyboard rows are the host's.)
 		mountHost();
 		const editable = makeEditable();
-		openMenu(editable.getBoundingClientRect(), [{ label: 'One' }, { label: 'Two' }, { label: 'Three' }], {
-			keyboard: true
-		});
+		openMenu(
+			editable.getBoundingClientRect(),
+			[{ section: 'Basic' }, { label: 'One' }, { label: 'Two' }, { label: 'Three' }],
+			{ keyboard: true }
+		);
 		const user = userEvent.setup();
 		const box = await openedBox();
 
@@ -508,17 +516,25 @@ describe('the keyboard mode', () => {
 	});
 
 	it('a press on a row picks it and leaves the caret in the block', async () => {
-		// Mutation caught: the row's `mousedown` not prevented — the press would take focus out of the
-		// block, which the check between the press and the release catches (the close's own focus
-		// return would hide it after the fact).
+		// Mutation caught: the menu's `mousedown` not prevented — a press on a row or on the section
+		// head would take focus out of the block, which the checks between the press and the release
+		// catch (the close's own focus return would hide it after the fact).
 		mountHost();
 		const editable = makeEditable();
 		let ran = 0;
-		openMenu(editable.getBoundingClientRect(), [{ label: 'One' }, { label: 'Two', action: () => (ran += 1) }], {
-			keyboard: true
-		});
+		openMenu(
+			editable.getBoundingClientRect(),
+			[{ section: 'Basic' }, { label: 'One' }, { label: 'Two', action: () => (ran += 1) }],
+			{ keyboard: true }
+		);
 		const user = userEvent.setup();
 		const box = await openedBox();
+
+		const head = box.querySelector<HTMLElement>('.sec') as HTMLElement;
+		await user.pointer([{ target: head, keys: '[MouseLeft>]' }]); // a press on the section head
+		expect(document.activeElement).toBe(editable);
+		await user.pointer([{ keys: '[MouseLeft/]' }]);
+		expect(menuState.open).toBe(true); // the head is no row: nothing picked, nothing closed
 
 		const second = keyboardRows(box)[1] as HTMLElement;
 		await user.pointer([{ target: second, keys: '[MouseLeft>]' }]); // the press alone
@@ -633,5 +649,46 @@ describe('the keyboard mode', () => {
 		await user.keyboard('{Escape}'); // through `menuKeydown`, as the editor's own Escape
 		await closedAgain();
 		expect(closedTwo).toHaveLength(1);
+	});
+
+	it('closeMenu then openMenu in one tick shows the new menu, and only the old one hears its close', async () => {
+		// Mutation caught: the host's close effect not skipping a close an open came after — the new
+		// menu would never show, its `onClose` would run, and the editor's keys would go dead.
+		mountHost();
+		const editable = makeEditable();
+		const closes: string[] = [];
+		openMenu(editable.getBoundingClientRect(), [{ label: 'A' }], { keyboard: true, onClose: () => closes.push('a') });
+		await expect.poll(keyboardTexts).toEqual(['A']);
+		closeMenu();
+		openMenu(editable.getBoundingClientRect(), [{ label: 'B1' }, { label: 'B2' }], {
+			keyboard: true,
+			onClose: () => closes.push('b')
+		});
+		await expect.poll(keyboardTexts).toEqual(['B1', 'B2']);
+		await wait(300); // past any exit animation a wrongly closed menu would play
+		expect(menuState.open).toBe(true);
+		expect(closes).toEqual(['a']);
+		const down = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true });
+		expect(menuKeydown(down)).toBe(true);
+	});
+
+	it('a host that goes away with a keyboard menu open hands the editor its keys back', async () => {
+		// Mutation caught: no close on the host's destroy — the store would still say open, the
+		// editor's Enter would run the gone menu's row, and its `onClose` would never run.
+		mountHost();
+		const editable = makeEditable();
+		const ran: string[] = [];
+		openMenu(editable.getBoundingClientRect(), [{ label: 'A', action: () => ran.push('action') }], {
+			keyboard: true,
+			onClose: () => ran.push('close')
+		});
+		await expect.poll(keyboardTexts).toEqual(['A']);
+		if (app !== null) void unmount(app);
+		app = null;
+		expect(menuState.open).toBe(false);
+		const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+		expect(menuKeydown(enter)).toBe(false);
+		await Promise.resolve();
+		expect(ran).toEqual(['close']);
 	});
 });
