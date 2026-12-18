@@ -1,0 +1,75 @@
+// The block kinds the slash menu inserts and the block menu turns into: offidia's `SLASH_ITEMS` and
+// `TOGGLE_TURNS` for the types Titus has. Shared by `slash.ts`, `block-actions.ts` and `block-menu.ts`;
+// the table lives here, away from both menus, so their imports stay one-way.
+
+import type { LucideIcon } from '@lucide/svelte';
+import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, SquareCheck, Type } from '@lucide/svelte';
+
+import * as m from '#lib/paraglide/messages.js';
+import type { PageModel } from './model/page';
+import type { BlockType, BlockView } from './model/schema';
+
+/** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
+export type SlashKind =
+	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
+	| 'th1' | 'th2' | 'th3';
+
+export interface SlashItem {
+	kind: SlashKind;
+	label: () => string;
+	hint: () => string;
+	icon: LucideIcon;
+	/** Words the query also matches, English and Russian in every language (offidia's `kw`). */
+	keywords: string;
+}
+
+/** *Basic blocks*: the first twelve rows of the table below, in its order. */
+export const BASIC_ITEMS: readonly SlashItem[] = [
+	{ kind: 'p', label: () => m.slash_text(), hint: () => m.slash_text_hint(), icon: Type, keywords: 'text paragraph plain текст абзац параграф' },
+	{ kind: 'h1', label: () => m.slash_h1(), hint: () => m.slash_h1_hint(), icon: Heading1, keywords: 'h1 heading title # заголовок' },
+	{ kind: 'h2', label: () => m.slash_h2(), hint: () => m.slash_h2_hint(), icon: Heading2, keywords: 'h2 heading title ## заголовок' },
+	{ kind: 'h3', label: () => m.slash_h3(), hint: () => m.slash_h3_hint(), icon: Heading3, keywords: 'h3 heading title ### заголовок' },
+	{ kind: 'bullet', label: () => m.slash_bullet(), hint: () => m.slash_shortcut({ keys: '-' }), icon: List, keywords: 'bullet list ul список маркированный маркер' },
+	{ kind: 'number', label: () => m.slash_number(), hint: () => m.slash_shortcut({ keys: '1.' }), icon: ListOrdered, keywords: 'number numbered ordered ol список нумерованный номер' },
+	{ kind: 'todo', label: () => m.slash_todo(), hint: () => m.slash_shortcut({ keys: '[]' }), icon: SquareCheck, keywords: 'todo check task checkbox задача задачи дело чекбокс флажок' },
+	{ kind: 'toggle', label: () => m.slash_toggle(), hint: () => m.slash_shortcut({ keys: '>>' }), icon: Play, keywords: 'toggle collapse раскрывающийся свернуть сворачиваемый' },
+	{ kind: 'quote', label: () => m.slash_quote(), hint: () => m.slash_shortcut({ keys: '>' }), icon: Quote, keywords: 'quote blockquote цитата' },
+	{ kind: 'callout', label: () => m.slash_callout(), hint: () => m.slash_callout_hint(), icon: Lightbulb, keywords: 'callout note выноска заметка примечание' },
+	{ kind: 'code', label: () => m.slash_code(), hint: () => m.slash_shortcut({ keys: '```' }), icon: Braces, keywords: 'code snippet код фрагмент' },
+	{ kind: 'divider', label: () => m.slash_divider(), hint: () => m.slash_shortcut({ keys: '---' }), icon: Minus, keywords: 'divider hr line separator разделитель линия черта' }
+];
+/** *Advanced blocks*: the three toggle headings. */
+export const ADVANCED_ITEMS: readonly SlashItem[] = [
+	{ kind: 'th1', label: () => m.slash_toggle_heading({ n: '1' }), hint: () => m.slash_toggle_heading_hint(), icon: Heading1, keywords: 'toggle heading h1 раскрывающийся заголовок свернуть' },
+	{ kind: 'th2', label: () => m.slash_toggle_heading({ n: '2' }), hint: () => m.slash_toggle_heading_hint(), icon: Heading2, keywords: 'toggle heading h2 раскрывающийся заголовок свернуть' },
+	{ kind: 'th3', label: () => m.slash_toggle_heading({ n: '3' }), hint: () => m.slash_toggle_heading_hint(), icon: Heading3, keywords: 'toggle heading h3 раскрывающийся заголовок свернуть' }
+];
+
+export const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };
+
+/** offidia's turn list (ui-block-menu.js:7-9, ui-color.js:72): the basic kinds but the divider, then the toggle
+ * headings. */
+export const TURN_ITEMS: readonly SlashItem[] = [...BASIC_ITEMS.filter((item) => item.kind !== 'divider'), ...ADVANCED_ITEMS];
+
+/** The kind a block is, as the turn list names it: a heading carrying `toggle` is its toggle heading; a type no
+ * menu turns into (image, file, page) is undefined. */
+export function kindOf(view: BlockView): SlashKind | undefined {
+	const heading = view.type === 'h1' || view.type === 'h2' || view.type === 'h3';
+	if (heading && view.toggle === true) return ('t' + view.type) as SlashKind;
+	const kinds: readonly string[] = BASIC_ITEMS.map((item) => item.kind);
+	return kinds.includes(view.type) ? (view.type as SlashKind) : undefined;
+}
+
+/** Turn block `id` into `kind`, inside the caller's transaction: a toggle heading is its heading carrying `toggle`
+ * and `open`; any other kind is `convert`, and a heading left carrying `toggle` loses it. */
+export function convertTo(model: PageModel, id: string, kind: SlashKind): void {
+	if (kind === 'th1' || kind === 'th2' || kind === 'th3') {
+		model.convert(id, HEADING_OF[kind]);
+		model.set(id, { toggle: true, open: true });
+		return;
+	}
+	model.convert(id, kind);
+	const view = model.block(id);
+	const toggled = view !== undefined && view.toggle === true;
+	if (toggled) model.set(id, { toggle: false, open: false });
+}

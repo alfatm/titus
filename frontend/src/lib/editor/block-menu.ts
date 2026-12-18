@@ -1,0 +1,118 @@
+// offidia's block menu (ui-block-menu.js:2-30) over the actions of `block-actions.ts`, for the gutter's
+// `⋮⋮` (G3B); its rows carry the words the Ctrl+/ filter (G3C) and the slash menu (G3D) rank them by. Move
+// to, Turn into page, Comment and the per-type rows come with their lanes.
+
+import { ArrowDown, ArrowUp, Copy, Link, Palette, Trash2 } from '@lucide/svelte';
+import * as m from '#lib/paraglide/messages.js';
+import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
+import { copyBlockLink, planDelete, planDuplicate, planMove, planPaint, planTurn, runPlan } from './block-actions';
+import type { ActionCtx, Plan } from './block-actions';
+import { colorEntries } from './color';
+import { kindOf, TURN_ITEMS } from './kinds';
+import type { SlashKind } from './kinds';
+import type { Restore } from './model/undo';
+
+/** A row with the words a filter finds it by, in English and Russian whatever the interface language. */
+export interface ActionRow {
+	item: MenuItemData;
+	words: readonly string[];
+}
+
+/** The actions with a row of their own. */
+export type ActionName = 'delete' | 'duplicate' | 'up' | 'down' | 'link';
+
+/** The words each action is typed as (Notion's command names among them), and those every turn row adds. */
+export const ACTION_WORDS: Readonly<Record<ActionName | 'turn', readonly string[]>> = {
+	delete: ['delete', 'remove', 'удалить', 'убрать'],
+	duplicate: ['duplicate', 'copy', 'дублировать', 'копия', 'дубликат'],
+	up: ['move up', 'up', 'вверх', 'переместить вверх'],
+	down: ['move down', 'down', 'вниз', 'переместить вниз'],
+	link: ['link', 'copy link', 'ссылка', 'копировать ссылку'],
+	turn: ['turn', 'turn into', 'convert', 'преобразовать', 'превратить']
+};
+
+/** The look of action `name`'s row (label, icon, hint, red for Delete), running `action`: shared by the block
+ * menu, Ctrl+/ (G3C) and the slash menu's *Actions* (G3D), which run the action their own way. */
+export function actionItem(name: ActionName, action: () => void): MenuItemData {
+	switch (name) {
+		case 'delete':
+			return { label: m.block_delete(), icon: Trash2, hint: 'Delete', danger: true, action };
+		case 'duplicate':
+			return { label: m.block_duplicate(), icon: Copy, hint: 'Ctrl+D', action };
+		case 'up':
+			return { label: m.block_move_up(), icon: ArrowUp, hint: 'Ctrl+Shift+↑', action };
+		case 'down':
+			return { label: m.block_move_down(), icon: ArrowDown, hint: 'Ctrl+Shift+↓', action };
+		case 'link':
+			return { label: m.block_copy_link(), icon: Link, action };
+	}
+}
+
+/** A plan that changes nothing records nothing. */
+function run(ctx: ActionCtx, before: Restore, plan: Plan | null): void {
+	if (plan !== null) runPlan(ctx, before, plan);
+}
+
+/** The action rows over `ids` (offidia ui-block-menu.js:12-19): each runs its plan as one step restoring `before`.
+ * Move up / down move `ids[0]`, the caret following when `before` holds it in that block. */
+export function actionRows(
+	ctx: ActionCtx,
+	ids: readonly string[],
+	pageId: string,
+	before: Restore
+): Readonly<Record<ActionName, ActionRow>> {
+	const at = before !== null && 'caret' in before && before.caret.id === ids[0] ? before.caret.offset : null;
+	const row = (name: ActionName, action: () => void): ActionRow => ({
+		item: actionItem(name, action),
+		words: ACTION_WORDS[name]
+	});
+	return {
+		delete: row('delete', () => run(ctx, before, planDelete(ctx, ids))),
+		duplicate: row('duplicate', () => run(ctx, before, planDuplicate(ctx, ids))),
+		up: row('up', () => run(ctx, before, planMove(ctx, ids[0], -1, at))),
+		down: row('down', () => run(ctx, before, planMove(ctx, ids[0], 1, at))),
+		link: row('link', () => copyBlockLink(pageId, ids[0]))
+	};
+}
+
+/** The kind the turn list marks for `ids`: a single live block's `kindOf`, else undefined. */
+export function currentKind(ctx: ActionCtx, ids: readonly string[]): SlashKind | undefined {
+	const view = ids.length === 1 ? ctx.model.block(ids[0]) : undefined;
+	return view === undefined ? undefined : kindOf(view);
+}
+
+/** The *Turn into* rows (ui-block-menu.js:7-9): the fourteen kinds of `TURN_ITEMS`, `current` checked, each
+ * running `apply(kind)`; each row's words are its kind's keywords, the kind and `ACTION_WORDS.turn`. */
+export function turnRows(current: SlashKind | undefined, apply: (kind: SlashKind) => void): ActionRow[] {
+	return TURN_ITEMS.map((item) => ({
+		item: {
+			label: item.label(),
+			icon: item.icon,
+			checked: current === item.kind,
+			action: () => apply(item.kind)
+		},
+		words: [...item.keywords.split(' '), item.kind, ...ACTION_WORDS.turn]
+	}));
+}
+
+/** The block menu over `ids`: Delete, Duplicate, Move up, Move down, Color (the colour submenu), Copy link to
+ * block, then *Turn into* and its rows. */
+export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId: string, before: Restore): MenuEntry[] {
+	const rows = actionRows(ctx, ids, pageId, before);
+	const turn = turnRows(currentKind(ctx, ids), (kind) => run(ctx, before, planTurn(ctx, ids, kind)));
+	return [
+		rows.delete.item,
+		rows.duplicate.item,
+		rows.up.item,
+		rows.down.item,
+		{
+			label: m.color_section(),
+			icon: Palette,
+			hint: m.block_color_hint(),
+			submenu: colorEntries((color) => run(ctx, before, planPaint(ctx, ids, color)))
+		},
+		rows.link.item,
+		{ section: m.block_turn_into() },
+		...turn.map((row) => row.item)
+	];
+}
