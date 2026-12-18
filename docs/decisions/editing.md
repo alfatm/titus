@@ -330,7 +330,10 @@ Color, Copy link to block, then the *Turn into* list with the toggle headings. E
 - `+` on an empty paragraph opens the slash menu in that line instead of adding one below it (Outline, Notion);
 - the *Turn into* list marks the block's current type, and a plain heading picked on a toggle heading removes the
   toggle;
-- until there is a block selection, every action applies to the one block the handle is on.
+- until there is a block selection, every action applies to the one block the handle is on;
+- a block link opens the page and reveals its block as a search hit does: the folds it opens are one undo
+  step, so the reveal never surprises with an undo the member cannot take back whole, and with reduced motion
+  there is no flash, so the link never animates against the member's wish.
 
 Comment, and the image, code and button rows, come with their own lanes.
 

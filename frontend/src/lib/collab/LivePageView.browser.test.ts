@@ -61,7 +61,14 @@ interface View {
 
 const open: View[] = [];
 
-function mountView(options: { roomText?: string; roomTitle?: string; roomBlocks?: Array<{ id: string; text: string }> } = {}): View {
+function mountView(
+	options: {
+		roomText?: string;
+		roomTitle?: string;
+		roomBlocks?: Array<{ id: string; text: string }>;
+		hash?: string;
+	} = {}
+): View {
 	const room = new Y.Doc();
 	room.transact(() => {
 		if (options.roomText !== undefined) room.getText('t').insert(0, options.roomText);
@@ -84,6 +91,7 @@ function mountView(options: { roomText?: string; roomTitle?: string; roomBlocks?
 		target: container,
 		props: {
 			id: 'abc-123',
+			hash: options.hash ?? '',
 			deps: {
 				open: () => {
 					const socket = new FakeSocket();
@@ -309,5 +317,40 @@ describe('the open page', () => {
 			.poll(() => toastStub.mock.calls.map((call) => call[0]), { timeout: 5000 })
 			.toContain(m.search_block_missing());
 		expect(blockJump.pending).toBeNull();
+	});
+
+	it('a block link hash asks for the jump, and the row flashes once the room has spoken', async () => {
+		// Mutation caught: the hash effect dropped — the copied `/p/<pageId>#<blockId>` link opens the
+		// page and reveals nothing; the member is left on the top of the page.
+		toastStub.mockClear();
+		blockJump.pending = null;
+		const blockId = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
+		const v = mountView({
+			roomBlocks: [{ id: blockId, text: 'the linked block' }],
+			hash: '#' + blockId
+		});
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		const row = () => v.container.querySelector<HTMLElement>(`.blk[data-id="${blockId}"]`);
+		await expect.poll(() => row()?.getAnimations().length ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
+		expect(blockJump.pending).toBeNull();
+		expect(toastStub).not.toHaveBeenCalled();
+	});
+
+	it('a hash that names no block asks for no jump and toasts nothing', async () => {
+		// Mutation caught: `blockIdOf` bypassed — any hash requests a jump, and a slug like `#intro`
+		// toasts "block missing" for a block that was never named.
+		toastStub.mockClear();
+		blockJump.pending = null;
+		const v = mountView({ roomBlocks: [{ id: 'a', text: 'first' }], hash: '#intro' });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		await tick();
+		await tick();
+		expect(blockJump.pending).toBeNull();
+		expect(toastStub).not.toHaveBeenCalled();
 	});
 });
