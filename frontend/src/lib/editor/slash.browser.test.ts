@@ -106,7 +106,8 @@ async function beePage(): Promise<{
 		append: async (id, blocks) => {
 			calls.push({ id, blocks });
 			return { ok: true, count: 1 };
-		}
+		},
+		createChild: async () => null
 	};
 	const container = document.createElement('div');
 	document.body.append(container);

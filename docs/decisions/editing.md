@@ -309,8 +309,9 @@ the page they left and leaves the target's copy (question 2 a).
 | More than 1 MiB of blocks at once | refused whole: the limit on one edit from a browser applies |
 
 **Why:** the only partial state either order of failures can leave is a copy too many, and the removal is the
-member's own step, which their Ctrl+Z takes back. The cost: two edits in two histories instead of one move, and a
-duplicate after a failure or an undo.
+member's own step, which their Ctrl+Z takes back. A block that changed while *Turn into page* ran is left as it
+was, the sub-page holding the copy. The cost: two edits in two histories instead of one move, and a duplicate
+after a failure or an undo.
 
 **Rejected:** the browser joining the target page's room as a second live document (two connections and two
 offline queues, and the target's edits die with the tab); the server moving both sides in one call (its removal
@@ -327,8 +328,10 @@ place go against what Notion and Outline do: `+` on an empty line adds another l
 **Decision:** Derived (the editor behaves as offidia's). One floating `+`/`⋮⋮` stands beside the row under the
 pointer. `+` adds a block below the row's subtree (Alt: above) and opens the slash menu in it; closed without a
 pick, the menu takes its `/` back. `⋮⋮` clicked opens the block menu: Delete, Duplicate, Move up, Move down,
-Color, Copy link to block, Move to, then the *Turn into* list with the toggle headings. *Move to* writes the
-block and what is nested under it at the end of the page picked (D-022). Pressed and moved, it drags the
+Color, Copy link to block, Move to, Turn into page, then the *Turn into* list with the toggle headings. *Move to*
+writes the block and what is nested under it at the end of the page picked (D-022). *Turn into page* makes a
+sub-page named by the block's text, writes what was nested under it there (D-022), and leaves a page block in
+its place. Pressed and moved, it drags the
 block with what is nested under it between the rows; the distance dragged sideways sets its depth, as offidia's
 does, and Escape cancels. Ctrl+/ opens the same actions
 over the caret's block under a filter input; typed text ranks them as the slash menu ranks its rows (D-017).

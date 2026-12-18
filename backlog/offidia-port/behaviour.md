@@ -206,7 +206,7 @@ shortcut are the "shortcut text" (Mac shows ⌘⌥⇧ for Ctrl/Alt/Shift, shortc
 
 ## 7. Block menu (`⋮⋮` click) and block command (Ctrl+/)
 
-Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. Titus: rows 1–5, 7, 8 and 15
+Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. Titus: rows 1–5, 7, 8, 9 and 15
 **done** for one block; the rest **missing**.
 
 | # | Item | Hint | Condition / action |
