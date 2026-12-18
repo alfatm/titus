@@ -93,6 +93,9 @@
 	"block_copy_link": "Copy link to block",
 	"block_turn_into": "Turn into",
 
+	"gutter_add": "Click: add a block below\nAlt+click: add above",
+	"gutter_handle": "Drag to move\nClick to open menu",
+
 	"color_section": "Color",
 	"color_default": "Default",
 	"color_gray": "Gray",

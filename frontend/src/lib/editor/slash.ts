@@ -4,7 +4,8 @@
 // that arrives inside an input method's composition never opens it. Once open, the menu takes every input of
 // the block — a composition's included: the text is written to the model as always, the menu refills, and no
 // typing assist runs for it. A second `/` is part of the query, not a new menu. The `/query` stays ordinary
-// text while the menu is open; a pick cuts it out and places the block in one undo step.
+// text while the menu is open; a pick cuts it out and places the block in one undo step. The gutter's `+`
+// opens the menu too (G3B), and the `/` it wrote goes when nothing is picked.
 //
 // A change from elsewhere to the block closes the menu (Titus only, `closeSlashIn`): the `/` offset it holds
 // may no longer point at the `/`, and a pick must never delete text that is not the query.
@@ -93,6 +94,10 @@ interface SlashState {
 	tail: string;
 	/** Inputs in a row that found nothing. */
 	miss: number;
+	/** The gutter's `+` opened this menu: closed without a pick, it takes its `/` back. */
+	fromPlus: boolean;
+	/** A row of this menu was picked: the close leaves the `/` to the pick. */
+	picked: boolean;
 }
 /** The open slash menu, or null (offidia's `slash`). */
 let slash: SlashState | null = null;
@@ -116,17 +121,19 @@ export function slashEntries(
 }
 
 /** After a `/` typed into a rich block (`ctx.el` holds it, the caret right after it): open the slash menu,
- * wherever the `/` sits. */
-export function slashTrigger(ctx: AssistCtx): void {
+ * wherever the `/` sits. `fromPlus`: the gutter's `+` opened this menu — closed without a pick, it takes back
+ * the `/` it wrote. */
+export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 	const at = caretOffset(ctx.el);
 	const tail = (ctx.el.textContent ?? '').slice(at);
-	const state: SlashState = { assist: ctx, start: at - 1, query: '', tail, miss: 0 };
+	const state: SlashState = { assist: ctx, start: at - 1, query: '', tail, miss: 0, fromPlus, picked: false };
 	const anchor = caretRect() ?? ctx.el.getBoundingClientRect();
 	openMenu(anchor, slashEntries('', (kind) => applySlash(kind, state), (color) => paintSlash(color, state)), {
 		keyboard: true,
 		cls: 'menu-slash',
 		onClose: () => {
 			if (slash === state) slash = null;
+			afterClose(state);
 		}
 	});
 	slash = state;
@@ -183,6 +190,7 @@ function blockSections(pick: (kind: SlashKind) => void): SlashSection[] {
 
 /** offidia's `applyColorSlash` (ui-color.js:106-112): one undo step; the caret back where the `/` was. */
 function paintSlash(color: string, state: SlashState): void {
+	state.picked = true;
 	const { model, undo, nav, id, el } = state.assist;
 	const view = model.block(id);
 	if (view === undefined || !el.isConnected) return;
@@ -221,4 +229,17 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 		convertTo(model, target, kind);
 	});
 	if (focusId !== '') nav.focus(focusId, 'end');
+}
+
+/** offidia's `openSlash` close (ui-slash.js:48-54): a menu the `+` opened, closed without a pick, takes back
+ * the `/` it wrote when the line still reads exactly `/`. Deferred: a picked row's action runs in a microtask
+ * after the close, and must set `picked` first. */
+function afterClose(state: SlashState): void {
+	if (!state.fromPlus) return;
+	setTimeout(() => {
+		const { model, undo, nav, id, el } = state.assist;
+		if (state.picked || !el.isConnected || el.textContent !== '/') return;
+		undo.structural({ caret: { id, offset: 1 } }, () => model.setText(id, ''));
+		nav.focus(id, 0);
+	}, 0);
 }

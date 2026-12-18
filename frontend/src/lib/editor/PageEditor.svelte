@@ -12,15 +12,17 @@
 
 	It also hands every block and the title the `EditorNav` their keys ask for (`nav.ts`): the neighbour
 	as the rows are drawn, and a caret put into an editable once the DOM caught up — the same door
-	`applyRestore` walks for undo.
+	`applyRestore` walks for undo. The page's id rides the nav, so a block-level caller can name the page.
 
+	Beside the rows stands the gutter (`Gutter.svelte`): `+` adds a block, `⋮⋮` opens the block menu.
 	Left for lane E1c and after: the arrows between blocks, the remaining Ctrl chords, inline format keys,
-	auto-replace, Escape/Ctrl+A block selection and the menus.
+	auto-replace, Escape/Ctrl+A block selection, block drag.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy } from 'svelte';
 
 	import Block from './Block.svelte';
+	import Gutter from './Gutter.svelte';
 	import Title from './Title.svelte';
 	import { setCaret } from './caret';
 	import type { PageModel } from './model/page';
@@ -29,9 +31,10 @@
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 
-	let { model, undo }: { model: PageModel; undo: PageUndo } = $props();
+	let { model, undo, pageId }: { model: PageModel; undo: PageUndo; pageId: string } = $props();
 
 	let root = $state<HTMLDivElement | null>(null);
+	let blocksEl = $state<HTMLDivElement | null>(null);
 	/** Bumped by every block change; it makes `rows` re-read the model. */
 	let version = $state(0);
 
@@ -77,9 +80,12 @@
 	 * hidden subtree is skipped exactly as it is on screen; the editable is looked up under this
 	 * editor's `root`, never on the whole document; `focus` flushes first — a change that re-
 	 * creates or un-hides a block must have its editable in the DOM before the lookup — then puts the
-	 * caret by the same `data-edit` key the undo restore uses.
+	 * caret by the same `data-edit` key the undo restore uses. `pageId` is bound to the initial prop, like
+	 * the observer above: one editor instance per page.
 	 */
 	const nav: EditorNav = {
+		// svelte-ignore state_referenced_locally
+		pageId,
 		neighbor: (id: string, dir: -1 | 1): string | undefined => {
 			const i = rows.findIndex((row) => row.view.id === id);
 			return i < 0 ? undefined : rows[i + dir]?.view.id;
@@ -163,7 +169,8 @@
 
 <div class="page" bind:this={root} onbeforeinput={onBeforeInput}>
 	<Title {model} {undo} />
-	<div class="blocks">
+	<div class="blocks" bind:this={blocksEl}>
+		<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 		{#each rows as row (row.view.id)}
 			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} />
 		{/each}
@@ -183,5 +190,19 @@
 	/* offidia's blocks.css:1 — the column the rows sit in, its own stacking context. */
 	.blocks {
 		position: relative;
+	}
+
+	/* offidia's `.bsel::after` (blocks.css:8): the row the open block menu acts on. */
+	.blocks :global(.blk[data-picked]::after) {
+		content: '';
+		position: absolute;
+		top: -1px;
+		bottom: -1px;
+		left: calc(var(--indent, 0) * 26px - 3px);
+		right: -3px;
+		background: var(--sel);
+		border-radius: 4px;
+		pointer-events: none;
+		z-index: 1;
 	}
 </style>

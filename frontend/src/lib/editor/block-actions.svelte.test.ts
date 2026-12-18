@@ -38,6 +38,7 @@ function makePage(blocks: readonly NewBlock[]): {
 	const undo = new PageUndo(model);
 	const focuses: Array<[string, number | 'end']> = [];
 	const nav: EditorNav = {
+		pageId: 'P',
 		neighbor: (id, dir) => {
 			const order = model.blocks();
 			const i = order.findIndex((b) => b.id === id);

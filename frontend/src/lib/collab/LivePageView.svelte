@@ -105,7 +105,7 @@
 </p>
 
 {#if live.ready}
-	<PageEditor model={live.model} undo={live.undo} />
+	<PageEditor model={live.model} undo={live.undo} pageId={id} />
 {/if}
 
 <style>

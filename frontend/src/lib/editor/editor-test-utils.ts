@@ -44,7 +44,7 @@ export function mountEditor(prepare?: (model: PageModel) => void): {
 	const undo = new PageUndo(model);
 	const container = document.createElement('div');
 	document.body.append(container);
-	const app = mount(PageEditor, { target: container, props: { model, undo } });
+	const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1' } });
 	return {
 		doc,
 		model,
