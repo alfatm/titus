@@ -1,13 +1,14 @@
 // offidia's block command (ui-block-command.js) over the caret's block until there is a block selection;
 // its rows are the block menu's actions (G3A), ranked by the slash menu's rule (D-017) under the filter
 // input (G3C's `menu-filter.ts`). *Turn into*, *Actions*, *Text color*, *Background color* — offidia's
-// order, without Comment, Turn into page and the image and code rows, which come with their lanes.
+// order, without Comment and the image and code rows, which come with their lanes.
 
 import * as m from '#lib/paraglide/messages.js';
 import { openFilterMenu } from '#lib/ui/menu-filter';
 import { planPaint, planTurn, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx, Plan } from './block-actions';
 import { actionRows, currentKind, turnRows } from './block-menu';
+import type { ActionRow } from './block-menu';
 import { colorSection } from './color';
 import type { KeyCtx } from './keys';
 import { COLOR_NAMES } from './model/schema';
@@ -30,10 +31,19 @@ export function blockCommandSections(
 	const rows = actionRows(ctx, ids, pageId, before);
 	const ops = ctx.nav.ops;
 	const colors = colorSection((color) => run(planPaint(ctx, ids, color))).rows;
+	// offidia's place for the page row (ui-block-menu.js:203): the last of *Turn into*, under its short
+	// label. The slash menu's *Turn into* does not offer it: it turns the line the menu is typed in.
+	const toPage: ActionRow[] =
+		ops === null
+			? []
+			: [{ item: { ...rows.topage.item, label: m.block_turn_page_short(), hint: undefined }, words: rows.topage.words }];
 	return [
 		{
 			title: m.block_turn_into(),
-			rows: turnRows(currentKind(ctx, ids), (kind) => run(planTurn(ctx, ids, kind)))
+			rows: [
+				...turnRows(currentKind(ctx, ids), (kind) => run(planTurn(ctx, ids, kind))),
+				...toPage
+			]
 		},
 		{
 			title: m.block_section_actions(),

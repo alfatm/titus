@@ -1,8 +1,8 @@
 // offidia's block menu (ui-block-menu.js:2-30) over the actions of `block-actions.ts`, for the gutter's
 // `⋮⋮` (G3B); its rows carry the words the Ctrl+/ filter (G3C) and the slash menu (G3D) rank them by.
-// Turn into page, Comment and the per-type rows come with their lanes.
+// Comment and the per-type rows come with their lanes.
 
-import { ArrowDown, ArrowUp, Copy, CornerUpRight, Link, Palette, Trash2 } from '@lucide/svelte';
+import { ArrowDown, ArrowUp, Copy, CornerUpRight, FileText, Link, Palette, Trash2 } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { copyBlockLink, planDelete, planDuplicate, planMove, planPaint, planTurn, runPlan } from './block-actions';
@@ -12,6 +12,7 @@ import { kindOf, TURN_ITEMS } from './kinds';
 import type { SlashKind } from './kinds';
 import { openMoveTo } from './move-to';
 import type { Restore } from './model/undo';
+import { turnIntoPage } from './turn-page';
 
 /** A row with the words a filter finds it by, in English and Russian whatever the interface language. */
 export interface ActionRow {
@@ -20,7 +21,7 @@ export interface ActionRow {
 }
 
 /** The actions with a row of their own. */
-export type ActionName = 'delete' | 'duplicate' | 'up' | 'down' | 'link' | 'moveto';
+export type ActionName = 'delete' | 'duplicate' | 'up' | 'down' | 'link' | 'moveto' | 'topage';
 
 /** The words each action is typed as (Notion's command names among them), and those every turn row adds. */
 export const ACTION_WORDS: Readonly<Record<ActionName | 'turn', readonly string[]>> = {
@@ -30,6 +31,7 @@ export const ACTION_WORDS: Readonly<Record<ActionName | 'turn', readonly string[
 	down: ['move down', 'down', 'вниз', 'переместить вниз'],
 	link: ['link', 'copy link', 'ссылка', 'копировать ссылку'],
 	moveto: ['move to', 'moveto', 'move', 'переместить', 'перенести'],
+	topage: ['page', 'turn into page', 'subpage', 'страница', 'в страницу'],
 	turn: ['turn', 'turn into', 'convert', 'преобразовать', 'превратить']
 };
 
@@ -49,6 +51,13 @@ export function actionItem(name: ActionName, action: () => void): MenuItemData {
 			return { label: m.block_copy_link(), icon: Link, action };
 		case 'moveto':
 			return { label: m.block_move_to(), icon: CornerUpRight, hint: m.block_move_to_hint(), action };
+		case 'topage':
+			return {
+				label: m.block_turn_into_page(),
+				icon: FileText,
+				hint: m.block_turn_into_page_hint(),
+				action
+			};
 	}
 }
 
@@ -76,7 +85,8 @@ export function actionRows(
 		up: row('up', () => run(ctx, before, planMove(ctx, ids[0], -1, at))),
 		down: row('down', () => run(ctx, before, planMove(ctx, ids[0], 1, at))),
 		link: row('link', () => copyBlockLink(pageId, ids[0])),
-		moveto: row('moveto', () => openMoveTo(ctx, ids, before))
+		moveto: row('moveto', () => openMoveTo(ctx, ids, before)),
+		topage: row('topage', () => void turnIntoPage(ctx, ids[0], before))
 	};
 }
 
@@ -101,7 +111,7 @@ export function turnRows(current: SlashKind | undefined, apply: (kind: SlashKind
 }
 
 /** The block menu over `ids`: Delete, Duplicate, Move up, Move down, Color (the colour submenu), Copy link to
- * block, Move to (when the editor can reach other pages), then *Turn into* and its rows. */
+ * block, Move to and Turn into page (when the editor can reach other pages), then *Turn into* and its rows. */
 export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId: string, before: Restore): MenuEntry[] {
 	const rows = actionRows(ctx, ids, pageId, before);
 	const ops = ctx.nav.ops;
@@ -118,7 +128,7 @@ export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId:
 			submenu: colorEntries((color) => run(ctx, before, planPaint(ctx, ids, color)))
 		},
 		rows.link.item,
-		...(ops === null ? [] : [rows.moveto.item]),
+		...(ops === null ? [] : [rows.moveto.item, rows.topage.item]),
 		{ section: m.block_turn_into() },
 		...turn.map((row) => row.item)
 	];
