@@ -57,6 +57,27 @@ async function emptyP(): Promise<{ ed: ReturnType<typeof setup>; user: ReturnTyp
 	return { ed, user, a };
 }
 
+/** A fresh page: `a`, `b` with its indented child `c`, then `d`; the caret at the end of `b`, focused. */
+async function fourBlocks(): Promise<{
+	ed: ReturnType<typeof setup>;
+	user: ReturnType<typeof userEvent.setup>;
+	a: string;
+	b: string;
+}> {
+	let a = '';
+	let b = '';
+	const ed = setup((model) => {
+		[a] = model.insert({}, [{ type: 'p', html: 'Alpha', indent: 0 }]);
+		[b] = model.insert({ after: a }, [{ type: 'p', html: 'Bee', indent: 0 }]);
+		const c = model.insert({ after: b }, [{ type: 'p', html: 'C', indent: 1 }])[0] ?? '';
+		model.insert({ after: c }, [{ type: 'p', html: 'D', indent: 0 }]);
+	});
+	const user = userEvent.setup();
+	await tick();
+	await focusAt(user, ed.txt(b), 3);
+	return { ed, user, a, b };
+}
+
 describe('the slash menu', () => {
 	let host: ReturnType<typeof mount> | null = null;
 	beforeEach(() => {
@@ -531,6 +552,128 @@ describe('the slash menu', () => {
 			await user2.keyboard('{Enter}');
 			await tick();
 			expect(second.model.block(b)?.color).toBeUndefined();
+		});
+	});
+
+	describe('the actions rows', () => {
+		/** The *Turn into* menu's fourteen rows, `TURN_ITEMS` order. */
+		const TURN_LABELS = [
+			'Text',
+			'Heading 1',
+			'Heading 2',
+			'Heading 3',
+			'Bulleted list',
+			'Numbered list',
+			'To-do list',
+			'Toggle list',
+			'Quote',
+			'Callout',
+			'Code',
+			'Toggle heading 1',
+			'Toggle heading 2',
+			'Toggle heading 3'
+		];
+
+		it('/dup Enter duplicates the block with its child: the cut is inside the step, the caret at the copy’s end', async () => {
+			// Mutation caught: the cut outside the step (two Ctrl+Z); the cut after the duplicate (the
+			// copy holding `/dup`).
+			const { ed, user, b } = await fourBlocks();
+			await user.keyboard('/dup');
+			await opened();
+			await user.keyboard('{Enter}');
+			await tick();
+			expect(shape(ed.model)).toEqual([
+				['p', 'Alpha', 0],
+				['p', 'Bee', 0],
+				['p', 'C', 1],
+				['p', 'Bee', 0],
+				['p', 'C', 1],
+				['p', 'D', 0]
+			]);
+			const copy = ed.model.blocks()[3]?.id ?? '';
+			expect(caretState()).toEqual([copy, 3]);
+			await user.keyboard('{Control>}z{/Control}');
+			await vi.waitFor(() =>
+				expect(shape(ed.model)).toEqual([
+					['p', 'Alpha', 0],
+					['p', 'Bee/dup', 0],
+					['p', 'C', 1],
+					['p', 'D', 0]
+				])
+			);
+			expect(ed.txt(b).textContent).toBe('Bee/dup');
+		});
+
+		it('/del Enter deletes the block with its child, the caret where the block menu’s Delete leaves it', async () => {
+			// Mutation caught: the subtree left; the caret not the block menu's.
+			const { ed, user, a, b } = await fourBlocks();
+			await user.keyboard('/del');
+			await opened();
+			await user.keyboard('{Enter}');
+			await tick();
+			expect(shape(ed.model)).toEqual([
+				['p', 'Alpha', 0],
+				['p', 'D', 0]
+			]);
+			expect(caretState()).toEqual([a, 5]);
+			await user.keyboard('{Control>}z{/Control}');
+			await vi.waitFor(() =>
+				expect(shape(ed.model)).toEqual([
+					['p', 'Alpha', 0],
+					['p', 'Bee/del', 0],
+					['p', 'C', 1],
+					['p', 'D', 0]
+				])
+			);
+			expect(ed.txt(b).textContent).toBe('Bee/del');
+		});
+
+		it('/turn Enter opens a second menu, checked on *Text*; its pick turns the block in one step, the caret at the `/`', async () => {
+			// Mutation caught: two steps; the caret not at the `/`.
+			const { ed, user, b } = await fourBlocks();
+			await user.keyboard('/turn');
+			await opened();
+			await user.keyboard('{Enter}');
+			await expect.poll(rowLabels).toEqual(TURN_LABELS);
+			expect(menuRows()[0]?.querySelector('.mk')).not.toBeNull(); // *Text* — the block's own kind — is checked
+			await user.keyboard('{ArrowDown}{Enter}');
+			await tick();
+			expect(shape(ed.model)).toEqual([
+				['p', 'Alpha', 0],
+				['h1', 'Bee', 0],
+				['p', 'C', 1],
+				['p', 'D', 0]
+			]);
+			expect(caretState()).toEqual([b, 3]);
+			await user.keyboard('{Control>}z{/Control}');
+			await vi.waitFor(() => expect(ed.model.block(b)?.type).toBe('p'));
+			expect(ed.txt(b).textContent).toBe('Bee/turn');
+		});
+
+		it('/turn Enter, then a letter, closes the *Turn into* menu and types as usual', async () => {
+			// Mutation caught: the turn menu keeping the keys after an input.
+			const { ed, user, b } = await fourBlocks();
+			await user.keyboard('/turn');
+			await opened();
+			await user.keyboard('{Enter}');
+			await expect.poll(rowLabels).toEqual(TURN_LABELS);
+			await user.keyboard('x');
+			await closedMenu();
+			expect(ed.txt(b).textContent).toBe('Bee/turnx');
+			expect(ed.model.block(b)?.type).toBe('p');
+		});
+
+		it('/turn Enter, Escape closes the *Turn into* menu and leaves the query whole', async () => {
+			// Mutation caught: the query cut without a pick.
+			const { ed, user, b } = await fourBlocks();
+			await user.keyboard('/turn');
+			await opened();
+			await user.keyboard('{Enter}');
+			await expect.poll(rowLabels).toEqual(TURN_LABELS);
+			await user.keyboard('{Escape}');
+			await closedMenu();
+			expect(ed.txt(b).textContent).toBe('Bee/turn');
+			expect(ed.model.block(b)?.type).toBe('p');
 		});
 	});
 });
