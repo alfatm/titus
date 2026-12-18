@@ -1,9 +1,11 @@
 /**
  * The gutter in real Chromium (`Gutter.svelte`): how it follows the row under the pointer and when it hides,
  * `+` — the block it adds, the slash menu in it and the `/` taken back on a bare Escape — and `⋮⋮` — press
- * against move, the block menu, the picked look and Copy link to block. The menu host is mounted into
+ * against move, the block menu, the picked look and Copy link to block, and the drag: the pair moved as one,
+ * the sideways depth, Escape, the in-place drop and the closed toggle. The menu host is mounted into
  * `document.body` beside the editor, as `slash.browser.test.ts` does; the page is `a` p "A", `b` p "B",
- * `c` p "C" indent 1, `e` p empty. Each test names in a comment the mutation it catches.
+ * `c` p "C" indent 1, `e` p empty; the drag pages add `d` p "D" (`dragPage`) and the closed toggle `t` (`togglePage`).
+ * Each test names in a comment the mutation it catches.
  */
 import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,10 +14,12 @@ import { mount, tick, unmount } from 'svelte';
 import '../../app.css';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
-import { caretState, setup, shape } from './editor-test-utils';
+import { caretState, focusAt, setup, shape } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 
 const ids = { a: '', b: '', c: '', e: '' };
+const dids = { a: '', b: '', c: '', d: '' };
+const tids = { a: '', x: '', d: '' };
 
 /** A page of the four blocks above; their ids land in `ids`. */
 function page(): Editor {
@@ -25,6 +29,30 @@ function page(): Editor {
 			{ type: 'p', html: 'B', indent: 0 },
 			{ type: 'p', html: 'C', indent: 1 },
 			{ type: 'p', html: '', indent: 0 }
+		]);
+	});
+}
+
+/** The page the drag tests use: `a` p "A", `b` p "B", `c` p "C" indent 1, `d` p "D"; ids in `dids`. */
+function dragPage(): Editor {
+	return setup((model) => {
+		[dids.a, dids.b, dids.c, dids.d] = model.insert({}, [
+			{ type: 'p', html: 'A', indent: 0 },
+			{ type: 'p', html: 'B', indent: 0 },
+			{ type: 'p', html: 'C', indent: 1 },
+			{ type: 'p', html: 'D', indent: 0 }
+		]);
+	});
+}
+
+/** The closed toggle the drop-into test uses: `a` toggle "A" (closed, so its child `x` renders not at all),
+ * `x` p "X" indent 1 under it, `d` p "D"; ids in `tids`. */
+function togglePage(): Editor {
+	return setup((model) => {
+		[tids.a, tids.x, tids.d] = model.insert({}, [
+			{ type: 'toggle', html: 'A', indent: 0 },
+			{ type: 'p', html: 'X', indent: 1 },
+			{ type: 'p', html: 'D', indent: 0 }
 		]);
 	});
 }
@@ -87,6 +115,25 @@ function moveTo(el: HTMLElement): void {
 }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The press of `⋮⋮` on the row `id` stands on, at the handle's own centre; the drag's moves go on `window`. */
+function pressGrip(ed: Editor, id: string): { x0: number; y0: number } {
+	const btn = gripBtn(ed);
+	const rect = btn.getBoundingClientRect();
+	const x0 = rect.left + rect.width / 2;
+	const y0 = rect.top + rect.height / 2;
+	btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x0, clientY: y0 }));
+	return { x0, y0 };
+}
+const dragTo = (x: number, y: number): void => {
+	window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y }));
+};
+const release = (x: number, y: number): void => {
+	window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x, clientY: y }));
+};
+const ghost = (): HTMLElement | null => document.querySelector<HTMLElement>('.drag-ghost');
+const line = (): HTMLElement | null => document.querySelector<HTMLElement>('.drop-line');
+const order = (ed: Editor): string[] => ed.model.blocks().map((b) => b.id);
 
 /** The gutter shows beside `id`, having followed the pointer there. */
 async function hover(ed: Editor, id: string): Promise<void> {
@@ -301,5 +348,112 @@ describe('the gutter', () => {
 		} finally {
 			spy.mockRestore();
 		}
+	});
+
+	it('the dragged block goes with what is nested under it, in one step, and the drag leaves nothing behind', async () => {
+		// Mutation caught: the subtree left behind; leftovers after the drop; two steps.
+		const ed = dragPage();
+		await tick();
+		const user = userEvent.setup();
+		await focusAt(user, ed.txt(dids.a), 1);
+		await hover(ed, dids.b);
+		const { x0, y0 } = pressGrip(ed, dids.b);
+		const bottom = blk(ed, dids.d).getBoundingClientRect().bottom - 2; // past d's middle
+		dragTo(x0, bottom);
+		expect(ghost()).not.toBeNull();
+		expect(line()).not.toBeNull();
+		expect(blk(ed, dids.b).hasAttribute('data-dragging')).toBe(true);
+		expect(blk(ed, dids.c).hasAttribute('data-dragging')).toBe(true);
+		expect(document.body.classList.contains('block-dragging')).toBe(true);
+		release(x0, bottom);
+		await expect.poll(() => order(ed)).toEqual([dids.a, dids.d, dids.b, dids.c]);
+		expect(shape(ed.model).slice(2)).toEqual([
+			['p', 'B', 0],
+			['p', 'C', 1]
+		]);
+		expect(ghost()).toBeNull();
+		expect(line()).toBeNull();
+		expect(document.body.classList.contains('block-dragging')).toBe(false);
+		expect(ed.container.querySelector('[data-dragging]')).toBeNull();
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => order(ed)).toEqual([dids.a, dids.b, dids.c, dids.d]);
+	});
+
+	it('the distance dragged sideways sets the depth: d lands one step deeper under a', async () => {
+		// Mutation caught: the sideways depth lost.
+		const ed = dragPage();
+		await tick();
+		await hover(ed, dids.d);
+		const { x0 } = pressGrip(ed, dids.d);
+		const gap = (blk(ed, dids.a).getBoundingClientRect().bottom + blk(ed, dids.b).getBoundingClientRect().top) / 2;
+		dragTo(x0 + 70, gap); // dx 70 > 60: one step in, the gap between a and b
+		release(x0 + 70, gap);
+		await expect.poll(() => shape(ed.model)).toEqual([
+			['p', 'A', 0],
+			['p', 'D', 1],
+			['p', 'B', 0],
+			['p', 'C', 1]
+		]);
+	});
+
+	it('Escape during the drag takes it back: nothing moves, no step stands, no ghost', async () => {
+		// Mutation caught: Escape not cancelling.
+		const ed = dragPage();
+		await tick();
+		const user = userEvent.setup();
+		await focusAt(user, ed.txt(dids.a), 1);
+		await hover(ed, dids.b);
+		const { x0 } = pressGrip(ed, dids.b);
+		const bottom = blk(ed, dids.d).getBoundingClientRect().bottom - 2; // a real drop: past d's middle
+		dragTo(x0 + 10, bottom);
+		expect(ghost()).not.toBeNull();
+		window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+		release(x0 + 10, bottom);
+		expect(ghost()).toBeNull();
+		expect(line()).toBeNull();
+		expect(order(ed)).toEqual([dids.a, dids.b, dids.c, dids.d]);
+		expect(ed.undo.canUndo()).toBe(false);
+		await user.keyboard('{Control>}z{/Control}');
+		expect(order(ed)).toEqual([dids.a, dids.b, dids.c, dids.d]);
+	});
+
+	it('a drag that ends where it began records no step', async () => {
+		// Mutation caught: an in-place drop recorded.
+		const ed = dragPage();
+		await tick();
+		const user = userEvent.setup();
+		await focusAt(user, ed.txt(dids.a), 1);
+		await hover(ed, dids.b);
+		const { x0 } = pressGrip(ed, dids.b);
+		const gap = (blk(ed, dids.c).getBoundingClientRect().bottom + blk(ed, dids.d).getBoundingClientRect().top) / 2;
+		dragTo(x0, gap); // the drop before d is where b already stands, at its own depth
+		release(x0, gap);
+		await tick();
+		expect(ghost()).toBeNull();
+		expect(order(ed)).toEqual([dids.a, dids.b, dids.c, dids.d]);
+		expect(ed.undo.canUndo()).toBe(false); // the drop stood where the blocks already stand
+		await user.keyboard('{Control>}z{/Control}');
+		expect(order(ed)).toEqual([dids.a, dids.b, dids.c, dids.d]);
+	});
+
+	it('a drop into the closed toggle opens it: the block lands after its hidden child, at the child\u2019s depth', async () => {
+		// Mutation caught: the toggle left closed over the dropped block.
+		const ed = togglePage();
+		await tick();
+		const user = userEvent.setup();
+		await hover(ed, tids.d); // the closed toggle hides x, so a is the only row the drop sees
+		const { x0 } = pressGrip(ed, tids.d);
+		const row = blk(ed, tids.a).getBoundingClientRect();
+		dragTo(x0 + 50, row.top + 10); // dx > 30 over a's text, inside its band
+		release(x0 + 50, row.top + 10);
+		await expect.poll(() => ed.model.block(tids.a)?.open).toBe(true);
+		expect(order(ed)).toEqual([tids.a, tids.x, tids.d]);
+		expect(shape(ed.model)[2]).toEqual(['p', 'D', 1]);
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => shape(ed.model)).toEqual([
+			['toggle', 'A', 0],
+			['p', 'X', 1],
+			['p', 'D', 0]
+		]);
 	});
 });
