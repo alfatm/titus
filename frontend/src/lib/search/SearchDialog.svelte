@@ -35,6 +35,8 @@
 	import { closeSearch, searchDialog } from './search-dialog.svelte';
 	import { filtersSet, NO_FILTERS, searchInput, shownMoment } from './filters';
 	import type { DateRange, SearchFilters, SearchScope } from './filters';
+	import AuthorPicker from './AuthorPicker.svelte';
+	import PlacePicker from './PlacePicker.svelte';
 	import { emptyQueryRows, moreCount, resultRows, SEARCH_DEBOUNCE_MS, stepActive } from './search';
 	import type { ResultRow } from './search';
 
@@ -89,6 +91,9 @@
 	}));
 
 	const empty = $derived(debounced.trim() === '');
+	// The Recent pages' ids, in the server's order: the location list ranks them right after the
+	// chosen page (offidia's `recent`, search.js:122).
+	const recentIds = $derived((recent.data ?? []).map((one) => one.page.id));
 	// Recent stands only while the bar rests: the server's window cannot filter the Recent list,
 	// and a Recent page outside the window would contradict the filter. With any control moved the
 	// empty query shows the server's listing alone, heads away.
@@ -137,6 +142,22 @@
 		input?.focus();
 	}
 
+	// A picker's pick re-runs the search under the new filter too, but the focus is the picker's
+	// until its popover closes — its `onClosed` below is what returns it to the field.
+	function setUnder(id: string | null): void {
+		filters = { ...filters, under: id };
+		stamp = Date.now();
+	}
+
+	function toggleAuthor(id: string): void {
+		const has = filters.createdBy.includes(id);
+		const createdBy = has
+			? filters.createdBy.filter((one) => one !== id)
+			: [...filters.createdBy, id];
+		filters = { ...filters, createdBy };
+		stamp = Date.now();
+	}
+
 	async function onKeydown(event: KeyboardEvent): Promise<void> {
 		// offidia's guard: the arrows belong to the input method while it composes.
 		if (event.isComposing || event.keyCode === 229) return;
@@ -183,9 +204,10 @@
 			aria-activedescendant={rows.length > 0 ? `search-row-${active}` : undefined}
 			onkeydown={onKeydown}
 		/>
-		<!-- offidia's bar under the field (search.js:58-73): scope, date window, the date it reads,
-		     the custom days, and the sort — each a native control, one wearing `on` while its value
-		     is not its first option. A change re-runs the search and returns focus to the field. -->
+		<!-- offidia's bar under the field (search.js:58-73): scope, the two pickers — the location
+		     where offidia had it and the author where it had kind — the date window, the date it
+		     reads, the custom days, and the sort — each a native control or a popover button, one
+		     wearing `on` while its value is not its first option. A change re-runs the search. -->
 		<div class="sf">
 			<select
 				class:on={filters.scope !== 'all'}
@@ -197,6 +219,19 @@
 				<option value="all">{m.search_scope_all()}</option>
 				<option value="titles">{m.search_scope_titles()}</option>
 			</select>
+			<PlacePicker
+				tree={tree.data ?? []}
+				recentIds={recentIds}
+				chosen={filters.under}
+				onPick={setUnder}
+				onClosed={() => input?.focus()}
+			/>
+			<AuthorPicker
+				tree={tree.data ?? []}
+				chosen={filters.createdBy}
+				onToggle={toggleAuthor}
+				onClosed={() => input?.focus()}
+			/>
 			<select
 				class:on={filters.range !== ''}
 				title={m.search_date()}

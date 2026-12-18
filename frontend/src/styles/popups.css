@@ -468,3 +468,83 @@
 	padding-top: 3px;
 }
 
+/* The two pickers (offidia `search.css:6,8`): their buttons match the bar's own controls, and the
+ * list each opens under itself — at most 340px, its filter field and rows — is the `search-loc`
+ * pop, dropped into the dialog's own container by the SDK. */
+.search-dialog .pick-btn {
+	width: auto;
+	max-width: 210px;
+	font: inherit;
+	font-size: 13px;
+	color: var(--muted);
+	background: var(--side);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	padding: 3px 6px;
+	outline: none;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.search-pick[data-slot='popover-content'] {
+	z-index: 125;
+	width: min(340px, calc(100vw - 16px));
+	background: var(--bg);
+	border: 1px solid var(--line);
+	border-radius: 8px;
+	box-shadow: var(--shadow);
+	padding: 6px;
+}
+
+.search-pick .pq {
+	width: 100%;
+	font: inherit;
+	font-size: 13px;
+	padding: 5px 8px;
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	background: var(--bg);
+	color: var(--fg);
+	outline: none;
+}
+
+.search-pick .pl {
+	margin-top: 4px;
+	max-height: 300px;
+	overflow: auto;
+}
+
+.search-pick .oi {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 8px;
+	border-radius: 5px;
+	cursor: pointer;
+}
+
+.search-pick .oi.active {
+	background: var(--hover);
+}
+
+.search-pick .oi small {
+	color: var(--faint);
+	font-size: 12px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+}
+
+.search-pick .oi .ck {
+	margin-left: auto;
+	color: var(--accent);
+}
+
+.search-pick .pad {
+	padding: 5px 8px;
+	color: var(--faint);
+}
+
