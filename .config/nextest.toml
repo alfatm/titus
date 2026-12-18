@@ -1,0 +1,4 @@
+# A test that hangs fails on its own after two minutes instead of blocking the run: a test slower than 30 s
+# is reported slow, and terminated at the fourth period.
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }
