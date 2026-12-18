@@ -155,6 +155,71 @@ pub struct PageSetPlaceInput {
     pub after_id: Option<uuid::Uuid>,
 }
 
+/// One version: a run of consecutive edits of the page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageVersion {
+    /// The number of its last edit: what names it to `version/get`. The newest version grows while people edit, and its number with it, until it is named or a pause closes it.
+    pub seq: i32,
+    /// The number of its first edit.
+    pub first_seq: i32,
+    /// When its first edit was stored, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
+    pub started_at: String,
+    /// When its last edit was stored, in the same form.
+    pub ended_at: String,
+    /// Everyone who made an edit in it, in the order of their first edit in it.
+    pub authors: Vec<PageAuthor>,
+    /// The edit whose page this version restored, when it is a restore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored_from: Option<i32>,
+    /// The name a member gave it; absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Who gave it its name; absent when it has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named_by: Option<PageAuthor>,
+    /// When it was named, in the same form as `startedAt`; absent when it has no name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named_at: Option<String>,
+}
+
+/// The page at one edit.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageVersionDocument {
+    /// The edit the page is read at.
+    pub seq: i32,
+    /// The whole page as one Yjs update (v1 encoding), base64 with the standard alphabet and padding: load it into an empty document.
+    pub update: String,
+}
+
+/// How to read the page at one edit.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageVersionGetInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+    /// The edit number, from 1 to the page's newest edit.
+    pub seq: i32,
+}
+
+/// How to read a page's versions.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageVersionListInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+    /// Only versions whose last edit comes before this edit number: the `next` of the previous answer. Absent reads the newest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<i32>,
+}
+
+/// One answer of the version list.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageVersions {
+    /// The versions, newest first.
+    pub versions: Vec<PageVersion>,
+    /// The `before` that reads the next, older versions; absent when these reach the page's first edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<i32>,
+}
+
 /// A page in the trash, with the mark that holds it there.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct TrashedPage {
@@ -169,6 +234,22 @@ pub struct TrashedPage {
 // Each set is one operation's `@throws`, plus the codes the runtime emits
 // before the operation runs. Anything else is a compile error at the handler.
 ::error_set::error_set! {
+    /// Error codes `HistoryService.get` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    HistoryServiceGetCodes := {
+        #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `HistoryService.list` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    HistoryServiceListCodes := {
+        #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `InstanceService.info` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -324,6 +405,20 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/page/restore",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "historyservice_get",
+            method: "POST",
+            path: "/v1/api/pages/page/version/get",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "historyservice_list",
+            method: "POST",
+            path: "/v1/api/pages/page/version/list",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {

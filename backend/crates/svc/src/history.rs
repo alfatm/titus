@@ -1,0 +1,135 @@
+//! `HistoryService` (`api/history.graphql`): a page's versions, newest first, and the page as it read right
+//! after one edit (D-007, D-019). These reads change nothing: the journal is reached through the rooms — the
+//! single writer of edits, which these reads never pass through — and the version index is read as it stands.
+//! A trashed page reads too: the trash links straight to what it holds (D-012), and a history is no exception.
+//!
+//! Every failure travels the one wire shape the pages service already carries: a missing page is
+//! `not_found` through [`crate::pages::answered`], and anything no domain error explains is the server's own
+//! failure, `internal_error`, said on the log where a maintainer can find it.
+
+use crate::Caller;
+use crate::pages::{answered, iso_utc};
+use async_trait::async_trait;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use erris::WrapReport;
+use generated_api::generated::{
+    ApiError,
+    ApiResponse,
+    ErrorCode,
+    HistoryServiceGetCodes,
+    HistoryServiceListCodes,
+    HistoryServiceService,
+    PageAuthor,
+    PageVersion,
+    PageVersionDocument,
+    PageVersionGetInput,
+    PageVersionListInput,
+    PageVersions,
+    error_and_message,
+    success,
+};
+use model::id::PageId;
+use model::journal::Journal;
+use sqlx::PgPool;
+use std::sync::Arc;
+use treat::rpc::Narrow;
+
+/// The history service: the pool the version index lives on, and the rooms that stand between a reader and
+/// the journal — its journal answers these reads directly, without ever passing through a room.
+#[derive(Clone)]
+pub struct History {
+    pool: PgPool,
+    rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>,
+}
+
+impl History {
+    pub fn new(pool: PgPool, rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>) -> Self {
+        Self { pool, rooms }
+    }
+}
+
+/// The versions one answer carries.
+const PAGE_SIZE: usize = 50;
+
+/// What the list asks the journal for: one more than it answers, to know whether older versions remain.
+const FETCH: i64 = 51;
+
+#[async_trait]
+impl HistoryServiceService for History {
+    type Ctx = Caller;
+
+    async fn list(
+        &self,
+        _ctx: &Caller,
+        input: PageVersionListInput,
+    ) -> Result<ApiResponse<PageVersions>, ApiError<HistoryServiceListCodes>> {
+        let id = PageId(input.id);
+        // A page the tree does not know is `not_found`; a trashed one reads (D-012). The answer is the
+        // check — the versions live in the journal's own index, keyed by the page's id.
+        answered(pages::get(&self.pool, id).await)?;
+        let mut found = answered(self.rooms.journal().versions(id, input.before.map(i64::from), FETCH).await)?;
+        let more = found.len() > PAGE_SIZE;
+        found.truncate(PAGE_SIZE);
+        let next = found.last().filter(|_| more).map(|last| last.last_seq);
+        let answer = answered(wire_versions(found, next))?;
+        Ok(success(answer))
+    }
+
+    async fn get(
+        &self,
+        _ctx: &Caller,
+        input: PageVersionGetInput,
+    ) -> Result<ApiResponse<PageVersionDocument>, ApiError<HistoryServiceGetCodes>> {
+        let id = PageId(input.id);
+        answered(pages::get(&self.pool, id).await)?;
+        let seq = i64::from(input.seq);
+        let through = answered(self.rooms.journal().load_through(id, seq).await)?;
+        let Some(updates) = through else {
+            return Err(error_and_message(ErrorCode::not_found, format!("page {id} holds no edit {seq}"))).narrow();
+        };
+        // The replay walks the whole history: it goes off the runtime, where a long page cannot stall the
+        // server's other work.
+        let replayed = tokio::task::spawn_blocking(move || collab::state_at(id, &updates))
+            .await
+            .wrap_report("the replay of the page did not finish");
+        let state = answered(replayed)?;
+        let state = answered(state)?;
+        Ok(success(PageVersionDocument { seq: input.seq, update: STANDARD.encode(state) }))
+    }
+}
+
+/// The journal's versions, in the order it answered them (newest first), into one answer of the wire: every
+/// edit number through `i32` — a number past `Int` is the server's failure, never a wrap — and every time
+/// told as the ISO-8601 moment the contract names.
+fn wire_versions(found: Vec<journal::Version>, next: Option<i64>) -> erris::Result<PageVersions> {
+    let mut versions: Vec<PageVersion> = Vec::with_capacity(found.len());
+    for version in found {
+        let seq = i32::try_from(version.last_seq).wrap_report("a version's edit number is past `Int`")?;
+        let first_seq = i32::try_from(version.first_seq).wrap_report("a version's edit number is past `Int`")?;
+        let started_at = iso_utc(version.first_at_ms)?;
+        let ended_at = iso_utc(version.last_at_ms)?;
+        let authors = version.authors.into_iter().map(|author| PageAuthor { id: author.id.0, name: author.name });
+        let authors = authors.collect();
+        let restored_from = match version.restored_from {
+            Some(from) => Some(i32::try_from(from).wrap_report("the edit a version restored is past `Int`")?),
+            None => None,
+        };
+        let (name, named_by, named_at) = match version.name {
+            Some(given) => {
+                let named_at = iso_utc(given.at_ms)?;
+                let named_by = PageAuthor { id: given.by.id.0, name: given.by.name };
+                (Some(given.text), Some(named_by), Some(named_at))
+            }
+            None => (None, None, None),
+        };
+        let version =
+            PageVersion { seq, first_seq, started_at, ended_at, authors, restored_from, name, named_by, named_at };
+        versions.push(version);
+    }
+    let next = match next {
+        Some(before) => Some(i32::try_from(before).wrap_report("the cursor into the history is past `Int`")?),
+        None => None,
+    };
+    erris::Result::Ok(PageVersions { versions, next })
+}

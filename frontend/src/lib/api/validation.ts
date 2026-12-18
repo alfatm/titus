@@ -63,8 +63,26 @@ export const PageSetPlaceInputSchema = z.object({
   after_id: UUIDSchema.nullish(),
 })
 
+/** How to read the page at one edit. */
+export const PageVersionGetInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+  /** The edit number, from 1 to the page's newest edit. */
+  seq: z.number().int(),
+})
+
+/** How to read a page's versions. */
+export const PageVersionListInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+  /** Only versions whose last edit comes before this edit number: the `next` of the previous answer. Absent reads the newest. */
+  before: z.number().int().nullish(),
+})
+
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
+  '/v1/api/pages/page/version/get': PageVersionGetInputSchema,
+  '/v1/api/pages/page/version/list': PageVersionListInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,

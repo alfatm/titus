@@ -99,6 +99,60 @@ export interface PageSetPlaceInput {
   after_id?: string | null
 }
 
+/** One version: a run of consecutive edits of the page. */
+export interface PageVersion {
+  /** The number of its last edit: what names it to `version/get`. The newest version grows while people edit, and its number with it, until it is named or a pause closes it. */
+  seq: number
+  /** The number of its first edit. */
+  first_seq: number
+  /** When its first edit was stored, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. */
+  started_at: string
+  /** When its last edit was stored, in the same form. */
+  ended_at: string
+  /** Everyone who made an edit in it, in the order of their first edit in it. */
+  authors: PageAuthor[]
+  /** The edit whose page this version restored, when it is a restore. */
+  restored_from?: number | null
+  /** The name a member gave it; absent when it has none. */
+  name?: string | null
+  /** Who gave it its name; absent when it has none. */
+  named_by?: PageAuthor | null
+  /** When it was named, in the same form as `startedAt`; absent when it has no name. */
+  named_at?: string | null
+}
+
+/** The page at one edit. */
+export interface PageVersionDocument {
+  /** The edit the page is read at. */
+  seq: number
+  /** The whole page as one Yjs update (v1 encoding), base64 with the standard alphabet and padding: load it into an empty document. */
+  update: string
+}
+
+/** How to read the page at one edit. */
+export interface PageVersionGetInput {
+  /** The page's id. */
+  id: string
+  /** The edit number, from 1 to the page's newest edit. */
+  seq: number
+}
+
+/** How to read a page's versions. */
+export interface PageVersionListInput {
+  /** The page's id. */
+  id: string
+  /** Only versions whose last edit comes before this edit number: the `next` of the previous answer. Absent reads the newest. */
+  before?: number | null
+}
+
+/** One answer of the version list. */
+export interface PageVersions {
+  /** The versions, newest first. */
+  versions: PageVersion[]
+  /** The `before` that reads the next, older versions; absent when these reach the page's first edit. */
+  next?: number | null
+}
+
 /** A page in the trash, with the mark that holds it there. */
 export interface TrashedPage {
   /** The page itself, as it stands in the trash. */
@@ -777,6 +831,26 @@ function syntheticError(status: number): RpcErrorItem {
 }
 
 /**
+ * A page's history (D-007, D-019): every edit is kept forever, and the history reads as versions — runs of edits
+ * closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;
+ * nothing here deletes, and only the maintainer's command-line tool ever shortens a history (D-002). A version is
+ * named by the number of its last edit, and any edit number of the history reads as the page right after that edit.
+ * A page in the trash reads too: the trash links straight to what it holds (D-012).
+ */
+export function createHistoryServiceOperations(client: RpcClient) {
+  return {
+    /** The page as it read right after edit `seq`, as one Yjs update to load into an empty document, read-only. An edit number the page's history does not hold is `not_found`. */
+    get: (input: PageVersionGetInput, options?: RpcCallOptions): globalThis.Promise<PageVersionDocument> =>
+      client.call<PageVersionDocument>('/v1/api/pages/page/version/get', input, options),
+    /** The page's versions, newest first, at most fifty at a time: pass an answer's `next` as `before` to read the older ones. */
+    list: (input: PageVersionListInput, options?: RpcCallOptions): globalThis.Promise<PageVersions> =>
+      client.call<PageVersions>('/v1/api/pages/page/version/list', input, options),
+  }
+}
+
+export type HistoryServiceOperations = globalThis.ReturnType<typeof createHistoryServiceOperations>
+
+/**
  * The instance: what this install is, answered to anyone. Public because the web shell reads it before any session
  * exists; a service that needs a member says `@auth(require: session)` (docs/API-STYLE.md).
  */
@@ -859,11 +933,16 @@ export interface MutationOptionsResult<Input, Output> {
 /** Typed facade over the RPC client, including TanStack helpers. */
 export function createApi(client: RpcClient) {
   const ops = {
+    historyservice: createHistoryServiceOperations(client),
     instanceservice: createInstanceServiceOperations(client),
     pagesservice: createPagesServiceOperations(client),
     sessionservice: createSessionServiceOperations(client),
   }
   const keys = {
+    historyservice: {
+      get: (input: PageVersionGetInput) => queryKey('historyservice', 'get', input),
+      list: (input: PageVersionListInput) => queryKey('historyservice', 'list', input),
+    },
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
     },
@@ -881,6 +960,24 @@ export function createApi(client: RpcClient) {
     },
   }
   return {
+    historyservice: {
+      get: {
+        call: ops.historyservice.get,
+        queryKey: keys.historyservice.get,
+        queryOptions: (input: PageVersionGetInput): QueryOptionsResult<PageVersionDocument> => ({
+          queryKey: keys.historyservice.get(input),
+          queryFn: ({ signal }) => ops.historyservice.get(input, { signal }),
+        }),
+      },
+      list: {
+        call: ops.historyservice.list,
+        queryKey: keys.historyservice.list,
+        queryOptions: (input: PageVersionListInput): QueryOptionsResult<PageVersions> => ({
+          queryKey: keys.historyservice.list(input),
+          queryFn: ({ signal }) => ops.historyservice.list(input, { signal }),
+        }),
+      },
+    },
     instanceservice: {
       info: {
         call: ops.instanceservice.info,
@@ -966,6 +1063,10 @@ export type Api = globalThis.ReturnType<typeof createApi>
 
 /** Each operation's TanStack key prefix, `[service, operation]`: what its `queryKey` and `mutationKey` start with, for invalidating every input's query at once. */
 export const operationKeys = {
+  historyservice: {
+    get: ['historyservice', 'get'] as const,
+    list: ['historyservice', 'list'] as const,
+  },
   instanceservice: {
     info: ['instanceservice', 'info'] as const,
   },
