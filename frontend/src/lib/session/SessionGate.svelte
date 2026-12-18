@@ -18,8 +18,10 @@
 	An `unauthorized` answer with an unsaved edit in the tab holds the page instead of ending it: an edit the
 	server has not stored lives only in this tab, and unmounting would throw it away with no warning. The
 	children stay up with the member they had, under a banner that asks the person to sign in in a new tab; the
-	banner's button asks `whoami` again, and when a member answers, every page that held edits is told to send
-	them. Another `unauthorized` while held keeps holding — the sign-in in the other tab may still be on its way.
+	banner's button asks `whoami` again, and the held edits are sent only when the member who made them answers.
+	A different member answering keeps the hold — the banner names the member the edits belong to and asks to
+	sign in as them. Another `unauthorized` while held keeps holding — the sign-in in the other tab may still be
+	on its way.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
@@ -28,7 +30,8 @@
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { Snippet } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
-	import { anyUnsaved, signedInAgain } from './unsaved';
+	import type { Member } from '#lib/api/generated';
+	import { anyUnsaved, onAskAgain, signedInAgain } from './unsaved';
 	import { noSession, provideMember, whoamiOptions } from './session.svelte';
 
 	let { children }: { children: Snippet } = $props();
@@ -36,9 +39,13 @@
 	const whoami = createQuery(() => whoamiOptions());
 	const queryClient = useQueryClient();
 
+	/** The member whose unsaved edits the gate holds the page for; null while it holds nothing. */
+	let heldBy = $state<Member | null>(null);
+
 	// The gate hands its member down before the answer exists: children mount only once it is there, and the
-	// getter reads whatever the query holds at the moment someone asks.
-	provideMember(() => whoami.data);
+	// getter reads whatever the query holds at the moment someone asks. While the gate holds, the children keep
+	// the member whose edits it protects, whoever the tab's current answer names.
+	provideMember(() => heldBy ?? whoami.data);
 
 	// A failure is the session's own story only when it says `unauthorized`; anything else — `internal_error`,
 	// a transport fault — is a line the sign-in page has no power over.
@@ -52,21 +59,35 @@
 	);
 
 	// The hold, decided the moment an `unauthorized` answer lands: `$derived`, not an effect that acts after
-	// the render, so a page with unsaved edits never unmounts for a tick in between. `held` is sticky while
-	// the gate holds: a page that lets go of its edit mid-hold keeps the page up until a member answers.
-	let held = $state(false);
-	let holding = $derived(refused !== null && whoami.data !== undefined && (held || anyUnsaved()));
+	// the render, so a page with unsaved edits never unmounts for a tick in between. The held member is sticky
+	// while the gate holds: a page that lets go of its edit mid-hold keeps the page up until the right member
+	// answers — and while the answer is someone else's with an edit still unsaved, the hold stands on `other`.
+	let other = $derived(
+		heldBy !== null && whoami.data !== undefined && refused === null && whoami.data.id !== heldBy.id
+	);
+	let holding = $derived(
+		(refused !== null && whoami.data !== undefined && (heldBy !== null || anyUnsaved())) || other
+	);
+	// The banner's text: while a different member's session stands in the tab, it names whose edits they are.
+	let heldMessage = $derived(
+		other && heldBy !== null ? m.session_held_other({ name: heldBy.name }) : m.session_ended_held()
+	);
 	$effect(() => {
-		if (holding) held = true;
+		// TanStack keeps the last member in `data` when a refetch fails, so this is the member whose session
+		// ended — the one the held edits are the tab's for.
+		if (holding && heldBy === null && whoami.data !== undefined) heldBy = whoami.data;
 	});
 
-	// Signed in again (the banner's button asked, and a member answered): the hold is over, and the pages that
-	// held edits are told to send them — once, not on every later answer.
+	// The answer lands while the gate holds: only the member whose edits they are lifts the hold and is told
+	// to send them. Someone else answering with an edit still unsaved keeps the holding — the banner names
+	// the held member. With nothing unsaved there is nothing of the first member's left to send: a different
+	// member answering lifts the hold and the pages hear about it like anyone's answer.
 	$effect(() => {
-		if (held && whoami.data !== undefined && refused === null) {
-			held = false;
-			signedInAgain();
-		}
+		const now = whoami.data;
+		if (heldBy === null || now === undefined || refused !== null) return;
+		if (now.id !== heldBy.id && anyUnsaved()) return; // someone else: keep holding, the banner names who
+		heldBy = null;
+		signedInAgain();
 	});
 
 	// Any other call answering `unauthorized` means the session may have died: ask `whoami`, whose answer decides.
@@ -90,6 +111,31 @@
 		};
 	});
 
+	/** A page's Reconnect, or the banner's button: ask `whoami` again, and send the held edits only to their author.
+	 * While the gate holds, the resolve effect decides on the answer. Otherwise the page's socket may have died
+	 * without the gate knowing (its cached member is stale): only a fresh answer counts, and another member's
+	 * answer with an unsaved edit in the tab starts the hold for the member the gate had. */
+	async function ask(): Promise<void> {
+		if (heldBy !== null) {
+			void whoami.refetch();
+			return;
+		}
+		const before = whoami.data;
+		const answer = await whoami.refetch();
+		if (answer.status !== 'success') return; // refused or failed: the gate's other paths hold or redirect
+		const someoneElse = before !== undefined && answer.data.id !== before.id;
+		if (someoneElse && anyUnsaved()) {
+			heldBy = before;
+			return;
+		}
+		signedInAgain();
+	}
+
+	// A page's Reconnect goes through the gate: it answers the registry's ask with the check above, and lets
+	// go when the gate is destroyed.
+	const releaseAsk = onAskAgain(() => void ask());
+	$effect(() => () => releaseAsk());
+
 	// No session, and nothing unsaved to keep: off to the sign-in page, with this very address for the way
 	// back. `replaceState` — the gate was never a place anyone could return to. While the browser travels, the
 	// gate renders nothing. While the tab holds an unsaved edit the banner stands in its place instead.
@@ -100,9 +146,9 @@
 
 {#if holding}
 	<p class="held" role="alert">
-		{m.session_ended_held()}
+		{heldMessage}
 		<a class="again-link" href={returnTo} target="_blank" rel="noopener">{m.signin_button()}</a>
-		<button class="again" type="button" onclick={() => void whoami.refetch()}>{m.session_signed_in_again()}</button>
+		<button class="again" type="button" onclick={() => void ask()}>{m.session_signed_in_again()}</button>
 	</p>
 {/if}
 

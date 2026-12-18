@@ -56,6 +56,7 @@
 	"session_server_unreachable": "Could not reach the server.",
 	"session_try_again": "Try again",
 	"session_ended_held": "Your session has ended. Sign in in a new tab, then come back: this page's unsaved edits are sent once you are signed in.",
+	"session_held_other": "You are signed in as someone else. Sign in as {name} in a new tab, then come back: this page's unsaved edits are sent only to their author.",
 	"session_signed_in_again": "I have signed in",
 	"signout_unsaved_confirm": "Some edits on this page are not saved yet. Sign out anyway?",
 	"signin_button": "Sign in",

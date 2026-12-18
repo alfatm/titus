@@ -59,3 +59,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/ui/emoji.ts:32: `searchEmoji` matches each term with `words.includes(term)` — offidia's own rule
   (emoji.js:289), so a term that is only *part* of a word hits: `ear` finds *heart eyes*. Word-boundary matching is
   the as-is port's cost; the tests pin the offidia behaviour.
+- frontend/src/lib/session/SessionGate.svelte:123: `ask` decides `someoneElse` from the cached `whoami.data` — when
+  the browser's member changed while the gate's cache was stale (the page's socket died first, the gate never saw
+  it), the member the hold starts for is the one in the cache, which can be the wrong author of the unsaved edits;
+  the contract prescribes exactly this shape, and no test can tell the two apart (the cache is the only witness).
+- frontend/src/lib/session/SessionGate.svelte:118: no in-flight guard on `ask` — two overlapping asks (two pages'
+  Reconnect clicks) each take the fresh-answer path and each decide on its own answer, so one can call
+  `signedInAgain()` on a same-member answer while another holds starts on a different one.

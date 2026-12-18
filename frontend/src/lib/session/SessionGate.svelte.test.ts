@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api';
 import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import SessionGateProbe from '#lib/test-support/SessionGateProbe.svelte';
-import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
+import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 import SessionGate from './SessionGate.svelte';
 
 const fetchStub = vi.hoisted(() => vi.fn());
@@ -229,6 +229,95 @@ describe('SessionGate', () => {
 		await client.refetchQueries();
 		await waitFor(() => expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada King'));
 		expect(again).toBe(1);
+	});
+
+	it("another member's answer keeps holding, names the held member, and sends nothing", async () => {
+		// Mutation: the id comparison in the resolve effect dropped — Bob answers and Ada's held edits go out
+		// under Bob's name; `provideMember` reading `whoami.data` alone — the held page is told Bob is its
+		// member while it waits for Ada.
+		const { client, view } = await signedIn();
+		holdPage(true);
+		let again = 0;
+		release.push(onSignedInAgain(() => (again += 1)));
+		refuseWith(401, 'unauthorized');
+		await client.refetchQueries();
+
+		answerWith({ id: 'm2', name: 'Bob' });
+		const button = await waitFor(() => view.getByRole('button', { name: 'I have signed in' }));
+		await fireEvent.click(button);
+
+		await waitFor(() => expect(view.container.querySelector('.held')?.textContent).toContain('Ada Lovelace'));
+		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
+		expect(again).toBe(0);
+		expect(gotoStub).not.toHaveBeenCalled();
+
+		answerWith({ id: 'm1', name: 'Ada Lovelace' });
+		await fireEvent.click(button);
+		await waitFor(() => expect(view.container.querySelector('.held')).toBeNull());
+		await waitFor(() => expect(again).toBe(1));
+	});
+
+	it("another member's answer with nothing unsaved lifts the hold", async () => {
+		// Mutation: `anyUnsaved()` left out of the resolve effect — Bob answers over a tab with nothing left to
+		// protect, and the gate keeps Ada's stranger-hold forever instead of following Bob.
+		const { client, view } = await signedIn();
+		let unsaved = true;
+		release.push(holdUnsaved(() => unsaved));
+		let again = 0;
+		release.push(onSignedInAgain(() => (again += 1)));
+		refuseWith(401, 'unauthorized');
+		await client.refetchQueries();
+		await waitFor(() => expect(view.container.querySelector('.held')).not.toBeNull());
+
+		unsaved = false;
+		answerWith({ id: 'm2', name: 'Bob' });
+		const button = await waitFor(() => view.getByRole('button', { name: 'I have signed in' }));
+		await fireEvent.click(button);
+
+		await waitFor(() => expect(view.container.querySelector('.held')).toBeNull());
+		await waitFor(() => expect(view.container.querySelector('.member-probe')?.textContent).toBe('Bob'));
+		await waitFor(() => expect(again).toBe(1));
+	});
+
+	it("a page's Reconnect asks the gate, which resends only to the same member", async () => {
+		// Mutation: `askAgain` calling `signedInAgain` itself — Ada's held edits go out straight under Bob's
+		// cookie; the gate not registering `onAskAgain` — Reconnect asks nothing and the counter stays 0 even
+		// once Ada answers; `ask` deciding on the cached member instead of the fresh answer — the stale Ada in
+		// the cache hides the swap to Bob and the hold never starts.
+		const { view } = await signedIn();
+		holdPage(true);
+		let again = 0;
+		release.push(onSignedInAgain(() => (again += 1)));
+
+		answerWith({ id: 'm2', name: 'Bob' });
+		askAgain();
+
+		await waitFor(() => expect(view.container.querySelector('.held')).not.toBeNull());
+		expect(again).toBe(0);
+		expect(view.container.querySelector('.held')?.textContent).toContain('Ada Lovelace');
+		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
+
+		const button = await waitFor(() => view.getByRole('button', { name: 'I have signed in' }));
+		answerWith({ id: 'm1', name: 'Ada Lovelace' });
+		await fireEvent.click(button);
+		await waitFor(() => expect(view.container.querySelector('.held')).toBeNull());
+		await waitFor(() => expect(again).toBe(1));
+	});
+
+	it("a page's Reconnect with nothing unsaved follows whoever answers", async () => {
+		// Mutation: `anyUnsaved()` dropped from `ask` — Bob answers a clean tab and the gate starts a hold for
+		// Ada, keeping Bob out of a page that holds nothing of Ada's.
+		const { view } = await signedIn();
+		holdPage(false);
+		let again = 0;
+		release.push(onSignedInAgain(() => (again += 1)));
+
+		answerWith({ id: 'm2', name: 'Bob' });
+		askAgain();
+
+		await waitFor(() => expect(again).toBe(1));
+		await waitFor(() => expect(view.container.querySelector('.member-probe')?.textContent).toBe('Bob'));
+		expect(view.container.querySelector('.held')).toBeNull();
 	});
 
 	it('asks whoami again when another call answers unauthorized', async () => {
