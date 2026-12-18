@@ -28,3 +28,9 @@ removed in the commit that fixes them.
   sync clears it). Invisible and harmless, but the DOM and the model differ until then.
 - frontend/src/lib/editor/assist.ts:178: no test types `x*it*`, so offidia's `len` (the `i` rule's match taking the
   character before the opening `*`) is pinned by nothing — dropping the `- 1` deletes the `x` along with the marks.
+- frontend/src/lib/shell/Sidebar.svelte:262: `aria-valuenow` reads `sidebar.width`, which a live drag leaves at its
+  pre-drag value — while the pointer runs, the separator tells assistive tech the width the release will take, not the
+  one the page shows (offidia had no values to say).
+- frontend/src/lib/shell/Sidebar.svelte:158: a second press overwrites `endRz` without detaching the first press's
+  window listeners, and no `setPointerCapture` guards the stream — a release lost outside the window (offidia shares
+  this) leaves a stale drag moving the sidebar, `side-resizing` on the body, until a release finally lands.

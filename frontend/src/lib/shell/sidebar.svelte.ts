@@ -1,15 +1,44 @@
 /**
- * Whether the sidebar of this page stands open, kept in this browser so the next visit opens the way the last one
- * closed. offidia keeps the same switch as `offidia:side-hidden` on `<body>`; the flag here is the positive one, the
- * one the shell and its shortcut read.
+ * Whether the sidebar of this page stands open, and how wide the last drag left it, kept in this browser so the
+ * next visit opens the way the last one closed. offidia keeps the same switch as `offidia:side-hidden` on
+ * `<body>`; the flag here is the positive one, the one the shell and its shortcut read. The width rides beside it
+ * as `titus:sidebar-w`, offidia's `offidia:side-w`.
  *
- * offidia's other sidebar memories — the dragged width, the peek on hover, the auto-close of a narrow window — are
- * not here: the drag handle, the peek and the drawer belong to the lanes that fill the sidebar.
+ * offidia's other sidebar memories — the peek on hover, the auto-close of a narrow window — are
+ * not here: the peek and the drawer belong to the lanes that fill the sidebar.
  *
- * A `localStorage` that throws is an empty one that will not write: the sidebar still opens and closes, for this page.
+ * A `localStorage` that throws is an empty one that will not write: the sidebar still opens, closes and takes a
+ * width, for this page.
  */
 
 const STORAGE_KEY = 'titus:sidebar';
+const WIDTH_KEY = 'titus:sidebar-w';
+
+export const SIDE_DEFAULT = 250;
+export const SIDE_MIN = 200;
+export const SIDE_MAX = 480;
+/** Dragged left of this, the sidebar closes. */
+export const SIDE_SHUT = 120;
+
+/** A window this wide or narrower carries the sidebar over the page; offidia's `sideNarrow()` line. */
+const NARROW = 760;
+/** What the page keeps of a window's width: offidia's 48 under the line, 320 above it. */
+const LEAVE_NARROW = 48;
+const LEAVE_WIDE = 320;
+
+/**
+ * The widest the sidebar may be in a window `windowWidth` wide: 480, but leaving the page 320px (48px on a
+ * window up to 760px wide), and never under 200.
+ */
+export function sideMax(windowWidth: number): number {
+	const leave = windowWidth <= NARROW ? LEAVE_NARROW : LEAVE_WIDE;
+	return Math.max(SIDE_MIN, Math.min(SIDE_MAX, windowWidth - leave));
+}
+
+/** `want` held between SIDE_MIN and `sideMax(windowWidth)`, rounded. */
+export function clampWidth(want: number, windowWidth: number): number {
+	return Math.round(Math.max(SIDE_MIN, Math.min(sideMax(windowWidth), want)));
+}
 
 /** What this browser was last told; a missing or unreadable value leaves the sidebar open, as offidia's does. */
 function readStoredOpen(): boolean {
@@ -29,17 +58,58 @@ function storeOpen(open: boolean): void {
 	}
 }
 
+/** The width this browser was last told, a stored number held to SIDE_MIN..SIDE_MAX; nothing readable is the default. */
+function readStoredWidth(): number {
+	try {
+		const stored = localStorage.getItem(WIDTH_KEY);
+		if (stored === null) return SIDE_DEFAULT;
+		const w = Number(stored);
+		// offidia reads `0` as "nothing stored"; anything else a number is clamped as it stands.
+		if (!Number.isFinite(w) || w === 0) return SIDE_DEFAULT;
+		return Math.max(SIDE_MIN, Math.min(SIDE_MAX, w));
+	} catch {
+		return SIDE_DEFAULT;
+	}
+}
+
+function storeWidth(width: number): void {
+	try {
+		// The default is what an unmarked browser shows anyway, so it leaves no key behind.
+		if (width === SIDE_DEFAULT) localStorage.removeItem(WIDTH_KEY);
+		else localStorage.setItem(WIDTH_KEY, String(width));
+	} catch {
+		/* A storage that will not take it leaves the width to this page alone. */
+	}
+}
+
 class SidebarStore {
 	#open = $state(readStoredOpen());
+	#width = $state(readStoredWidth());
 
 	get open(): boolean {
 		return this.#open;
 	}
 
+	/** The width the sidebar stands at now, in CSS pixels. */
+	get width(): number {
+		return this.#width;
+	}
+
 	/** Shows the sidebar when it was hidden and hides it when it was shown, keeping the new state. */
 	toggle(): void {
-		this.#open = !this.#open;
-		storeOpen(this.#open);
+		this.setOpen(!this.#open);
+	}
+
+	/** Shows the sidebar or puts it away, keeping the new state. */
+	setOpen(open: boolean): void {
+		this.#open = open;
+		storeOpen(open);
+	}
+
+	/** Stands the sidebar at `width` pixels and keeps it; the default width stores nothing. */
+	setWidth(width: number): void {
+		this.#width = width;
+		storeWidth(width);
 	}
 }
 
