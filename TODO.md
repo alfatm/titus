@@ -102,3 +102,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/media/Lightbox.svelte:68,72: two zooms inside one tick interleave their `holdPoint` scrolls — the second correction reads the rect the first's scroll left, so a fast wheel spin can drift the pointed spot off its own spot of the picture.
 - frontend/src/lib/editor/FormatBar.svelte:44: the bar is placed against its measured size in an `$effect` after the render that first shows it, so on a fresh selection it stands one frame at the previous position (offidia measured `offsetWidth` synchronously, ui-format-toolbar.js:84).
 - frontend/src/lib/editor/format-bar.svelte.ts:66: the bar recomputes only on `selectionchange` (and right after the word and toggle buttons act) — scrolling the page, a peer's edit under it, or a menu's pick that leaves the selection alone can leave the bar standing at a stale spot with stale active states until the next selection change.
+- backend/crates/search/src/query.rs:202,217: `PageFound.page.edited_at_ms` (read through `pages::by_ids`) and
+  `PageFound.edited_at_ms` (the scored moment) are two reads at two moments — an index write landing between
+  them lets one hit tell its `page.edited_at` and `edited_at` apart. The two-read shape is the query's own
+  (score, total and blocks read apart likewise), and the two expressions are the same `coalesce`, so it is left.

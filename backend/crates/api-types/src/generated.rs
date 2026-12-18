@@ -176,6 +176,8 @@ pub struct Page {
     pub created_by: PageAuthor,
     /// When the page was created, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
     pub created_at: String,
+    /// The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
+    pub edited_at: String,
 }
 
 /// The member as the page tree shows them: enough to say who made, or trashed, a page.

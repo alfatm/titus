@@ -689,3 +689,42 @@ async fn by_ids_answers_the_named_pages_trashed_included() -> erris::Result<()> 
     be::sure!(names.iter().all(|name| *name == "Ana by_ids"), "each carries its author's name")?;
     Ok(())
 }
+
+/// A page's last edit rides on every answer the tree gives: a fresh page answers its creation, and once the
+/// search index has read a later edit, `tree`, `get` and `recent::list` each answer the index's own moment.
+///
+/// Mutation this catches: the `search_pages` join missing from one of the three queries — that answer keeps
+/// the creation while the index holds a later edit; `coalesce(sp.edited_at, p.created_at)` dropped — a page
+/// the index has not read answers a NULL moment, and the row refuses on the read.
+#[tokio::test]
+#[ignore = "database"]
+async fn every_answer_of_a_page_tells_its_last_edit() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "author").await, "a member")?;
+    let page = be::ok!(pages::create(pool, author, None, None).await, "a page")?;
+
+    let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
+    let stood = be::some!(tree.iter().find(|one| one.id == page.id), "the fresh page stands in the tree")?;
+    be::eq!(stood.edited_at_ms, stood.created_at_ms, "a page the index has not read answers its creation")?;
+
+    let edited = stood.created_at_ms + 60_000;
+    sqlx::query(
+        "INSERT INTO search_pages (page_id, indexed_seq, edited_at) VALUES ($1, 0, to_timestamp($2::bigint / 1000.0))",
+    )
+    .bind(page.id.0)
+    .bind(edited)
+    .execute(pool)
+    .await?;
+
+    let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
+    let stood = be::some!(tree.iter().find(|one| one.id == page.id), "the page stands")?;
+    be::eq!(stood.edited_at_ms, edited, "the tree answers the index's moment")?;
+    let read = be::ok!(pages::get(pool, page.id).await, "the page reads by id")?;
+    be::eq!(read.edited_at_ms, edited, "and `get` answers the same moment")?;
+    be::ok!(pages::recent::note_opened(pool, author, page.id).await, "the member opens the page")?;
+    let recent = be::ok!(pages::recent::list(pool, author, 10).await, "Recent answers")?;
+    let opened = be::some!(recent.iter().find(|one| one.page.id == page.id), "the opened page stands in Recent")?;
+    be::eq!(opened.page.edited_at_ms, edited, "and Recent answers the same moment")?;
+    Ok(())
+}

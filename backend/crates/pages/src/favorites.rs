@@ -39,10 +39,12 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Vec<crate::Pag
              SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
          )
          SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
-                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms
          FROM favorite_pages f
          JOIN visible v ON v.id = f.page_id
          JOIN pages p ON p.id = f.page_id
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN users c ON c.id = p.created_by
          WHERE f.user_id = $1
          ORDER BY f.position, f.page_id",
