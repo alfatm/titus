@@ -39,3 +39,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/Sidebar.svelte:158: a second press overwrites `endRz` without detaching the first press's
   window listeners, and no `setPointerCapture` guards the stream — a release lost outside the window (offidia shares
   this) leaves a stale drag moving the sidebar, `side-resizing` on the body, until a release finally lands.
+- frontend/src/lib/editor/code-lang.ts:43: a `lang` outside `CODE_LANGS` (the model admits any `[\w#+.-]` word — a
+  peer's `mermaid`, say) leaves the menu with no row marked current and no row naming it; the button shows it, only
+  a pick of plain text takes it away.
+- frontend/src/lib/editor/Block.svelte:653: a read-only code block's language button keeps `cursor: pointer` and the
+  hover ground while it answers nothing (the toggle marker takes `disabled` instead) — it reads clickable in the
+  history preview.

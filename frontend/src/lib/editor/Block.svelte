@@ -13,8 +13,9 @@
 	`structural` step of its own, the rest run through `PageUndo.typing`. A change from elsewhere replaces
 	the content and puts the caret after the same character it was after; a change this block made itself
 	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
-	only when the caret really sits in this block; the language button and the callout icon only show,
-	their menus come with a later lane. With `readonly` the block cannot change (the history preview).
+	only when the caret really sits in this block; the language button opens the language menu
+	(`code-lang.ts`), and the callout icon only shows, its picker comes with a later lane. With `readonly`
+	the block cannot change (the history preview).
 	Read-only with `before`, the block marks the characters changed since then (the history's *Show changes*).
 
 	The block keys answer through `keys.ts` on the editable's `keydown`, offidia's behaviour as it
@@ -39,6 +40,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { afterTextInput, dropZwsp } from './assist';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
+	import { openLangMenu } from './code-lang';
 	import { blockColor } from './color';
 	import { blockKeydown } from './keys';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
@@ -319,6 +321,18 @@
 	function onToggleMarker(): void {
 		structural(() => model.set(id, { open: view.open !== true }));
 	}
+
+	/** The language button opens the language menu under itself (`code-lang.ts`, offidia's `openLangMenu`). */
+	function onLang(event: MouseEvent): void {
+		const anchor = event.currentTarget;
+		if (!(anchor instanceof HTMLElement)) return;
+		openLangMenu({ model, undo, nav }, id, anchor);
+	}
+
+	/** The press on the button never moves the caret out of the code (offidia keeps it where it was). */
+	function keepCaret(event: MouseEvent): void {
+		event.preventDefault();
+	}
 </script>
 
 <div
@@ -389,8 +403,13 @@
 		</div>
 	{:else if isCode}
 		<div class="body">
-			<!-- The language button shows; the menu behind it is a later lane. -->
-			<button class="lang" type="button" tabindex="-1">{view.lang ?? m.editor_code_plain()}</button>
+			<button
+				class="lang"
+				type="button"
+				tabindex="-1"
+				onmousedown={readonly ? undefined : keepCaret}
+				onclick={readonly ? undefined : onLang}
+			>{view.lang ?? m.editor_code_plain()}</button>
 			{@render text()}
 		</div>
 	{:else if view.type === 'divider'}
