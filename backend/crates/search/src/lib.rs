@@ -17,6 +17,14 @@ mod debounce_tests;
 pub mod index;
 #[cfg(test)]
 mod index_db_tests;
+pub mod query;
+#[cfg(test)]
+mod query_db_tests;
+#[cfg(test)]
+mod query_tests;
+pub mod snippet;
+#[cfg(test)]
+mod snippet_tests;
 pub mod text;
 #[cfg(test)]
 mod text_tests;

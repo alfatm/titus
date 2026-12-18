@@ -7,7 +7,9 @@ version.workspace = true
 [dependencies]
 erris = { workspace = true }
 model = { workspace = true }
+pages = { workspace = true }
 sqlx = { workspace = true }
+thiserror = { workspace = true }
 uuid = { workspace = true }
 yrs = { workspace = true }
 
