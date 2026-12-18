@@ -133,7 +133,7 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page.
     async fn restore(&self, ctx: &Self::Ctx, input: PageRestoreInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceRestoreCodes>>;
 
-    /// Pages whose title or text holds every word of the query, best first. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers nothing.
+    /// Pages whose title or text holds every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit.
     async fn search(&self, ctx: &Self::Ctx, input: PageSearchInput) -> Result<::treat::ApiResponse<PageSearchResult>, ::treat::ApiError<PagesServiceSearchCodes>>;
 
     /// Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing.

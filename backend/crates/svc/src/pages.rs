@@ -19,12 +19,14 @@ use generated_api::generated::{
     Page as WirePage,
     PageAuthor,
     PageCreateInput,
+    PageDateField,
     PageDeleteInput,
     PageGetInput,
     PageHit,
     PageRestoreInput,
     PageSearchInput,
     PageSearchResult,
+    PageSearchSort,
     PageSetPlaceInput,
     PagesServiceCreateCodes,
     PagesServiceDeleteCodes,
@@ -41,7 +43,7 @@ use generated_api::generated::{
     error_and_message,
     success,
 };
-use model::id::PageId;
+use model::id::{PageId, UserId};
 use sqlx::PgPool;
 use treat::ApiErrorCode;
 use treat::rpc::{Narrow, Undeclared, WireEnum};
@@ -138,11 +140,29 @@ impl PagesServiceService for Pages {
         _ctx: &Caller,
         input: PageSearchInput,
     ) -> Result<ApiResponse<PageSearchResult>, ApiError<PagesServiceSearchCodes>> {
+        let since_ms = answered(instant_of(input.since.as_deref()))?;
+        let until_ms = answered(instant_of(input.until.as_deref()))?;
+        let date_field = match input.date_field {
+            Some(PageDateField::Created) => search::query::DateField::Created,
+            Some(PageDateField::Edited) | None => search::query::DateField::Edited,
+        };
+        let order = match input.sort {
+            None => search::query::Order::Relevance,
+            Some(PageSearchSort::Relevance) => search::query::Order::Relevance,
+            Some(PageSearchSort::Edited) => search::query::Order::Edited,
+            Some(PageSearchSort::Created) => search::query::Order::Created,
+            Some(PageSearchSort::Title) => search::query::Order::Title,
+        };
         let ask = search::query::Ask {
             query: &input.query,
             titles_only: input.titles_only.unwrap_or(false),
             under: input.under_id.map(PageId),
             limit: input.limit.map(i64::from),
+            created_by: input.created_by.clone().unwrap_or_default().into_iter().map(UserId).collect(),
+            date_field,
+            since_ms,
+            until_ms,
+            order,
         };
         let found = answered(search::query::search(&self.pool, &ask).await)?;
         Ok(success(answered(found_to_wire(found))?))
@@ -181,6 +201,14 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
             );
         }
         None => {}
+    }
+    // A moment from the wire that was not written as the API writes moments answers its own code.
+    let invalid = report.unwrap_ref::<InvalidDate>();
+    if let Some(InvalidDate(text)) = invalid {
+        return error_and_message(
+            ErrorCode::invalid_date,
+            format!("{text:?} is not a moment written as 2026-12-17T08:00:00.123Z"),
+        );
     }
     let domain = report.unwrap_ref::<pages::Error>();
     match domain {
@@ -281,6 +309,89 @@ pub(crate) fn iso_utc(ms: i64) -> erris::Result<String> {
     let minutes = second_of_day.rem_euclid(3600).div_euclid(60);
     let second = second_of_day.rem_euclid(60);
     erris::Result::Ok(format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{second:02}.{millis:03}Z"))
+}
+
+/// Why a moment from the wire was refused: it is not written as the API writes moments.
+#[derive(Debug, thiserror::Error)]
+#[error("{0:?} is not a moment written as 2026-12-17T08:00:00.123Z")]
+pub(crate) struct InvalidDate(pub(crate) String);
+
+/// A moment as the API writes it — `2026-12-17T08:00:00.123Z`, exactly — as epoch milliseconds: the inverse of
+/// [`iso_utc`]. Anything else is [`InvalidDate`], a 30th of February or an hour 24 included: the digits are read
+/// by position, and the answer is written back through `iso_utc` and must give the same text.
+pub(crate) fn epoch_ms(text: &str) -> erris::Result<i64> {
+    // The tracked `Err`: this function answers an `erris::Result`, not the wire's std one.
+    use erris::tracked::Err;
+    let Some(ms) = epoch_ms_of(text) else {
+        return Err(InvalidDate(text.to_owned()).into());
+    };
+    let written = iso_utc(ms)?;
+    if written != text {
+        return Err(InvalidDate(text.to_owned()).into());
+    }
+    erris::Result::Ok(ms)
+}
+
+/// The digits of `YYYY-MM-DDTHH:MM:SS.mmmZ` read by position into epoch milliseconds; `None` when a separator is
+/// not where the form puts it or a digit is not an ASCII digit. Ranges are not checked here: [`epoch_ms`] checks
+/// them by writing the answer back.
+fn epoch_ms_of(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 24 {
+        return None;
+    }
+    let separators = [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':'), (19, b'.'), (23, b'Z')];
+    for (at, want) in separators {
+        if bytes.get(at) != Some(&want) {
+            return None;
+        }
+    }
+    let number = |from: usize, to: usize| -> Option<i64> {
+        let digits = bytes.get(from..to)?;
+        let mut value: i64 = 0;
+        for byte in digits {
+            if !byte.is_ascii_digit() {
+                return None;
+            }
+            value = value.checked_mul(10)?.checked_add(i64::from(byte.checked_sub(b'0')?))?;
+        }
+        Some(value)
+    };
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute, second, milli) = (number(11, 13)?, number(14, 16)?, number(17, 19)?, number(20, 23)?);
+    let days = days_from_civil(year, month, day)?;
+    days.checked_mul(86_400_000)?
+        .checked_add(hour.checked_mul(3_600_000)?)?
+        .checked_add(minute.checked_mul(60_000)?)?
+        .checked_add(second.checked_mul(1000)?)?
+        .checked_add(milli)
+}
+
+/// The days from 1970-01-01 to a UTC calendar day: Howard Hinnant's `days_from_civil`, the inverse of
+/// [`civil_from_days`] from the same source; `None` on an overflow. A month or a day out of range is not refused
+/// here: it lands on some other day, which [`epoch_ms`]'s write-back catches.
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> Option<i64> {
+    // The year counts from March, so that February's leap day ends it.
+    let year = if month <= 2 { year.checked_sub(1)? } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year.rem_euclid(400);
+    let month_from_march = if month > 2 { month.checked_sub(3)? } else { month.checked_add(9)? };
+    let day_of_year =
+        month_from_march.checked_mul(153)?.checked_add(2)?.div_euclid(5).checked_add(day)?.checked_sub(1)?;
+    let day_of_era = year_of_era
+        .checked_mul(365)?
+        .checked_add(year_of_era.div_euclid(4))?
+        .checked_sub(year_of_era.div_euclid(100))?
+        .checked_add(day_of_year)?;
+    era.checked_mul(146_097)?.checked_add(day_of_era)?.checked_sub(719_468)
+}
+
+/// An optional moment from the wire, read.
+fn instant_of(text: Option<&str>) -> erris::Result<Option<i64>> {
+    match text {
+        None => erris::Result::Ok(None),
+        Some(text) => erris::Result::Ok(Some(epoch_ms(text)?)),
+    }
 }
 
 /// The UTC calendar day `days` steps from 1970-01-01 — negative steps included — as year, month and day:

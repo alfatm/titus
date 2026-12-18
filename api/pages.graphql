@@ -50,11 +50,11 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/trash")
         @throws(codes: [])
 
-    "Pages whose title or text holds every word of the query, best first. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers nothing."
+    "Pages whose title or text holds every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit."
     search(input: PageSearchInput!): PageSearchResult!
         @query
         @rpc(path: "/api/pages/search")
-        @throws(codes: ["not_found", "query_too_long", "limit_out_of_range"])
+        @throws(codes: ["not_found", "query_too_long", "limit_out_of_range", "invalid_date"])
 }
 
 """A page: one node of the workspace tree."""
@@ -182,7 +182,7 @@ input PageRestoreInput {
 
 "How to search."
 input PageSearchInput {
-    "Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once."
+    "Words separated by spaces; at most two hundred characters and ten words. Words equal but for case count once. No word lists every page the other fields admit."
     query: String!
 
     "Search the titles alone; absent means titles and text."
@@ -193,4 +193,43 @@ input PageSearchInput {
 
     "How many pages to answer, one to fifty; absent means fifty."
     limit: Int
+
+    "Only pages created by one of these members; absent or empty means anyone."
+    createdBy: [UUID!]
+
+    "Which moment of a page `since` and `until` read; absent means `edited`."
+    dateField: PageDateField
+
+    "Only pages whose moment is this one or later, written as `2026-12-17T08:00:00.123Z`; absent means no bound."
+    since: String
+
+    "Only pages whose moment is before this one, written as `since` is; absent means no bound."
+    until: String
+
+    "The order of the pages; absent means `relevance`."
+    sort: PageSearchSort
+}
+
+"""A moment of a page that a search can read."""
+enum PageDateField {
+    "Its last edit, as the search index last read it (a few seconds late); its creation when it has none."
+    edited
+
+    "Its creation."
+    created
+}
+
+"""How a search orders the pages it found."""
+enum PageSearchSort {
+    "The best match first: the title equal to the query, then starting with it, containing it, holding every word, holding some; a match in the text adds a little; among equals the most recently edited first. With no word, the most recently edited first."
+    relevance
+
+    "The most recently edited first."
+    edited
+
+    "The most recently created first."
+    created
+
+    "By title, A to Z as character codes order the title's lowercase, `ё` as `е`; untitled pages last."
+    title
 }

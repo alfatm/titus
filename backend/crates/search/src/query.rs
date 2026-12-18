@@ -6,7 +6,7 @@
 
 use crate::snippet;
 use erris::prelude::*;
-use model::id::PageId;
+use model::id::{PageId, UserId};
 use sqlx::PgPool;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -29,6 +29,42 @@ pub enum Error {
     LimitOutOfRange(i64),
 }
 
+/// Which moment of a page a date window reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DateField {
+    /// The last edit as the index read it (`search_pages.edited_at`), the creation when there is none.
+    #[default]
+    Edited,
+    /// The creation (`pages.created_at`).
+    Created,
+}
+
+/// How the pages found are ordered.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Order {
+    /// offidia's score, then the latest edit, then the id; with no word, the latest edit first.
+    #[default]
+    Relevance,
+    /// The latest edit first.
+    Edited,
+    /// The latest creation first.
+    Created,
+    /// The folded title by character code, untitled last.
+    Title,
+}
+
+impl Order {
+    /// The word `PAGES` reads in `$11`.
+    fn as_sql(self) -> &'static str {
+        match self {
+            Order::Relevance => "relevance",
+            Order::Edited => "edited",
+            Order::Created => "created",
+            Order::Title => "title",
+        }
+    }
+}
+
 /// What is asked. `Default` is the empty search over everything, so a caller names only what it narrows.
 #[derive(Debug, Default)]
 pub struct Ask<'a> {
@@ -36,6 +72,16 @@ pub struct Ask<'a> {
     pub titles_only: bool,
     pub under: Option<PageId>,
     pub limit: Option<i64>,
+    /// Only pages created by one of these; empty means anyone.
+    pub created_by: Vec<UserId>,
+    /// Which moment `since_ms` and `until_ms` read.
+    pub date_field: DateField,
+    /// Only pages whose moment is at this epoch millisecond or later.
+    pub since_ms: Option<i64>,
+    /// Only pages whose moment is before this epoch millisecond.
+    pub until_ms: Option<i64>,
+    /// The order.
+    pub order: Order,
 }
 
 /// What was found.
@@ -107,9 +153,6 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
         return Err(Error::LimitOutOfRange(limit).into());
     }
     let words = words(ask.query)?;
-    if words.is_empty() {
-        return erris::Result::Ok(Found { pages: Vec::new(), total: 0 });
-    }
     if let Some(under) = ask.under {
         // The id must name a page — an unknown one answers `pages::Error::NotFound`; the walk itself
         // takes the subtree from the id, not from this row.
@@ -118,6 +161,9 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
     let patterns: Vec<String> = words.iter().map(|word| format!("%{}%", like_escape(word))).collect();
     let whole = words.join(" ");
     let whole_like = like_escape(&whole);
+    let created_by: Vec<Uuid> = ask.created_by.iter().map(|creator| creator.0).collect();
+    let reads_created = ask.date_field == DateField::Created;
+    let order = ask.order.as_sql();
     let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(PAGES)
         .bind(&patterns)
         .bind(&whole)
@@ -125,6 +171,11 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
         .bind(ask.titles_only)
         .bind(ask.under.map(|under| under.0))
         .bind(limit)
+        .bind(&created_by)
+        .bind(reads_created)
+        .bind(ask.since_ms)
+        .bind(ask.until_ms)
+        .bind(order)
         .fetch_all(pool)
         .await?;
     let empty_found = || Found { pages: Vec::new(), total: 0 };
@@ -132,10 +183,13 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
         return erris::Result::Ok(empty_found());
     };
     let ids: Vec<Uuid> = rows.iter().map(|(id, _score, _total)| *id).collect();
-    let block_rows: Vec<(Uuid, String, String)> = if ask.titles_only {
-        Vec::new()
-    } else {
+    // Blocks are searched only when there is a word to find in them.
+    let has_words = !words.is_empty();
+    let search_blocks = has_words && !ask.titles_only;
+    let block_rows: Vec<(Uuid, String, String)> = if search_blocks {
         sqlx::query_as(BLOCKS).bind(&patterns).bind(&ids).bind(BLOCKS_PER_PAGE).fetch_all(pool).await?
+    } else {
+        Vec::new()
     };
     let found_ids: Vec<PageId> = ids.iter().map(|id| PageId(*id)).collect();
     let standing = pages::by_ids(pool, &found_ids).await?;
@@ -158,12 +212,16 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
     Ok(Found { pages, total })
 }
 
-/// The scored pages. `$1 text[]` LIKE patterns, `$2` the words joined by one space, `$3` the same
-/// LIKE-escaped, `$4` titles only, `$5` the page to search under or NULL, `$6` how many pages.
-/// Visible = not trashed and under no trashed ancestor. `score` is offidia's; among equals the most
-/// recently edited page leads (`search_pages.edited_at`, the page's creation when it has no edit yet),
-/// then the id. `total` is `count(*) OVER ()`: how many matched before the limit cut the list.
+/// The scored pages, every filter and order read from its parameter (the SQL's own comment names
+/// them all). Visible = not trashed and under no trashed ancestor. `score` is offidia's; among equals
+/// the most recently edited page leads (`search_pages.edited_at`, the page's creation when it has no
+/// edit yet), then the id. `total` is `count(*) OVER ()`: how many matched before the limit cut the
+/// list. With no word every page the filters admit matches, at score 0, and the order asked stands.
 const PAGES: &str = "
+    -- PAGES: $1 text[] LIKE patterns (empty: no word), $2 the words joined by one space, $3 the same LIKE-escaped,
+    -- $4 titles only, $5 the page to search under or NULL, $6 how many pages, $7 uuid[] creators (empty: anyone),
+    -- $8 the window reads the creation (else the last edit), $9 the window's first epoch ms or NULL, $10 the epoch ms
+    -- it ends before or NULL, $11 the order: 'relevance' | 'edited' | 'created' | 'title'.
     WITH RECURSIVE visible AS (
         SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
         UNION ALL
@@ -177,12 +235,22 @@ const PAGES: &str = "
     pats AS (
         SELECT u.ord, search_fold(u.t) AS pat FROM unnest($1::text[]) WITH ORDINALITY AS u(t, ord)
     ),
-    candidates AS (
-        SELECT p.id, search_fold(p.title) AS ftitle, coalesce(sp.edited_at, p.created_at) AS edited
+    dated AS (
+        SELECT p.id, search_fold(p.title) AS ftitle, p.created_at AS created,
+               coalesce(sp.edited_at, p.created_at) AS edited, p.created_by
         FROM pages p
         JOIN visible v ON v.id = p.id
         LEFT JOIN search_pages sp ON sp.page_id = p.id
         WHERE $5::uuid IS NULL OR p.id IN (SELECT id FROM under)
+    ),
+    candidates AS (
+        SELECT d.id, d.ftitle, d.created, d.edited
+        FROM dated d
+        WHERE (cardinality($7::uuid[]) = 0 OR d.created_by = ANY ($7::uuid[]))
+          AND ($9::bigint IS NULL
+               OR (CASE WHEN $8::boolean THEN d.created ELSE d.edited END) >= to_timestamp($9::bigint / 1000.0))
+          AND ($10::bigint IS NULL
+               OR (CASE WHEN $8::boolean THEN d.created ELSE d.edited END) < to_timestamp($10::bigint / 1000.0))
     ),
     title_terms AS (
         SELECT c.id, t.ord FROM candidates c JOIN pats t ON c.ftitle LIKE t.pat
@@ -199,26 +267,33 @@ const PAGES: &str = "
         SELECT id, ord FROM block_terms
     ),
     matched AS (
-        SELECT c.id, c.ftitle, c.edited,
+        SELECT c.id, c.ftitle, c.created, c.edited,
                (SELECT count(*) FROM title_terms tt WHERE tt.id = c.id) AS in_title
         FROM candidates c
-        JOIN (SELECT id FROM page_terms GROUP BY id HAVING count(*) = cardinality($1::text[])) all_terms
-          ON all_terms.id = c.id
+        WHERE cardinality($1::text[]) = 0
+           OR c.id IN (SELECT id FROM page_terms GROUP BY id HAVING count(*) = cardinality($1::text[]))
     ),
     scored AS (
-        SELECT m.id, m.edited,
-               CASE
-                   WHEN m.ftitle = search_fold($2) THEN 100
-                   WHEN m.ftitle LIKE search_fold($3) || '%' THEN 70
-                   WHEN m.ftitle LIKE '%' || search_fold($3) || '%' THEN 50
-                   WHEN m.in_title = cardinality($1::text[]) THEN 40
-                   ELSE 5 * m.in_title
-               END + CASE WHEN EXISTS (SELECT 1 FROM block_terms bt WHERE bt.id = m.id) THEN 10 ELSE 0 END AS score
+        SELECT m.id, m.ftitle, m.created, m.edited,
+               CASE WHEN cardinality($1::text[]) = 0 THEN 0 ELSE
+                   CASE
+                       WHEN m.ftitle = search_fold($2) THEN 100
+                       WHEN m.ftitle LIKE search_fold($3) || '%' THEN 70
+                       WHEN m.ftitle LIKE '%' || search_fold($3) || '%' THEN 50
+                       WHEN m.in_title = cardinality($1::text[]) THEN 40
+                       ELSE 5 * m.in_title
+                   END + CASE WHEN EXISTS (SELECT 1 FROM block_terms bt WHERE bt.id = m.id) THEN 10 ELSE 0 END
+               END AS score
         FROM matched m
     )
     SELECT s.id, s.score, count(*) OVER () AS total
     FROM scored s
-    ORDER BY s.score DESC, s.edited DESC, s.id
+    ORDER BY CASE WHEN $11::text = 'relevance' THEN s.score ELSE 0 END DESC,
+             CASE WHEN $11::text = 'created' THEN s.created END DESC,
+             CASE WHEN $11::text = 'title' THEN s.ftitle = '' END,
+             (CASE WHEN $11::text = 'title' THEN s.ftitle END) COLLATE \"C\",
+             s.edited DESC,
+             s.id
     LIMIT $6
 ";
 

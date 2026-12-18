@@ -101,6 +101,25 @@ async fn block(pool: &PgPool, page: PageId, block_id: &str, pos: &str, body: &st
     Ok(())
 }
 
+/// Midnight UTC of a calendar day (`YYYY-MM-DD`), in the epoch milliseconds the window bounds cross.
+async fn midnight(pool: &PgPool, day: &str) -> erris::Result<i64> {
+    let ms: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM $1::timestamptz) * 1000)::bigint")
+        .bind(format!("{day}T00:00:00Z"))
+        .fetch_one(pool)
+        .await?;
+    Ok(ms)
+}
+
+/// The page's creation moved to a moment of the test's choosing: the creation window reads this.
+async fn set_created(pool: &PgPool, id: PageId, created_at_ms: i64) -> erris::Result<()> {
+    sqlx::query("UPDATE pages SET created_at = to_timestamp($2::bigint / 1000.0) WHERE id = $1")
+        .bind(id.0)
+        .bind(created_at_ms)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// The clock the edit times are set against, in the epoch milliseconds the SQL crosses.
 async fn now_ms(pool: &PgPool) -> erris::Result<i64> {
     let ms: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now()) * 1000)::bigint").fetch_one(pool).await?;
@@ -302,14 +321,215 @@ async fn limit_total_and_refusals() -> erris::Result<()> {
 
     let blank = Ask { query: "   ", ..Ask::default() };
     let (ids, total) = search_ids(pool, &blank).await?;
-    be::eq!(ids.len(), 0, "a query with no word answers no pages")?;
-    be::eq!(total, 0, "and no total")?;
+    be::eq!(ids.len(), 5, "a query with no word lists every page")?;
+    be::eq!(total, 5, "and counts them all")?;
+
+    let blank_cut = Ask { query: "   ", limit: Some(2), ..Ask::default() };
+    let (ids, total) = search_ids(pool, &blank_cut).await?;
+    be::eq!(ids.len(), 2, "the limit cuts even the list with no word")?;
+    be::eq!(total, 5, "and the total counts all five before the cut")?;
 
     let over_query = "a".repeat(201);
     let over = Ask { query: &over_query, ..Ask::default() };
     let outcome = query::search(pool, &over).await.into_std();
     let report = be::err!(outcome, "a 201-character query is refused")?;
     be::sure!(refused_as(&report, |err| matches!(err, query::Error::QueryTooLong)), "as QueryTooLong")?;
+    Ok(())
+}
+
+/// Mutation this catches: the list ignored; an empty list read as "nobody".
+#[tokio::test]
+#[ignore = "database"]
+async fn created_by_keeps_the_named_members() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let a = member(pool).await?;
+    let b = member(pool).await?;
+    let c = member(pool).await?;
+
+    let note_a = PageId::generate();
+    tree_page(pool, note_a, "note a", None, false, a).await?;
+    let note_b = PageId::generate();
+    tree_page(pool, note_b, "note b", None, false, b).await?;
+    let note_c = PageId::generate();
+    tree_page(pool, note_c, "note c", None, false, c).await?;
+
+    let two = Ask { query: "note", created_by: vec![a, b], ..Ask::default() };
+    let (mut ids, total) = search_ids(pool, &two).await?;
+    ids.sort_by_key(ToString::to_string);
+    let mut wanted = vec![note_a, note_b];
+    wanted.sort_by_key(ToString::to_string);
+    be::eq!(ids.as_slice(), wanted.as_slice(), "the two named members' pages answer")?;
+    be::eq!(total, 2, "and the third member's stands aside")?;
+
+    let anyone = Ask { query: "note", created_by: Vec::new(), ..Ask::default() };
+    let (ids, total) = search_ids(pool, &anyone).await?;
+    be::eq!(ids.len(), 3, "an empty list is anyone, not nobody")?;
+    be::eq!(total, 3, "all three answer")?;
+
+    let stranger = UserId::generate();
+    let none = Ask { query: "note", created_by: vec![stranger], ..Ask::default() };
+    let (ids, total) = search_ids(pool, &none).await?;
+    be::eq!(ids.len(), 0, "an id that is no member answers nothing")?;
+    be::eq!(total, 0, "and no total")?;
+    Ok(())
+}
+
+/// Mutation this catches: `since` or `until` inclusive the wrong way; the field ignored; a page with no
+/// index row dropped from an "edited" window.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_date_window_reads_the_field_asked() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let jan = midnight(pool, "2026-01-01").await?;
+    let feb = midnight(pool, "2026-02-01").await?;
+    let mar = midnight(pool, "2026-03-01").await?;
+    let dec_05 = midnight(pool, "2026-12-05").await?;
+    let dec_10 = midnight(pool, "2026-12-10").await?;
+
+    let doc1 = PageId::generate();
+    tree_page(pool, doc1, "doc 1", None, false, author).await?;
+    set_created(pool, doc1, jan).await?;
+    mark_indexed(pool, doc1, Some(dec_10)).await?;
+    // No index row: its own creation is its last edit.
+    let doc2 = PageId::generate();
+    tree_page(pool, doc2, "doc 2", None, false, author).await?;
+    set_created(pool, doc2, feb).await?;
+    let doc3 = PageId::generate();
+    tree_page(pool, doc3, "doc 3", None, false, author).await?;
+    set_created(pool, doc3, mar).await?;
+    mark_indexed(pool, doc3, Some(dec_05)).await?;
+
+    let since = Ask { query: "doc", since_ms: Some(dec_05), ..Ask::default() };
+    let (ids, total) = search_ids(pool, &since).await?;
+    be::eq!(ids.as_slice(), [doc1, doc3], "since reaches its bound: the page standing on it answers")?;
+    be::eq!(total, 2, "the February creation is below the window")?;
+
+    let until = Ask { query: "doc", until_ms: Some(dec_05), ..Ask::default() };
+    let (ids, total) = search_ids(pool, &until).await?;
+    be::eq!(ids.as_slice(), [doc2], "until stops before its bound: doc 3 sits on it and is out")?;
+    be::eq!(total, 1, "and the page with no index row reads its creation and stands")?;
+
+    let created = Ask {
+        query: "doc",
+        date_field: query::DateField::Created,
+        since_ms: Some(feb),
+        until_ms: Some(mar),
+        ..Ask::default()
+    };
+    let (ids, total) = search_ids(pool, &created).await?;
+    be::eq!(ids.as_slice(), [doc2], "the creation window reads `created_at`: February in, March's bound out")?;
+    be::eq!(total, 1, "one page stands")?;
+    Ok(())
+}
+
+/// Mutation this catches: the empty query still answering nothing; a trashed page listed; blocks searched
+/// with no word.
+#[tokio::test]
+#[ignore = "database"]
+async fn an_empty_query_lists_what_the_filters_admit() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let other = member(pool).await?;
+    let dec_01 = midnight(pool, "2026-12-01").await?;
+    let dec_10 = midnight(pool, "2026-12-10").await?;
+
+    let alpha = PageId::generate();
+    tree_page(pool, alpha, "Alpha", None, false, author).await?;
+    mark_indexed(pool, alpha, Some(dec_10)).await?;
+    block(pool, alpha, "b1", "p1", "text").await?;
+    let beta = PageId::generate();
+    tree_page(pool, beta, "Beta", None, false, other).await?;
+    mark_indexed(pool, beta, Some(dec_01)).await?;
+    block(pool, beta, "b1", "p1", "text").await?;
+    let gamma = PageId::generate();
+    tree_page(pool, gamma, "Gamma", None, true, author).await?;
+    mark_indexed(pool, gamma, Some(dec_10)).await?;
+    block(pool, gamma, "b1", "p1", "text").await?;
+
+    let blank = Ask { query: "", ..Ask::default() };
+    let found = query::search(pool, &blank).await?;
+    let ids: Vec<PageId> = found.pages.iter().map(|hit| hit.page.id).collect();
+    be::eq!(ids.as_slice(), [alpha, beta], "the standing pages, latest edit first; the trash hidden")?;
+    be::eq!(found.total, 2, "two pages stand")?;
+    let alpha_hit = first_page(&found)?;
+    let whole = vec![Part { text: "Alpha".to_owned(), hit: false }];
+    be::eq!(alpha_hit.title_parts, whole, "the whole title answers unmarked")?;
+    be::sure!(alpha_hit.blocks.is_empty(), "no block is searched when there is no word")?;
+    let beta_hit = be::some!(found.pages.get(1), "the second page answers")?;
+    let whole = vec![Part { text: "Beta".to_owned(), hit: false }];
+    be::eq!(beta_hit.title_parts, whole, "its title whole and unmarked too")?;
+    be::sure!(beta_hit.blocks.is_empty(), "and no blocks")?;
+
+    let one_member = Ask { query: "", created_by: vec![other], ..Ask::default() };
+    let (ids, total) = search_ids(pool, &one_member).await?;
+    be::eq!(ids.as_slice(), [beta], "the author filter admits just its member's page")?;
+    be::eq!(total, 1, "one page stands")?;
+    Ok(())
+}
+
+/// Mutation this catches: the order ignored; untitled sorted first; `Created` reading the edit; `ё` or
+/// case breaking the title order.
+#[tokio::test]
+#[ignore = "database"]
+async fn each_sort_orders_as_named() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let jan = midnight(pool, "2026-01-01").await?;
+    let feb = midnight(pool, "2026-02-01").await?;
+    let mar = midnight(pool, "2026-03-01").await?;
+    let apr = midnight(pool, "2026-04-01").await?;
+    let dec_01 = midnight(pool, "2026-12-01").await?;
+    let dec_05 = midnight(pool, "2026-12-05").await?;
+    let dec_10 = midnight(pool, "2026-12-10").await?;
+
+    let beta = PageId::generate();
+    tree_page(pool, beta, "beta", None, false, author).await?;
+    set_created(pool, beta, jan).await?;
+    mark_indexed(pool, beta, Some(dec_10)).await?;
+    block(pool, beta, "b1", "p1", "alpha inside beta").await?;
+    let tree = PageId::generate();
+    tree_page(pool, tree, "Ёлка", None, false, author).await?;
+    set_created(pool, tree, feb).await?;
+    mark_indexed(pool, tree, Some(dec_01)).await?;
+    // Untitled, with no index row: its creation is its last edit.
+    let untitled = PageId::generate();
+    tree_page(pool, untitled, "", None, false, author).await?;
+    set_created(pool, untitled, mar).await?;
+    let alpha = PageId::generate();
+    tree_page(pool, alpha, "alpha", None, false, author).await?;
+    set_created(pool, alpha, apr).await?;
+    mark_indexed(pool, alpha, Some(dec_05)).await?;
+
+    let blank = Ask { query: "", ..Ask::default() };
+    let (ids, total) = search_ids(pool, &blank).await?;
+    be::eq!(ids.as_slice(), [beta, alpha, tree, untitled], "relevance with no word is the latest edit")?;
+    be::eq!(total, 4, "four pages stand")?;
+
+    let edited = Ask { query: "", order: query::Order::Edited, ..Ask::default() };
+    let (ids, _total) = search_ids(pool, &edited).await?;
+    be::eq!(ids.as_slice(), [beta, alpha, tree, untitled], "edited: the same list, the edit leading")?;
+
+    let created = Ask { query: "", order: query::Order::Created, ..Ask::default() };
+    let (ids, _total) = search_ids(pool, &created).await?;
+    be::eq!(ids.as_slice(), [alpha, untitled, tree, beta], "created: April first, January last")?;
+
+    let title = Ask { query: "", order: query::Order::Title, ..Ask::default() };
+    let (ids, _total) = search_ids(pool, &title).await?;
+    be::eq!(ids.as_slice(), [alpha, beta, tree, untitled], "title: by code, Latin before Cyrillic, untitled last")?;
+
+    let word = Ask { query: "alpha", ..Ask::default() };
+    let (ids, total) = search_ids(pool, &word).await?;
+    be::eq!(ids.as_slice(), [alpha, beta], "relevance: the title equal beats the text match")?;
+    be::eq!(total, 2, "two pages hold the word")?;
+
+    let word_edited = Ask { query: "alpha", order: query::Order::Edited, ..Ask::default() };
+    let (ids, _total) = search_ids(pool, &word_edited).await?;
+    be::eq!(ids.as_slice(), [beta, alpha], "edited: the later edit leads, score aside")?;
     Ok(())
 }
 
