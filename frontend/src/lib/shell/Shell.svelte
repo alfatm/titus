@@ -8,7 +8,7 @@
 	Ctrl+Shift+L to its own search-and-paste, so that one goes in with it.
 
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
-	The shell also holds the app's one menu, whose host stands outside the frame it opens over.
+	The shell also holds the app's one menu and its one toast, whose hosts stand outside the frame they open over.
 -->
 <script lang="ts">
 	import { PanelLeft } from '@lucide/svelte';
@@ -17,6 +17,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { theme } from '#lib/theme/theme.svelte';
 	import MenuHost from '#lib/ui/MenuHost.svelte';
+	import ToastHost from '#lib/ui/ToastHost.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import { sidebar } from './sidebar.svelte';
 
@@ -79,6 +80,7 @@
 </div>
 
 <MenuHost />
+<ToastHost />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */

@@ -1,12 +1,14 @@
 /*
- * The menu's look and motion: offidia's final cascaded values for `.menu` — the surface, section heads,
- * rows, icon cells, marks and their states from `css/popups.css`, `css/icons.css` and `css/motion.css`
- * (offidia stacks them; these are the values a row ends up with) — and the keyframes and staged opening of
- * `css/motion.css`. Every colour and curve goes through the tokens of `theme.css`. `MenuHost.svelte` puts
- * `menu` on the content, the parts inside carry `sec`, `item`, `ic`, `lb`, `mk`, and `data-highlighted`,
- * `data-destructive` and `data-disabled` — the SDK's own on its items, or the same ones the host sets on
- * a keyboard menu's rows — tell the row states apart. A menu whose entries hold no row shows one `.empty`
- * line, and `menu-slash` boxes each row's icon.
+ * The popups' look and motion — the menu, the toast and the hover tip: offidia's final cascaded
+ * values for `.menu`, `.toast` and `.hint-tip` — the surfaces, rows and states from `css/popups.css`,
+ * `css/icons.css`, `css/search.css` and `css/motion.css` (offidia stacks them; these are the values
+ * a part ends up with) — and the keyframes and staged openings of `css/motion.css`. Every colour and
+ * curve goes through the tokens of `theme.css`. `MenuHost.svelte` puts `menu` on the content, the
+ * parts inside carry `sec`, `item`, `ic`, `lb`, `mk`, and `data-highlighted`, `data-destructive` and
+ * `data-disabled` — the SDK's own on its items, or the same ones the host sets on a keyboard menu's
+ * rows — tell the row states apart. A menu whose entries hold no row shows one `.empty` line, and
+ * `menu-slash` boxes each row's icon. `ToastHost.svelte` puts `toast-region` on its region and
+ * `toast`, `toast-act` on the toast and its action; `Tip.svelte` puts `hint-tip` on the tip's content.
  */
 
 .menu[data-slot='menu-content'] {
@@ -189,3 +191,146 @@
 		animation: mo-fade 0.15s ease-out backwards;
 	}
 }
+
+/* --------------------------------------------------------------- the toast */
+
+/*
+ * The one toast (offidia's single `toastEl`): the region stands bottom-centre 24px above the window's
+ * bottom edge and no wider than 90vw of it (`search.css:13`); the toast itself is the glass box
+ * `motion.css:35` makes `.toast`, and its action reads as a bare accent link (`trash-template-history.css:2-3`).
+ */
+.toast-region[data-slot='toast-region'] {
+	position: fixed;
+	inset: auto 0 24px 0;
+	margin: 0 auto;
+	width: max-content;
+	max-width: 90vw;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	overflow: visible;
+	/* The SDK's own defaults centre a bottom-centre region with `translate: -50%`; this one centres
+	   itself with `margin: 0 auto`, so that half-a-box slide away goes. */
+	translate: none;
+}
+
+.toast[data-slot='toast'] {
+	display: flex;
+	align-items: center;
+	background: var(--glass-solid);
+	color: var(--fg);
+	backdrop-filter: var(--glass-fx);
+	box-shadow: var(--glass-shadow-lg);
+	border-radius: 14px;
+	padding: 10px 18px;
+	font-size: 14px;
+	user-select: none;
+}
+
+.toast .toast-act {
+	margin-left: 14px;
+	border: 0;
+	background: none;
+	padding: 0;
+	color: var(--accent);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.toast .toast-act:hover {
+	text-decoration: underline;
+}
+
+@keyframes mo-toast {
+	from {
+		scale: 0.8;
+		translate: 0 10px;
+	}
+}
+
+@keyframes mo-toast-out {
+	to {
+		opacity: 0;
+		scale: 1.03;
+		filter: blur(10px);
+	}
+}
+
+/* Entering and leaving (motion.css:88,93): the box springs up out of the bottom edge and fades in;
+   it leaves a touch wider and blurred away. (offidia's keyframe carried the −50% that centred its
+   box; here the region centres it.) */
+@media (prefers-reduced-motion: no-preference) {
+	.toast[data-slot='toast'] {
+		animation:
+			mo-toast 0.6s var(--spring) backwards,
+			mo-fade 0.2s var(--ease-out) backwards;
+	}
+
+	.toast[data-slot='toast'][data-ending-style] {
+		animation: mo-toast-out 0.15s var(--ease-out) forwards;
+	}
+}
+
+/* Motion reduced: the toast only fades (motion.css:126); the bump is off too (`ToastHost.svelte`). */
+@media (prefers-reduced-motion: reduce) {
+	.toast[data-slot='toast'] {
+		animation: mo-fade 0.15s ease-out backwards;
+	}
+}
+
+/* ------------------------------------------------------------- the hover tip */
+
+/*
+ * offidia's dark tip (`popups.css:17`): two lines of small white-on-dark, centred under what it
+ * explains, never in the pointer's way. The dark theme gives it a lighter ground (`popups.css:19`).
+ */
+.hint-tip[data-slot='tooltip-content'] {
+	max-width: 320px;
+	margin: 0;
+	border: 0;
+	padding: 6px 10px;
+	border-radius: 6px;
+	background: rgba(15, 15, 15, 0.92);
+	color: rgba(255, 255, 255, 0.86);
+	font-size: 12px;
+	line-height: 1.5;
+	text-align: center;
+	pointer-events: none;
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+}
+
+:root[data-theme='dark'] .hint-tip[data-slot='tooltip-content'] {
+	background: #3a3a3a;
+	box-shadow:
+		0 0 0 0.5px rgba(255, 255, 255, 0.12),
+		0 6px 18px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes mo-pop-sm {
+	from {
+		scale: 0.9;
+	}
+}
+
+@keyframes mo-out {
+	to {
+		opacity: 0;
+	}
+}
+
+/* Entering and leaving (motion.css:98,99): a small pop out of the trigger with a quick fade, and a
+   plain fade away. */
+@media (prefers-reduced-motion: no-preference) {
+	.hint-tip[data-slot='tooltip-content'] {
+		transform-origin: var(--transform-origin);
+		animation:
+			mo-pop-sm 0.3s var(--spring-pop) backwards,
+			mo-fade 0.12s var(--ease-out) backwards;
+	}
+
+	.hint-tip[data-slot='tooltip-content'][data-ending-style] {
+		animation: mo-out 0.1s ease-out forwards;
+	}
+}
+

@@ -1,4 +1,5 @@
-// The jsdom project (see `vitest.config.ts`): the Sidebar renders and reads its version through the real client.
+// The jsdom project (see `vitest.config.ts`): the Sidebar renders and reads its version through the real client;
+// the corner's version stands as a hover tip, not a `title`.
 import { render, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api';
@@ -30,7 +31,7 @@ describe('Sidebar version title', () => {
 		fetchStub.mockReset();
 	});
 
-	it('names the server version once the query answers', async () => {
+	it('shows the server version in a hover tip once the query answers', async () => {
 		// The page tree's query rides the same stub: its path answers an empty tree, every other the version.
 		fetchStub.mockImplementation(async (url: unknown) =>
 			String(url).endsWith('/v1/api/pages/tree')
@@ -39,11 +40,16 @@ describe('Sidebar version title', () => {
 		);
 		const view = renderSidebar();
 
-		await waitFor(() => expect(view.container.querySelector('.ws-name')?.getAttribute('title')).toBe('Titus 0.1.0'));
+		// The tip's content is in the page from the start, hidden; it carries the version's words,
+		// and the name itself wears no `title` any more.
+		await waitFor(() =>
+			expect(document.querySelector('[role="tooltip"]')?.textContent?.trim()).toBe('Titus 0.1.0')
+		);
+		expect(view.container.querySelector('.ws-name')?.hasAttribute('title')).toBe(false);
 		expect(fetchStub).toHaveBeenCalledWith('/v1/api/instance/info', expect.anything());
 	});
 
-	it('carries no title while the answer is a failure, and the shell still stands', async () => {
+	it('carries no tip while the answer is a failure, and the shell still stands', async () => {
 		fetchStub.mockRejectedValue(new TypeError('Failed to fetch'));
 		const client = testQueryClient();
 		const view = renderSidebar(client);
@@ -54,5 +60,6 @@ describe('Sidebar version title', () => {
 		await waitFor(() => expect(client.getQueryState(versionKey)?.status).toBe('error'));
 		expect(view.container.querySelector('.ws-name')?.textContent).toBe('Workspace');
 		expect(view.container.querySelector('.ws-name')?.hasAttribute('title')).toBe(false);
+		expect(document.querySelector('[role="tooltip"]')).toBeNull();
 	});
 });

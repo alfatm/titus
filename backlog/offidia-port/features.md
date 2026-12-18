@@ -166,7 +166,7 @@ Order in edit mode:
 | 5 | Rename | `openRenamePop` | popover at the row: icon button + title input; Enter or a click outside applies, Esc cancels | missing | no (D-014: the title is typed in the page; the popover would write the document's title, or focus the page's title) |
 | 6 | Move to | `openMovePop` | popover: search for a page; the page goes under it (last), or to the top level; not under itself or its descendants | missing | no (`setPlace`, `page_cycle`) |
 | 7 | Add to / Remove from favorites | `toggleFav` | ☆/★ | missing | yes (favourites) |
-| 8 | Copy link | `pageUrl` | copies `…#p/<id>` | missing | no |
+| 8 | Copy link | `pageUrl` | copies `…#p/<id>` | done | no |
 | 9 | Open in new tab | `window.open` | | done | no |
 | 10 | Export… | `openExportDialog(id)` | Markdown / HTML / PDF of the page, optionally with sub-pages | missing; v1 holds one page to Markdown only | one page: no |
 | 11 | Save as page template | trash-template-history-common.js `pageMenuTplX` | | later → catalogue | — |
@@ -211,7 +211,7 @@ Outside edit mode, offidia shows only items 8–10.
 | sidebar panels: Inbox, Search, Library, To-dos | see §5 | missing | Search v1; the others later or the owner decides |
 | page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | missing | backlinks with search; the rest → catalogue |
 | live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | missing | small; v1 if the owner wants them |
-| toasts ("Link copied") | ui-dialog.js | missing | comes with the menu kit |
+| toasts ("Link copied") | ui-dialog.js | done | comes with the menu kit |
 
 ## 8. History UI (v1)
 

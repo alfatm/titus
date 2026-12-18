@@ -22,12 +22,20 @@
 	"tree_new_page": "New page",
 	"tree_add_inside": "Add a page inside",
 	"tree_page_menu": "Page menu",
+	"tree_copy_link": "Copy link",
 	"tree_open_new_tab": "Open in new tab",
 	"tree_move_to_trash": "Move to trash",
 	"tree_load_failed": "Could not load the pages.",
 	"tree_move_failed": "Could not move the page.",
 	"tree_expand": "Expand",
 	"tree_collapse": "Collapse",
+
+	"toast_link_copied": "Copied link to page.",
+	"toast_copy_failed": "Couldn't copy.",
+	"toast_trashed_one": "Moved “{title}” to trash",
+	"toast_trashed_more": "Moved “{title}” and {n} more to trash",
+	"toast_undo": "Undo",
+
 	"home_pick_page": "Pick a page in the sidebar, or make a new one.",
 
 	"editor_ph_title": "Untitled",

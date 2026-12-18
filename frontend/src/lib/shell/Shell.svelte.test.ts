@@ -79,3 +79,17 @@ describe('Shell shortcuts', () => {
 		expect(localStorage.getItem('titus:theme')).toBe('dark');
 	});
 });
+
+describe('Shell hosts', () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	it('holds the app\'s toast region', () => {
+		// Mutation caught: the toast host imported but not rendered — every toast (Copy link, the
+		// trash's Undo) would be queued and never seen. (jsdom cannot run the SDK's toast motion, so
+		// the region standing is what is pinned here; the toast itself is ToastHost's browser test.)
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		expect(document.querySelector('.toast-region')).not.toBeNull();
+	});
+});

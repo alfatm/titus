@@ -6,8 +6,8 @@
 
 	The middle is the page tree: the *Pages* head and its rows, in `PageTree`. The buttons at the foot are the
 	member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries them in offidia waits
-	for the actions it would offer. The name carries the server's version in its `title` once the query answers;
-	while the answer is unknown or failed, it carries none — a missing version is not worth a broken corner.
+	for the actions it would offer. The workspace name shows the server's version as a hover tip once the query
+	answers; while the answer is unknown or failed it carries none — a missing version is not worth a broken corner.
 
 	The member row above the workspace belongs to the session gate: the sidebar under it shows who is signed in,
 	and a sign-out POST ends that session at the server. The row follows the gate's latest answer, and drops out
@@ -18,12 +18,18 @@
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { LogOut, Moon, Sun } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
+	import type { ComponentProps } from 'svelte';
+	import type { TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
 	import { useMember } from '#lib/session/session.svelte';
 	import { anyUnsaved } from '#lib/session/unsaved';
 	import { theme } from '#lib/theme/theme.svelte';
+	import Tip from '#lib/ui/Tip.svelte';
 	import PageTree from './PageTree.svelte';
+
+	/** The trigger props `Tip` hands its snippet; the workspace name spreads them onto its own `<span>`. */
+	type TipTriggerProps = Parameters<NonNullable<ComponentProps<typeof TooltipTrigger>['render']>>[0]['props'];
 
 	let { hidden = false }: { hidden?: boolean } = $props();
 
@@ -40,7 +46,7 @@
 	let failedPicture = $state<string | null | undefined>();
 
 	// The public answer of the instance this shell runs against; a failed query leaves `data` unset, which is the
-	// same look as "not answered yet": no title.
+	// same look as "not answered yet": no tip.
 	const instance = createQuery(() => api.instanceservice.info.queryOptions());
 	let versionTitle = $derived(
 		instance.data ? m.shell_workspace_version({ version: instance.data.version }) : undefined
@@ -112,7 +118,11 @@
 		</div>
 	{/if}
 	<div class="ws">
-		<span class="ws-name" title={versionTitle}>{m.shell_workspace_name()}</span>
+		{#if versionTitle !== undefined}
+			<Tip text={versionTitle} trigger={wsName} />
+		{:else}
+			<span class="ws-name">{m.shell_workspace_name()}</span>
+		{/if}
 		<div class="ws-actions">
 			<Button
 				class="grid h-7 w-[26px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--muted)] hover:bg-[color:var(--hover)]"
@@ -129,6 +139,10 @@
 		</div>
 	</div>
 </aside>
+
+{#snippet wsName(props: TipTriggerProps)}
+	<span {...props} class="ws-name">{m.shell_workspace_name()}</span>
+{/snippet}
 
 <style>
 	/* offidia's css/sidebar.css, the rules this column lives by. */
