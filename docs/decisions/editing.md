@@ -221,3 +221,35 @@ end of a composition differently; closing on any space (Outline's block menu, AF
 its sections and priorities, AFFiNE's fuzzy match sorted by a substring score): rows that share only scattered
 letters match, and their order cannot be predicted from their words; block actions only in the block menu (offidia,
 Outline).
+
+## D-019. A page's history reads as versions indexed as each edit is stored (2026-12-18)
+
+**Problem:** D-007 keeps every edit and shows them as versions. A page edited for months holds tens of thousands of
+edits, most sealed in S3, and its list of versions must answer at once.
+
+**Decision:** Owner decision (the rhythm and the names, following Notion's); the index derived from D-007 and D-008.
+A version is a run of consecutive edits of one page, indexed in the transaction that stores each edit; the seal
+never moves the index. A version is named by the number of its last edit, and any edit number reads as the page
+right after it. A member can give a version a name; naming the newest version closes it.
+
+| What happens | The history shows |
+|---|---|
+| An edit 2 minutes or more after the previous one | a new version |
+| Editing goes on for 10 minutes without such a pause | a new version at the tenth minute |
+| Several members edit together | one version listing everyone who took part, in the order they joined it |
+| A restore | a version of its own, saying which version it restored; the next edit opens a new one |
+| Someone names the newest version | it keeps the name; the next edit opens a new version |
+| Someone clears a name | the name goes; the version stays closed |
+
+**Why:** the list reads one small table whatever the size of the history and wherever its edits are kept. The
+rhythm is Notion's, about six versions an hour of editing, so "what did it say twenty minutes ago" has an entry.
+Names follow Google Docs' "Name current version": a person marks the page as it stands, and what comes after is a
+new version. The cost: the rule is fixed as each edit is stored, so a new rule regroups only later edits unless the
+maintainer's tool rebuilds the index; one row per version, shortened only with the history.
+
+**Rejected:** a 10-minute pause with an hour's cap (an hour of typing would be one entry); grouping on read from the
+edits and the sealed segments (every list would read the whole history out of S3); a row of author and time per
+edit in PostgreSQL (the database would grow with every keystroke, which D-008 moves to S3); grouping in the
+browser (the same transfer, in every browser); a version id of its own (a second key, and no way to name a moment
+inside a version); clearing a name reopening the version (later typing would join a version someone chose to
+mark).

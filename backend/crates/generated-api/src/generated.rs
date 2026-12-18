@@ -42,6 +42,9 @@ pub trait HistoryServiceService: Clone + Send + Sync + 'static {
 
     /// The page's versions, newest first, at most fifty at a time: pass an answer's `next` as `before` to read the older ones.
     async fn list(&self, ctx: &Self::Ctx, input: PageVersionListInput) -> Result<::treat::ApiResponse<PageVersions>, ::treat::ApiError<HistoryServiceListCodes>>;
+
+    /// Give the version holding edit `seq` a name, rename it, or clear its name (`name` absent or blank). Naming closes the version: the next edit opens a new one; clearing keeps it closed. The name is folded and trimmed as a title's copy is, and holds at most one hundred characters. A page in the trash is `page_trashed`: its history reads but does not change.
+    async fn set_name(&self, ctx: &Self::Ctx, input: PageVersionSetNameInput) -> Result<::treat::ApiResponse<PageVersion>, ::treat::ApiError<HistoryServiceSetNameCodes>>;
 }
 
 /// Axum router for the `HistoryService` service.
@@ -49,6 +52,7 @@ pub fn history_service_router<S: HistoryServiceService>(service: S) -> ::axum::R
     ::axum::Router::new()
         .route("/v1/api/pages/page/version/get", ::axum::routing::post(history_service_get::<S>))
         .route("/v1/api/pages/page/version/list", ::axum::routing::post(history_service_list::<S>))
+        .route("/v1/api/pages/page/version/name/set", ::axum::routing::post(history_service_set_name::<S>))
         .with_state(service)
 }
 
@@ -61,6 +65,12 @@ async fn history_service_get<S: HistoryServiceService>(::axum::extract::State(se
 async fn history_service_list<S: HistoryServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.list(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn history_service_set_name<S: HistoryServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_name(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

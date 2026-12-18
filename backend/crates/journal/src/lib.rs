@@ -21,6 +21,8 @@
 mod history_db_tests;
 #[cfg(test)]
 mod journal_db_tests;
+#[cfg(test)]
+mod names_db_tests;
 mod pg;
 mod segment;
 #[cfg(test)]

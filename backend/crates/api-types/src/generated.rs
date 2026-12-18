@@ -51,6 +51,9 @@ pub enum ErrorCode {
     /// Refused because the page is in the trash, where the operation cannot reach it: restore it first.
     #[message("page is in the trash")]
     page_trashed,
+    /// Refused because a version's name is longer than one hundred characters.
+    #[message("version name too long")]
+    version_name_too_long,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -210,6 +213,18 @@ pub struct PageVersionListInput {
     pub before: Option<i32>,
 }
 
+/// How to name a version.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageVersionSetNameInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+    /// Any edit number inside the version, from 1 to the page's newest edit.
+    pub seq: i32,
+    /// The name; absent or blank clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// One answer of the version list.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct PageVersions {
@@ -247,6 +262,16 @@ pub struct TrashedPage {
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     HistoryServiceListCodes := {
         #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `HistoryService.setName` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    HistoryServiceSetNameCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("version_name_too_long")] VersionNameTooLong,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -419,6 +444,13 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/page/version/list",
             kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "historyservice_setname",
+            method: "POST",
+            path: "/v1/api/pages/page/version/name/set",
+            kind: Kind::Mutation,
             auth: Auth::Session,
         },
         Operation {

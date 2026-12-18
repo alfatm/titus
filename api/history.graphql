@@ -17,6 +17,12 @@ type HistoryService @service @version(n: 1) @auth(require: session) {
         @query
         @rpc(path: "/api/pages/page/version/get")
         @throws(codes: ["not_found"])
+
+    "Give the version holding edit `seq` a name, rename it, or clear its name (`name` absent or blank). Naming closes the version: the next edit opens a new one; clearing keeps it closed. The name is folded and trimmed as a title's copy is, and holds at most one hundred characters. A page in the trash is `page_trashed`: its history reads but does not change."
+    setName(input: PageVersionSetNameInput!): PageVersion!
+        @mutation
+        @rpc(path: "/api/pages/page/version/name/set")
+        @throws(codes: ["not_found", "page_trashed", "version_name_too_long"])
 }
 
 """One answer of the version list."""
@@ -83,4 +89,16 @@ input PageVersionGetInput {
 
     "The edit number, from 1 to the page's newest edit."
     seq: Int!
+}
+
+"How to name a version."
+input PageVersionSetNameInput {
+    "The page's id."
+    id: UUID!
+
+    "Any edit number inside the version, from 1 to the page's newest edit."
+    seq: Int!
+
+    "The name; absent or blank clears it."
+    name: String
 }

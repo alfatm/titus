@@ -38,4 +38,7 @@ enum ErrorCode {
 
     "Refused because the page is in the trash, where the operation cannot reach it: restore it first."
     page_trashed @message(text: "page is in the trash")
+
+    "Refused because a version's name is longer than one hundred characters."
+    version_name_too_long @message(text: "version name too long")
 }
