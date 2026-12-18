@@ -3,7 +3,8 @@
 //! The whole crate exists for the first principle, and this module is where it bites:
 //!
 //! - [`append`](model::journal::Journal::append) answers `Ok` only after its transaction commits, and one
-//!   failed append burns no number and leaves no row;
+//!   failed append burns no number and leaves no row: the tree's copies of the edit's title (D-014) and icon
+//!   (D-093) ride in that very transaction;
 //! - [`load`](model::journal::Journal::load) reads the segment index and the unsealed edits in one snapshot,
 //!   so a seal committing meanwhile cannot leave an edit in neither place or in both, and it refuses a
 //!   history with a hole, a missing object or a changed object instead of returning less than everything;
@@ -14,7 +15,7 @@ use crate::segment::{self, Record};
 use crate::store::ObjectStore;
 use erris::prelude::*;
 use model::id::{PageId, UserId};
-use model::journal::Journal;
+use model::journal::{EditMeta, Journal};
 use sqlx::postgres::{PgAdvisoryLock, PgConnection};
 use sqlx::{Connection, PgPool};
 use std::sync::Arc;
@@ -269,19 +270,22 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 
     /// Stores one edit of `author` after every edit stored before it, answering `Ok` only once the commit
     /// says it is stored (D-008). When the edit changed the document's title, its new copy is written to
-    /// `pages.title` in this same transaction (D-014): the tree never shows a title the journal does not
-    /// hold, nor misses one it does. A page with no `pages` row is no error — the update simply touches
-    /// zero rows.
-    async fn append(&self, page: PageId, author: UserId, update: &[u8], title: Option<&str>) -> erris::Result<()> {
-        // One transaction for the number and the row: a failed append burns no number and leaves no
-        // half-written edit, because a rollback takes the bumped `page_heads` row with it. The upsert's
-        // row lock orders simultaneous appends of one page — each waits for the previous commit and takes
-        // the next number — while pages never touch one another's row.
+    /// `pages.title` in this same transaction (D-014); when it changed the icon, its copy is written to
+    /// `pages.icon` (D-093): the tree never shows a copy the journal does not hold, nor misses one it does.
+    /// A page with no `pages` row is no error — the updates simply touch zero rows.
+    async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
+        // One transaction for the number, the row and the copies: a failed append burns no number and
+        // leaves no half-written edit, because a rollback takes the bumped `page_heads` row with it. The
+        // upsert's row lock orders simultaneous appends of one page — each waits for the previous commit
+        // and takes the next number — while pages never touch one another's row.
         let mut tx = self.pool.begin().await?;
         let seq: i64 = sqlx::query_scalar(NEXT_SEQ).bind(page.0).fetch_one(&mut *tx).await?;
         sqlx::query(INSERT_EDIT).bind(page.0).bind(seq).bind(author.0).bind(update).execute(&mut *tx).await?;
-        if let Some(title) = title {
+        if let Some(title) = meta.title {
             sqlx::query(SET_TITLE).bind(page.0).bind(title).execute(&mut *tx).await?;
+        }
+        if let Some(icon) = meta.icon {
+            sqlx::query(SET_ICON).bind(page.0).bind(icon).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(())
@@ -345,6 +349,10 @@ const INSERT_EDIT: &str = "
 /// The tree's copy of the page's title, written beside the edit that changed it (D-014). The page is the
 /// journal's, not the tree's: a page with no `pages` row simply answers zero rows, which is no error.
 const SET_TITLE: &str = "UPDATE pages SET title = $2 WHERE id = $1";
+
+/// The tree's copy of the page's icon, written beside the edit that changed it (D-093), as the title's copy
+/// rides beside the edit that changed it (D-014): zero rows touched is no error.
+const SET_ICON: &str = "UPDATE pages SET icon = $2 WHERE id = $1";
 
 /// The page's head: how many edits were ever acknowledged for it.
 const HEAD_OF: &str = "SELECT last_seq FROM page_heads WHERE page_id = $1";

@@ -10,7 +10,7 @@ use crate::{PgJournal, SealLimits};
 use erris::be;
 use erris::prelude::*;
 use model::id::{PageId, UserId};
-use model::journal::Journal;
+use model::journal::{EditMeta, Journal};
 use sqlx::PgPool;
 use std::sync::Arc;
 use testkit::Database;
@@ -128,10 +128,13 @@ async fn an_append_with_a_title_writes_the_copy_beside_the_edit() -> erris::Resu
     let page = PageId::generate();
     be::ok!(page_row(pool, author, page, "Old").await, "the tree holds the page")?;
 
-    be::ok!(journal.append(page, author, &blob(1, 8), Some("New")).await, "an append with a title answers")?;
+    be::ok!(
+        journal.append(page, author, &blob(1, 8), EditMeta { title: Some("New"), ..EditMeta::default() }).await,
+        "an append with a title answers"
+    )?;
     be::eq!(be::ok!(tree_title(pool, page).await, "the tree answers")?.as_deref(), Some("New"), "`Some` sets it")?;
 
-    be::ok!(journal.append(page, author, &blob(2, 8), None).await, "an append without one answers")?;
+    be::ok!(journal.append(page, author, &blob(2, 8), EditMeta::default()).await, "an append without one answers")?;
     be::eq!(
         be::ok!(tree_title(pool, page).await, "the tree answers again")?.as_deref(),
         Some("New"),
@@ -141,8 +144,10 @@ async fn an_append_with_a_title_writes_the_copy_beside_the_edit() -> erris::Resu
     // The stranger's edit insert fails (no `users` row): the whole transaction — the title update with it
     // — falls back, so the tree never holds a copy of an edit the journal does not.
     let stranger = UserId::generate();
-    let refused =
-        be::err!(journal.append(page, stranger, &blob(3, 8), Some("Broken")).await, "an edit by nobody is refused")?;
+    let refused = be::err!(
+        journal.append(page, stranger, &blob(3, 8), EditMeta { title: Some("Broken"), ..EditMeta::default() }).await,
+        "an edit by nobody is refused"
+    )?;
     drop(refused);
     be::eq!(
         be::ok!(tree_title(pool, page).await, "the tree answers after the refusal")?.as_deref(),
@@ -153,14 +158,20 @@ async fn an_append_with_a_title_writes_the_copy_beside_the_edit() -> erris::Resu
     // The title write itself fails (PostgreSQL `text` refuses a NUL; the room never sends one, D-014): the
     // edit inserted before it in the transaction falls back with it — no edit row the tree has no copy of.
     let before = be::ok!(edit_rows(pool, page).await, "asking the page's rows")?.len();
-    let refused = be::err!(journal.append(page, author, &blob(5, 8), Some("a\0b")).await, "a title the tree refuses")?;
+    let refused = be::err!(
+        journal.append(page, author, &blob(5, 8), EditMeta { title: Some("a\0b"), ..EditMeta::default() }).await,
+        "a title the tree refuses"
+    )?;
     drop(refused);
     let after = be::ok!(edit_rows(pool, page).await, "asking the page's rows again")?.len();
     be::eq!(after, before, "the edit fell back with its title")?;
 
     // A page the tree never saw: the update touches zero rows, which is no error, and the edit stands.
     let ghost = PageId::generate();
-    be::ok!(journal.append(ghost, author, &blob(4, 8), Some("Ghosted")).await, "a page with no tree row is no error")?;
+    be::ok!(
+        journal.append(ghost, author, &blob(4, 8), EditMeta { title: Some("Ghosted"), ..EditMeta::default() }).await,
+        "a page with no tree row is no error"
+    )?;
     let rows = be::ok!(edit_rows(pool, ghost).await, "asking the ghost's rows")?;
     be::len!(rows, 1, "its edit stands stored")?;
     Ok(())
@@ -179,7 +190,7 @@ async fn appends_load_back_in_order_and_an_unknown_page_loads_empty() -> erris::
     let second = blob(2, 5);
     let third = blob(3, 4000);
     for update in [&first, &second, &third] {
-        be::ok!(journal.append(page, author, update, None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, update, EditMeta::default()).await, "an append answers")?;
     }
 
     let loaded = be::ok!(journal.load(page).await, "loading the page")?;
@@ -207,7 +218,7 @@ async fn fifty_appends_racing_on_one_page_take_each_number_once() -> erris::Resu
     for n in 1..=50u8 {
         let journal = Arc::clone(&journal);
         let update = blob(n, 30);
-        tasks.push(tokio::spawn(async move { journal.append(page, author, &update, None).await }));
+        tasks.push(tokio::spawn(async move { journal.append(page, author, &update, EditMeta::default()).await }));
     }
     for task in tasks {
         let answer = be::ok!(task.await, "the racing append task ran to its answer")?;
@@ -252,7 +263,10 @@ async fn a_refused_append_burns_no_number_and_writes_no_row() -> erris::Result<(
 
     let update = blob(7, 16);
     for _ in 0..2 {
-        let refused = be::err!(journal.append(page, stranger, &update, None).await, "an edit by nobody is refused")?;
+        let refused = be::err!(
+            journal.append(page, stranger, &update, EditMeta::default()).await,
+            "an edit by nobody is refused"
+        )?;
         drop(refused);
     }
     let rows = be::ok!(edit_rows(pool, page).await, "asking the rows after the refusals")?;
@@ -260,7 +274,10 @@ async fn a_refused_append_burns_no_number_and_writes_no_row() -> erris::Result<(
     let head = be::ok!(head_seq(pool, page).await, "asking the head after the refusals")?;
     be::eq!(&head, &None, "and burned no sequence number")?;
 
-    be::ok!(journal.append(page, author, &update, None).await, "an append by a real member goes through")?;
+    be::ok!(
+        journal.append(page, author, &update, EditMeta::default()).await,
+        "an append by a real member goes through"
+    )?;
     let head = be::ok!(head_seq(pool, page).await, "asking where the page stands now")?;
     be::eq!(head, Some(1), "the first accepted edit took number 1: the failures burned nothing")?;
     let rows = be::ok!(edit_rows(pool, page).await, "asking the row now")?;
@@ -280,7 +297,7 @@ async fn sealing_moves_the_rows_into_an_object_the_index_describes() -> erris::R
 
     let edits: Vec<Vec<u8>> = (1..=3u8).map(|n| blob(n, 64)).collect();
     for update in &edits {
-        be::ok!(journal.append(page, author, update, None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, update, EditMeta::default()).await, "an append answers")?;
     }
     let before = be::ok!(journal.load(page).await, "loading before the seal")?;
     let records = be::ok!(edit_records(pool, page).await, "reading the rows with their authors and times")?;
@@ -341,7 +358,7 @@ async fn several_seals_with_appends_between_keep_the_whole_history() -> erris::R
     for round in 0..3u8 {
         for n in 0..2u8 {
             let update = blob(round.saturating_mul(2).saturating_add(n).saturating_add(1), 10);
-            be::ok!(journal.append(page, author, &update, None).await, "an append answers")?;
+            be::ok!(journal.append(page, author, &update, EditMeta::default()).await, "an append answers")?;
             edits.push(update);
         }
         let answer = be::ok!(journal.seal(page).await, "the seal between the appends answers")?;
@@ -350,7 +367,10 @@ async fn several_seals_with_appends_between_keep_the_whole_history() -> erris::R
     }
     for n in 7..=8u8 {
         let update = blob(n, 10);
-        be::ok!(journal.append(page, author, &update, None).await, "the newest edits append after the last seal")?;
+        be::ok!(
+            journal.append(page, author, &update, EditMeta::default()).await,
+            "the newest edits append after the last seal"
+        )?;
         edits.push(update);
     }
 
@@ -382,7 +402,7 @@ async fn a_refused_put_keeps_every_row_and_a_later_seal_succeeds() -> erris::Res
     let page = PageId::generate();
     let edits: Vec<Vec<u8>> = (1..=3u8).map(|n| blob(n, 32)).collect();
     for update in &edits {
-        be::ok!(journal.append(page, author, update, None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, update, EditMeta::default()).await, "an append answers")?;
     }
 
     store.fail_next_put();
@@ -411,7 +431,7 @@ async fn a_put_that_keeps_nothing_refuses_the_seal() -> erris::Result<()> {
     let page = PageId::generate();
     let edits: Vec<Vec<u8>> = (1..=3u8).map(|n| blob(n, 32)).collect();
     for update in &edits {
-        be::ok!(journal.append(page, author, update, None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, update, EditMeta::default()).await, "an append answers")?;
     }
 
     // The store answers `Ok` and keeps nothing: a seal that trusted the answer would delete the rows
@@ -444,7 +464,7 @@ async fn a_seal_held_at_the_put_seals_only_the_edits_it_read() -> erris::Result<
     let mut edits: Vec<Vec<u8>> = Vec::new();
     for n in 1..=2u8 {
         let update = blob(n, 10);
-        be::ok!(journal.append(page, author, &update, None).await, "the sealed pair appends")?;
+        be::ok!(journal.append(page, author, &update, EditMeta::default()).await, "the sealed pair appends")?;
         edits.push(update);
     }
 
@@ -459,7 +479,7 @@ async fn a_seal_held_at_the_put_seals_only_the_edits_it_read() -> erris::Result<
     for n in 3..=7u8 {
         let update = blob(n, 10);
         be::ok!(
-            journal.append(page, author, &update, None).await,
+            journal.append(page, author, &update, EditMeta::default()).await,
             "an append commits while the seal waits at the store"
         )?;
         edits.push(update);
@@ -492,7 +512,7 @@ async fn loads_before_during_and_after_a_seal_answer_the_same_history() -> erris
 
     let edits: Vec<Vec<u8>> = (1..=4u8).map(|n| blob(n, 10)).collect();
     for update in &edits {
-        be::ok!(journal.append(page, author, update, None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, update, EditMeta::default()).await, "an append answers")?;
     }
 
     let before = be::ok!(journal.load(page).await, "the load before any seal")?;
@@ -551,7 +571,7 @@ async fn two_seals_of_one_page_seal_each_edit_exactly_once() -> erris::Result<()
     let page = PageId::generate();
     let edits: Vec<Vec<u8>> = (1..=6u8).map(|n| blob(n, 10)).collect();
     for update in &edits {
-        be::ok!(journal.append(page, author, update, None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, update, EditMeta::default()).await, "an append answers")?;
     }
 
     // Two sealers at once: without the per-page lock they read the same two oldest edits and one of
@@ -604,7 +624,7 @@ async fn a_history_with_a_hole_or_a_broken_object_is_refused_not_skipped() -> er
         let page = PageId::generate();
         for n in 1..=4u8 {
             let update = blob(n, 10);
-            be::ok!(journal.append(page, author, &update, None).await, "an append answers")?;
+            be::ok!(journal.append(page, author, &update, EditMeta::default()).await, "an append answers")?;
         }
         let answer = be::ok!(journal.seal(page).await, "the seal answers")?;
         let run = be::some!(answer, "the oldest pair is sealed")?;
@@ -662,15 +682,15 @@ async fn due_lists_the_pages_past_their_limits() -> erris::Result<()> {
 
     let many = PageId::generate(); // four 2-byte edits: past the count (4 > 3), under the bytes (8)
     for n in 1..=4u8 {
-        be::ok!(journal.append(many, author, &blob(n, 2), None).await, "an append answers")?;
+        be::ok!(journal.append(many, author, &blob(n, 2), EditMeta::default()).await, "an append answers")?;
     }
     let heavy = PageId::generate(); // two 40-byte edits: past the bytes (80 > 64), under the count
     for n in 5..=6u8 {
-        be::ok!(journal.append(heavy, author, &blob(n, 40), None).await, "an append answers")?;
+        be::ok!(journal.append(heavy, author, &blob(n, 40), EditMeta::default()).await, "an append answers")?;
     }
     let small = PageId::generate(); // two 2-byte edits: under both limits
     for n in 7..=8u8 {
-        be::ok!(journal.append(small, author, &blob(n, 2), None).await, "an append answers")?;
+        be::ok!(journal.append(small, author, &blob(n, 2), EditMeta::default()).await, "an append answers")?;
     }
 
     let mut due = be::ok!(journal.due().await, "the due sweep answers")?;
@@ -693,8 +713,8 @@ async fn the_same_update_appended_twice_is_stored_twice() -> erris::Result<()> {
     // The trait's contract: identical bytes are two edits. A journal that deduplicated by content would
     // drop the second — and a Yjs update that merely looks the same is not necessarily the same edit.
     let update = blob(9, 33);
-    be::ok!(journal.append(page, author, &update, None).await, "the first append answers")?;
-    be::ok!(journal.append(page, author, &update, None).await, "the second append answers")?;
+    be::ok!(journal.append(page, author, &update, EditMeta::default()).await, "the first append answers")?;
+    be::ok!(journal.append(page, author, &update, EditMeta::default()).await, "the second append answers")?;
 
     let loaded = be::ok!(journal.load(page).await, "loading")?;
     be::eq!(&loaded, &vec![update.clone(), update.clone()], "it loads twice, in order")?;
@@ -719,7 +739,7 @@ async fn a_history_that_stops_short_of_its_head_is_refused() -> erris::Result<()
 
     let page = PageId::generate();
     for n in 1..=4u8 {
-        be::ok!(journal.append(page, author, &blob(n, 10), None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, &blob(n, 10), EditMeta::default()).await, "an append answers")?;
     }
     sqlx::query("DELETE FROM edits WHERE page_id = $1 AND seq = 4").bind(page.0).execute(pool).await?;
     let report = be::err!(journal.load(page).await, "a load whose newest row was deleted by hand")?;
@@ -729,7 +749,7 @@ async fn a_history_that_stops_short_of_its_head_is_refused() -> erris::Result<()
     )?;
 
     let emptied = PageId::generate();
-    be::ok!(journal.append(emptied, author, &blob(9, 10), None).await, "an append answers")?;
+    be::ok!(journal.append(emptied, author, &blob(9, 10), EditMeta::default()).await, "an append answers")?;
     sqlx::query("DELETE FROM edits WHERE page_id = $1").bind(emptied.0).execute(pool).await?;
     let report = be::err!(journal.load(emptied).await, "a load of a page whose every row was deleted by hand")?;
     be::sure!(
@@ -753,7 +773,7 @@ async fn a_seal_over_a_hole_is_refused_and_moves_nothing() -> erris::Result<()> 
 
     let page = PageId::generate();
     for n in 1..=3u8 {
-        be::ok!(journal.append(page, author, &blob(n, 10), None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, &blob(n, 10), EditMeta::default()).await, "an append answers")?;
     }
     sqlx::query("DELETE FROM edits WHERE page_id = $1 AND seq = 2").bind(page.0).execute(pool).await?;
 
@@ -786,13 +806,13 @@ async fn a_seal_that_does_not_continue_the_sealed_history_is_refused() -> erris:
 
     let page = PageId::generate();
     for n in 1..=3u8 {
-        be::ok!(journal.append(page, author, &blob(n, 10), None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, &blob(n, 10), EditMeta::default()).await, "an append answers")?;
     }
     let answer = be::ok!(journal.seal(page).await, "the first seal answers")?;
     be::some!(answer, "1..=2 is sealed")?;
     sqlx::query("DELETE FROM edits WHERE page_id = $1 AND seq = 3").bind(page.0).execute(pool).await?;
     for n in 4..=5u8 {
-        be::ok!(journal.append(page, author, &blob(n, 10), None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, &blob(n, 10), EditMeta::default()).await, "an append answers")?;
     }
 
     let report = be::err!(journal.seal(page).await, "a seal of 4..=5 after the lost 3")?;

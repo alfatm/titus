@@ -46,7 +46,7 @@
 use erris::tracked::TrackedResult;
 use erris::{Report, WrapReport};
 use model::id::{PageId, UserId};
-use model::journal::Journal;
+use model::journal::{EditMeta, Journal};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -571,7 +571,10 @@ impl<J: Journal> Room<J> {
         }
         // The bytes travel to the journal, and to the others, exactly as the client sent them; the title
         // copy travels with them in the one transaction the journal opens for this edit.
-        let appended = self.journal.append(self.page, user, &update, title.as_deref()).await;
+        let appended = self
+            .journal
+            .append(self.page, user, &update, EditMeta { title: title.as_deref(), ..EditMeta::default() })
+            .await;
         let unknown = appended.err();
         if let Some(report) = unknown {
             // The edit sits in the document while whether it is in the journal is unknown — the one doubt

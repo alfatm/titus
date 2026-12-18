@@ -9,7 +9,7 @@
 use erris::WrapReport;
 use erris::tracked::TrackedResult;
 use model::id::{PageId, UserId};
-use model::journal::Journal;
+use model::journal::{EditMeta, Journal};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -137,7 +137,7 @@ impl Journal for TestJournal {
         TrackedResult::Ok(updates)
     }
 
-    async fn append(&self, page: PageId, author: UserId, update: &[u8], title: Option<&str>) -> erris::Result<()> {
+    async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         {
             let mut store = self.store.lock();
             let count = store.arrived.entry(page).or_default();
@@ -152,7 +152,7 @@ impl Journal for TestJournal {
         }
         let mut store = self.store.lock();
         store.pages.entry(page).or_default().push(update.to_vec());
-        store.appends.push((page, author, update.to_vec(), title.map(str::to_owned)));
+        store.appends.push((page, author, update.to_vec(), meta.title.map(str::to_owned)));
         TrackedResult::Ok(())
     }
 }

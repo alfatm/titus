@@ -9,7 +9,7 @@ use erris::be;
 use erris::prelude::*;
 use journal::{ObjectStore, PgJournal, SealLimits};
 use model::id::{PageId, UserId};
-use model::journal::Journal;
+use model::journal::{EditMeta, Journal};
 use sqlx::PgPool;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -111,7 +111,7 @@ fn spawn(journal: Arc<PgJournal<MemStore>>, every: Duration) -> (watch::Sender<b
 async fn append_a_due_page(journal: &PgJournal<MemStore>, author: UserId) -> erris::Result<PageId> {
     let page = PageId::generate();
     for n in 1..=4u8 {
-        be::ok!(journal.append(page, author, &blob(n, 12), None).await, "an append answers")?;
+        be::ok!(journal.append(page, author, &blob(n, 12), EditMeta::default()).await, "an append answers")?;
     }
     Ok(page)
 }
