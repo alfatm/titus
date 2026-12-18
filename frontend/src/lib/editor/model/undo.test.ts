@@ -186,4 +186,33 @@ describe('PageUndo steps and carets', () => {
 		expect(undo.undo()).toBeNull();
 		expect(model.title()).toBe('');
 	});
+
+	it('tracks an icon set made outside any structural step', () => {
+		// the mutation: `setIcon` writing with no `LOCAL` origin — the undo would never see it
+		const { model } = freshPage();
+		const undo = new PageUndo(model);
+		model.setIcon('🔥');
+		expect(undo.canUndo()).toBe(true);
+		undo.undo();
+		expect(model.icon()).toBeNull();
+	});
+
+	it('undoes an icon set as one step and never takes back a peer\'s icon', () => {
+		// the mutation: the `page` map left out of the undo scope (there is nothing to undo) or remote
+		// changes tracked (the undo would take the peer's icon back too)
+		const { doc, model } = freshPage();
+		const undo = new PageUndo(model);
+		doc.transact(() => doc.getMap('page').set('icon', '🌿'), REMOTE); // a peer's icon, not ours
+		undo.structural(null, () => {
+			model.setIcon('🔥');
+		});
+		expect(model.icon()).toBe('🔥');
+		expect(undo.undo()).toBeNull(); // the step named no caret, so it hands back none
+		expect(model.icon()).toBe('🌿'); // undo brings the old icon back
+		expect(undo.redo()).toBeNull();
+		expect(model.icon()).toBe('🔥'); // redo sets it again
+		expect(undo.undo()).toBeNull();
+		expect(model.icon()).toBe('🌿');
+		expect(undo.canUndo()).toBe(false); // exactly one step: the peer's set was never tracked
+	});
 });

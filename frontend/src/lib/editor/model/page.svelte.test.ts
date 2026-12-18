@@ -843,3 +843,65 @@ describe('fourth review round', () => {
 		expect(model.block(id)?.text).toBe('fn main() {}');
 	});
 });
+
+describe('icon', () => {
+	it('trims the icon it stores, and a null or a blank clears it', () => {
+		// the mutation: no trim, and a blank stored as an icon
+		const { doc, model } = freshPage();
+		expect(model.setIcon(' 🌿 ')).toBe(true);
+		expect(model.icon()).toBe('🌿');
+		model.setIcon(null);
+		expect(model.icon()).toBeNull();
+		expect(doc.getMap('page').has('icon')).toBe(false);
+		model.setIcon(' 🌿 ');
+		model.setIcon('  ');
+		expect(model.icon()).toBeNull();
+		expect(doc.getMap('page').has('icon')).toBe(false);
+	});
+
+	it('keeps an icon of 64 UTF-8 bytes and refuses a longer one outright', () => {
+		// the mutation: counting UTF-16 units or characters instead of bytes, the limit left at 32, or a
+		// refused icon still written
+		const { doc, model } = freshPage();
+		const crabs = (n: number): string => '🦀'.repeat(n); // 4 bytes each
+		expect(model.setIcon(crabs(16))).toBe(true); // exactly 64 bytes
+		expect(model.icon()).toBe(crabs(16));
+		model.setIcon('old');
+		let updates = 0;
+		doc.on('update', () => {
+			updates++;
+		});
+		expect(model.setIcon(crabs(17))).toBe(false); // 68 bytes
+		expect(model.setIcon(crabs(16) + 'a')).toBe(false); // 65 bytes: one past the limit
+		expect(updates).toBe(0);
+		expect(model.icon()).toBe('old');
+	});
+
+	it('refuses an icon holding a control character, which the tree\'s copy would drop', () => {
+		// the mutation: control characters let through — the page would show an icon the sidebar never does
+		const { model } = freshPage();
+		model.setIcon('🌿');
+		expect(model.setIcon('a\u0007b')).toBe(false);
+		expect(model.setIcon('a\nb')).toBe(false);
+		expect(model.icon()).toBe('🌿');
+	});
+
+	it('reads a peer\'s non-string icon as null', () => {
+		// the mutation: a number rendered as an icon
+		const { doc, model } = freshPage();
+		doc.transact(() => doc.getMap('page').set('icon', 42), REMOTE);
+		expect(model.icon()).toBeNull();
+	});
+
+	it('writes nothing when asked for the icon the page already has', () => {
+		// the mutation: a no-op write per set
+		const { doc, model } = freshPage();
+		let updates = 0;
+		doc.on('update', () => {
+			updates++;
+		});
+		expect(model.setIcon('🌿')).toBe(true);
+		expect(model.setIcon('🌿')).toBe(true);
+		expect(updates).toBe(1);
+	});
+});
