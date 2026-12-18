@@ -4,7 +4,8 @@
 	page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its `::after` stretched over
 	the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
 	menu a right-click opens at the pointer: add a page inside, move up or down one step among the siblings,
-	move to another page, copy the link, open in a new tab, and move to trash. The order and nesting are the
+	move to another page, add the page to or remove it from the member's favourites, copy the link, open in
+	a new tab, and move to trash. The order and nesting are the
 	server's `tree` answer; a page whose parent is absent from it is not drawn. While that answer is on its
 	way the head stands alone; one that failed names itself and offers *Try again*, and only an answered empty tree says *No pages yet*.
 
@@ -41,6 +42,8 @@
 		FileText,
 		Link,
 		Plus,
+		Star,
+		StarOff,
 		Trash2
 	} from '@lucide/svelte';
 	import { api } from '#lib/api';
@@ -52,6 +55,7 @@
 	import { openFilterMenu } from '#lib/ui/menu-filter';
 	import { closeMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
+	import { favoritesQuery, refreshFavorites, setFavorite } from './favorites.svelte';
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, moveTargets, siblingPlace, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage } from './page-tree';
@@ -66,6 +70,7 @@
 	import type { DropLine, DropTarget } from './tree-drag';
 
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
+	const favs = createQuery(() => favoritesQuery());
 	const createPage = createMutation(() => api.pagesservice.create.mutationOptions());
 	const trashPage = createMutation(() => api.pagesservice.delete.mutationOptions());
 	const restorePage = createMutation(() => api.pagesservice.restore.mutationOptions());
@@ -135,6 +140,7 @@
 		try {
 			const restored = await restorePage.mutateAsync({ id });
 			refreshTree();
+			refreshFavorites(); // a restored page returns to its seat in the member's favourites
 			return restored;
 		} catch (error) {
 			console.warn('could not restore a page', error);
@@ -182,6 +188,7 @@
 			{ action: { label: m.toast_undo(), run: () => void restore(target.id) } }
 		);
 		refreshTree();
+		refreshFavorites(); // a trashed page leaves the member's favourites list
 		if (openId !== null && held.has(openId)) void goto('/');
 	}
 
@@ -193,6 +200,10 @@
 	function pageMenu(target: TreePage): MenuEntry[] {
 		const up = siblingPlace(pages, target.id, -1);
 		const down = siblingPlace(pages, target.id, 1);
+		// The favourite row, offidia's item 7: by the favourites list as it stands when the menu opens;
+		// while that answer has not come, the row stands disabled with the *add* label.
+		const held = favs.data;
+		const isFav = held !== undefined && held.some((one) => one.id === target.id);
 		return [
 			{
 				label: m.tree_add_inside(),
@@ -220,6 +231,12 @@
 				label: m.tree_move_to(),
 				icon: CornerDownRight,
 				action: () => openMoveTo(target)
+			},
+			{
+				label: isFav ? m.tree_favorite_remove() : m.tree_favorite_add(),
+				icon: isFav ? StarOff : Star,
+				disabled: held === undefined,
+				action: () => void setFavorite(target.id, !isFav)
 			},
 			{
 				label: m.tree_copy_link(),

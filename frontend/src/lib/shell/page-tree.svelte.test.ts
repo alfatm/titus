@@ -89,6 +89,8 @@ const TREE: Page[] = [
 	wire('t2', { title: 'Top two' })
 ];
 const CREATED: Page = wire('fresh', { title: 'Fresh' });
+/** The favourites list the tree's row menu reads by default: empty, so every row offers *Add to favorites*. */
+let FAVS: Page[] = [];
 
 /** What the cleanup of the copy that rendered the current test must unmount. */
 let cleanupCurrent: (() => void) | null = null;
@@ -143,13 +145,16 @@ describe('PageTree', () => {
 		fetchStub.mockReset();
 		toastStub.mockReset();
 		copyTextStub.mockReset();
+		FAVS = [];
 		await appPage(); // the fresh module set's live route state, standing at no page
 		fetchStub.mockImplementation(async (url: unknown) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/api/pages/favorites')) return envelope({ data: FAVS });
 			if (path.endsWith('/page/create')) return envelope({ data: CREATED });
 			if (path.endsWith('/page/delete')) return envelope({ data: TREE[0] });
 			if (path.endsWith('/page/restore')) return envelope({ data: TREE[0] });
+			if (path.endsWith('/page/favorite/set')) return envelope({ data: [] });
 			throw new Error(`unexpected wire call: ${path}`);
 		});
 	});
@@ -351,7 +356,7 @@ describe('PageTree', () => {
 		expect(created[1]).toEqual({ parent_id: 't2' });
 	});
 
-	it('opens the page menu at the row’s ⋯: four entries in offidia’s order, with their actions', async () => {
+	it('opens the page menu at the row’s ⋯: every entry in offidia’s order, with their actions', async () => {
 		// Mutation: the entries reordered (the menu lies about what each row will do), the `danger`
 		// flag on the wrong row (a red *Open in new tab* hiding the real risk elsewhere), a wrong URL
 		// (the new tab opens someone else’s page), the first entry’s create naming the wrong parent
@@ -366,6 +371,10 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toBe(opener);
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'Move up',
+			'Move down',
+			'Move to…',
+			'Add to favorites',
 			'Copy link',
 			'Open in new tab',
 			'Move to trash'
@@ -379,8 +388,8 @@ describe('PageTree', () => {
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
 		expect(bodiesFor('/page/create')).toEqual([{ parent_id: 't1', after_id: 'k2' }]);
 
-		const openTab = menuState.entries[2];
-		if (openTab === undefined || isSection(openTab)) throw new Error('the third entry is no row');
+		const openTab = menuState.entries[6];
+		if (openTab === undefined || isSection(openTab)) throw new Error('the seventh entry is no row');
 		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		openTab.action?.();
 		expect(openSpy).toHaveBeenCalledWith('/p/t1', '_blank', 'noopener');
@@ -404,6 +413,10 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toEqual({ x: 40, y: 50 });
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'Move up',
+			'Move down',
+			'Move to…',
+			'Add to favorites',
 			'Copy link',
 			'Open in new tab',
 			'Move to trash'
@@ -416,6 +429,10 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toEqual({ x: 10, y: 20 });
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'Move up',
+			'Move down',
+			'Move to…',
+			'Add to favorites',
 			'Copy link',
 			'Open in new tab',
 			'Move to trash'
@@ -431,7 +448,7 @@ describe('PageTree', () => {
 	it('Copy link copies this install’s address for the page and says so', async () => {
 		// Mutation: a wrong URL (a root-relative copy loses the install's origin; a `#p/` hash is
 		// offidia's address, not Titus's route); the entry out of offidia's order (here: the label
-		// list, second of four); no word said once it is on the clipboard.
+		// list, fifth of eight); no word said once it is on the clipboard.
 		const { view, testing } = await mountTree();
 		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
 		const { menuState } = await import('#lib/ui/menu-state.svelte');
@@ -441,13 +458,17 @@ describe('PageTree', () => {
 		);
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'Move up',
+			'Move down',
+			'Move to…',
+			'Add to favorites',
 			'Copy link',
 			'Open in new tab',
 			'Move to trash'
 		]);
 
-		const copy = menuState.entries[1];
-		if (copy === undefined || isSection(copy)) throw new Error('the second entry is no row');
+		const copy = menuState.entries[5];
+		if (copy === undefined || isSection(copy)) throw new Error('the sixth entry is no row');
 		copy.action?.();
 		expect(copyTextStub).toHaveBeenCalledTimes(1);
 		expect(copyTextStub).toHaveBeenCalledWith(`${location.origin}/p/t1`, 'Copied link to page.');
@@ -664,5 +685,41 @@ describe('PageTree', () => {
 
 		await testing.waitFor(() => expect(view.container.querySelector('.side-empty')?.textContent).toBe('No pages yet'));
 		expect(view.container.textContent).toContain('Pages');
+	});
+
+	it('the row menu favours the page: *Add to favorites* outside the list, *Remove from favorites* in it', async () => {
+		// Mutation: the row's label and icon read off the wrong side (a favourite offered *Add*, an
+		// unmarked one *Remove*); the entry standing before *Move to…* instead of after it; the row
+		// enabled with the answer still on its way (a click that names a state the list never answered);
+		// the `set` sent with the state it already holds (`favorite: true` for a removal).
+		FAVS = [wire('t2')];
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+
+		const favEntry = async (id: string, label: string) => {
+			await testing.fireEvent.click(
+				testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' })
+			);
+			const entry = menuState.entries.find((one) => !isSection(one) && one.label === label);
+			if (entry === undefined || isSection(entry)) throw new Error(`no ${label} entry`);
+			return entry;
+		};
+
+		// t1 is no favourite: the menu offers *Add to favorites*, and taking it marks the page.
+		const add = await favEntry('t1', 'Add to favorites');
+		expect(add.disabled).toBe(false);
+		add.action?.();
+		await testing.waitFor(() => expect(bodiesFor('/page/favorite/set')).toEqual([{ page_id: 't1', favorite: true }]));
+
+		// t2 is one: the menu offers *Remove from favorites*, and taking it unmarks it.
+		const remove = await favEntry('t2', 'Remove from favorites');
+		remove.action?.();
+		await testing.waitFor(() =>
+			expect(bodiesFor('/page/favorite/set')).toEqual([
+				{ page_id: 't1', favorite: true },
+				{ page_id: 't2', favorite: false }
+			])
+		);
 	});
 });
