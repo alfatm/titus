@@ -84,3 +84,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/RecentSection.svelte:60: a later refetch that fails keeps the earlier answer on the wall — `isError` does not clear `data` — so "hidden when it failed" holds only for a first load that never answered; whether a stale Recent should be pulled down is the owner's call.
 - frontend/src/lib/shell/RecentSection.svelte:71: the fold head carries no title, where offidia's and PageTree's `.tw` name the fold on hover — a mouse reader gets no hint that clicking the section's head folds it.
 - frontend/src/lib/editor/media/ImageBlock.svelte:132: the align icons are `AlignStartHorizontal`/`AlignCenterHorizontal`/`AlignEndHorizontal` — this lucide version has no `AlignLeft`/`AlignCenter`/`AlignRight` (renamed upstream); offidia's own glyph is three bars with the middle one shifted, which none of these draws.
+- frontend/src/lib/editor/media/drop.ts:89,113: the "over" test is the `.blocks` box's rect — the page's own
+  padding below the last block (`PageEditor.svelte:254`, 40vh) stands outside it, so a file dropped in that empty
+  space is prevented but inserts nothing, where offidia takes it (its `closest('.blk')` is null, the images go in at
+  the page's end, drop-files.js:43-48).

@@ -15,8 +15,9 @@
 	`applyRestore` walks for undo. The page's id rides the nav, so a block-level caller can name the page.
 
 	Beside the rows stands the gutter (`Gutter.svelte`): `+` adds a block, `⋮⋮` opens the block menu.
-	Left for lane E1c and after: the arrows between blocks, the remaining Ctrl chords, inline format keys,
-	auto-replace, Escape/Ctrl+A block selection, block drag.
+	Files dragged from the desktop land on the blocks where the drop line shows, one block per file
+	(`media/drop.ts`). Left for lane E1c and after: the arrows between blocks, the remaining Ctrl chords,
+	inline format keys, auto-replace, Escape/Ctrl+A block selection, block drag.
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
@@ -32,6 +33,7 @@
 	import Title from './Title.svelte';
 	import { setCaret } from './caret';
 	import { isToggleAllKey, toggleAll } from './keys';
+	import { fileDrop } from './media/drop';
 	import type { PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
 	import type { BlockView } from './model/schema';
@@ -229,7 +231,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="page" bind:this={root} onbeforeinput={onBeforeInput}>
+<div class="page" bind:this={root} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} />
 		<Title {model} {undo} {readonly} diff={titleDiff} />
