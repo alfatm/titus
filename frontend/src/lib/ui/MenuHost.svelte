@@ -4,13 +4,15 @@
 	is open, at its anchor, with the SDK's `Menu` driven by a controller — opening another menu replaces
 	the open one, and the closing rules are offidia's: an outside press still reaches what it hit, a
 	scroll or a resize anywhere outside closes it, and the window losing focus does not. The store
-	outlives the host, so this host acts only on opens and closes counted after it mounted.
+	outlives the host, so this host acts only on opens and closes counted after it mounted. A keyboard
+	menu is drawn with the host's own rows and highlight, and focus stays where it was.
 -->
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
 	import { createMenuController, Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem } from '@ui-sdk/svelte/menu';
 	import type { ComponentProps } from 'svelte';
 	import { onDestroy, untrack } from 'svelte';
+	import * as m from '#lib/paraglide/messages.js';
 	import { isApplePlatform, menuBlocks, sdkAnchor, shortcutLabel } from './menu';
 	import type { MenuItemData } from './menu';
 	import {
@@ -19,13 +21,21 @@
 		menuOpenChanged,
 		menuState,
 		notePress,
+		pickRow,
+		setActive,
 		showEntries
 	} from './menu-state.svelte';
 
 	const controller = createMenuController<number>();
 
 	// What was already asked before this host mounted is not this host's to act on.
-	const mountedAt = untrack(() => ({ generation: menuState.generation, closes: menuState.closes }));
+	const mountedAt = untrack(() => ({
+		generation: menuState.generation,
+		closes: menuState.closes,
+		fills: menuState.fills
+	}));
+
+	const blocks = $derived(menuBlocks(menuState.entries));
 
 	/** The last open's row stagger: the content wears `mo-in` until the last row has had its turn. */
 	let entering = $state(false);
@@ -37,7 +47,11 @@
 		untrack(() => {
 			const anchor = menuState.anchor;
 			if (anchor !== null) {
-				void controller.open({ anchor: sdkAnchor(anchor), payload: generation, focus: 'first' });
+				void controller.open({
+					anchor: sdkAnchor(anchor),
+					payload: generation,
+					focus: menuState.keyboard ? 'none' : 'first'
+				});
 			}
 			entering = true;
 			if (enterTimer !== null) clearTimeout(enterTimer);
@@ -48,9 +62,36 @@
 		});
 	});
 
+	// A close asked before a newer open is that open's to replace, not to close: `closeMenu();
+	// openMenu(…)` in one tick shows the new menu, as offidia's `openMenu` closes first and opens.
 	$effect(() => {
 		if (menuState.closes <= mountedAt.closes) return;
-		untrack(() => controller.close());
+		untrack(() => {
+			if (menuState.generation > menuState.closedAt) return;
+			controller.close();
+		});
+	});
+
+	// A refill shows at once, without the opening stagger (offidia's `fillMenu`, ui-menu.js:86-87).
+	$effect(() => {
+		const fills = menuState.fills;
+		if (fills <= mountedAt.fills) return;
+		untrack(() => {
+			entering = false;
+			if (enterTimer !== null) {
+				clearTimeout(enterTimer);
+				enterTimer = null;
+			}
+		});
+	});
+
+	// The highlighted row stays in view (offidia's `setActive`, ui-menu.js:119).
+	$effect(() => {
+		const active = menuState.active;
+		const entries = menuState.entries;
+		if (!menuState.keyboard || !menuState.open || entries.length === 0) return;
+		const rows = document.querySelectorAll<HTMLElement>('.menu[data-slot="menu-content"] .item');
+		rows[active]?.scrollIntoView({ block: 'nearest' });
 	});
 
 	/** What the SDK hands `onOpenChange` beside the new state. */
@@ -114,7 +155,16 @@
 
 	onDestroy(() => {
 		if (enterTimer !== null) clearTimeout(enterTimer);
+		// The SDK says nothing when its menu goes with the host: an open menu would keep the editor's
+		// keys and its `onClose` would never run. Closing it here keeps the store true to the screen.
+		if (menuState.open) menuOpenChanged(false);
 	});
+
+	/** A keyboard menu keeps the caret in the block: no press anywhere on it — a row, a section head,
+	 * the No results line, the padding — may take focus out of the editor. */
+	function keepCaret(event: MouseEvent): void {
+		if (menuState.keyboard) event.preventDefault();
+	}
 
 	/**
 	 * Choosing closes the menu, then runs the action (ui-menu.js:125-126): the microtask keeps an action
@@ -130,50 +180,82 @@
 
 <Menu {controller} modal={false} {onOpenChange}>
 	<MenuContent
-		class={entering ? 'menu mo-in' : 'menu'}
+		class={['menu', menuState.cls, entering ? 'mo-in' : ''].filter(Boolean).join(' ')}
 		side="bottom"
 		align="start"
 		sideOffset={6}
 		collisionPadding={8}
 		onkeydowncapture={onTab}
+		onmousedown={keepCaret}
 	>
 		{#key menuState.generation}
-			{#each menuBlocks(menuState.entries) as block}
+			{#each blocks as block}
 				<MenuGroup>
 					{#if block.heading !== null}
 						<MenuGroupLabel class="sec" style="--mo-i: {Math.min(block.order, 11)}">{block.heading}</MenuGroupLabel>
 					{/if}
 					{#each block.rows as row}
 						{@const item = row.item}
-						<MenuItem
-							class="item"
-							label={item.label}
-							destructive={item.danger}
-							disabled={item.disabled}
-							style="--mo-i: {Math.min(row.order, 11)}"
-							onSelect={() => choose(item)}
-						>
-							{@const icon = item.icon}
-							{#if typeof icon === 'string'}
-								<span class="ic" aria-hidden="true">{icon}</span>
-							{:else if icon !== undefined}
-								{@const Icon = icon}
-								<span class="ic" aria-hidden="true"><Icon size={18} /></span>
-							{/if}
-							<span class="lb">
-								{item.label}
-								{#if item.hint !== undefined}
-									{@const shownHint = shortcutLabel(item.hint, isApplePlatform())}
-									<small title={shownHint}>{shownHint}</small>
-								{/if}
-							</span>
-							{#if item.checked}
-								<span class="mk" aria-hidden="true"><Check size={16} /></span>
-							{/if}
-						</MenuItem>
+						{#if menuState.keyboard}
+							<!-- The keyboard mode's own row: focus never leaves the editor, so the store's
+							     `active` is the highlight, and the content's `keepCaret` keeps the press off
+							     the caret. `tabindex="-1"` satisfies the a11y rule for an interactive role. The
+							     keys are the editor's — `menuKeydown` takes them where the caret is — so the row
+							     has no handler of its own. -->
+							<!-- svelte-ignore a11y_click_events_have_key_events -->
+							<div
+								class="item"
+								role="menuitem"
+								tabindex="-1"
+								aria-disabled={item.disabled === true ? 'true' : undefined}
+								data-highlighted={row.index === menuState.active ? '' : undefined}
+								data-destructive={item.danger === true ? '' : undefined}
+								data-disabled={item.disabled === true ? '' : undefined}
+								style="--mo-i: {Math.min(row.order, 11)}"
+								onmousemove={() => setActive(row.index)}
+								onclick={() => pickRow(row.index)}
+							>
+								{@render rowBody(item)}
+							</div>
+						{:else}
+							<MenuItem
+								class="item"
+								label={item.label}
+								destructive={item.danger}
+								disabled={item.disabled}
+								style="--mo-i: {Math.min(row.order, 11)}"
+								onSelect={() => choose(item)}
+							>
+								{@render rowBody(item)}
+							</MenuItem>
+						{/if}
 					{/each}
 				</MenuGroup>
 			{/each}
+			{#if blocks.every((block) => block.rows.length === 0)}
+				<!-- Offidia's "No results" line (ui-menu.js:111): the menu holds no row to pick. -->
+				<div class="empty">{m.menu_no_results()}</div>
+			{/if}
 		{/key}
 	</MenuContent>
 </Menu>
+
+{#snippet rowBody(item: MenuItemData)}
+	{@const icon = item.icon}
+	{#if typeof icon === 'string'}
+		<span class="ic" aria-hidden="true">{icon}</span>
+	{:else if icon !== undefined}
+		{@const Icon = icon}
+		<span class="ic" aria-hidden="true"><Icon size={18} /></span>
+	{/if}
+	<span class="lb">
+		{item.label}
+		{#if item.hint !== undefined}
+			{@const shownHint = shortcutLabel(item.hint, isApplePlatform())}
+			<small title={shownHint}>{shownHint}</small>
+		{/if}
+	</span>
+	{#if item.checked}
+		<span class="mk" aria-hidden="true"><Check size={16} /></span>
+	{/if}
+{/snippet}

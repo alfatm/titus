@@ -3,8 +3,10 @@
  * rows, icon cells, marks and their states from `css/popups.css`, `css/icons.css` and `css/motion.css`
  * (offidia stacks them; these are the values a row ends up with) — and the keyframes and staged opening of
  * `css/motion.css`. Every colour and curve goes through the tokens of `theme.css`. `MenuHost.svelte` puts
- * `menu` on the content, the parts inside carry `sec`, `item`, `ic`, `lb`, `mk`, and the SDK's own
- * `data-highlighted`, `data-destructive` and `data-disabled` tell the row states apart.
+ * `menu` on the content, the parts inside carry `sec`, `item`, `ic`, `lb`, `mk`, and `data-highlighted`,
+ * `data-destructive` and `data-disabled` — the SDK's own on its items, or the same ones the host sets on
+ * a keyboard menu's rows — tell the row states apart. A menu whose entries hold no row shows one `.empty`
+ * line, and `menu-slash` boxes each row's icon.
  */
 
 .menu[data-slot='menu-content'] {
@@ -31,6 +33,11 @@
 	font-size: 12px;
 	color: var(--faint);
 	font-weight: 600;
+}
+
+.menu .empty {
+	padding: 8px 14px;
+	color: var(--faint);
 }
 
 .menu .item {
@@ -107,6 +114,21 @@
 .menu .item[data-disabled] {
 	opacity: 0.45;
 	cursor: default;
+}
+
+/* The slash menu's rows describe themselves, so their icon sits in a box (offidia icons.css). */
+.menu-slash .item .ic {
+	width: 30px;
+	height: 30px;
+	border: 1px solid var(--line);
+	border-radius: 7px;
+	background: var(--bg);
+	color: var(--fg);
+}
+
+.menu-slash .item .ic svg {
+	width: 18px;
+	height: 18px;
 }
 
 @keyframes mo-fade {
