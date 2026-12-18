@@ -6,19 +6,28 @@
 	an in-app one asks through the confirm. A new id is a new page: the route keys this view by id,
 	and leaving the view destroys the provider. A jump asked for this page (from the search dialog or a block
 	link) reveals its block once the document shows. The page's history opens from here — the
-	topbar ⋯'s *Version history* row and Ctrl+Alt+H — while this view stands.
+	topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export: the ⋯'s *Copy as Markdown*
+	and *Download as Markdown* rows, while this view stands.
 -->
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
+	import { Copy, Download } from '@lucide/svelte';
 	import { onDestroy, tick, untrack } from 'svelte';
 
+	import { api } from '#lib/api';
+	import type { Page } from '#lib/api/generated';
+	import { queryClient } from '#lib/api/query-client';
 	import * as m from '#lib/paraglide/messages.js';
 	import { blockIdOf } from '#lib/editor/block-link';
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
+	import { markdownFileName, pageToMarkdown } from '#lib/editor/model/markdown';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import { revealBlock } from '#lib/editor/reveal';
 	import PageHistory from '#lib/history/PageHistory.svelte';
+	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
 	import { holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
+	import { copyText } from '#lib/ui/clipboard';
+	import type { MenuEntry } from '#lib/ui/menu';
 	import { toast } from '#lib/ui/toast.svelte';
 	import { openDocument } from './open-document.svelte';
 	import { livePageOps } from './page-ops';
@@ -42,6 +51,50 @@
 	// `signed-out`) once the member is signed in again. Both answers are released when the view is destroyed.
 	const releaseUnsaved = holdUnsaved(() => live.unsaved());
 	const releaseSignedIn = onSignedInAgain(() => live.reconnect());
+
+	/** The page's title as the cached tree knows it, null for a page the cache does not hold. */
+	function titleOf(pageId: string): string | null {
+		const pages = queryClient.getQueryData<Page[]>(api.pagesservice.tree.queryKey());
+		if (pages === undefined) return null;
+		const here = pages.find((one) => one.id === pageId);
+		return here === undefined ? null : here.title;
+	}
+
+	/** The open page as Markdown, read at the click. */
+	function markdown(): string {
+		return pageToMarkdown(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf);
+	}
+
+	/** *Copy as Markdown* (offidia's `moreMenuPageX` row). */
+	function copyMarkdown(): void {
+		const text = markdown();
+		void copyText(text, m.toast_markdown_copied());
+	}
+
+	/** *Download as Markdown*: the text in a one-file `Blob`, handed to a temporary anchor and revoked. */
+	function downloadMarkdown(): void {
+		const blob = new Blob([markdown()], { type: 'text/markdown;charset=utf-8' });
+		const url = URL.createObjectURL(blob);
+		const link = document.createElement('a');
+		link.href = url;
+		link.download = markdownFileName(live.model.title(), m.editor_ph_title()) + '.md';
+		document.body.append(link);
+		link.click();
+		link.remove();
+		URL.revokeObjectURL(url);
+	}
+
+	/** The ⋯ rows this view offers: the page as Markdown. Disabled until the document has arrived. */
+	function mdEntries(): MenuEntry[] {
+		const waiting = !live.ready;
+		return [
+			{ label: m.page_copy_markdown(), icon: Copy, disabled: waiting, action: copyMarkdown },
+			{ label: m.page_download_markdown(), icon: Download, disabled: waiting, action: downloadMarkdown }
+		];
+	}
+
+	// The offer stands while this view lives, at rank 10: the export rows come before history's.
+	const releaseMdMenu = offerPageMenu(mdEntries, 10);
 
 	// The tree's row for this page shows the title as typed here, before the server's copy catches up — but
 	// only once the document has arrived: until the first sync the live title is empty, and the row is
@@ -81,6 +134,7 @@
 		live.destroy();
 		releaseUnsaved();
 		releaseSignedIn();
+		releaseMdMenu();
 		// Let the id go only if it is still this view's own: a new id mounts its view before the old one is
 		// destroyed, and that view's claim must stand. The document goes with it, by the same rule.
 		if (openTitle.id === id) openTitle.id = null;

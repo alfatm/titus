@@ -216,7 +216,7 @@ describe('Shell hosts', () => {
 		expect(container.querySelector('[data-page-more]')).toBeNull();
 
 		const builder = vi.fn(() => [{ label: 'Version history' }]);
-		const release = offerPageMenu(builder);
+		const release = offerPageMenu(builder, 20);
 		try {
 			await tick();
 			const more = container.querySelector<HTMLElement>('[data-page-more]');

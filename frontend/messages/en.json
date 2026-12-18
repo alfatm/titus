@@ -91,6 +91,7 @@
 	"toast_turn_page_failed": "Couldn't turn the block into a page.",
 	"turn_page_copied_changed": "The sub-page “{title}” was made. The blocks changed meanwhile, so they stay here too.",
 	"toast_copy_failed": "Couldn't copy.",
+	"toast_markdown_copied": "Copied as Markdown",
 	"toast_trashed_one": "Moved “{title}” to trash",
 	"toast_trashed_more": "Moved “{title}” and {n} more to trash",
 	"toast_undo": "Undo",
@@ -202,6 +203,8 @@
 	"page_status_refused": "The server refused an edit (code {code}). It stays only in this tab: copy what you need.",
 	"page_reconnect": "Reconnect",
 	"page_leave_confirm": "Some edits are not saved yet. Leave anyway?",
+	"page_copy_markdown": "Copy as Markdown",
+	"page_download_markdown": "Download as Markdown",
 
 	"history_title": "Version history — {title}",
 	"history_menu_open": "Version history",

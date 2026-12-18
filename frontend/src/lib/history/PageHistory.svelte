@@ -66,8 +66,8 @@
 		open = true;
 	}
 
-	// The offer stands while this view lives, and the topbar shows ⋯ for as long as it does.
-	const release = offerPageMenu(entries);
+	// The offer stands while this view lives, at rank 20: the page's export rows come first.
+	const release = offerPageMenu(entries, 20);
 	onDestroy(release);
 
 	/**
