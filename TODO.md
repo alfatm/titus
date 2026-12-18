@@ -71,4 +71,3 @@ removed in the commit that fixes them.
 - backend/crates/search/src/query.rs:302 `PAGES`: a reversed sort keeps the fixed `s.edited DESC, s.id` tie-break,
   so pages tied on the sorted column (one folded title, one moment) answer in the same order either way — the
   list does not flip whole. The lane's contract prescribes this `ORDER BY` exactly, so it stands by design.
-- frontend/src/lib/editor/media/uploads.svelte.ts: nothing stops two `start`s for one block id — the phase map holds a single entry and the last job to land writes (the earlier one reads `taken` and inserts a second block); the contract gives no in-flight rule, so callers (M6, M7, M8) must keep one upload per block.

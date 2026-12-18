@@ -165,6 +165,7 @@
 	"media_reason_signed_out": "you are signed out",
 	"media_reason_offline": "the server could not be reached",
 	"media_reason_refused": "the server refused it",
+	"media_not_placed": "The files could not be placed: the spot they were dropped at is gone. Try again.",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",

@@ -165,6 +165,7 @@
 	"media_reason_signed_out": "вы вышли из аккаунта",
 	"media_reason_offline": "сервер недоступен",
 	"media_reason_refused": "сервер отказал",
+	"media_not_placed": "Файлы не удалось вставить: места, куда их бросили, больше нет. Попробуйте ещё раз.",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",

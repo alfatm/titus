@@ -15,7 +15,7 @@ import { uploads } from './uploads.svelte';
 import type { UploadCtx } from './uploads.svelte';
 
 /** Where files go: at `at` (the model's `insert` anchor), at `indent`; `replace` names an empty paragraph the files
- * take the place of, removed in the same step. */
+ * take the place of, removed in the same step only while it is still empty and files landed with it. */
 export interface FilePlace {
 	at: { before?: string; after?: string };
 	indent: number;
@@ -24,8 +24,10 @@ export interface FilePlace {
 
 /** Put `files` into the page as ONE undo step (`before` its restore), one block per file in order, of the kind
  * `kindOfFile` names, then start each upload in `fill` mode. A file larger than `limit` (default `uploadLimit()`)
- * makes no block and toasts `media_too_large({ name, limit })`; with no file left nothing is written. Answers the
- * new ids in page order. */
+ * makes no block and toasts `media_too_large({ name, limit })`; with no file left nothing is written. A limit that
+ * cannot be read lets every file through — the server refuses a too-large body itself and the block says so. When
+ * the anchor is gone by the time the step runs nothing is written, `media_not_placed()` is toasted and `[]` is
+ * answered: the files are never dropped without a word. Otherwise answers the new ids in page order. */
 export async function insertFiles(
 	ctx: UploadCtx,
 	files: readonly File[],
@@ -34,7 +36,14 @@ export async function insertFiles(
 	upload?: Uploader,
 	limit?: number
 ): Promise<string[]> {
-	const max = limit ?? (await uploadLimit());
+	let max = limit;
+	if (max === undefined) {
+		try {
+			max = await uploadLimit();
+		} catch {
+			max = Number.POSITIVE_INFINITY; // the limit itself could not be read (offline): the server is the judge
+		}
+	}
 	const accepted: File[] = [];
 	for (const file of files) {
 		const big = file.size > max;
@@ -47,10 +56,17 @@ export async function insertFiles(
 	// Insert first, remove the replaced paragraph after: an anchor naming that paragraph still finds it.
 	ctx.undo.structural(before, () => {
 		ids = ctx.model.insert(place.at, blocks);
-		if (place.replace !== undefined) ctx.model.remove([place.replace]);
+		// The paragraph goes only while it is still empty (a peer may have typed into it since the limit was
+		// read) and files landed with it; an anchor that vanished writes nothing, and nothing is removed then.
+		const target = place.replace === undefined ? undefined : ctx.model.block(place.replace);
+		const stillEmpty = target !== undefined && target.type === 'p' && target.html === '';
+		if (ids.length > 0 && stillEmpty) ctx.model.remove([place.replace as string]);
 	});
-	const landed = ids;
-	landed.forEach((id, i) => {
+	if (ids.length === 0) {
+		toast(m.media_not_placed());
+		return [];
+	}
+	ids.forEach((id, i) => {
 		const file = accepted[i];
 		void uploads.start(ctx, id, kindOfFile(file), file, 'fill', upload);
 	});

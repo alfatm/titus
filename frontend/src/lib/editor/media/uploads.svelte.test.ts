@@ -29,6 +29,7 @@ const REMOTE = Symbol('titus.test.remote');
 
 const ASSET = 'asset:' + 'a'.repeat(64);
 const PEER = 'asset:' + 'b'.repeat(64);
+const FRESH = 'asset:' + 'c'.repeat(64);
 
 function page(): { model: PageModel; undo: PageUndo; ctx: UploadCtx } {
 	const doc = new Y.Doc();
@@ -138,18 +139,78 @@ describe('Uploads', () => {
 	});
 
 	it('replaces one undo step over the old picture, keeping its width and align', async () => {
-		// Mutation: replace written with `attachAsset` (no undo): the old `src` reads as `taken`, nothing lands.
+		// Mutations: replace written with `attachAsset` (no undo) — the old `src` reads as `taken`, nothing
+		// lands; the replace writing `align` back to its default (the seed's `right` lost).
 		const { model, undo, ctx } = page();
-		const [id] = inserted(model, undo, { type: 'image', indent: 0, html: '', src: PEER, width: 300 });
+		const [id] = inserted(model, undo, { type: 'image', indent: 0, html: '', src: PEER, width: 300, align: 'right' });
 		const file = png('pic.png');
 		const d = deferred();
 		const done = uploads.start(ctx, id, 'image', file, 'replace', d.uploader);
 		d.resolve({ src: ASSET, size: 42, mediaType: 'image/png' });
 		await done;
-		expect(model.block(id)).toMatchObject({ src: ASSET, width: 300 });
-		expect(model.block(id)?.align).toBeUndefined(); // centred: no `align` key at all
+		expect(model.block(id)).toMatchObject({ src: ASSET, width: 300, align: 'right' });
 		undo.undo();
 		expect(model.block(id)?.src).toBe(PEER);
+	});
+
+	it('a replace over a picture a peer changed lands beside it', async () => {
+		// Mutation: `was` not compared — the peer's new picture overwritten with the upload's.
+		const { model, undo, ctx } = page();
+		const [id] = inserted(model, undo, { type: 'image', indent: 0, html: '', src: ASSET, width: 300 });
+		const file = png('pic.png');
+		const d = deferred();
+		const done = uploads.start(ctx, id, 'image', file, 'replace', d.uploader);
+		// A peer replaces the picture first, under a non-local origin: undo does not track it.
+		model.doc.transact(() => {
+			model.doc.getMap<Y.Map<unknown>>('blocks').get(id)?.set('src', PEER);
+		}, REMOTE);
+		d.resolve({ src: FRESH, size: 42, mediaType: 'image/png' });
+		await done;
+		expect(model.block(id)?.src).toBe(PEER);
+		const order = model.blocks();
+		expect(order.map((b) => b.id)).toEqual([id, expect.any(String)]);
+		expect(order[1]).toMatchObject({ type: 'image', src: FRESH, name: 'pic.png', size: 42 });
+		undo.undo();
+		expect(model.blocks().map((b) => b.id)).toEqual([id]);
+	});
+
+	it('a later start supersedes an earlier one', async () => {
+		// Mutation: the `current` check dropped — the earlier job lands a block of its own over the later one's
+		// write, or its failure sets a `failed` phase over a block whose upload already landed.
+		const { model, ctx } = page();
+		const [id] = inserted(model, ctx.undo, { type: 'image', indent: 0, html: '', src: PEER });
+		const first = deferred();
+		const second = deferred();
+		let calls = 0;
+		const uploader = vi.fn((file: File) => {
+			calls += 1;
+			return calls === 1 ? first.promise : second.promise;
+		});
+		const doneA = uploads.start(ctx, id, 'image', png('a.png'), 'replace', uploader);
+		const doneB = uploads.start(ctx, id, 'image', png('b.png'), 'replace', uploader);
+		second.resolve({ src: ASSET, size: 42, mediaType: 'image/png' });
+		await doneB;
+		first.resolve({ src: FRESH, size: 7, mediaType: 'image/png' });
+		await doneA;
+		expect(model.block(id)?.src).toBe(ASSET); // the later upload's
+		expect(model.block(id)?.name).toBe('b.png');
+		expect(model.blocks().map((b) => b.id)).toEqual([id]); // the earlier one writes no block of its own
+		expect(uploads.of(id)).toBeUndefined();
+		// A third pair over the same block: the first rejects after the second landed — no `failed` phase.
+		const third = deferred();
+		const fourth = deferred();
+		let calls2 = 0;
+		const again = vi.fn((file: File) => {
+			calls2 += 1;
+			return calls2 === 1 ? third.promise : fourth.promise;
+		});
+		const doneC = uploads.start(ctx, id, 'image', png('c.png'), 'replace', again);
+		const doneD = uploads.start(ctx, id, 'image', png('d.png'), 'replace', again);
+		fourth.resolve({ src: FRESH, size: 1, mediaType: 'image/png' });
+		await doneD;
+		third.reject(new RpcError(200, [{ code: 'asset_too_large' }]));
+		await doneC;
+		expect(uploads.of(id)).toBeUndefined();
 	});
 
 	it('runs at most two uploads at once, the third starting when one resolves', async () => {

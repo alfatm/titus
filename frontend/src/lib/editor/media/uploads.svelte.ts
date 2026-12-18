@@ -2,9 +2,11 @@
 // the rest wait in the order they came (a drop of twenty photos does not hold twenty bodies in the server's
 // memory), what this tab shows on a block while one runs or after it failed, and the model write when one lands —
 // the block first, as one undo step, then the upload, then M4's `attachAsset`, which carries no undo step of its
-// own. A block a peer filled meanwhile is never overwritten: a `fill` upload that finds the block taken lands in a
-// new block right after it; a `replace` keeps the old picture until the new one is up and is one undo step, so
-// Ctrl+Z brings the old one back. On failure the block stays empty and this tab says why, with Retry.
+// own. A block a peer changed meanwhile is never overwritten: a `fill` upload that finds the block taken lands in
+// a new block right after it; a `replace` keeps the old picture until the new one is up and is one undo step, so
+// Ctrl+Z brings the old one back, and lands in a new block right after it when a peer replaced the picture in the
+// meantime. One block holds at most one upload: a later `start` supersedes the earlier one, which then writes
+// nothing. On failure the block stays empty and this tab says why, with Retry.
 
 import { SvelteMap } from 'svelte/reactivity';
 
@@ -43,6 +45,8 @@ interface Job {
 	kind: MediaKind;
 	file: File;
 	mode: UploadMode;
+	/** For `replace`, the block's `src` read at `start`: the replace writes over it only while it still is. */
+	was?: string;
 	uploader?: Uploader;
 	resolve: () => void;
 }
@@ -51,6 +55,8 @@ export class Uploads {
 	private readonly phases = new SvelteMap<string, UploadPhase>();
 	/** The jobs that failed, kept whole for `retry`: same file, same mode, same block. */
 	private readonly failedJobs = new Map<string, Job>();
+	/** Each block's latest job: an earlier one that finishes late is superseded and writes nothing. */
+	private readonly current = new Map<string, Job>();
 	private readonly queue: Job[] = [];
 	private running = 0;
 
@@ -59,9 +65,15 @@ export class Uploads {
 		return this.phases.get(id);
 	}
 
-	/** Upload `file` for block `id` of kind `kind`; resolves once it landed or failed (never rejects). */
+	/** Upload `file` for block `id` of kind `kind`; resolves once it landed or failed (never rejects). A later
+	 * `start` for the same block supersedes the earlier one, which then writes nothing. */
 	start(ctx: UploadCtx, id: string, kind: MediaKind, file: File, mode: UploadMode, upload?: Uploader): Promise<void> {
-		return this.enqueue({ ctx, id, kind, file, mode, uploader: upload, resolve: () => {} });
+		let was: string | undefined;
+		if (mode === 'replace') {
+			const block = ctx.model.block(id);
+			was = block?.src;
+		}
+		return this.enqueue({ ctx, id, kind, file, mode, was, uploader: upload, resolve: () => {} });
 	}
 
 	/** Run block `id`'s failed upload again, same file, same mode. */
@@ -79,6 +91,7 @@ export class Uploads {
 
 	private enqueue(job: Job): Promise<void> {
 		this.failedJobs.delete(job.id);
+		this.current.set(job.id, job);
 		this.phases.set(job.id, { phase: 'uploading', name: job.file.name, size: job.file.size });
 		return new Promise<void>((resolve) => {
 			job.resolve = resolve;
@@ -109,38 +122,58 @@ export class Uploads {
 		}
 	}
 
-	/** The upload answered: the block gets the fields it asked for — never over a peer's — and the phase clears. */
+	/** The upload answered: the block gets the fields it asked for — never over a peer's — and the phase clears.
+	 * A superseded job (a later `start` for the block came and went) writes no phase; in `replace` mode it writes
+	 * no fields at all — its bytes stay on the server, nothing points at them; a superseded `fill` still lands,
+	 * `attachAsset` and the new-block rule keeping it from overwriting anything. */
 	private land(job: Job, asset: UploadedAsset): void {
+		const superseded = this.current.get(job.id) !== job;
+		if (job.mode === 'replace' && superseded) return;
 		const model = job.ctx.model;
 		const name = job.file.name === '' ? undefined : job.file.name;
 		if (job.mode === 'fill') {
 			const result = model.attachAsset(job.id, job.kind, { src: asset.src, name, size: asset.size });
 			if (result === 'taken') {
-				// A peer filled the block first: the upload lands in a new block of the same kind right after it,
-				// at the same indent, as one undo step.
-				const indent = model.block(job.id)?.indent ?? 0;
-				job.ctx.undo.structural(null, () => {
-					model.insert(
-						{ after: job.id },
-						[{ type: job.kind, indent, html: '', src: asset.src, name, size: asset.size }]
-					);
-				});
+				// A peer filled the block first: the upload lands in a new block of the same kind right after it.
+				this.insertAfter(job, asset, name);
 			}
 		} else {
 			// A replace: one undo step over the block it still is, so Ctrl+Z brings the old picture back.
 			const block = model.block(job.id);
-			const there = block !== undefined && block.type === job.kind;
-			if (there) {
-				job.ctx.undo.structural(null, () => model.set(job.id, { src: asset.src, name, size: asset.size }));
+			if (block !== undefined && block.type === job.kind) {
+				if (block.src === job.was) {
+					job.ctx.undo.structural(null, () => model.set(job.id, { src: asset.src, name, size: asset.size }));
+				} else {
+					// A peer replaced the picture meanwhile: this upload lands in a new block right after it.
+					this.insertAfter(job, asset, name);
+				}
 			}
 		}
-		this.phases.delete(job.id);
+		if (!superseded) {
+			this.phases.delete(job.id);
+			this.current.delete(job.id);
+		}
+	}
+
+	/** The upload lands in a new block of `job.kind` right after its own block, at the same indent, one undo step. */
+	private insertAfter(job: Job, asset: UploadedAsset, name: string | undefined): void {
+		const model = job.ctx.model;
+		const indent = model.block(job.id)?.indent ?? 0;
+		job.ctx.undo.structural(null, () => {
+			model.insert(
+				{ after: job.id },
+				[{ type: job.kind, indent, html: '', src: asset.src, name, size: asset.size }]
+			);
+		});
 	}
 
 	private async markFailed(job: Job, error: unknown): Promise<void> {
+		// A superseded job writes no failed entry and no phase: the later start holds the block's story.
+		if (this.current.get(job.id) !== job) return;
 		const reason = await reasonOf(error);
 		this.failedJobs.set(job.id, job);
 		this.phases.set(job.id, { phase: 'failed', name: job.file.name, size: job.file.size, reason });
+		this.current.delete(job.id);
 	}
 }
 
