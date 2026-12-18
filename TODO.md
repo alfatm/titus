@@ -18,3 +18,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/history/history.ts `writeBlocked`: null for `connecting`, so the note and the write buttons flip with each reconnect attempt.
 - frontend/src/lib/history/HistoryPanel.svelte restore: sent while the member's own edits are still queued (`saving`/`connecting`), those edits merge on top and *Restored* may not read as the version.
 - frontend/src/lib/history/HistoryPanel.browser.test.ts, PageHistory.browser.test.ts, PageEditor.readonly.browser.test.ts, keys-chords.browser.test.ts: run together, 1 run of 4 ended with every test green but `Errors 5 errors` (unhandled, outside tests; load about 5). The text was not captured; the next 3 runs were clean.
+- frontend/src/lib/shell/PageTree.svelte:195,253: the menu's places and the *Move to…* picker are built when the menu
+  opens and sent when a row is picked — a sibling moved or trashed by another member in between sends the place the
+  row meant then (the server places it, refusal only when the ids are gone).

@@ -1,7 +1,8 @@
 /**
  * The Chromium project (see `vitest.config.ts`): the tree's drag where layout is real — zones measured
  * off live rects, `elementFromPoint` answering what the pointer stands over, and one test driven by a
- * real Playwright mouse. jsdom has neither, which is why this behaviour is pinned here and not in
+ * real Playwright mouse — and the row menu's moves, which need the menu host mounted as
+ * `Gutter.browser.test.ts` does. jsdom has neither, which is why this behaviour is pinned here and not in
  * `page-tree.svelte.test.ts`. The wire is stubbed the way that test stubs it: the real `RpcClient` over
  * a stand-in `fetch`, `$app/navigation` and `$app/state` mocked. Each test names in a comment the
  * mutation it catches.
@@ -10,8 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { mount, tick, unmount } from 'svelte';
 
+import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
 import type { Page } from '#lib/api/generated';
+import MenuHost from '#lib/ui/MenuHost.svelte';
+import { closeMenu } from '#lib/ui/menu-state.svelte';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import PageTreeProbe from '#lib/test-support/PageTreeProbe.svelte';
 import { folds } from './page-tree-folds.svelte';
@@ -85,6 +89,26 @@ const centerOf = (id: string): { x: number; y: number } => {
 const ghostEl = (): HTMLElement | null => document.querySelector<HTMLElement>('.tree-ghost');
 const lineEl = (): HTMLElement | null => document.querySelector<HTMLElement>('.drop-line');
 const dragging = (): boolean => document.body.classList.contains('block-dragging');
+const menuBox = (): HTMLElement | null => document.querySelector<HTMLElement>('.menu[data-slot="menu-content"]');
+/** The open menu's row labels, in place; [] while none stands. */
+function menuLabels(): string[] {
+	const box = menuBox();
+	if (box === null) return [];
+	return [...box.querySelectorAll<HTMLElement>('.item .lb')].map(
+		(lb) => lb.firstChild?.textContent?.trim() ?? ''
+	);
+}
+/** The open menu's row drawn with `label`, or null. */
+function menuRow(label: string): HTMLElement | null {
+	const box = menuBox();
+	if (box === null) return null;
+	return (
+		[...box.querySelectorAll<HTMLElement>('.item')].find(
+			(row) => row.querySelector('.lb')?.firstChild?.textContent?.trim() === label
+		) ?? null
+	);
+}
+const filterEl = (): HTMLInputElement | null => document.querySelector<HTMLInputElement>('.menu-filter');
 const treeCalls = (): number =>
 	fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/api/pages/tree')).length;
 const placeBodies = (): Array<Record<string, unknown>> =>
@@ -99,6 +123,17 @@ async function startDrag(id: string): Promise<{ x: number; y: number }> {
 	await pointer('pointermove', start.x + 8, start.y);
 	return start;
 }
+
+/** Right-click the middle of a row: that page's menu opens at the pointer, and stands. */
+async function rightClick(id: string): Promise<void> {
+	const at = centerOf(id);
+	rowEl(id).dispatchEvent(
+		new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y })
+	);
+	await expect.poll(() => menuBox() !== null).toBe(true);
+}
+
+let host: ReturnType<typeof mount> | null = null;
 
 describe('dragging a page in the tree', () => {
 	beforeEach(async () => {
@@ -132,10 +167,14 @@ describe('dragging a page in the tree', () => {
 		document.body.append(container);
 		const client = testQueryClient();
 		app = mount(PageTreeProbe, { target: container, props: { client } });
+		host = mount(MenuHost, { target: document.body });
 		await expect.poll(rowIds).toEqual(['t1', 'k1', 'k2', 't2']);
 	});
 
 	afterEach(() => {
+		closeMenu();
+		if (host !== null) void unmount(host);
+		host = null;
 		if (app !== null) void unmount(app);
 		app = null;
 		if (container !== null) container.remove();
@@ -311,5 +350,101 @@ describe('dragging a page in the tree', () => {
 		const target = { targetPosition: { x: 80, y: 15 } } as Parameters<typeof user.dragAndDrop>[2];
 		await user.dragAndDrop(link, rowEl('k2'), target);
 		await expect.poll(placeBodies).toStrictEqual([{ id: 't2', parent_id: 'k2' }]);
+	});
+
+	it('the row menu stands in offidia\'s order, disabled at the end of the row it cannot leave', async () => {
+		// Mutation caught: the three new rows dropped or reordered (the menu no longer reads as offidia's
+		// 1-3-4-6-8-9-13); the disabled flag inverted, or taken from the neighbour rather than the page —
+		// the first sibling could be told *Move up* (and would send a place that stands nowhere).
+		await rightClick('t1');
+		await expect.poll(menuLabels).toEqual([
+			m.tree_add_inside(),
+			m.tree_move_up(),
+			m.tree_move_down(),
+			m.tree_move_to(),
+			m.tree_copy_link(),
+			m.tree_open_new_tab(),
+			m.tree_move_to_trash()
+		]);
+		expect(menuRow(m.tree_move_up())?.hasAttribute('data-disabled')).toBe(true);
+		expect(menuRow(m.tree_move_down())?.hasAttribute('data-disabled')).toBe(false);
+		closeMenu();
+		await expect.poll(() => menuBox()).toBeNull();
+		await rightClick('t2');
+		await expect
+			.poll(() => menuRow(m.tree_move_down())?.hasAttribute('data-disabled'))
+			.toBe(true);
+		expect(menuRow(m.tree_move_up())?.hasAttribute('data-disabled')).toBe(false);
+	});
+
+	it('the menu\'s Move down sends one setPlace after the next sibling, with no parent_id key', async () => {
+		// Mutation caught: `siblingPlace` down naming the page itself rather than its neighbour (the
+		// move lands nowhere); `sendPlace` writing `parent_id` as a null-valued key for a top-level page
+		// (strict equal catches it); the row that opened the menu being the one sent rather than moved.
+		const user = userEvent.setup();
+		await rightClick('t1');
+		const down = menuRow(m.tree_move_down());
+		if (down === null) throw new Error('no Move down row');
+		const trees = treeCalls();
+		await user.click(down);
+		await expect.poll(placeBodies).toStrictEqual([{ id: 't1', after_id: 't2' }]);
+		await expect.poll(treeCalls).toBeGreaterThan(trees);
+		await expect.poll(() => menuBox()).toBeNull();
+	});
+
+	it('*Move to…* offers no page of the moved subtree, and Enter sends the picked one as parent', async () => {
+		// Mutation caught: `moveTargets` leaving a descendant (or the page itself) in the picker — the
+		// server refuses and the line under the head is all the page says; the input not refilling per
+		// typed character (Enter picks a row that no longer stands); the pick sending its own row's id
+		// as the moved page, or an `after_id` that is not the picked page's last child.
+		const user = userEvent.setup();
+		await rightClick('t1');
+		const toRow = menuRow(m.tree_move_to());
+		if (toRow === null) throw new Error('no Move to row');
+		await user.click(toRow);
+		await expect.poll(() => filterEl() !== null).toBe(true);
+		// `t1` owns `k1`, `g1` and `k2`: of the tree it is offered only `t2` — and no *Top level*, for
+		// it already stands there.
+		await expect.poll(menuLabels).toEqual(['Top two']);
+		const input = filterEl();
+		if (input === null) throw new Error('no filter input');
+		expect(document.activeElement).toBe(input);
+		expect(input.getAttribute('aria-label')).toBe(m.tree_move_to_label());
+		// A query of its own: of the four other pages only `t2` answers — `k2`'s picker had offered
+		// *Top level* too, `t1`'s offers none.
+		await user.keyboard('two');
+		await expect.poll(menuLabels).toEqual(['Top two']);
+		await user.keyboard('{Enter}');
+		await expect.poll(placeBodies).toStrictEqual([{ id: 't1', parent_id: 't2' }]);
+		await expect.poll(() => filterEl()).toBeNull();
+	});
+
+	it('*Move to…* on a nested page starts at *Top level* and lands the page as the picked page\'s last child', async () => {
+		// Mutation caught: *Top level* shown for a page already there (or never); the pick not closing
+		// the picker before the send (a second Enter would move again); a nested page losing its own id
+		// on the way to `sendPlace`.
+		const user = userEvent.setup();
+		await rightClick('k2');
+		const toRow = menuRow(m.tree_move_to());
+		if (toRow === null) throw new Error('no Move to row');
+		await user.click(toRow);
+		await expect.poll(() => filterEl() !== null).toBe(true);
+		// `k2` is not at the top: *Top level* heads the rows, then the pages outside its subtree —
+		// `t1`, `k1` (*Untitled* — no child of `k2`), `g1`, `t2`.
+		await expect.poll(menuLabels).toEqual([
+			m.tree_move_to_top(),
+			'Top one',
+			m.editor_ph_title(),
+			'Deep down',
+			'Top two'
+		]);
+		await user.keyboard('two');
+		await expect.poll(menuLabels).toEqual(['Top two']);
+		const trees = treeCalls();
+		await user.keyboard('{Enter}');
+		// `t2` has no child: no `after_id` key at all — the page stands last by standing alone.
+		await expect.poll(placeBodies).toStrictEqual([{ id: 'k2', parent_id: 't2' }]);
+		await expect.poll(() => filterEl()).toBeNull();
+		await expect.poll(treeCalls).toBeGreaterThan(trees);
 	});
 });

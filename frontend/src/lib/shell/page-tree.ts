@@ -100,3 +100,33 @@ export function lastChildId(pages: TreePage[], parentId: string | null): string 
 	}
 	return last;
 }
+
+/** The place `id` takes one step up (-1) or down (+1) among its siblings, as `setPlace` wants it; null for the
+ * first sibling going up, the last going down, or an unknown page. Up, the page takes the place of the sibling
+ * before it — which stands after *its* predecessor, or at the row's head when that predecessor is gone; down,
+ * it lands after the sibling that stands next. */
+export function siblingPlace(
+	pages: TreePage[],
+	id: string,
+	step: -1 | 1
+): { parentId: string | null; afterId: string | null } | null {
+	const byId = new Map<string, TreePage>();
+	for (const page of pages) byId.set(page.id, page);
+	const page = byId.get(id);
+	if (page === undefined) return null;
+	const parent = page.parentId ?? null;
+	const siblings = pages.filter((one) => (one.parentId ?? null) === parent);
+	const i = siblings.findIndex((one) => one.id === id);
+	if (step === -1) {
+		if (i === 0) return null;
+		return { parentId: parent, afterId: i === 1 ? null : siblings[i - 2].id };
+	}
+	if (i === siblings.length - 1) return null;
+	return { parentId: parent, afterId: siblings[i + 1].id };
+}
+
+/** The pages `id` may move under: every page outside `id`'s own subtree, in the order given. */
+export function moveTargets(pages: TreePage[], id: string): TreePage[] {
+	const held = subtreeIds(pages, id);
+	return pages.filter((one) => !held.has(one.id));
+}

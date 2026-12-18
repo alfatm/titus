@@ -161,10 +161,10 @@ Order in edit mode:
 |---|---|---|---|---|---|
 | 1 | Add sub-page | ui-page-menu.js `addPage` | new page as the last child, opens it | done | no |
 | 2 | Duplicate | `duplicatePage` | copies the page with its sub-pages, right after it | missing | **yes**: copy page documents server-side |
-| 3 | Move up | `movePage(id,-1)` | swaps with the previous sibling | missing | no (`setPlace`) |
-| 4 | Move down | `movePage(id,1)` | swaps with the next sibling | missing | no (`setPlace`) |
+| 3 | Move up | `movePage(id,-1)` | swaps with the previous sibling | done | no (`setPlace`) |
+| 4 | Move down | `movePage(id,1)` | swaps with the next sibling | done | no (`setPlace`) |
 | 5 | Rename | `openRenamePop` | popover at the row: icon button + title input; Enter or a click outside applies, Esc cancels | missing | no (D-014: the title is typed in the page; the popover would write the document's title, or focus the page's title) |
-| 6 | Move to | `openMovePop` | popover: search for a page; the page goes under it (last), or to the top level; not under itself or its descendants | missing | no (`setPlace`, `page_cycle`) |
+| 6 | Move to | `openMovePop` | popover: search for a page; the page goes under it (last), or to the top level; not under itself or its descendants | done | no (`setPlace`, `page_cycle`) |
 | 7 | Add to / Remove from favorites | `toggleFav` | ☆/★ | missing | yes (favourites) |
 | 8 | Copy link | `pageUrl` | copies `…#p/<id>` | done | no |
 | 9 | Open in new tab | `window.open` | | done | no |

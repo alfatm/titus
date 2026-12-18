@@ -3,9 +3,10 @@
 	The page tree in the sidebar's middle: offidia's section head (*Pages* and its hover `+`) over one row per
 	page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its `::after` stretched over
 	the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
-	menu a right-click opens at the pointer. The order and nesting are the server's `tree` answer; a page
-	whose parent is absent from it is not drawn. While that answer is on its way the head stands alone; one
-	that failed names itself and offers *Try again*, and only an answered empty tree says *No pages yet*.
+	menu a right-click opens at the pointer: add a page inside, move up or down one step among the siblings,
+	move to another page, copy the link, open in a new tab, and move to trash. The order and nesting are the
+	server's `tree` answer; a page whose parent is absent from it is not drawn. While that answer is on its
+	way the head stands alone; one that failed names itself and offers *Try again*, and only an answered empty tree says *No pages yet*.
 
 	Folds are this browser's (`titus:expanded`); every arrival at a page unfolds its ancestors, offidia's
 	`expandAncestors`, so the open row stands visible again even after a fold by hand. The open page's row is
@@ -30,17 +31,29 @@
 	import { goto } from '$app/navigation';
 	import { onDestroy, untrack } from 'svelte';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { ArrowUpRight, ChevronRight, Ellipsis, FileText, Link, Plus, Trash2 } from '@lucide/svelte';
+	import {
+		ArrowDown,
+		ArrowUp,
+		ArrowUpRight,
+		ChevronRight,
+		CornerDownRight,
+		Ellipsis,
+		FileText,
+		Link,
+		Plus,
+		Trash2
+	} from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import { copyText } from '#lib/ui/clipboard';
 	import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
+	import { openFilterMenu } from '#lib/ui/menu-filter';
 	import { closeMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
 	import { folds } from './page-tree-folds.svelte';
-	import { ancestorIds, lastChildId, subtreeIds, treeRows } from './page-tree';
+	import { ancestorIds, lastChildId, moveTargets, siblingPlace, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage } from './page-tree';
 	import {
 		CLICK_GUARD_MS,
@@ -174,15 +187,39 @@
 
 	/**
 	 * The row's page menu, in offidia's order (ui-page-menu.js:20-29) — only the entries the server and
-	 * Titus support today: the rest of offidia's list joins with lane 10.
+	 * Titus support today: the rest of offidia's list joins with lane 10. *Move up* and *Move down* stand
+	 * disabled at the end of the row they could not leave; *Move to…* opens the picker under the row.
 	 */
 	function pageMenu(target: TreePage): MenuEntry[] {
+		const up = siblingPlace(pages, target.id, -1);
+		const down = siblingPlace(pages, target.id, 1);
 		return [
 			{
 				label: m.tree_add_inside(),
 				icon: Plus,
 				disabled: createPage.isPending,
 				action: () => void addInside(target)
+			},
+			{
+				label: m.tree_move_up(),
+				icon: ArrowUp,
+				disabled: up === null,
+				action: () => {
+					if (up !== null) void sendPlace(target.id, up);
+				}
+			},
+			{
+				label: m.tree_move_down(),
+				icon: ArrowDown,
+				disabled: down === null,
+				action: () => {
+					if (down !== null) void sendPlace(target.id, down);
+				}
+			},
+			{
+				label: m.tree_move_to(),
+				icon: CornerDownRight,
+				action: () => openMoveTo(target)
 			},
 			{
 				label: m.tree_copy_link(),
@@ -201,6 +238,58 @@
 				action: () => void moveToTrash(target)
 			}
 		];
+	}
+
+	/**
+	 * *Move to…* (offidia's `openMovePop` as a filter menu, G3C's model): pages outside the row's own
+	 * subtree, the picked one taking the page as its last child; *Top level* stands after the last
+	 * top-level page. The row's own box anchors it; a page not drawn opens nothing.
+	 */
+	function openMoveTo(target: TreePage): void {
+		const row = document.querySelector<HTMLElement>(`.tnode[data-id="${CSS.escape(target.id)}"]`);
+		if (row === null) return;
+		const under = row.getBoundingClientRect();
+		const allowed = moveTargets(pages, target.id);
+		openFilterMenu({
+			under,
+			placeholder: m.tree_move_to_placeholder(),
+			label: m.tree_move_to_label(),
+			entries: (query) => moveToMenuEntries(target, allowed, query)
+		});
+	}
+
+	/** The *Move to…* rows for `query`: a section head, then *Top level* — on an empty query, for a page
+	 * not there yet — then the allowed pages whose shown title holds the query, at most 30, each hinted
+	 * with its parent's shown title. Nothing matches: one disabled line, offidia's *No results* row. */
+	function moveToMenuEntries(target: TreePage, allowed: TreePage[], query: string): MenuEntry[] {
+		const q = query.trim().toLowerCase();
+		const found = allowed
+			.filter((one) => rowTitle(one).toLowerCase().includes(q))
+			.slice(0, 30)
+			.map((one) => {
+				const parentId = one.parentId ?? null;
+				const parent = parentId === null ? undefined : pages.find((p) => p.id === parentId);
+				return {
+					label: rowTitle(one),
+					hint: parent === undefined ? undefined : rowTitle(parent),
+					action: () =>
+						void sendPlace(target.id, { parentId: one.id, afterId: lastChildId(pages, one.id) })
+				};
+			});
+		const atTop = (target.parentId ?? null) === null;
+		const top =
+			q === '' && !atTop
+				? {
+						label: m.tree_move_to_top(),
+						action: () =>
+							void sendPlace(target.id, { parentId: null, afterId: lastChildId(pages, null) })
+					}
+				: null;
+		const entries: MenuEntry[] = [{ section: m.tree_move_to_section() }];
+		if (top !== null) entries.push(top);
+		if (found.length > 0) entries.push(...found);
+		else if (top === null) entries.push({ label: m.move_to_none(), disabled: true });
+		return entries;
 	}
 
 	/** Which page the menu was opened for, and at which anchor; null until a menu is opened here. */
@@ -406,12 +495,13 @@
 		}
 	}
 
-	/** The drop as one `setPlace` (offidia `movePageTo`): keys absent rather than null, the new parent
+	/** The place as one `setPlace` (offidia `movePageTo`): keys absent rather than null, the new parent
 	 * unfolding for the page, and the tree answering again. A refusal names itself under the head; the
-	 * tree shows what the server holds all the same. */
-	async function movePage(id: string, target: DropTarget): Promise<void> {
-		const place = dropPlace(pages, expanded, id, target);
-		if (place === null) return;
+	 * tree shows what the server holds all the same. The drag and the row's menu moves all send here. */
+	async function sendPlace(
+		id: string,
+		place: { parentId: string | null; afterId: string | null }
+	): Promise<void> {
 		const input: PageSetPlaceInput = { id };
 		if (place.parentId !== null) input.parent_id = place.parentId;
 		if (place.afterId !== null) input.after_id = place.afterId;
@@ -425,6 +515,14 @@
 		}
 		if (place.parentId !== null) folds.openAll([place.parentId]);
 		refreshTree();
+	}
+
+	/** The drag's drop (offidia `movePageTo`): `dropPlace` reads where the pointer left it, and
+	 * `sendPlace` sends that. */
+	async function movePage(id: string, target: DropTarget): Promise<void> {
+		const place = dropPlace(pages, expanded, id, target);
+		if (place === null) return;
+		await sendPlace(id, place);
 	}
 
 	/** A click on the tree within `CLICK_GUARD_MS` of a drag's end is that drag letting go over a row's
