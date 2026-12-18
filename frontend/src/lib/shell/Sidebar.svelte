@@ -12,19 +12,24 @@
 	The member row above the workspace belongs to the session gate: the sidebar under it shows who is signed in,
 	and a sign-out POST ends that session at the server. The row follows the gate's latest answer, and drops out
 	for the moment sign-out clears the cache while the gate takes the page down.
+
+	The Search item under the head row opens the search dialog, offidia's `side-btn`; its key hint is the
+	shell's Ctrl+P.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { LogOut, Moon, Sun } from '@lucide/svelte';
+	import { LogOut, Moon, Search, Sun } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { ComponentProps } from 'svelte';
 	import type { TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
+	import { openSearch } from '#lib/search/search-dialog.svelte';
 	import { useMember } from '#lib/session/session.svelte';
 	import { anyUnsaved } from '#lib/session/unsaved';
 	import { theme } from '#lib/theme/theme.svelte';
+	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 	import Tip from '#lib/ui/Tip.svelte';
 	import PageTree from './PageTree.svelte';
 
@@ -88,6 +93,11 @@
 
 <aside class="sidebar" class:hidden aria-label={m.shell_sidebar_label()}>
 	<div class="side-header"></div>
+	<button type="button" class="side-btn" onclick={() => openSearch()}>
+		<span class="si" aria-hidden="true"><Search size={17} /></span>
+		<span class="sl">{m.search_open()}</span>
+		<span class="sk">{shortcutLabel('Ctrl+P', isApplePlatform())}</span>
+	</button>
 	<div class="side-scroll">
 		<PageTree />
 	</div>
@@ -184,6 +194,43 @@
 		height: 46px;
 		flex: none;
 		padding: 0 8px 0 46px;
+	}
+
+	/* The Search item under the head row (offidia sidebar.css:37-38,83): a bare row, its key hint at the
+	   right edge; the icon box is icons.css:27. */
+	.side-btn {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0 6px;
+		padding: 5px 8px;
+		border: 0;
+		background: none;
+		border-radius: 5px;
+		cursor: pointer;
+		color: var(--muted);
+		text-align: left;
+		width: calc(100% - 12px);
+		font: inherit;
+		flex: none;
+	}
+
+	.side-btn:hover {
+		background: var(--hover);
+	}
+
+	.si {
+		width: 18px;
+		height: 18px;
+		display: grid;
+		place-items: center;
+		flex: none;
+	}
+
+	.sk {
+		margin-left: auto;
+		font-size: 12px;
+		color: var(--faint);
 	}
 
 	/* The section list and the tree, inside one scroll box. A row picks the text off the left edge, as a tree row does. */

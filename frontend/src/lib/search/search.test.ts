@@ -1,0 +1,151 @@
+/**
+ * The search dialog's pure core: the arrow walk, the path of a found page, the rows of an answer,
+ * the "n of total" counts, and the keys that open the dialog. Each test names in a comment the
+ * mutation it catches.
+ */
+import { describe, expect, it } from 'vitest';
+
+import type { Page, PageHit, PageSearchResult } from '#lib/api/generated';
+import { isSearchShortcut, moreCount, pathOf, resultRows, stepActive } from './search';
+
+function page(id: string, parent: string | null, title: string, icon: string | null = null): Page {
+	return {
+		id,
+		parent_id: parent,
+		position: `pos-${id}`,
+		title,
+		icon,
+		created_by: { id: 'm1', name: 'Ada Lovelace' },
+		created_at: '2026-12-17T08:00:00.000Z'
+	};
+}
+
+function hit(pageHit: Page, titleParts: PageHit['title_parts'], blockIds: string[] = []): PageHit {
+	return {
+		page: pageHit,
+		title_parts: titleParts,
+		blocks: blockIds.map((blockId, i) => ({
+			block_id: blockId,
+			snippet: [{ text: `snip ${i}`, hit: false }]
+		}))
+	};
+}
+
+function answer(pages: PageHit[], total: number): PageSearchResult {
+	return { pages, total };
+}
+
+describe('stepActive', () => {
+	it('walks the rows and wraps at both ends; no rows is 0', () => {
+		// Mutation caught: no wrap — ↓ on the last row stands still or runs past the list (an ↑ from
+		// 0 lands on -1, and the next read of rows[active] is nothing).
+		expect(stepActive(0, -1, 3)).toBe(2);
+		expect(stepActive(2, 1, 3)).toBe(0);
+		expect(stepActive(1, 1, 3)).toBe(2);
+		expect(stepActive(0, 1, 0)).toBe(0);
+		expect(stepActive(0, -1, 0)).toBe(0);
+	});
+});
+
+describe('pathOf', () => {
+	// `g` stands under the untitled `k`, which stands under `t`.
+	const tree = [page('t', null, 'Top'), page('k', 't', ''), page('g', 'k', 'Deep')];
+
+	it('joins the ancestors root first, an untitled one as the given text', () => {
+		// Mutation caught: the order reversed ('Untitled / Top' — nearest first, as `ancestorIds`
+		// answers); the untitled text missing, leaving an empty member in the path.
+		expect(pathOf(tree, 'g', 'Untitled')).toBe('Top / Untitled');
+	});
+
+	it('is empty for a top-level page and for an id the tree lacks', () => {
+		// Mutation caught: the page's own title drawn into its path; a missing ancestor rendered as
+		// 'undefined'.
+		expect(pathOf(tree, 't', 'Untitled')).toBe('');
+		expect(pathOf(tree, 'zz', 'Untitled')).toBe('');
+	});
+});
+
+describe('resultRows', () => {
+	const notes = page('p1', null, 'Meeting notes', '📄');
+	const bare = page('p2', null, '');
+
+	it('keeps the title parts and takes the first block, with its id', () => {
+		// Mutation caught: the last block taken instead of the first (the row would point its jump
+		// at the weaker match); the parts rewritten or reordered on the way to the row.
+		const parts = [
+			{ text: 'No', hit: false },
+			{ text: 'tes', hit: true }
+		];
+		const rows = resultRows(
+			answer([hit(notes, parts, ['b1', 'b2'])], 1),
+			[notes],
+			'Untitled'
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.title).toEqual(parts);
+		expect(rows[0]?.snippet).toEqual([{ text: 'snip 0', hit: false }]);
+		expect(rows[0]?.blockId).toBe('b1');
+		expect(rows[0]?.icon).toBe('📄');
+		expect(rows[0]?.id).toBe('p1');
+	});
+
+	it('draws an untitled hit as the untitled text, unmarked, and a title-only hit without a snippet', () => {
+		// Mutation caught: an empty title drawn empty — the row has no words at all; a hit with no
+		// blocks given an empty (not null) snippet, and the row draws an empty line.
+		const rows = resultRows(answer([hit(bare, []), hit(notes, [])], 2), [], 'Untitled');
+		expect(rows[0]?.title).toEqual([{ text: 'Untitled', hit: false }]);
+		expect(rows[0]?.snippet).toBeNull();
+		expect(rows[0]?.blockId).toBeNull();
+		// The icon passes through: absent stays absent, for the row draws the tree's default.
+		expect(rows[1]?.icon).toBe('📄');
+		expect(resultRows(answer([hit(page('p3', null, 'x', null), [])], 1), [], 'Untitled')[0]?.icon).toBeNull();
+	});
+});
+
+describe('moreCount', () => {
+	it('counts when the limit cut the list, and says nothing when it did not', () => {
+		// Mutation caught: the counts swapped (n above total); the line shown for an answer that fit.
+		const fifty = answer(
+			Array.from({ length: 50 }, (_one, i) => hit(page(`p${i}`, null, `p${i}`), [])),
+			120
+		);
+		expect(moreCount(fifty)).toEqual({ n: 50, total: 120 });
+		const three = answer(
+			[0, 1, 2].map((i) => hit(page(`p${i}`, null, `p${i}`), [])),
+			3
+		);
+		expect(moreCount(three)).toBeNull();
+	});
+});
+
+describe('isSearchShortcut', () => {
+	const keys = (over: Partial<Parameters<typeof isSearchShortcut>[0]>) => ({
+		key: '',
+		code: '',
+		ctrlKey: false,
+		metaKey: false,
+		altKey: false,
+		shiftKey: false,
+		defaultPrevented: false,
+		...over
+	});
+
+	it('opens on Ctrl/Cmd+P and on an untouched Ctrl/Cmd+K, whatever the layout types', () => {
+		// Mutation caught: the physical key ignored — a Russian keyboard, whose 'з' sits on the P key,
+		// cannot open the dialog; K taken from an editor that claimed it.
+		expect(isSearchShortcut(keys({ key: 'p', code: 'KeyP', ctrlKey: true }))).toBe(true);
+		expect(isSearchShortcut(keys({ key: 'p', code: 'KeyP', metaKey: true }))).toBe(true);
+		expect(isSearchShortcut(keys({ key: 'k', code: 'KeyK', ctrlKey: true }))).toBe(true);
+		expect(isSearchShortcut(keys({ key: 'з', code: 'KeyP', ctrlKey: true }))).toBe(true);
+	});
+
+	it('refuses a taken K, a held Alt or Shift, and the bare letter', () => {
+		// Mutation caught: Alt or Shift not refused — Ctrl+Shift+P steals the browser's private window.
+		expect(isSearchShortcut(keys({ key: 'k', code: 'KeyK', ctrlKey: true, defaultPrevented: true }))).toBe(
+			false
+		);
+		expect(isSearchShortcut(keys({ key: 'p', code: 'KeyP', ctrlKey: true, altKey: true }))).toBe(false);
+		expect(isSearchShortcut(keys({ key: 'P', code: 'KeyP', ctrlKey: true, shiftKey: true }))).toBe(false);
+		expect(isSearchShortcut(keys({ key: 'p', code: 'KeyP' }))).toBe(false);
+	});
+});

@@ -2,6 +2,7 @@ import { cleanup, render } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import QueryClientWrapper from '#lib/test-support/QueryClientWrapper.svelte';
+import { closeSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 import Shell from './Shell.svelte';
 import { sidebar } from './sidebar.svelte';
 import { theme } from '#lib/theme/theme.svelte';
@@ -77,6 +78,19 @@ describe('Shell shortcuts', () => {
 		expect(theme.current).toBe('dark');
 		expect(document.documentElement.dataset.theme).toBe('dark');
 		expect(localStorage.getItem('titus:theme')).toBe('dark');
+	});
+
+	it('Ctrl+P opens the search dialog, and the browser\'s print stays closed', () => {
+		// Mutation caught: the shortcut not wired into the shell's keydown (Ctrl+P prints instead of
+		// searching); the dialog opening without preventing the print it would otherwise open.
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+
+		const event = new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', ctrlKey: true, cancelable: true });
+		window.dispatchEvent(event);
+
+		expect(searchDialog.open).toBe(true);
+		expect(event.defaultPrevented).toBe(true);
+		closeSearch();
 	});
 });
 
