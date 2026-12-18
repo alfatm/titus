@@ -19,6 +19,9 @@ mod collab_route;
 #[cfg(test)]
 mod collab_route_db_tests;
 mod cookies;
+mod history;
+#[cfg(test)]
+mod history_db_tests;
 mod instance;
 #[cfg(test)]
 mod instance_tests;
@@ -38,7 +41,12 @@ use axum::response::Response;
 pub use caller::Caller;
 pub use collab_route::{SocketTimings, drain_sockets};
 pub use cookies::Cookies;
-use generated_api::generated::{instance_service_router, pages_service_router, session_service_router};
+use generated_api::generated::{
+    history_service_router,
+    instance_service_router,
+    pages_service_router,
+    session_service_router,
+};
 use sqlx::PgPool;
 use std::sync::Arc;
 
@@ -72,6 +80,7 @@ pub fn router(state: State) -> Router {
     Router::new()
         .merge(instance_service_router(instance::Instance))
         .merge(pages_service_router(pages::Pages::new(state.pool.clone())))
+        .merge(history_service_router(history::History::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(session_service_router(session::Session))
         .merge(auth_routes::router(state.clone()))
         .merge(collab_route::router(state.clone()))

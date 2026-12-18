@@ -1,0 +1,86 @@
+"""
+A page's history (D-007, D-019): every edit is kept forever, and the history reads as versions — runs of edits
+closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;
+nothing here deletes, and only the maintainer's command-line tool ever shortens a history (D-002). A version is
+named by the number of its last edit, and any edit number of the history reads as the page right after that edit.
+A page in the trash reads too: the trash links straight to what it holds (D-012).
+"""
+type HistoryService @service @version(n: 1) @auth(require: session) {
+    "The page's versions, newest first, at most fifty at a time: pass an answer's `next` as `before` to read the older ones."
+    list(input: PageVersionListInput!): PageVersions!
+        @query
+        @rpc(path: "/api/pages/page/version/list")
+        @throws(codes: ["not_found"])
+
+    "The page as it read right after edit `seq`, as one Yjs update to load into an empty document, read-only. An edit number the page's history does not hold is `not_found`."
+    get(input: PageVersionGetInput!): PageVersionDocument!
+        @query
+        @rpc(path: "/api/pages/page/version/get")
+        @throws(codes: ["not_found"])
+}
+
+"""One answer of the version list."""
+type PageVersions {
+    "The versions, newest first."
+    versions: [PageVersion!]!
+
+    "The `before` that reads the next, older versions; absent when these reach the page's first edit."
+    next: Int
+}
+
+"""One version: a run of consecutive edits of the page."""
+type PageVersion {
+    "The number of its last edit: what names it to `version/get`. The newest version grows while people edit, and its number with it, until it is named or a pause closes it."
+    seq: Int!
+
+    "The number of its first edit."
+    firstSeq: Int!
+
+    "When its first edit was stored, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`."
+    startedAt: String!
+
+    "When its last edit was stored, in the same form."
+    endedAt: String!
+
+    "Everyone who made an edit in it, in the order of their first edit in it."
+    authors: [PageAuthor!]!
+
+    "The edit whose page this version restored, when it is a restore."
+    restoredFrom: Int
+
+    "The name a member gave it; absent when it has none."
+    name: String
+
+    "Who gave it its name; absent when it has none."
+    namedBy: PageAuthor
+
+    "When it was named, in the same form as `startedAt`; absent when it has no name."
+    namedAt: String
+}
+
+"""The page at one edit."""
+type PageVersionDocument {
+    "The edit the page is read at."
+    seq: Int!
+
+    "The whole page as one Yjs update (v1 encoding), base64 with the standard alphabet and padding: load it into an empty document."
+    update: String!
+}
+
+"How to read a page's versions."
+input PageVersionListInput {
+    "The page's id."
+    id: UUID!
+
+    "Only versions whose last edit comes before this edit number: the `next` of the previous answer. Absent reads the newest."
+    before: Int
+}
+
+"How to read the page at one edit."
+input PageVersionGetInput {
+    "The page's id."
+    id: UUID!
+
+    "The edit number, from 1 to the page's newest edit."
+    seq: Int!
+}

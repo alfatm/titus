@@ -24,6 +24,46 @@ type Rt = ::treat::rpc::Runtime<ErrorCode>;
 /// often called `RequestContext` itself.
 pub trait FromRequestContext: ::treat::rpc::server::ResolveContext {}
 
+/// A page's history (D-007, D-019): every edit is kept forever, and the history reads as versions — runs of edits
+/// closed by a pause in editing, by their length, by a name, or by a restore. Every signed-in member reads it;
+/// nothing here deletes, and only the maintainer's command-line tool ever shortens a history (D-002). A version is
+/// named by the number of its last edit, and any edit number of the history reads as the page right after that edit.
+/// A page in the trash reads too: the trash links straight to what it holds (D-012).
+#[::async_trait::async_trait]
+pub trait HistoryServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// The page as it read right after edit `seq`, as one Yjs update to load into an empty document, read-only. An edit number the page's history does not hold is `not_found`.
+    async fn get(&self, ctx: &Self::Ctx, input: PageVersionGetInput) -> Result<::treat::ApiResponse<PageVersionDocument>, ::treat::ApiError<HistoryServiceGetCodes>>;
+
+    /// The page's versions, newest first, at most fifty at a time: pass an answer's `next` as `before` to read the older ones.
+    async fn list(&self, ctx: &Self::Ctx, input: PageVersionListInput) -> Result<::treat::ApiResponse<PageVersions>, ::treat::ApiError<HistoryServiceListCodes>>;
+}
+
+/// Axum router for the `HistoryService` service.
+pub fn history_service_router<S: HistoryServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/pages/page/version/get", ::axum::routing::post(history_service_get::<S>))
+        .route("/v1/api/pages/page/version/list", ::axum::routing::post(history_service_list::<S>))
+        .with_state(service)
+}
+
+async fn history_service_get<S: HistoryServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.get(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn history_service_list<S: HistoryServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.list(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
 /// The instance: what this install is, answered to anyone. Public because the web shell reads it before any session
 /// exists; a service that needs a member says `@auth(require: session)` (docs/API-STYLE.md).
 #[::async_trait::async_trait]

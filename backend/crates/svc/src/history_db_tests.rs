@@ -1,0 +1,429 @@
+//! `HistoryService` over a real PostgreSQL, through the same router a browser hits: the session guard, the
+//! JSON envelope, the declared codes. The edits are appended straight through the journal, the way the page's
+//! room appends them, so the list and the read see exactly what a co-edited page leaves behind. They carry
+//! `#[ignore = "database"]` and run under `just test-db`.
+
+use crate::pages_db_tests::{call, code_of, data_of, member, state_on};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use erris::be;
+use erris::prelude::*;
+use model::id::PageId;
+use model::journal::{EditMeta, Journal};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use testkit::Database;
+use yrs::updates::decoder::Decode;
+use yrs::{Doc, GetString, Text, Transact, Update};
+
+/// A real `yrs` update (v1) of client `client` replacing the whole root `title` with `title`: the update a
+/// member's browser sends when they retype the page's title, over a document that already holds `prior`.
+/// The root is taken before the write transaction opens — `Doc::get_or_insert_text` takes a transaction of
+/// its own and would deadlock beside a live one.
+fn retitled(client: u64, prior: &[Vec<u8>], title: &str) -> erris::Result<Vec<u8>> {
+    let doc = Doc::with_client_id(client);
+    let text = doc.get_or_insert_text("title");
+    for update in prior {
+        let decoded = be::ok!(Update::decode_v1(update), "the earlier update decodes")?;
+        let applied = doc.transact_mut().apply_update(decoded);
+        be::ok!(applied, "the earlier update applies")?;
+    }
+    let mut txn = doc.transact_mut();
+    let held = text.len(&txn);
+    text.remove_range(&mut txn, 0, held);
+    text.push(&mut txn, title);
+    Ok(txn.encode_update_v1())
+}
+
+/// The root `title` one answered update holds once applied to an empty document.
+fn title_of(update: &[u8]) -> erris::Result<String> {
+    let doc = Doc::new();
+    let text = doc.get_or_insert_text("title");
+    let decoded = be::ok!(Update::decode_v1(update), "the answered update decodes")?;
+    let applied = doc.transact_mut().apply_update(decoded);
+    be::ok!(applied, "the answered update applies")?;
+    Ok(text.get_string(&doc.transact()))
+}
+
+/// Ages the page's newest version — both bounds of its times `mins` minutes back. The pause that closes a
+/// version reads the database's clock, so a test moves the times instead of sleeping.
+async fn age(pool: &PgPool, page: PageId, mins: i32) -> erris::Result<()> {
+    sqlx::query(
+        "UPDATE versions SET first_at = first_at - make_interval(mins => $2), \
+         last_at = last_at - make_interval(mins => $3) \
+         WHERE page_id = $1 AND last_seq = (SELECT max(last_seq) FROM versions WHERE page_id = $1)",
+    )
+    .bind(page.0)
+    .bind(mins)
+    .bind(mins)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Appends one edit of `author` to the page's journal, with its title copy — the way the page's room does.
+async fn edit(
+    state: &crate::State,
+    page: PageId,
+    author: model::id::UserId,
+    update: &[u8],
+    title: &str,
+) -> erris::Result<()> {
+    state.rooms.journal().append(page, author, update, EditMeta { title: Some(title), ..EditMeta::default() }).await
+}
+
+/// A number the answer carries under `field`, or a refusal naming what it carried instead.
+fn number(value: &Value, field: &str) -> erris::Result<i64> {
+    let found = value.get(field).and_then(Value::as_i64);
+    be::some!(found, "the answer carries `{field}` as a number: {value}")
+}
+
+/// The authors of one answered version, by display name, in the order the answer gave them.
+fn author_names(version: &Value) -> erris::Result<Vec<String>> {
+    let authors =
+        be::some!(version.get("authors").and_then(Value::as_array), "a version answers its authors: {version}")?;
+    let mut names: Vec<String> = Vec::new();
+    for author in authors {
+        let name = be::some!(author.get("name").and_then(Value::as_str), "an author answers a name: {author}")?;
+        names.push(name.to_owned());
+    }
+    Ok(names)
+}
+
+/// The `versions` of one list answer, newest first as the answer gave them.
+fn versions_of(data: &Value) -> erris::Result<Vec<Value>> {
+    let versions =
+        be::some!(data.get("versions").and_then(Value::as_array), "the answer carries its versions: {data}")?;
+    Ok(versions.clone())
+}
+
+/// The list and the get both refuse a browser that came without a session — `401` and the guard's
+/// `unauthorized` code — before either reads the body.
+///
+/// Mutation this catches: `@auth` dropped from the service — a signed-out stranger would read any page's
+/// whole history.
+#[tokio::test]
+#[ignore = "database"]
+async fn history_refuses_a_browser_without_a_session() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let no_page = PageId::generate().0.to_string();
+    for (path, body) in [
+        ("/v1/api/pages/page/version/list", json!({"id": no_page})),
+        ("/v1/api/pages/page/version/get", json!({"id": no_page, "seq": 1})),
+    ] {
+        let (status, envelope) = be::ok!(call(&state, path, None, body).await, "the guard answers")?;
+        be::eq!(status, axum::http::StatusCode::UNAUTHORIZED, "`{path}` refuses the anonymous")?;
+        be::eq!(code_of(&envelope)?.as_str(), "unauthorized", "and names the guard's code")?;
+    }
+    Ok(())
+}
+
+/// The list of a page the tree does not know answers the registry's `not_found` — not an empty list, which
+/// would tell a caller a vanished page still has an empty history.
+///
+/// Mutation this catches: the page check dropped from `list`, so a missing page answered an empty list and a
+/// caller could not tell "gone" from "untouched".
+#[tokio::test]
+#[ignore = "database"]
+async fn the_list_names_a_missing_page() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "missing-list").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let nowhere = PageId::generate().0.to_string();
+    let (status, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": nowhere})).await,
+        "the list answers",
+    )?;
+    be::eq!(status, axum::http::StatusCode::OK, "a refusal the logic reached answers 200")?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "and names the page's absence")?;
+    Ok(())
+}
+
+/// The list reads newest first, one entry per version: the numbers name the run's last and first edit, the
+/// authors ride along by name in the order they entered the run, the times arrive ISO-8601 UTC to the
+/// millisecond, and everything a plain run carries nothing of — a name, a restore, a `next` — is absent.
+///
+/// Mutation this catches: the list ordering oldest first; the authors' names not joined from the users row;
+/// `seq` taken from `first_seq` instead of the run's last edit.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_list_reads_newest_first() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Ann").await, "the first member")?;
+    let bob = be::ok!(member(pool, "Bob").await, "the second member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+
+    // Ann and Bob type in one run; the run is aged past the two-minute pause; Ann's next edit opens a second.
+    let one = be::ok!(retitled(1, &[], "One"), "Ann's edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "the first edit is stored")?;
+    let two = be::ok!(retitled(2, std::slice::from_ref(&one), "Two"), "Bob's edit")?;
+    be::ok!(edit(&state, page.id, bob, &two, "Two").await, "the second edit is stored")?;
+    be::ok!(age(pool, page.id, 3).await, "the run is aged past the pause")?;
+    let prior = vec![one, two];
+    let three = be::ok!(retitled(3, &prior, "Three"), "Ann's edit after the pause")?;
+    be::ok!(edit(&state, page.id, ann, &three, "Three").await, "the third edit is stored")?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": page.id.0.to_string()}))
+            .await,
+        "the list answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "two of them")?;
+    be::eq!(versions.len(), 2, "the pause cut the three edits into two versions")?;
+    let newest = be::some!(versions.first(), "the newest version stands")?;
+    let older = be::some!(versions.get(1), "the older version stands")?;
+
+    be::eq!(number(newest, "seq")?, 3, "the newest version is named by its last edit")?;
+    be::eq!(number(newest, "first_seq")?, 3, "and its one edit is also its first")?;
+    be::eq!(author_names(newest)?.as_slice(), ["Member Ann"], "the newest run has one author")?;
+    be::eq!(number(older, "seq")?, 2, "the older run ends where the pause fell")?;
+    be::eq!(number(older, "first_seq")?, 1, "and starts at the page's first edit")?;
+    be::eq!(author_names(older)?.as_slice(), ["Member Ann", "Member Bob"], "both names, in the order they entered")?;
+
+    for field in ["started_at", "ended_at"] {
+        let told = be::some!(older.get(field).and_then(Value::as_str), "the version answers `{field}`: {older}")?;
+        be::sure!(told.ends_with('Z') && told.contains('.'), "`{told}` is ISO-8601 UTC to the millisecond")?;
+    }
+    for field in ["restored_from", "name", "named_by", "named_at", "next"] {
+        be::sure!(data.get(field).is_none() && newest.get(field).is_none(), "`{field}` is absent on a plain run")?;
+    }
+    Ok(())
+}
+
+/// A named version carries its name on the wire: the text, who gave it, and when — the three the index
+/// stores together.
+///
+/// Mutation this catches: the name fields not mapped — the panel would show every version as unnamed.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_list_carries_names() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Ann").await, "the author")?;
+    let bob = be::ok!(member(pool, "Bob").await, "the namer")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "Draft"), "the one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "Draft").await, "and it is stored")?;
+    sqlx::query(
+        "UPDATE versions SET name = 'Draft', named_by = $2, named_at = now(), closed = true WHERE page_id = $1",
+    )
+    .bind(page.id.0)
+    .bind(bob.0)
+    .execute(pool)
+    .await?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": page.id.0.to_string()}))
+            .await,
+        "the list answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "one of them")?;
+    be::eq!(versions.len(), 1, "the page's edits stand as one version")?;
+    let only = be::some!(versions.first(), "the version stands")?;
+    let named = be::some!(only.get("name").and_then(Value::as_str), "the version answers its name: {only}")?;
+    be::eq!(named, "Draft", "and the name is the one it was given")?;
+    let by = be::some!(only.get("named_by"), "the version answers who named it: {only}")?;
+    let by_name = be::some!(by.get("name").and_then(Value::as_str), "and by name: {by}")?;
+    be::eq!(by_name, "Member Bob", "the namer is the member the index names")?;
+    let at = be::some!(only.get("named_at").and_then(Value::as_str), "and when: {only}")?;
+    be::sure!(at.ends_with('Z'), "`{at}` is told in UTC")?;
+    Ok(())
+}
+
+/// Fifty to an answer, no more: a history of fifty-two versions answers the newest fifty and a `next` to
+/// read on from; the older rest answer with the last two and no `next` — the walk ends where the page's
+/// first edit stands. A cut that leaves exactly fifty answers them all, and no `next`.
+///
+/// Mutation this catches: `next` off by one; the fifty-first version leaking into the answer; `next` set on
+/// the last page, or on a full answer that is the last (`>` read as `>=`).
+#[tokio::test]
+#[ignore = "database"]
+async fn the_list_pages_by_fifty() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Paged-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    // Fifty-two one-edit versions stand straight in the index: the list reads the index, not the edits.
+    sqlx::query(
+        "INSERT INTO versions (page_id, first_seq, last_seq, first_at, last_at, authors) \
+         SELECT $1, n, n, now(), now(), ARRAY[$2::uuid] FROM generate_series(1, 52) n",
+    )
+    .bind(page.id.0)
+    .bind(ann.0)
+    .execute(pool)
+    .await?;
+    let id = page.id.0.to_string();
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id.clone()})).await,
+        "the first answer arrives",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "of them")?;
+    be::eq!(versions.len(), 50, "an answer carries fifty at most")?;
+    let mut seqs: Vec<i64> = Vec::new();
+    for version in &versions {
+        seqs.push(be::ok!(number(version, "seq"), "a version answers its number")?);
+    }
+    let newest: Vec<i64> = (3..=52).rev().collect();
+    be::eq!(seqs.as_slice(), newest.as_slice(), "the first answer holds 52 down to 3, newest first")?;
+    be::eq!(number(&data, "next")?, 3, "and hands the `before` that reads on from 3")?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id.clone(), "before": 3}))
+            .await,
+        "the older page arrives",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "of them")?;
+    let mut rest: Vec<i64> = Vec::new();
+    for version in &versions {
+        rest.push(be::ok!(number(version, "seq"), "a version answers its number")?);
+    }
+    be::eq!(rest.as_slice(), [2, 1].as_slice(), "the rest answer 2 and 1")?;
+    be::sure!(data.get("next").is_none(), "the last page carries no `next`")?;
+
+    // Exactly fifty older than the cut: a full answer that is also the last one.
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id, "before": 51})).await,
+        "the page of exactly fifty arrives",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "of them")?;
+    be::eq!(versions.len(), 50, "fifty versions stand before 51")?;
+    be::sure!(data.get("next").is_none(), "and a full last page carries no `next` either")?;
+    Ok(())
+}
+
+/// A page in the trash reads its history whole — the list answers its versions, and the get answers the page
+/// at an edit — because the trash links straight to what it holds (D-012).
+///
+/// Mutation this catches: a standing check copied onto the reads — a trashed page's panel would answer
+/// `page_trashed` while the trash itself still links to it.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_trashed_page_reads_its_history() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Trashed-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "Kept"), "its one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "Kept").await, "and it is stored")?;
+    be::ok!(pages::trash(pool, page.id, ann).await, "the page goes to the trash")?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": page.id.0.to_string()}))
+            .await,
+        "the list reads the trashed page",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "of them")?;
+    be::eq!(versions.len(), 1, "the trashed page answers its one version")?;
+    let only = be::some!(versions.first(), "the version stands")?;
+    be::eq!(number(only, "seq")?, 1, "standing at the page's first edit")?;
+
+    let (_, answer) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/version/get",
+            Some(token.as_str()),
+            json!({"id": page.id.0.to_string(), "seq": 1}),
+        )
+        .await,
+        "the get reads the trashed page",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its document")?;
+    let update = be::some!(data.get("update").and_then(Value::as_str), "the answer carries the page: {data}")?;
+    let bytes = be::ok!(STANDARD.decode(update), "the update is base64 (standard)")?;
+    let title = be::ok!(title_of(&bytes), "and the update holds the page")?;
+    be::eq!(title.as_str(), "Kept", "the trashed page reads as it stood")?;
+    Ok(())
+}
+
+/// The page at an edit is the page right after that edit — not before it, not at the head: edits "One" and
+/// "Two" answer their own titles at one and two, and the answer echoes the number it read at. The update
+/// is base64 with the standard alphabet and padding.
+///
+/// Mutation this catches: the page read through `seq - 1` (every version shows its predecessor) or at the
+/// head (every version shows the newest page); a non-standard base64 alphabet the browser could not load.
+#[tokio::test]
+#[ignore = "database"]
+async fn get_answers_the_page_at_each_edit() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "At-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "the first edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let two = be::ok!(retitled(2, std::slice::from_ref(&one), "Two"), "the second edit")?;
+    be::ok!(edit(&state, page.id, ann, &two, "Two").await, "and it is stored")?;
+
+    for (seq, want) in [(1, "One"), (2, "Two")] {
+        let (_, answer) = be::ok!(
+            call(
+                &state,
+                "/v1/api/pages/page/version/get",
+                Some(token.as_str()),
+                json!({"id": page.id.0.to_string(), "seq": seq}),
+            )
+            .await,
+            "the get answers at {seq}",
+        )?;
+        let data = be::ok!(data_of(&answer), "and its document")?;
+        be::eq!(number(&data, "seq")?, seq, "the answer echoes the edit it read at")?;
+        let update = be::some!(data.get("update").and_then(Value::as_str), "the answer carries the page: {data}")?;
+        let bytes = be::ok!(STANDARD.decode(update), "the update is base64 (standard) at {seq}")?;
+        let title = be::ok!(title_of(&bytes), "and the update holds a page at {seq}")?;
+        be::eq!(title.as_str(), want, "the page reads right after edit {seq}")?;
+    }
+    Ok(())
+}
+
+/// Edit numbers the page's history does not hold — below its first edit, past its newest — and a page that
+/// does not exist at all are all `not_found`; none of them answers an empty document a panel would open
+/// blank.
+///
+/// Mutation this catches: the `None` from `load_through` answered as an empty document — a blank page where
+/// the history says there should be one.
+#[tokio::test]
+#[ignore = "database"]
+async fn get_names_numbers_the_history_lacks() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Lack-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "its one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let two = be::ok!(retitled(2, std::slice::from_ref(&one), "Two"), "a second edit")?;
+    be::ok!(edit(&state, page.id, ann, &two, "Two").await, "and it is stored")?;
+
+    let id = page.id.0.to_string();
+    let nowhere = PageId::generate().0.to_string();
+    for (who, seq) in [(id.as_str(), 0), (id.as_str(), 3), (nowhere.as_str(), 1)] {
+        let (_, envelope) = be::ok!(
+            call(&state, "/v1/api/pages/page/version/get", Some(token.as_str()), json!({"id": who, "seq": seq})).await,
+            "the get answers",
+        )?;
+        be::eq!(code_of(&envelope)?.as_str(), "not_found", "edit {seq} of {who} is no page the history holds")?;
+    }
+    Ok(())
+}

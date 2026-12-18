@@ -16,7 +16,7 @@ use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
 /// The router state riding a real test database; the provider is configured but never asked.
-fn state_on(pool: &PgPool) -> erris::Result<State> {
+pub(crate) fn state_on(pool: &PgPool) -> erris::Result<State> {
     let provider = oidc::Provider::configure(oidc::OidcConfig {
         issuer: "http://127.0.0.1:1/oidc".to_string(),
         client_id: "titus".to_string(),
@@ -41,7 +41,7 @@ fn state_on(pool: &PgPool) -> erris::Result<State> {
 const ISSUER: &str = "http://issuer.test";
 
 /// A signed-in account with a known name.
-async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
+pub(crate) async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
     let profile = Profile {
         subject: subject.to_string(),
         email: Some(format!("{subject}@example")),
@@ -54,7 +54,12 @@ async fn member(pool: &PgPool, subject: &str) -> erris::Result<UserId> {
 
 /// One call to the API: `POST` the body to `path`, as `token`'s member or as an anonymous browser, and read
 /// the answer back as status plus parsed envelope.
-async fn call(state: &State, path: &str, token: Option<&str>, body: Value) -> erris::Result<(StatusCode, Value)> {
+pub(crate) async fn call(
+    state: &State,
+    path: &str,
+    token: Option<&str>,
+    body: Value,
+) -> erris::Result<(StatusCode, Value)> {
     let mut builder = Request::builder().method("POST").uri(path).header(header::CONTENT_TYPE, "application/json");
     if let Some(token) = token {
         builder = builder.header(header::COOKIE, format!("titus_session={token}"));
@@ -69,7 +74,7 @@ async fn call(state: &State, path: &str, token: Option<&str>, body: Value) -> er
 }
 
 /// The `data` of a success envelope, or a refusal naming what the envelope actually carried.
-fn data_of(envelope: &Value) -> erris::Result<Value> {
+pub(crate) fn data_of(envelope: &Value) -> erris::Result<Value> {
     let data = envelope.get("data");
     be::some!(data.cloned(), "a success envelope carries `data`, and only one: {envelope}")
 }
@@ -87,7 +92,7 @@ fn text(page: &Value, field: &str) -> String {
 }
 
 /// The code of a failure envelope's first error.
-fn code_of(envelope: &Value) -> erris::Result<String> {
+pub(crate) fn code_of(envelope: &Value) -> erris::Result<String> {
     let code = envelope
         .get("errors")
         .and_then(Value::as_array)
