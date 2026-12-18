@@ -15,7 +15,7 @@ use tokio::task::yield_now;
 use tokio::time::{Duration, timeout};
 use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
-use yrs::{Doc, GetString, ReadTxn, StateVector, Text, TextRef, Transact, Update};
+use yrs::{Any, Doc, GetString, Map, ReadTxn, StateVector, Text, TextRef, Transact, Update};
 
 /// Long enough that only a broken promise (or a paused clock with nothing else to run) reaches it.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -1517,5 +1517,87 @@ async fn an_edit_to_the_title_stores_its_copy_and_other_edits_store_none() -> er
     let titles = f.journal.titles(f.page);
     let want = vec![Some("Hi there".to_owned()), None, Some(String::new())];
     be::eq!(&titles, &want, "an emptied title appends with an empty copy")?;
+    Ok(())
+}
+
+/// The document's `page.icon` is the page's icon: an edit into that key takes its copy for the tree along to
+/// the journal, an edit into any other root takes none, and a mark the tree cannot show (over 64 bytes) is a
+/// change the document keeps and the tree goes without. Catches the icon never read (always `None`, the tree
+/// shows no icon ever), the read done always (`Some` on a body edit rewrites the tree row), and the copy
+/// skipped (an over-long icon reaching the tree).
+#[tokio::test(start_paused = true)]
+async fn an_edit_to_the_icon_stores_its_copy() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+
+    // A client names the icon the way the editor does: a string under `icon` of the root map `page`. The
+    // copy the tree gets trims (D-021) — `" 🌿 "` rides as `"🌿"`.
+    let typer = Doc::with_client_id(11);
+    let page = typer.get_or_insert_map("page");
+    let set = {
+        let mut txn = typer.transact_mut();
+        page.insert(&mut txn, "icon", " 🌿 ");
+        txn.encode_update_v1()
+    };
+    let took = a.edit(set).await;
+    be::sure!(took.is_ok(), "the room takes the icon edit")?;
+    let icons = f.journal.icons(f.page);
+    let want = vec![Some(Some("🌿".to_owned()))];
+    be::eq!(&icons, &want, "the icon edit appends with the tree's copy of it")?;
+
+    // An edit into another root — any body text — changes no icon and carries no copy.
+    let actor = Actor::new(12);
+    let took = a.edit(actor.typed("body")).await;
+    be::sure!(took.is_ok(), "the room takes a body edit too")?;
+    let icons = f.journal.icons(f.page);
+    let want = vec![Some(Some("🌿".to_owned())), None];
+    be::eq!(&icons, &want, "an edit that touches no icon appends with None")?;
+
+    // Removing the key is a change too: the tree's copy becomes none, not left as it was.
+    let erased = {
+        let mut txn = typer.transact_mut();
+        page.remove(&mut txn, "icon");
+        txn.encode_update_v1()
+    };
+    let took = a.edit(erased).await;
+    be::sure!(took.is_ok(), "the room takes the removing edit")?;
+
+    // A mark of 65 bytes stands in the document but is past the 64 bytes the tree keeps: the change rides,
+    // its copy is none.
+    let over_long = "x".repeat(65);
+    let long = {
+        let mut txn = typer.transact_mut();
+        page.insert(&mut txn, "icon", over_long);
+        txn.encode_update_v1()
+    };
+    let took = a.edit(long).await;
+    be::sure!(took.is_ok(), "the room takes the over-long edit")?;
+    let icons = f.journal.icons(f.page);
+    let want = vec![Some(Some("🌿".to_owned())), None, Some(None), Some(None)];
+    be::eq!(&icons, &want, "a removed icon and an over-long mark both append with Some(None)")?;
+    Ok(())
+}
+
+/// An icon that is not a string is no icon: setting a number under the icon key changes no icon the tree can
+/// show, so the edit carries no copy. Catches a non-string value read as an icon.
+#[tokio::test(start_paused = true)]
+async fn an_icon_that_is_not_a_string_is_no_icon() -> erris::Result<()> {
+    let f = fixture();
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+
+    let typer = Doc::with_client_id(11);
+    let page = typer.get_or_insert_map("page");
+    let set = {
+        let mut txn = typer.transact_mut();
+        page.insert(&mut txn, "icon", Any::from(5));
+        txn.encode_update_v1()
+    };
+    let took = a.edit(set).await;
+    be::sure!(took.is_ok(), "the room takes the edit")?;
+    let icons = f.journal.icons(f.page);
+    let want = vec![None];
+    be::eq!(&icons, &want, "a non-string icon is no icon before or after, and carries no copy")?;
     Ok(())
 }
