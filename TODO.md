@@ -79,3 +79,5 @@ removed in the commit that fixes them.
   `:fire:` becomes leaves the caret at 4 in `a 🔥`, not 3 (the ES1 brief's prose miscounted), and `pointAt`/
   `setCaret` can rest a caret between an emoji's surrogate halves, where the browser's own caret never walks.
 - frontend/src/lib/editor/media/uploads.svelte.test.ts:182: "a later start supersedes" covers only the later upload landing first; the earlier replace landing first, and two `fill` starts on one block, have no test (with the `current` check dropped the earlier replace would write its file into the block).
+- frontend/src/lib/editor/emoji-menu.ts:51: `emojiTrigger` reads "the line's start" as the whole block text's start (offidia's `o === 1` as it stands) — a `:` right after a Shift+Enter break inside one block sits mid-text and starts nothing; the menu reaches a block's first line only.
+- frontend/src/lib/editor/emoji-menu.ts:95: the rows' names, hints and nameless labels are `EMOJI_DATA`'s English words in either UI language — the ported data keeps English words only (`emoji-data.ts`'s head), so the *Эмодзи* menu lists English names.

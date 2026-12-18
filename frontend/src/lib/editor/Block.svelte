@@ -26,7 +26,9 @@
 	`assist.ts` after the write: a markdown line start (`# `, `- `, `---` …) converts the block and
 	`->`-style pairs rewrite what was just typed. Every key that changes the page is one undo step.
 	A `/` typed anywhere in a text block opens the slash menu (`slash.ts`), which then takes the block's input
-	and keys; block selection and the other menus come later. The block wears its colour as offidia does:
+	and keys; a `:` typed at the line's start or after a space starts the emoji menu listening (`emoji-menu.ts`),
+	which shows once the half-typed name matches and takes the input and keys as the slash menu does; block
+	selection and the other menus come later. The block wears its colour as offidia does:
 	`data-fg` and `--tc` paint its text, `data-bg` and `--bgc` a rounded ground behind the row.
 
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
@@ -46,6 +48,7 @@
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 	import { openLangMenu } from './code-lang';
 	import { blockColor } from './color';
+	import { closeEmojiIn, emojiTrigger, updateEmojiMenu } from './emoji-menu';
 	import { blockKeydown } from './keys';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
@@ -200,12 +203,14 @@
 	const stopObserve = model.observe((changed, origin) => {
 		if (!changed.has(id)) return;
 		if (origin === LOCAL && selfEdit) return;
-		// A change from elsewhere moves the text under the menu's `/`.
+		// A change from elsewhere moves the text under the menu's `/` or `:`.
 		closeSlashIn(id);
+		closeEmojiIn(id);
 		syncContent();
 	});
 	onDestroy(stopObserve);
 	onDestroy(() => closeSlashIn(id));
+	onDestroy(() => closeEmojiIn(id));
 
 	/** The caret as a model offset: code counts each newline as the character it is stored as. */
 	function caretAt(node: HTMLElement): number {
@@ -278,6 +283,12 @@
 			if (!input.isComposing) verifyShown();
 			return;
 		}
+		// A shown emoji menu takes every input the same way (`emoji-menu.ts`).
+		const emojiOpen = updateEmojiMenu(input.isComposing);
+		if (emojiOpen) {
+			if (!input.isComposing) verifyShown();
+			return;
+		}
 		// Typed a character into a text block, not mid-composition: the markdown line start and the
 		// auto-replace get the first say (`assist.ts`). When one changed the page its own step stored
 		// what the DOM now shows, so the check below has nothing to add.
@@ -290,6 +301,7 @@
 				const changed = afterTextInput({ model, undo, nav, id, el: node }, input.data ?? '');
 				if (changed) return;
 				if (input.data === '/') slashTrigger({ model, undo, nav, id, el: node });
+				if (input.data === ':') emojiTrigger({ model, undo, nav, id, el: node });
 			}
 		}
 		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.

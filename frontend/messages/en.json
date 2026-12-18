@@ -153,6 +153,7 @@
 	"emoji_cat_objects": "Objects",
 	"emoji_cat_symbols": "Symbols",
 	"emoji_cat_flags": "Flags",
+	"emoji_menu_section": "Emoji",
 
 	"media_size_b": "{n} B",
 	"media_size_kb": "{n} KB",
