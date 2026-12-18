@@ -1,6 +1,6 @@
 // The node project: the tree's plain functions, no DOM, no wire.
 import { describe, expect, it } from 'vitest';
-import { ancestorIds, lastChildId, subtreeIds, treeRows } from './page-tree';
+import { ancestorIds, lastChildId, moveTargets, siblingPlace, subtreeIds, treeRows } from './page-tree';
 import type { TreePage } from './page-tree';
 
 /** One page of a made-up tree; the title and icon are the rows' business, not the walk's. */
@@ -110,5 +110,58 @@ describe('lastChildId', () => {
 		// is told to stand after a page that is not its sibling at all.
 		expect(lastChildId(forest, 'g1')).toBeNull();
 		expect(lastChildId([], null)).toBeNull();
+	});
+});
+
+describe('siblingPlace', () => {
+	// `a`, `b` and `c` stand under `p` in that order.
+	const three: TreePage[] = [page('p'), page('a', 'p'), page('b', 'p'), page('c', 'p')];
+
+	it('up takes the place the previous sibling stood in', () => {
+		// Mutation: `afterId` names the sibling itself instead of the one before it — the page lands
+		// where it stood (or after its neighbour), and *Move up* moves nothing or two steps.
+		expect(siblingPlace(three, 'b', -1)).toEqual({ parentId: 'p', afterId: null });
+		expect(siblingPlace(three, 'c', -1)).toEqual({ parentId: 'p', afterId: 'a' });
+	});
+
+	it('down lands after the next sibling', () => {
+		// Mutation: `afterId` skips the neighbour and names the sibling after it — *Move down* jumps
+		// two places, or the current neighbour answers and the page stands still.
+		expect(siblingPlace(three, 'a', 1)).toEqual({ parentId: 'p', afterId: 'b' });
+		expect(siblingPlace(three, 'b', 1)).toEqual({ parentId: 'p', afterId: 'c' });
+	});
+
+	it('answers null for the first going up, the last going down, and an unknown page', () => {
+		// Mutation: the edge answers run off the row — `siblings[-1]` or an out-of-range index invents
+		// an `afterId` (or throws), and a menu row disabled-check never sees null.
+		expect(siblingPlace(three, 'a', -1)).toBeNull();
+		expect(siblingPlace(three, 'c', 1)).toBeNull();
+		expect(siblingPlace(three, 'nobody', -1)).toBeNull();
+		expect(siblingPlace(three, 'nobody', 1)).toBeNull();
+	});
+
+	it('keeps a nested page under its own parent', () => {
+		// Mutation: `parentId` is taken from the sibling rather than the page — the move would pull the
+		// page out to another parent while it only meant to trade places beside its siblings.
+		expect(siblingPlace(forest, 'k2', -1)).toEqual({ parentId: 't1', afterId: null });
+		expect(siblingPlace(forest, 'g1', 1)).toBeNull();
+		expect(siblingPlace(forest, 'g1', -1)).toBeNull();
+		expect(siblingPlace(forest, 't2', -1)).toEqual({ parentId: null, afterId: null });
+	});
+});
+
+describe('moveTargets', () => {
+	it('leaves out the page and every descendant, and keeps the rest in the order given', () => {
+		// Mutation: only the page itself is left out — the picker would offer to move a page under its
+		// own child (the server refuses, and the row says only *Could not move*); or the filter
+		// reorders what remains, so the picker no longer reads like the tree.
+		expect(moveTargets(forest, 'k1').map((one) => one.id)).toEqual(['t1', 'k2', 't2', 'orph']);
+		expect(moveTargets(forest, 't1').map((one) => one.id)).toEqual(['t2', 'orph']);
+	});
+
+	it('answers every other page for a leaf', () => {
+		// Mutation: the subtree of a page with no children is taken to be empty — the page itself
+		// would stand in its own picker.
+		expect(moveTargets(forest, 'g1').map((one) => one.id)).toEqual(['t1', 'k1', 'k2', 't2', 'orph']);
 	});
 });

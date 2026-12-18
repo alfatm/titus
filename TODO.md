@@ -11,3 +11,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/slash.ts:153, 201: the callers' `moves` wiring (`nav.ops !== null`) is pinned by no test —
   the svelte tests call `slashEntries` directly and the browser tests mount with ops; hard-coding `moves` true at a
   caller passes every test (false is caught by the browser move test).
+- frontend/src/lib/shell/PageTree.svelte:195,253: the menu's places and the *Move to…* picker are built when the menu
+  opens and sent when a row is picked — a sibling moved or trashed by another member in between sends the place the
+  row meant then (the server places it, refusal only when the ids are gone).
