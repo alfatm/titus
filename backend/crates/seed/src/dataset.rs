@@ -237,7 +237,8 @@ fn validate(demo: &Demo) -> erris::Result<()> {
     let pages: Vec<&OffidiaPage> = demo.pages.iter().chain(demo.trash.iter().flat_map(|entry| &entry.pages)).collect();
     let mut ids: HashSet<&str> = HashSet::with_capacity(pages.len());
     for page in &pages {
-        if !ids.insert(page.id.as_str()) {
+        let fresh = ids.insert(page.id.as_str());
+        if !fresh {
             return Err(erris::report!("page id `{}` stands twice: the seed keys one Titus page by it", page.id));
         }
     }

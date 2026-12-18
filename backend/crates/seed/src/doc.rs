@@ -135,6 +135,9 @@ pub fn convert(block: &Block, reading: &Reading<'_>) -> erris::Result<Converted>
             // A file's name is lettering, and offidia translates it with the block.
             ("name", Some(value)) => text_of(value).map(|name| Any::from(translate(reading.english, id, name))),
             ("src", Some(value)) => text_of(value).and_then(|src| reading.source(src)).map(Any::from),
+            // A picture offidia keeps among its assets is no mark Titus's icon slot can show: no icon, so a
+            // callout falls back to its light bulb below.
+            ("icon", Some(value)) => text_of(value).filter(|icon| !icon.starts_with(ASSET)).map(Any::from),
             (_, Some(value)) => keep(value, shape),
             (_, None) => None,
         };
@@ -145,7 +148,7 @@ pub fn convert(block: &Block, reading: &Reading<'_>) -> erris::Result<Converted>
     }
     // What `createBlock` does: the light bulb for a callout made without an icon, and no icon for any other
     // type that was not given one.
-    let iconless_callout = kind == "callout" && text(block, "icon").is_none();
+    let iconless_callout = kind == "callout" && !fields.iter().any(|(key, _)| key == "icon");
     if iconless_callout {
         fields.push(("icon".to_string(), Any::from(CALLOUT_DEFAULT_ICON)));
     }

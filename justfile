@@ -66,9 +66,8 @@ test-s3-up:
 test-s3-down:
     docker compose --profile test rm -f -s s3-test s3-test-init
 
-# Fill the development database with the demo workspace (dev and dev2, a page tree with content); a second run changes nothing.
+# Fill the development database with offidia's demo (dev and dev2, its pages in English); a second run changes nothing. It applies no schema: `just dev` or `just db-reset` does, and the seed refuses a database with pending migrations.
 seed: services-up
-    cargo run -q -p server -- migrate up
     cargo run -q -p seed
 
 # Start the development database and wait until its healthcheck answers.

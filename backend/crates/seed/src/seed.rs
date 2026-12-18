@@ -97,8 +97,12 @@ pub fn ensure_local(url: &str) -> erris::Result<()> {
     // sqlx dials `hostaddr` — the URL's query or `PGHOSTADDR` — whenever it is set, and `get_host` shows
     // neither, so the address a connect would actually open is read off the options' own URL, which carries
     // both. Whatever it is, it has to be this machine's own.
-    let dialled =
-        options.to_url_lossy().query_pairs().find(|(key, _)| key == "hostaddr").map(|(_key, value)| value.to_string());
+    let dialled = options
+        .to_url_lossy()
+        .query_pairs()
+        .filter(|(key, _)| key == "hostaddr")
+        .last()
+        .map(|(_key, value)| value.to_string());
     let host = options.get_host().to_string();
     let name = dialled.as_ref().unwrap_or(&host);
     let local = match &dialled {
@@ -173,15 +177,7 @@ pub async fn run<J: Journal>(
         let row = pages::create(pool, author, parent, after).await?;
         last_in_row.insert(parent, row.id);
         ids.insert(page.id.clone(), row.id);
-        match page.icon.as_deref() {
-            // A page marked with a picture rather than a mark: Titus's icon slot holds a mark, so the
-            // reference is left out and counted.
-            Some(icon) if icon.starts_with(dataset::ASSET) => outcome.icons = outcome.icons.saturating_add(1),
-            // Offidia's page marks are emoji, and they fit the slot as they stand. One that does not fit is
-            // the tree's refusal, and the run stops on it rather than seeding a page without its mark.
-            Some(icon) => pages::set_icon(pool, row.id, Some(icon)).await?,
-            None => {}
-        }
+        mark(pool, row.id, page, &mut outcome).await?;
         made.push(Written { page, id: row.id, author });
     }
 
@@ -209,6 +205,7 @@ pub async fn run<J: Journal>(
             let row = pages::create(pool, author, parent, after).await?;
             last_in_row.insert(parent, row.id);
             ids.insert(page.id.clone(), row.id);
+            mark(pool, row.id, page, &mut outcome).await?;
             below.push(Written { page, id: row.id, author });
         }
         // The pages of this entry are seeded now, so their ids answer a link too.
@@ -255,6 +252,20 @@ fn seeded_parent(ids: &BTreeMap<String, PageId>, parent: Option<&str>) -> erris:
 }
 
 /// One page's English title and its writable blocks, counting as it goes what it leaves out.
+/// The page's icon, as offidia marks it.
+async fn mark(pool: &PgPool, id: PageId, page: &OffidiaPage, outcome: &mut Outcome) -> erris::Result<()> {
+    match page.icon.as_deref() {
+        // A page marked with a picture rather than a mark: Titus's icon slot holds a mark, so the
+        // reference is left out and counted.
+        Some(icon) if icon.starts_with(dataset::ASSET) => outcome.icons = outcome.icons.saturating_add(1),
+        // Offidia's page marks are emoji, and they fit the slot as they stand. One that does not fit is
+        // the tree's refusal, and the run stops on it rather than seeding a page without its mark.
+        Some(icon) => pages::set_icon(pool, id, Some(icon)).await?,
+        None => {}
+    }
+    Ok(())
+}
+
 fn document_of(
     page: &OffidiaPage,
     reading: &Reading<'_>,
@@ -262,7 +273,8 @@ fn document_of(
 ) -> erris::Result<(String, Vec<BlockOut>)> {
     let mut blocks: Vec<BlockOut> = Vec::with_capacity(page.blocks.len());
     for block in &page.blocks {
-        match doc::convert(block, reading)? {
+        let converted = doc::convert(block, reading)?;
+        match converted {
             Converted::Write(block) => blocks.push(block),
             Converted::Skip(Skipped::Kind(kind)) => count(&mut outcome.blocks, kind),
             Converted::Skip(Skipped::SubPage(_)) => outcome.subpages = outcome.subpages.saturating_add(1),

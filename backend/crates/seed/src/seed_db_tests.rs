@@ -144,6 +144,8 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     be::eq!(list.len(), 1, "the trash holds one page")?;
     let marked = be::some!(list.first(), "the trash entry")?;
     be::eq!(marked.page.title.as_str(), "Old idea notes", "offidia's deleted page sits there")?;
+    // Mutation this catches: the trash pass written without the icon pass — the deleted page loses its mark.
+    be::eq!(marked.page.icon.as_deref(), Some("💭"), "with offidia's mark")?;
 
     let start = be::ok!(pages::get(pool, marker.id).await, "the marker page reads by id")?;
     let updates = be::ok!(journal.load(start.id).await, "its journal answers")?;

@@ -58,7 +58,8 @@ fn written(
     let mut blocks = Vec::with_capacity(items.len());
     for item in items {
         let map = be::some!(item.as_object(), "the test's block is a JSON object")?;
-        match doc::convert(map, &reading)? {
+        let converted = doc::convert(map, &reading)?;
+        match converted {
             Converted::Write(out) => blocks.push(out),
             Converted::Skip(skipped) => {
                 return Err(erris::report!("the test fed a block the seed skips: {skipped:?}"));
@@ -166,7 +167,8 @@ fn a_code_block_is_translated_then_escaped_as_the_editor_escapes_it() -> erris::
     let english = dictionary(&[(KOREAN, Some(ENGLISH))]);
     let assets = HashMap::new();
     let pages = BTreeMap::new();
-    let out = match read_via(&one, &english, &assets, &pages)? {
+    let converted = read_via(&one, &english, &assets, &pages)?;
+    let out = match converted {
         Converted::Write(out) => Some(out),
         Converted::Skip(_skipped) => None,
     };
@@ -203,7 +205,8 @@ fn read_via(
 #[test]
 fn a_type_titus_has_none_for_is_skipped_and_a_field_it_has_none_for_is_dropped() -> erris::Result<()> {
     let table = json!({ "id": "b-1", "type": "table", "rows": [["a"]], "hrow": true });
-    let skip = match read(table)? {
+    let converted = read(table)?;
+    let skip = match converted {
         Converted::Skip(skip) => Some(skip),
         Converted::Write(_) => None,
     };
@@ -322,7 +325,8 @@ fn a_page_block_stores_the_titus_id_of_the_page_it_names() -> erris::Result<()> 
     let field = be::some!(field, "`page` is one of the fields")?;
     be::eq!(field, Any::from(kickoff.to_string()), "the Titus id of the page offidia named")?;
     let waiting = json!({ "id": "b-2", "type": "page", "page": "p-dm-tasks" });
-    let skip = match read_via(&waiting, &no_dictionary(), &HashMap::new(), &pages)? {
+    let converted = read_via(&waiting, &no_dictionary(), &HashMap::new(), &pages)?;
+    let skip = match converted {
         Converted::Skip(skip) => Some(skip),
         Converted::Write(_) => None,
     };
@@ -337,11 +341,12 @@ fn a_page_block_stores_the_titus_id_of_the_page_it_names() -> erris::Result<()> 
 }
 
 /// A file block's name is lettering, and offidia translates it with the block; a callout made without an icon
-/// gets the light bulb `createBlock` gives it, and no other type gets an icon of its own.
+/// gets the light bulb `createBlock` gives it, and so does one marked with an offidia asset, which no icon slot
+/// shows; no other type gets an icon of its own.
 ///
 /// Mutation this catches: the name left untranslated — a Korean file name in an English page; the default
 /// dropped — the callout renders iconless where the editor always gives it one; the default spread — a
-/// paragraph carries an icon chip.
+/// paragraph carries an icon chip; an `asset:` icon kept — the callout shows the reference as text.
 #[test]
 fn a_files_name_is_lettered_and_a_callouts_icon_is_the_editors_default() -> erris::Result<()> {
     const KOREAN: &str = "작업 요약.csv";
@@ -350,7 +355,8 @@ fn a_files_name_is_lettered_and_a_callouts_icon_is_the_editors_default() -> erri
         json!([
             { "id": "b-1", "type": "file", "name": KOREAN, "src": "data:csv", "size": 220 },
             { "id": "b-2", "type": "callout", "html": "note" },
-            { "id": "b-3", "type": "p", "html": "line" }
+            { "id": "b-3", "type": "p", "html": "line" },
+            { "id": "b-4", "type": "callout", "html": "brand", "icon": "asset:emoji-offidia" }
         ]),
         &english,
         &HashMap::new(),
@@ -367,6 +373,7 @@ fn a_files_name_is_lettered_and_a_callouts_icon_is_the_editors_default() -> erri
     be::sure!(matches!(size, Number::Int(220)), "a whole number, written as one: {size:?}")?;
     be::eq!(field_of("b-2", "icon")?.as_deref(), Some("💡"), "the light bulb for the callout")?;
     be::eq!(field_of("b-3", "icon")?, None, "and none for the paragraph")?;
+    be::eq!(field_of("b-4", "icon")?.as_deref(), Some("💡"), "an asset is no mark: the light bulb instead")?;
     Ok(())
 }
 
