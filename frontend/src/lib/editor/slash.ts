@@ -37,11 +37,12 @@ import { caretOffset } from './caret';
 import { colorSection } from './color';
 import { ADVANCED_ITEMS, BASIC_ITEMS, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
+import { openMoveTo } from './move-to';
 
 export type { SlashKind } from './kinds';
 
 /** The block actions the slash menu offers (owner C6 b). */
-export type SlashAction = 'duplicate' | 'delete' | 'turn';
+export type SlashAction = 'duplicate' | 'delete' | 'moveto' | 'turn';
 
 /** One row of the slash menu, whatever it does: a block type here; a colour (L2c) or a block action (lane 3). */
 export interface SlashRow {
@@ -120,15 +121,16 @@ export function slashMenu(query: string, sections: readonly SlashSection[]): Men
 }
 
 /** The slash menu's entries for `query`: the block rows, the colour rows and the block actions
- * (Duplicate, Delete, Turn into); `pick` runs for a chosen block row, `paint` for a chosen colour row,
- * `act` for a chosen action row. */
+ * (Duplicate, Delete, Turn into, and *Move to* after Delete when `moves`); `pick` runs for a chosen block
+ * row, `paint` for a chosen colour row, `act` for a chosen action row. */
 export function slashEntries(
 	query: string,
 	pick: (kind: SlashKind) => void,
 	paint: (color: string) => void,
-	act: (action: SlashAction) => void
+	act: (action: SlashAction) => void,
+	moves = false
 ): MenuEntry[] {
-	return slashMenu(query, [...blockSections(pick), colorSection(paint), actionSection(act)]);
+	return slashMenu(query, [...blockSections(pick), colorSection(paint), actionSection(act, moves)]);
 }
 
 /** After a `/` typed into a rich block (`ctx.el` holds it, the caret right after it): open the slash menu,
@@ -148,13 +150,15 @@ export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 		mode: 'insert'
 	};
 	const anchor = caretRect() ?? ctx.el.getBoundingClientRect();
+	const moves = state.assist.nav.ops !== null;
 	openMenu(
 		anchor,
 		slashEntries(
 			'',
 			(kind) => applySlash(kind, state),
 			(color) => paintSlash(color, state),
-			(action) => actSlash(action, state)
+			(action) => actSlash(action, state),
+			moves
 		),
 		{
 			keyboard: true,
@@ -194,11 +198,13 @@ export function updateSlash(): boolean {
 		return true;
 	}
 	state.query = query;
+	const moves = state.assist.nav.ops !== null;
 	const entries = slashEntries(
 		query,
 		(kind) => applySlash(kind, state),
 		(color) => paintSlash(color, state),
-		(action) => actSlash(action, state)
+		(action) => actSlash(action, state),
+		moves
 	);
 	const found = entries.some((entry) => !isSection(entry));
 	state.miss = found ? 0 : state.miss + 1;
@@ -227,13 +233,15 @@ function blockSections(pick: (kind: SlashKind) => void): SlashSection[] {
 	];
 }
 
-/** The *Actions* section (owner C6 b): Duplicate, Delete, Turn into. */
-function actionSection(act: (action: SlashAction) => void): SlashSection {
+/** The *Actions* section (owner C6 b): Duplicate, Delete, then *Move to* after Delete when the editor can
+ * move blocks (`moves`), then Turn into. */
+function actionSection(act: (action: SlashAction) => void, moves: boolean): SlashSection {
 	return {
 		title: m.block_section_actions(),
 		rows: [
 			{ item: actionItem('duplicate', () => act('duplicate')), words: ACTION_WORDS.duplicate },
 			{ item: actionItem('delete', () => act('delete')), words: ACTION_WORDS.delete },
+			...(moves ? [{ item: actionItem('moveto', () => act('moveto')), words: ACTION_WORDS.moveto }] : []),
 			{ item: { label: m.block_turn_into(), icon: Repeat, action: () => act('turn') }, words: ACTION_WORDS.turn }
 		]
 	};
@@ -291,11 +299,24 @@ function queryEnd(state: SlashState): number | null {
 	return intact ? end : null;
 }
 
-/** A row of *Actions*: Duplicate and Delete cut `/query` and run their plan as one step; Turn into opens its menu. */
+/** A row of *Actions*: Duplicate and Delete cut `/query` and run their plan as one step; Move to cuts
+ * `/query` as a step of its own and opens the picker over the block; Turn into opens its menu. */
 function actSlash(action: SlashAction, state: SlashState): void {
 	state.picked = true;
 	if (action === 'turn') {
 		openTurnMenu(state);
+		return;
+	}
+	if (action === 'moveto') {
+		const end = queryEnd(state);
+		if (end === null) return;
+		const { model, undo, nav, id, el } = state.assist;
+		undo.structural({ caret: { id, offset: end } }, () => {
+			rangeOf(el, state.start, end).deleteContents();
+			model.setText(id, el.innerHTML);
+		});
+		nav.focus(id, state.start);
+		openMoveTo({ model, undo, nav }, [id], { caret: { id, offset: state.start } });
 		return;
 	}
 	const end = queryEnd(state);

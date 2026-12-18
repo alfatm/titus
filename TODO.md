@@ -11,3 +11,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/keys.ts:156: Ctrl+Alt+T answers only while the caret is in a block's editable (`blockKeydown`); offidia's is a global key, so with the caret in the title, a dialog or nowhere, the chord does nothing (noted on the backlog row).
 - frontend/src/lib/editor/move-to.ts: the in-flight set names whole blocks, so a move of a block and a concurrent
   move of one of its children both run and the child lands on the target twice; the set should cover subtrees.
+- frontend/src/lib/editor/slash.ts:319: a *Move to* pick on a block whose move is already in flight cuts the `/query`
+  as its own step first, then `openMoveTo` answers nothing — the block stands cut, with no picker and no word said.
+- frontend/src/lib/editor/slash.ts:153, 201: the callers' `moves` wiring (`nav.ops !== null`) is pinned by no test —
+  the svelte tests call `slashEntries` directly and the browser tests mount with ops; hard-coding `moves` true at a
+  caller passes every test (false is caught by the browser move test).
