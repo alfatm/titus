@@ -15,28 +15,29 @@ use testkit::Database;
 use tokio::sync::Mutex;
 
 /// The store the tests control: objects in a map, the next put refused on command. It honours the trait's
-/// write-once contract: the same bytes under a standing key answer `Ok`; other bytes are refused.
+/// write-once contract: the same bytes under a standing key answer `Ok`; other bytes are refused. The upload and
+/// download routes' tests use it too.
 #[derive(Default)]
-struct MemStore {
+pub(crate) struct MemStore {
     objects: Mutex<HashMap<String, Vec<u8>>>,
     /// Set once: the next put is refused, and only it.
     fail_next_put: AtomicBool,
 }
 
 impl MemStore {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    fn refuse_next_put(&self) {
+    pub(crate) fn refuse_next_put(&self) {
         self.fail_next_put.store(true, Ordering::Release);
     }
 
-    async fn holds(&self, key: &str) -> Option<Vec<u8>> {
+    pub(crate) async fn holds(&self, key: &str) -> Option<Vec<u8>> {
         self.objects.lock().await.get(key).cloned()
     }
 
-    async fn len(&self) -> usize {
+    pub(crate) async fn len(&self) -> usize {
         self.objects.lock().await.len()
     }
 }
