@@ -21,6 +21,7 @@ import { arrowHorizontal, arrowVertical } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { afterSubtree, planDuplicate, planMove, runPlan } from './block-actions';
 import { isCommandKey, openBlockCommand } from './block-command';
+import { startLink } from './format-bar.svelte';
 import { closeSlashIn } from './slash';
 import {
 	caretAtEnd,
@@ -172,8 +173,9 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 			openBlockCommand(ctx);
 			return true;
 		}
-		// offidia :80 — a code block swallows Ctrl/Cmd+B/I/U so the browser cannot bold code.
-		if (v.type === 'code' && ['b', 'i', 'u'].includes(event.key.toLowerCase())) {
+		// offidia :80 — a code block swallows Ctrl/Cmd+B/I/U/K so the browser cannot bold code or open
+		// its own link dialog where no link can stand.
+		if (v.type === 'code' && ['b', 'i', 'k', 'u'].includes(event.key.toLowerCase())) {
 			event.preventDefault();
 			return true;
 		}
@@ -199,6 +201,14 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 			if (event.shiftKey && k === 'h') {
 				event.preventDefault();
 				toggleInline(ctx, 'mark');
+				return true;
+			}
+			// offidia's edit-keys.js:77 — Ctrl/Cmd+K asks for a link address: the bar's field, over
+			// the selection (`startLink` answers a bare caret outside a link with nothing, and the
+			// key stays prevented, as the other inline keys do).
+			if (k === 'k' && !event.shiftKey) {
+				event.preventDefault();
+				startLink({ model: ctx.model, undo: ctx.undo, nav: ctx.nav, blocks: ctx.el.closest<HTMLElement>('.blocks') });
 				return true;
 			}
 		}

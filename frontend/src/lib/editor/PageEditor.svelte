@@ -17,7 +17,9 @@
 	Beside the rows stands the gutter (`Gutter.svelte`): `+` adds a block, `⋮⋮` opens the block menu.
 	Files dragged from the desktop land on the blocks where the drop line shows, one block per file
 	(`media/drop.ts`). Over a selection floats the format bar (`FormatBar.svelte`, offidia's
-	ui-format-toolbar.js), mounted unless the editor is readonly. Left for lane E1c and after: the arrows
+	ui-format-toolbar.js), mounted unless the editor is readonly; a plain click on a link leaves the
+	caret and stands the link card under it, and Ctrl/⌘+click — a plain click in the preview — opens
+	the link (D-027, `LinkCard.svelte`). Left for lane E1c and after: the arrows
 	between blocks, the remaining Ctrl chords, inline format keys, auto-replace, Escape/Ctrl+A block
 	selection, block drag.
 
@@ -32,10 +34,12 @@
 	import Block from './Block.svelte';
 	import FormatBar from './FormatBar.svelte';
 	import Gutter from './Gutter.svelte';
+	import LinkCard from './LinkCard.svelte';
 	import PageIcon from './PageIcon.svelte';
 	import Title from './Title.svelte';
 	import { setCaret } from './caret';
 	import { isToggleAllKey, toggleAll } from './keys';
+	import { openHref } from './link';
 	import { fileDrop } from './media/drop';
 	import type { PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
@@ -230,11 +234,38 @@
 			applyRestore(undo.redo());
 		}
 	}
+
+	/** The clicked `<a>` the card stands under; null while the card hides. */
+	let cardLink = $state<HTMLAnchorElement | null>(null);
+
+	/** The link rule (D-027): a plain click on an `<a href>` inside a `.txt` of this editor leaves the
+	 * caret where the browser put it and stands the card under the link; a Ctrl/⌘+click — and, in the
+	 * read-only preview, a plain click — is prevented and opens the link at once, no card. Any other
+	 * click leaves no card standing (the card answers its own clicks and stops them here). */
+	function onPageClick(event: MouseEvent): void {
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		cardLink = null;
+		const a = target.closest<HTMLAnchorElement>('a[href]');
+		if (a === null || a.closest('.txt') === null) return;
+		const href = a.getAttribute('href') ?? '';
+		if (readonly || event.ctrlKey || event.metaKey) {
+			event.preventDefault();
+			if (href !== '') openHref(href);
+			return;
+		}
+		if (event.shiftKey) return; // extending a selection, not asking for the card
+		cardLink = a;
+	}
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="page" bind:this={root} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
+<!-- svelte-ignore a11y_click_events_have_key_events: the page catches a click on a link wherever it sits
+     (D-027); the keys of the cards and fields answer on their own window listeners. -->
+<!-- svelte-ignore a11y_no_static_element_interactions: one click listener over the page is how the link
+     rule (D-027) and the caret rule share one gate; every row keeps its own keys. -->
+<div class="page" bind:this={root} onclick={onPageClick} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} />
 		<Title {model} {undo} {readonly} diff={titleDiff} />
@@ -249,6 +280,7 @@
 	</div>
 	{#if !readonly}
 		<FormatBar {model} {undo} {nav} blocks={blocksEl} />
+		<LinkCard {model} {undo} {nav} blocks={blocksEl} link={cardLink} onclose={() => (cardLink = null)} />
 	{/if}
 </div>
 
