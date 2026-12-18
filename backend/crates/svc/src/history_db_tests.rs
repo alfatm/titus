@@ -427,3 +427,239 @@ async fn get_names_numbers_the_history_lacks() -> erris::Result<()> {
     }
     Ok(())
 }
+
+/// The one version's name field of an answer, or a refusal naming what the answer carried instead.
+fn field_text(value: &Value, field: &str) -> erris::Result<String> {
+    let found = value.get(field).and_then(Value::as_str);
+    be::some!(found.map(str::to_owned), "the answer carries `{field}` as text: {value}")
+}
+
+/// `version/name/set` answers the named version whole: the padded, broken name arrives folded and trimmed
+/// as a title's copy is, with the caller as its namer and the moment told in UTC — and `version/list` shows
+/// the same version carrying the same name.
+///
+/// Mutation this catches: the fold skipped — the panel shows a name with padding or a break in it; the list
+/// not reading the name — the named version reads unnamed everywhere else.
+#[tokio::test]
+#[ignore = "database"]
+async fn set_name_answers_the_named_version() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Named-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "its one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let id = page.id.0.to_string();
+
+    let (_, answer) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/version/name/set",
+            Some(token.as_str()),
+            json!({"id": id.clone(), "seq": 1, "name": " Sent\nto client "}),
+        )
+        .await,
+        "the name answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and the named version")?;
+    be::eq!(field_text(&data, "name")?.as_str(), "Sent to client", "the name arrives folded and trimmed")?;
+    let by = be::some!(data.get("named_by"), "the version answers who named it: {data}")?;
+    be::eq!(field_text(by, "name")?.as_str(), "Member Named-Ann", "the namer is the caller")?;
+    let at = field_text(&data, "named_at")?;
+    be::sure!(at.ends_with('Z'), "`{at}` is told in UTC")?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id})).await,
+        "the list answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "one of them")?;
+    let only = be::some!(versions.first(), "the version stands")?;
+    be::eq!(field_text(only, "name")?.as_str(), "Sent to client", "the list reads the name the call gave")?;
+    Ok(())
+}
+
+/// A blank name clears the version's: after "Draft" comes three spaces, and the answer — and the list —
+/// carry no name, no namer and no time.
+///
+/// Mutation this catches: a blank stored — the version keeps a name no member can see.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_blank_name_clears() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Cleared-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "its one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let id = page.id.0.to_string();
+
+    let (_, answer) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/version/name/set",
+            Some(token.as_str()),
+            json!({"id": id.clone(), "seq": 1, "name": "Draft"}),
+        )
+        .await,
+        "the name answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and the named version")?;
+    be::eq!(field_text(&data, "name")?.as_str(), "Draft", "the version stands named")?;
+
+    let (_, answer) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/version/name/set",
+            Some(token.as_str()),
+            json!({"id": id.clone(), "seq": 1, "name": "   "}),
+        )
+        .await,
+        "the blank name answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and the cleared version")?;
+    be::sure!(data.get("name").is_none(), "the answer carries no name: {data}")?;
+    be::sure!(data.get("named_by").is_none(), "and no namer: {data}")?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id})).await,
+        "the list answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "one of them")?;
+    let only = be::some!(versions.first(), "the version stands")?;
+    be::sure!(only.get("name").is_none(), "the list reads the version unnamed: {only}")?;
+    Ok(())
+}
+
+/// A hundred characters fit a version's name and a hundred and one are refused — counting characters, not
+/// bytes: the refused name is 202 bytes of `ё`. The version keeps the name it already had.
+///
+/// Mutation this catches: bytes counted instead of characters — a hundred `ё` refused; the limit off by one
+/// (`>=`) — a hundred refused or a hundred and one stored.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_name_past_a_hundred_characters_is_refused() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Long-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "its one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let id = page.id.0.to_string();
+
+    let hundred = "ё".repeat(100);
+    let (_, answer) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/version/name/set",
+            Some(token.as_str()),
+            json!({"id": id.clone(), "seq": 1, "name": hundred}),
+        )
+        .await,
+        "the hundred-character name answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and the named version")?;
+    be::eq!(field_text(&data, "name")?.as_str(), hundred.as_str(), "a hundred characters fit")?;
+
+    let past = "ё".repeat(101);
+    let (_, envelope) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/version/name/set",
+            Some(token.as_str()),
+            json!({"id": id.clone(), "seq": 1, "name": past}),
+        )
+        .await,
+        "the hundred-and-first character answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "version_name_too_long", "the long name is refused by name")?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id})).await,
+        "the list answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "one of them")?;
+    let only = be::some!(versions.first(), "the version stands")?;
+    be::eq!(field_text(only, "name")?.as_str(), hundred.as_str(), "and the version kept its name")?;
+    Ok(())
+}
+
+/// A name is a write: a page in the trash refuses it with `page_trashed` — not `not_found`, and not the
+/// calm answer of a page that stands — while its history still reads. A page the tree never knew, and an
+/// edit number its history lacks, are both `not_found`.
+///
+/// Mutation this catches: the standing check skipped (3a) — the trashed page named; a trashed page answered
+/// `not_found` — the caller told the page is gone while the trash still links to it.
+#[tokio::test]
+#[ignore = "database"]
+async fn naming_refuses_a_trashed_page_and_missing_numbers() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Refused-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let one = be::ok!(retitled(1, &[], "One"), "its one edit")?;
+    be::ok!(edit(&state, page.id, ann, &one, "One").await, "and it is stored")?;
+    let id = page.id.0.to_string();
+
+    let set = "/v1/api/pages/page/version/name/set";
+    let (_, envelope) = be::ok!(
+        call(&state, set, Some(token.as_str()), json!({"id": id.clone(), "seq": 9, "name": "Draft"})).await,
+        "the number the history lacks answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "edit 9 of a one-edit page names nothing")?;
+
+    be::ok!(pages::trash(pool, page.id, ann).await, "the page goes to the trash")?;
+    let (_, envelope) = be::ok!(
+        call(&state, set, Some(token.as_str()), json!({"id": id.clone(), "seq": 1, "name": "Draft"})).await,
+        "the trashed page answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "page_trashed", "a trashed page refuses the name")?;
+
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/list", Some(token.as_str()), json!({"id": id})).await,
+        "the list still reads the trashed page",
+    )?;
+    let data = be::ok!(data_of(&answer), "and its versions")?;
+    let versions = be::ok!(versions_of(&data), "one of them")?;
+    be::eq!(versions.len(), 1, "the refused name changed nothing")?;
+
+    let nowhere = PageId::generate().0.to_string();
+    let (_, envelope) = be::ok!(
+        call(&state, set, Some(token.as_str()), json!({"id": nowhere, "seq": 1, "name": "Draft"})).await,
+        "the page the tree lacks answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "a missing page names nothing")?;
+    Ok(())
+}
+
+/// `version/name/set` refuses a browser that came without a session — `401` and the guard's
+/// `unauthorized` — before the handler reads the body.
+///
+/// Mutation this catches: the operation mounted outside the service's `@auth` — any stranger could rename
+/// any page's versions.
+#[tokio::test]
+#[ignore = "database"]
+async fn set_name_refuses_a_browser_without_a_session() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let no_page = PageId::generate().0.to_string();
+    let (status, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/page/version/name/set", None, json!({"id": no_page, "seq": 1, "name": "Draft"}))
+            .await,
+        "the guard answers",
+    )?;
+    be::eq!(status, axum::http::StatusCode::UNAUTHORIZED, "the set refuses the anonymous")?;
+    be::eq!(code_of(&envelope)?.as_str(), "unauthorized", "and names the guard's code")?;
+    Ok(())
+}

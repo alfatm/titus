@@ -25,7 +25,7 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long'])
 
 /** How to make a page. */
 export const PageCreateInputSchema = z.object({
@@ -79,10 +79,21 @@ export const PageVersionListInputSchema = z.object({
   before: z.number().int().nullish(),
 })
 
+/** How to name a version. */
+export const PageVersionSetNameInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+  /** Any edit number inside the version, from 1 to the page's newest edit. */
+  seq: z.number().int(),
+  /** The name; absent or blank clears it. */
+  name: z.string().nullish(),
+})
+
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/version/get': PageVersionGetInputSchema,
   '/v1/api/pages/page/version/list': PageVersionListInputSchema,
+  '/v1/api/pages/page/version/name/set': PageVersionSetNameInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,

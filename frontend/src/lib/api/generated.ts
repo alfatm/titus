@@ -17,7 +17,7 @@
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long'
 
 /** What the install answers about itself. */
 export interface InstanceInfo {
@@ -143,6 +143,16 @@ export interface PageVersionListInput {
   id: string
   /** Only versions whose last edit comes before this edit number: the `next` of the previous answer. Absent reads the newest. */
   before?: number | null
+}
+
+/** How to name a version. */
+export interface PageVersionSetNameInput {
+  /** The page's id. */
+  id: string
+  /** Any edit number inside the version, from 1 to the page's newest edit. */
+  seq: number
+  /** The name; absent or blank clears it. */
+  name?: string | null
 }
 
 /** One answer of the version list. */
@@ -845,6 +855,9 @@ export function createHistoryServiceOperations(client: RpcClient) {
     /** The page's versions, newest first, at most fifty at a time: pass an answer's `next` as `before` to read the older ones. */
     list: (input: PageVersionListInput, options?: RpcCallOptions): globalThis.Promise<PageVersions> =>
       client.call<PageVersions>('/v1/api/pages/page/version/list', input, options),
+    /** Give the version holding edit `seq` a name, rename it, or clear its name (`name` absent or blank). Naming closes the version: the next edit opens a new one; clearing keeps it closed. The name is folded and trimmed as a title's copy is, and holds at most one hundred characters. A page in the trash is `page_trashed`: its history reads but does not change. */
+    setName: (input: PageVersionSetNameInput, options?: RpcCallOptions): globalThis.Promise<PageVersion> =>
+      client.call<PageVersion>('/v1/api/pages/page/version/name/set', input, options),
   }
 }
 
@@ -942,6 +955,7 @@ export function createApi(client: RpcClient) {
     historyservice: {
       get: (input: PageVersionGetInput) => queryKey('historyservice', 'get', input),
       list: (input: PageVersionListInput) => queryKey('historyservice', 'list', input),
+      setName: (input: PageVersionSetNameInput) => queryKey('historyservice', 'setName', input),
     },
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
@@ -975,6 +989,14 @@ export function createApi(client: RpcClient) {
         queryOptions: (input: PageVersionListInput): QueryOptionsResult<PageVersions> => ({
           queryKey: keys.historyservice.list(input),
           queryFn: ({ signal }) => ops.historyservice.list(input, { signal }),
+        }),
+      },
+      setName: {
+        call: ops.historyservice.setName,
+        queryKey: keys.historyservice.setName,
+        mutationOptions: (): MutationOptionsResult<PageVersionSetNameInput, PageVersion> => ({
+          mutationKey: ['historyservice', 'setName'],
+          mutationFn: (input: PageVersionSetNameInput) => ops.historyservice.setName(input),
         }),
       },
     },
@@ -1066,6 +1088,7 @@ export const operationKeys = {
   historyservice: {
     get: ['historyservice', 'get'] as const,
     list: ['historyservice', 'list'] as const,
+    setName: ['historyservice', 'setName'] as const,
   },
   instanceservice: {
     info: ['instanceservice', 'info'] as const,
