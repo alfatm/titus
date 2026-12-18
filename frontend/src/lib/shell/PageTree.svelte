@@ -2,10 +2,10 @@
 	@component
 	The page tree in the sidebar's middle: offidia's section head (*Pages* and its hover `+`) over one row per
 	page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its `::after` stretched over
-	the whole row), and the hover actions that add a page inside or send one to the trash. The order and
-	nesting are the server's `tree` answer; a page whose parent is absent from it is not drawn. While that
-	answer is on its way the head stands alone; one that failed names itself and offers *Try again*, and only
-	an answered empty tree says *No pages yet*.
+	the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
+	menu a right-click opens at the pointer. The order and nesting are the server's `tree` answer; a page
+	whose parent is absent from it is not drawn. While that answer is on its way the head stands alone; one
+	that failed names itself and offers *Try again*, and only an answered empty tree says *No pages yet*.
 
 	Folds are this browser's (`titus:expanded`); every arrival at a page unfolds its ancestors, offidia's
 	`expandAncestors`, so the open row stands visible again even after a fold by hand. The open page's row is
@@ -29,11 +29,13 @@
 	import { goto } from '$app/navigation';
 	import { onDestroy, untrack } from 'svelte';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { ChevronRight, FileText, Plus, Trash2 } from '@lucide/svelte';
+	import { ArrowUpRight, ChevronRight, Ellipsis, FileText, Plus, Trash2 } from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
+	import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
+	import { closeMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage, TreeRow } from './page-tree';
@@ -139,6 +141,80 @@
 		}
 		refreshTree();
 		if (openId !== null && held.has(openId)) void goto('/');
+	}
+
+	/**
+	 * The row's page menu, in offidia's order (ui-page-menu.js:20-29) — only the entries the server and
+	 * Titus support today: *Copy link* joins with the toast, the rest with lane 10.
+	 */
+	function pageMenu(target: TreePage): MenuEntry[] {
+		return [
+			{
+				label: m.tree_add_inside(),
+				icon: Plus,
+				disabled: createPage.isPending,
+				action: () => void addInside(target)
+			},
+			{
+				label: m.tree_open_new_tab(),
+				icon: ArrowUpRight,
+				action: () => window.open(`/p/${target.id}`, '_blank', 'noopener')
+			},
+			{
+				label: m.tree_move_to_trash(),
+				icon: Trash2,
+				danger: true,
+				action: () => void moveToTrash(target)
+			}
+		];
+	}
+
+	/** Which page the menu was opened for, and at which anchor; null until a menu is opened here. */
+	let menuFor: { id: string; anchor: MenuAnchor } | null = $state.raw(null);
+
+	/**
+	 * The row's `⋯` and the right-click both open the page's menu through here: the store gets the
+	 * menu, and this component remembers the page — its `⋯` stands lit while the menu is open, and
+	 * the menu closes when the page leaves the tree.
+	 */
+	function openPageMenu(anchor: MenuAnchor, target: TreePage): void {
+		menuFor = { id: target.id, anchor };
+		openMenu(anchor, pageMenu(target));
+	}
+
+	/** The row whose own menu is open now: its `⋯` says `aria-expanded="true"`. */
+	const menuRowId = $derived.by(() => {
+		const held = menuFor;
+		const anchor = menuState.anchor;
+		return held !== null &&
+			menuState.open &&
+			anchor === held.anchor &&
+			anchor instanceof Element
+			? held.id
+			: null;
+	});
+
+	// The menu must not outlive its page: when another member trashes it, its row leaves the tree and
+	// the open menu goes with it — its entries would act on a page that is gone.
+	$effect(() => {
+		const held = menuFor;
+		const anchor = menuState.anchor;
+		const here = pages.some((one) => one.id === held?.id);
+		if (held !== null && anchor === held.anchor && !here) {
+			closeMenu();
+			menuFor = null;
+		}
+	});
+
+	/** A right-click anywhere in the tree opens that row's page menu at the pointer, keeping the
+	 * browser's own away — one delegated handler, as offidia's `onSideContext` (favorites.js:63-71). */
+	function onTreeContextmenu(event: MouseEvent): void {
+		const row = rowUnder(event.target);
+		if (row === null) return;
+		const target = pages.find((one) => one.id === row.dataset.id);
+		if (target === undefined) return;
+		event.preventDefault();
+		openPageMenu({ x: event.clientX, y: event.clientY }, target);
 	}
 
 	/** The row's title: the live one while the editor holds that page, *Untitled* while nothing names it. */
@@ -360,6 +436,7 @@
 		role="presentation"
 		onpointerdown={onTreePointerDown}
 		onclickcapture={swallowClickAfterDrag}
+		oncontextmenu={onTreeContextmenu}
 	>
 		{#each rows as row (row.page.id)}
 			<div
@@ -414,11 +491,13 @@
 					</button>
 					<button
 						type="button"
-						title={m.tree_move_to_trash()}
-						aria-label={m.tree_move_to_trash()}
-						onclick={() => void moveToTrash(row.page)}
+						title={m.tree_page_menu()}
+						aria-label={m.tree_page_menu()}
+						aria-haspopup="menu"
+						aria-expanded={row.page.id === menuRowId}
+						onclick={(event) => openPageMenu(event.currentTarget as HTMLElement, row.page)}
 					>
-						<Trash2 size={16} />
+						<Ellipsis size={16} />
 					</button>
 				</span>
 			</div>
@@ -635,6 +714,13 @@
 
 	.tnode:hover .ta,
 	.tnode:focus-within .ta {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	/* While the row's own menu is open, focus sits inside the menu and `:focus-within` has let go:
+	   the `⋯` that opened it stays shown and clickable, as offidia keeps it. */
+	.tnode:has(.ta [aria-expanded='true']) .ta {
 		opacity: 1;
 		pointer-events: auto;
 	}

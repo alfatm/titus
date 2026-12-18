@@ -2,6 +2,7 @@
 @import '@ui-sdk/core/layer.css';
 @import 'tailwindcss';
 @import './styles/theme.css';
+@import './styles/popups.css';
 
 /*
  * offidia's base rules from `css/colors.css`, the ones that are not tokens. The rest of that block — `box-sizing` on

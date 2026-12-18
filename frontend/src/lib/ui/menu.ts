@@ -1,0 +1,104 @@
+/**
+ * The menu's data model, ported from offidia's `js/ui-menu.js`: the entries a menu is filled with, the
+ * sections that cut them into blocks, and the anchor it opens at. Plain TypeScript — the state that drives
+ * the one open menu lives in `menu-state.svelte.ts`, and `MenuHost.svelte` renders it.
+ */
+import type { LucideIcon } from '@lucide/svelte';
+
+/** One row of a menu (offidia ui-menu.js:90-110). */
+export interface MenuItemData {
+	label: string;
+	/** A Lucide icon, or a short text mark (an emoji, a glyph). */
+	icon?: LucideIcon | string;
+	/** The second, smaller line: a description or a shortcut such as `Ctrl+Shift+↑`. */
+	hint?: string;
+	danger?: boolean;
+	disabled?: boolean;
+	/** Shows the ✓ at the right. */
+	checked?: boolean;
+	/** Choosing the row shows these entries as a fresh menu at the same anchor, instead of running `action`. */
+	submenu?: MenuEntry[];
+	action?: () => void;
+}
+/** A heading over the rows that follow it. */
+export interface MenuSectionData {
+	section: string;
+}
+export type MenuEntry = MenuItemData | MenuSectionData;
+
+/** Where a menu opens: under an element, under a rectangle (a caret), or at a point (a right-click). */
+export type MenuAnchor = HTMLElement | DOMRectReadOnly | { x: number; y: number };
+/** The anchor as `@ui-sdk` reads it. */
+export type SdkAnchor = HTMLElement | { getBoundingClientRect: () => DOMRectReadOnly } | { x: number; y: number };
+
+export interface MenuRow {
+	item: MenuItemData;
+	/** The entry's index in the list it came from: the row's place in the opening stagger. */
+	order: number;
+}
+export interface MenuBlock {
+	/** The section heading, or null for the rows before the first section. */
+	heading: string | null;
+	/** The heading entry's index (its place in the stagger); -1 when `heading` is null. */
+	order: number;
+	rows: MenuRow[];
+}
+
+export function isSection(entry: MenuEntry): entry is MenuSectionData {
+	return 'section' in entry;
+}
+
+/**
+ * The entries cut at each section: the rows before the first section form a block with no heading (left
+ * out when there are none); a section with no rows after it still stands, as offidia draws it. `order`
+ * counts over every entry — headings and rows alike — for it is the entry's index that places it in the
+ * opening stagger.
+ */
+export function menuBlocks(entries: MenuEntry[]): MenuBlock[] {
+	const blocks: MenuBlock[] = [];
+	let current: MenuBlock | null = null;
+	entries.forEach((entry, index) => {
+		if (isSection(entry)) {
+			current = { heading: entry.section, order: index, rows: [] };
+			blocks.push(current);
+			return;
+		}
+		if (current === null) {
+			current = { heading: null, order: -1, rows: [] };
+			blocks.push(current);
+		}
+		current.rows.push({ item: entry, order: index });
+	});
+	return blocks;
+}
+
+/**
+ * A rectangle is wrapped in `getBoundingClientRect` (a `DOMRect` has `x` and `y` and would read as a point
+ * at its corner); an element and a point pass through.
+ */
+export function sdkAnchor(anchor: MenuAnchor): SdkAnchor {
+	// Discriminated by shape, not `instanceof`: the server test project has no DOM.
+	if ('getBoundingClientRect' in anchor) return anchor as HTMLElement;
+	if ('width' in anchor) {
+		const rect = anchor as DOMRectReadOnly;
+		return { getBoundingClientRect: () => rect };
+	}
+	const point = anchor as { x: number; y: number };
+	return { x: point.x, y: point.y };
+}
+
+/**
+ * offidia's `shortcutLabel` (shortcuts.js:4-10): on Apple platforms every `Ctrl+`, `Alt+`, `Shift+`
+ * becomes ⌘, ⌥, ⇧.
+ */
+export function shortcutLabel(text: string, apple: boolean): string {
+	if (!apple) return text;
+	return text.replace(/Ctrl\+/g, '⌘').replace(/Alt\+/g, '⌥').replace(/Shift\+/g, '⇧');
+}
+
+/** Whether this browser runs on a Mac, an iPhone or an iPad. */
+export function isApplePlatform(): boolean {
+	const withUserData = navigator as Navigator & { userAgentData?: { platform?: string } };
+	const platform = withUserData.userAgentData?.platform || withUserData.platform || '';
+	return /Mac|iPhone|iPad/i.test(platform);
+}

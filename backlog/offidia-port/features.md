@@ -88,12 +88,12 @@ stores every edit with its author and time, and nothing reads it back yet.
 
 ## 3. Editor menus
 
-There is no menu or popover component in Titus. Every row below is **missing**. The item-by-item behaviour is in the
+The menu kit's menu is in; every other row below is **missing**. The item-by-item behaviour is in the
 editor-keys inventory.
 
 | menu | offidia file(s) | lines | what it holds in offidia | Titus status | server? |
 |---|---|---|---|---|---|
-| menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | missing | no |
+| menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys); popover, dialog, custom select and date inputs missing | no |
 | slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the four sections below; colours when filtered | missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | missing | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | missing | Move to and Turn into page: yes (they write into another page's document) |
@@ -145,8 +145,8 @@ shown.
 | **Favorites** section: favourite pages with their sub-pages foldable; drag to reorder | favorites.js, sidebar-sections.js | 78+~40 | missing | **yes**: per-member favourites (table and API); offidia keeps them in the shared document |
 | **Recent** section: recently visited pages, per browser | nav.js, sidebar-sections.js | 73+~10 | missing | no (kept in the browser) |
 | **Pages** tree: fold, icon, title, `.on` for the open page, ancestors unfold on arrival | view-sidebar.js | 102 | done (PageTree.svelte, page-tree.ts, page-tree-folds) | done |
-| tree row hover buttons: `+` (add sub-page) and `⋯` (page menu) | view-sidebar.js | ~5 | partial: `+` done; the trash button stands where offidia's `⋯` is; no `⋯` | — |
-| right-click on any sidebar page row (Pages, Favorites, Recent) opens the same page menu | favorites.js `onSideContext` | ~10 | missing | — |
+| tree row hover buttons: `+` (add sub-page) and `⋯` (page menu) | view-sidebar.js | ~5 | done | — |
+| right-click on any sidebar page row (Pages, Favorites, Recent) opens the same page menu | favorites.js `onSideContext` | ~10 | partial: the Pages rows; Favorites and Recent do not exist yet | — |
 | drag pages in the tree (before / after / inside; drop into the body = sub-page block) | drag-sidebar.js | 141 | partial: before / after / inside done; the drop into the body waits for the sub-page block | no (`setPlace` exists) |
 | sidebar resize; peek on hover while hidden; narrow-screen mode | view-shell.js | ~90 | missing (toggle only) | no |
 
@@ -159,7 +159,7 @@ Order in edit mode:
 
 | # | item | offidia | what it does | Titus status | server? |
 |---|---|---|---|---|---|
-| 1 | Add sub-page | ui-page-menu.js `addPage` | new page as the last child, opens it | partial: the row's hover `+` does it (`create`); no menu item | no |
+| 1 | Add sub-page | ui-page-menu.js `addPage` | new page as the last child, opens it | done | no |
 | 2 | Duplicate | `duplicatePage` | copies the page with its sub-pages, right after it | missing | **yes**: copy page documents server-side |
 | 3 | Move up | `movePage(id,-1)` | swaps with the previous sibling | missing | no (`setPlace`) |
 | 4 | Move down | `movePage(id,1)` | swaps with the next sibling | missing | no (`setPlace`) |
@@ -167,11 +167,11 @@ Order in edit mode:
 | 6 | Move to | `openMovePop` | popover: search for a page; the page goes under it (last), or to the top level; not under itself or its descendants | missing | no (`setPlace`, `page_cycle`) |
 | 7 | Add to / Remove from favorites | `toggleFav` | ☆/★ | missing | yes (favourites) |
 | 8 | Copy link | `pageUrl` | copies `…#p/<id>` | missing | no |
-| 9 | Open in new tab | `window.open` | | missing | no |
+| 9 | Open in new tab | `window.open` | | done | no |
 | 10 | Export… | `openExportDialog(id)` | Markdown / HTML / PDF of the page, optionally with sub-pages | missing; v1 holds one page to Markdown only | one page: no |
 | 11 | Save as page template | trash-template-history-common.js `pageMenuTplX` | | later → catalogue | — |
 | 12 | Set as start page | `S.doc.home = id` | the page opened at start (hidden for the current start page) | missing | yes (a workspace setting) |
-| 13 | Delete (to the trash, danger) | `deletePage` | no confirmation; the trash keeps it | partial: the row's hover trash button does it (`delete`); no menu item | done |
+| 13 | Delete (to the trash, danger) | `deletePage` | no confirmation; the trash keeps it | done | done |
 
 Outside edit mode, offidia shows only items 8–10.
 

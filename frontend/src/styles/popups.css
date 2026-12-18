@@ -1,0 +1,169 @@
+/*
+ * The menu's look and motion: offidia's final cascaded values for `.menu` — the surface, section heads,
+ * rows, icon cells, marks and their states from `css/popups.css`, `css/icons.css` and `css/motion.css`
+ * (offidia stacks them; these are the values a row ends up with) — and the keyframes and staged opening of
+ * `css/motion.css`. Every colour and curve goes through the tokens of `theme.css`. `MenuHost.svelte` puts
+ * `menu` on the content, the parts inside carry `sec`, `item`, `ic`, `lb`, `mk`, and the SDK's own
+ * `data-highlighted`, `data-destructive` and `data-disabled` tell the row states apart.
+ */
+
+.menu[data-slot='menu-content'] {
+	background: var(--glass);
+	backdrop-filter: var(--glass-fx);
+	box-shadow: var(--glass-shadow);
+	border: 0;
+	border-radius: 12px;
+	min-width: 240px;
+	max-width: 320px;
+	max-height: 340px;
+	overflow: auto;
+	padding: 6px 0;
+	margin: 0;
+	font-size: 14px;
+	color: var(--fg);
+	user-select: none;
+	/* The menu grows from its opener: the SDK names the anchor's point on it. */
+	transform-origin: var(--transform-origin);
+}
+
+.menu .sec {
+	padding: 8px 14px 4px;
+	font-size: 12px;
+	color: var(--faint);
+	font-weight: 600;
+}
+
+.menu .item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	box-sizing: border-box;
+	block-size: 2.75rem;
+	padding: 4px 12px;
+	margin: 0 6px;
+	border-radius: 7px;
+	cursor: pointer;
+	outline: none;
+}
+
+.menu .item[data-highlighted] {
+	background: var(--hover);
+}
+
+.menu .item .ic {
+	width: 22px;
+	height: 22px;
+	flex: none;
+	display: grid;
+	place-items: center;
+	color: var(--muted);
+	font-size: 16px;
+}
+
+.menu .item .ic svg {
+	width: 18px;
+	height: 18px;
+}
+
+.menu .item .lb {
+	flex: 1;
+	min-width: 0;
+	line-height: 18px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.menu .item .lb small {
+	display: block;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.menu .item .mk {
+	flex: none;
+	display: grid;
+	place-items: center;
+	color: var(--fg);
+	padding-left: 6px;
+}
+
+.menu .item .mk svg {
+	width: 16px;
+	height: 16px;
+}
+
+.menu .item[data-destructive] {
+	color: var(--danger);
+}
+
+.menu .item[data-destructive] .ic {
+	color: inherit;
+}
+
+.menu .item[data-disabled] {
+	opacity: 0.45;
+	cursor: default;
+}
+
+@keyframes mo-fade {
+	from {
+		opacity: 0;
+	}
+}
+
+@keyframes mo-pop {
+	from {
+		scale: 0.94;
+	}
+}
+
+@keyframes mo-item {
+	from {
+		opacity: 0;
+		translate: 0 6px;
+	}
+}
+
+@keyframes mo-pop-out {
+	to {
+		opacity: 0;
+		scale: 0.98;
+	}
+}
+
+/* Entering and leaving (offidia motion.css): the spring pop with a quick fade, the rows rising one after
+   the next while the content wears `mo-in` (the host takes it off 520ms after each open), and the short
+   sink away, which the SDK rides to the end before it unmounts the content. */
+@media (prefers-reduced-motion: no-preference) {
+	.menu[data-slot='menu-content'] {
+		animation: mo-pop 0.44s var(--spring-pop) backwards, mo-fade 0.16s var(--ease-out) backwards;
+	}
+
+	.menu.mo-in .item,
+	.menu.mo-in .sec {
+		animation: mo-item 0.22s var(--ease-out) backwards;
+		animation-delay: calc(var(--mo-i, 0) * 22ms + 30ms);
+	}
+
+	.menu[data-slot='menu-content'][data-ending-style] {
+		animation: mo-pop-out 0.12s var(--ease-out) forwards;
+	}
+
+	/* The row's ground and colour change softly under the pointer. */
+	.menu .item {
+		transition:
+			background-color 0.12s var(--ease-out),
+			color 0.12s var(--ease-out);
+	}
+}
+
+/* Motion reduced: everything that moves only fades. */
+@media (prefers-reduced-motion: reduce) {
+	.menu[data-slot='menu-content'] {
+		animation: mo-fade 0.15s ease-out backwards;
+	}
+}

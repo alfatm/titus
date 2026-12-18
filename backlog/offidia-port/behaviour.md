@@ -460,14 +460,14 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 
 | Trigger | offidia reaction | Titus status |
 |---|---|---|
-| Open a menu | Placed under the anchor +6px, x clamped 8px from edges; flips above when it would overflow; transform-origin at the opener; scale .94→1 .44s spring + fade .16s; first open staggers rows 22ms (+30ms), rise 6px .22s; refilled menus appear at once (ui-menu.js:64-84, motion.css:77-78,120-122, motion.js:115-121) | **missing** |
-| Menu look | Glass (blur 16px, saturate 1.5), radius 12, min 240 / max 320px wide, max 340px tall scrolling; rows 2.75rem with a 28px bordered icon box, label + small hint line, ✓ at right when checked, danger rows red, section titles 12px `--faint` 600 (popups.css:2-10, motion.css:26-28) | **missing** |
-| Hover / keyboard in a menu | Active row bg `--hover` (transition .12s); mouse move sets active; ↑↓ wrap, Enter/Tab pick, Esc close; active row kept in view (ui-menu.js:103-149) | **missing** |
-| Close a menu | Outside mousedown, Esc, scroller scroll, window resize, picking; clicking the same opener again only closes it; leaves as a ghost copy scale .98 + fade .12s (events.js:36-45, ui-menu.js:6-62, motion.js:51-71, motion.css:89) | **missing** |
+| Open a menu | Placed under the anchor +6px, x clamped 8px from edges; flips above when it would overflow; transform-origin at the opener; scale .94→1 .44s spring + fade .16s; first open staggers rows 22ms (+30ms), rise 6px .22s; refilled menus appear at once (ui-menu.js:64-84, motion.css:77-78,120-122, motion.js:115-121) | **done** |
+| Menu look | Glass (blur 16px, saturate 1.5), radius 12, min 240 / max 320px wide, max 340px tall scrolling; rows 2.75rem with a 22px icon box, no border, label + small hint line, ✓ at right when checked, danger rows red, section titles 12px `--faint` 600 (popups.css:2-10, icons.css:11-18, motion.css:26-28) | **done** |
+| Hover / keyboard in a menu | Active row bg `--hover` (transition .12s); mouse move sets active; ↑↓ wrap, Enter/Tab pick, Esc close; active row kept in view (ui-menu.js:103-149) | **done** |
+| Close a menu | Outside mousedown, Esc, scroller scroll, window resize, picking; clicking the same opener again only closes it; leaves as a ghost copy scale .98 + fade .12s (events.js:36-45, ui-menu.js:6-62, motion.js:51-71, motion.css:89) | **done** — any scroll outside the menu closes it, not only the page's |
 | Popovers (`.dbpop`: rename, move to, properties) | Below the anchor, or above when below is short; max-height shrinks to fit (≥140px); focus its input; Esc and outside mousedown close (db-popovers.js:7-37, db-create.js:79) | **missing** |
 | Hover tooltip (`hoverTip`) | After 400ms: dark bubble (rgba(15,15,15,.92), 12px, max 320px) centred under the element (above if no room); pops .3s; hidden by pointerdown, keydown or wheel (ui-dialog.js:52-78, popups.css:17-19) | **missing** |
 | Native tooltips | `title` on buttons (gutter, tree actions, toolbar) | **partial** — titles on tree and shell buttons |
-| Right-click | Sidebar row → page menu at the pointer; table cell → cell colour menu; database row → row menu; custom emoji → its menu (favorites.js:64-74, block-table.js:90, db-create.js:17, emoji-custom.js:29) | **missing** |
+| Right-click | Sidebar row → page menu at the pointer; table cell → cell colour menu; database row → row menu; custom emoji → its menu (favorites.js:64-74, block-table.js:90, db-create.js:17, emoji-custom.js:29) | **partial** — sidebar Pages rows only |
 | Double-click | Image → lightbox; table/DB column resize handle → fit to content (block-image-tools.js:23, block-table.js:118, db-view-table.js:13) | **n/a** |
 | Long-press | None; touch screens (`hover:none`) show hover-only actions permanently (sidebar.css:52,80, main.css:53) | **done** for tree actions (PageTree.svelte:241-246,403-408) |
 

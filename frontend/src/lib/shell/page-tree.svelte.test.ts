@@ -10,6 +10,8 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from '#lib/api/generated';
+import { isSection } from '#lib/ui/menu';
+import type { MenuEntry } from '#lib/ui/menu';
 
 const gotoStub = vi.hoisted(() => vi.fn());
 const fetchStub = vi.hoisted(() => vi.fn());
@@ -115,6 +117,8 @@ const bodiesFor = (path: string): Array<Record<string, unknown>> =>
 		([, init]) => JSON.parse(String((init as { body: string }).body)) as Record<string, unknown>
 	);
 const stored = (): string[] => JSON.parse(localStorage.getItem('titus:expanded') ?? '[]');
+const entryLabels = (entries: MenuEntry[]): string[] =>
+	entries.map((one) => (isSection(one) ? one.section : one.label));
 
 describe('PageTree', () => {
 	// Compiling `PageTree` and the test wrapper is most of the first test's cost; a hook pays it once, with
@@ -338,19 +342,148 @@ describe('PageTree', () => {
 		expect(created[1]).toEqual({ parent_id: 't2' });
 	});
 
+	it('opens the page menu at the row’s ⋯: three entries in offidia’s order, with their actions', async () => {
+		// Mutation: the entries reordered (the menu lies about what each row will do), the `danger`
+		// flag on the wrong row (a red *Open in new tab* hiding the real risk elsewhere), a wrong URL
+		// (the new tab opens someone else’s page), the first entry’s create naming the wrong parent
+		// or neighbour.
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		// The store this module generation's PageTree writes, not the one the first copy made.
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+
+		const opener = testing.getByRole(rowById(view, 't1'), 'button', { name: 'Page menu' });
+		await testing.fireEvent.click(opener);
+		expect(menuState.anchor).toBe(opener);
+		expect(entryLabels(menuState.entries)).toEqual(['Add a page inside', 'Open in new tab', 'Move to trash']);
+		const dangers = menuState.entries.filter((one) => !isSection(one) && one.danger);
+		expect(entryLabels(dangers)).toEqual(['Move to trash']);
+
+		const addInside = menuState.entries[0];
+		if (addInside === undefined || isSection(addInside)) throw new Error('the first entry is no row');
+		addInside.action?.();
+		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
+		expect(bodiesFor('/page/create')).toEqual([{ parent_id: 't1', after_id: 'k2' }]);
+
+		const openTab = menuState.entries[1];
+		if (openTab === undefined || isSection(openTab)) throw new Error('the second entry is no row');
+		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+		openTab.action?.();
+		expect(openSpy).toHaveBeenCalledWith('/p/t1', '_blank', 'noopener');
+		openSpy.mockRestore();
+	});
+
+	it('a right-click on a row opens the same menu at the pointer, and keeps the browser’s away', async () => {
+		// Mutation: no `preventDefault` (the browser’s own menu opens over the page); the anchor taken
+		// from the row instead of the pointer (the menu lands away from where you clicked); the
+		// right-click opening nothing at all; the delegation finding no row when the press lands on a
+		// child of it (the title link answers nothing); `preventDefault` called outside any row
+		// (the browser’s menu is stolen from blank tree space).
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+
+		// The row's handler must take the browser's own menu away: `defaultPrevented` says it did.
+		const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 50 });
+		await testing.fireEvent(rowById(view, 't2'), event);
+		expect(event.defaultPrevented).toBe(true);
+		expect(menuState.anchor).toEqual({ x: 40, y: 50 });
+		expect(entryLabels(menuState.entries)).toEqual(['Add a page inside', 'Open in new tab', 'Move to trash']);
+
+		// The one delegated handler finds the row from its children too: the title link answers.
+		const onTitle = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 });
+		await testing.fireEvent(testing.getByRole(rowById(view, 't1'), 'link', { name: 'Top one' }), onTitle);
+		expect(onTitle.defaultPrevented).toBe(true);
+		expect(menuState.anchor).toEqual({ x: 10, y: 20 });
+		expect(entryLabels(menuState.entries)).toEqual(['Add a page inside', 'Open in new tab', 'Move to trash']);
+
+		// Beside any row, the tree answers nothing and leaves the browser's menu its own.
+		const outside = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1, clientY: 1 });
+		await testing.fireEvent(view.container.querySelector('.tree') as HTMLElement, outside);
+		expect(outside.defaultPrevented).toBe(false);
+		expect(menuState.anchor).toEqual({ x: 10, y: 20 }); // still t1's — nothing opened over it
+	});
+
+	it('the page menu closes when its page leaves the tree', async () => {
+		// Mutation: the effect gone — the menu of a page another member trashed stays open and its
+		// entries act on a page that is gone; or an effect that closes on any refetch — every refresh
+		// would kill an open menu whose page still stands.
+		const { view, client, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+		const { api } = await import('#lib/api');
+		const refetch = async (): Promise<void> => {
+			const before = callsFor('/api/pages/tree').length;
+			await client.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
+			await testing.waitFor(() => expect(callsFor('/api/pages/tree').length).toBeGreaterThan(before));
+			await new Promise((resolve) => setTimeout(resolve, 50)); // let the refetched rows settle
+		};
+
+		await testing.fireEvent.click(
+			testing.getByRole(rowById(view, 't2'), 'button', { name: 'Page menu' })
+		);
+		const closesAtOpen = menuState.closes;
+
+		// Another member trashes t2: the next answer has no t2, and the open menu goes with its row.
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE.filter((one) => one.id !== 't2') });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		await refetch();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1']));
+		await testing.waitFor(() => expect(menuState.closes).toBe(closesAtOpen + 1));
+
+		// A refetch while the menu's own page stands closes nothing.
+		await testing.fireEvent.click(
+			testing.getByRole(rowById(view, 't1'), 'button', { name: 'Page menu' })
+		);
+		const closesForT1 = menuState.closes;
+		await refetch();
+		expect(menuState.closes).toBe(closesForT1);
+	});
+
+	it('the row’s ⋯ says it is expanded while its menu is open', async () => {
+		// Mutation: `menuRowId` ignoring `menuState.open` — the `⋯` keeps saying expanded after the
+		// menu closed; ignoring the anchor — every row’s `⋯` says expanded while one menu stands; or
+		// the attribute never following `menuRowId` at all.
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		// jsdom mounts no host — the same module copy PageTree reads reports the open state directly.
+		const { menuState, menuOpenChanged } = await import('#lib/ui/menu-state.svelte');
+		const openerOf = (id: string): HTMLElement =>
+			testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' });
+
+		await testing.fireEvent.click(openerOf('t1'));
+		expect(menuState.anchor).toBe(openerOf('t1'));
+		menuOpenChanged(true); // the host would say it so
+		await testing.waitFor(() => {
+			expect(openerOf('t1').getAttribute('aria-expanded')).toBe('true');
+			expect(openerOf('t2').getAttribute('aria-expanded')).toBe('false');
+		});
+
+		menuOpenChanged(false); // the menu closed — no row claims an open menu now
+		await testing.waitFor(() => {
+			expect(openerOf('t1').getAttribute('aria-expanded')).toBe('false');
+			expect(openerOf('t2').getAttribute('aria-expanded')).toBe('false');
+		});
+	});
+
 	it('trashing an ancestor of the open page ends at home', async () => {
 		// Mutation: the trashed page’s subtree is consulted wrongly — trashing `t1` while `g1` is open
 		// leaves the editor on a page the tree just swallowed — or the delete call names the wrong id,
-		// or no delete happens at all.
+		// or no delete happens at all. The row's own trash button is gone: the way in is the `⋯` menu.
 		const state = await appPage();
 		state.params = { id: 'g1' };
 		const { view, testing } = await mountTree();
 
 		await testing.waitFor(() => expect(rowIds(view)).toContain('g1'));
 
-		await testing.fireEvent.click(
-			testing.getByRole(rowById(view, 't1'), 'button', { name: 'Move to trash' })
-		);
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+		await testing.fireEvent.click(testing.getByRole(rowById(view, 't1'), 'button', { name: 'Page menu' }));
+		const trash = menuState.entries[menuState.entries.length - 1];
+		if (trash === undefined || isSection(trash)) throw new Error('the last entry is no row');
+		trash.action?.();
 
 		await testing.waitFor(() => expect(bodiesFor('/page/delete')).toEqual([{ id: 't1' }]));
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/'));
@@ -358,15 +491,19 @@ describe('PageTree', () => {
 
 	it('trashing another page leaves the open page where it is', async () => {
 		// Mutation: every trash click navigates home, even one about a page unrelated to the open one —
-		// reading a page while tidying the tree would throw you out.
+		// reading a page while tidying the tree would throw you out. The row's own trash button is
+		// gone: the way in is the `⋯` menu.
 		const state = await appPage();
 		state.params = { id: 't2' };
 		const { view, testing } = await mountTree();
 		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
 
-		await testing.fireEvent.click(
-			testing.getByRole(rowById(view, 't1'), 'button', { name: 'Move to trash' })
-		);
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+		await testing.fireEvent.click(testing.getByRole(rowById(view, 't1'), 'button', { name: 'Page menu' }));
+		const trash = menuState.entries[menuState.entries.length - 1];
+		if (trash === undefined || isSection(trash)) throw new Error('the last entry is no row');
+		trash.action?.();
+
 		await testing.waitFor(() => expect(bodiesFor('/page/delete')).toEqual([{ id: 't1' }]));
 		// The refetch the invalidation asked for proves the mutation ran its whole course; no navigation
 		// happened on that path.
