@@ -259,7 +259,7 @@ fn seeded_parent(ids: &BTreeMap<String, PageId>, parent: Option<&str>) -> erris:
 }
 
 /// One page's icon as offidia marks it, for its document: a mark as it stands; none for a page marked with
-/// an `asset:` picture, which is no mark — counted in `outcome.icons` — or for a page with no mark.
+/// an `asset:` picture, which is no mark — counted in `outcome.icons` — or for a page with no mark or a blank one.
 fn page_icon<'p>(page: &'p OffidiaPage, outcome: &mut Outcome) -> Option<&'p str> {
     match page.icon.as_deref() {
         // A page marked with a picture rather than a mark: Titus's icon is a mark, so the reference is
@@ -268,6 +268,8 @@ fn page_icon<'p>(page: &'p OffidiaPage, outcome: &mut Outcome) -> Option<&'p str
             outcome.icons = outcome.icons.saturating_add(1);
             None
         }
+        // A blank mark is no mark: the editor deletes the key for one, so the document carries none.
+        Some(icon) if icon.trim().is_empty() => None,
         // Offidia's page marks are emoji, and they ride as they stand. One the tree's copy cannot show
         // is the tree's own affair, told in `model::icon`: the document keeps the mark, the tree goes
         // without.
@@ -303,7 +305,8 @@ fn count(under: &mut BTreeMap<String, usize>, kind: String) {
 
 #[cfg(test)]
 mod seed_tests {
-    use super::ensure_local;
+    use super::{Outcome, ensure_local, page_icon};
+    use crate::dataset::OffidiaPage;
     use erris::be;
     use erris::prelude::*;
 
@@ -344,6 +347,28 @@ mod seed_tests {
             let report = be::err!(outcome, "`{url}` is not this machine")?;
             let named = report.to_string();
             be::sure!(named.contains("not local"), "the refusal says what it refuses: {named}")?;
+        }
+        Ok(())
+    }
+
+    /// A blank mark reaches no document: offidia leaves `""` on pages it never marked, and the editor deletes
+    /// the key for a blank icon rather than writing one; a real mark rides as it stands, and an `asset:` one is
+    /// left out and counted.
+    ///
+    /// Mutation this catches: the blank arm dropped — the seed writes `icon: ""`, a value the app never makes.
+    #[test]
+    fn a_blank_mark_reaches_no_document() -> erris::Result<()> {
+        let mut outcome = Outcome::default();
+        for (raw, wanted, counted) in [
+            (r#"{"id":"p","icon":""}"#, None, 0),
+            (r#"{"id":"p","icon":"  "}"#, None, 0),
+            (r#"{"id":"p","icon":"🌿"}"#, Some("🌿"), 0),
+            (r#"{"id":"p","icon":"asset:emoji-offidia"}"#, None, 1),
+        ] {
+            let page: OffidiaPage = serde_json::from_str(raw).wrap_report("a page the test writes")?;
+            outcome.icons = 0;
+            be::eq!(page_icon(&page, &mut outcome), wanted, "the mark of {raw}")?;
+            be::eq!(outcome.icons, counted, "and the pictures counted for {raw}")?;
         }
         Ok(())
     }
