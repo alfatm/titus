@@ -1,0 +1,26 @@
+"""
+Each member's Recent pages (D-015): the pages they opened, the latest first, the same list on every device. A page
+counts as opened when the member's editor connects to it; nothing here writes.
+"""
+type RecentService @service @version(n: 1) @auth(require: session) {
+    "The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored."
+    list(input: RecentListInput!): [RecentPage!]!
+        @query
+        @rpc(path: "/api/pages/recent")
+        @throws(codes: ["limit_out_of_range"])
+}
+
+"""A page in the caller's Recent list."""
+type RecentPage {
+    "The page, as the tree shows it."
+    page: Page!
+
+    "When the caller last opened it, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`."
+    openedAt: String!
+}
+
+"How many Recent pages to read."
+input RecentListInput {
+    "How many pages to answer, one to fifty; absent means thirty."
+    limit: Int
+}

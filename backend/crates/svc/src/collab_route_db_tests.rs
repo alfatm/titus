@@ -2,7 +2,8 @@
 //! — combined wrongness included, so the order of the checks is pinned — a sync, a stored edit and its
 //! fan-out over two joined connections, a title typed over the socket and its copy appearing in the tree,
 //! the message size boundary and the close codes a refused frame
-//! answers with, a journal made to refuse its inserts, two edits keeping their order, and a server stop
+//! answers with, a journal made to refuse its inserts, an open noted in the member's Recent (D-015) and a
+//! socket a Recent that cannot be written does not refuse, two edits keeping their order, and a server stop
 //! closing the sockets it runs. They take a
 //! database from `testkit`, serve the real router, and speak with `tokio-tungstenite`; they carry
 //! `#[ignore = "database"]` and run under `just test-db`. One test — the session store that cannot
@@ -1349,5 +1350,115 @@ async fn drain_sockets_answers_within_its_bound() -> erris::Result<()> {
     let answered = tokio::time::timeout(STOP_CLOSE, crate::drain_sockets(&ended, Duration::from_secs(30))).await;
     let left = be::ok!(answered, "drain_sockets did not answer within 2 s — the tracker was never closed")?;
     be::eq!(left, 0, "a tracker whose one future ended drains to none")?;
+    Ok(())
+}
+
+/// A trigger that refuses every write to `recent_pages`, and its undo. They run in the test's own
+/// throwaway database, so no other test's Recent feels them.
+const REJECT_RECENT_SQL: &str = "
+    CREATE FUNCTION collab_test_reject_recent() RETURNS trigger LANGUAGE plpgsql
+        AS $fn$ BEGIN RAISE EXCEPTION 'the test forbids writing recent_pages'; END $fn$;
+    CREATE TRIGGER collab_test_reject_recent BEFORE INSERT OR UPDATE ON recent_pages
+        FOR EACH ROW EXECUTE FUNCTION collab_test_reject_recent();";
+
+/// Recent answering again: trigger and function gone.
+const ACCEPT_RECENT_SQL: &str = "
+    DROP TRIGGER collab_test_reject_recent ON recent_pages;
+    DROP FUNCTION collab_test_reject_recent();";
+
+/// The socket is the open (D-015): M joining A and then B puts both in M's Recent, newest first, and in
+/// nobody else's — the author's own list stays empty. A refused handshake notes nothing: the trashed page
+/// M reaches answers `Refused` and holds no row.
+///
+/// Mutation this catches: the note missing (M's list stands empty); the note keyed by the page's creator
+/// (the author's list fills and M's stays empty); the note placed before the standing check (the refused
+/// page would hold a row).
+#[tokio::test]
+#[ignore = "database"]
+async fn joining_a_page_notes_it_in_the_members_recent() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "recent-author").await, "the pages' author")?;
+    let opener = be::ok!(member(pool, "recent-opener").await, "another member")?;
+    let opener_token = be::ok!(auth::session::issue(pool, opener, 1).await, "the opener's session")?;
+    let opener_token = opener_token.as_str();
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+
+    let a = be::ok!(page_under(pool, author, None).await, "a page")?;
+    let b = be::ok!(page_under(pool, author, None).await, "another page")?;
+
+    let opened = be::ok!(join(addr, a, opener_token, "M at A").await, "M opens A")?;
+    drop(opened);
+    let opened = be::ok!(join(addr, b, opener_token, "M at B").await, "M opens B")?;
+    drop(opened);
+
+    let found = be::ok!(pages::recent::list(pool, opener, 30).await, "M's Recent answers")?;
+    let ids: Vec<PageId> = found.iter().map(|opened| opened.page.id).collect();
+    be::eq!(ids.as_slice(), [b, a], "both opens, the newest first")?;
+    let author_list = be::ok!(pages::recent::list(pool, author, 30).await, "the author's Recent answers")?;
+    be::sure!(author_list.is_empty(), "the author's own list stays empty: the opens are the opener's")?;
+
+    let trashed = be::ok!(page_under(pool, author, None).await, "a page for the trash")?;
+    be::ok!(pages::trash(pool, trashed, author).await, "and it is trashed")?;
+    let request = be::ok!(
+        join_request(addr, &trashed.0.to_string(), Some(opener_token), ORIGIN, false),
+        "the trashed join builds",
+    )?;
+    let outcome = be::ok!(handshake(request).await, "the trashed page answers")?;
+    match outcome {
+        Handshake::Refused(_status) => {}
+        Handshake::Joined(socket) => {
+            drop(socket);
+            return Err(erris::report!("a trashed page admitted the socket where a refusal was owed"));
+        }
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM recent_pages WHERE page_id = $1")
+        .bind(trashed.0)
+        .fetch_one(pool)
+        .await?;
+    be::eq!(count, 0, "the refused handshake noted nothing")?;
+    Ok(())
+}
+
+/// A Recent that cannot be written costs the member nothing: with a trigger refusing every write to
+/// `recent_pages`, the handshake to a standing page still passes — the failed note is a line in the log,
+/// not a refusal — and the table holds no row. With the trigger gone the same handshake notes, which is
+/// what proves the note itself stands behind the row and not merely the trigger.
+///
+/// Mutation this catches: the note's failure refusing the socket (Recent would break the editor) or
+/// closing it; a note that never runs would pass the zero-row half and fail the note after the undo.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_recent_that_cannot_be_written_does_not_refuse_the_socket() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "recent-refused").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let token = token.as_str();
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, author, None).await, "a standing page")?;
+
+    let raised = sqlx::raw_sql(REJECT_RECENT_SQL).execute(pool).await;
+    be::ok!(raised, "the Recent is made to refuse every write")?;
+
+    let request = be::ok!(join_request(addr, &page.0.to_string(), Some(token), ORIGIN, false), "the join builds")?;
+    let outcome = be::ok!(handshake(request).await, "the handshake answers")?;
+    match outcome {
+        Handshake::Joined(socket) => drop(socket),
+        Handshake::Refused(status) => {
+            return Err(erris::report!("a Recent that cannot be written refused the socket with {status}"));
+        }
+    }
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM recent_pages").fetch_one(pool).await?;
+    be::eq!(count, 0, "the refused note left no row")?;
+
+    let dropped = sqlx::raw_sql(ACCEPT_RECENT_SQL).execute(pool).await;
+    be::ok!(dropped, "the Recent is made to answer again")?;
+    let opened = be::ok!(join(addr, page, token, "A on a new connection").await, "A opens the page again")?;
+    drop(opened);
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM recent_pages").fetch_one(pool).await?;
+    be::eq!(count, 1, "with the trigger gone, the same handshake notes the open")?;
     Ok(())
 }

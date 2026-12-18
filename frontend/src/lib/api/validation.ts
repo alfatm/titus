@@ -125,6 +125,12 @@ export const PageVersionSetNameInputSchema = z.object({
   name: z.string().nullish(),
 })
 
+/** How many Recent pages to read. */
+export const RecentListInputSchema = z.object({
+  /** How many pages to answer, one to fifty; absent means thirty. */
+  limit: z.number().int().nullish(),
+})
+
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/version/get': PageVersionGetInputSchema,
@@ -137,6 +143,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/restore': PageRestoreInputSchema,
   '/v1/api/pages/search': PageSearchInputSchema,
   '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
+  '/v1/api/pages/recent': RecentListInputSchema,
 }
 
 /**

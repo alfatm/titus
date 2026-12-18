@@ -231,6 +231,20 @@ export interface PageVersions {
   next?: number | null
 }
 
+/** How many Recent pages to read. */
+export interface RecentListInput {
+  /** How many pages to answer, one to fifty; absent means thirty. */
+  limit?: number | null
+}
+
+/** A page in the caller's Recent list. */
+export interface RecentPage {
+  /** The page, as the tree shows it. */
+  page: Page
+  /** When the caller last opened it, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. */
+  opened_at: string
+}
+
 /** One part of a snippet. */
 export interface SnippetPart {
   /** The text of this part. */
@@ -998,6 +1012,20 @@ export function createPagesServiceOperations(client: RpcClient) {
 export type PagesServiceOperations = globalThis.ReturnType<typeof createPagesServiceOperations>
 
 /**
+ * Each member's Recent pages (D-015): the pages they opened, the latest first, the same list on every device. A page
+ * counts as opened when the member's editor connects to it; nothing here writes.
+ */
+export function createRecentServiceOperations(client: RpcClient) {
+  return {
+    /** The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored. */
+    list: (input: RecentListInput, options?: RpcCallOptions): globalThis.Promise<RecentPage[]> =>
+      client.call<RecentPage[]>('/v1/api/pages/recent', input, options),
+  }
+}
+
+export type RecentServiceOperations = globalThis.ReturnType<typeof createRecentServiceOperations>
+
+/**
  * The caller's own session: who the sign-in behind a request belongs to. Session-guarded through and through —
  * without a live session cookie not even this one answer is given (docs/API-STYLE.md).
  */
@@ -1032,6 +1060,7 @@ export function createApi(client: RpcClient) {
     historyservice: createHistoryServiceOperations(client),
     instanceservice: createInstanceServiceOperations(client),
     pagesservice: createPagesServiceOperations(client),
+    recentservice: createRecentServiceOperations(client),
     sessionservice: createSessionServiceOperations(client),
   }
   const keys = {
@@ -1053,6 +1082,9 @@ export function createApi(client: RpcClient) {
       setPlace: (input: PageSetPlaceInput) => queryKey('pagesservice', 'setPlace', input),
       trash: () => queryKey('pagesservice', 'trash', undefined),
       tree: () => queryKey('pagesservice', 'tree', undefined),
+    },
+    recentservice: {
+      list: (input: RecentListInput) => queryKey('recentservice', 'list', input),
     },
     sessionservice: {
       whoami: () => queryKey('sessionservice', 'whoami', undefined),
@@ -1169,6 +1201,16 @@ export function createApi(client: RpcClient) {
         }),
       },
     },
+    recentservice: {
+      list: {
+        call: ops.recentservice.list,
+        queryKey: keys.recentservice.list,
+        queryOptions: (input: RecentListInput): QueryOptionsResult<RecentPage[]> => ({
+          queryKey: keys.recentservice.list(input),
+          queryFn: ({ signal }) => ops.recentservice.list(input, { signal }),
+        }),
+      },
+    },
     sessionservice: {
       whoami: {
         call: ops.sessionservice.whoami,
@@ -1204,6 +1246,9 @@ export const operationKeys = {
     setPlace: ['pagesservice', 'setPlace'] as const,
     trash: ['pagesservice', 'trash'] as const,
     tree: ['pagesservice', 'tree'] as const,
+  },
+  recentservice: {
+    list: ['recentservice', 'list'] as const,
   },
   sessionservice: {
     whoami: ['sessionservice', 'whoami'] as const,

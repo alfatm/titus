@@ -242,7 +242,7 @@ fn wire_all(standing: Vec<pages::Page>) -> erris::Result<Vec<WirePage>> {
 }
 
 /// One page, from the tree's own shape to the wire's: ids unwrapped, the author gathered, the time told.
-fn to_wire(page: pages::Page) -> erris::Result<WirePage> {
+pub(crate) fn to_wire(page: pages::Page) -> erris::Result<WirePage> {
     erris::Result::Ok(WirePage {
         id: page.id.0,
         parent_id: page.parent_id.map(|parent_id| parent_id.0),
