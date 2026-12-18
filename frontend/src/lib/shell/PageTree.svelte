@@ -12,6 +12,14 @@
 	`.on`, and once the editor's document has synced its title is the live one from there (`openTitle`) until
 	the server's copy catches up.
 
+	Dragging a page: a left press anywhere on a row — save its fold toggle and its actions — that travels
+	5px starts a drag; the whole row is the grip, and the title link carries no handle of its own. The row
+	under the pointer takes the page before it (top 28%), after it (bottom 28%), or inside it (the middle),
+	shown by a drop line or the row's own highlight; the dragged page and its whole subtree are no target.
+	A release sends one `setPlace`, the new parent unfolds for the page, and the refetched tree shows where
+	it stands; a refusal says so in a line under the head and the tree still shows the server's answer. A
+	click on the tree within 300ms of a drag is the drag letting go, not a wish to open a page.
+
 	Every mutation goes through TanStack, so a failed one reaches the session gate's watcher and changes
 	nothing on screen; on success the tree query is invalidated and refetched. Trashing needs no confirm: the
 	trash keeps the whole subtree and restore brings it back (D-012).
@@ -19,20 +27,30 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { ChevronRight, FileText, Plus, Trash2 } from '@lucide/svelte';
 	import { api } from '#lib/api';
-	import type { Page, PageCreateInput } from '#lib/api/generated';
+	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage, TreeRow } from './page-tree';
+	import {
+		CLICK_GUARD_MS,
+		DRAG_START_PX,
+		canDropOn,
+		dropLine,
+		dropPlace,
+		dropZone
+	} from './tree-drag';
+	import type { DropLine, DropTarget } from './tree-drag';
 
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
 	const createPage = createMutation(() => api.pagesservice.create.mutationOptions());
 	const trashPage = createMutation(() => api.pagesservice.delete.mutationOptions());
+	const placePage = createMutation(() => api.pagesservice.setPlace.mutationOptions());
 	const queryClient = useQueryClient();
 
 	/** The tree's pages, in the server's order; no answer yet is no pages to draw. */
@@ -128,6 +146,186 @@
 		const title = openTitle.id === row.page.id ? openTitle.title : row.page.title;
 		return title === '' ? m.editor_ph_title() : title;
 	}
+
+	// ---- Drag: a grabbed row moves before, after or inside another (offidia `drag-sidebar.js`) ----
+
+	/** A tree drag in progress: the page, the press point and where the pointer stands now. */
+	interface TreeDrag {
+		id: string;
+		x0: number;
+		y0: number;
+		started: boolean;
+		x: number;
+		y: number;
+		target: DropTarget | null;
+		line: DropLine | null;
+	}
+
+	let drag: TreeDrag | null = $state(null);
+	/** When the last *started* drag let go: a click on the tree soon after is its echo. */
+	let dragEndedAt = 0;
+	/** The last move the server refused, standing under the head until the next drag starts. */
+	let moveFailed = $state(false);
+	let treeEl: HTMLDivElement | undefined = $state(undefined);
+
+	/** The row a press or a point stands on, this tree's own rows only by the caller's leave. */
+	function rowUnder(node: EventTarget | null): HTMLElement | null {
+		if (!(node instanceof Element)) return null;
+		return node.closest<HTMLElement>('.tnode[data-id]');
+	}
+
+	/** The ghost the pointer drags: the row's icon and title, and the drop line when the target wants one. */
+	const ghost = $derived.by(() => {
+		const current = drag;
+		if (current === null || !current.started) return null;
+		const row = rows.find((one) => one.page.id === current.id);
+		if (row === undefined) return null;
+		return {
+			icon: row.page.icon ?? null,
+			title: rowTitle(row),
+			x: current.x + 12,
+			y: current.y + 8,
+			line: current.line
+		};
+	});
+
+	/** The row the drop would land *in* right now: the one that stands highlighted. */
+	function dropInTarget(id: string): boolean {
+		const current = drag;
+		if (current === null || !current.started) return false;
+		const target = current.target;
+		return target !== null && target.id === id && target.zone === 'in';
+	}
+
+	/** A left press on a row: the seed of a drag, which only a `DRAG_START_PX` move starts. The fold and
+	 * the actions keep their own clicks (offidia ds:5–19). */
+	function onTreePointerDown(event: PointerEvent): void {
+		if (event.button !== 0) return;
+		if (!(event.target instanceof Element)) return;
+		if (event.target.closest('.tw, .ta') !== null) return;
+		const grip = rowUnder(event.target);
+		if (grip === null) return;
+		const id = grip.dataset.id;
+		if (id === undefined) return;
+		drag = {
+			id,
+			x0: event.clientX,
+			y0: event.clientY,
+			started: false,
+			x: event.clientX,
+			y: event.clientY,
+			target: null,
+			line: null
+		};
+		window.addEventListener('pointermove', onDragMove);
+		window.addEventListener('pointerup', onDragUp);
+		window.addEventListener('pointercancel', onDragCancel);
+		window.addEventListener('keydown', onDragKey, true);
+	}
+
+	function onDragMove(event: PointerEvent): void {
+		const current = drag;
+		if (current === null) return;
+		if (!current.started) {
+			const travel = Math.hypot(event.clientX - current.x0, event.clientY - current.y0);
+			if (travel < DRAG_START_PX) return;
+			// Started: the ghost appears, the cursor takes the grabbing tone, the old news clears.
+			current.started = true;
+			moveFailed = false;
+			document.body.classList.add('block-dragging');
+		}
+		current.x = event.clientX;
+		current.y = event.clientY;
+		updateTarget(event.clientX, event.clientY);
+	}
+
+	/** What the pointer stands over: the target row and its zone (offidia ds:50–62), or nothing. Its own
+	 * page and that page's subtree are no target at all. */
+	function updateTarget(x: number, y: number): void {
+		const current = drag;
+		if (current === null) return;
+		current.target = null;
+		current.line = null;
+		const hit = document.elementFromPoint(x, y);
+		const rowEl = rowUnder(hit);
+		if (rowEl === null || treeEl === undefined || !treeEl.contains(rowEl)) return;
+		const id = rowEl.dataset.id;
+		if (id === undefined) return;
+		const allowed = canDropOn(pages, current.id, id);
+		if (!allowed) return;
+		const rect = rowEl.getBoundingClientRect();
+		const zone = dropZone(y - rect.top, rect.height);
+		current.target = { id, zone };
+		if (zone === 'before' || zone === 'after') {
+			const row = rows.find((one) => one.page.id === id);
+			const depth = row === undefined ? 0 : row.depth;
+			current.line = dropLine(rect, depth, zone);
+		}
+	}
+
+	/** The drag lets go: the listeners, the ghost and the body's tone go; a real drop moves the page. */
+	function endDrag(drop: boolean): void {
+		window.removeEventListener('pointermove', onDragMove);
+		window.removeEventListener('pointerup', onDragUp);
+		window.removeEventListener('pointercancel', onDragCancel);
+		window.removeEventListener('keydown', onDragKey, true);
+		const current = drag;
+		drag = null;
+		if (current === null || !current.started) return;
+		dragEndedAt = Date.now();
+		document.body.classList.remove('block-dragging');
+		if (drop && current.target !== null) void movePage(current.id, current.target);
+	}
+
+	function onDragUp(): void {
+		endDrag(true);
+	}
+
+	function onDragCancel(): void {
+		endDrag(false);
+	}
+
+	/** Escape ends a started drag with nothing sent — and the press behind it was never a click for the
+	 * tree anyway (offidia ds:45). */
+	function onDragKey(event: KeyboardEvent): void {
+		const current = drag;
+		if (event.key === 'Escape' && current !== null && current.started) {
+			event.preventDefault();
+			event.stopPropagation();
+			endDrag(false);
+		}
+	}
+
+	/** The drop as one `setPlace` (offidia `movePageTo`): keys absent rather than null, the new parent
+	 * unfolding for the page, and the tree answering again. A refusal names itself under the head; the
+	 * tree shows what the server holds all the same. */
+	async function movePage(id: string, target: DropTarget): Promise<void> {
+		const place = dropPlace(pages, expanded, id, target);
+		if (place === null) return;
+		const input: PageSetPlaceInput = { id };
+		if (place.parentId !== null) input.parent_id = place.parentId;
+		if (place.afterId !== null) input.after_id = place.afterId;
+		try {
+			await placePage.mutateAsync(input);
+		} catch (error) {
+			console.warn('could not move a page', error);
+			moveFailed = true;
+			refreshTree();
+			return;
+		}
+		if (place.parentId !== null) folds.openAll([place.parentId]);
+		refreshTree();
+	}
+
+	/** A click on the tree within `CLICK_GUARD_MS` of a drag's end is that drag letting go over a row's
+	 * link — it opens nothing (offidia ds:30, view-sidebar.js:52). */
+	function swallowClickAfterDrag(event: MouseEvent): void {
+		if (Date.now() - dragEndedAt > CLICK_GUARD_MS) return;
+		event.preventDefault();
+		event.stopPropagation();
+	}
+
+	onDestroy(() => endDrag(false));
 </script>
 
 <div class="side-label">
@@ -144,6 +342,10 @@
 		</button>
 	</span>
 </div>
+{#if moveFailed}
+	<!-- The last move the server refused; the next drag start takes it away. -->
+	<p class="side-empty" role="alert">{m.tree_move_failed()}</p>
+{/if}
 {#if tree.isPending}
 	<!-- The answer is still on its way: the head stands alone, promising no tree and no emptiness. -->
 {:else if tree.isError}
@@ -152,55 +354,92 @@
 {:else if rows.length === 0}
 	<p class="side-empty">{m.shell_pages_empty()}</p>
 {:else}
-	{#each rows as row (row.page.id)}
-		<div class="tnode" class:on={row.page.id === openId} data-id={row.page.id} style:--d={row.depth}>
-			{#if row.hasChildren}
-				<!-- The fold stands where offidia's `.tw` sits: a click folds or unfolds, and opens nothing. -->
-				<button
-					class="tw"
-					class:open={row.open}
-					type="button"
-					aria-expanded={row.open}
-					title={row.open ? m.tree_collapse() : m.tree_expand()}
-					aria-label={row.open ? m.tree_collapse() : m.tree_expand()}
-					onclick={() => folds.toggle(row.page.id)}
+	<div
+		class="tree"
+		bind:this={treeEl}
+		role="presentation"
+		onpointerdown={onTreePointerDown}
+		onclickcapture={swallowClickAfterDrag}
+	>
+		{#each rows as row (row.page.id)}
+			<div
+				class="tnode"
+				class:on={row.page.id === openId}
+				class:drop-in={dropInTarget(row.page.id)}
+				data-id={row.page.id}
+				style:--d={row.depth}
+			>
+				{#if row.hasChildren}
+					<!-- The fold stands where offidia's `.tw` sits: a click folds or unfolds, and opens nothing. -->
+					<button
+						class="tw"
+						class:open={row.open}
+						type="button"
+						aria-expanded={row.open}
+						title={row.open ? m.tree_collapse() : m.tree_expand()}
+						aria-label={row.open ? m.tree_collapse() : m.tree_expand()}
+						onclick={() => folds.toggle(row.page.id)}
+					>
+						<ChevronRight size={12} />
+					</button>
+				{:else}
+					<span class="tw" aria-hidden="true"></span>
+				{/if}
+				{#if row.page.icon}
+					<span class="ti">{row.page.icon}</span>
+				{:else}
+					<span class="ti default-icon"><FileText size={16} /></span>
+				{/if}
+				<!-- The title is the row's one destination: its `::after` covers the whole row, so a click
+				     anywhere opens the page, and Enter, a new-tab click and SvelteKit's own handling come free.
+				     It carries no drag handle either: `draggable="false"` keeps the browser's own link drag
+				     from taking the pointer stream away from the row's drag. -->
+				<a
+					class="tt"
+					href="/p/{row.page.id}"
+					draggable="false"
+					aria-current={row.page.id === openId ? 'page' : undefined}
 				>
-					<ChevronRight size={12} />
-				</button>
-			{:else}
-				<span class="tw" aria-hidden="true"></span>
-			{/if}
-			{#if row.page.icon}
-				<span class="ti">{row.page.icon}</span>
-			{:else}
-				<span class="ti default-icon"><FileText size={16} /></span>
-			{/if}
-			<!-- The title is the row's one destination: its `::after` covers the whole row, so a click
-			     anywhere opens the page, and Enter, a new-tab click and SvelteKit's own handling come free. -->
-			<a class="tt" href="/p/{row.page.id}" aria-current={row.page.id === openId ? 'page' : undefined}>
-				{rowTitle(row)}
-			</a>
-			<span class="ta">
-				<button
-					type="button"
-					title={m.tree_add_inside()}
-					aria-label={m.tree_add_inside()}
-					disabled={createPage.isPending}
-					onclick={() => void addInside(row.page)}
-				>
-					<Plus size={16} />
-				</button>
-				<button
-					type="button"
-					title={m.tree_move_to_trash()}
-					aria-label={m.tree_move_to_trash()}
-					onclick={() => void moveToTrash(row.page)}
-				>
-					<Trash2 size={16} />
-				</button>
-			</span>
-		</div>
-	{/each}
+					{rowTitle(row)}
+				</a>
+				<span class="ta">
+					<button
+						type="button"
+						title={m.tree_add_inside()}
+						aria-label={m.tree_add_inside()}
+						disabled={createPage.isPending}
+						onclick={() => void addInside(row.page)}
+					>
+						<Plus size={16} />
+					</button>
+					<button
+						type="button"
+						title={m.tree_move_to_trash()}
+						aria-label={m.tree_move_to_trash()}
+						onclick={() => void moveToTrash(row.page)}
+					>
+						<Trash2 size={16} />
+					</button>
+				</span>
+			</div>
+		{/each}
+	</div>
+{/if}
+{#if ghost !== null}
+	<!-- The ghost rides the pointer, a hand's width to its right; the line marks the edge the page
+	     would land at, and the row stands lit while the drop would land inside it. -->
+	<div class="drag-ghost tree-ghost" style:transform={`translate(${ghost.x}px, ${ghost.y}px)`}>
+		{#if ghost.icon !== null}
+			<span class="ti">{ghost.icon}</span>
+		{:else}
+			<span class="ti default-icon"><FileText size={18} /></span>
+		{/if}
+		<span class="tt">{ghost.title}</span>
+	</div>
+	{@const line = ghost.line}
+	{#if line !== null}
+		<div class="drop-line" style:top={`${line.top}px`} style:left={`${line.left}px`} style:width={`${line.width}px`}></div>
+	{/if}
 {/if}
 
 <style>
@@ -405,5 +644,67 @@
 			opacity: 1;
 			pointer-events: auto;
 		}
+	}
+
+	/* The line at the edge a `before`/`after` drop lands at (offidia gutter-select.css:7): thin, in the
+	   accent, and nowhere the pointer can catch on it. */
+	.drop-line {
+		position: fixed;
+		z-index: 60;
+		height: 4px;
+		background: var(--accent);
+		opacity: 0.6;
+		border-radius: 2px;
+		pointer-events: none;
+	}
+
+	/* The ghost the pointer drags (offidia gutter-select.css:9 and sidebar.css:65–69): it rides at the
+	   pointer's translate, holds the row's icon and title as the row shows them, and answers nothing. */
+	.drag-ghost {
+		position: fixed;
+		left: 0;
+		top: 0;
+		z-index: 70;
+		pointer-events: none;
+		opacity: 0.6;
+		background: var(--bg);
+		border-radius: 6px;
+		box-shadow: var(--shadow);
+		max-height: 260px;
+		overflow: hidden;
+	}
+
+	.tree-ghost {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		max-width: 260px;
+		padding: 4px 10px;
+		font-size: 14px;
+	}
+
+	.tree-ghost .ti {
+		width: 20px;
+		flex: none;
+		text-align: center;
+	}
+
+	.tree-ghost .tt {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	/* Dragging: no line of a row gets picked into a selection while the pointer drags across the tree
+	   (offidia sidebar.css:63). */
+	.tree {
+		user-select: none;
+	}
+
+	/* The row a drop would land *inside*: offidia's `.drop-in` (sidebar.css:64). */
+	.tnode.drop-in {
+		background: var(--sel);
+		box-shadow: inset 0 0 0 1px var(--accent);
 	}
 </style>

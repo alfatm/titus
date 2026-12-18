@@ -26,6 +26,19 @@ body {
 }
 
 /*
+ * While something is dragged — a tree row today, editor blocks when that lane lands — the whole page wears the
+ * grabbing cursor, and no embedded frame may swallow the pointer stream (offidia's `css/gutter-select.css`).
+ */
+body.block-dragging,
+body.block-dragging * {
+	cursor: grabbing !important;
+}
+
+body.block-dragging iframe {
+	pointer-events: none;
+}
+
+/*
  * The app's own frame (offidia's `#app`). `dvh` is the height of the screen as it stands: `100vh` is the height with
  * a mobile browser's address bar hidden, which leaves the whole document scrolling and a narrow screen's sidebar
  * pushed up out of view. A browser without `dvh` keeps the `100vh` above it.
