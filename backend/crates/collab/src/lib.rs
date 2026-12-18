@@ -12,8 +12,8 @@
 //! The surface: [`Rooms`] opens a [`Session`] per connection ([`Rooms::join`]); a session takes its client's
 //! edits ([`Session::edit`]), its presence ([`Session::presence`]) and sync requests ([`Session::sync`]), and
 //! hands back what the others did ([`Session::next`]). Dropping a session leaves the room; a room nobody is in
-//! is unloaded, because every acknowledged edit already sits in the journal. A page's room can also compute
-//! [`revert_update`], the one edit that makes its document read as it read after an earlier edit (D-092).
+//! is unloaded, because every acknowledged edit already sits in the journal. [`revert_update`] computes the
+//! one edit that makes a page's document read as it read after an earlier edit (D-092); the room calls it.
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 

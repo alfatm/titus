@@ -110,6 +110,29 @@ impl Page {
         Ok(txn.encode_update_v1())
     }
 
+    /// Write a value straight into the `blocks` map — the way an entry that is not a block gets in.
+    fn set_blocks_entry(&self, key: &str, value: Any) -> Vec<u8> {
+        let blocks = self.doc.get_or_insert_map(BLOCKS);
+        let mut txn = self.doc.transact_mut();
+        blocks.insert(&mut txn, key, value);
+        txn.encode_update_v1()
+    }
+
+    /// Open a nested map under a block's `field`, holding one text under `inner` — the way a block
+    /// holds a structured sub-part.
+    fn insert_nested(&self, key: &str, field: &str, inner: &str) -> erris::Result<Vec<u8>> {
+        let blocks = self.doc.get_or_insert_map(BLOCKS);
+        let mut txn = self.doc.transact_mut();
+        let held = blocks.get(&txn, key);
+        let block = match be::some!(held, "the block the test nests into is in the map")? {
+            Out::YMap(block) => block,
+            _ => return Err(erris::report!("the entry the test names is not a block map")),
+        };
+        let nested = block.insert(&mut txn, field, MapPrelim::default());
+        nested.insert(&mut txn, "inner", TextPrelim::new(inner));
+        Ok(txn.encode_update_v1())
+    }
+
     /// The block's `html` text, the shared text every block holds.
     fn html_of(blocks: &yrs::MapRef, txn: &mut yrs::TransactionMut, key: &str) -> erris::Result<yrs::TextRef> {
         let held = blocks.get(txn, key);
@@ -130,6 +153,64 @@ fn apply(doc: &Doc, update: &[u8]) -> erris::Result<()> {
     let decoded = Update::decode_v1(update).wrap_report(format_args!("a state made by the test does not decode"))?;
     doc.transact_mut().apply_update(decoded).wrap_report(format_args!("a state made by the test does not apply"))?;
     Ok(())
+}
+
+/// Two updates of one document where the second depends on the first's content: the second alone
+/// decodes and applies without error — yrs parks it as pending, waiting for a dependency it will
+/// never see. That is the state a journal gap leaves behind.
+fn dependent_updates() -> (Vec<u8>, Vec<u8>) {
+    let source = Doc::with_client_id(7);
+    let title = source.get_or_insert_text(TITLE);
+    let first = {
+        let mut txn = source.transact_mut();
+        title.push(&mut txn, "hello");
+        txn.encode_update_v1()
+    };
+    let second = {
+        let mut txn = source.transact_mut();
+        title.push(&mut txn, " world");
+        txn.encode_update_v1()
+    };
+    (first, second)
+}
+
+/// A peer's concurrent edit to `current`, merged with the revert's edit toward `target_state` in both
+/// arrival orders, and the title both orders read. `peer` writes into the title of a second client's
+/// document that loaded `current`, as a peer's edit builds on what it has.
+fn merged_with_peer(
+    current: &[u8],
+    target_state: &[u8],
+    peer: impl Fn(&yrs::TextRef, &mut yrs::TransactionMut),
+) -> erris::Result<String> {
+    let peer_doc = Doc::with_client_id(2);
+    apply(&peer_doc, current)?;
+    let peer_title = peer_doc.get_or_insert_text(TITLE);
+    let peer_update = {
+        let mut txn = peer_doc.transact_mut();
+        peer(&peer_title, &mut txn);
+        txn.encode_update_v1()
+    };
+    let edit = be::some!(revert_update(current, target_state)?, "a revert this test asks for has an edit to make")?;
+    let mut both: Option<String> = None;
+    for (first, second) in [(edit.as_slice(), peer_update.as_slice()), (peer_update.as_slice(), edit.as_slice())] {
+        let doc = Doc::new();
+        apply(&doc, current)?;
+        apply(&doc, first)?;
+        apply(&doc, second)?;
+        let txn = doc.transact();
+        let title = match txn.get_text(TITLE) {
+            Some(text) => text.get_string(&txn),
+            None => String::new(),
+        };
+        match &both {
+            Some(seen) => be::eq!(seen.clone(), title, "both arrival orders read the same title")?,
+            None => both = Some(title),
+        };
+    }
+    match both {
+        Some(title) => Ok(title),
+        None => Err(erris::report!("the merge read a title in neither order")),
+    }
 }
 
 /// A block as the editor reads it: every field rendered as text (`Any` via `to_string`, a text via
@@ -238,40 +319,30 @@ fn a_title_reads_as_the_target() -> erris::Result<()> {
     be::eq!(reading(&after)?, reading(&target.state())?, "the reverted page reads as the target page does")
 }
 
-/// The revert cuts only what the target lacks; a peer that typed beyond the cut keeps its character, in
-/// either arrival order (D-005).
-/// Mutation this catches: replacing the whole text — the peer's insert would land in deleted text and
-/// vanish, the guarantee D-005 exists for.
+/// The revert cuts only what the target lacks, so a peer's character stays where it was typed, in
+/// either arrival order (D-005): typed after the cut it keeps the end, typed inside the kept part it
+/// stays inside it. A whole-text replacement would not lose the peer's character — Yjs keeps inserts
+/// into deleted ranges — but it would move it to the front ("Xabc", "Xab").
+/// Mutation this catches: whole-text replacement in `set_text` instead of the one cut and insert.
 #[test]
 fn typing_after_the_cut_survives() -> erris::Result<()> {
-    let target = Page::new(1);
-    target.set_title("abc");
-    let current = Page::new(1);
-    current.set_title("abcdef");
-    let current_state = current.state();
-    let peer = Doc::with_client_id(2);
-    apply(&peer, &current_state)?;
-    let peer_title = peer.get_or_insert_text(TITLE);
-    let peer_update = {
-        let mut txn = peer.transact_mut();
-        peer_title.push(&mut txn, "X");
-        txn.encode_update_v1()
-    };
-    let edit = be::some!(revert_update(&current_state, &target.state())?, "the revert has an edit to make")?;
-    for (first, second) in [(edit.as_slice(), peer_update.as_slice()), (peer_update.as_slice(), edit.as_slice())] {
-        let doc = Doc::new();
-        apply(&doc, &current_state)?;
-        apply(&doc, first)?;
-        apply(&doc, second)?;
-        let txn = doc.transact();
-        let held = txn.get_text(TITLE);
-        let title = match &held {
-            Some(text) => text.get_string(&txn),
-            None => String::new(),
-        };
-        be::eq!(title, "abcX".to_string(), "the peer's typing survives the revert in this order")?;
-    }
-    Ok(())
+    // The target is an earlier state of the same document — what a real version is — not a second,
+    // divergent history under the same client id.
+    let page = Page::new(1);
+    page.set_title("abc");
+    let target_state = page.state();
+    page.set_title("abcdef");
+    let current_state = page.state();
+    let title = merged_with_peer(&current_state, &target_state, |text, txn| text.push(txn, "X"))?;
+    be::eq!(title, "abcX".to_string(), "a character typed after the cut keeps the end")?;
+
+    let page = Page::new(1);
+    page.set_title("ab");
+    let target_state = page.state();
+    page.set_title("abc");
+    let current_state = page.state();
+    let title = merged_with_peer(&current_state, &target_state, |text, txn| text.insert(txn, 1, "X"))?;
+    be::eq!(title, "aXb".to_string(), "a character typed inside the kept part stays where it was typed")
 }
 
 /// A block the target lacks keeps its entry in `blocks`, under the editor's mark; it is not removed.
@@ -477,4 +548,152 @@ fn a_state_that_does_not_decode_is_refused() -> erris::Result<()> {
     let refused = be::err!(revert_update(&state, &[1, 2, 3]), "a target state that does not decode is refused")?;
     be::contains!(&refused.to_string(), "target", "and the refusal names the target state")?;
     Ok(())
+}
+
+/// A target holding only an update that depends on content it lacks is refused, naming the target:
+/// yrs parks the dependent update as pending rather than failing, and the pending document reads as
+/// half a page — reverting toward that would clear the title and mark every live block deleted.
+/// Mutation this catches: the target's `has_missing_updates` check removed.
+#[test]
+fn an_incomplete_target_is_refused() -> erris::Result<()> {
+    let (_first, second) = dependent_updates();
+    let current = Page::new(9);
+    current.set_title("a full page");
+    let refused =
+        be::err!(revert_update(&current.state(), &second), "a target holding only a dependent update is refused")?;
+    be::contains!(&refused.to_string(), "target", "the refusal names the target state")?;
+    be::contains!(&refused.to_string(), "waiting", "and says it is left waiting for updates")
+}
+
+/// The same state as the current is refused too, naming the current: a document left waiting is half
+/// a page, and a block it cannot see would be "written anew" over the live one the journal keeps.
+/// Mutation this catches: the current's `has_missing_updates` check removed.
+#[test]
+fn an_incomplete_current_is_refused() -> erris::Result<()> {
+    let (_first, second) = dependent_updates();
+    let target = Page::new(9);
+    target.set_title("a full page");
+    let refused =
+        be::err!(revert_update(&second, &target.state()), "a current holding only a dependent update is refused")?;
+    be::contains!(&refused.to_string(), "current", "the refusal names the current state")?;
+    be::contains!(&refused.to_string(), "waiting", "and says it is left waiting for updates")
+}
+
+/// Bytes that decode yet cannot be applied are refused with the "does not apply" message, naming the
+/// side — never read as the empty scratch they leave behind.
+/// Mutation this catches: an apply failure swallowed; the empty scratch would read as an empty page,
+/// and a restore toward it would clear the live one.
+#[test]
+fn a_state_that_does_not_apply_is_refused() -> erris::Result<()> {
+    // A missing dependency is parked as pending, not failed (the two tests above); the one update
+    // yrs 0.28 refuses to apply is an item whose parent id lands on a plain, non-type item. No
+    // editing of any document makes those bytes, so this is the v1 encoding written out by hand,
+    // following lib0: one client (7) with two items. The first puts the `Any` string "junk" under
+    // key "meta" of the root map "blocks" — item (7,0). The second has the shape of a nested write
+    // into that map, parented to item (7,0). Decoding finds a string where the child needs a map,
+    // and `apply_update` fails — while the update itself decodes clean.
+    let forged: Vec<u8> = vec![
+        1, // one client in the update
+        2, // two blocks for it
+        7, // the client id
+        0, // the clock of the first block
+        // item (7,0): a map entry (HAS_PARENT_SUB) of one `Any` (content ref 8) under root "blocks"
+        0b0010_1000, // info: no origins, named root parent, parent_sub set, `Any` content
+        1,           // the parent is a root name
+        6,
+        b'b',
+        b'l',
+        b'o',
+        b'c',
+        b'k',
+        b's', // "blocks"
+        4,
+        b'm',
+        b'e',
+        b't',
+        b'a', // the entry's key: "meta"
+        1,    // one `Any` value follows
+        119,
+        4,
+        b'j',
+        b'u',
+        b'n',
+        b'k', // Any::String "junk"
+        // item (7,1): the same entry shape, but parented to item (7,0) — a child of a string
+        0b0010_1000, // info: no origins, item id parent, parent_sub set, `Any` content
+        0,           // the parent is an item id
+        7,
+        0, // item (7,0)
+        5,
+        b'i',
+        b'n',
+        b'n',
+        b'e',
+        b'r', // the entry's key: "inner"
+        1,    // one `Any` value follows
+        125,
+        2, // Any::Number(Int(1)) — a zigzag varint
+        0, // and an empty delete set
+    ];
+
+    let page = Page::new(9);
+    page.set_title("a full page");
+    let refused = be::err!(revert_update(&forged, &page.state()), "bytes that decode but do not apply are refused")?;
+    be::contains!(&refused.to_string(), "does not apply", "with the apply refusal")?;
+    be::contains!(&refused.to_string(), "current", "naming the current state")?;
+    let refused = be::err!(revert_update(&page.state(), &forged), "the same bytes are refused as the target")?;
+    be::contains!(&refused.to_string(), "does not apply", "with the same refusal")?;
+    be::contains!(&refused.to_string(), "target", "naming the target state")
+}
+
+/// A block's nested map is matched recursively, an `Any` collection is set as the target's, an `Any`
+/// entry under `blocks` is set from the target, and a stray non-map entry the target lacks is removed.
+/// Mutation this catches: no recursion into a nested map (`Some(Out::YMap(_)) => false`); an `Any`
+/// arm never setting; the stray non-map entry kept (`Some(_) => {}`).
+#[test]
+fn nested_maps_and_stray_entries_match_the_target() -> erris::Result<()> {
+    let target = Page::new(1);
+    target.insert_block("k", &[("type", Any::from("p")), ("tags", Any::from(vec!["a", "b"]))], "text");
+    target.insert_nested("k", "meta", "then")?;
+    target.set_blocks_entry("stamp", Any::from("then"));
+
+    let current = Page::new(2);
+    current.insert_block("k", &[("type", Any::from("p")), ("tags", Any::from(vec!["a"]))], "text");
+    current.insert_nested("k", "meta", "now")?;
+    current.set_blocks_entry("stamp", Any::from("now"));
+    current.set_blocks_entry("stray", Any::from("junk"));
+
+    let after = revert_applied(&current, &target.state())?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+    let blocks_map = be::some!(txn.get_map(BLOCKS), "the reverted page holds its blocks root")?;
+
+    let held = blocks_map.get(&txn, "k");
+    let block = match be::some!(held, "the block is still the block")? {
+        Out::YMap(block) => block,
+        _ => return Err(erris::report!("the block the test names is not a map")),
+    };
+    let held = block.get(&txn, "meta");
+    let meta = match be::some!(held, "the block still holds its nested map")? {
+        Out::YMap(meta) => meta,
+        _ => return Err(erris::report!("the block's nested field is not a map")),
+    };
+    let held = meta.get(&txn, "inner");
+    let inner = match be::some!(held, "the nested map holds its text")? {
+        Out::YText(inner) => inner,
+        _ => return Err(erris::report!("the nested map's field is not a text")),
+    };
+    be::eq!(inner.get_string(&txn), "then".to_string(), "the nested map's text reads as the target's")?;
+    be::eq!(
+        block.get(&txn, "tags"),
+        Some(Out::Any(Any::from(vec!["a", "b"]))),
+        "the block's `Any` array reads as the target's"
+    )?;
+    be::eq!(
+        blocks_map.get(&txn, "stamp"),
+        Some(Out::Any(Any::from("then"))),
+        "an `Any` entry under `blocks` is set from the target"
+    )?;
+    be::none!(blocks_map.get(&txn, "stray"), "the stray non-map entry the target lacks is gone")
 }

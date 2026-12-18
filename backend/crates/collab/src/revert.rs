@@ -53,13 +53,21 @@ const DELETED: &str = "deleted";
 ///   removed;
 /// - arrays, XML types and other roots, which the editor never writes, are left as they are.
 ///
-/// Refuses, naming which, a state that does not decode or apply.
+/// Refuses, naming which, a state that does not decode, does not apply, or is left waiting for updates
+/// it does not hold.
 pub fn revert_update(current: &[u8], target: &[u8]) -> erris::Result<Option<Vec<u8>>> {
     // A fresh random client id: the edit is new content of its own. Byte offsets, so every offset below
     // is a UTF-8 byte offset on a `char` boundary.
     let scratch = Doc::with_options(Options { offset_kind: OffsetKind::Bytes, ..Options::default() });
     let state = Update::decode_v1(current).wrap_report(format_args!("the current state does not decode"))?;
     scratch.transact_mut().apply_update(state).wrap_report(format_args!("the current state does not apply"))?;
+    // `apply_update` does not fail on structs whose dependencies the document lacks — it parks them as
+    // pending. A document left waiting is half a page, and matching half a page writes nonsense over the
+    // whole one; the room's load refuses the same pending state (room.rs), and so does this.
+    let waiting = scratch.transact().has_missing_updates();
+    if waiting {
+        return Err(erris::report!("the current state is left waiting for updates it does not hold"));
+    }
 
     // The roots before any live transaction: `get_or_insert_*` takes its own transaction and deadlocks
     // beside one (`seed`'s `page_update` says the same).
@@ -70,6 +78,12 @@ pub fn revert_update(current: &[u8], target: &[u8]) -> erris::Result<Option<Vec<
     let target_doc = Doc::with_options(Options { offset_kind: OffsetKind::Bytes, ..Options::default() });
     let state = Update::decode_v1(target).wrap_report(format_args!("the target state does not decode"))?;
     target_doc.transact_mut().apply_update(state).wrap_report(format_args!("the target state does not apply"))?;
+    // The same refusal on the target's side: a version whose stored updates have a gap reads as an empty
+    // page, and reverting toward that clears the title and marks every block deleted.
+    let waiting = target_doc.transact().has_missing_updates();
+    if waiting {
+        return Err(erris::report!("the target state is left waiting for updates it does not hold"));
+    }
     // Applied only, and its roots read through a read transaction: no `get_or_insert_*` here, so a root
     // the version never had stays absent rather than reads as a created empty one.
     let ttxn = target_doc.transact();
