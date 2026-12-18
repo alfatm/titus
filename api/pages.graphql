@@ -44,6 +44,12 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/restore")
         @throws(codes: ["not_found"])
 
+    "Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first."
+    createBlocks(input: PageBlocksCreateInput!): PageBlocksCreated!
+        @mutation
+        @rpc(path: "/api/pages/page/blocks/create")
+        @throws(codes: ["not_found", "page_trashed", "blocks_too_large", "block_invalid"])
+
     "Every page the trash holds, newest trashing first."
     trash: [TrashedPage!]!
         @query
@@ -178,6 +184,46 @@ input PageDeleteInput {
 input PageRestoreInput {
     "The page's id."
     id: UUID!
+}
+
+"Blocks to write at the end of a page."
+input PageBlocksCreateInput {
+    "The page's id."
+    id: UUID!
+    "The title to give the page, used only while it is untitled."
+    title: String
+    "The blocks, in order."
+    blocks: [PageBlockInput!]!
+}
+
+"One block as the editor stores it."
+input PageBlockInput {
+    "The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page."
+    type: String!
+    "The depth, 0 to 8."
+    indent: Int!
+    "The block's text as stored: inline HTML, or a code block's escaped text."
+    html: String!
+    checked: Boolean
+    open: Boolean
+    toggle: Boolean
+    wrap: Boolean
+    lang: String
+    icon: String
+    color: String
+    src: String
+    name: String
+    align: String
+    "The id of the page a page block opens."
+    page: UUID
+    size: Float
+    width: Float
+}
+
+"What a write of blocks did."
+type PageBlocksCreated {
+    "How many blocks were written."
+    count: Int!
 }
 
 "How to search."

@@ -7,6 +7,7 @@ use axum::http::{Request, StatusCode, header};
 use erris::be;
 use erris::prelude::*;
 use model::id::{PageId, UserId};
+use model::journal::Journal;
 use oidc::Profile;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -14,6 +15,8 @@ use testkit::Database;
 use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
+use yrs::updates::decoder::Decode;
+use yrs::{Any, Doc, GetString, Map, Number, Out, ReadTxn, Transact, Update};
 
 /// The router state riding a real test database; the provider is configured but never asked.
 pub(crate) fn state_on(pool: &PgPool) -> erris::Result<State> {
@@ -131,6 +134,7 @@ async fn every_operation_refuses_a_browser_without_a_session() -> erris::Result<
         ("/v1/api/pages/page/place/set", json!({"id": no_page})),
         ("/v1/api/pages/page/delete", json!({"id": no_page})),
         ("/v1/api/pages/page/restore", json!({"id": no_page})),
+        ("/v1/api/pages/page/blocks/create", json!({"id": no_page, "blocks": []})),
         ("/v1/api/pages/trash", json!({})),
         ("/v1/api/pages/search", json!({"query": "x"})),
     ] {
@@ -685,5 +689,273 @@ async fn search_refusals_answer_by_name() -> erris::Result<()> {
     be::eq!(data.get("total"), Some(&json!(standing)), "and its total is every page that stands")?;
     let pages = data.get("pages").and_then(Value::as_array);
     be::eq!(pages.map(Vec::len), Some(standing as usize), "and they all answer")?;
+    Ok(())
+}
+
+/// One block of a replayed page state, as far as the tests read it.
+struct ReadBlock {
+    kind: String,
+    indent: Option<i64>,
+    html: String,
+    color: Option<String>,
+}
+
+/// A replayed page state read back: the root `title`, and every block under `blocks` in page order
+/// (ascending `pos`).
+fn read_back(state: &[u8]) -> erris::Result<(String, Vec<ReadBlock>)> {
+    let doc = Doc::new();
+    let decoded = be::ok!(Update::decode_v1(state), "the replayed state decodes")?;
+    let applied = doc.transact_mut().apply_update(decoded);
+    be::ok!(applied, "the replayed state applies")?;
+    let txn = doc.transact();
+    let title = match txn.get_text("title") {
+        Some(text) => text.get_string(&txn),
+        None => String::new(),
+    };
+    let mut read: Vec<(String, ReadBlock)> = Vec::new();
+    let blocks = txn.get_map("blocks");
+    if let Some(map) = blocks {
+        for (_id, value) in map.iter(&txn) {
+            let held = match value {
+                Out::YMap(block) => block,
+                _ => continue,
+            };
+            let pos = match held.get(&txn, "pos") {
+                Some(Out::Any(Any::String(pos))) => pos.to_string(),
+                _ => String::new(),
+            };
+            let indent = match held.get(&txn, "indent") {
+                Some(Out::Any(Any::Number(Number::Int(value)))) => Some(value),
+                _ => None,
+            };
+            let html = match held.get(&txn, "html") {
+                Some(Out::YText(text)) => text.get_string(&txn),
+                _ => String::new(),
+            };
+            let kind = match held.get(&txn, "type") {
+                Some(Out::Any(Any::String(kind))) => kind.to_string(),
+                _ => String::new(),
+            };
+            let color = match held.get(&txn, "color") {
+                Some(Out::Any(Any::String(color))) => Some(color.to_string()),
+                _ => None,
+            };
+            read.push((pos, ReadBlock { kind, indent, html, color }));
+        }
+    }
+    read.sort_by(|one, other| one.0.cmp(&other.0));
+    let ordered: Vec<ReadBlock> = read.into_iter().map(|(_, block)| block).collect();
+    Ok((title, ordered))
+}
+
+/// The count of edits the page's journal holds — what a refusal or a no-write must leave standing.
+async fn edit_count(pool: &PgPool, page: PageId) -> erris::Result<i64> {
+    let held = sqlx::query_scalar("SELECT count(*) FROM edits WHERE page_id = $1").bind(page.0).fetch_one(pool).await?;
+    erris::Result::Ok(held)
+}
+
+/// Bob writes two blocks into Ann's page as one edit: they land in order after the page's last block with
+/// their fields, the untitled page takes the title "Moved", the edit's author is Bob — the caller's session,
+/// never a field of the body — and the tree's title copy follows.
+///
+/// Mutation this catches: the author taken from anywhere but the session; the title copy not written.
+#[tokio::test]
+#[ignore = "database"]
+async fn blocks_create_writes_one_edit_by_the_caller() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Blocks-Ann").await, "the page's author")?;
+    let bob = be::ok!(member(pool, "Blocks-Bob").await, "the member who writes")?;
+    let bob_token = be::ok!(auth::session::issue(pool, bob, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "Ann's page")?;
+
+    let (_, answer) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/blocks/create",
+            Some(bob_token.as_str()),
+            json!({
+                "id": page.id.0.to_string(),
+                "title": "Moved",
+                "blocks": [
+                    {"type": "h2", "indent": 0, "html": "New", "color": "red"},
+                    {"type": "p", "indent": 1, "html": "Kid"},
+                ]
+            }),
+        )
+        .await,
+        "the write answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and what it did")?;
+    be::eq!(data.get("count"), Some(&json!(2)), "two blocks answered as written")?;
+
+    let updates = be::ok!(state.rooms.journal().load(page.id).await, "the journal holds the edits")?;
+    let replayed = collab::state_at(page.id, &updates)?;
+    let (title, blocks) = read_back(&replayed)?;
+    be::eq!(title.as_str(), "Moved", "the untitled page took the title")?;
+    be::eq!(blocks.len(), 2, "the page holds the two written blocks")?;
+    let h2 = be::some!(blocks.first(), "the first written block")?;
+    be::eq!(h2.kind.as_str(), "h2", "the heading lands first")?;
+    be::eq!(h2.html.as_str(), "New", "with its text")?;
+    be::eq!(h2.color.as_deref(), Some("red"), "and its colour")?;
+    let kid = be::some!(blocks.get(1), "the second written block")?;
+    be::eq!(kid.kind.as_str(), "p", "the paragraph lands after it")?;
+    be::eq!(kid.indent, Some(1), "at its depth")?;
+    be::eq!(kid.html.as_str(), "Kid", "with its text")?;
+
+    let author: uuid::Uuid =
+        sqlx::query_scalar("SELECT author_id FROM edits WHERE page_id = $1 ORDER BY seq DESC LIMIT 1")
+            .bind(page.id.0)
+            .fetch_one(pool)
+            .await?;
+    be::eq!(author, bob.0, "the edit is the caller's, not the page's author's")?;
+
+    let titled = be::ok!(pages::get(pool, page.id).await, "the tree answers the page")?;
+    be::eq!(titled.title.as_str(), "Moved", "the title copy followed the write")?;
+    Ok(())
+}
+
+/// A page in the trash refuses the write — `page_trashed`, its journal untouched — and an id the tree
+/// never knew is `not_found`.
+///
+/// Mutation this catches: the standing check dropped (a trashed page would take blocks the co-editing
+/// route refuses; a missing page would open a room for a page no tree shows).
+#[tokio::test]
+#[ignore = "database"]
+async fn blocks_create_refuses_a_trashed_or_missing_page() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Blocks-Trashed-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let id = page.id.0.to_string();
+    let blocks = json!([{"type": "p", "indent": 0, "html": "Kid"}]);
+
+    be::ok!(pages::trash(pool, page.id, ann).await, "the page goes to the trash")?;
+    let (_, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/page/blocks/create", Some(token.as_str()), json!({"id": id, "blocks": blocks}),)
+            .await,
+        "the trashed page answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "page_trashed", "a trashed page refuses the write")?;
+    let held = edit_count(pool, page.id).await?;
+    be::eq!(held, 0, "the refused write stored nothing")?;
+
+    let nowhere = PageId::generate().0.to_string();
+    let (_, envelope) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/blocks/create",
+            Some(token.as_str()),
+            json!({"id": nowhere, "blocks": blocks}),
+        )
+        .await,
+        "the page the tree lacks answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "a missing page names nothing")?;
+    Ok(())
+}
+
+/// A block the editor could not show refuses the whole write — a type it does not know, a depth outside
+/// 0 to 8, a colour it does not have — each answered `block_invalid`, and the journal stands unchanged
+/// each time.
+///
+/// Mutation this catches: a check dropped (the editor would show a paragraph where a table was sent).
+#[tokio::test]
+#[ignore = "database"]
+async fn blocks_create_refuses_a_block_the_editor_cannot_show() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Blocks-Invalid-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let id = page.id.0.to_string();
+
+    let refusals: Vec<Value> = vec![
+        json!({"type": "table", "indent": 0, "html": "x"}),
+        json!({"type": "p", "indent": 9, "html": "x"}),
+        json!({"type": "p", "indent": 0, "html": "x", "color": "teal"}),
+    ];
+    for block in refusals {
+        let (_, envelope) = be::ok!(
+            call(
+                &state,
+                "/v1/api/pages/page/blocks/create",
+                Some(token.as_str()),
+                json!({"id": id, "blocks": [block]}),
+            )
+            .await,
+            "the bad block answers",
+        )?;
+        be::eq!(code_of(&envelope)?.as_str(), "block_invalid", "a block the editor cannot show is refused by name")?;
+        let held = edit_count(pool, page.id).await?;
+        be::eq!(held, 0, "the refused write stored nothing")?;
+    }
+    Ok(())
+}
+
+/// Blocks past the limit on one edit are refused whole: `blocks_too_large`, and the journal stands
+/// unchanged.
+///
+/// Mutation this catches: the refusal answered as an internal error or a success.
+#[tokio::test]
+#[ignore = "database"]
+async fn blocks_create_refuses_blocks_past_the_limit() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Blocks-Huge-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let id = page.id.0.to_string();
+    let huge = "a".repeat(1_100_000);
+
+    let (_, envelope) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/blocks/create",
+            Some(token.as_str()),
+            json!({"id": id, "blocks": [{"type": "p", "indent": 0, "html": huge}]}),
+        )
+        .await,
+        "the huge block answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "blocks_too_large", "a block past the limit is refused by name")?;
+    let held = edit_count(pool, page.id).await?;
+    be::eq!(held, 0, "the refused write stored nothing")?;
+    Ok(())
+}
+
+/// Nothing to write writes nothing: an empty list of blocks and no title answers `{count: 0}`, and no
+/// edit stands in the journal.
+///
+/// Mutation this catches: an empty edit stored.
+#[tokio::test]
+#[ignore = "database"]
+async fn blocks_create_with_nothing_writes_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Blocks-Empty-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+
+    let (_, answer) = be::ok!(
+        call(
+            &state,
+            "/v1/api/pages/page/blocks/create",
+            Some(token.as_str()),
+            json!({"id": page.id.0.to_string(), "blocks": []}),
+        )
+        .await,
+        "the empty write answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and what it did")?;
+    be::eq!(data.get("count"), Some(&json!(0)), "nothing answered as written")?;
+    let held = edit_count(pool, page.id).await?;
+    be::eq!(held, 0, "and no edit was stored")?;
     Ok(())
 }

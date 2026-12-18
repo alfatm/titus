@@ -1,8 +1,9 @@
-//! `PagesService` (`api/pages.graphql`): the page tree carried to members. The service holds only the pool;
-//! the member behind the session arrives as the [`Caller`], and every operation runs as them — there are no
-//! permissions, everyone may do everything (D-002). The creator recorded at creation is the one thing an
-//! operation never takes from the caller's word: it is read off the session (D-012). The search reads the
-//! tree's titles and the search index, and answers pages in the same shape as the tree.
+//! `PagesService` (`api/pages.graphql`): the page tree carried to members. The service holds the pool and the
+//! rooms; blocks are written into a page through its room, as one edit by the caller. The member behind the
+//! session arrives as the [`Caller`], and every operation runs as them — there are no permissions, everyone may
+//! do everything (D-002). The creator recorded at creation is the one thing an operation never takes from the
+//! caller's word: it is read off the session (D-012). The search reads the tree's titles and the search index,
+//! and answers pages in the same shape as the tree.
 //!
 //! One wire shape for every `pages` failure: [`classify`] reads the typed [`pages::Error`] out of the report
 //! and names the registry code for it; anything underneath that no domain error explains is the server's own
@@ -18,6 +19,9 @@ use generated_api::generated::{
     ErrorCode,
     Page as WirePage,
     PageAuthor,
+    PageBlockInput,
+    PageBlocksCreateInput,
+    PageBlocksCreated,
     PageCreateInput,
     PageDateField,
     PageDeleteInput,
@@ -28,6 +32,7 @@ use generated_api::generated::{
     PageSearchResult,
     PageSearchSort,
     PageSetPlaceInput,
+    PagesServiceCreateBlocksCodes,
     PagesServiceCreateCodes,
     PagesServiceDeleteCodes,
     PagesServiceGetCodes,
@@ -44,19 +49,23 @@ use generated_api::generated::{
     success,
 };
 use model::id::{PageId, UserId};
+use pages::Standing;
 use sqlx::PgPool;
+use std::sync::Arc;
 use treat::ApiErrorCode;
 use treat::rpc::{Narrow, Undeclared, WireEnum};
 
-/// The pages service: the pool the tree lives on; the caller rides every guarded operation as `Ctx`.
+/// The pages service: the pool the tree lives on, and the rooms that write blocks into a page as one edit;
+/// the caller rides every guarded operation as `Ctx`.
 #[derive(Clone)]
 pub struct Pages {
     pool: PgPool,
+    rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>,
 }
 
 impl Pages {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>) -> Self {
+        Self { pool, rooms }
     }
 }
 
@@ -123,6 +132,56 @@ impl PagesServiceService for Pages {
         Ok(success(answered(to_wire(page))?))
     }
 
+    async fn create_blocks(
+        &self,
+        ctx: &Caller,
+        input: PageBlocksCreateInput,
+    ) -> Result<ApiResponse<PageBlocksCreated>, ApiError<PagesServiceCreateBlocksCodes>> {
+        let id = PageId(input.id);
+        // A write into the page: a page in the trash refuses it (restore it first), as a restore does, and a
+        // page the tree never knew is `not_found`.
+        let standing = answered(pages::standing(&self.pool, id).await)?;
+        match standing {
+            Standing::Missing => {
+                return Err(error_and_message(ErrorCode::not_found, format!("page {id} does not exist"))).narrow();
+            }
+            Standing::Trashed => {
+                let message = format!("page {id} is in the trash; restore it first");
+                return Err(error_and_message(ErrorCode::page_trashed, message)).narrow();
+            }
+            Standing::Open => {}
+        }
+        // The blocks as the editor stores them, each checked against what the editor knows; a block it could
+        // not show refuses the whole write, `block_invalid`, nothing written.
+        let checked = blocks_of(&input.blocks);
+        let blocks = match checked {
+            Ok(blocks) => blocks,
+            Err(message) => return Err(error_and_message(ErrorCode::block_invalid, message)).narrow(),
+        };
+        let count = blocks.len();
+        // The page's room writes them as one edit by the caller, at the end of the page (D-0GC).
+        let append = collab::Append { title: input.title, blocks };
+        let appended = answered(self.rooms.append(id, ctx.member.id, append).await)?;
+        match appended {
+            collab::Appended::Written => {
+                // The count answers the wire's `Int`; a count past it is the server's own failure, never a wrap.
+                let counted = i32::try_from(count);
+                match counted {
+                    Ok(count) => Ok(success(PageBlocksCreated { count })),
+                    Err(_) => Err(error(ErrorCode::internal_error)).narrow(),
+                }
+            }
+            collab::Appended::Unchanged => Ok(success(PageBlocksCreated { count: 0 })),
+            collab::Appended::TooLarge { limit } => {
+                Err(error_and_message(
+                    ErrorCode::blocks_too_large,
+                    format!("the blocks pass the limit of {limit} bytes on one edit"),
+                ))
+                .narrow()
+            }
+        }
+    }
+
     async fn trash(
         &self,
         _ctx: &Caller,
@@ -167,6 +226,101 @@ impl PagesServiceService for Pages {
         let found = answered(search::query::search(&self.pool, &ask).await)?;
         Ok(success(answered(found_to_wire(found))?))
     }
+}
+
+/// The editor's fifteen block types.
+const BLOCK_TYPES: [&str; 15] = [
+    "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "image",
+    "file", "page",
+];
+
+/// The editor's colour names, each with its background twin.
+const BLOCK_COLORS: [&str; 18] = [
+    "gray",
+    "brown",
+    "orange",
+    "yellow",
+    "green",
+    "blue",
+    "purple",
+    "pink",
+    "red",
+    "gray_bg",
+    "brown_bg",
+    "orange_bg",
+    "yellow_bg",
+    "green_bg",
+    "blue_bg",
+    "purple_bg",
+    "pink_bg",
+    "red_bg",
+];
+
+/// The deepest a block stands, of the depths 0 to 8 the editor keeps.
+const BLOCK_MAX_INDENT: u8 = 8;
+
+/// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
+/// 0 to 8, its colour if it holds one — naming the block's place in the refusal. The first refusal stops the
+/// walk: nothing is written when one block is one the editor could not show. The fields the block holds ride
+/// in the order of the input type; the author is never one of them.
+fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock>, String> {
+    let mut blocks: Vec<collab::NewBlock> = Vec::with_capacity(input.len());
+    for (place, block) in input.iter().enumerate() {
+        let position = place.saturating_add(1);
+        let known_type = BLOCK_TYPES.contains(&block.r#type.as_str());
+        if !known_type {
+            return Err(format!("block {position}: the editor knows no type `{}`", block.r#type));
+        }
+        let depth = u8::try_from(block.indent);
+        let depth = match depth {
+            Ok(depth) if depth <= BLOCK_MAX_INDENT => depth,
+            _ => {
+                return Err(format!(
+                    "block {position}: the depth is {}, not a depth between 0 and {BLOCK_MAX_INDENT}",
+                    block.indent
+                ));
+            }
+        };
+        let chosen = block.color.as_deref();
+        let known_colour = match chosen {
+            Some(colour) => BLOCK_COLORS.contains(&colour),
+            None => true,
+        };
+        if !known_colour {
+            let colour = chosen.unwrap_or_default();
+            return Err(format!("block {position}: the editor knows no colour `{colour}`"));
+        }
+        let mut fields: Vec<(String, collab::Field)> = Vec::new();
+        for (key, value) in
+            [("checked", block.checked), ("open", block.open), ("toggle", block.toggle), ("wrap", block.wrap)]
+        {
+            if let Some(flag) = value {
+                fields.push((key.to_owned(), collab::Field::Flag(flag)));
+            }
+        }
+        for (key, value) in [
+            ("lang", block.lang.as_deref()),
+            ("icon", block.icon.as_deref()),
+            ("color", block.color.as_deref()),
+            ("src", block.src.as_deref()),
+            ("name", block.name.as_deref()),
+            ("align", block.align.as_deref()),
+        ] {
+            if let Some(text) = value {
+                fields.push((key.to_owned(), collab::Field::Text(text.to_owned())));
+            }
+        }
+        if let Some(page) = block.page {
+            fields.push(("page".to_owned(), collab::Field::Text(page.to_string())));
+        }
+        for (key, value) in [("size", block.size), ("width", block.width)] {
+            if let Some(number) = value {
+                fields.push((key.to_owned(), collab::Field::Number(number)));
+            }
+        }
+        blocks.push(collab::NewBlock { kind: block.r#type.clone(), indent: depth, html: block.html.clone(), fields });
+    }
+    Ok(blocks)
 }
 
 /// The outcome of a `pages` call, told through the code set one operation declares: the domain refusal

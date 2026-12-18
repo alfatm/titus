@@ -83,7 +83,7 @@ pub struct State {
 pub fn router(state: State) -> Router {
     Router::new()
         .merge(instance_service_router(instance::Instance))
-        .merge(pages_service_router(pages::Pages::new(state.pool.clone())))
+        .merge(pages_service_router(pages::Pages::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(history_service_router(history::History::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
         .merge(session_service_router(session::Session))

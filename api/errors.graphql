@@ -48,6 +48,12 @@ enum ErrorCode {
     "Refused because a search asked for fewer than one page or more than fifty."
     limit_out_of_range @message(text: "limit out of range")
 
+    "Refused because the blocks, written as one edit, would pass the limit on one edit (1 MiB)."
+    blocks_too_large @message(text: "blocks too large")
+
+    "Refused because a block names a type the editor does not know, a depth outside 0 to 8, or a colour it does not have."
+    block_invalid @message(text: "block invalid")
+
     "Refused because a moment was not written as the API writes one: `2026-12-17T08:00:00.123Z`."
     invalid_date @message(text: "invalid date")
 }
