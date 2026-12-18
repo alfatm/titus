@@ -34,6 +34,7 @@ Where two of them disagree, the earlier one wins.
 | history of every page: who changed what and when, compare, restore | imports from other tools |
 | search over titles and text | reminders and the inbox |
 | export of a page to Markdown | |
+| the sidebar: Favorites (each member's own), Recent (this browser's), the Library; a page always open for editing (D-015) | |
 | English and Russian | the other languages of offidia |
 
 Not carried over from offidia at all, because the server replaces them: saving into the HTML file, WebDAV, Dropbox
