@@ -328,3 +328,52 @@
 	justify-content: flex-end;
 	gap: 8px;
 }
+
+/* What a version changed: a bar per marked block, a see-through ground over added and removed ones so a
+   block's own colour shows (offidia's trash-template-history.css:43-46,50-55 in spirit). */
+.hist-version {
+	--diff-add: var(--t-green);
+	--diff-del: var(--t-red);
+	--diff-chg: var(--warn);
+	--diff-add-bg: color-mix(in srgb, var(--diff-add) 18%, transparent);
+	--diff-del-bg: color-mix(in srgb, var(--diff-del) 18%, transparent);
+}
+.hist-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.hist-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.hist-legend { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hist-legend span { padding: 0 6px; border-radius: 4px; color: var(--fg); }
+.hist-legend .d-add { background: var(--diff-add-bg); box-shadow: inset 3px 0 0 var(--diff-add); }
+.hist-legend .d-del { background: var(--diff-del-bg); box-shadow: inset 3px 0 0 var(--diff-del); }
+.hist-legend .d-chg { box-shadow: inset 3px 0 0 var(--diff-chg); }
+.hist-legend em { font-style: normal; }
+.hist-prev .blk.d-add::after,
+.hist-prev .blk.d-del::after,
+.hist-prev .blk.d-chg::after {
+	content: '';
+	position: absolute;
+	z-index: -1;
+	top: 0;
+	bottom: 0;
+	left: calc(var(--indent, 0) * 26px - 6px);
+	right: 0;
+	border-left: 3px solid var(--diff-chg);
+	border-radius: 4px;
+	pointer-events: none;
+}
+.hist-prev .blk.d-add::after { border-left-color: var(--diff-add); background: var(--diff-add-bg); }
+.hist-prev .blk.d-del::after { border-left-color: var(--diff-del); background: var(--diff-del-bg); }
+.hist-prev .blk.d-del .txt { text-decoration: line-through; text-decoration-color: var(--diff-del); }
+.hist-prev .page-title.d-add,
+.hist-prev .page-title.d-chg { position: relative; }
+.hist-prev .page-title.d-add::after,
+.hist-prev .page-title.d-chg::after {
+	content: '';
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -6px;
+	width: 3px;
+	border-radius: 2px;
+	background: var(--diff-chg);
+}
+.hist-prev .page-title.d-add::after { background: var(--diff-add); }

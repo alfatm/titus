@@ -26,7 +26,7 @@
 	import type { PageVersion } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { groupByDay, headLines, historyApi, rowLines, versionStamp } from './history';
+	import { baseSeq, groupByDay, headLines, historyApi, rowLines, versionStamp } from './history';
 	import type { HistoryApi } from './history';
 	import { toast } from '#lib/ui/toast.svelte';
 	import VersionView from './VersionView.svelte';
@@ -365,7 +365,7 @@
 					</div>
 					<div class="hist-prev" data-hist-prev>
 						{#key chosen.seq}
-							<VersionView {id} seq={chosen.seq} {api} />
+							<VersionView {id} seq={chosen.seq} base={baseSeq(chosen)} {api} />
 						{/key}
 					</div>
 				{/if}

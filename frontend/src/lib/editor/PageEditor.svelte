@@ -20,6 +20,7 @@
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
+	A read-only page can carry the history's marks of what a version changed (`marks`, `titleDiff`).
 -->
 <script lang="ts">
 	import { flushSync, onDestroy } from 'svelte';
@@ -35,6 +36,7 @@
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
+	import type { DiffMark, TitleDiff } from './model/diff';
 
 	let {
 		model,
@@ -42,12 +44,18 @@
 		pageId,
 		readonly = false,
 		ops = null,
+		marks,
+		titleDiff,
 	}: {
 		model: PageModel;
 		undo: PageUndo;
 		pageId: string;
 		readonly?: boolean;
 		ops?: PageOps | null;
+		/** The history's marks of what a version changed, by block id (the read-only preview). */
+		marks?: ReadonlyMap<string, DiffMark>;
+		/** What the title changed against the version before (the read-only preview). */
+		titleDiff?: TitleDiff;
 	} =
 		$props();
 
@@ -217,13 +225,13 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="page" bind:this={root} onbeforeinput={onBeforeInput}>
-	<Title {model} {undo} {readonly} />
+	<Title {model} {undo} {readonly} diff={titleDiff} />
 	<div class="blocks" bind:this={blocksEl}>
 		{#if !readonly}
 			<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 		{/if}
 		{#each rows as row (row.view.id)}
-			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} />
+			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} />
 		{/each}
 	</div>
 </div>

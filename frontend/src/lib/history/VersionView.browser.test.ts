@@ -29,6 +29,32 @@ function versionUpdate(title: string): string {
 	return btoa(raw);
 }
 
+/** The server's base64 of `doc`'s state, as `version/get` sends it. */
+function encodeDoc(doc: Y.Doc): string {
+	const state = Y.encodeStateAsUpdate(doc);
+	let raw = '';
+	for (const byte of state) raw += String.fromCharCode(byte);
+	return btoa(raw);
+}
+
+/** The fixture of the compare tests: one document read twice — the base "Old" with `gone`, the version
+ * "New" with `new` after `one`, `two!` and `gone` removed. The document is left for the caller to destroy. */
+function diffFixture(): { doc: Y.Doc; base: string; own: string } {
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	model.setTitle('Old');
+	const ids = model.insert(
+		{},
+		['one', 'gone', 'two'].map((html) => ({ type: 'p' as const, html, indent: 0 }))
+	);
+	const base = encodeDoc(doc);
+	model.setTitle('New');
+	model.insert({ after: ids[0] ?? '' }, [{ type: 'p', html: 'new', indent: 0 }]);
+	model.setText(ids[2] ?? '', 'two!');
+	model.remove([ids[1] ?? '']);
+	return { doc, base, own: encodeDoc(doc) };
+}
+
 function fakeApi(get: HistoryApi['get']): HistoryApi {
 	return { list: vi.fn(), get, setName: vi.fn(), restore: vi.fn() };
 }
@@ -37,11 +63,11 @@ let app: ReturnType<typeof mount> | null = null;
 let container: HTMLElement | null = null;
 
 /** Mounts the view, unmounting (and not just dropping) whatever the previous open left behind. */
-function openView(get: HistoryApi['get'], seq = 7): void {
+function openView(get: HistoryApi['get'], seq = 7, base: number | null = null): void {
 	closeView();
 	container = document.createElement('div');
 	document.body.append(container);
-	app = mount(VersionView, { target: container, props: { id: 'p1', seq, api: fakeApi(get) } });
+	app = mount(VersionView, { target: container, props: { id: 'p1', seq, base, api: fakeApi(get) } });
 }
 
 function closeView(): void {
@@ -130,5 +156,146 @@ describe('the version view', () => {
 
 		openView(vi.fn().mockResolvedValue({ seq: 7, update: 'not base64!' } satisfies PageVersionDocument));
 		await expect.poll(() => boxText()).toContain(m.history_version_failed());
+	});
+
+	it('shows what the version changed against its base: two reads, the legend and the marks — and off switches them off', async () => {
+		// Catches: the base not read; a rebuild fetching again; marks left after switching off.
+		const { base, own, doc } = diffFixture();
+		const get = vi.fn(async (_input: { id: string; seq: number }, _options?: { signal?: AbortSignal }) => ({
+			seq: _input.seq,
+			update: _input.seq === 7 ? own : base
+		}));
+		openView(get, 7, 6);
+		container?.classList.add('hist-prev');
+		await expect.poll(() => get.mock.calls.length).toBe(2);
+		doc.destroy();
+		expect(get.mock.calls[0]?.[0]).toEqual({ id: 'p1', seq: 7 });
+		expect(get.mock.calls[1]?.[0]).toEqual({ id: 'p1', seq: 6 });
+		expect(get.mock.calls[1]?.[1]?.signal).toBe(get.mock.calls[0]?.[1]?.signal);
+		const check = container?.querySelector<HTMLInputElement>('[data-hist-diff]') ?? null;
+		expect(check?.checked).toBe(true);
+		expect(boxText()).toContain(m.history_diff_add_n({ n: 1 }));
+		expect(boxText()).toContain(m.history_diff_del_n({ n: 1 }));
+		expect(boxText()).toContain(m.history_diff_chg_n({ n: 1 }));
+		expect(boxText()).toContain('compared with the version before');
+		const gone = container?.querySelector<HTMLElement>('.blk.d-del .txt') ?? null;
+		expect(gone).not.toBeNull();
+		expect(getComputedStyle(gone!).textDecorationLine).toBe('line-through');
+		// Off: the version reads alone — rebuilt from the kept answers, no new fetch.
+		await userEvent.click(check!);
+		await expect.poll(() => container?.querySelector('[data-hist-legend]')).toBeNull();
+		expect(container?.querySelectorAll('.blk.d-add, .blk.d-del, .blk.d-chg')).toHaveLength(0);
+		expect(boxText()).not.toContain('gone');
+		expect(get).toHaveBeenCalledTimes(2);
+		// On again: the marks back.
+		await userEvent.click(check!);
+		await expect.poll(() => container?.querySelector('[data-hist-legend]')).not.toBeNull();
+		expect(container?.querySelectorAll('.blk.d-add')).toHaveLength(1);
+		expect(get).toHaveBeenCalledTimes(2);
+	});
+
+	it('reads the first version alone and an equal base unmarked, and aborts both reads on leaving', async () => {
+		// Catches: the first version unmarked; a read left running.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('New');
+		model.insert(
+			{},
+			['one', 'new', 'two!'].map((html) => ({ type: 'p' as const, html, indent: 0 }))
+		);
+		const update = encodeDoc(doc);
+		doc.destroy();
+		const alone = vi.fn().mockResolvedValue({ seq: 7, update } satisfies PageVersionDocument);
+		openView(alone, 7, null);
+		await expect.poll(() => alone.mock.calls.length).toBe(1);
+		await expect.poll(() => container?.querySelectorAll('.blk.d-add')).toHaveLength(3);
+		expect(boxText()).toContain('everything in it is new');
+
+		const equal = vi.fn().mockResolvedValue({ seq: 6, update } satisfies PageVersionDocument);
+		openView(equal, 7, 6);
+		await expect.poll(() => boxText()).toContain('no change from the version before');
+		await expect.poll(() => container?.querySelectorAll('.blk.d-add')).toHaveLength(0);
+
+		let signal: AbortSignal | undefined;
+		const pending = vi.fn((_input: { seq: number }, options?: { signal?: AbortSignal }) => {
+			signal = options?.signal;
+			return new Promise<PageVersionDocument>(() => {});
+		});
+		openView(pending, 7, 6);
+		await expect.poll(() => pending.mock.calls.length).toBe(2);
+		expect(pending.mock.calls[1]?.[1]?.signal).toBe(signal); // both reads share one signal
+		if (app !== null) void unmount(app);
+		app = null;
+		expect(signal?.aborted).toBe(true);
+	});
+
+	it('draws the version unmarked when the base fails, and Try again reads both again', async () => {
+		// Catches: a failed base drawn as the first version (every block painted as added) — a reader
+		// would take the whole page for new.
+		const { base, own, doc } = diffFixture();
+		const get = vi.fn(async (input: { id: string; seq: number }) => {
+			if (input.seq === 6) throw new TypeError('Failed to fetch');
+			return { seq: input.seq, update: input.seq === 7 ? own : base };
+		});
+		openView(get, 7, 6);
+		await expect.poll(() => boxText()).toContain(m.history_diff_failed());
+		doc.destroy();
+		expect(container?.querySelectorAll('.blk.d-add, .blk.d-del, .blk.d-chg')).toHaveLength(0);
+		expect(container?.querySelectorAll('.blk')).toHaveLength(3); // the version drawn
+		expect(container?.querySelector('[data-hist-legend]')).toBeNull();
+		const check = container?.querySelector<HTMLInputElement>('[data-hist-diff]');
+		expect(check?.disabled).toBe(true);
+		const retry = buttonNamed(m.history_retry());
+		expect(retry).not.toBeUndefined();
+		get.mockImplementation(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: input.seq === 7 ? own : base
+		}));
+		await userEvent.click(retry!);
+		await expect.poll(() => get.mock.calls.length).toBe(4); // both reads again
+		await expect.poll(() => boxText()).toContain('compared with the version before');
+	});
+
+	it('keeps a coloured block readable under the mark in both themes', async () => {
+		// Catches: an opaque ground covering the block's colour; a mark that changes the text colour;
+		// offidia's 0.7 fade.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		model.insert(
+			{},
+			['same', 'coloured'].map((html) => ({ type: 'p' as const, html, indent: 0, color: 'red_bg' }))
+		);
+		const base = encodeDoc(doc);
+		model.insert({}, [{ type: 'p', html: 'fresh', indent: 0, color: 'red_bg' }]);
+		const own = encodeDoc(doc);
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: input.seq === 7 ? own : base
+		}));
+		for (const theme of [undefined, 'dark']) {
+			if (theme === undefined) delete document.documentElement.dataset.theme;
+			else document.documentElement.dataset.theme = theme;
+			openView(get, 7, 6);
+			container?.classList.add('hist-prev');
+			await expect.poll(() => container?.querySelectorAll('.blk.d-add')).toHaveLength(1);
+			const marked = container?.querySelector<HTMLElement>('.blk.d-add') ?? null;
+			const plain = container?.querySelector<HTMLElement>('.blk[data-bg]:not(.d-add)') ?? null;
+			expect(marked).not.toBeNull();
+			expect(plain).not.toBeNull();
+			if (marked === null || plain === null) continue;
+			// The block keeps its own ground: the mark's layer sits over it, see-through.
+			expect(getComputedStyle(marked, '::before').backgroundColor).toBe(
+				getComputedStyle(plain, '::before').backgroundColor
+			);
+			const after = getComputedStyle(marked, '::after').backgroundColor;
+			const alpha = Number(after.slice(after.indexOf('/') + 1).replace(')', ''));
+			expect(alpha).toBeLessThan(1);
+			expect(getComputedStyle(marked.querySelector('.txt')!).color).toBe(
+				getComputedStyle(plain.querySelector('.txt')!).color
+			);
+		}
+		delete document.documentElement.dataset.theme;
+		doc.destroy();
 	});
 });

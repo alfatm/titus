@@ -10,6 +10,7 @@ import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { mount, tick, unmount } from 'svelte';
 
+import * as m from '#lib/paraglide/messages.js';
 import PageEditor from './PageEditor.svelte';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
@@ -28,8 +29,13 @@ function shapePage(model: PageModel): Record<'p' | 'todo' | 'toggle' | 'child' |
 	return { p: p ?? '', todo: todo ?? '', toggle: toggle ?? '', child: child ?? '', code: code ?? '' };
 }
 
-/** A page, the editor over it, and the handles a test reaches through; `readonly` is the flag under test. */
-function mountEditor(readonly: boolean, prepare?: (model: PageModel) => void): {
+/** A page, the editor over it, and the handles a test reaches through; `readonly` is the flag under test;
+ * `extra` adds props the mount is given (the marks under test), asked of the model once `prepare` has run. */
+function mountEditor(
+	readonly: boolean,
+	prepare?: (model: PageModel) => void,
+	extra?: (model: PageModel) => Record<string, unknown>
+): {
 	doc: Y.Doc;
 	model: PageModel;
 	undo: PageUndo;
@@ -47,7 +53,7 @@ function mountEditor(readonly: boolean, prepare?: (model: PageModel) => void): {
 	const container = document.createElement('div');
 	document.body.append(container);
 	// A live mount omits the prop entirely: `false` must come from the default, not from the caller.
-	const props = { model, undo, pageId: 'page-1' };
+	const props = { model, undo, pageId: 'page-1', ...(extra?.(model) ?? {}) };
 	const app = mount(PageEditor, { target: container, props: readonly ? { ...props, readonly: true } : props });
 	return {
 		doc,
@@ -75,8 +81,12 @@ function mountEditor(readonly: boolean, prepare?: (model: PageModel) => void): {
 
 const open: ReturnType<typeof mountEditor>[] = [];
 
-function setup(readonly: boolean, prepare?: (model: PageModel) => void): ReturnType<typeof mountEditor> {
-	const ed = mountEditor(readonly, prepare);
+function setup(
+	readonly: boolean,
+	prepare?: (model: PageModel) => void,
+	extra?: (model: PageModel) => Record<string, unknown>
+): ReturnType<typeof mountEditor> {
+	const ed = mountEditor(readonly, prepare, extra);
 	open.push(ed);
 	return ed;
 }
@@ -178,6 +188,45 @@ describe('the read-only editor', () => {
 		dialog.remove();
 		key('keydown', document.body, { key: 'z', ctrlKey: true });
 		await vi.waitFor(() => expect(ed.model.block(ids['p']!)?.html).not.toContain('x'));
+	});
+
+	it('carries the history’s marks: a bar and a tooltip per marked block, the title’s against the version before', async () => {
+		// Catches: the mark read from the wrong id; the title's tooltip missing the icon.
+		const ids: Record<'a' | 'b' | 'c' | 'd', string> = { a: '', b: '', c: '', d: '' };
+		const ed = setup(
+			true,
+			(model) => {
+				model.setTitle('Plan');
+				const [a, b, c, d] = model.insert({}, [
+					{ type: 'p', html: 'A', indent: 0 },
+					{ type: 'p', html: 'B', indent: 0 },
+					{ type: 'p', html: 'C', indent: 0 },
+					{ type: 'p', html: 'D', indent: 0 }
+				]);
+				Object.assign(ids, { a: a ?? '', b: b ?? '', c: c ?? '', d: d ?? '' });
+			},
+			() => ({
+				marks: new Map([
+					[ids.a!, 'add' as const],
+					[ids.b!, 'del' as const],
+					[ids.c!, 'chg' as const]
+				]),
+				titleDiff: { mark: 'chg' as const, title: 'Old', icon: '📄' }
+			})
+		);
+		await tick();
+		expect(ed.blk(ids.a!).classList.contains('d-add')).toBe(true);
+		expect(ed.blk(ids.a!).getAttribute('title')).toBe(m.history_diff_block_add());
+		expect(ed.blk(ids.b!).classList.contains('d-del')).toBe(true);
+		expect(ed.blk(ids.b!).getAttribute('title')).toBe(m.history_diff_block_del());
+		expect(ed.blk(ids.c!).classList.contains('d-chg')).toBe(true);
+		expect(ed.blk(ids.c!).getAttribute('title')).toBe(m.history_diff_block_chg());
+		expect(ed.blk(ids.d!).classList.contains('d-add')).toBe(false);
+		expect(ed.blk(ids.d!).classList.contains('d-del')).toBe(false);
+		expect(ed.blk(ids.d!).classList.contains('d-chg')).toBe(false);
+		expect(ed.blk(ids.d!).getAttribute('title')).toBeNull();
+		expect(ed.title().classList.contains('d-chg')).toBe(true);
+		expect(ed.title().getAttribute('title')).toBe(m.history_diff_title_was({ title: '📄 Old' }));
 	});
 
 	it('without the flag the editor edits and a closed toggle hides its child', async () => {
