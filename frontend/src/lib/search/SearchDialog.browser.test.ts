@@ -34,14 +34,17 @@ function envelope(body: unknown): Response {
 	return { ok: true, status: 200, json: async () => body } as Response;
 }
 
-function wire(id: string, opts: { parent?: string; title?: string; icon?: string | null } = {}): Page {
+function wire(
+	id: string,
+	opts: { parent?: string; title?: string; icon?: string | null; author?: Page['created_by'] } = {}
+): Page {
 	return {
 		id,
 		parent_id: opts.parent ?? null,
 		position: `pos-${id}`,
 		title: opts.title ?? id,
 		icon: opts.icon ?? null,
-		created_by: { id: 'm1', name: 'Ada Lovelace' },
+		created_by: opts.author ?? { id: 'm1', name: 'Ada Lovelace' },
 		created_at: '2026-12-17T08:00:00.000Z'
 	};
 }
@@ -57,7 +60,8 @@ function hit(page: Page, title: Array<[string, boolean]>, blocks: PageHit['block
 
 const NOTES = wire('g1', { parent: 'c1', title: 'Meeting notes', icon: '📝' });
 const TOP = wire('t1', { title: 'Top', icon: '🗂' });
-const CHILD = wire('c1', { parent: 't1', title: 'Child' });
+// Grace keeps a page of the tree so the author list has two members to offer.
+const CHILD = wire('c1', { parent: 't1', title: 'Child', author: { id: 'm2', name: 'Grace Hopper' } });
 const EXTRA = wire('r1', { title: 'Recent only' });
 const TREE: Page[] = [TOP, CHILD, NOTES];
 /**
@@ -137,6 +141,29 @@ async function chooseControl(el: HTMLSelectElement | HTMLInputElement, value: st
 }
 /** The day a moment reads as on the member's screen — what a row's date must equal. */
 const dayText = (iso: string): string => new Date(iso).toLocaleDateString(getLocale());
+
+/** The bar's two picker buttons, in order: location, author. */
+const pickBtns = (): HTMLButtonElement[] => [
+	...document.querySelectorAll<HTMLButtonElement>('.search-dialog .sf .pick-btn')
+];
+/** The open picker's panel, field, and rows. */
+const popEl = (): HTMLElement | null => document.querySelector<HTMLElement>('.search-pick');
+const popField = (): HTMLInputElement => {
+	const el = document.querySelector<HTMLInputElement>('.search-pick .pq');
+	if (el === null) throw new Error('no picker field');
+	return el;
+};
+const popRows = (): HTMLElement[] => [
+	...document.querySelectorAll<HTMLElement>('.search-pick .pl .oi')
+];
+/** The row's own words — a page's title, a member's name — without its path or count. */
+const popRowTitle = (row: HTMLElement): string => row.querySelector('.pt')?.textContent ?? '';
+/** The row named `title`, wherever it stands in the open list. */
+const popRow = (title: string): HTMLElement => {
+	const row = popRows().find((one) => popRowTitle(one) === title);
+	if (row === undefined) throw new Error(`no picker row: ${title}`);
+	return row;
+};
 
 /** Open the dialog and wait for the field. */
 async function open(): Promise<HTMLInputElement> {
@@ -464,5 +491,96 @@ describe('the search dialog', () => {
 		await expect.poll(() => barSelects().map((one) => one.value)).toEqual(['all', '', 'relevance']);
 		expect(barSelects().filter((one) => one.classList.contains('on'))).toEqual([]);
 		await expect.poll(() => rowDates()).toEqual([null, null, null, null]);
+	});
+
+	it('the location button opens its list, a pick narrows the search, and the focus comes back', async () => {
+		// Mutation caught: the pick not reaching the search (`under_id` never sent); the focus lost
+		// inside the popover; the button never wearing the place it holds.
+		const input = await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		await userEvent.click(pickBtns()[0] as HTMLButtonElement);
+		await expect.poll(() => popEl() !== null).toBe(true);
+		expect(popEl()?.dataset.slot).toBe('popover-content');
+		const field = popField();
+		await expect.poll(() => document.activeElement === field).toBe(true);
+
+		// The words narrow the list: 'o' leaves *Top* and *Meeting notes*, depth-first.
+		await userEvent.type(field, 'o');
+		await expect.poll(() => popRows().map(popRowTitle)).toEqual(['Top', 'Meeting notes']);
+		await userEvent.keyboard('{ArrowDown}{Enter}'); // ↓ onto *Meeting notes*, Enter picks it
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50, under_id: NOTES.id });
+		const btn = pickBtns()[0] as HTMLButtonElement;
+		expect(btn.textContent).toContain(m.search_loc_under({ title: 'Meeting notes' }));
+		expect(btn.classList.contains('on')).toBe(true);
+		await expect.poll(() => popEl() === null).toBe(true);
+		await expect.poll(() => document.activeElement === input).toBe(true);
+	});
+
+	it('reopening the location list wakes on the chosen page; *All locations* drops the limit', async () => {
+		// Mutation caught: offidia's `fill(true)` missing — the reopened list wakes on *All
+		// locations* instead of the chosen place; the check missing on the chosen row.
+		await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		await userEvent.click(pickBtns()[0] as HTMLButtonElement);
+		await expect.poll(() => popRows().map(popRowTitle)).toEqual([
+			m.search_loc_all(),
+			'Top',
+			'Child',
+			'Meeting notes'
+		]);
+		await userEvent.click(popRow('Child'));
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50, under_id: CHILD.id });
+		await expect.poll(() => popEl() === null).toBe(true);
+
+		await userEvent.click(pickBtns()[0] as HTMLButtonElement);
+		await expect.poll(() => popRows().map(popRowTitle)).toEqual([
+			m.search_loc_all(),
+			'Child',
+			'Top',
+			'Meeting notes'
+		]); // the chosen place stands right after *All*
+		const chosen = popRow('Child');
+		expect(chosen.classList.contains('active')).toBe(true); // and the list wakes on it
+		expect(chosen.getAttribute('aria-selected')).toBe('true');
+		expect(chosen.querySelector('.ck')).not.toBeNull();
+
+		await userEvent.click(popRow(m.search_loc_all()));
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50 });
+		const btn = pickBtns()[0] as HTMLButtonElement;
+		expect(btn.textContent).toContain(m.search_loc_all());
+		expect(btn.classList.contains('on')).toBe(false);
+	});
+
+	it('the author list toggles without closing; Escape leaves the dialog standing', async () => {
+		// Mutation caught: the list closing on a toggle (several members cannot be chosen); Escape
+		// closing the whole dialog with its list.
+		const input = await open();
+		await expect.poll(() => rowEls().length).toBe(3);
+		await userEvent.click(pickBtns()[1] as HTMLButtonElement);
+		await expect.poll(() => popRows().map(popRowTitle)).toEqual(['Ada Lovelace', 'Grace Hopper']);
+		expect(popRow('Grace Hopper').querySelector('small')?.textContent).toBe('1');
+
+		await userEvent.click(popRow('Ada Lovelace'));
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50, created_by: ['m1'] });
+		expect(popEl()).not.toBeNull(); // the list stays open for a second pick
+		expect(popRow('Ada Lovelace').querySelector('.ck')).not.toBeNull();
+
+		await userEvent.click(popRow('Grace Hopper'));
+		await expect.poll(() => lastSearchBody()).toEqual({
+			query: '',
+			limit: 50,
+			created_by: ['m1', 'm2']
+		});
+		expect((pickBtns()[1] as HTMLButtonElement).textContent).toContain(
+			m.search_by_more({ name: 'Ada Lovelace', n: 1 })
+		);
+
+		await userEvent.click(popRow('Ada Lovelace')); // and off again
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50, created_by: ['m2'] });
+
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => popEl() === null).toBe(true);
+		expect(dialogEl()).not.toBeNull(); // the dialog keeps standing
+		await expect.poll(() => document.activeElement === input).toBe(true);
 	});
 });

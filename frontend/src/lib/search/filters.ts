@@ -12,9 +12,14 @@ export type SearchScope = 'all' | 'titles';
 /** The window of dates to keep, or none. */
 export type DateRange = '' | 'today' | '7' | '30' | 'custom';
 
-/** The bar's state (offidia's `st`, less kind and tags). `from` and `to` are `YYYY-MM-DD` or ''. */
+/** The bar's state (offidia's `st`, less kind and tags): the page to search under, the authors
+ *  chosen, and the controls of dates and sort. `from` and `to` are `YYYY-MM-DD` or ''. */
 export interface SearchFilters {
 	scope: SearchScope;
+	/** The page to search under, or null for everywhere. */
+	under: string | null;
+	/** The members whose pages to keep; empty for anyone's. */
+	createdBy: string[];
 	field: PageDateField;
 	range: DateRange;
 	from: string;
@@ -25,6 +30,8 @@ export interface SearchFilters {
 /** The bar at rest: every control at its first option, as every open starts (offidia's fresh `st`). */
 export const NO_FILTERS: Readonly<SearchFilters> = {
 	scope: 'all',
+	under: null,
+	createdBy: [],
 	field: 'edited',
 	range: '',
 	from: '',
@@ -36,6 +43,8 @@ export const NO_FILTERS: Readonly<SearchFilters> = {
 export function filtersSet(filters: SearchFilters): boolean {
 	return (
 		filters.scope !== NO_FILTERS.scope ||
+		filters.under !== NO_FILTERS.under ||
+		filters.createdBy.length > 0 ||
 		filters.field !== NO_FILTERS.field ||
 		filters.range !== NO_FILTERS.range ||
 		filters.from !== NO_FILTERS.from ||
@@ -80,6 +89,8 @@ function windowUntil(filters: SearchFilters): Date | null {
 export function searchInput(query: string, filters: SearchFilters, now: Date): PageSearchInput {
 	const input: PageSearchInput = { query: query.trim(), limit: SEARCH_LIMIT };
 	if (filters.scope === 'titles') input.titles_only = true;
+	if (filters.under !== null) input.under_id = filters.under;
+	if (filters.createdBy.length > 0) input.created_by = filters.createdBy;
 	if (filters.range !== '') {
 		// The server's own default field is `edited`; only `created` needs saying.
 		if (filters.field === 'created') input.date_field = 'created';
