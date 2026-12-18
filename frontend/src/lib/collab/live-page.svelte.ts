@@ -3,7 +3,8 @@
 // edit away). There is no offline storage yet — an edit the server has not stored lives only here —
 // so this module also answers the two questions the page route asks around it: what the provider's
 // `check()` should answer after an attempt that closed without opening, and whether a navigation
-// away must be stopped. `LivePageView.svelte` mounts it; the view reads `status`, `ready` and `title`.
+// away must be stopped. `LivePageView.svelte` mounts it; the view reads `status`, `ready`, `title`
+// and `icon`.
 
 import * as Y from 'yjs';
 
@@ -79,12 +80,18 @@ export class LivePage {
 	ready = $state(false);
 	/** The document's title text, kept live through the title's `Y.Text` observer. */
 	title = $state('');
+	/** The document's icon, or null while the page has none, kept live through the icon's observer. */
+	icon = $state<string | null>(null);
 
 	private readonly deps: LivePageDeps;
 	private readonly titleText: Y.Text;
 	private readonly onTitle = (): void => {
 		this.title = this.titleText.toString();
 	};
+	private readonly onIcon = (): void => {
+		this.icon = this.model.icon();
+	};
+	private readonly stopIcon: () => void;
 	private readonly provider: CollabProvider;
 	private destroyed = false;
 
@@ -94,10 +101,12 @@ export class LivePage {
 		this.doc = new Y.Doc();
 		this.model = new PageModel(this.doc);
 		this.undo = new PageUndo(this.model);
-		// The constructor writes nothing to the doc, so this only reads where the title stands.
+		// The constructor writes nothing to the doc, so this only reads where the title and the icon stand.
 		this.titleText = this.doc.getText('title');
 		this.title = this.titleText.toString();
 		this.titleText.observe(this.onTitle);
+		this.icon = this.model.icon();
+		this.stopIcon = this.model.observeIcon(this.onIcon);
 		this.provider = this.openProvider();
 	}
 
@@ -114,12 +123,13 @@ export class LivePage {
 		this.provider.resume();
 	}
 
-	/** Close the page: the provider is destroyed and the title observer removed. Idempotent. */
+	/** Close the page: the provider is destroyed and the title and icon observers are removed. Idempotent. */
 	destroy(): void {
 		if (this.destroyed) return;
 		this.destroyed = true;
 		this.provider.destroy();
 		this.titleText.unobserve(this.onTitle);
+		this.stopIcon();
 	}
 
 	// ---- internals ---------------------------------------------------------------------

@@ -127,7 +127,7 @@ shown.
 | last edited time and who, under the title | view-page.js | ~5 | missing | yes (from the journal; the tree has only createdAt and createdBy) |
 | backlinks bar | backlinks.js | 50 | missing | yes (a link index across pages) |
 | cover, fonts, small text, full width, lock, viewer zoom (page look) | view-page-look.js | 481 | missing | page look → **catalogue** |
-| browser tab title and favicon | view-shell.js, view-page-look.js | ~20 | partial: the tab title follows the page; no favicon from the icon | no |
+| browser tab title and favicon | view-shell.js, view-page-look.js | ~20 | done: the tab title and the tab icon follow the page (an emoji icon drawn as SVG) | no |
 
 ## 5. Sidebar
 
