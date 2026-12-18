@@ -119,7 +119,7 @@ shown.
 | version badge (a new release → Update dialog) | app-update.js | 384 | not planned (no self-update; the server version shows as the workspace name's tooltip) | — |
 | save / connection status | app-mode-save.js, sync-progress.js | 201+198 | done in Titus's own form: a status line above the title (connecting, saved, saving, offline, signed-out, gone, refused; LivePageView) | done |
 | Edit / Done mode button | app-mode-save.js | (in 201) | not planned: Titus is always live and editable; offidia needs the mode to gain write access to its file | — |
-| ☆ favourite star in the topbar | view-shell.js `favBtn`, favorites.js | ~10 | missing | yes (see §6) |
+| ☆ favourite star in the topbar | view-shell.js `favBtn`, favorites.js | ~10 | done: the star before the ⋯ while a page is open, filled while the page is a favourite, the ⋯'s own look and state (`aria-pressed`), disabled until the list answers (Shell.svelte, favorites.svelte.ts); sub-pages under a favourite and the Library stars left | yes (see §6) |
 | **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: Version history and Name current version; the rest missing | history: yes; the rest: no |
 | title | view-page.js, edit-keys.js `titleKeydown` | ~20 | done (Title.svelte; co-edited, D-014) | done |
 | page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: an emoji icon above the title, set and removed with the emoji picker; Lucide icons, image icons and custom emoji missing | emoji: no; image icons: yes (upload) |
@@ -142,7 +142,7 @@ shown.
 | **sections** Favorites · Recent · Pages: the head folds the section; hover shows ↗ (open in Library), `⋯` (section menu) and `+` (Pages only). Settings and folds are per browser | sidebar-sections.js | 182 | partial: the Recent head folds and the Pages head has its `+`; Favorites, the hover ↗ and `⋯` missing | see rows below |
 | section `⋯` menu: Sort (Manual / Recently edited, Pages only); Show (how many rows); Move up; Move down; Hide from sidebar | sidebar-sections.js `openSideSecMenu` | ~25 | missing | sort by edit: yes (an updated time per page) |
 | **"N more"** row: past the section's limit, opens the Library | sidebar-sections.js | ~5 | missing | no |
-| **Favorites** section: favourite pages with their sub-pages foldable; drag to reorder | favorites.js, sidebar-sections.js | 78+~40 | missing | **yes**: per-member favourites (table and API); offidia keeps them in the shared document |
+| **Favorites** section: favourite pages with their sub-pages foldable; drag to reorder | favorites.js, sidebar-sections.js | 78+~40 | done: every favourite as a row in the member's own order, the open page included, the head folds per browser, dragging a row sends `setPlace` and the answer reorders the rows (FavoritesSection.svelte); sub-pages under a favourite foldable left | **yes**: per-member favourites (table and API); offidia keeps them in the shared document |
 | **Recent** section: recently visited pages, per browser | nav.js, sidebar-sections.js | 73+~10 | done: each member's, from the server (D-015); five rows, the open page left out, the head folds per browser | no (kept in the browser) |
 | **Pages** tree: fold, icon, title, `.on` for the open page, ancestors unfold on arrival | view-sidebar.js | 102 | done (PageTree.svelte, page-tree.ts, page-tree-folds) | done |
 | tree row hover buttons: `+` (add sub-page) and `⋯` (page menu) | view-sidebar.js | ~5 | done | — |
@@ -165,7 +165,7 @@ Order in edit mode:
 | 4 | Move down | `movePage(id,1)` | swaps with the next sibling | done | no (`setPlace`) |
 | 5 | Rename | `openRenamePop` | popover at the row: icon button + title input; Enter or a click outside applies, Esc cancels | missing | no (D-014: the title is typed in the page; the popover would write the document's title, or focus the page's title) |
 | 6 | Move to | `openMovePop` | popover: search for a page; the page goes under it (last), or to the top level; not under itself or its descendants | done | no (`setPlace`, `page_cycle`) |
-| 7 | Add to / Remove from favorites | `toggleFav` | ☆/★ | missing | yes (favourites) |
+| 7 | Add to / Remove from favorites | `toggleFav` | ☆/★ | done: the row after *Move to…*, *Add* or *Remove* by the favourites list, disabled while it has not answered (PageTree.svelte) | yes (favourites) |
 | 8 | Copy link | `pageUrl` | copies `…#p/<id>` | done | no |
 | 9 | Open in new tab | `window.open` | | done | no |
 | 10 | Export… | `openExportDialog(id)` | Markdown / HTML / PDF of the page, optionally with sub-pages | missing; v1 holds one page to Markdown only | one page: no |
@@ -197,7 +197,7 @@ Outside edit mode, offidia shows only items 8–10.
 
 | mark | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| favourite (★): the topbar star, the row menu item, the Favorites section, Library stars | favorites.js | 78 | missing | yes — server done (D-015): the per-member `favorite_pages` table and the Favorites API, ordered by the member, the same on every device; the star, menu item and section are the web's |
+| favourite (★): the topbar star, the row menu item, the Favorites section, Library stars | favorites.js | 78 | partial: the star, the row menu item and the section are done (Shell.svelte, PageTree.svelte, FavoritesSection.svelte, favorites.svelte.ts — the one door to the service, the three reading one cache); Library stars and sub-pages under a favourite left | yes — server done (D-015): the per-member `favorite_pages` table and the Favorites API, ordered by the member, the same on every device; the star, menu item and section are the web's |
 | start page (🏠) | ui-page-menu.js | ~2 | missing | yes (workspace setting) |
 | tags (a row under the title; `#tag` in search) | page-tags.js | 144 | missing; not in PRODUCT v1 → catalogue | yes |
 | lock (🔒) | view-page-look.js | ~30 | missing → catalogue (page look) | no |

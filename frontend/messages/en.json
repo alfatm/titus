@@ -7,6 +7,8 @@
 	"shell_sidebar_width": "Sidebar width",
 	"shell_sidebar_width_hint": "Drag to resize, click to close",
 	"shell_page_more": "More",
+	"shell_favorite_add": "Add to favorites",
+	"shell_favorite_remove": "Remove from favorites",
 	"shell_breadcrumbs": "Breadcrumbs",
 	"shell_breadcrumbs_more": "Show hidden pages",
 	"shell_pages_empty": "No pages yet",
@@ -67,6 +69,7 @@
 	"signin_error_oidc": "Sign-in did not complete. Try again.",
 	"signin_error_provider": "The sign-in service cannot be reached right now.",
 
+	"side_section_favorites": "Favorites",
 	"side_section_recent": "Recent",
 
 	"tree_section_pages": "Pages",
@@ -83,6 +86,8 @@
 	"tree_move_to_label": "Move the page to another page",
 	"tree_move_to_section": "Move to",
 	"tree_move_to_top": "Top level",
+	"tree_favorite_add": "Add to favorites",
+	"tree_favorite_remove": "Remove from favorites",
 	"tree_load_failed": "Could not load the pages.",
 	"tree_move_failed": "Could not move the page.",
 	"tree_expand": "Expand",
@@ -104,6 +109,10 @@
 	"toast_trashed_one": "Moved “{title}” to trash",
 	"toast_trashed_more": "Moved “{title}” and {n} more to trash",
 	"toast_undo": "Undo",
+	"favorite_added": "Added to favorites",
+	"favorite_removed": "Removed from favorites",
+	"favorite_trashed": "A page in the trash cannot be added to favorites.",
+	"favorite_failed": "Favorites could not be changed. Try again.",
 
 	"trash_open": "Trash",
 	"trash_label": "Trash",

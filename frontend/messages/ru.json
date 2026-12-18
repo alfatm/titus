@@ -7,6 +7,8 @@
 	"shell_sidebar_width": "Ширина боковой панели",
 	"shell_sidebar_width_hint": "Потяните, чтобы изменить ширину; нажмите, чтобы скрыть",
 	"shell_page_more": "Ещё",
+	"shell_favorite_add": "Добавить в избранное",
+	"shell_favorite_remove": "Убрать из избранного",
 	"shell_breadcrumbs": "Путь к странице",
 	"shell_breadcrumbs_more": "Показать скрытые страницы",
 	"shell_pages_empty": "Пока нет страниц",
@@ -67,6 +69,7 @@
 	"signin_error_oidc": "Вход не завершился. Попробуйте ещё раз.",
 	"signin_error_provider": "Служба входа сейчас недоступна.",
 
+	"side_section_favorites": "Избранное",
 	"side_section_recent": "Недавние",
 
 	"tree_section_pages": "Страницы",
@@ -83,6 +86,8 @@
 	"tree_move_to_label": "Переместить страницу в другую",
 	"tree_move_to_section": "Переместить в",
 	"tree_move_to_top": "Верхний уровень",
+	"tree_favorite_add": "Добавить в избранное",
+	"tree_favorite_remove": "Убрать из избранного",
 	"tree_load_failed": "Не удалось загрузить страницы.",
 	"tree_move_failed": "Не удалось переместить страницу.",
 	"tree_expand": "Развернуть",
@@ -104,6 +109,10 @@
 	"toast_trashed_one": "Страница «{title}» перемещена в корзину",
 	"toast_trashed_more": "Страница «{title}» и ещё {n} перемещены в корзину",
 	"toast_undo": "Отменить",
+	"favorite_added": "Добавлено в избранное",
+	"favorite_removed": "Убрано из избранного",
+	"favorite_trashed": "Страницу из корзины нельзя добавить в избранное.",
+	"favorite_failed": "Не удалось изменить избранное. Попробуйте ещё раз.",
 
 	"trash_open": "Корзина",
 	"trash_label": "Корзина",

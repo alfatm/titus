@@ -25,6 +25,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { toast } from '#lib/ui/toast.svelte';
+	import { refreshFavorites } from './favorites.svelte';
 	import { trashDialog } from './trash-dialog.svelte';
 	import { trashFrom, trashRows } from './trash';
 
@@ -96,6 +97,9 @@
 		restoringId = null;
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 		void queryClient.invalidateQueries({ queryKey: api.pagesservice.trash.queryKey() });
+		// The page returns to its seats in the member's Favorites and Recent, which left it out while trashed.
+		refreshFavorites();
+		void queryClient.invalidateQueries({ queryKey: ['recentservice', 'list'] });
 		const toTop = hadPlace && (restored.parent_id === undefined || restored.parent_id === null);
 		toast(toTop ? m.toast_restored_top({ title }) : m.toast_restored({ title }));
 	}

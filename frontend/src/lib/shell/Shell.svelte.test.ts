@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/svelte';
 import { createRawSnippet, tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api';
@@ -15,6 +15,48 @@ import { theme } from '#lib/theme/theme.svelte';
 // `goto` stands in as a spy: what these tests pin is *when* the shell navigates and where.
 const gotoStub = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ goto: gotoStub }));
+
+// The star's wire: the real `RpcClient` over a stand-in `fetch`, the way `page-tree.svelte.test.ts`
+// stubs its own, and `$app/state`'s `page` as a Svelte proxy a test can move — the shell reads
+// `page.params.id` for the star's page.
+const fetchStub = vi.hoisted(() => vi.fn());
+vi.mock('#lib/api', async () => {
+	const generated = await import('#lib/api/generated');
+	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
+});
+vi.mock('$app/state', () => {
+	const holder: { current: { params: Record<string, string | undefined> } } = { current: { params: {} } };
+	return {
+		page: {
+			get params(): Record<string, string | undefined> {
+				return holder.current.params;
+			}
+		},
+		/** Test-only: hand `page` a fresh proxy from the current module generation and answer with it. */
+		live(): Promise<{ params: Record<string, string | undefined> }> {
+			// `svelte/internal/client` ships no types; `proxy` is what the `$state` macro compiles to.
+			// @ts-expect-error untyped internal module
+			return import('svelte/internal/client').then(
+				({ proxy }: { proxy: <T>(value: T) => T }) => {
+					holder.current = proxy({ params: {} as Record<string, string | undefined> });
+					return holder.current;
+				}
+			);
+		}
+	};
+});
+
+/** The stubbed `$app/state`, the very copy the components of the current module set read. */
+async function appPage(): Promise<{ params: Record<string, string | undefined> }> {
+	const state = (await import('$app/state')) as unknown as {
+		live(): Promise<{ params: Record<string, string | undefined> }>;
+	};
+	return state.live();
+}
+
+function envelope(body: unknown): Response {
+	return { ok: true, status: 200, json: async () => body } as Response;
+}
 
 /** The shell with nothing in its main area: the routes that fill it are not the point here. */
 const noContent = createRawSnippet(() => ({ render: () => '<div class="no-content"></div>' }));
@@ -235,5 +277,70 @@ describe('Shell hosts', () => {
 			await tick();
 		}
 		expect(container.querySelector('[data-page-more]')).toBeNull();
+	});
+});
+
+describe('Shell topbar star', () => {
+	beforeEach(() => {
+		// jsdom has no `getAnimations`, which the SDK's toast motion calls when a toast binds — and the
+		// star's click fires the app's one toast (the motion itself is ToastHost's browser test's).
+		Element.prototype.getAnimations = () => [];
+	});
+
+	afterEach(() => {
+		cleanup();
+		gotoStub.mockClear();
+	});
+
+	it('on `/p/<id>` the star shows pressed for a favourite, and a click sends `set` with `favorite: false`', async () => {
+		// Mutation: the star standing while no page is open (a favourite of no page to name); the pressed
+		// state read off the wrong side (an unfavourited page's star saying `aria-pressed="true"` and its
+		// click unmarking what was never marked); the fill missing on the marked star; the click sending
+		// `favorite: true` (a favourite marked again, the star never going away).
+		const state = await appPage();
+		state.params = { id: 'p1' };
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/favorites')) return envelope({ data: [treePage('p1', null), treePage('p2', null)] });
+			if (path.endsWith('/page/favorite/set')) return envelope({ data: [] });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+
+		const star = await waitFor(() => {
+			const found = container.querySelector<HTMLElement>('[data-page-favorite]');
+			if (found === null) throw new Error('no star yet');
+			return found;
+		});
+		expect(star.getAttribute('aria-pressed')).toBe('true');
+		expect(star.getAttribute('aria-label')).toBe('Remove from favorites');
+		expect(star.querySelector('svg')?.getAttribute('fill')).toBe('currentColor');
+
+		await fireEvent.click(star);
+		await waitFor(() => {
+			const sets = fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/page/favorite/set'));
+			expect(sets).toHaveLength(1);
+		});
+		const [, init] = fetchStub.mock.calls.find(([url]) => String(url).endsWith('/page/favorite/set')) as [
+			unknown,
+			{ body: string }
+		];
+		expect(JSON.parse(init.body)).toEqual({ page_id: 'p1', favorite: false });
+	});
+
+	it('with no page open there is no star', async () => {
+		// Mutation: the star standing on a route with no page — an empty favourite state to mark, a click
+		// naming no page's id (the sidebar's own favourites query fetches all the same; the star is what
+		// stands for the open page).
+		const state = await appPage();
+		state.params = {};
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/favorites')) return envelope({ data: [] });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await waitFor(() => expect(fetchStub.mock.calls.some(([url]) => String(url).endsWith('/api/pages/favorites'))).toBe(true));
+		expect(container.querySelector('[data-page-favorite]')).toBeNull();
 	});
 });

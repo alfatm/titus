@@ -11,14 +11,16 @@
 
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
 	The shell also holds the app's one menu, its one toast, its one search dialog and its one trash dialog,
-	whose hosts stand outside the frame they open over. The topbar's right end holds the open page's ⋯ menu, and only while a page offers
-	one. Between the toggle and the ⋯ the breadcrumbs show the open page's ancestors and itself.
+	whose hosts stand outside the frame they open over. The topbar's right end holds the open page's ☆ star —
+	filled while the page is a favourite — and its ⋯ menu, and only while a page offers one. Between the
+	toggle and the star the breadcrumbs show the open page's ancestors and itself.
 -->
 <script lang="ts">
-	import { Ellipsis, PanelLeft } from '@lucide/svelte';
+	import { page } from '$app/state';
+	import { Ellipsis, PanelLeft, Star } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { Button } from '@ui-sdk/svelte/button';
-	import { useQueryClient } from '@tanstack/svelte-query';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
 	import { api } from '#lib/api';
 	import type { Page } from '#lib/api/generated';
@@ -34,6 +36,7 @@
 	import Breadcrumbs from './Breadcrumbs.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import TrashDialog from './TrashDialog.svelte';
+	import { favoritesQuery, setFavorite } from './favorites.svelte';
 	import { pageMenu } from './page-menu.svelte';
 	import { sidebar } from './sidebar.svelte';
 
@@ -41,6 +44,17 @@
 
 	// Reads the sidebar's tree query from the cache — no query of its own, no refetch.
 	const queryClient = useQueryClient();
+
+	// The open page's favourite state, from the one favourites cache the sidebar's section and the tree's
+	// menu read; the star stands only while a page is open, and disabled until that cache answers.
+	const openId = $derived(page.params.id ?? null);
+	const favs = createQuery(() => favoritesQuery());
+	const isFav = $derived(openId !== null && (favs.data ?? []).some((one) => one.id === openId));
+
+	/** The topbar button's look, the ⋯ and the star's alike; `ml-auto` rides the star while it stands, and
+	 * the ⋯ alone when it does not, so the right-hand pair keeps together at the end of the bar. */
+	const topbarButton =
+		'grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--fg)] hover:bg-[color:var(--hover)]';
 
 	/** The modifier as offidia's shortcut labels write it: `⌘\\` on a Mac, `Ctrl+\\` elsewhere. */
 	function modifierPrefix(): string {
@@ -143,9 +157,24 @@
 				<PanelLeft size={18} />
 			</Button>
 			<Breadcrumbs />
+			{#if openId !== null}
+				<!-- The open page's favourite star (offidia's `favBtn`): filled while the page is one of the
+				     member's favourites, disabled until the favourites list answers. -->
+				<Button
+					class={`ml-auto ${topbarButton}`}
+					onclick={() => void setFavorite(openId, !isFav)}
+					title={isFav ? m.shell_favorite_remove() : m.shell_favorite_add()}
+					aria-label={isFav ? m.shell_favorite_remove() : m.shell_favorite_add()}
+					aria-pressed={isFav}
+					disabled={favs.data === undefined}
+					data-page-favorite
+				>
+					<Star size={18} fill={isFav ? 'currentColor' : 'none'} />
+				</Button>
+			{/if}
 			{#if pageMenu.entries !== null}
 				<Button
-					class="ml-auto grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--fg)] hover:bg-[color:var(--hover)]"
+					class={openId === null ? `ml-auto ${topbarButton}` : topbarButton}
 					onclick={openPageMenu}
 					title={m.shell_page_more()}
 					aria-label={m.shell_page_more()}
