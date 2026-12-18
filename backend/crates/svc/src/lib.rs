@@ -12,6 +12,9 @@ pub mod asset_store;
 mod asset_store_db_tests;
 #[cfg(test)]
 mod asset_store_tests;
+mod assets;
+#[cfg(test)]
+mod assets_db_tests;
 mod assets_route;
 #[cfg(test)]
 mod assets_route_db_tests;
@@ -53,6 +56,7 @@ pub use caller::Caller;
 pub use collab_route::{SocketTimings, drain_sockets};
 pub use cookies::Cookies;
 use generated_api::generated::{
+    asset_service_router,
     history_service_router,
     instance_service_router,
     pages_service_router,
@@ -101,11 +105,16 @@ pub struct State {
 /// [`Caller::from_parts`] can reach it.
 pub fn router(state: State) -> Router {
     Router::new()
-        .merge(instance_service_router(instance::Instance))
+        .merge(instance_service_router(instance::Instance::new(state.assets.max_bytes)))
         .merge(pages_service_router(pages::Pages::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(history_service_router(history::History::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
         .merge(session_service_router(session::Session))
+        .merge(asset_service_router(assets::AssetsApi::new(
+            state.pool.clone(),
+            Arc::clone(&state.assets.store),
+            state.assets.max_bytes,
+        )))
         .merge(assets_route::router(state.clone(), Arc::clone(&state.assets.store)))
         .merge(auth_routes::router(state.clone()))
         .merge(collab_route::router(state.clone()))

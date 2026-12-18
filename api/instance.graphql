@@ -14,4 +14,7 @@ type InstanceService @service @version(n: 1) {
 type InstanceInfo {
     "The running server's version, the crate version it was built with, as `0.1.0`."
     version: String!
+
+    "The largest file a member can upload, in bytes (`TITUS_UPLOAD_MAX_MB`)."
+    uploadMaxBytes: Float!
 }

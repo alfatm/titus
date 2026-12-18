@@ -244,3 +244,31 @@ the editor's picker never writes.
 **Rejected:** the icon in the tree alone (outside history and undo); a server call that writes the document (a
 second writer beside the room, which D-014 refused for the title); 32 bytes (too short for named icons with a
 colour).
+
+## D-025. Uploaded files are content-addressed assets, kept for good (2026-12-18)
+
+**Problem:** pictures and files go into pages. offidia kept their bytes inside its one HTML file; Titus keeps
+documents in a journal that stores every edit (D-007, D-008), so bytes inside a document would be stored again
+with every version of it.
+
+**Decision:** Derived ("never lose data"). An uploaded file is an asset outside the document, named by the BLAKE3
+hash of its bytes; a block names it as `asset:<id>`.
+
+| What | The contract |
+|---|---|
+| Upload | `POST /v1/api/assets/asset/create?type=<the browser's type>`, the bytes as the body (`application/octet-stream`); any signed-in member |
+| Size | at most `TITUS_UPLOAD_MAX_MB` (default 50); a larger body is refused `asset_too_large` and nothing is kept; the browser reads the limit from the instance info and refuses first |
+| The same bytes again | the same asset; nothing is stored twice |
+| Read | `GET /v1/assets/<id>`, any signed-in member (D-002) |
+| Served as | a picture the server recognises in the bytes (PNG, JPEG, GIF, WebP, AVIF, BMP; SVG when the browser named it so), shown inline; anything else as a download |
+| Kept | for good: nothing in version 1 deletes an asset, nor its row |
+
+**Why:** the hash makes a retried or repeated upload free and fits the store's write-once rule; the bytes are
+written before the row, so no row names missing bytes. An asset no block names today can be named again by an
+undo, a move or a restored version, so deleting it would lose data. The cost: storage only grows, and a running
+upload holds its file in the server's memory twice.
+
+**Rejected:** bytes inside the page's document (stored again with every edit's history); an id drawn per upload
+(the same picture stored once per upload); deleting assets no block names (history and undo name them again); the
+browser's type trusted (an HTML file named an image would run on the install's origin); uploads of gigabytes in
+parts (a second store interface beside the journal's write-once put).

@@ -56,4 +56,7 @@ enum ErrorCode {
 
     "Refused because a moment was not written as the API writes one: `2026-12-17T08:00:00.123Z`."
     invalid_date @message(text: "invalid date")
+
+    "Refused because the file is larger than the largest upload the install takes (`TITUS_UPLOAD_MAX_MB`)."
+    asset_too_large @message(text: "file too large")
 }

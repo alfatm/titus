@@ -18,6 +18,28 @@ pub type Failure = ::treat::rpc::Failure<ErrorCode>;
 // trait in scope: imported anonymously, so no SDL type can be spelt like it.
 use ::validator::Validate as _;
 
+/// An uploaded file.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct Asset {
+    /// The BLAKE3 hash of the bytes, 64 lowercase hex digits.
+    pub id: String,
+    /// The size in bytes.
+    pub size: f64,
+    /// What the server serves the bytes as: a picture type it recognised in them, else `application/octet-stream`.
+    pub media_type: String,
+}
+
+/// An upload.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct AssetCreateInput {
+    /// The type the browser names for the file, as `image/png`: a hint the server checks against the bytes, never trusts.
+    #[serde(rename = "type")]
+    pub r#type: String,
+    /// The file's bytes: the request body.
+    #[serde(default, skip_serializing)]
+    pub body: Vec<u8>,
+}
+
 /// A block a search found words in.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct BlockHit {
@@ -82,6 +104,9 @@ pub enum ErrorCode {
     /// Refused because a moment was not written as the API writes one: `2026-12-17T08:00:00.123Z`.
     #[message("invalid date")]
     invalid_date,
+    /// Refused because the file is larger than the largest upload the install takes (`TITUS_UPLOAD_MAX_MB`).
+    #[message("file too large")]
+    asset_too_large,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -94,6 +119,8 @@ impl ::treat::rpc::RuntimeCodes for ErrorCode {
 pub struct InstanceInfo {
     /// The running server's version, the crate version it was built with, as `0.1.0`.
     pub version: String,
+    /// The largest file a member can upload, in bytes (`TITUS_UPLOAD_MAX_MB`).
+    pub upload_max_bytes: f64,
 }
 
 /// A member of the workspace: whoever signed in, as the sign-in last saw them.
@@ -459,6 +486,14 @@ pub struct TrashedPage {
 // Each set is one operation's `@throws`, plus the codes the runtime emits
 // before the operation runs. Anything else is a compile error at the handler.
 ::error_set::error_set! {
+    /// Error codes `AssetService.create` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    AssetServiceCreateCodes := {
+        #[code("asset_too_large")] AssetTooLarge,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `HistoryService.get` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -640,6 +675,13 @@ pub mod operations {
     /// a path only under different methods.
     pub const ALL: &[Operation] = &[
         Operation {
+            id: "assetservice_create",
+            method: "POST",
+            path: "/v1/api/assets/asset/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
             id: "instanceservice_info",
             method: "POST",
             path: "/v1/api/instance/info",
@@ -784,4 +826,17 @@ pub mod operations {
     pub fn by_id(id: &str) -> Option<&'static Operation> {
         ALL.iter().find(|op| op.id == id)
     }
+}
+
+/// How each operation that does not simply send JSON sits on the wire: the
+/// tables and routes the server reads a request with and the client writes
+/// one with, so the two agree by construction.
+pub mod wire {
+    use ::treat::rpc::QueryField;
+
+    /// `AssetService.create`: its query string.
+    pub static ASSET_SERVICE_CREATE_FIELDS: &[QueryField] = &[QueryField::str("type")];
+
+    /// `AssetService.create`: the request body's media types.
+    pub static ASSET_SERVICE_CREATE_TYPES: &[&str] = &["application/octet-stream"];
 }

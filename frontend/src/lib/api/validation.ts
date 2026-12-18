@@ -3,6 +3,9 @@
 
 import { z } from 'zod'
 
+/** Bytes as the API carries them: an upload's request body, never JSON. */
+export const BinarySchema = z.unknown()
+
 export const DateTimeSchema = z.iso.datetime()
 
 export const JSONSchema = z.json()
@@ -25,13 +28,21 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
 
 /** How a search orders the pages it found. */
 export const PageSearchSortSchema = z.enum(['relevance', 'edited', 'created', 'title'])
+
+/** An upload. */
+export const AssetCreateInputSchema = z.object({
+  /** The type the browser names for the file, as `image/png`: a hint the server checks against the bytes, never trusts. */
+  type: z.string(),
+  /** The file's bytes: the request body. */
+  body: BinarySchema,
+})
 
 /** One block as the editor stores it. */
 export const PageBlockInputSchema = z.object({
@@ -167,6 +178,7 @@ export const RecentListInputSchema = z.object({
 
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
+  '/v1/api/assets/asset/create': AssetCreateInputSchema,
   '/v1/api/pages/page/version/get': PageVersionGetInputSchema,
   '/v1/api/pages/page/version/list': PageVersionListInputSchema,
   '/v1/api/pages/page/version/restore': PageVersionRestoreInputSchema,

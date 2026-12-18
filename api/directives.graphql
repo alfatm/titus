@@ -44,3 +44,17 @@ operation may restate it, and a restatement replaces the rule whole. Absence of 
 protection is opt-in, never inherited by accident of adding a service.
 """
 directive @auth(require: AuthRequirement! = session) on OBJECT | FIELD_DEFINITION
+
+"""
+The operation's body is bytes, not the JSON envelope: `request` names the content types it takes and `response`
+the ones it answers. `stream: true` hands the request body to the service unread, for a body too large to
+buffer — no limit bounds it then, so the service takes the bound itself.
+"""
+directive @raw(request: [String!], response: [String!], stream: Boolean) on FIELD_DEFINITION
+
+"""
+A scalar's representation in each target: `rust` and `typescript` name the type each side generates, and
+`openapiType` and `openapiFormat` describe it in the OpenAPI. A scalar states this so the SDL is
+self-contained; each target reads only the names it is given.
+"""
+directive @scalar(rust: String, typescript: String, openapiType: String, openapiFormat: String) on SCALAR
