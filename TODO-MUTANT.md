@@ -42,3 +42,11 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/turn-page.svelte.test.ts › offers nothing and says only blocks with text turn, for a block that shows none: a page made from an empty kind.
 - frontend/src/lib/editor/turn-page.svelte.test.ts › the block menu row stands right after Move to and the Ctrl+/ Turn into ends with Page, only when the editor can make pages: the row placed wrong or offered with no way to make a page.
 - frontend/src/lib/collab/page-ops.svelte.test.ts › createChild: a new page under the open one, after its last child; a refused create answers null: the page made at the top level or first among its siblings.
+- frontend/src/lib/editor/turn-page.svelte.test.ts › keeps the block and its children when a nested block changed while the calls ran: the copy toast, nothing turned: the comparison of the sent blocks with the page dropped (the children are removed under the turn).
+- frontend/src/lib/editor/turn-page.svelte.test.ts › answers nothing when the editor was destroyed before the answer: no turn, no step, no toast: the `alive` check dropped.
+- frontend/src/lib/editor/turn-page.svelte.test.ts › turns one block once: the second *Turn into page* before the first answer creates nothing: the claim dropped (a second sub-page of the same blocks).
+- frontend/src/lib/editor/turn-page.svelte.test.ts › a *Move to* of a block while its *Turn into page* runs writes nothing of its own: the two flows each keep their own set (the move appends the same blocks again).
+- frontend/src/lib/editor/model/block-data.test.ts › stands for equal arrays, fields and all: only the first block compared (an `every` turned `some`).
+- frontend/src/lib/editor/model/block-data.test.ts › falls for a changed html: the `html` left out of the comparison.
+- frontend/src/lib/editor/model/block-data.test.ts › falls for one changed field, a to-do’s `checked`: a field of `DATA_FIELDS` left out of the comparison.
+- frontend/src/lib/editor/model/block-data.test.ts › falls for a different length — a child added or gone: the length check dropped.

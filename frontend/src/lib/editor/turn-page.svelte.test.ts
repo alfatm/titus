@@ -13,6 +13,7 @@ import { toast } from '#lib/ui/toast.svelte';
 import type { ActionCtx } from './block-actions';
 import { blockCommandSections } from './block-command';
 import { blockMenuEntries } from './block-menu';
+import { moveBlocks } from './move-to';
 import { PageModel } from './model/page';
 import type { BlockData } from './model/page';
 import type { BlockView, NewBlock } from './model/schema';
@@ -35,8 +36,8 @@ afterEach(() => {
 
 /** The page of `move-to.svelte.test.ts` grown: `a` p "A", `b` p "B" with child `c` p "C" indent 1 and
  * grandchild `e` p "E" indent 2, a divider `v`, `d` p "D" — over the same fake nav, `ops` null until a
- * test wires a fake in. */
-function page(): { model: PageModel; undo: PageUndo; ctx: ActionCtx; ids: string[] } {
+ * test wires a fake in, alive until `destroy` is called. */
+function page(): { model: PageModel; undo: PageUndo; ctx: ActionCtx; ids: string[]; destroy: () => void } {
 	const blocks: NewBlock[] = [
 		{ type: 'p', indent: 0, html: 'A' },
 		{ type: 'p', indent: 0, html: 'B' },
@@ -49,9 +50,11 @@ function page(): { model: PageModel; undo: PageUndo; ctx: ActionCtx; ids: string
 	const model = new PageModel(doc);
 	const ids = model.insert({}, blocks);
 	const undo = new PageUndo(model);
+	let alive = true;
 	const nav: EditorNav = {
 		pageId: 'P',
 		ops: null,
+		alive: () => alive,
 		neighbor: (id, dir) => {
 			const order = model.blocks();
 			const i = order.findIndex((b) => b.id === id);
@@ -61,7 +64,15 @@ function page(): { model: PageModel; undo: PageUndo; ctx: ActionCtx; ids: string
 		el: () => undefined,
 		focus: () => {}
 	};
-	return { model, undo, ctx: { model, undo, nav }, ids };
+	return {
+		model,
+		undo,
+		ctx: { model, undo, nav },
+		ids,
+		destroy: () => {
+			alive = false;
+		}
+	};
 }
 
 const texts = (model: PageModel): string[] => model.blocks().map((b) => b.html ?? '');
@@ -85,6 +96,67 @@ function turnOps(
 			return child;
 		}
 	};
+	return calls;
+}
+
+/** The same fake with the `append` answer held: the turn waits until the test `settle`s it. */
+function heldTurnOps(p: { ctx: ActionCtx }): {
+	creates: number;
+	appends: Array<{ id: string; blocks: BlockData[]; title?: string }>;
+	settle: (result: AppendResult) => void;
+} {
+	const calls = {
+		creates: 0,
+		appends: [] as Array<{ id: string; blocks: BlockData[]; title?: string }>,
+		settle: (_result: AppendResult): void => {}
+	};
+	let settle!: (result: AppendResult) => void;
+	const answer = new Promise<AppendResult>((resolve) => {
+		settle = resolve;
+	});
+	p.ctx.nav.ops = {
+		targets: async () => [],
+		append: async (id, blocks, title) => {
+			calls.appends.push({ id, blocks, title });
+			return answer;
+		},
+		createChild: async () => {
+			calls.creates += 1;
+			return 'N';
+		}
+	};
+	calls.settle = (result) => settle(result);
+	return calls;
+}
+
+/** The same fake with the `createChild` answer held (the turn stands before `append`); `append` answers
+ * `ok` when it is reached. */
+function heldCreate(p: { ctx: ActionCtx }): {
+	creates: number;
+	appends: Array<{ id: string; blocks: BlockData[]; title?: string }>;
+	settle: (child: string) => void;
+} {
+	const calls = {
+		creates: 0,
+		appends: [] as Array<{ id: string; blocks: BlockData[]; title?: string }>,
+		settle: (_child: string): void => {}
+	};
+	let settle!: (child: string) => void;
+	const answer = new Promise<string>((resolve) => {
+		settle = resolve;
+	});
+	p.ctx.nav.ops = {
+		targets: async () => [],
+		append: async (id, blocks, title) => {
+			calls.appends.push({ id, blocks, title });
+			return { ok: true, count: 2 };
+		},
+		createChild: async () => {
+			calls.creates += 1;
+			return answer;
+		}
+	};
+	calls.settle = (child) => settle(child);
 	return calls;
 }
 
@@ -160,6 +232,69 @@ describe('the turn', () => {
 		expect(calls.appends.length).toBe(0);
 		expect(toastSpy).toHaveBeenCalledWith('Only blocks with text can be turned into pages.');
 		expect(texts(p.model)).toEqual(['A', 'B', 'C', 'E', '', 'D']);
+	});
+
+	it('keeps the block and its children when a nested block changed while the calls ran: the copy toast, nothing turned', async () => {
+		// Mutations caught: the comparison of the sent blocks with the page dropped — the children are
+		// removed under the turn despite the edit, and the writer is told nothing.
+		const p = page();
+		const calls = heldTurnOps(p);
+		const [a, b, c] = p.ids;
+		const turn = turnIntoPage(p.ctx, b, { caret: { id: a, offset: 1 } });
+		p.model.setText(c, 'typed meanwhile');
+		calls.settle({ ok: true, count: 2 });
+		await turn;
+		expect(calls.appends.length).toBe(1);
+		expect(p.model.block(b)?.type).toBe('p');
+		expect(texts(p.model)).toEqual(['A', 'B', 'typed meanwhile', 'E', '', 'D']); // the source stands
+		expect(toastSpy).toHaveBeenCalledWith(
+			'The sub-page “B” was made. The blocks changed meanwhile, so they stay here too.'
+		);
+		// the only step on the stack is the typing: undo takes the edit back and the turn added nothing
+		p.undo.undo();
+		expect(texts(p.model)).toEqual(['A', 'B', 'C', 'E', '', 'D']);
+		expect(p.undo.canUndo()).toBe(false);
+	});
+
+	it('answers nothing when the editor was destroyed before the answer: no turn, no step, no toast', async () => {
+		// Mutations caught: the `alive` check dropped — a dead editor turns and toasts.
+		const p = page();
+		const calls = heldTurnOps(p);
+		const [, b] = p.ids;
+		const turn = turnIntoPage(p.ctx, b, null);
+		p.destroy();
+		calls.settle({ ok: true, count: 2 });
+		await turn;
+		expect(calls.appends.length).toBe(0);
+		expect(texts(p.model)).toEqual(['A', 'B', 'C', 'E', '', 'D']);
+		expect(p.undo.canUndo()).toBe(false);
+		expect(toastSpy).not.toHaveBeenCalled();
+	});
+
+	it('turns one block once: the second *Turn into page* before the first answer creates nothing', async () => {
+		// Mutations caught: the claim dropped — the second turn makes a second sub-page of the same blocks.
+		const p = page();
+		const calls = heldCreate(p);
+		const [, b] = p.ids;
+		const first = turnIntoPage(p.ctx, b, null);
+		const second = turnIntoPage(p.ctx, b, null);
+		calls.settle('N');
+		await Promise.all([first, second]);
+		expect(calls.creates).toBe(1);
+		expect(p.model.block(b)?.type).toBe('page');
+	});
+
+	it('a *Move to* of a block while its *Turn into page* runs writes nothing of its own', async () => {
+		// Mutations caught: the two flows each keep their own set — the move appends the same blocks again.
+		const p = page();
+		const calls = heldCreate(p);
+		const [, b, c, e] = p.ids;
+		const turn = turnIntoPage(p.ctx, b, null);
+		await moveBlocks(p.ctx, [b, c, e], { id: 'T', title: 'Target', icon: null, parentTitle: '' }, null);
+		calls.settle('N');
+		await turn;
+		// the only write is the turn's own, to the new sub-page: the move was refused while it ran
+		expect(calls.appends.map((one) => one.id)).toEqual(['N']);
 	});
 
 	it('the block menu row stands right after Move to and the Ctrl+/ Turn into ends with Page, only when the editor can make pages', () => {

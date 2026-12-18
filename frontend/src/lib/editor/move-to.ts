@@ -12,46 +12,29 @@ import type { MenuEntry } from '#lib/ui/menu';
 import { openFilterMenu } from '#lib/ui/menu-filter';
 import { planDelete, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
-import type { BlockData } from './model/page';
+import { sameBlocks } from './model/block-data';
 import type { Restore } from './model/undo';
 import type { PageTarget } from './page-ops';
 
-/** The ids whose move is in flight: *Move to* on one of them does nothing until its answer comes back
- * (a second write of the same blocks would land twice on the target). Cleared in a `finally`. */
+/** The ids whose *Move to* or *Turn into page* is in flight: either action on one of them does nothing
+ * until the answer comes back (a second write of the same blocks would land twice on the target).
+ * Cleared in a `finally`. */
 const inFlight = new Set<string>();
 
-/** Whether a move of any of `ids` is running now. */
+/** Whether a move or a turn of any of `ids` is running now. */
 function anyInFlight(ids: readonly string[]): boolean {
 	return ids.some((id) => inFlight.has(id));
 }
 
-/** The fields `dataOf` copies beyond `type`, `indent` and `html`; the values are primitives, so `===`
- * over each answers whether the block changed while the call ran. */
-const DATA_FIELDS = [
-	'checked',
-	'open',
-	'toggle',
-	'wrap',
-	'icon',
-	'src',
-	'name',
-	'align',
-	'page',
-	'size',
-	'width',
-	'color',
-	'lang'
-] as const;
-
-function sameBlock(a: BlockData, b: BlockData): boolean {
-	if (a.type !== b.type || a.indent !== b.indent || a.html !== b.html) return false;
-	return DATA_FIELDS.every((key) => a[key] === b[key]);
-}
-
-/** Deep equality over two `blockData` arrays: what was sent against what the page holds now. */
-function sameBlocks(a: readonly BlockData[], b: readonly BlockData[]): boolean {
-	if (a.length !== b.length) return false;
-	return a.every((block, i) => sameBlock(block, b[i]));
+/** Claim `ids` for one flow — *Move to* or *Turn into page*, one per block at a time (D-022): null when
+ * any of them is claimed already, else a release function to call once the flow ends. */
+export function claimBlocks(ids: readonly string[]): (() => void) | null {
+	const busy = anyInFlight(ids);
+	if (busy) return null;
+	for (const id of ids) inFlight.add(id);
+	return () => {
+		for (const id of ids) inFlight.delete(id);
+	};
 }
 
 /** The picker's entries for `query` over `targets` (pure, for tests and the picker): the targets whose title
@@ -115,11 +98,10 @@ export async function moveBlocks(
 ): Promise<void> {
 	const ops = ctx.nav.ops;
 	if (ops === null) return;
-	const moving = anyInFlight(ids);
-	if (moving) return;
 	const blocks = ctx.model.blockData(ids);
 	if (blocks.length === 0) return;
-	for (const id of ids) inFlight.add(id);
+	const release = claimBlocks(ids);
+	if (release === null) return;
 	try {
 		const result = await ops.append(target.id, blocks);
 		const alive = ctx.nav.alive();
@@ -149,6 +131,6 @@ export async function moveBlocks(
 		if (plan !== null) runPlan(ctx, before, plan);
 		toast(m.toast_moved_to({ title: target.title || m.editor_ph_title() }));
 	} finally {
-		for (const id of ids) inFlight.delete(id);
+		release();
 	}
 }

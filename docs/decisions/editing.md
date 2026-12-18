@@ -309,8 +309,9 @@ the page they left and leaves the target's copy (question 2 a).
 | More than 1 MiB of blocks at once | refused whole: the limit on one edit from a browser applies |
 
 **Why:** the only partial state either order of failures can leave is a copy too many, and the removal is the
-member's own step, which their Ctrl+Z takes back. The cost: two edits in two histories instead of one move, and a
-duplicate after a failure or an undo.
+member's own step, which their Ctrl+Z takes back. A block that changed while *Turn into page* ran is left as it
+was, the sub-page holding the copy. The cost: two edits in two histories instead of one move, and a duplicate
+after a failure or an undo.
 
 **Rejected:** the browser joining the target page's room as a second live document (two connections and two
 offline queues, and the target's edits die with the tab); the server moving both sides in one call (its removal

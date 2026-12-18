@@ -10,6 +10,8 @@ import * as m from '#lib/paraglide/messages.js';
 import { toast } from '#lib/ui/toast.svelte';
 import { runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
+import { sameBlocks } from './model/block-data';
+import { claimBlocks } from './move-to';
 import { TEXT_TYPES } from './model/schema';
 import type { BlockView } from './model/schema';
 import { htmlToText } from './model/sanitize';
@@ -24,7 +26,10 @@ export function pageTitleOf(view: BlockView): string {
 }
 
 /** Turn block `id` into a sub-page holding its nested blocks: create, write, then one local step (D-022).
- * Nothing happens without `nav.ops` or on a block that shows no text. */
+ * Nothing happens without `nav.ops` or on a block that shows no text. The answer does nothing at all when
+ * the editor was destroyed before it came back, and the source is touched only while the block still
+ * stands exactly as it was read — a block or a child edited, grown or gone while the calls ran is kept
+ * here too, the sub-page holding the copy (as in *Move to*, D-022). One turn or move per block at a time. */
 export async function turnIntoPage(ctx: ActionCtx, id: string, before: Restore): Promise<void> {
 	const ops = ctx.nav.ops;
 	if (ops === null) return;
@@ -35,38 +40,57 @@ export async function turnIntoPage(ctx: ActionCtx, id: string, before: Restore):
 		toast(m.toast_turn_page_text_only());
 		return;
 	}
-	const data = ctx.model.blockData([id]);
-	const kids = data.slice(1).map((b) => ({ ...b, indent: b.indent - 1 }));
-	const order = ctx.model.blocks();
-	const kidIds = order.slice(ctx.model.index(id) + 1, ctx.model.subtreeEnd(id)).map((b) => b.id);
-	const pageId = await ops.createChild();
-	if (pageId === null) {
-		toast(m.toast_turn_page_failed());
-		return;
-	}
-	const written = await ops.append(pageId, kids, pageTitleOf(view));
-	if (!written.ok) {
-		// the empty page stays in the tree (D-022's table); the block stands where it stood
-		toast(m.toast_turn_page_failed());
-		return;
-	}
-	const hasText = (blockId: string): boolean => {
-		const shown = ctx.model.block(blockId);
-		return shown !== undefined && (TEXT_TYPES.has(shown.type) || shown.type === 'code');
-	};
-	runPlan(ctx, before, {
-		run: () => {
-			ctx.model.remove(kidIds);
-			ctx.model.convert(id, 'page');
-			ctx.model.set(id, { page: pageId });
-		},
-		then: () => {
-			const above = ctx.nav.neighbor(id, -1);
-			if (above !== undefined && hasText(above)) return { key: above, at: 'end' };
-			const below = ctx.nav.neighbor(id, 1);
-			if (below !== undefined && hasText(below)) return { key: below, at: 0 };
-			return { key: 'title', at: 'end' };
+	const release = claimBlocks([id]);
+	if (release === null) return; // a move or a turn of this block runs: nothing, not even a toast
+	try {
+		const data = ctx.model.blockData([id]);
+		const kids = data.slice(1).map((b) => ({ ...b, indent: b.indent - 1 }));
+		const order = ctx.model.blocks();
+		const kidIds = order.slice(ctx.model.index(id) + 1, ctx.model.subtreeEnd(id)).map((b) => b.id);
+		const pageId = await ops.createChild();
+		const alive = ctx.nav.alive();
+		if (!alive) return; // the editor is gone: no turn, no step, no toast
+		if (pageId === null) {
+			toast(m.toast_turn_page_failed());
+			return;
 		}
-	});
-	toast(m.toast_turned_into_page());
+		const written = await ops.append(pageId, kids, pageTitleOf(view));
+		const stillAlive = ctx.nav.alive();
+		if (!stillAlive) return;
+		if (!written.ok) {
+			// the empty page stays in the tree (D-022's table); the block stands where it stood
+			toast(m.toast_turn_page_failed());
+			return;
+		}
+		const now = ctx.model.blockData([id]);
+		const unchanged = sameBlocks(data, now);
+		if (!unchanged) {
+			// the block or a child changed meanwhile, or a peer removed the block: the sub-page holds
+			// the copy as it was sent, and this page keeps the blocks too (D-022)
+			const title = pageTitleOf(view) || m.editor_ph_title();
+			toast(m.turn_page_copied_changed({ title }));
+			return;
+		}
+		const hasText = (blockId: string): boolean => {
+			const shown = ctx.model.block(blockId);
+			return shown !== undefined && (TEXT_TYPES.has(shown.type) || shown.type === 'code');
+		};
+		runPlan(ctx, before, {
+			run: () => {
+				ctx.model.remove(kidIds);
+				ctx.model.convert(id, 'page');
+				ctx.model.set(id, { page: pageId });
+			},
+			then: () => {
+				const above = ctx.nav.neighbor(id, -1);
+				if (above !== undefined && hasText(above)) return { key: above, at: 'end' };
+				const below = ctx.nav.neighbor(id, 1);
+				if (below !== undefined && hasText(below)) return { key: below, at: 0 };
+				return { key: 'title', at: 'end' };
+			}
+		});
+		toast(m.toast_turned_into_page());
+	} finally {
+		release();
+	}
 }
