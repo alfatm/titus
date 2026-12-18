@@ -110,5 +110,19 @@
 	"page_reconnect": "Переподключиться",
 	"page_leave_confirm": "Часть правок ещё не сохранена. Всё равно уйти?",
 
+	"history_title": "История версий — {title}",
+	"history_close": "Закрыть (Esc)",
+	"history_list_label": "Версии",
+	"history_today": "Сегодня",
+	"history_yesterday": "Вчера",
+	"history_current": "Текущая версия",
+	"history_restored_from": "{who}: восстановлена версия от {when}",
+	"history_restored_earlier": "{who}: восстановлена более ранняя версия",
+	"history_loading": "Загрузка…",
+	"history_load_failed": "Не удалось загрузить историю.",
+	"history_retry": "Повторить",
+	"history_empty": "Версий пока нет. Они появятся, когда страницу начнут править.",
+	"history_load_older": "Показать более ранние версии",
+
 	"menu_no_results": "Ничего не найдено"
 }
