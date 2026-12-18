@@ -32,6 +32,23 @@ fn closed_rooms(pool: &sqlx::PgPool) -> erris::Result<Arc<collab::Rooms<journal:
     Ok(Arc::new(collab::Rooms::new(journal, collab::Limits::default())))
 }
 
+/// An [`svc::Assets`](svc::Assets) over the same closed-port store, built the way the app builds it: this
+/// test never uploads, so nothing is ever put or got.
+fn closed_assets() -> erris::Result<svc::Assets> {
+    let store = Arc::new(s3store::S3Store::with_timeout(
+        &s3store::S3Config {
+            endpoint: Some("http://127.0.0.1:9".to_string()),
+            region: "us-east-1".to_string(),
+            bucket: "titus-test".to_string(),
+            access_key_id: "titus".to_string(),
+            secret_access_key: "titus_dev_password".to_string(),
+            force_path_style: true,
+        },
+        svc::asset_store::STORE_TIMEOUT,
+    )?);
+    Ok(svc::Assets { store, max_bytes: 1024 })
+}
+
 /// The [`svc::State`] the router needs, aimed at the closed-port pool and a provider that is configured but
 /// never asked: building a provider fetches nothing, so this compiles and boots without a network.
 fn closed_port_state() -> erris::Result<svc::State> {
@@ -45,6 +62,7 @@ fn closed_port_state() -> erris::Result<svc::State> {
     let pool = closed_port_pool()?;
     Ok(svc::State {
         rooms: closed_rooms(&pool)?,
+        assets: closed_assets()?,
         pool,
         provider,
         cookies: svc::Cookies::for_public_url("http://127.0.0.1:5173"),

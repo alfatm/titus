@@ -53,3 +53,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/Block.svelte:653: a read-only code block's language button keeps `cursor: pointer` and the
   hover ground while it answers nothing (the toggle marker takes `disabled` instead) — it reads clickable in the
   history preview.
+- backend/crates/svc/src/asset_store.rs:91 `read`: the object's bytes are answered without checking them against the row's `size` — a row saying N and the store holding M ≠ N passes silently. Content-addressed, write-once makes a mismatch corruption, and nothing flags it; a check belongs with the download lane (M3).
+- backend/crates/svc/src/asset_store.rs:34 `media_type`: `image/bmp` is told by a two-byte `BM` prefix alone, so any file starting with `BM` is served as bmp — per the contract, but the loosest magic here; no test pins a BMP body beyond the tag.
+- backend/crates/svc/src/asset_store.rs:18: `keep` hashes the whole upload with BLAKE3 on the async worker (and the store may compare it again there) — up to about 1 s at 1024 MiB, stalling the sockets on that worker; hash in `spawn_blocking` when the upload route lands (M2).

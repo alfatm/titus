@@ -43,7 +43,7 @@ import type { BlockType, BlockView, NewBlock } from './schema';
 /** The transaction origin of this person's local edits; remote updates carry any other origin. */
 export const LOCAL: unique symbol = Symbol('titus.local');
 
-/** The origin of a finished upload filling the block it was inserted for (D-0MA): sent to the server like
+/** The origin of a finished upload filling the block it was inserted for (D-025): sent to the server like
  * every change made here, but tracked by no undo manager — the insert was the step. */
 export const UPLOADED: unique symbol = Symbol('titus.uploaded');
 

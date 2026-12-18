@@ -30,6 +30,23 @@ pub(crate) fn closed_rooms(
     Ok(Arc::new(collab::Rooms::new(journal, collab::Limits::default())))
 }
 
+/// An [`Assets`](crate::Assets) over the same closed-port store: building it asks the endpoint nothing, and
+/// no test here uploads. `max_bytes` 1024 is a bound the tests never reach.
+pub(crate) fn closed_assets() -> erris::Result<crate::Assets> {
+    let store = Arc::new(s3store::S3Store::with_timeout(
+        &s3store::S3Config {
+            endpoint: Some("http://127.0.0.1:9".to_string()),
+            region: "us-east-1".to_string(),
+            bucket: "titus-test".to_string(),
+            access_key_id: "titus".to_string(),
+            secret_access_key: "titus_dev_password".to_string(),
+            force_path_style: true,
+        },
+        crate::asset_store::STORE_TIMEOUT,
+    )?);
+    Ok(crate::Assets { store, max_bytes: 1024 })
+}
+
 /// The router state aimed at nothing that answers: a lazy pool at a closed port that never connects —
 /// with a three-second acquire budget, because sqlx retries a failed connect until that budget runs out
 /// and the one test that does ask the pool must hear the failure, not wait out the default half-minute —
@@ -53,6 +70,7 @@ pub(crate) fn closed_state(public_url: &str) -> erris::Result<State> {
         session_hours: 336,
         public_url: public_url.to_string(),
         rooms: closed_rooms(&pool)?,
+        assets: closed_assets()?,
         sockets: crate::SocketTimings::default(),
         stopping: watch::channel(false).1,
         sockets_live: TaskTracker::new(),

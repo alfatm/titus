@@ -7,6 +7,11 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+pub mod asset_store;
+#[cfg(test)]
+mod asset_store_db_tests;
+#[cfg(test)]
+mod asset_store_tests;
 mod auth_routes;
 #[cfg(test)]
 mod auth_routes_db_tests;
@@ -54,6 +59,15 @@ use generated_api::generated::{
 use sqlx::PgPool;
 use std::sync::Arc;
 
+/// The uploaded files' store and the largest upload it takes (D-025).
+#[derive(Clone)]
+pub struct Assets {
+    /// The same bucket as the journal's, keys under `assets/`, every call bounded by `asset_store::STORE_TIMEOUT`.
+    pub store: Arc<s3store::S3Store>,
+    /// `TITUS_UPLOAD_MAX_MB` in bytes.
+    pub max_bytes: u64,
+}
+
 /// Everything the services and the sign-in routes need. Built once at boot, cloned onto every request that
 /// asks — it holds only shareable handles.
 #[derive(Clone)]
@@ -70,6 +84,8 @@ pub struct State {
     /// The co-editing rooms, one per page being edited, over the PostgreSQL journal that seals its
     /// older edits into the S3 store (D-009). The WebSocket lane joins sessions through it.
     pub rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>,
+    /// The uploaded files' store and the upload bound (D-025).
+    pub assets: Assets,
     /// How the co-editing socket keeps time — pings, deafness, re-checks, and the join and close budgets.
     pub sockets: SocketTimings,
     /// Flips to `true` once the server is stopping: every co-editing socket then closes `1001`.

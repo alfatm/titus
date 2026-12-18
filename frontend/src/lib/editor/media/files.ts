@@ -6,7 +6,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
-/** The picture types a browser shows and the server serves inline (D-0MA). */
+/** The picture types a browser shows and the server serves inline (D-025). */
 export const IMAGE_TYPES: ReadonlySet<string> = new Set([
 	'image/png',
 	'image/jpeg',

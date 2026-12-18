@@ -1,4 +1,4 @@
-// What a media block's `src` may be (D-0MA): `asset:<id>` for an uploaded file, an `http(s)` address, or a
+// What a media block's `src` may be (D-025): `asset:<id>` for an uploaded file, an `http(s)` address, or a
 // picture's `data:` URL (offidia's `safeSrc`, which the seed's demo pictures use), minus offidia's relative
 // path (Titus has no file beside the page). Anything else is never put into an attribute.
 

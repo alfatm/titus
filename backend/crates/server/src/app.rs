@@ -51,6 +51,7 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let provider = oidc::Provider::configure(config.oidc)?;
     let store = Arc::new(s3store::S3Store::new(&config.s3)?);
     let journal = Arc::new(journal::PgJournal::new(pool.clone(), store, journal::SealLimits::default()));
+    let assets_store = Arc::new(s3store::S3Store::with_timeout(&config.s3, svc::asset_store::STORE_TIMEOUT)?);
     let rooms = Arc::new(collab::Rooms::new(Arc::clone(&journal), collab::Limits::default()));
     // The indexer keeps its own handle on the pool before the state takes it: it is a background task,
     // not part of any request's state.
@@ -65,6 +66,7 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
         session_hours: config.session_hours,
         public_url: config.public_url,
         rooms,
+        assets: svc::Assets { store: assets_store, max_bytes: config.upload_max_bytes },
         sockets: svc::SocketTimings::default(),
         stopping: stopping_rx,
         sockets_live: Default::default(),

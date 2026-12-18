@@ -112,11 +112,12 @@ impl S3Store {
     /// empty key) is refused here, because that is a missing setting and not doubt about the store;
     /// everything else is what the first put or get answers.
     pub fn new(config: &S3Config) -> erris::Result<Self> {
-        Self::bounded(config, OPERATION_TIMEOUT)
+        Self::with_timeout(config, OPERATION_TIMEOUT)
     }
 
-    /// [`new`](Self::new) with every call bounded by `operation_timeout`.
-    fn bounded(config: &S3Config, operation_timeout: Duration) -> erris::Result<Self> {
+    /// The same store with every call bounded by `operation_timeout`. The uploaded files use a longer bound
+    /// than a seal, since one put carries a whole upload.
+    pub fn with_timeout(config: &S3Config, operation_timeout: Duration) -> erris::Result<Self> {
         let named = !config.bucket.is_empty()
             && !config.region.is_empty()
             && !config.access_key_id.is_empty()
