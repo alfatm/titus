@@ -73,6 +73,9 @@ pub struct Page {
     pub created_by_name: String,
     /// When the page was created, in milliseconds since the Unix epoch.
     pub created_at_ms: i64,
+    /// The page's last edit as the search index last read it — a few seconds late — or its creation when it
+    /// has none, in milliseconds since the Unix epoch.
+    pub edited_at_ms: i64,
 }
 
 /// A trashed page, with the mark that holds it there.
@@ -96,8 +99,10 @@ pub async fn tree(pool: &PgPool) -> erris::Result<Vec<Page>> {
              SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
          )
          SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
-                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms
          FROM pages p
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN visible v ON v.id = p.id
          JOIN users c ON c.id = p.created_by
          ORDER BY p.parent_id NULLS FIRST, p.position",
@@ -123,8 +128,10 @@ pub async fn by_ids(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Page>> {
     let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
     let rows = sqlx::query(
         "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
-                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms
          FROM pages p
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN users c ON c.id = p.created_by
          WHERE p.id = ANY($1)",
     )
@@ -299,9 +306,11 @@ pub async fn trashed(pool: &PgPool) -> erris::Result<Vec<TrashedPage>> {
     let rows = sqlx::query(
         "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
                 p.trashed_by, t.name AS trashed_by_name,
                 (floor(extract(epoch FROM p.trashed_at) * 1000))::bigint AS trashed_at_ms
          FROM pages p
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN users c ON c.id = p.created_by
          JOIN users t ON t.id = p.trashed_by
          WHERE p.trashed_at IS NOT NULL
@@ -331,8 +340,10 @@ where
 {
     let row = sqlx::query(
         "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
-                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms
          FROM pages p
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN users c ON c.id = p.created_by
          WHERE p.id = $1",
     )
@@ -517,5 +528,6 @@ fn page_of(row: &PgRow) -> Page {
         created_by: UserId(row.get("created_by")),
         created_by_name: row.get("created_by_name"),
         created_at_ms: row.get("created_at_ms"),
+        edited_at_ms: row.get("edited_at_ms"),
     }
 }

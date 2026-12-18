@@ -406,6 +406,7 @@ pub(crate) fn to_wire(page: pages::Page) -> erris::Result<WirePage> {
         icon: page.icon,
         created_by: PageAuthor { id: page.created_by.0, name: page.created_by_name },
         created_at: iso_utc(page.created_at_ms)?,
+        edited_at: iso_utc(page.edited_at_ms)?,
     })
 }
 

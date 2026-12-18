@@ -29,7 +29,8 @@ function page(
 		title: opts.title ?? id,
 		icon: opts.icon ?? null,
 		created_by: { id: opts.author?.[0] ?? 'm1', name: opts.author?.[1] ?? 'Ada Lovelace' },
-		created_at: '2026-12-17T08:00:00.000Z'
+		created_at: '2026-12-17T08:00:00.000Z',
+		edited_at: '2026-12-17T08:00:00.000Z'
 	};
 }
 
