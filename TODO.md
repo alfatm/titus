@@ -11,3 +11,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/keys.ts:156: Ctrl+Alt+T answers only while the caret is in a block's editable (`blockKeydown`); offidia's is a global key, so with the caret in the title, a dialog or nowhere, the chord does nothing (noted on the backlog row).
 - frontend/src/lib/editor/move-to.ts: the in-flight set names whole blocks, so a move of a block and a concurrent
   move of one of its children both run and the child lands on the target twice; the set should cover subtrees.
+- frontend/src/lib/editor/turn-page.ts:57: a peer removing the block during the two calls still ends with the step a no-op and the toast *Turned the block into a page.*; the undo history gains a step that changes nothing. *Move to* shares the shape; a lane with live awareness of the other page can check liveness before the step.

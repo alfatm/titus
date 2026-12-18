@@ -94,4 +94,39 @@ describe('livePageOps', () => {
 		);
 		expect(await dropped.append(T, blocks)).toEqual({ ok: false, reason: 'failed' });
 	});
+
+	it('createChild: a new page under the open one, after its last child; a refused create answers null', async () => {
+		// Mutations caught: the page made at the top level or first among its siblings.
+		const O = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a01';
+		const K1 = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a02';
+		const K2 = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a03';
+		const N = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a04';
+		const pages = [
+			{ id: O, title: 'Open', position: 'a' },
+			{ id: K1, parent_id: O, title: 'First', position: 'a0' },
+			{ id: K2, parent_id: O, title: 'Second', position: 'a1' }
+		];
+		let body = '';
+		const ops = await opsOver(
+			async (input, init) => {
+				const url = String(input);
+				if (url === '/v1/api/pages/tree') return jsonResponse({ data: pages });
+				expect(url).toBe('/v1/api/pages/page/create');
+				body = String(init?.body);
+				return jsonResponse({ data: { id: N } });
+			},
+			O
+		);
+		expect(await ops.createChild()).toBe(N);
+		expect(JSON.parse(body)).toEqual({ parent_id: O, after_id: K2 });
+
+		const refused = await opsOver(
+			async (input) => {
+				if (String(input) === '/v1/api/pages/tree') return jsonResponse({ data: [] });
+				return jsonResponse({ errors: [{ code: 'unauthorized', message: 'not a member' }] });
+			},
+			O
+		);
+		expect(await refused.createChild()).toBe(null);
+	});
 });

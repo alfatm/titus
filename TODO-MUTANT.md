@@ -36,3 +36,9 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/shell/Breadcrumbs.svelte.test.ts › folds a six-deep trail behind a `…` whose menu goes to the hidden pages: the fold counting from the wrong end, the menu listing the wrong pages or in the wrong order, or a picked row never calling `goto` with its page's address.
 - frontend/src/lib/shell/Breadcrumbs.svelte.test.ts › renders nothing while no page is open: the nav rendered empty, a labelled box in the topbar for a page that is not open.
 
+- frontend/src/lib/editor/turn-page.svelte.test.ts › folds a text block’s HTML to plain words and takes only a code block’s first line: the HTML kept in the title; a code block's whole text taken.
+- frontend/src/lib/editor/turn-page.svelte.test.ts › writes the nested blocks one level shallower with the title to the new child page, then turns the block and drops the children as ONE step: the depths not lowered; two steps; the children kept.
+- frontend/src/lib/editor/turn-page.svelte.test.ts › changes nothing when the page cannot be made or the write fails, and calls nothing further: the block turned after a failure.
+- frontend/src/lib/editor/turn-page.svelte.test.ts › offers nothing and says only blocks with text turn, for a block that shows none: a page made from an empty kind.
+- frontend/src/lib/editor/turn-page.svelte.test.ts › the block menu row stands right after Move to and the Ctrl+/ Turn into ends with Page, only when the editor can make pages: the row placed wrong or offered with no way to make a page.
+- frontend/src/lib/collab/page-ops.svelte.test.ts › createChild: a new page under the open one, after its last child; a refused create answers null: the page made at the top level or first among its siblings.

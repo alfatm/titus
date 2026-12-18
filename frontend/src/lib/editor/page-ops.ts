@@ -27,4 +27,6 @@ export interface PageOps {
 	targets(): Promise<PageTarget[]>;
 	/** Write `blocks` at the end of page `id` (D-022), naming it `title` while untitled. */
 	append(id: string, blocks: BlockData[], title?: string): Promise<AppendResult>;
+	/** A new untitled page under the open one, after its last child: its id, or null when it could not be made. */
+	createChild(): Promise<string | null>;
 }

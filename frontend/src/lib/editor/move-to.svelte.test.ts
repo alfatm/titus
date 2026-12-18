@@ -82,7 +82,8 @@ function appendOps(
 		append: async (id, blocks) => {
 			calls.push({ id, blocks, live: texts(p.model) });
 			return result;
-		}
+		},
+		createChild: async () => null
 	};
 	return { calls };
 }
@@ -102,7 +103,8 @@ function heldOps(p: { model: PageModel; ctx: ActionCtx }): {
 		append: async (id, blocks) => {
 			calls.push({ id, blocks, live: texts(p.model) });
 			return answer;
-		}
+		},
+		createChild: async () => null
 	};
 	return { calls, settle };
 }

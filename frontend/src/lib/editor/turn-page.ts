@@ -1,0 +1,72 @@
+// offidia's *Turn into page* (`blocksToPage`, ui-block-menu.js:180-202) over D-022: a text or code block
+// gives its text as the new sub-page's title (a code block's first line, offidia's `blockTitleText`) and
+// what was nested under it becomes that page's content. The new page's room is its only writer (D-008), so
+// this browser first makes the page, has its room write the nested blocks and the title, and only then
+// turns its own block into the page block, as one local undo step. The block's text stays in its shared
+// text, out of sight (D-011: the editor's `convert` keeps it). A failed call changes nothing here; the
+// empty page a made-but-unwritten page leaves stays in the tree (D-022's table).
+
+import * as m from '#lib/paraglide/messages.js';
+import { toast } from '#lib/ui/toast.svelte';
+import { runPlan } from './block-actions';
+import type { ActionCtx } from './block-actions';
+import { TEXT_TYPES } from './model/schema';
+import type { BlockView } from './model/schema';
+import { htmlToText } from './model/sanitize';
+import type { Restore } from './model/undo';
+
+/** The title a block gives the page it becomes (offidia's `blockTitleText`, ui-block-menu.js:202): a code
+ * block's first line, else the block's plain text; whitespace runs folded to one space, trimmed. */
+export function pageTitleOf(view: BlockView): string {
+	const raw =
+		view.type === 'code' ? ((view.text ?? '').split('\n')[0] ?? '') : htmlToText(view.html ?? '');
+	return raw.replace(/\s+/g, ' ').trim();
+}
+
+/** Turn block `id` into a sub-page holding its nested blocks: create, write, then one local step (D-022).
+ * Nothing happens without `nav.ops` or on a block that shows no text. */
+export async function turnIntoPage(ctx: ActionCtx, id: string, before: Restore): Promise<void> {
+	const ops = ctx.nav.ops;
+	if (ops === null) return;
+	const view = ctx.model.block(id);
+	if (view === undefined) return;
+	const canTurn = TEXT_TYPES.has(view.type) || view.type === 'code';
+	if (!canTurn) {
+		toast(m.toast_turn_page_text_only());
+		return;
+	}
+	const data = ctx.model.blockData([id]);
+	const kids = data.slice(1).map((b) => ({ ...b, indent: b.indent - 1 }));
+	const order = ctx.model.blocks();
+	const kidIds = order.slice(ctx.model.index(id) + 1, ctx.model.subtreeEnd(id)).map((b) => b.id);
+	const pageId = await ops.createChild();
+	if (pageId === null) {
+		toast(m.toast_turn_page_failed());
+		return;
+	}
+	const written = await ops.append(pageId, kids, pageTitleOf(view));
+	if (!written.ok) {
+		// the empty page stays in the tree (D-022's table); the block stands where it stood
+		toast(m.toast_turn_page_failed());
+		return;
+	}
+	const hasText = (blockId: string): boolean => {
+		const shown = ctx.model.block(blockId);
+		return shown !== undefined && (TEXT_TYPES.has(shown.type) || shown.type === 'code');
+	};
+	runPlan(ctx, before, {
+		run: () => {
+			ctx.model.remove(kidIds);
+			ctx.model.convert(id, 'page');
+			ctx.model.set(id, { page: pageId });
+		},
+		then: () => {
+			const above = ctx.nav.neighbor(id, -1);
+			if (above !== undefined && hasText(above)) return { key: above, at: 'end' };
+			const below = ctx.nav.neighbor(id, 1);
+			if (below !== undefined && hasText(below)) return { key: below, at: 0 };
+			return { key: 'title', at: 'end' };
+		}
+	});
+	toast(m.toast_turned_into_page());
+}
