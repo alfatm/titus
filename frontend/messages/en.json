@@ -130,6 +130,22 @@
 	"editor_hint_image": "Image",
 	"editor_hint_file": "File",
 	"editor_hint_page": "Page",
+
+	"callout_icon_change": "Change icon",
+
+	"emoji_search_placeholder": "Search (e.g. book, heart, rocket)",
+	"emoji_search_label": "Search emoji",
+	"emoji_none": "No results",
+	"emoji_recent": "Recent",
+	"emoji_cat_people": "People",
+	"emoji_cat_nature": "Nature",
+	"emoji_cat_food": "Food",
+	"emoji_cat_activity": "Activity",
+	"emoji_cat_travel": "Travel & places",
+	"emoji_cat_objects": "Objects",
+	"emoji_cat_symbols": "Symbols",
+	"emoji_cat_flags": "Flags",
+
 	"media_size_b": "{n} B",
 	"media_size_kb": "{n} KB",
 	"media_size_mb": "{n} MB",

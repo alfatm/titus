@@ -98,7 +98,7 @@ editor-keys inventory.
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done but the drop onto a sidebar page | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Copy link to block, Move to, Turn into page, Turn into; Comment and the per-type rows missing | Move to and Turn into page: yes (they write into another page's document) |
 | format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | missing | no |
-| code language menu; callout emoji | ui-page-menu.js (first part) | ~40 | language list; emoji picker | partial: the code language menu; the callout emoji picker missing | no |
+| code language menu; callout emoji | ui-page-menu.js (first part) | ~40 | language list; emoji picker | done: the code language menu, and the emoji picker on the callout's icon | no |
 
 The slash menu's sections, from ui-slash.js. The row hint names the markdown shortcut where one exists; no chord keys are
 shown.

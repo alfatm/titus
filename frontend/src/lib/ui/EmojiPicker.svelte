@@ -1,0 +1,226 @@
+<!--
+	The emoji picker, offidia's emoji tab (`emoji.js:307-349`): a search field, a row of jump buttons —
+	one per category, *Recent* first when there is a recent list — and a scrolling area of grids. With a
+	blank query it shows the recent picks (when any) then one section per category; with a query, one
+	grid of `searchEmoji` hits or *No results*. A jump button scrolls its section to the top; Enter in
+	the field picks the first hit. A pick stores it as recent and hands it to `onPick`.
+
+	The content of a popover, not a popover: the caller owns the `Popover` (as `PlacePicker` does its).
+	The kit's `initialFocus` default — the content's first focusable element — lands the focus in the
+	search field, which stands first, when it opens. Styles follow offidia's `.ep-*` and `.emoji-grid`
+	(icon-cover.css:9-21), scoped here.
+-->
+<script lang="ts">
+	import * as m from '#lib/paraglide/messages.js';
+	import { EMOJI_DATA } from './emoji-data';
+	import type { EmojiCategory } from './emoji-data';
+	import { EMOJI_CATS, recentEmoji, rememberEmoji, searchEmoji } from './emoji';
+
+	let { onPick }: { onPick: (emoji: string) => void } = $props();
+
+	let scroll = $state<HTMLDivElement | null>(null);
+	let words = $state('');
+
+	const recent = $derived(recentEmoji());
+	const hits = $derived(searchEmoji(words));
+	const searching = $derived(words.trim() !== '');
+
+	/** The category label message by category. */
+	const CAT_LABEL: Record<EmojiCategory, () => string> = {
+		people: m.emoji_cat_people,
+		nature: m.emoji_cat_nature,
+		food: m.emoji_cat_food,
+		activity: m.emoji_cat_activity,
+		travel: m.emoji_cat_travel,
+		objects: m.emoji_cat_objects,
+		symbols: m.emoji_cat_symbols,
+		flags: m.emoji_cat_flags
+	};
+
+	/** The words of every emoji the data holds, by emoji. */
+	const WORDS = new Map<string, string>(EMOJI_DATA.map(([emoji, word]) => [emoji, word]));
+
+	/** The emoji of one category, with their words, in `EMOJI_DATA`'s order; built once. */
+	const BY_CAT = new Map<EmojiCategory, Array<readonly [string, string]>>();
+	for (const [emoji, word, cat] of EMOJI_DATA) {
+		const list = BY_CAT.get(cat);
+		if (list === undefined) BY_CAT.set(cat, [[emoji, word]]);
+		else list.push([emoji, word]);
+	}
+
+	/** The words of a stored recent emoji; one the data does not hold names itself. */
+	function wordsOf(emoji: string): string {
+		return WORDS.get(emoji) ?? emoji;
+	}
+
+	/** offidia's `jump`: the section's top becomes the scroll's. */
+	function jump(cat: string): void {
+		const box = scroll;
+		if (box === null) return;
+		const section = box.querySelector<HTMLElement>(`[data-cat="${cat}"]`);
+		if (section === null) return;
+		box.scrollTop = section.offsetTop;
+	}
+
+	/** A pick, offidia's `pick` minus the tabs: remembered, then handed over (the caller closes). */
+	function pick(emoji: string): void {
+		rememberEmoji(emoji);
+		onPick(emoji);
+	}
+
+	/** Enter picks the first hit; a composition's Enter belongs to the IME, *No results* answers nothing. */
+	function onFieldKeydown(event: KeyboardEvent): void {
+		if (event.isComposing || event.key !== 'Enter') return;
+		event.preventDefault();
+		const first = searchEmoji(words)[0];
+		if (first === undefined) return;
+		pick(first);
+	}
+</script>
+
+<div class="ep">
+	<input
+		bind:value={words}
+		class="ep-field"
+		type="text"
+		spellcheck="false"
+		placeholder={m.emoji_search_placeholder()}
+		aria-label={m.emoji_search_label()}
+		onkeydown={onFieldKeydown}
+	/>
+	<div class="ep-cats" class:hidden={searching}>
+		{#if recent.length > 0}
+			<button type="button" title={m.emoji_recent()} onclick={() => jump('recent')}>🕘</button>
+		{/if}
+		{#each EMOJI_CATS as [cat, glyph] (cat)}
+			<button type="button" title={CAT_LABEL[cat]()} onclick={() => jump(cat)}>{glyph}</button>
+		{/each}
+	</div>
+	<div class="ep-scroll" bind:this={scroll}>
+		{#if searching}
+			{#if hits.length > 0}
+				<div class="emoji-grid">
+					{#each hits as emoji (emoji)}
+						<button type="button" aria-label={wordsOf(emoji)} onclick={() => pick(emoji)}>
+							{emoji}
+						</button>
+					{/each}
+				</div>
+			{:else}
+				<div class="ep-none">{m.emoji_none()}</div>
+			{/if}
+		{:else}
+			{#if recent.length > 0}
+				<div class="ep-sec" data-cat="recent">{m.emoji_recent()}</div>
+				<div class="emoji-grid">
+					{#each recent as emoji (emoji)}
+						<button type="button" aria-label={wordsOf(emoji)} onclick={() => pick(emoji)}>
+							{emoji}
+						</button>
+					{/each}
+				</div>
+			{/if}
+			{#each EMOJI_CATS as [cat] (cat)}
+				{@const list = BY_CAT.get(cat) ?? []}
+				<div class="ep-sec" data-cat={cat}>{CAT_LABEL[cat]()}</div>
+				<div class="emoji-grid">
+					{#each list as [emoji, word] (emoji)}
+						<button type="button" aria-label={word} onclick={() => pick(emoji)}>{emoji}</button>
+					{/each}
+				</div>
+			{/each}
+		{/if}
+	</div>
+</div>
+
+<style>
+	/* ---- offidia's icon-cover.css:9-21, the picker's half, at 9 columns of 32px cells ---- */
+	.ep {
+		width: 320px;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: var(--shadow);
+		padding: 8px;
+	}
+
+	.ep-field {
+		width: 100%;
+		font: inherit;
+		font-size: 13px;
+		padding: 5px 8px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--bg);
+		color: var(--fg);
+		outline: none;
+	}
+
+	.ep-cats {
+		display: flex;
+		gap: 1px;
+		padding: 4px 0 4px;
+	}
+
+	.ep-cats.hidden {
+		display: none;
+	}
+
+	.ep-cats button {
+		flex: 1;
+		border: 0;
+		background: none;
+		height: 28px;
+		border-radius: 5px;
+		cursor: pointer;
+		font-size: 16px;
+		padding: 0;
+		filter: grayscale(0.6);
+		opacity: 0.7;
+	}
+
+	.ep-cats button:hover {
+		background: var(--hover);
+		filter: none;
+		opacity: 1;
+	}
+
+	.ep-scroll {
+		height: 280px;
+		overflow: auto;
+		position: relative;
+	}
+
+	.ep-sec {
+		font-size: 12px;
+		color: var(--faint);
+		font-weight: 600;
+		padding: 8px 2px 4px;
+	}
+
+	.ep-none {
+		padding: 24px 8px;
+		color: var(--faint);
+		text-align: center;
+	}
+
+	.emoji-grid {
+		display: grid;
+		grid-template-columns: repeat(9, 1fr);
+	}
+
+	.emoji-grid button {
+		border: 0;
+		background: none;
+		font-size: 20px;
+		height: 32px;
+		border-radius: 5px;
+		cursor: pointer;
+		padding: 0;
+		line-height: 1;
+	}
+
+	.emoji-grid button:hover {
+		background: var(--hover);
+	}
+</style>

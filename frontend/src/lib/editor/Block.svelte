@@ -13,8 +13,8 @@
 	`structural` step of its own, the rest run through `PageUndo.typing`. A change from elsewhere replaces
 	the content and puts the caret after the same character it was after; a change this block made itself
 	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
-	only when the caret really sits in this block; the language button opens the language menu
-	(`code-lang.ts`), and the callout icon only shows, its picker comes with a later lane. With `readonly`
+	only when the caret really sits in this block, and so is the callout icon's emoji pick. The language
+	button opens the language menu (`code-lang.ts`) and the callout icon the emoji picker. With `readonly`
 	the block cannot change (the history preview).
 	Read-only with `before`, the block marks the characters changed since then (the history's *Show changes*).
 
@@ -35,9 +35,13 @@
 	are a follow-up.
 -->
 <script lang="ts">
+	import type { ComponentProps } from 'svelte';
 	import { onDestroy } from 'svelte';
 
+	import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/svelte/popover';
+
 	import * as m from '#lib/paraglide/messages.js';
+	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
 	import { afterTextInput, dropZwsp } from './assist';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 	import { openLangMenu } from './code-lang';
@@ -333,6 +337,29 @@
 	function keepCaret(event: MouseEvent): void {
 		event.preventDefault();
 	}
+
+	/** Whether the callout's emoji picker stands open. */
+	let iconOpen = $state(false);
+
+	/** What `PopoverTrigger`'s `render` snippet hands the icon's button to spread (as in `Tip`). */
+	type IconTriggerProps = Parameters<NonNullable<ComponentProps<typeof PopoverTrigger>['render']>>[0]['props'];
+
+	/** The trigger's own mousedown — the kit's, chained through `props` — then `preventDefault`: the
+	 * caret and the selection stay where they were. */
+	function pickIconMousedown(props: IconTriggerProps, event: MouseEvent): void {
+		const original = props.onmousedown;
+		if (typeof original === 'function') (original as (event: MouseEvent) => void)(event);
+		event.preventDefault();
+	}
+
+	/** The picker's pick: close, and one `structural` step sets the icon, recording a caret only when
+	 * the caret sits in this block. Picking the icon the callout already shows records nothing. */
+	function pickIcon(emoji: string): void {
+		iconOpen = false;
+		const shown = view.icon ?? '💡';
+		if (emoji === shown) return;
+		structural(() => model.set(id, { icon: emoji }));
+	}
 </script>
 
 <div
@@ -397,8 +424,25 @@
 
 	{#if view.type === 'callout'}
 		<div class="body">
-			<!-- The icon shows; the emoji picker that changes it is a later lane. -->
-			<div class="c-icon">{view.icon ?? '💡'}</div>
+			{#if readonly}
+				<div class="c-icon">{view.icon ?? '💡'}</div>
+			{:else}
+				<Popover bind:open={iconOpen}>
+					<PopoverTrigger>
+						{#snippet render({ props })}
+							<button
+								{...props}
+								class="c-icon"
+								aria-label={m.callout_icon_change()}
+								onmousedown={(event) => pickIconMousedown(props, event)}
+							>{view.icon ?? '💡'}</button>
+						{/snippet}
+					</PopoverTrigger>
+					<PopoverContent side="bottom" align="start" sideOffset={4}>
+						<EmojiPicker onPick={pickIcon} />
+					</PopoverContent>
+				</Popover>
+			{/if}
 			{@render text()}
 		</div>
 	{:else if isCode}
@@ -574,6 +618,17 @@
 		user-select: none;
 		border-radius: 4px;
 		height: fit-content;
+	}
+
+	.blk[data-type='callout'] button.c-icon {
+		border: 0;
+		background: none;
+		padding: 2px;
+		cursor: pointer;
+	}
+
+	.blk[data-type='callout'] button.c-icon:hover {
+		background: var(--hover);
 	}
 
 	.blk[data-type='todo'] .marker input {

@@ -130,6 +130,22 @@
 	"editor_hint_image": "Изображение",
 	"editor_hint_file": "Файл",
 	"editor_hint_page": "Страница",
+
+	"callout_icon_change": "Сменить значок",
+
+	"emoji_search_placeholder": "Поиск (например, book, heart, rocket)",
+	"emoji_search_label": "Поиск эмодзи",
+	"emoji_none": "Ничего не найдено",
+	"emoji_recent": "Недавние",
+	"emoji_cat_people": "Люди",
+	"emoji_cat_nature": "Природа",
+	"emoji_cat_food": "Еда",
+	"emoji_cat_activity": "Занятия",
+	"emoji_cat_travel": "Путешествия",
+	"emoji_cat_objects": "Предметы",
+	"emoji_cat_symbols": "Символы",
+	"emoji_cat_flags": "Флаги",
+
 	"media_size_b": "{n} Б",
 	"media_size_kb": "{n} КБ",
 	"media_size_mb": "{n} МБ",
