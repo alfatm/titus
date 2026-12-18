@@ -3,6 +3,19 @@
 use crate::id::{PageId, UserId};
 use std::future::Future;
 
+/// What the room knows about one edit besides its bytes, stored with it in the same transaction.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EditMeta<'a> {
+    /// The page's new title copy, when this edit changed the document's title (D-014).
+    pub title: Option<&'a str>,
+    /// The page's new icon copy, when this edit changed the document's icon (D-021): `Some(None)` clears the
+    /// tree's icon, `None` leaves it.
+    pub icon: Option<Option<&'a str>>,
+    /// The edit whose page this edit restores, when the page's room made this edit as a restore (D-020); `None`
+    /// for every edit a client sent. It must name an earlier edit: the journal refuses any other number.
+    pub restored_from: Option<i64>,
+}
+
 /// The store of every page's edits. An edit is one Yjs update in its v1 encoding.
 ///
 /// The contract a room relies on:
@@ -18,14 +31,16 @@ pub trait Journal: Send + Sync + 'static {
     /// The page's stored updates, oldest first.
     fn load(&self, page: PageId) -> impl Future<Output = erris::Result<Vec<Vec<u8>>>> + Send;
 
-    /// Stores one edit of `author` after every edit stored before it. `title` is the page's new title copy when
-    /// this edit changed the document's title: it is written in the same transaction, so the tree never shows a
-    /// title the journal does not hold, nor misses one it does.
+    /// Stores one edit of `author` after every edit stored before it. The three things the room knows about
+    /// the edit in `meta` — the title's copy, the icon's copy and the edit a restore restores — are written
+    /// in the edit's own transaction, so the tree never shows a copy the journal does not hold, nor misses
+    /// one it does; a `restored_from` naming no earlier edit refuses the append, and the whole edit rolls
+    /// back with the refusal.
     fn append(
         &self,
         page: PageId,
         author: UserId,
         update: &[u8],
-        title: Option<&str>,
+        meta: EditMeta<'_>,
     ) -> impl Future<Output = erris::Result<()>> + Send;
 }

@@ -26,6 +26,8 @@ mod segment_tests;
 mod store;
 #[cfg(test)]
 mod test_store;
+#[cfg(test)]
+mod versions_db_tests;
 
 pub use pg::{Error, PgJournal, SealLimits, Sealed};
 pub use store::ObjectStore;

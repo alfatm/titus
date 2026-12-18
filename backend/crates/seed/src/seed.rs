@@ -15,7 +15,7 @@ use crate::dataset::{self, Demo, English, OffidiaPage, translate};
 use crate::doc::{self, BlockOut, Converted, Reading, Skipped};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
-use model::journal::Journal;
+use model::journal::{EditMeta, Journal};
 use model::title::title_copy;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions as _, PgPool};
@@ -186,7 +186,10 @@ pub async fn run<J: Journal>(
     for written in &made {
         let (title, blocks) = document_of(written.page, &reading, &mut outcome)?;
         let update = doc::page_update(&title, &blocks)?;
-        journal.append(written.id, written.author, &update, Some(&title_copy(&title))).await?;
+        let copy = title_copy(&title);
+        journal
+            .append(written.id, written.author, &update, EditMeta { title: Some(&copy), ..EditMeta::default() })
+            .await?;
     }
     outcome.created = made.len();
 
@@ -213,7 +216,10 @@ pub async fn run<J: Journal>(
         for written in &below {
             let (title, blocks) = document_of(written.page, &reading, &mut outcome)?;
             let update = doc::page_update(&title, &blocks)?;
-            journal.append(written.id, written.author, &update, Some(&title_copy(&title))).await?;
+            let copy = title_copy(&title);
+            journal
+                .append(written.id, written.author, &update, EditMeta { title: Some(&copy), ..EditMeta::default() })
+                .await?;
         }
         let root = below.first();
         let Some(root) = root else {
