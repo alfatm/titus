@@ -32,7 +32,7 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
 | `update` | partial: absent fields keep their value |
 | `set` | one slot replaced whole; a toggle is `set` with its boolean |
 | `delete` | soft: lands in the trash, where any member can put it back |
-| `restore` | out of the trash again, to the same place unless the body names another; a place that is itself in the trash gives way to the top level |
+| `restore` | out of the trash again, to the same place unless the body names another; a place that is itself in the trash gives way to the top level — or, on a page's `version`, its content back as it read at that version, as one new edit that removes nothing |
 
 `create`, `get` and `list` need no table row. A verb for something Titus has no word for — a permission set, a
 machine's status — enters here first, and only when some operation actually needs it.
