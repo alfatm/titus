@@ -132,6 +132,7 @@ async fn every_operation_refuses_a_browser_without_a_session() -> erris::Result<
         ("/v1/api/pages/page/delete", json!({"id": no_page})),
         ("/v1/api/pages/page/restore", json!({"id": no_page})),
         ("/v1/api/pages/trash", json!({})),
+        ("/v1/api/pages/search", json!({"query": "x"})),
     ] {
         let (status, envelope) = be::ok!(call(&state, path, None, body).await, "the guard answers")?;
         be::eq!(status, StatusCode::UNAUTHORIZED, "`{path}` refuses the anonymous")?;
@@ -485,5 +486,115 @@ async fn the_page_answers_the_trees_icon_copy() -> erris::Result<()> {
         be::ok!(call(&state, "/v1/api/pages/page/get", sign_in, json!({"id": id})).await, "get answers again")?;
     let cleared = be::ok!(data_of(&cleared), "and its page")?;
     be::sure!(cleared.get("icon").is_none(), "and the field leaves the envelope")?;
+    Ok(())
+}
+
+/// The search, end to end on the wire: a page made through the API, titled on its row and indexed by SQL,
+/// answers by id with its title in marked parts and its block with a marked snippet.
+///
+/// Mutation this catches: a wire name wrong (the dialog could read neither the parts nor the block id);
+/// blocks or title marks dropped from the answer.
+#[tokio::test]
+#[ignore = "database"]
+async fn search_walks_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-search").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (_, made) = be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({})).await, "a page")?;
+    let fresh = be::ok!(data_of(&made), "its data")?;
+    let id_text = be::ok!(id_of(&fresh), "its id")?;
+    let id = be::ok!(uuid::Uuid::parse_str(&id_text), "and the id is a uuid")?;
+    sqlx::query("UPDATE pages SET title = 'Needle page' WHERE id = $1").bind(id).execute(pool).await?;
+    sqlx::query("INSERT INTO search_pages (page_id, indexed_seq, edited_at) VALUES ($1, 1, NULL)")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO search_blocks (page_id, block_id, pos, body) VALUES ($1, 'b-1', 'p1', 'a needle here')")
+        .bind(id)
+        .execute(pool)
+        .await?;
+
+    let (status, found) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "needle"})).await,
+        "the search answers",
+    )?;
+    be::eq!(status, StatusCode::OK, "a plain search answers 200")?;
+    let data = be::ok!(data_of(&found), "its data")?;
+    be::eq!(data.get("total"), Some(&json!(1)), "one page matched in all")?;
+    let hit = be::some!(
+        data.get("pages").and_then(Value::as_array).and_then(|rows| rows.first()).cloned(),
+        "the page answers: {data}"
+    )?;
+    let page = be::some!(hit.get("page"), "the hit carries the page")?;
+    be::eq!(text(page, "id").as_str(), id_text.as_str(), "the page found is the one made")?;
+    be::eq!(text(page, "title").as_str(), "Needle page", "with the title it now carries")?;
+    be::eq!(
+        hit.get("title_parts"),
+        Some(&json!([{"text": "Needle", "hit": true}, {"text": " page", "hit": false}])),
+        "the title answers whole, in marked parts"
+    )?;
+    let block = be::some!(
+        hit.get("blocks").and_then(Value::as_array).and_then(|rows| rows.first()).cloned(),
+        "a block answers: {hit}"
+    )?;
+    be::eq!(text(&block, "block_id").as_str(), "b-1", "the block to jump to, by its id in the document")?;
+    be::eq!(
+        block.get("snippet"),
+        Some(&json!([
+            {"text": "a ", "hit": false},
+            {"text": "needle", "hit": true},
+            {"text": " here", "hit": false}
+        ])),
+        "with the word marked in its snippet"
+    )?;
+    Ok(())
+}
+
+/// The refusals the search declares, each answered by name on the wire, and the empty query answered as
+/// a success that holds nothing.
+///
+/// Mutation this catches: a refusal answered as `internal_error` (the `classify` arm missing — the web
+/// cannot branch on it); an empty query refused instead of answering nothing.
+#[tokio::test]
+#[ignore = "database"]
+async fn search_refusals_answer_by_name() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-search-refusals").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let long = "a".repeat(201);
+    let (_, envelope) =
+        be::ok!(call(&state, "/v1/api/pages/search", sign_in, json!({"query": long})).await, "the long query answers")?;
+    be::eq!(code_of(&envelope)?.as_str(), "query_too_long", "201 characters are refused by name")?;
+
+    let (_, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "notes", "limit": 0})).await,
+        "the bad limit answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "limit_out_of_range", "and so is a limit outside 1 to 50")?;
+
+    let no_page = PageId::generate().0.to_string();
+    let (_, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "notes", "under_id": no_page})).await,
+        "the unknown place answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "an id that is no page is `not_found`")?;
+
+    let (status, empty) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "  "})).await,
+        "the blank query answers",
+    )?;
+    be::eq!(status, StatusCode::OK, "a query with no word is no refusal")?;
+    let data = be::ok!(data_of(&empty), "its data")?;
+    be::eq!(data.get("total"), Some(&json!(0)), "and it holds no total")?;
+    let pages = data.get("pages").and_then(Value::as_array);
+    be::eq!(pages.map(Vec::len), Some(0), "and no pages")?;
     Ok(())
 }

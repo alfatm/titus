@@ -38,4 +38,10 @@ enum ErrorCode {
 
     "Refused because the page is in the trash, where the operation cannot reach it: restore it first."
     page_trashed @message(text: "page is in the trash")
+
+    "Refused because a search holds more than two hundred characters or more than ten words."
+    query_too_long @message(text: "search too long")
+
+    "Refused because a search asked for fewer than one page or more than fifty."
+    limit_out_of_range @message(text: "limit out of range")
 }
