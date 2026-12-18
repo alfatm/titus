@@ -37,7 +37,7 @@ function sentIds(model: PageModel, ids: readonly string[]): string[] {
 }
 
 /** Whether a move or a turn of any of `ids` — or of any block whose subtree holds one of them — runs now. */
-function anyInFlight(model: PageModel, ids: readonly string[]): boolean {
+export function anyInFlight(model: PageModel, ids: readonly string[]): boolean {
 	const covered = sentIds(model, ids);
 	return covered.some((id) => inFlight.has(id));
 }

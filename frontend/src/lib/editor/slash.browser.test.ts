@@ -18,6 +18,7 @@ import { setCaret } from './caret';
 import { caretState, focusAt, mountEditor, pinned, setup, shape, state, syncInto } from './editor-test-utils';
 import { PageModel } from './model/page';
 import type { BlockData } from './model/page';
+import { claimBlocks } from './move-to';
 import { PageUndo } from './model/undo';
 import type { PageOps } from './page-ops';
 
@@ -84,8 +85,9 @@ async function fourBlocks(): Promise<{
 
 /** Mount the editor over `a` "Alpha" and `b` "Bee", the caret at the end of `b`, with the fake `ops` of
  * `move-to.svelte.test.ts`: `targets` answers one page *Target*, `append` records its call and answers
- * `{ ok: true, count: 1 }`. The test tears the editor down through `cleanup`. */
-async function beePage(): Promise<{
+ * `{ ok: true, count: 1 }`. With `withOps` false the editor mounts with no `ops` at all. The test tears
+ * the editor down through `cleanup`. */
+async function beePage(withOps = true): Promise<{
 	model: PageModel;
 	txt: (id: string) => HTMLElement;
 	user: ReturnType<typeof userEvent.setup>;
@@ -111,7 +113,10 @@ async function beePage(): Promise<{
 	};
 	const container = document.createElement('div');
 	document.body.append(container);
-	const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', ops } });
+	const app = mount(PageEditor, {
+		target: container,
+		props: withOps ? { model, undo, pageId: 'page-1', ops } : { model, undo, pageId: 'page-1' }
+	});
 	const user = userEvent.setup();
 	await tick();
 	const txt = (id: string): HTMLElement => {
@@ -775,6 +780,61 @@ describe('the slash menu', () => {
 				expect(shape(page.model)).toEqual([['p', 'Alpha', 0], ['p', 'Bee', 0]]);
 				expect(calls.length).toBe(0);
 			} finally {
+				page.cleanup();
+			}
+		});
+
+		it('with no `ops`, `/moveto` says *No results*: the menu offers no *Move to* row', async () => {
+			// Mutation caught: `moves` hard-coded true at a caller — the row would stand in an editor that
+			// can reach no other page.
+			const page = await beePage(false);
+			const { user, b } = page;
+			try {
+				await user.keyboard('/moveto');
+				await expect.poll(() => menuBox()?.querySelector('.empty')?.textContent).toBe('No results');
+				expect(rowLabels()).not.toContain('Move to');
+				expect(page.txt(b).textContent).toBe('Bee/moveto');
+			} finally {
+				page.cleanup();
+			}
+		});
+
+		it('with a move of the block in flight, `/moveto` says *No results* and the text stands', async () => {
+			// Mutation caught: `updateSlash` not consulting `canMove` — the row would refill while a move
+			// of the block runs.
+			const page = await beePage();
+			const { user, b } = page;
+			const release = claimBlocks(page.model, [b]);
+			expect(release).not.toBeNull();
+			try {
+				await user.keyboard('/moveto');
+				await expect.poll(() => menuBox()?.querySelector('.empty')?.textContent).toBe('No results');
+				expect(rowLabels()).not.toContain('Move to');
+				expect(page.txt(b).textContent).toBe('Bee/moveto');
+			} finally {
+				if (release !== null) release();
+				page.cleanup();
+			}
+		});
+
+		it('a move claimed after the row was offered: the pick cuts nothing, opens no picker, records no step', async () => {
+			// Mutation caught: the cut kept before the busy check — the block would stand cut, with no
+			// picker and no word said.
+			const page = await beePage();
+			const { user, b } = page;
+			await user.keyboard('/moveto');
+			await opened();
+			const release = claimBlocks(page.model, [b]);
+			expect(release).not.toBeNull();
+			try {
+				await user.keyboard('{Enter}');
+				await closedMenu();
+				expect(page.txt(b).textContent).toBe('Bee/moveto'); // nothing cut
+				expect(document.querySelector('.menu-filter')).toBeNull(); // no picker opened
+				await user.keyboard('{Control>}z{/Control}'); // the first Ctrl+Z takes back the typed text:
+				await vi.waitFor(() => expect(page.txt(b).textContent).toBe('Bee')); // no cut step stands before it
+			} finally {
+				if (release !== null) release();
 				page.cleanup();
 			}
 		});
