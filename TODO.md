@@ -47,3 +47,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/media/files.ts:99: the brief's prose (one decimal under 10 of a unit) and its own test
   (5×1024³ → `5 GB`, where offidia's `toFixed(1)` writes `5.0 GB`) disagree; the test won — at most one decimal,
   trailing zero dropped — and the jsdoc says so.
+- frontend/src/lib/editor/Block.svelte:348: the callout icon's step records `{ caret: { id, offset: 0 } }` whatever
+  the caret was doing elsewhere (the brief's exact call), while the block's own `structural` helper records no caret
+  when it sits outside the block — an icon pick while the caret is in another block drags it into this callout on
+  the undo. (The same rule as the history's caret restore, so a visible follow-up question, not a silent fix.)
+- frontend/src/lib/ui/emoji.ts:32: `searchEmoji` matches each term with `words.includes(term)` — offidia's own rule
+  (emoji.js:289), so a term that is only *part* of a word hits: `ear` finds *heart eyes*. Word-boundary matching is
+  the as-is port's cost; the tests pin the offidia behaviour.
