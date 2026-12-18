@@ -137,6 +137,9 @@
 	"editor_hint_page": "Page",
 
 	"callout_icon_change": "Change icon",
+	"page_icon_add": "Add icon",
+	"page_icon_change": "Change icon",
+	"emoji_remove": "Remove",
 
 	"emoji_search_placeholder": "Search (e.g. book, heart, rocket)",
 	"emoji_search_label": "Search emoji",

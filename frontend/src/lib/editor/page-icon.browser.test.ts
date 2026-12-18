@@ -1,0 +1,144 @@
+/**
+ * The Chromium project (see `vitest.config.ts`): the page's icon above its title, over the real
+ * editor — where *Add icon* opens the picker and a pick stands as one undo step, where the icon's
+ * own picker takes it off, what a peer's icon shows, and what a read-only page keeps closed.
+ * Mounted the way the other editor browser tests mount (`editor-test-utils.ts`); the read-only
+ * mounts ride the shape of `PageEditor.readonly.browser.test.ts`. Each test names in a comment the
+ * mutation it catches.
+ */
+import { userEvent } from 'vitest/browser';
+import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { mount, tick, unmount } from 'svelte';
+
+import '../../app.css';
+import * as m from '#lib/paraglide/messages.js';
+import { setup, syncInto } from './editor-test-utils';
+import PageEditor from './PageEditor.svelte';
+import { PageModel } from './model/page';
+import { PageUndo } from './model/undo';
+
+/** The open picker's panel, or null while none stands (the popover content portals into the body). */
+const picker = (): HTMLElement | null => document.querySelector<HTMLElement>('.ep');
+
+/** The picker once it stands. */
+async function openedPicker(): Promise<void> {
+	await expect.poll(() => picker() !== null).toBe(true);
+}
+
+/** A closed picker, polled past the exit. */
+async function closedPicker(): Promise<void> {
+	await expect.poll(() => picker() === null).toBe(true);
+}
+
+/** A read-only editor over a page holding `icon` (null for none), mounted the way the history
+ * preview is; the caller unmounts it in its `finally`. */
+function readonlyMount(icon: string | null): {
+	doc: Y.Doc;
+	undo: PageUndo;
+	container: HTMLElement;
+	app: ReturnType<typeof mount>;
+} {
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	if (icon !== null) model.setIcon(icon);
+	const undo = new PageUndo(model);
+	const container = document.createElement('div');
+	document.body.append(container);
+	const app = mount(PageEditor, {
+		target: container,
+		props: { model, undo, pageId: 'page-1', readonly: true }
+	});
+	return { doc, undo, container, app };
+}
+
+describe('the page icon above the title', () => {
+	it('Add icon opens the picker and the pick sets the icon as one undo step', async () => {
+		// Mutation caught: the pick written outside `structural` (the undo takes back more than
+		// the icon, or nothing); the component's `icon` not re-read on change (the head goes on
+		// offering *Add icon* over a set icon).
+		const ed = setup();
+		const user = userEvent.setup();
+		await tick();
+		const add = ed.container.querySelector<HTMLElement>('.page-tools button');
+		expect(add).not.toBeNull();
+		expect(add?.getAttribute('aria-label')).toBe(m.page_icon_add());
+		await user.click(add as HTMLElement);
+		await openedPicker();
+		await user.keyboard('fire');
+		await user.keyboard('{Enter}');
+		await closedPicker();
+		await vi.waitFor(() => expect(ed.model.icon()).toBe('🔥'));
+		await tick();
+		const shown = ed.container.querySelector<HTMLElement>('button.page-icon');
+		expect(shown).not.toBeNull();
+		expect(shown?.textContent).toBe('🔥');
+		expect(shown?.getAttribute('aria-label')).toBe(m.page_icon_change());
+		expect(ed.container.querySelector('.page-tools button')).toBeNull();
+		ed.undo.undo();
+		await vi.waitFor(() => expect(ed.model.icon()).toBeNull());
+		await tick();
+		expect(ed.container.querySelector('.page-tools button')).not.toBeNull();
+		expect(ed.container.querySelector('button.page-icon')).toBeNull();
+	});
+
+	it('the icon\'s picker removes it', async () => {
+		// Mutation caught: `onRemove` not passed to the picker — over a set icon it would offer no
+		// way off, and the icon could only be traded for another.
+		const ed = setup((model) => {
+			model.setIcon('🌿');
+		});
+		const user = userEvent.setup();
+		await tick();
+		const shown = ed.container.querySelector<HTMLElement>('button.page-icon');
+		expect(shown).not.toBeNull();
+		await user.click(shown as HTMLElement);
+		await openedPicker();
+		const remove = picker()?.querySelector<HTMLElement>('.ep-remove');
+		expect(remove).not.toBeNull();
+		expect(remove?.textContent).toBe(m.emoji_remove());
+		await user.click(remove as HTMLElement);
+		await closedPicker();
+		await vi.waitFor(() => expect(ed.model.icon()).toBeNull());
+	});
+
+	it('a peer\'s icon shows, and a read-only page shows the icon but offers nothing', async () => {
+		// Mutation caught: the `readonly` branch dropped (the history preview would offer the
+		// picker); the head not kept current by `observeIcon` (the peer's 🌿 never shown).
+		const ed = setup();
+		await tick();
+		const peer = new Y.Doc();
+		peer.transact(() => peer.getMap('page').set('icon', '🌿'));
+		syncInto(peer, ed.doc);
+		peer.destroy();
+		await expect
+			.poll(() => ed.container.querySelector('button.page-icon')?.textContent)
+			.toBe('🌿');
+
+		const withIcon = readonlyMount('🌿');
+		try {
+			await tick();
+			const shown = withIcon.container.querySelector('.page-icon');
+			expect(shown).toBeInstanceOf(HTMLDivElement);
+			expect(shown?.textContent).toBe('🌿');
+			expect(withIcon.container.querySelector('button')).toBeNull();
+		} finally {
+			void unmount(withIcon.app);
+			withIcon.undo.destroy();
+			withIcon.doc.destroy();
+			withIcon.container.remove();
+		}
+
+		const withoutIcon = readonlyMount(null);
+		try {
+			await tick();
+			expect(withoutIcon.container.querySelector('.page-icon')).toBeNull();
+			expect(withoutIcon.container.querySelector('.page-tools')).toBeNull();
+		} finally {
+			void unmount(withoutIcon.app);
+			withoutIcon.undo.destroy();
+			withoutIcon.doc.destroy();
+			withoutIcon.container.remove();
+		}
+	});
+});

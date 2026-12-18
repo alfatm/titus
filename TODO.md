@@ -71,3 +71,7 @@ removed in the commit that fixes them.
 - backend/crates/search/src/query.rs:302 `PAGES`: a reversed sort keeps the fixed `s.edited DESC, s.id` tie-break,
   so pages tied on the sorted column (one folded title, one moment) answer in the same order either way — the
   list does not flip whole. The lane's contract prescribes this `ORDER BY` exactly, so it stands by design.
+- frontend/src/lib/editor/PageIcon.svelte:69,80: the head renders `model.icon()` as stored — `icon()`'s own note says a peer's value is
+  not trusted by renders, yet only *local* writes refuse control characters, so a peer's 64-byte string of them stands in the head.
+- frontend/src/lib/editor/PageIcon.svelte:55,71,90: one `open` state feeds the two mutually exclusive popovers — a peer setting the icon
+  while the *Add icon* picker stands swaps the branch, and the icon's popover mounts already open with nobody having clicked it.

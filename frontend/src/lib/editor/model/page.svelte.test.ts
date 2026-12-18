@@ -904,6 +904,22 @@ describe('icon', () => {
 		expect(model.setIcon('🌿')).toBe(true);
 		expect(updates).toBe(1);
 	});
+
+	it('observeIcon reports the icon\'s changes, a peer\'s included, and stops when released', () => {
+		// Mutation: the `icon` key filter dropped (the block change below reported too); the
+		// release not unobserving (the last `setIcon` still calling fn).
+		const { doc, model } = freshPage();
+		let calls = 0;
+		const off = model.observeIcon(() => {
+			calls += 1;
+		});
+		model.setIcon('🔥'); // a local set: reported
+		doc.transact(() => doc.getMap('page').set('icon', '🌿'), REMOTE); // a peer's icon: reported
+		model.insert({}, [p('a block')]); // a block change: not reported
+		off();
+		model.setIcon(null); // after the release: not reported
+		expect(calls).toBe(2);
+	});
 });
 
 describe('blockData', () => {
