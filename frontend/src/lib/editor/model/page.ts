@@ -1,6 +1,7 @@
 // The page model: one page is one `Y.Doc`. `doc.getText('title')` is the title; `doc.getMap('blocks')` maps a
-// block id to a `Y.Map` of its fields. Blocks are flat with an `indent`, as in offidia (no children arrays); a
-// block's subtree is the following blocks with a larger indent. The page order is ascending `(pos, id)`, where
+// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-093).
+// Blocks are flat with an `indent`, as in offidia (no children arrays); a block's subtree is the
+// following blocks with a larger indent. The page order is ascending `(pos, id)`, where
 // `pos` is a fractional-indexing key — a move rewrites `pos` only, so text typed concurrently in a moved block
 // survives it. A key drawn for a new block carries a random tail, so two people inserting at one place at the
 // same moment still get different keys; a key two blocks share can then only come from a peer's data or from
@@ -39,6 +40,9 @@ import type { BlockType, BlockView, NewBlock } from './schema';
 
 /** The transaction origin of this person's local edits; remote updates carry any other origin. */
 export const LOCAL: unique symbol = Symbol('titus.local');
+
+/** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-093). */
+export const ICON_MAX_BYTES = 64;
 
 type YBlock = Y.Map<unknown>;
 type YBlocks = Y.Map<YBlock>;
@@ -140,11 +144,13 @@ export class PageModel {
 	readonly doc: Y.Doc;
 	private readonly blocksMap: YBlocks;
 	private readonly titleText: Y.Text;
+	private readonly pageMap: Y.Map<unknown>;
 
 	constructor(doc: Y.Doc) {
 		this.doc = doc;
 		this.blocksMap = doc.getMap('blocks');
 		this.titleText = doc.getText('title');
+		this.pageMap = doc.getMap('page');
 	}
 
 	/** The blocks of the page, in page order. */
@@ -175,6 +181,30 @@ export class PageModel {
 
 	setTitle(next: string): void {
 		this.doc.transact(() => applyStringDiff(this.titleText, next), LOCAL);
+	}
+
+	/** The page's icon, or null: a string under `page.icon`, as stored (a peer's value is not trusted by renders:
+	 * sanitise before it reaches the DOM). Anything that is not a non-empty string reads as null. */
+	icon(): string | null {
+		const v = this.pageMap.get('icon');
+		return typeof v === 'string' && v !== '' ? v : null;
+	}
+
+	/** Set the page's icon, trimmed; null or blank clears it. An icon longer than `ICON_MAX_BYTES` bytes of UTF-8
+	 * is refused: nothing is written and the answer is false. One transaction with the `LOCAL` origin; setting
+	 * the icon it already has writes nothing. */
+	setIcon(icon: string | null): boolean {
+		const trimmed = icon === null ? '' : icon.trim();
+		const bytes = new TextEncoder().encode(trimmed).length;
+		if (trimmed !== '' && bytes > ICON_MAX_BYTES) return false;
+		// the state asked for is the state had: nothing to write, nothing to tell the peers
+		const current = this.icon();
+		if (trimmed === '' ? current === null : current === trimmed) return true;
+		this.doc.transact(() => {
+			if (trimmed === '') this.pageMap.delete('icon');
+			else this.pageMap.set('icon', trimmed);
+		}, LOCAL);
+		return true;
 	}
 
 	/**
