@@ -1,0 +1,60 @@
+/**
+ * The in-page search's pure core (offidia's search.js:163-178): the text of a block the words are
+ * looked for in, the fold, the blocks a query keeps, and the marked window a hit shows. Each test
+ * names in a comment the mutation it catches.
+ */
+import { describe, expect, it } from 'vitest';
+
+import type { BlockView } from '#lib/editor/model/schema';
+import { blockText, fold, inPageHits, inPageSnippet } from './in-page';
+
+/** A paragraph block carrying this html. */
+function para(id: string, html: string): BlockView {
+	return { id, type: 'p', pos: '', indent: 0, html };
+}
+
+describe('blockText', () => {
+	it('reads the text a reader sees: the html plain, a code block its own, a file its name, the rest nothing', () => {
+		// Mutation caught: hidden text searched; a file's name missed.
+		expect(blockText(para('a', 'a <b>b</b><br>c'))).toBe('a b\nc');
+		// A code block's text is its html's plain text — the one the model carries under `text`.
+		expect(blockText({ id: 'c', type: 'code', pos: '', indent: 0, text: 'plain code' })).toBe('plain code');
+		expect(blockText({ id: 'f', type: 'file', pos: '', indent: 0, name: 'report.pdf' })).toBe('report.pdf');
+		expect(blockText({ id: 'd', type: 'divider', pos: '', indent: 0 })).toBe('');
+		expect(blockText({ id: 'i', type: 'image', pos: '', indent: 0 })).toBe('');
+		expect(blockText({ id: 'g', type: 'page', pos: '', indent: 0 })).toBe('');
+	});
+});
+
+describe('fold', () => {
+	it('lower cases per code point, ё as е, and keeps a code point whose lower case is longer', () => {
+		// Mutation caught: positions shifted by a longer lower case.
+		expect(fold('ЁЛКА İx')).toBe('елка İx');
+	});
+});
+
+describe('inPageHits', () => {
+	it('keeps the blocks holding every word, in page order, and none for no word', () => {
+		// Mutation caught: any word instead of every word; the order.
+		const blocks = [para('b1', 'Редактор заметок'), para('b2', 'заметки'), para('b3', 'другое')];
+		expect(inPageHits(blocks, 'замет ред').map((one) => one.blockId)).toEqual(['b1']);
+		expect(inPageHits(blocks, 'ЗАМЕТ').map((one) => one.blockId)).toEqual(['b1', 'b2']);
+		expect(inPageHits(blocks, '')).toEqual([]);
+	});
+});
+
+describe('inPageSnippet', () => {
+	it('windows around the first hit over code points, and merges overlapping marks', () => {
+		// Mutation caught: the window counted in UTF-16; overlaps not merged.
+		const text = 'x'.repeat(100) + ' needle ' + 'y'.repeat(200);
+		expect(inPageSnippet(text, ['needle'])).toEqual([
+			{ text: '…' + 'x'.repeat(23) + ' ', hit: false },
+			{ text: 'needle', hit: true },
+			{ text: ' ' + 'y'.repeat(83) + '…', hit: false }
+		]);
+		expect(inPageSnippet('abc def', ['ab', 'bc'])).toEqual([
+			{ text: 'abc', hit: true },
+			{ text: ' def', hit: false }
+		]);
+	});
+});

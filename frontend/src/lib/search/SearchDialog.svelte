@@ -9,6 +9,11 @@
 	A hit naming a block asks for the jump to it (offidia's
 	`if (id !== S.pageId || !block) go(id)`), which the page's view carries out.
 
+	A third scope, *In current page* — offered only while a page is open — searches the open
+	document's own blocks in the browser (offidia's in-page hits, search.js:174-179): every word
+	in one block, the block's snippet as the row, and the row asks for the jump to its block on
+	the page already open, with no navigation.
+
 	A modal from `@ui-sdk/svelte/dialog`, not the menu kit's popup: a modal makes everything outside it
 	inert, the kit's one popup included, and the results sit inside the dialog as in offidia. The rows
 	keep the kit's keyboard rules (D-016): ↑/↓ move and wrap, Enter picks, Escape closes, the keys of an
@@ -30,6 +35,7 @@
 	import { RpcError } from '#lib/api/generated';
 	import type { PageDateField, PageSearchSort } from '#lib/api/generated';
 	import { requestBlockJump } from '#lib/editor/block-jump.svelte';
+	import { openDocument } from '#lib/collab/open-document.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { closeSearch, searchDialog } from './search-dialog.svelte';
@@ -37,7 +43,8 @@
 	import type { DateRange, SearchFilters, SearchScope } from './filters';
 	import AuthorPicker from './AuthorPicker.svelte';
 	import PlacePicker from './PlacePicker.svelte';
-	import { emptyQueryRows, moreCount, resultRows, SEARCH_DEBOUNCE_MS, stepActive } from './search';
+	import { inPageHits } from './in-page';
+	import { emptyQueryRows, moreCount, resultRows, SEARCH_DEBOUNCE_MS, SEARCH_LIMIT, stepActive } from './search';
 	import type { ResultRow } from './search';
 
 	let input: HTMLInputElement | undefined = $state();
@@ -62,6 +69,14 @@
 		}
 	});
 
+	// *In current page* stands only while a page is open; if the page closes while it is chosen,
+	// the scope falls back to the first and the dialog returns to the server's search.
+	$effect(() => {
+		if (filters.scope === 'page' && openDocument.id === null) {
+			filters = { ...filters, scope: 'all' };
+		}
+	});
+
 	// The answer follows typing only after a pause (offidia renders on every keystroke; the server
 	// answers in ~10 ms, up to ~1 s for one letter, so 150 ms of silence goes first).
 	$effect(() => {
@@ -78,7 +93,8 @@
 	}));
 	const search = createQuery(() => ({
 		...api.pagesservice.search.queryOptions(searchInput(debounced, filters, new Date(stamp))),
-		enabled: searchDialog.open,
+		// The in-page scope searches the open document in the browser: the server is not asked.
+		enabled: searchDialog.open && filters.scope !== 'page',
 		placeholderData: keepPreviousData,
 		staleTime: 0
 	}));
@@ -102,12 +118,30 @@
 			? emptyQueryRows(recent.data ?? [], search.data, tree.data ?? [], m.editor_ph_title())
 			: null
 	);
+	// The open page's own blocks holding every typed word, found in the browser (offidia's in-page
+	// hits, search.js:174-178): the rows of the third scope, each a block with its marked snippet.
+	const pageModel = $derived(filters.scope === 'page' ? openDocument.model : null);
+	const pageHits = $derived(pageModel === null ? [] : inPageHits(pageModel.blocks(), debounced));
+	const inPageRows: ResultRow[] = $derived(
+		pageHits.slice(0, SEARCH_LIMIT).map((one) => ({
+			id: one.blockId,
+			icon: '¶',
+			title: one.snippet,
+			path: '',
+			snippet: null,
+			blockId: one.blockId,
+			editedAt: null,
+			createdAt: ''
+		}))
+	);
 	const rows: ResultRow[] = $derived(
-		emptyRows !== null
-			? emptyRows.rows
-			: search.data
-				? resultRows(search.data, tree.data ?? [], m.editor_ph_title())
-				: []
+		pageModel !== null
+			? inPageRows
+			: emptyRows !== null
+				? emptyRows.rows
+				: search.data
+					? resultRows(search.data, tree.data ?? [], m.editor_ph_title())
+					: []
 	);
 	// How many rows, from the first, are Recent pages — and so where the *All pages* head sits.
 	const recentCount = $derived(emptyRows === null ? 0 : emptyRows.recentCount);
@@ -121,10 +155,19 @@
 		search.isError && search.error instanceof RpcError && search.error.is('query_too_long')
 	);
 	const counts = $derived(
-		emptyRows !== null ? emptyRows.more : search.data ? moreCount(search.data) : null
+		pageModel !== null
+			? pageHits.length > SEARCH_LIMIT
+				? { n: SEARCH_LIMIT, total: pageHits.length }
+				: null
+			: emptyRows !== null
+				? emptyRows.more
+				: search.data
+					? moreCount(search.data)
+					: null
 	);
-	// Which moment a row shows at its end, or none (offidia's `dated ? st.sort : st.field`).
-	const moment = $derived(shownMoment(filters));
+	// Which moment a row shows at its end, or none (offidia's `dated ? st.sort : st.field`); the
+	// in-page rows show no date at all (offidia's `!inPage &&`, search.js:223).
+	const moment = $derived(filters.scope === 'page' ? null : shownMoment(filters));
 
 	/** The row's date as the member reads its day; null when the row lacks that moment (Recent has no last edit). */
 	function rowDate(row: ResultRow, when: PageDateField): string | null {
@@ -179,6 +222,14 @@
 		const row = rows[index];
 		if (row === undefined) return;
 		closeSearch();
+		// In current page: the hit is a block of the page already open — the jump stays there
+		// (offidia's `if (it.p.id !== S.pageId || !it.block) go(it.p.id)`: never a navigation).
+		if (filters.scope === 'page') {
+			const pageId = openDocument.id;
+			const blockId = row.blockId;
+			if (pageId !== null && blockId !== null) requestBlockJump(pageId, blockId);
+			return;
+		}
 		if (row.blockId !== null) requestBlockJump(row.id, row.blockId);
 		// offidia's rule: a block jump on the page already open stays put — its own view takes the
 		// jump; everything else, a plain row above all, goes to the page.
@@ -197,7 +248,7 @@
 			type="text"
 			spellcheck="false"
 			maxlength="200"
-			placeholder={m.search_placeholder()}
+			placeholder={filters.scope === 'page' ? m.search_in_page() : m.search_placeholder()}
 			role="combobox"
 			aria-expanded="true"
 			aria-controls="search-results"
@@ -218,76 +269,83 @@
 			>
 				<option value="all">{m.search_scope_all()}</option>
 				<option value="titles">{m.search_scope_titles()}</option>
+				{#if openDocument.id !== null}
+					<option value="page">{m.search_scope_page()}</option>
+				{/if}
 			</select>
-			<PlacePicker
-				tree={tree.data ?? []}
-				recentIds={recentIds}
-				chosen={filters.under}
-				onPick={setUnder}
-				onClosed={() => input?.focus()}
-			/>
-			<AuthorPicker
-				tree={tree.data ?? []}
-				chosen={filters.createdBy}
-				onToggle={toggleAuthor}
-				onClosed={() => input?.focus()}
-			/>
-			<select
-				class:on={filters.range !== ''}
-				title={m.search_date()}
-				aria-label={m.search_date()}
-				value={filters.range}
-				onchange={(event) => setFilter('range', event.currentTarget.value as DateRange)}
-			>
-				<option value="">{m.search_date_any()}</option>
-				<option value="today">{m.search_date_today()}</option>
-				<option value="7">{m.search_date_7()}</option>
-				<option value="30">{m.search_date_30()}</option>
-				<option value="custom">{m.search_date_custom()}</option>
-			</select>
-			{#if filters.range !== ''}
-				<!-- Which date the window and the row read — only in play while a window is. -->
+			<!-- The other controls stand only outside *In current page*: the page's blocks are
+			     searched whole, with nothing to narrow. -->
+			{#if filters.scope !== 'page'}
+				<PlacePicker
+					tree={tree.data ?? []}
+					recentIds={recentIds}
+					chosen={filters.under}
+					onPick={setUnder}
+					onClosed={() => input?.focus()}
+				/>
+				<AuthorPicker
+					tree={tree.data ?? []}
+					chosen={filters.createdBy}
+					onToggle={toggleAuthor}
+					onClosed={() => input?.focus()}
+				/>
 				<select
-					class:on={filters.field !== 'edited'}
-					title={m.search_field()}
-					aria-label={m.search_field()}
-					value={filters.field}
-					onchange={(event) => setFilter('field', event.currentTarget.value as PageDateField)}
+					class:on={filters.range !== ''}
+					title={m.search_date()}
+					aria-label={m.search_date()}
+					value={filters.range}
+					onchange={(event) => setFilter('range', event.currentTarget.value as DateRange)}
 				>
-					<option value="edited">{m.search_field_edited()}</option>
-					<option value="created">{m.search_field_created()}</option>
+					<option value="">{m.search_date_any()}</option>
+					<option value="today">{m.search_date_today()}</option>
+					<option value="7">{m.search_date_7()}</option>
+					<option value="30">{m.search_date_30()}</option>
+					<option value="custom">{m.search_date_custom()}</option>
+				</select>
+				{#if filters.range !== ''}
+					<!-- Which date the window and the row read — only in play while a window is. -->
+					<select
+						class:on={filters.field !== 'edited'}
+						title={m.search_field()}
+						aria-label={m.search_field()}
+						value={filters.field}
+						onchange={(event) => setFilter('field', event.currentTarget.value as PageDateField)}
+					>
+						<option value="edited">{m.search_field_edited()}</option>
+						<option value="created">{m.search_field_created()}</option>
+					</select>
+				{/if}
+				{#if filters.range === 'custom'}
+					<input
+						type="date"
+						class:on={filters.from !== ''}
+						title={m.search_date_from()}
+						aria-label={m.search_date_from()}
+						value={filters.from}
+						onchange={(event) => setFilter('from', event.currentTarget.value)}
+					/>
+					<input
+						type="date"
+						class:on={filters.to !== ''}
+						title={m.search_date_to()}
+						aria-label={m.search_date_to()}
+						value={filters.to}
+						onchange={(event) => setFilter('to', event.currentTarget.value)}
+					/>
+				{/if}
+				<select
+					class:on={filters.sort !== 'relevance'}
+					title={m.search_sort()}
+					aria-label={m.search_sort()}
+					value={filters.sort}
+					onchange={(event) => setFilter('sort', event.currentTarget.value as PageSearchSort)}
+				>
+					<option value="relevance">{m.search_sort_relevance()}</option>
+					<option value="edited">{m.search_sort_edited()}</option>
+					<option value="created">{m.search_sort_created()}</option>
+					<option value="title">{m.search_sort_title()}</option>
 				</select>
 			{/if}
-			{#if filters.range === 'custom'}
-				<input
-					type="date"
-					class:on={filters.from !== ''}
-					title={m.search_date_from()}
-					aria-label={m.search_date_from()}
-					value={filters.from}
-					onchange={(event) => setFilter('from', event.currentTarget.value)}
-				/>
-				<input
-					type="date"
-					class:on={filters.to !== ''}
-					title={m.search_date_to()}
-					aria-label={m.search_date_to()}
-					value={filters.to}
-					onchange={(event) => setFilter('to', event.currentTarget.value)}
-				/>
-			{/if}
-			<select
-				class:on={filters.sort !== 'relevance'}
-				title={m.search_sort()}
-				aria-label={m.search_sort()}
-				value={filters.sort}
-				onchange={(event) => setFilter('sort', event.currentTarget.value as PageSearchSort)}
-			>
-				<option value="relevance">{m.search_sort_relevance()}</option>
-				<option value="edited">{m.search_sort_edited()}</option>
-				<option value="created">{m.search_sort_created()}</option>
-				<option value="title">{m.search_sort_title()}</option>
-			</select>
 		</div>
 		<div class="results" id="search-results" role="listbox" bind:this={results}>
 			{#each rows as row, i (row.id)}
@@ -340,6 +398,8 @@
 			<div class="msg">{m.search_too_long()}</div>
 		{:else if search.isError}
 			<div class="msg">{m.search_failed()}</div>
+		{:else if filters.scope === 'page' && empty}
+			<div class="msg">{m.search_type_something()}</div>
 		{:else if search.data && rows.length === 0}
 			<div class="msg">{m.menu_no_results()}</div>
 		{:else if counts}

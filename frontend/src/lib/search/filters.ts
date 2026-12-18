@@ -7,8 +7,9 @@
 import type { PageDateField, PageSearchInput, PageSearchSort } from '#lib/api/generated';
 import { SEARCH_LIMIT } from './search';
 
-/** Whether to search titles alone, or titles and content. */
-export type SearchScope = 'all' | 'titles';
+/** Whether to search titles alone, titles and content, or the open page's blocks in the browser
+ * (`page` never reaches the server: `searchInput` is not called for it). */
+export type SearchScope = 'all' | 'titles' | 'page';
 /** The window of dates to keep, or none. */
 export type DateRange = '' | 'today' | '7' | '30' | 'custom';
 

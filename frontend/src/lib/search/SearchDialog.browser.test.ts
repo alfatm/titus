@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { mount, tick, unmount } from 'svelte';
+import * as Y from 'yjs';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
@@ -16,6 +17,8 @@ import type { Page, PageHit, RecentPage } from '#lib/api/generated';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import SearchDialogProbe from '#lib/test-support/SearchDialogProbe.svelte';
 import { blockJump } from '#lib/editor/block-jump.svelte';
+import { PageModel } from '#lib/editor/model/page';
+import { openDocument } from '#lib/collab/open-document.svelte';
 import { closeSearch, openSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
@@ -174,6 +177,17 @@ async function open(): Promise<HTMLInputElement> {
 	return input;
 }
 
+/** The page for *In current page*: three paragraphs over a real `PageModel`, as `editor-test-utils.ts` builds one. */
+function openPageModel(): PageModel {
+	const model = new PageModel(new Y.Doc());
+	model.insert({}, [
+		{ type: 'p', html: 'the needle in a haystack', indent: 0 },
+		{ type: 'p', html: 'another haystack of words', indent: 0 },
+		{ type: 'p', html: 'nothing here', indent: 0 }
+	]);
+	return model;
+}
+
 describe('the search dialog', () => {
 	beforeEach(() => {
 		fetchStub.mockReset();
@@ -181,6 +195,8 @@ describe('the search dialog', () => {
 		recentState.pages = [];
 		recentState.fail = false;
 		blockJump.pending = null;
+		openDocument.id = null;
+		openDocument.model = null;
 		for (const key of Object.keys(pageParams)) delete pageParams[key];
 		fetchStub.mockImplementation(async (url: unknown, init: unknown) => {
 			const path = String(url);
@@ -582,5 +598,45 @@ describe('the search dialog', () => {
 		await expect.poll(() => popEl() === null).toBe(true);
 		expect(dialogEl()).not.toBeNull(); // the dialog keeps standing
 		await expect.poll(() => document.activeElement === input).toBe(true);
+	});
+
+	it('offers *In current page* only while a page is open, and hides the other controls under it', async () => {
+		// Mutation caught: the server asked; the option offered with no page open.
+		await open();
+		const scope = barSelects()[0] as HTMLSelectElement;
+		expect([...scope.options].map((one) => one.value)).toEqual(['all', 'titles']); // no page open
+		closeSearch();
+
+		openDocument.id = 'open-page';
+		openDocument.model = openPageModel();
+		await open();
+		const withPage = barSelects()[0] as HTMLSelectElement;
+		expect([...withPage.options].map((one) => one.value)).toEqual(['all', 'titles', 'page']);
+		await chooseControl(withPage, 'page');
+		expect(barSelects()).toHaveLength(1); // the date and the sort are gone
+		expect(pickBtns()).toHaveLength(0); // and so are the two pickers
+		expect(inputEl().placeholder).toBe(m.search_in_page());
+		fetchStub.mockClear(); // from here on, nothing may reach the server
+		await userEvent.type(inputEl(), 'hay');
+		await expect.poll(() => rowEls().length).toBe(2); // the in-page hits, after the pause
+		expect(searchQueries()).toEqual([]); // the server was not asked
+	});
+
+	it('*In current page* lists the matching blocks, and Enter jumps within the open page', async () => {
+		// Mutation caught: a navigation; the jump aimed at the wrong page.
+		const model = openPageModel();
+		openDocument.id = 'open-page';
+		openDocument.model = model;
+		await open();
+		await chooseControl(barSelects()[0] as HTMLSelectElement, 'page');
+		await expect.poll(() => msgText()).toBe(m.search_type_something());
+		await userEvent.type(inputEl(), 'hay');
+		await expect.poll(() => rowEls().length).toBe(2);
+		expect(rowEls().map((one) => one.querySelector('.ri')?.textContent)).toEqual(['¶', '¶']);
+		expect(rowEls()[0]?.querySelector('mark')?.textContent).toBe('hay');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => dialogEl() === null).toBe(true);
+		expect(gotoStub).not.toHaveBeenCalled();
+		expect(blockJump.pending).toMatchObject({ pageId: 'open-page', blockId: model.blocks()[0]?.id });
 	});
 });
