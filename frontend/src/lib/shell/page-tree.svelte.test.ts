@@ -15,8 +15,14 @@ import type { MenuEntry } from '#lib/ui/menu';
 
 const gotoStub = vi.hoisted(() => vi.fn());
 const fetchStub = vi.hoisted(() => vi.fn());
+// The toast queue and the clipboard are other lanes' code: what these tests pin is *when* PageTree
+// calls them, with what message, and what the action does — so both stand in as spies.
+const toastStub = vi.hoisted(() => vi.fn());
+const copyTextStub = vi.hoisted(() => vi.fn());
 
 vi.mock('$app/navigation', () => ({ goto: gotoStub }));
+vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
+vi.mock('#lib/ui/clipboard', () => ({ copyText: copyTextStub }));
 // Stands for `$app/state`'s `page`. The route's state must be a real Svelte proxy for a test to move the
 // route while a tree stands mounted — but a mock's factory runs once per file while `vi.resetModules()`
 // hands each test's copy of Svelte its own internals, so a proxy made there would track nothing later on.
@@ -135,12 +141,15 @@ describe('PageTree', () => {
 		vi.resetModules();
 		gotoStub.mockReset();
 		fetchStub.mockReset();
+		toastStub.mockReset();
+		copyTextStub.mockReset();
 		await appPage(); // the fresh module set's live route state, standing at no page
 		fetchStub.mockImplementation(async (url: unknown) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
 			if (path.endsWith('/page/create')) return envelope({ data: CREATED });
 			if (path.endsWith('/page/delete')) return envelope({ data: TREE[0] });
+			if (path.endsWith('/page/restore')) return envelope({ data: TREE[0] });
 			throw new Error(`unexpected wire call: ${path}`);
 		});
 	});
@@ -342,7 +351,7 @@ describe('PageTree', () => {
 		expect(created[1]).toEqual({ parent_id: 't2' });
 	});
 
-	it('opens the page menu at the row’s ⋯: three entries in offidia’s order, with their actions', async () => {
+	it('opens the page menu at the row’s ⋯: four entries in offidia’s order, with their actions', async () => {
 		// Mutation: the entries reordered (the menu lies about what each row will do), the `danger`
 		// flag on the wrong row (a red *Open in new tab* hiding the real risk elsewhere), a wrong URL
 		// (the new tab opens someone else’s page), the first entry’s create naming the wrong parent
@@ -355,7 +364,12 @@ describe('PageTree', () => {
 		const opener = testing.getByRole(rowById(view, 't1'), 'button', { name: 'Page menu' });
 		await testing.fireEvent.click(opener);
 		expect(menuState.anchor).toBe(opener);
-		expect(entryLabels(menuState.entries)).toEqual(['Add a page inside', 'Open in new tab', 'Move to trash']);
+		expect(entryLabels(menuState.entries)).toEqual([
+			'Add a page inside',
+			'Copy link',
+			'Open in new tab',
+			'Move to trash'
+		]);
 		const dangers = menuState.entries.filter((one) => !isSection(one) && one.danger);
 		expect(entryLabels(dangers)).toEqual(['Move to trash']);
 
@@ -365,8 +379,8 @@ describe('PageTree', () => {
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
 		expect(bodiesFor('/page/create')).toEqual([{ parent_id: 't1', after_id: 'k2' }]);
 
-		const openTab = menuState.entries[1];
-		if (openTab === undefined || isSection(openTab)) throw new Error('the second entry is no row');
+		const openTab = menuState.entries[2];
+		if (openTab === undefined || isSection(openTab)) throw new Error('the third entry is no row');
 		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		openTab.action?.();
 		expect(openSpy).toHaveBeenCalledWith('/p/t1', '_blank', 'noopener');
@@ -388,20 +402,127 @@ describe('PageTree', () => {
 		await testing.fireEvent(rowById(view, 't2'), event);
 		expect(event.defaultPrevented).toBe(true);
 		expect(menuState.anchor).toEqual({ x: 40, y: 50 });
-		expect(entryLabels(menuState.entries)).toEqual(['Add a page inside', 'Open in new tab', 'Move to trash']);
+		expect(entryLabels(menuState.entries)).toEqual([
+			'Add a page inside',
+			'Copy link',
+			'Open in new tab',
+			'Move to trash'
+		]);
 
 		// The one delegated handler finds the row from its children too: the title link answers.
 		const onTitle = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 });
 		await testing.fireEvent(testing.getByRole(rowById(view, 't1'), 'link', { name: 'Top one' }), onTitle);
 		expect(onTitle.defaultPrevented).toBe(true);
 		expect(menuState.anchor).toEqual({ x: 10, y: 20 });
-		expect(entryLabels(menuState.entries)).toEqual(['Add a page inside', 'Open in new tab', 'Move to trash']);
+		expect(entryLabels(menuState.entries)).toEqual([
+			'Add a page inside',
+			'Copy link',
+			'Open in new tab',
+			'Move to trash'
+		]);
 
 		// Beside any row, the tree answers nothing and leaves the browser's menu its own.
 		const outside = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 1, clientY: 1 });
 		await testing.fireEvent(view.container.querySelector('.tree') as HTMLElement, outside);
 		expect(outside.defaultPrevented).toBe(false);
 		expect(menuState.anchor).toEqual({ x: 10, y: 20 }); // still t1's — nothing opened over it
+	});
+
+	it('Copy link copies this install’s address for the page and says so', async () => {
+		// Mutation: a wrong URL (a root-relative copy loses the install's origin; a `#p/` hash is
+		// offidia's address, not Titus's route); the entry out of offidia's order (here: the label
+		// list, second of four); no word said once it is on the clipboard.
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+
+		await testing.fireEvent.click(
+			testing.getByRole(rowById(view, 't1'), 'button', { name: 'Page menu' })
+		);
+		expect(entryLabels(menuState.entries)).toEqual([
+			'Add a page inside',
+			'Copy link',
+			'Open in new tab',
+			'Move to trash'
+		]);
+
+		const copy = menuState.entries[1];
+		if (copy === undefined || isSection(copy)) throw new Error('the second entry is no row');
+		copy.action?.();
+		expect(copyTextStub).toHaveBeenCalledTimes(1);
+		expect(copyTextStub).toHaveBeenCalledWith(`${location.origin}/p/t1`, 'Copied link to page.');
+	});
+
+	it('the trash toast names the page, and its Undo restores and refetches', async () => {
+		// Mutation: `n` counting the page itself (*and 4 more* for three children); the toast shown
+		// before the delete succeeds (a refusal would say *moved* about a page still in the tree);
+		// the restore sent without the tree invalidated (the page is back on the server, missing
+		// from the sidebar); a failed delete chatting anyway.
+		const gate: { settle: (() => void) | null } = { settle: null };
+		let deletes = 0;
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/page/delete')) {
+				deletes += 1;
+				if (deletes === 1) {
+					return new Promise<Response>((resolve) => {
+						gate.settle = () => resolve(envelope({ data: TREE[0] }));
+					});
+				}
+				if (deletes === 3) throw new Error('the server is down');
+				return envelope({ data: TREE[0] });
+			}
+			if (path.endsWith('/page/restore')) return envelope({ data: TREE[0] });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+		const trashOf = async (id: string): Promise<void> => {
+			await testing.fireEvent.click(
+				testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' })
+			);
+			const trash = menuState.entries[menuState.entries.length - 1];
+			if (trash === undefined || isSection(trash)) throw new Error('the last entry is no row');
+			trash.action?.();
+		};
+
+		// t1, with three pages under it: no word while the delete is still on its way…
+		await trashOf('t1');
+		await testing.waitFor(() => expect(callsFor('/page/delete')).toHaveLength(1));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(toastStub).not.toHaveBeenCalled();
+		// …and the naming toast once it stands in the trash.
+		gate.settle?.();
+		await testing.waitFor(() => expect(toastStub).toHaveBeenCalledTimes(1));
+		const trashed = toastStub.mock.calls[0] as unknown as [
+			string,
+			{ action: { label: string; run: () => void } }
+		];
+		expect(trashed[0]).toBe('Moved “Top one” and 3 more to trash');
+		expect(trashed[1].action.label).toBe('Undo');
+
+		// The Undo: `restore` for that page, and the tree asked again after it.
+		const treesBefore = callsFor('/api/pages/tree').length;
+		trashed[1].action.run();
+		await testing.waitFor(() => expect(bodiesFor('/page/restore')).toEqual([{ id: 't1' }]));
+		await testing.waitFor(() =>
+			expect(callsFor('/api/pages/tree').length).toBeGreaterThan(treesBefore)
+		);
+
+		// t2, nothing under it: the plain one-page line.
+		toastStub.mockClear();
+		await trashOf('t2');
+		await testing.waitFor(() => expect(toastStub).toHaveBeenCalledTimes(1));
+		expect(toastStub.mock.calls[0]?.[0]).toBe('Moved “Top two” to trash');
+
+		// A refused delete says nothing.
+		toastStub.mockClear();
+		await trashOf('t1');
+		await testing.waitFor(() => expect(callsFor('/page/delete')).toHaveLength(3));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(toastStub).not.toHaveBeenCalled();
 	});
 
 	it('the page menu closes when its page leaves the tree', async () => {

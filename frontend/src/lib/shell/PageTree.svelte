@@ -21,24 +21,27 @@
 	click on the tree within 300ms of a drag is the drag letting go, not a wish to open a page.
 
 	Every mutation goes through TanStack, so a failed one reaches the session gate's watcher and changes
-	nothing on screen; on success the tree query is invalidated and refetched. Trashing needs no confirm: the
-	trash keeps the whole subtree and restore brings it back (D-012).
+	nothing on screen; on success the tree query is invalidated and refetched. Trashing needs no confirm:
+	it ends in a toast naming the page and offering *Undo* — the trash keeps the whole subtree and restore
+	brings it back (D-012).
 -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { onDestroy, untrack } from 'svelte';
 	import { createMutation, createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { ArrowUpRight, ChevronRight, Ellipsis, FileText, Plus, Trash2 } from '@lucide/svelte';
+	import { ArrowUpRight, ChevronRight, Ellipsis, FileText, Link, Plus, Trash2 } from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
+	import { copyText } from '#lib/ui/clipboard';
 	import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
 	import { closeMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
+	import { toast } from '#lib/ui/toast.svelte';
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, subtreeIds, treeRows } from './page-tree';
-	import type { TreePage, TreeRow } from './page-tree';
+	import type { TreePage } from './page-tree';
 	import {
 		CLICK_GUARD_MS,
 		DRAG_START_PX,
@@ -52,6 +55,7 @@
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
 	const createPage = createMutation(() => api.pagesservice.create.mutationOptions());
 	const trashPage = createMutation(() => api.pagesservice.delete.mutationOptions());
+	const restorePage = createMutation(() => api.pagesservice.restore.mutationOptions());
 	const placePage = createMutation(() => api.pagesservice.setPlace.mutationOptions());
 	const queryClient = useQueryClient();
 
@@ -110,6 +114,21 @@
 		}
 	}
 
+	/**
+	 * `restore` through TanStack, answering the page — or null when the call failed, which is the signal
+	 * to change nothing on screen; a failed undo is a trace for whoever looks.
+	 */
+	async function restore(id: string): Promise<Page | null> {
+		try {
+			const restored = await restorePage.mutateAsync({ id });
+			refreshTree();
+			return restored;
+		} catch (error) {
+			console.warn('could not restore a page', error);
+			return null;
+		}
+	}
+
 	/** The head's `+`: a new page at the top level, standing after the last top-level page. */
 	async function newPage(): Promise<void> {
 		const after = lastChildId(pages, null);
@@ -130,22 +149,32 @@
 		void goto(`/p/${created.id}`);
 	}
 
-	/** A row's trash: the page and its whole subtree leave the tree; the page open inside them goes home. */
+	/**
+	 * A row's trash: the page and its whole subtree leave the tree; the page open inside them goes home.
+	 * Success says so in a toast naming the page (offidia's `trashToast`) and offering *Undo*, 7000ms of
+	 * a hand's reach; a failed one was already refused by the gate's watcher and says nothing here.
+	 */
 	async function moveToTrash(target: TreePage): Promise<void> {
 		const held = subtreeIds(pages, target.id);
+		const title = rowTitle(target);
+		const under = held.size - 1;
 		try {
 			await trashPage.mutateAsync({ id: target.id });
 		} catch (error) {
 			console.warn('could not move a page to the trash', error);
 			return;
 		}
+		toast(
+			under > 0 ? m.toast_trashed_more({ title, n: under }) : m.toast_trashed_one({ title }),
+			{ action: { label: m.toast_undo(), run: () => void restore(target.id) } }
+		);
 		refreshTree();
 		if (openId !== null && held.has(openId)) void goto('/');
 	}
 
 	/**
 	 * The row's page menu, in offidia's order (ui-page-menu.js:20-29) — only the entries the server and
-	 * Titus support today: *Copy link* joins with the toast, the rest with lane 10.
+	 * Titus support today: the rest of offidia's list joins with lane 10.
 	 */
 	function pageMenu(target: TreePage): MenuEntry[] {
 		return [
@@ -154,6 +183,11 @@
 				icon: Plus,
 				disabled: createPage.isPending,
 				action: () => void addInside(target)
+			},
+			{
+				label: m.tree_copy_link(),
+				icon: Link,
+				action: () => void copyText(`${location.origin}/p/${target.id}`, m.toast_link_copied())
 			},
 			{
 				label: m.tree_open_new_tab(),
@@ -217,9 +251,9 @@
 		openPageMenu({ x: event.clientX, y: event.clientY }, target);
 	}
 
-	/** The row's title: the live one while the editor holds that page, *Untitled* while nothing names it. */
-	function rowTitle(row: TreeRow): string {
-		const title = openTitle.id === row.page.id ? openTitle.title : row.page.title;
+	/** A page's title as its row shows it: the live one while the editor holds the page, *Untitled* while nothing names it. */
+	function rowTitle(target: TreePage): string {
+		const title = openTitle.id === target.id ? openTitle.title : target.title;
 		return title === '' ? m.editor_ph_title() : title;
 	}
 
@@ -258,7 +292,7 @@
 		if (row === undefined) return null;
 		return {
 			icon: row.page.icon ?? null,
-			title: rowTitle(row),
+			title: rowTitle(row.page),
 			x: current.x + 12,
 			y: current.y + 8,
 			line: current.line
@@ -477,7 +511,7 @@
 					draggable="false"
 					aria-current={row.page.id === openId ? 'page' : undefined}
 				>
-					{rowTitle(row)}
+					{rowTitle(row.page)}
 				</a>
 				<span class="ta">
 					<button
