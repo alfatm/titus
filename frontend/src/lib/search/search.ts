@@ -5,7 +5,7 @@
  * wrap line 260, the "shows n of the total" line 241); Titus asks the server instead of scanning pages
  * in the browser (D-018), so what is left over is this — no DOM, no store, nothing to await.
  */
-import type { Page, PageSearchResult, SnippetPart } from '#lib/api/generated';
+import type { Page, PageSearchResult, RecentPage, SnippetPart } from '#lib/api/generated';
 import { ancestorIds } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
 
@@ -68,6 +68,45 @@ export function resultRows(answer: PageSearchResult, tree: readonly Page[], unti
 			blockId: first ? first.block_id : null
 		};
 	});
+}
+
+/** The rows of the empty query: the member's Recent pages, then the listed pages not among them. */
+export interface EmptyQueryRows {
+	rows: ResultRow[];
+	/** How many of `rows`, from the first, are Recent pages. */
+	recentCount: number;
+	/** "Showing n of total" against the listing's total, or null when every page is shown. */
+	more: { n: number; total: number } | null;
+}
+
+/**
+ * The empty query's rows (offidia search.js:232-235): the member's Recent pages in the server's
+ * order — D-015 keeps them — then the listing's rows with every Recent page left out. "Showing n of
+ * total" counts every row shown against the listing's total: Recent pages stand among the standing
+ * pages it counts.
+ */
+export function emptyQueryRows(
+	recent: readonly RecentPage[],
+	listed: PageSearchResult,
+	tree: readonly Page[],
+	untitled: string
+): EmptyQueryRows {
+	const recentIds = new Set(recent.map((one) => one.page.id));
+	const rows: ResultRow[] = recent.map((one) => ({
+		id: one.page.id,
+		icon: one.page.icon ?? null,
+		title: [{ text: one.page.title === '' ? untitled : one.page.title, hit: false }],
+		path: pathOf(tree, one.page.id, untitled),
+		snippet: null,
+		blockId: null
+	}));
+	const rest = resultRows(listed, tree, untitled).filter((row) => !recentIds.has(row.id));
+	const all = [...rows, ...rest];
+	return {
+		rows: all,
+		recentCount: rows.length,
+		more: all.length < listed.total ? { n: all.length, total: listed.total } : null
+	};
 }
 
 /** "Showing n of total": the counts when the answer was cut by the limit, else null. */
