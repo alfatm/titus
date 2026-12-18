@@ -34,8 +34,8 @@
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
-	import type { MenuEntry } from '#lib/ui/menu';
-	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
+	import { closeMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage, TreeRow } from './page-tree';
@@ -169,11 +169,52 @@
 		];
 	}
 
-	/** A right-click on a row opens that menu at the pointer, keeping the browser's own away (offidia
-	 * `onSideContext`, favorites.js:63-71). */
-	function onRowContextmenu(event: MouseEvent, target: TreePage): void {
+	/** Which page the menu was opened for, and at which anchor; null until a menu is opened here. */
+	let menuFor: { id: string; anchor: MenuAnchor } | null = $state.raw(null);
+
+	/**
+	 * The row's `⋯` and the right-click both open the page's menu through here: the store gets the
+	 * menu, and this component remembers the page — its `⋯` stands lit while the menu is open, and
+	 * the menu closes when the page leaves the tree.
+	 */
+	function openPageMenu(anchor: MenuAnchor, target: TreePage): void {
+		menuFor = { id: target.id, anchor };
+		openMenu(anchor, pageMenu(target));
+	}
+
+	/** The row whose own menu is open now: its `⋯` says `aria-expanded="true"`. */
+	const menuRowId = $derived.by(() => {
+		const held = menuFor;
+		const anchor = menuState.anchor;
+		return held !== null &&
+			menuState.open &&
+			anchor === held.anchor &&
+			anchor instanceof Element
+			? held.id
+			: null;
+	});
+
+	// The menu must not outlive its page: when another member trashes it, its row leaves the tree and
+	// the open menu goes with it — its entries would act on a page that is gone.
+	$effect(() => {
+		const held = menuFor;
+		const anchor = menuState.anchor;
+		const here = pages.some((one) => one.id === held?.id);
+		if (held !== null && anchor === held.anchor && !here) {
+			closeMenu();
+			menuFor = null;
+		}
+	});
+
+	/** A right-click anywhere in the tree opens that row's page menu at the pointer, keeping the
+	 * browser's own away — one delegated handler, as offidia's `onSideContext` (favorites.js:63-71). */
+	function onTreeContextmenu(event: MouseEvent): void {
+		const row = rowUnder(event.target);
+		if (row === null) return;
+		const target = pages.find((one) => one.id === row.dataset.id);
+		if (target === undefined) return;
 		event.preventDefault();
-		openMenu({ x: event.clientX, y: event.clientY }, pageMenu(target));
+		openPageMenu({ x: event.clientX, y: event.clientY }, target);
 	}
 
 	/** The row's title: the live one while the editor holds that page, *Untitled* while nothing names it. */
@@ -395,18 +436,15 @@
 		role="presentation"
 		onpointerdown={onTreePointerDown}
 		onclickcapture={swallowClickAfterDrag}
+		oncontextmenu={onTreeContextmenu}
 	>
 		{#each rows as row (row.page.id)}
-			<!-- The row is chrome around its title link: it answers the right-click that opens the page
-			     menu, and says so to no one — the link is the accessible thing here. -->
 			<div
 				class="tnode"
-				role="presentation"
 				class:on={row.page.id === openId}
 				class:drop-in={dropInTarget(row.page.id)}
 				data-id={row.page.id}
 				style:--d={row.depth}
-				oncontextmenu={(event) => onRowContextmenu(event, row.page)}
 			>
 				{#if row.hasChildren}
 					<!-- The fold stands where offidia's `.tw` sits: a click folds or unfolds, and opens nothing. -->
@@ -456,7 +494,8 @@
 						title={m.tree_page_menu()}
 						aria-label={m.tree_page_menu()}
 						aria-haspopup="menu"
-						onclick={(event) => openMenu(event.currentTarget as HTMLElement, pageMenu(row.page))}
+						aria-expanded={row.page.id === menuRowId}
+						onclick={(event) => openPageMenu(event.currentTarget as HTMLElement, row.page)}
 					>
 						<Ellipsis size={16} />
 					</button>
@@ -675,6 +714,13 @@
 
 	.tnode:hover .ta,
 	.tnode:focus-within .ta {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	/* While the row's own menu is open, focus sits inside the menu and `:focus-within` has let go:
+	   the `⋯` that opened it stays shown and clickable, as offidia keeps it. */
+	.tnode:has(.ta [aria-expanded='true']) .ta {
 		opacity: 1;
 		pointer-events: auto;
 	}
