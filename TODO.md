@@ -3,8 +3,6 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
-- frontend/src/lib/editor/text-sync.browser.test.ts:46: programmatic `execCommand` does not emit a real `beforeinput` in Chromium, so these tests dispatch it and do not independently pin the browser's native beforeinput wiring.
-- frontend/src/lib/editor/text-sync.browser.test.ts:101: the prescribed plain `a\nbZ` code case has no HTML markup or escaped characters, so it does not distinguish an `innerHTML` read from a text read; its newline is a text character, so a plain caret offset counts it too.
 - frontend/src/lib/editor/text-sync.browser.test.ts:55: the five prescribed tests do not exercise format-input undo isolation, composition, removed targets, or a non-block TextTarget.
 - frontend/src/lib/editor/caret.ts:193: mapping by string diff cannot distinguish edits at repeated equal characters, so a peer's edit can move the caret to the wrong equal character.
 

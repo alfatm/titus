@@ -69,7 +69,7 @@ describe('TextSync', () => {
 		// Mutation caught: skipping verify or comparing the wrong strings.
 		const { node, model, id } = editable({ type: 'p', indent: 0, html: '' });
 		setCaret(node, 0);
-		insert(node, 'insertHTML', '<img src="x">Z');
+		insert(node, 'insertHTML', '<img src="data:,">Z');
 		expect(node.querySelector('img')).toBeNull();
 		expect(node.innerHTML).toBe(model.block(id)?.html);
 	});
@@ -100,11 +100,17 @@ describe('TextSync', () => {
 	});
 
 	it('a code block is read and written as its text', () => {
-		// Mutation caught: reading code as innerHTML or not counting newlines.
-		const { node, model, id, sync } = editable({ type: 'code', indent: 0, text: 'a\nb' });
-		setCaret(node, 3);
-		insert(node, 'insertText', 'Z');
-		expect(model.block(id)?.text).toBe('a\nbZ');
-		expect(sync.caretOffset(node)).toBe(4);
+		// Mutation caught: reading code as innerHTML (it would store `a&lt;b<br>c`) or counting the caret in plain
+		// text (the `<br>` the browser left would not count, 4 instead of 5).
+		const { node, model, id, sync } = editable({ type: 'code', indent: 0, text: '' });
+		node.innerHTML = 'a&lt;b<br>c';
+		const range = document.createRange();
+		range.selectNodeContents(node);
+		range.collapse(false);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(range);
+		expect(sync.caretOffset(node)).toBe(5);
+		node.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'c' }));
+		expect(model.block(id)?.text).toBe('a<b\nc');
 	});
 });
