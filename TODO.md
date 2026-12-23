@@ -234,3 +234,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/table-cell.ts:138: the corner bar at the row limit records an undo step holding only the column it added and marked deleted again; its Ctrl+Z changes nothing on screen.
 - frontend/src/lib/editor/TableBlock.svelte:74: the handles are placed on hover or focus only; a horizontal scroll of a wide table, or a row growing as one types, leaves them standing where the cell was until the pointer moves.
 - frontend/src/lib/editor/TableBlock.svelte:174: the row and column handles take no keyboard focus, so their menus have no keyboard way in; only the block menu's *Table options* is reachable without a pointer.
+- frontend/src/lib/editor/table-drag.ts:292: a bar drag's target is a count, not a difference: a peer adding or removing rows (columns) during the drag makes the release add or remove other than what the preview showed (never a row with text).
+- frontend/src/lib/editor/table-drag.ts:158: a handle drag reads the gap's neighbour from the DOM at the last move; a peer's reorder between that move and the release places the row before that neighbour wherever it now stands.
+- frontend/src/lib/editor/table-drag.ts:252: the bar steps are the last row's height and the last column's width at the press, so a table with uneven rows or columns grows by a different count than the rows the pointer passed.
+- frontend/src/lib/editor/TableBlock.svelte:148: the border line stands outside `.tbl-scroll`; on a wide table scrolled sideways a column's border outside the visible part can still show its line at the wrap's edge.
+- frontend/src/lib/editor/table-drag.ts:115: the drags have no keyboard counterpart (move, resize, fit, add or remove several); the menus cover move and insert one at a time.
