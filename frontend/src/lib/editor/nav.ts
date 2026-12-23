@@ -5,11 +5,15 @@
 
 import { getContext, setContext } from 'svelte';
 
+import type { BlockSelection } from './block-select.svelte';
 import type { PageOps } from './page-ops';
 
 export interface EditorNav {
 	/** The id of the page this editor edits. */
 	pageId: string;
+	/** The page's block selection (`block-select.svelte.ts`): the keys that begin one — Escape,
+	 * Ctrl+A — ask it through the nav. Undefined in a nav built by hand (a test's). */
+	selection?: BlockSelection;
 	/** The pages around this one, or null: no move between pages. */
 	ops: PageOps | null;
 	/** False once this editor is destroyed: a call in flight answers to nothing then — no removal,

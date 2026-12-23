@@ -76,8 +76,9 @@ export function canMoveBy(model: PageModel, id: string, dir: 1 | -1): boolean {
 }
 
 /** The listed ids whose block is live, in page order, without an id that lies inside another listed id's
- * subtree: the heads an action takes, as offidia's `selHeads`. */
-function heads(model: PageModel, ids: readonly string[]): string[] {
+ * subtree: the heads an action takes, as offidia's `selHeads`. Exported for `block-select.svelte.ts`,
+ * which asks the same question of a standing selection. */
+export function heads(model: PageModel, ids: readonly string[]): string[] {
 	const chosen = new Set(ids);
 	const out: string[] = [];
 	let covered = 0;
@@ -89,8 +90,9 @@ function heads(model: PageModel, ids: readonly string[]): string[] {
 	return out;
 }
 
-/** Each head followed by its whole subtree, in page order: every id the action removes or copies. */
-function members(model: PageModel, heads: readonly string[]): string[] {
+/** Each head followed by its whole subtree, in page order: every id the action removes or copies.
+ * Exported for `block-select.svelte.ts`, whose `covered()` is exactly this set. */
+export function members(model: PageModel, heads: readonly string[]): string[] {
 	const order = model.blocks();
 	const out: string[] = [];
 	for (const id of heads) {

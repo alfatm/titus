@@ -7,8 +7,8 @@
 	keyed by id), so the caret in an untouched block survives every re-render. The undo keys are routed
 	here: `Ctrl/Cmd+Z` undoes, `Ctrl+Y`, `Ctrl/Cmd+Shift+Z` redo — and the browser's own
 	`historyUndo`/`historyRedo` inputs are prevented, so no keystroke edits the DOM behind the model's
-	back (offidia's events.js:20-25). A `Restore` with a caret puts it back in the named editable; a block
-	selection is a later lane, and `null` leaves focus alone.
+	back (offidia's events.js:20-25). A `Restore` with a caret puts it back in the named editable, one
+	with a block selection selects those blocks again, and `null` leaves focus alone.
 
 	It also hands every block and the title the `EditorNav` their keys ask for (`nav.ts`): the neighbour
 	as the rows are drawn, and a caret put into an editable once the DOM caught up — the same door
@@ -19,9 +19,14 @@
 	(`media/drop.ts`). Over a selection floats the format bar (`FormatBar.svelte`, offidia's
 	ui-format-toolbar.js), mounted unless the editor is readonly; a plain click on a link leaves the
 	caret and stands the link card under it, and Ctrl/⌘+click — a plain click in the preview — opens
-	the link (D-027, `LinkCard.svelte`). Left for lane E1c and after: the arrows
-	between blocks, the remaining Ctrl chords, inline format keys, auto-replace, Escape/Ctrl+A block
-	selection, block drag.
+	the link (D-027, `LinkCard.svelte`).
+
+	The block selection (`block-select.svelte.ts`, offidia's select-blocks.js) stands over the rows:
+	Escape or Ctrl+A in a block and Shift+click on a row select it and its neighbours; the covered
+	rows wear `data-selected`, the keys of the selection — Escape, Enter, Backspace, Delete, the arrows,
+	Ctrl+A — are answered while the off-screen sink holds the focus, and a plain click clears it through
+	the sink's blur. Left for lane E1c and after: the arrows
+	between blocks, the remaining Ctrl chords, inline format keys, auto-replace, block drag.
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
@@ -37,8 +42,10 @@
 	import LinkCard from './LinkCard.svelte';
 	import PageIcon from './PageIcon.svelte';
 	import Title from './Title.svelte';
+	import { planDelete, runPlan } from './block-actions';
+	import { BlockSelection } from './block-select.svelte';
 	import { setCaret } from './caret';
-	import { isToggleAllKey, toggleAll } from './keys';
+	import { altGrText, isToggleAllKey, toggleAll } from './keys';
 	import { openHref } from './link';
 	import { fileDrop } from './media/drop';
 	import type { PageModel } from './model/page';
@@ -75,6 +82,8 @@
 
 	let root = $state<HTMLDivElement | null>(null);
 	let blocksEl = $state<HTMLDivElement | null>(null);
+	/** The block selection's sink: the off-screen textarea that holds its focus and keys. */
+	let sinkEl = $state<HTMLTextAreaElement | null>(null);
 	/** Bumped by every block change; it makes `rows` re-read the model. */
 	let version = $state(0);
 
@@ -95,6 +104,30 @@
 	});
 
 	const rows = $derived(rowsOf(version, model, readonly));
+
+	/** The page's block selection (offidia's `BS`), over the visible rows and this editor's sink. */
+	// svelte-ignore state_referenced_locally
+	const selection = new BlockSelection(
+		model,
+		() => rows.map((row) => row.view.id),
+		() => sinkEl
+	);
+
+	/** The paint (offidia's `paintBlockSel`, select-blocks.js:38-44): every covered row wears
+	 * `data-selected`, which the CSS below paints as `[data-picked]` does — one box per row, so a
+	 * selection reads continuous down the rows. The rows are read here so a freshly rendered one is
+	 * painted too. */
+	$effect(() => {
+		const covered = selection.covered();
+		const scope = blocksEl;
+		if (scope === null) return;
+		for (const row of rows) {
+			const el = scope.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(row.view.id)}"]`);
+			if (el === null) continue;
+			if (covered.has(row.view.id)) el.setAttribute('data-selected', '');
+			else el.removeAttribute('data-selected');
+		}
+	});
 
 	/**
 	 * The rows to render, in page order: offidia's `renderRange` without columns — after a closed toggle
@@ -136,6 +169,7 @@
 		pageId,
 		// svelte-ignore state_referenced_locally
 		ops,
+		selection,
 		alive: () => !destroyed,
 		neighbor: (id: string, dir: -1 | 1): string | undefined => {
 			const i = rows.findIndex((row) => row.view.id === id);
@@ -152,10 +186,17 @@
 	};
 	setEditorNav(nav);
 
-	/** Put the caret the undo/redo step carried back where it belongs, clamped to the text there; a step
-	 * without a caret (or with a block selection, a later lane) leaves focus alone. */
+	/** Put the caret the undo/redo step carried back where it belongs, clamped to the text there; a
+	 * selection restore selects those blocks again (offidia keeps the selection at the undo point, so a
+	 * delete's Ctrl+Z reselects what it took back), a caret restore clears a standing selection first,
+	 * and no restore leaves focus alone. */
 	function applyRestore(restore: Restore | undefined): void {
-		if (restore === null || restore === undefined || !('caret' in restore)) return;
+		if (restore === null || restore === undefined) return;
+		if ('selection' in restore) {
+			selection.select(restore.selection);
+			return;
+		}
+		selection.clear();
 		nav.focus(restore.caret.id, restore.caret.offset);
 	}
 
@@ -190,13 +231,18 @@
 		if (target instanceof Element) {
 			const name = target.tagName;
 			const textInput = target instanceof HTMLInputElement && !NOT_TEXT_INPUTS.has(target.type);
-			if (name === 'TEXTAREA' || textInput) return;
+			// The selection's sink is a textarea that is no text field: its keys belong to the
+			// selection below, not to an undo of its own.
+			if ((name === 'TEXTAREA' && !target.classList.contains('sel-sink')) || textInput) return;
 			const editable = target instanceof HTMLElement && target.isContentEditable;
 			if (editable && (root === null || !root.contains(target))) return;
 		}
 		// A keystroke a block's editable already answered (`blockKeydown` prevents what it takes, the
 		// Ctrl+Alt+T chord included — it keeps the caret then) is not the page's to answer a second time.
 		if (event.defaultPrevented) return;
+		// While a block selection stands, the selection's keys answer first (offidia's `blockSelKeydown`);
+		// the keys it does not answer — the undo keys included — fall through to the route below.
+		if (selection.active && selectionKeydown(event)) return;
 		// offidia's Ctrl+Alt+T is a global key: from the title, a checkbox, or nowhere in particular
 		// it reaches here and flips the page's folds — one step, no caret to keep (`null` restore).
 		if (isToggleAllKey(event)) {
@@ -219,6 +265,79 @@
 		}
 	}
 
+	/** The keys of a standing selection (offidia's `blockSelKeydown`, select-blocks.js:96-145): Escape
+	 * clears; Enter clears and puts the caret at the focus block's end; Backspace and Delete remove the
+	 * heads in one step that keeps the selection at its undo point; the arrows move the selection one
+	 * row, Shift+arrows stretch it from the anchor; Ctrl/⌘+A takes every row; a printable key is
+	 * swallowed. What the table leaves out is not the selection's (copy and cut are lane 8, Tab and the
+	 * moving chords lane BS2), and the undo keys fall through to the window route below. */
+	function selectionKeydown(event: KeyboardEvent): boolean {
+		const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
+		if (mod) {
+			if (event.key.toLowerCase() === 'a') {
+				event.preventDefault();
+				selection.all();
+				return true;
+			}
+			return false;
+		}
+		const visible = rows.map((row) => row.view.id);
+		const covered = selection.covered();
+		switch (event.key) {
+			case 'Escape':
+				event.preventDefault();
+				selection.clear();
+				return true;
+			case 'Enter': {
+				event.preventDefault();
+				const at = selection.focus;
+				selection.clear();
+				if (at !== null) nav.focus(at, 'end');
+				return true;
+			}
+			case 'Backspace':
+			case 'Delete': {
+				event.preventDefault();
+				// One step that keeps the selection at its undo point (offidia's `deleteSelection`,
+				// :146-161): Ctrl+Z brings the blocks back and selects them again.
+				const before: Restore = { selection: [...selection.ids] };
+				const firsts = selection.heads();
+				selection.clear();
+				const plan = planDelete({ model, undo, nav }, firsts);
+				if (plan !== null) runPlan({ model, undo, nav }, before, plan);
+				return true;
+			}
+			case 'ArrowUp':
+			case 'ArrowDown': {
+				event.preventDefault();
+				const up = event.key === 'ArrowUp';
+				if (event.shiftKey) {
+					// Stretch from the anchor to the row past the focus (offidia :133-135); at the
+					// page's edge nothing moves.
+					const fi = visible.indexOf(selection.focus ?? '');
+					const next = visible[fi + (up ? -1 : 1)];
+					if (next !== undefined) selection.range(selection.anchor ?? next, next);
+				} else {
+					// The single row above the first covered or below the last (offidia :136-139);
+					// nothing at the page's edge.
+					const on = visible.map((id, i) => (covered.has(id) ? i : -1)).filter((i) => i >= 0);
+					if (on.length > 0) {
+						const next = visible[up ? on[0] - 1 : on[on.length - 1] + 1];
+						if (next !== undefined) selection.select([next]);
+					}
+				}
+				return true;
+			}
+		}
+		// A printable key types nothing over a selection (offidia :143); the Ctrl/⌘ chords are above,
+		// and an AltGr text is no chord here either (`altGrText` reads it).
+		if ([...event.key].length === 1 && !event.ctrlKey && !event.metaKey && !altGrText(event)) {
+			event.preventDefault();
+			return true;
+		}
+		return false;
+	}
+
 	/** The native contenteditable undo of the same keys: prevented, and routed to the model instead, as
 	 * offidia's `beforeinput` guard does (events.js:20-25). */
 	function onBeforeInput(event: InputEvent): void {
@@ -233,6 +352,46 @@
 			event.preventDefault();
 			applyRestore(undo.redo());
 		}
+	}
+
+	/** Shift+click on a block row (offidia's mousedown rule, select-blocks.js:238-243): the rows from the
+	 * caret's block — or, a selection standing, its anchor — to the clicked one are selected, and the
+	 * press is prevented so the sink keeps the focus. Inside the caret's own block the browser's stands
+	 * (it extends the text selection). A plain click needs no answer of its own: the sink's blur clears
+	 * the selection and the click does what it does today. */
+	function onPageMousedown(event: MouseEvent): void {
+		if (readonly || !event.shiftKey || event.button !== 0) return;
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		const row = target.closest<HTMLElement>('.blk[data-id]');
+		if (row === null) return;
+		const id = row.getAttribute('data-id');
+		if (id === null) return;
+		let from: string | null = null;
+		if (selection.active) {
+			from = selection.anchor;
+		} else if (document.activeElement instanceof HTMLElement) {
+			from = document.activeElement.closest<HTMLElement>('.blk[data-id]')?.getAttribute('data-id') ?? null;
+		}
+		if (from === null || from === id) return; // the browser's: extends the text selection
+		if (!rows.some((row) => row.view.id === from)) return; // the anchor left the screen: the browser's
+		event.preventDefault();
+		selection.range(from, id);
+	}
+
+	/** The sink takes no input of its own: every `beforeinput` but a composition's is prevented (offidia's
+	 * `bindSink`, select-blocks.js:64). */
+	function onSinkBeforeInput(event: Event): void {
+		const inputType = (event as InputEvent).inputType ?? '';
+		if (!/Composition/.test(inputType)) event.preventDefault();
+	}
+
+	/** The sink losing the focus (offidia's blur, :66-68): once the dust settles, a document that still
+	 * holds the focus and an active element that is not the sink mean the selection is over. */
+	function onSinkBlur(): void {
+		setTimeout(() => {
+			if (document.hasFocus() && document.activeElement !== sinkEl) selection.clear();
+		}, 0);
 	}
 
 	/** The clicked `<a>` the card stands under; null while the card hides. */
@@ -263,9 +422,10 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events: the page catches a click on a link wherever it sits
      (D-027); the keys of the cards and fields answer on their own window listeners. -->
-<!-- svelte-ignore a11y_no_static_element_interactions: one click listener over the page is how the link
-     rule (D-027) and the caret rule share one gate; every row keeps its own keys. -->
-<div class="page" bind:this={root} onclick={onPageClick} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
+<!-- svelte-ignore a11y_no_static_element_interactions: the listeners over the page are how the link
+     rule (D-027), the caret rule and the Shift+click block selection share one gate; every row keeps
+     its own keys. -->
+<div class="page" bind:this={root} onclick={onPageClick} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} />
 		<Title {model} {undo} {readonly} diff={titleDiff} />
@@ -279,6 +439,17 @@
 		{/each}
 	</div>
 	{#if !readonly}
+		<!-- svelte-ignore a11y_label_has_associated_control: the sink is the selection's focus holder,
+		     hidden from assistive tech on purpose (offidia's sink wears the same attributes). -->
+		<textarea
+			class="sel-sink"
+			aria-hidden="true"
+			tabindex="-1"
+			spellcheck="false"
+			bind:this={sinkEl}
+			onbeforeinput={onSinkBeforeInput}
+			onblur={onSinkBlur}
+		></textarea>
 		<FormatBar {model} {undo} {nav} blocks={blocksEl} />
 		<LinkCard {model} {undo} {nav} blocks={blocksEl} link={cardLink} onclose={() => (cardLink = null)} />
 	{/if}
@@ -299,8 +470,20 @@
 		position: relative;
 	}
 
-	/* offidia's `.bsel::after` (blocks.css:8): the row the open block menu acts on. */
-	.blocks :global(.blk[data-picked]::after) {
+	/* offidia's `.sel-sink` (gutter-select.css:15): the block selection's focus holder, off-screen. */
+	.sel-sink {
+		position: fixed;
+		left: -9999px;
+		top: 0;
+		width: 1px;
+		height: 1px;
+		opacity: 0;
+	}
+
+	/* offidia's `.bsel::after` (blocks.css:8): the row the open block menu acts on, and every row a
+	   block selection covers — one box per row, so the selection reads continuous. */
+	.blocks :global(.blk[data-picked]::after),
+	.blocks :global(.blk[data-selected]::after) {
 		content: '';
 		position: absolute;
 		top: -1px;
