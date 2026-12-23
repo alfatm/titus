@@ -26,24 +26,24 @@ hold the detail.
 | # | Lane | Status |
 |---|---|---|
 | 1 | Menu kit: the UI SDK menu, popover, toast and tooltip in offidia's look and motion | done for the menu and the toast; a popover, custom select and date inputs come with the lanes that need them |
-| 2 | Slash menu: every item for the block types Titus has, filtering, colours | done, except the sub-page and page link rows (lane 14) |
-| 3 | The block gutter `+` and `⋮⋮`, the block menu, block colours shown | done; the block menu's *Turn into page* and *Comment* are left |
+| 2 | Slash menu: every item for the block types Titus has, filtering, colours | done |
+| 3 | The block gutter `+` and `⋮⋮`, the block menu, block colours shown | done; the block menu's *Comment* waits for comments |
 | 4 | Block selection: Esc, shift-click, the rubber band, the keys on a selection | done |
-| 5 | Block drag and drop: the drop line, nesting by horizontal distance, several blocks at once | done for one block with its subtree (the drop line, nesting by distance, into a closed toggle); several selected blocks at once, the drop on a sidebar page and the FLIP slide are left |
+| 5 | Block drag and drop: the drop line, nesting by horizontal distance, several blocks at once | done: one block with its subtree, several selected blocks at once, the drop on a sidebar page; the FLIP slide is left |
 | 6 | Format toolbar, links (Ctrl+K), text and background colour | done (D-027); comment and math wait for their features |
 | 7 | Inline markdown and text assists (`**x**`, `` `x` ``, `~~x~~`, `->`), `:emoji:` | done for inline markdown and the `:name` emoji menu; what is left is in behaviour.md §4 |
-| 8 | Copy and paste of several blocks: Markdown, HTML, the editor's own blocks | partial: files and images paste; copy, cut and paste of selected blocks done (the editor's own blocks); **running**: multi-line text as Markdown; HTML from other apps after it |
-| 9 | The empty page, a click below the last block, and the partial behaviours listed in behaviour.md | partial |
+| 8 | Copy and paste of several blocks: Markdown, HTML, the editor's own blocks | done: files and images, the editor's own blocks, multi-line text as Markdown, HTML from other apps |
+| 9 | The empty page, a click below the last block, and the partial behaviours listed in behaviour.md | done for the empty page and the click below the last block; the partial rows left stand in behaviour.md |
 
 **B. The app shell**
 
 | # | Lane | Status |
 |---|---|---|
 | 10 | The page row `⋯` menu and the breadcrumbs | done, except *Duplicate* (server), *Rename*, *Export…* and *Set as start page* |
-| 11 | Dragging pages in the tree | done; the drop into the body waits for the sub-page block |
+| 11 | Dragging pages in the tree | done, with the drop into the body as a sub-page block |
 | 12 | The trash with restore | done, with the read-only trashed page (D-028) |
 | 13 | The icon and emoji picker | done for emoji; Lucide and image icons are left |
-| 14 | Page mentions (`[[`, `@`) and the sub-page block | partial: `[[` and `@` with a live chip done; **running**: the sub-page block and the page link block |
+| 14 | Page mentions (`[[`, `@`) and the sub-page block | done: `[[` and `@` with a live chip, the sub-page block and the page link block |
 | 15 | The page `⋯` menu, the theme menu, the shortcut help, export to Markdown | done: the menu, the export, the theme menu with "system" (from the workspace name) and the shortcut help (Ctrl+Shift+/) |
 | 16 | The sidebar's sections: Favorites and Recent (each member's own, on the server, D-015), the Library | done for the three; the section `⋯` menu, ↗ and "N more" wait for the owner's answer on where section settings live |
 
