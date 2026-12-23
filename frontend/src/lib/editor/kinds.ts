@@ -6,6 +6,7 @@ import type { LucideIcon } from '@lucide/svelte';
 import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, SquareCheck, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
+import { lastCodeLang } from './code-lang';
 import type { PageModel } from './model/page';
 import type { BlockType, BlockView } from './model/schema';
 
@@ -72,4 +73,10 @@ export function convertTo(model: PageModel, id: string, kind: SlashKind): void {
 	const view = model.block(id);
 	const toggled = view !== undefined && view.toggle === true;
 	if (toggled) model.set(id, { toggle: false, open: false });
+	// A fresh code block takes the remembered language (offidia's `lastCodeLang`, edit-block-ops.js:19);
+	// a block already carrying one keeps it.
+	if (kind === 'code' && view !== undefined && view.lang === undefined) {
+		const lang = lastCodeLang();
+		if (lang !== '') model.set(id, { lang });
+	}
 }

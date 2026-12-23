@@ -20,12 +20,43 @@ export interface LangCtx {
 	nav: EditorNav;
 }
 
+/** Where the last picked language stands (offidia's `LAST_LANG_KEY`, code-highlight.js:166). */
+const LAST_LANG_KEY = 'titus:lastCodeLang';
+
 /**
- * A pick (offidia's row action, ui-page-menu.js:6-10): a block gone or no longer `code` by now changes
- * nothing; the language the block already has records no step; else one `structural` step sets it — the
- * empty string stores no `lang` at all — and the caret goes to the block's end.
+ * The last language picked in the menu (offidia's `lastCodeLang`, code-highlight.js:167): what
+ * `rememberCodeLang` stored when it is one of `CODE_LANGS` — the stored `''` (plain text) reads as `''`
+ * through the same door; anything else, and a throwing storage, reads as `''`.
+ */
+export function lastCodeLang(): string {
+	let stored: string | null = null;
+	try {
+		stored = localStorage.getItem(LAST_LANG_KEY);
+	} catch {
+		return ''; // a storage that throws (private mode, disabled) remembers nothing
+	}
+	return stored !== null && CODE_LANGS.includes(stored) ? stored : '';
+}
+
+/** Store `lang` as the last picked language (offidia's `lsSet` at the menu's pick); a throwing
+ * storage is ignored — the memory is a convenience, never a fact the page depends on. */
+export function rememberCodeLang(lang: string): void {
+	try {
+		localStorage.setItem(LAST_LANG_KEY, lang);
+	} catch {
+		// ignored: see `lastCodeLang`
+	}
+}
+
+/**
+ * A pick (offidia's row action, ui-page-menu.js:6-10): it remembers its language either way —
+ * `''` included, so picking *Plain text* remembers plain (offidia, ui-page-menu.js:8). A block
+ * gone or no longer `code` by now changes nothing; the language the block already has records no step;
+ * else one `structural` step sets it — the empty string stores no `lang` at all — and the caret goes to
+ * the block's end.
  */
 function pickLang(ctx: LangCtx, id: string, lang: string): void {
+	rememberCodeLang(lang);
 	const block = ctx.model.block(id);
 	if (block === undefined || block.type !== 'code') return;
 	if ((block.lang ?? '') === lang) return;

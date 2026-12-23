@@ -1,10 +1,9 @@
 # Holes found and not yet fixed
 
-- frontend/src/lib/shell/sidebar-peek.browser.test.ts:1: the tests do not exercise pointer exit from the window, cancellation of an edge dwell, or a resize across the breakpoint while a peek is pending.
-
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/shell/sidebar-peek.browser.test.ts:1: the tests do not exercise pointer exit from the window, cancellation of an edge dwell, or a resize across the breakpoint while a peek is pending.
 - backend/crates/svc/src/members_db_tests.rs:15: the list test does not pin the id tie-break for members whose names fold equally.
 - frontend/src/lib/shell/MembersDialog.browser.test.ts:1: no test holds the members request open to pin the loading text or checks that no request is sent while the dialog is closed.
 - frontend/src/lib/shell/PageTree.svelte:554: the body line and target remain until the asynchronous re-parent answers; clearing at drag end would forget the place before the required server-first drop.
@@ -184,3 +183,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/paste-html.ts:363: Notion's own to-do marks (`.to-do-children-checked`, `.checkbox-on`, `notion-inline-code-container`) are out — a Notion checklist item whose box is marked by class pastes as a plain bullet.
 - frontend/src/lib/editor/format-bar.svelte.ts: offidia hides the bar on any Escape (events.js:67); here it goes only when an Escape path reaches `BlockSelection.select` — an Escape with the focus outside a block leaves a standing bar until the next `selectionchange`.
 - frontend/src/lib/editor/PageEditor.svelte onPageClick: a click below the rows when the last block is an empty unindented `p` hidden under a closed toggle does nothing — `nav.focus` finds no editable and no block is appended (offidia's `focusEditable` fails there just the same).
+- frontend/src/lib/editor/keys.ts:186 / PageEditor.svelte:318: Ctrl+Shift+digit answers only while the focus stands in a block or the selection's sink; offidia's `globalShortcut` also turns through `shortcutTarget()`, whose `captureCaret` names the last caret block even after the focus left the editable — behaviour.md §2 calls the chord "(global)", Titus ports it as the caret-in-hand rule.

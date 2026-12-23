@@ -1,16 +1,15 @@
 # Mutations not yet run
 
+A test's claim that it catches a mutation, written down instead of proved by a run. Lanes add one line per test,
+`- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
+through this list and removes the lines it proves (or moves a survivor to TODO.md).
+
 - frontend/src/lib/shell/sidebar.svelte.test.ts › ignores storage while narrow and restores it on widening: read or write the open flag while narrow, or fail to restore it when wide.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts › waits at the edge and ignores touch: remove or shorten the edge delay, or accept touch.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts › hides after leaving but waits for a menu and resize: hide early or despite an open menu or resize.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts › peeks immediately at the toggle and Ctrl+backslash docks it: delay the toggle peek or fail to persist docking.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts › starts narrow closed, floats, and consumes a main-area press: retain the wide open state, dock the drawer, or pass the press through.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts › closes on a page row link but not on its fold or action: leave the drawer open on a link or close it for row controls.
-
-A test's claim that it catches a mutation, written down instead of proved by a run. Lanes add one line per test,
-`- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
-through this list and removes the lines it proves (or moves a survivor to TODO.md).
-
 - backend/crates/svc/src/members_db_tests.rs › members_walk_the_wire_in_name_order: omit members, sort case-sensitively, or drop stored fields.
 - backend/crates/svc/src/members_db_tests.rs › members_refuse_a_browser_without_a_session: remove the session guard.
 - frontend/src/lib/shell/MembersDialog.browser.test.ts › opens from the workspace menu and shows the answered members: drop the menu action, reorder rows, hide email or misidentify the caller.
@@ -482,3 +481,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/page-click.browser.test.ts › puts the caret at the end of the toggle’s and the toggle heading’s text: the caret kept at its old offset after the fold flips.
 - frontend/src/lib/editor/page-click.browser.test.ts › inserts the plain text with every whitespace-newline run collapsed to one space: the collapse anchored on a bare `\n` (the runs' spaces kept), or the browser's plaintext paste left standing.
 - frontend/src/lib/editor/page-click.browser.test.ts › hides the bar: the Escape rule selects the block and the bar goes with the text selection: the Escape rule not reaching the block selection, or `select` losing its `bar.clear()`.
+- frontend/src/lib/editor/keys-shift-digit.browser.test.ts › turns a p into an h1, the caret at the end, one Ctrl+Z back: the digit read from `event.key` (with Shift Chromium sends `!` there, so the rule would never fire); the caret landing at 0 instead of the block's end.
+- frontend/src/lib/editor/keys-shift-digit.browser.test.ts › with Alt held as well does nothing: the chord is neither: the new rule missing its `!event.altKey` guard (Ctrl+Shift+Alt+digit would turn the block and swallow an AltGr layout's keystroke).
+- frontend/src/lib/editor/keys-shift-digit.browser.test.ts › turns both heads of a selection into bullets, and one Ctrl+Z restores and reselects both: the Shift chord turning only the caret block; the step split per block (one Ctrl+Z taking back one head); the selection left out of the undo point.
+- frontend/src/lib/editor/keys-shift-digit.browser.test.ts › Digit9 in a p with text asks the ops seam and leaves the block a page block: Digit9 left unbound; Digit9 read as a `TURN_KEYS` type; the turn made without asking `nav.ops` (`createChild` never called).
+- frontend/src/lib/editor/code-lang.browser.test.ts › picking python in the menu stores it: the pick not remembering (the next code block coming out plain); a remembered value stored outside what the menu offers.
+- frontend/src/lib/editor/code-lang.browser.test.ts › typing ``` in a new p then makes a python code block: the ` ``` ` conversion forgetting the remembered language (the block standing plain); a `lang` written when none was remembered.
+- frontend/src/lib/editor/code-lang.browser.test.ts › a storage holding nonsense gives the new code block no language: `lastCodeLang` trusting the storage as it stands (a stored `nonsense` written as the block's `lang`).

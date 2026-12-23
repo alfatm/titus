@@ -15,7 +15,7 @@ import * as m from '#lib/paraglide/messages.js';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import { CODE_LANGS } from './code-lang';
-import { setup } from './editor-test-utils';
+import { focusAt, setup } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import PageEditor from './PageEditor.svelte';
 import { PageModel } from './model/page';
@@ -156,5 +156,58 @@ describe('the code language menu', () => {
 		await user.click(btn);
 		await tick();
 		expect(menuBox()).toBeNull();
+	});
+});
+
+const LAST_LANG = 'titus:lastCodeLang';
+
+describe('the remembered code language', () => {
+	it('picking python in the menu stores it', async () => {
+		// Mutation caught: the pick not remembering (the next code block would come out plain); the
+		// remembered value stored outside what the menu offers (a `lang` no highlighter knows).
+		localStorage.removeItem(LAST_LANG);
+		const ed = codePage();
+		await tick();
+		const user = userEvent.setup();
+		await user.click(langBtn(ed));
+		await opened();
+		await user.click(rowFor('python') as HTMLElement);
+		await closedMenu();
+		expect(localStorage.getItem(LAST_LANG)).toBe('python');
+		localStorage.removeItem(LAST_LANG);
+	});
+
+	it('typing ``` in a new p then makes a python code block', async () => {
+		// Mutation caught: the ` ``` ` conversion forgetting the remembered language (the block would
+		// stand plain) — the rule runs on the third backtick, through the markdown line-start step.
+		localStorage.setItem(LAST_LANG, 'python');
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		await tick();
+		const user = userEvent.setup();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('```');
+		await vi.waitFor(() => expect(ed.model.block(a)?.type).toBe('code'));
+		expect(ed.model.block(a)?.lang).toBe('python');
+		localStorage.removeItem(LAST_LANG);
+	});
+
+	it('a storage holding nonsense gives the new code block no language', async () => {
+		// Mutation caught: `lastCodeLang` trusting the storage as it stands — a stored `nonsense` would
+		// be written as the block's `lang` instead of read as none.
+		localStorage.setItem(LAST_LANG, 'nonsense');
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		await tick();
+		const user = userEvent.setup();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('```');
+		await vi.waitFor(() => expect(ed.model.block(a)?.type).toBe('code'));
+		expect(ed.model.block(a)?.lang).toBeUndefined();
+		localStorage.removeItem(LAST_LANG);
 	});
 });
