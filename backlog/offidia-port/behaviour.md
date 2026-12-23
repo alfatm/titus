@@ -374,10 +374,10 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Navigate to a page | Scroller to top; a new page opens with its title focused and selected (nav.js:13-29, edit-page-ops.js:12) | **missing** — no title selection on a new page |
+| Navigate to a page | Scroller to top; a new page opens with its title focused and selected (nav.js:13-29, edit-page-ops.js:12) | **done** — every page opens at the top of the scroll box; a page just made (the sidebar's `+`, a row's *Add a page inside*, Ctrl+Alt+N, *Sub-page*) opens with its title focused and selected |
 | Caret placed by a command | Scroll only when within 40px of the scroller edge (core-caret.js:46-47) | **partial** — no edge scroll (caret.ts:40-56) |
 | Arrow into another block | `scrollIntoView({block:'nearest'})` (core-caret.js:95) | **done** — arrows.ts:354,359 |
-| Block selection change | Focus row `scrollIntoView({block:'nearest'})` (select-blocks.js:80) | **missing** |
+| Block selection change | Focus row `scrollIntoView({block:'nearest'})` (select-blocks.js:80) | **done** — block-select.svelte.ts scrolls the focus row into view (`nearest`) |
 | Open a block link | Closed ancestor toggles open; row scrolled to centre and flashed (`.blk-flash`, yellow rgba(255,212,0,.38) fading over 1.6s) (ui-block-menu.js:53-71, comments.css:2-3) | **done** — a hash naming a block (and a search hit) opens the folds that hid it, as one undo step, centres the row and flashes it; with reduced motion it only scrolls |
 | Undo/redo | Caret (or selection) restored (core-state.js:104-105) | **done** for the caret — PageEditor.svelte:100-103 |
 
@@ -422,7 +422,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Code language button | Edit: cursor pointer, hover bg; click → menu of 21 languages (plain text, javascript, typescript, python, html, css, json, bash, powershell, sql, java, kotlin, c, cpp, csharp, go, rust, swift, markdown, yaml, mermaid), keyboard; pick remembered as the next default (ui-page-menu.js:2-11, gutter-select.css:44-45) | **partial** — the menu of the languages, keyboard-driven, the block's own marked; mermaid Titus draws none of, and the pick remembered as the next default is not ported |
 | Hover a code block | Tools fade in .12s at top-right: "Copy" (→ "Copied ✓" in `--ok` for 1.5s, toast "Code copied"), edit only "Caption", "Wrap" (`.on` accent when on) (block-code.js:18-48, gutter-select.css:49-54) | **missing** |
 | Hover an image | Tools and side resize handles fade in .12s; handles cursor ew-resize; size badge while resizing; dblclick → lightbox; zoom-in cursor (gutter-select.css:73-99, block-image-tools.js:23) | **done** — the pill, the edge handles and the size badge are in ImageBlock.svelte (M11); the dblclick lightbox and the zoom-in cursor with it (M12: Lightbox.svelte, open-lightbox.ts) |
-| Hover a page-link block | bg `--hover`, title underlined with `--line` (gutter-select.css:65-67) | **missing** — hint only |
+| Hover a page-link block | bg `--hover`, title underlined with `--line` (gutter-select.css:65-67) | **done** — PageLinkBlock.svelte: the row's ground on hover, the title underlined with `--line` |
 | Hover a link in text | Underline turns `--fg`; cursor text in edit (gutter-select.css:21-22) | **partial** — no hover colour |
 | Divider | cursor default, 12px padding (gutter-select.css:57) | **done** — Block.svelte:551-561 |
 | Selected rows / dragged rows | `.bsel` overlay; `.dragging` opacity .3 (blocks.css:8-9) | **partial** — the dragged rows go faint (.3); the selection overlay waits for block selection (§8) |
@@ -458,7 +458,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Page header hover | `.page-tools` buttons (Add icon, Add cover, Add tag, Add comment, backlinks) hidden, appear on head hover: opacity .22s + rise 4px .36s, staggered 0/35/70/105ms; leave together .14s; always visible on touch; height reserved so the title never moves (view-page.js:88-101, main.css:47-53, motion.css:105-110) | **partial** — *Add icon* over the head on hover, the picker opening on its click; cover, tags, comment and backlinks missing |
 | Page icon | 64px; edit: cursor pointer, hover bg, click → emoji picker with Remove (view-page.js:54-55, main.css:42-44) | **done** — the icon stands above the title in large; the click opens the emoji picker, *Remove* beside the search |
 | "Last edited …" line | 12px `--faint` under the title (view-page.js:67, main.css:56) | **missing** |
-| Any button press | `scale .97` while active (150ms), focus-visible outline 2px accent offset 2px, colour/bg/shadow transitions .15s (motion.css:42-43,76) | **missing** |
+| Any button press | `scale .97` while active (150ms), focus-visible outline 2px accent offset 2px, colour/bg/shadow transitions .15s (motion.css:42-43,76) | **done** — app.css, in the base layer: .15s transitions, the 2px accent focus ring, the .97 press (no-preference motion only) |
 
 ### R4. Menus, popovers, tooltips
 

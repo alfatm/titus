@@ -12,6 +12,7 @@ import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
 import '../../app.css';
+import { takeTitleSelect } from '#lib/collab/title-select';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import ToastHost from '#lib/ui/ToastHost.svelte';
 import * as m from '#lib/paraglide/messages.js';
@@ -225,6 +226,21 @@ describe('sub-page', () => {
 		expect(h.model.block(h.ids[0])?.type).toBe('page');
 		await expect.poll(() => createChild.mock.calls.length).toBe(1);
 		await expect.poll(() => gotoStub.mock.calls).toContainEqual(['/p/new-1']);
+		await closedMenu();
+	});
+
+	it('the page /sub makes asks to open with its title selected', async () => {
+		// Mutation caught: `subPageAt` opens the page without `requestTitleSelect` (*Sub-page* opens it
+		// with nothing focused, unlike the sidebar's `+`).
+		const { ops } = stubOps(() => [], () => 'new-ts');
+		const h = await pageWith([{ type: 'p', html: '', indent: 0 }], ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.ids[0]), 0);
+		await user.keyboard('/sub');
+		await opened();
+		await user.keyboard('{Enter}');
+		await expect.poll(() => gotoStub.mock.calls).toContainEqual(['/p/new-ts']);
+		expect(takeTitleSelect('new-ts')).toBe(true);
 		await closedMenu();
 	});
 

@@ -9,7 +9,8 @@
 	opened while gone shows its newest version read-only, and one restored elsewhere rejoins once the
 	tree shows the page again. A new id is a new page: the route
 	keys this view by id, and leaving the view destroys the provider. A jump asked for this page (from
-	the search dialog or a block link) reveals its block once the document shows. The page's history
+	the search dialog or a block link) reveals its block once the document shows. A page just made opens with its
+	title focused and selected. The page's history
 	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
 	rows, while this view stands.
@@ -43,6 +44,7 @@
 	import { openDocument } from './open-document.svelte';
 	import { livePageOps } from './page-ops';
 	import { openTitle } from './open-title.svelte';
+	import { takeTitleSelect } from './title-select';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
@@ -263,6 +265,25 @@
 		});
 	});
 
+	/** The live editor's entry, where the title is looked for. */
+	let entryEl = $state<HTMLDivElement | null>(null);
+
+	// A page just made (`title-select.ts`): once its document shows, the title takes the focus with all of its
+	// text selected, so typing names the page (offidia's `go(id, { focusTitle: 'select' })`).
+	$effect(() => {
+		if (!live.ready) return;
+		untrack(() => {
+			const asked = takeTitleSelect(id); // it takes: bound first, never called inside the condition
+			if (!asked) return;
+			void tick().then(() => {
+				const title = entryEl?.querySelector<HTMLElement>('[data-edit="title"]') ?? null;
+				if (title === null) return;
+				title.focus();
+				document.getSelection()?.selectAllChildren(title);
+			});
+		});
+	});
+
 	onDestroy(() => {
 		live.destroy();
 		releaseUnsaved();
@@ -361,7 +382,7 @@
 {/if}
 
 {#if live.ready}
-	<div class="page-entry">
+	<div class="page-entry" bind:this={entryEl}>
 		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} />
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}

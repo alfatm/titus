@@ -6,6 +6,7 @@
 // converts or a fresh page block follows. A page once made stays in the tree whatever happens after
 // (D-022's table), and an editor destroyed before an answer came back answers to nothing.
 
+import { requestTitleSelect } from '#lib/collab/title-select';
 import * as m from '#lib/paraglide/messages.js';
 import type { MenuEntry } from '#lib/ui/menu';
 import { openFilterMenu } from '#lib/ui/menu-filter';
@@ -52,8 +53,8 @@ function placePageBlock(ctx: AssistCtx, start: number, query: string, pageId: st
 }
 
 /** The *Sub-page* pick: a new page under the open one, its block placed as `placePageBlock` describes,
- * then the new page opens (offidia does; Notion does). The editor gone when `createChild` answers does
- * nothing at all; a null answer only says so — the `/query` stays as typed. */
+ * then the new page opens with its title selected (offidia does; Notion does). The editor gone when `createChild`
+ * answers does nothing at all; a null answer only says so — the `/query` stays as typed. */
 export async function subPageAt(ctx: AssistCtx, start: number, query: string): Promise<void> {
 	const ops = ctx.nav.ops;
 	if (ops === null) return;
@@ -64,6 +65,7 @@ export async function subPageAt(ctx: AssistCtx, start: number, query: string): P
 		return;
 	}
 	placePageBlock(ctx, start, query, pageId);
+	requestTitleSelect(pageId);
 	openHref('#p/' + pageId);
 }
 

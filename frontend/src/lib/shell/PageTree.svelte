@@ -61,6 +61,7 @@
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
+	import { requestTitleSelect } from '#lib/collab/title-select';
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { copyText } from '#lib/ui/clipboard';
 	import IconMark from '#lib/ui/IconMark.svelte';
@@ -188,16 +189,19 @@
 		}
 	}
 
-	/** The head's `+`: a new page at the top level, standing after the last top-level page. */
+	/** The head's `+`: a new page at the top level, standing after the last top-level page, and it opens with its
+	 * title selected. */
 	async function newPage(): Promise<void> {
 		const after = lastChildId(pages, null);
 		const input: PageCreateInput = after === null ? {} : { after_id: after };
 		const created = await create(input);
 		if (created === null) return;
+		requestTitleSelect(created.id);
 		void goto(`/p/${created.id}`);
 	}
 
-	/** A row's `+`: a new page under that page, after its last child; the parent unfolds for it. */
+	/** A row's `+`: a new page under that page, after its last child; the parent unfolds for it, and it opens with
+	 * its title selected. */
 	async function addInside(parent: TreePage): Promise<void> {
 		const after = lastChildId(pages, parent.id);
 		const input: PageCreateInput =
@@ -205,6 +209,7 @@
 		const created = await create(input);
 		if (created === null) return;
 		folds.openAll([parent.id]);
+		requestTitleSelect(created.id);
 		void goto(`/p/${created.id}`);
 	}
 

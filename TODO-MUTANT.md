@@ -713,3 +713,12 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/search/src/index_db_tests.rs › a_sealed_head_is_named_from_its_segment: the segment branch of `HEAD_OF`'s author dropped (a sealed head named by nobody); the `edits` branch dropped (an unsealed head named by nobody).
 - backend/crates/pages/src/db_tests.rs › every_answer_of_a_page_tells_who_edited_it_last: one of the six page selects (`tree`, `by_ids`, `trashed`, `select_page`, `recent::list`, `favorites::list`) answering the creator instead of `coalesce(sp.edited_by, p.created_by)`; the creator's name under the editor's id.
 - backend/crates/svc/src/pages_db_tests.rs › the_tree_tells_who_edited_a_page_last_on_the_wire: the wire field missing or misnamed; `to_wire` filling `edited_by` from the creator.
+- frontend/src/lib/collab/title-select.test.ts › a request is taken once, by its own page only: a request taken twice; another page taking or spending it.
+- frontend/src/lib/collab/title-select.test.ts › a request past the budget is dropped: the `JUMP_TTL_MS` age check removed.
+- frontend/src/lib/shell/page-tree.svelte.test.ts › a page made by the head's + or a row's + asks to open with its title selected: `requestTitleSelect` dropped from `newPage` or `addInside`.
+- frontend/src/lib/editor/page-block.browser.test.ts › the page /sub makes asks to open with its title selected: `requestTitleSelect` dropped from `subPageAt`.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › a page asked for opens with its whole title selected: `selectAllChildren` dropped (focus only); the request taken before `live.ready`.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › a page nobody asked for leaves the focus where it was: the title focused whatever `takeTitleSelect` answers.
+- frontend/src/lib/shell/Shell.svelte.test.ts › opening another page puts the scroll box back at its top: the `scrollTop = 0` effect removed, or made to run on the first mount only / on every route state change.
+- frontend/src/lib/ui/button-feel.browser.test.ts › a plain button eases over .15s and wears the accent ring on a keyboard focus: the `:where(button)` transition or `:focus-visible` rule removed from app.css.
+- frontend/src/lib/ui/button-feel.browser.test.ts › a utility class of a button's own wins over the ring: the button rules moved out of `@layer base`.
