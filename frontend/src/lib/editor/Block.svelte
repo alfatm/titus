@@ -24,8 +24,9 @@
 	stands: Enter, Backspace, Delete and Tab split, merge and indent; the arrows cross into the
 	editable above or below; Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+digit check, duplicate,
 	move and convert; Ctrl+E, Ctrl+Shift+S/X and Ctrl+Shift+H toggle the inline `code`, `s` and
-	`mark`, and a Backspace right after an auto-replace takes it back. Typing answers through
-	`assist.ts` after the write: a markdown line start (`# `, `- `, `---` …) converts the block and
+	`mark`, and a Backspace right after an auto-replace takes it back. Typing answers after the write
+	through `text-input.ts`, which dispatches the menus and `assist.ts`' rules as a table cell's typing
+	does too: a markdown line start (`# `, `- `, `---` …) converts the block and
 	`->`-style pairs rewrite what was just typed. Every key that changes the page is one undo step.
 	A `/` typed anywhere in a text block opens the slash menu (`slash.ts`), which then takes the block's input
 	and keys; a `:` typed at the line's start or after a space starts the emoji menu listening (`emoji-menu.ts`),
@@ -71,13 +72,13 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
-	import { afterTextInput, dropZwsp } from './assist';
+	import { dropZwsp } from './assist';
 	import { insertBlocks, readBlocks, rebaseIndents } from './block-clipboard';
 	import { caretInside } from './caret';
 	import { openLangMenu } from './code-lang';
 	import { copyCode, toggleWrap } from './code-tools';
 	import { blockColor } from './color';
-	import { closeEmojiIn, emojiTrigger, updateEmojiMenu } from './emoji-menu';
+	import { closeEmojiIn } from './emoji-menu';
 	import { blockKeydown } from './keys';
 	import { closeCaption, openCaption, openCaptions } from './media/caption.svelte';
 	import FileBlock from './media/FileBlock.svelte';
@@ -89,8 +90,8 @@
 	import { clipTooLarge, pasteBlocksAt, pasteCaret, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
 	import { readPaste } from './paste-html';
-	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
-	import { closeMentionIn, mentionTrigger, updateMentionMenu } from './mention';
+	import { closeSlashIn } from './slash';
+	import { closeMentionIn } from './mention';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
 	import { cellKey, tableCell } from './table-cell';
@@ -103,6 +104,8 @@
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
 	import { blockTarget, TextSync } from './text-sync';
+	import { afterInput } from './text-input';
+	import type { InputPlace } from './text-input';
 	import type { DiffMark } from './model/diff';
 
 	let {
@@ -273,49 +276,17 @@
 		// also holds the inline markdown's U+200B holder, the holder goes out before the read below
 		// (offidia calls `dropZwsp` first too; mid-composition it must not touch the IME's DOM).
 		if (!input.isComposing) dropZwsp();
-		if (txt !== null) sync.write(txt, input.inputType ?? '');
-		// An open slash menu takes every input, a composition's included (offidia edit-input.js:40): it filters
-		// or closes, and no typing assist runs.
-		const slashOpen = updateSlash();
-		if (slashOpen) {
-			if (!input.isComposing && txt !== null) sync.verify(txt);
-			return;
-		}
-		// A shown emoji menu takes every input the same way (`emoji-menu.ts`).
-		const emojiOpen = updateEmojiMenu(input.isComposing);
-		if (emojiOpen) {
-			if (!input.isComposing && txt !== null) sync.verify(txt);
-			return;
-		}
-		// A page mention menu takes every input the same way (`mention.ts`), as the slash menu does.
-		const mentionOpen = updateMentionMenu(input.isComposing);
-		if (mentionOpen) {
-			if (!input.isComposing && txt !== null) sync.verify(txt);
-			return;
-		}
-		// Typed a character into a text block, not mid-composition: the markdown line start and the
-		// auto-replace get the first say (`assist.ts`). When one changed the page its own step stored
-		// what the DOM now shows, so the check below has nothing to add.
-		if (input.inputType === 'insertText' && !input.isComposing) {
-			const node = txt;
-			const type = model.block(id)?.type;
-			if (node !== null && type !== undefined && TEXT_TYPES.has(type)) {
-				// A conversion or replacement is a step of its own, and the block's observer re-syncs the DOM
-				// from what that step stored: the check below has nothing left to find.
-				const changed = afterTextInput({ model, undo, nav, id, el: node }, input.data ?? '');
-				if (changed) return;
-				if (input.data === '/') slashTrigger({ model, undo, nav, id, el: node });
-				if (input.data === ':') emojiTrigger({ model, undo, nav, id, el: node });
-				if (input.data === '[' || input.data === '@')
-					mentionTrigger({ model, undo, nav, id, el: node }, input.data);
-			} else if (node !== null && type !== undefined && CAPTIONED.has(type)) {
-				// The page mention is the one typing assist a caption gets (offidia's edit-input.js:52-56).
-				if (input.data === '[' || input.data === '@')
-					mentionTrigger({ model, undo, nav, id, el: node }, input.data);
-			}
-		}
-		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.
-		if (!input.isComposing && txt !== null) sync.verify(txt);
+		if (txt === null) return;
+		sync.write(txt, input.inputType ?? '');
+		// The menus, the typing assists and the model-vs-DOM check, as this block's type allows (`text-input.ts`).
+		const type = model.block(id)?.type;
+		const place: InputPlace =
+			type !== undefined && TEXT_TYPES.has(type)
+				? 'text'
+				: type !== undefined && CAPTIONED.has(type)
+					? 'caption'
+					: 'none';
+		afterInput({ model, undo, nav, id, el: txt }, sync, input, place);
 	}
 
 	function onCompositionEnd(): void {

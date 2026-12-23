@@ -236,3 +236,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/TableBlock.svelte:174: the row and column handles take no keyboard focus, so their menus have no keyboard way in; only the block menu's *Table options* is reachable without a pointer.
 - frontend/src/lib/editor/format-bar.svelte.ts:147: the bar hiding over a cell whose row or column another member deleted under the selection has no test.
 - frontend/src/lib/editor/assist.ts:84: `textStep` answering false when the cell's row or column is gone (nothing written, no step) has no test.
+- frontend/src/lib/editor/assist.ts:285: `inlineMarkdown`, `replaceTyped` (:369) and `toggleInline` (:460) returning at once when the cell's row or column is gone (no caret placed, no `lastAuto`) have no test.
+- frontend/src/lib/editor/table-cell.ts:113: a cell unmounted (its row or column deleted) while the emoji or mention menu listens in it closes the menu; no test.
+- frontend/src/lib/editor/LinkCard.svelte:81: the card's *Edit* over a link in a table cell has no test (Ctrl+K in a cell has).
+- frontend/src/lib/editor/text-input.ts:36: the emoji and mention menus refilling mid-composition in a table cell have no test (a block's have).
+- backlog/offidia-port/behaviour.md:311: the `[[` / `@` and *Pick a page* rows still read **missing** although the inline page chip and its menu stand; their status wants a rewrite (people, dates and *New page* are still missing).

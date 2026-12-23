@@ -2,10 +2,12 @@
 // lands. Moves of the caret record no step; a key that adds a row is one `structural` step anchored at the caret as
 // the key arrived (`cellCaret`). The inline-format chords (Ctrl/⌘+E, Shift+S, Shift+X, Shift+H) toggle in the cell
 // and Ctrl/⌘+K opens the bar's address field, as in a text block, each stored in the cell; Ctrl/⌘+D and Ctrl/⌘+Enter
-// do nothing.
+// do nothing. An open keyboard menu (the emoji or mention menu) takes its keys before the cell's own, as in a text
+// block. A Backspace right after an auto-replace in the cell takes it back, and any other key ends that chance.
 
+import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { caretRect, focusAtX, onEdgeLine, targetEditable } from './arrows';
-import { toggleInline } from './assist';
+import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset, setCaret } from './caret';
 import { startLink } from './format-bar.svelte';
@@ -46,6 +48,10 @@ function addRowAndFocus(ctx: CellCtx, col: string | undefined): void {
 export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 	// offidia `edit-keys.js:26`: the composition's keys, Safari's late commit Enter among them, are the IME's.
 	if (event.isComposing || event.keyCode === 229) return false;
+	// offidia `edit-keys.js:31`, as `blockKeydown`: an open keyboard menu (the emoji or mention menu) takes ↑↓,
+	// Enter, Tab and Escape first.
+	const menuKey = menuKeydown(event);
+	if (menuKey) return true;
 	const { model, nav, id, el } = ctx;
 	const grid = model.block(id)?.table;
 	if (grid === undefined) return false;
@@ -60,12 +66,12 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 		return row === undefined || col === undefined ? undefined : nav.el(cellKey(id, row.id, col.id));
 	};
 	const mod = event.ctrlKey || event.metaKey;
+	const actx: AssistCtx = { model, undo: ctx.undo, nav, id, el, cell: [ctx.row, ctx.col] };
 	if (mod && !event.altKey) {
 		// offidia `block-table.js:329-336`, as `keys.ts`' inline branch runs them in a text block: the inline-format
 		// chords toggle in this cell, Ctrl/⌘+K asks for a link address in the bar's field; Ctrl/⌘+D (a block's
 		// duplicate) and Ctrl/⌘+Enter are prevented and do nothing.
 		const k = event.key.toLowerCase();
-		const actx: AssistCtx = { model, undo: ctx.undo, nav, id, el, cell: [ctx.row, ctx.col] };
 		if (k === 'e' && !event.shiftKey) {
 			event.preventDefault();
 			toggleInline(actx, 'code');
@@ -93,6 +99,17 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 		return false;
 	}
 	if (mod || event.altKey) return false;
+	// offidia `undoAutoText` (edit-autoreplace-emoji.js:42-49), as in a text block: a Backspace right after an
+	// auto-replace in this very cell takes it back; any other key ends its chance.
+	if (event.key !== 'Backspace') {
+		forgetAutoReplace();
+	} else {
+		const undone = undoAutoReplace(actx);
+		if (undone) {
+			event.preventDefault();
+			return true;
+		}
+	}
 	switch (event.key) {
 		case 'Tab': {
 			event.preventDefault();

@@ -4,7 +4,7 @@
 // menu shows only once the name has typed to what matches. While it shows, the menu takes the block's
 // inputs — a pick cuts `:name` out and puts the emoji in its place, one `structural` step, the caret
 // right after the emoji. The listening stops on a second input that finds nothing (offidia's two
-// misses), on a space or a second `:`, and on any change from elsewhere to the block's text
+// misses), on a space or a second `:`, and on any change from elsewhere to the block's or cell's text
 // (`closeEmojiIn`): the `:` offset it holds may no longer point at the `:`, and a pick must never
 // delete text that is not the name.
 
@@ -41,7 +41,7 @@ function stopListening(): void {
 	if (state !== null && state.open) closeMenu();
 }
 
-/** After a `:` typed into a rich block that `afterTextInput` did not replace (offidia's `emojiColon`,
+/** After a `:` typed into a rich block or a table cell that `afterTextInput` did not replace (offidia's `emojiColon`,
  * its second half): when it stands at the line's start or after a space, the emoji menu starts
  * listening — no menu shows yet. */
 export function emojiTrigger(ctx: AssistCtx): void {
@@ -116,9 +116,10 @@ export function updateEmojiMenu(composing: boolean): boolean {
 	return true;
 }
 
-/** A change from elsewhere rewrote block `id`'s text: stop listening there and close the menu. */
-export function closeEmojiIn(id: string): void {
-	if (emojiCtx !== null && emojiCtx.assist.id === id) stopListening();
+/** A change from elsewhere rewrote the text of the editable keyed `key` (a block id, or a cell's key): stop
+ * listening there and close the menu. */
+export function closeEmojiIn(key: string): void {
+	if (emojiCtx !== null && editKey(emojiCtx.assist) === key) stopListening();
 }
 
 /** `emoji`'s own words, as `EMOJI_DATA` writes them. */

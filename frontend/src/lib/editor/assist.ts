@@ -5,6 +5,9 @@
 // (`undoAutoText` :42-49), and the inline format toggle (`insideTag`/`toggleInline`,
 // ui-format-toolbar.js:19-42).
 //
+// The inline rules, the auto-replace and its Backspace run in a rich text block and in a table cell (D-031); the
+// markdown line starts in a block only, since a cell holds no block to convert.
+//
 // The rules run one way: the characters are the typing run's own undo step, and every conversion or
 // replacement they trigger is one `structural` step of its own, anchored at the caret as the input
 // arrived — so one Ctrl+Z takes back only the conversion and leaves the typed text, exactly where it
@@ -61,6 +64,14 @@ export function caretAt(ctx: AssistCtx, offset: number): Restore {
 export function textLive(ctx: AssistCtx): boolean {
 	const { model, id, cell } = ctx;
 	return cell === undefined ? model.block(id) !== undefined : model.cell(id, cell[0], cell[1]) !== undefined;
+}
+
+/** Whether the context's editable takes the rich typing assists (the inline rules, the auto-replace): a cell
+ * (D-031) while `textLive(ctx)`; a block while it stands and is of `TEXT_TYPES`. */
+export function richText(ctx: AssistCtx): boolean {
+	if (ctx.cell !== undefined) return textLive(ctx);
+	const v = ctx.model.block(ctx.id);
+	return v !== undefined && TEXT_TYPES.has(v.type);
 }
 
 /**
@@ -147,7 +158,9 @@ const AUTO_TEXT: ReadonlyArray<readonly [string, string]> = [
 
 /** The replacement Backspace may still take back (offidia's `lastAuto`), with the page as it stood right
  * after it — offidia's `rev`: a Backspace undoes only while nothing on the page has changed since, or the undo
- * would take back whatever step came later (a type change, a move, typing in the title). */
+ * would take back whatever step came later (a type change, a move, typing in the title). `id` is the edit key of
+ * the editable it replaced in (`editKey`): a cell's own key, so a Backspace in another cell of the table never
+ * takes it back. */
 let lastAuto: { id: string; offset: number; after: Y.Snapshot } | null = null;
 
 /** The text node and offset the plain-text `offset` points at inside `el` (offidia's `pointAt`,
@@ -192,8 +205,10 @@ export function afterTextInput(ctx: AssistCtx, typed: string): boolean {
 	return markdownLineStart(ctx) || inlineMarkdown(ctx, typed) || autoReplace(ctx);
 }
 
-/** offidia's `markdownShortcut` (edit-input.js:81-99): the line-start rules, `p` only, one step. */
+/** offidia's `markdownShortcut` (edit-input.js:81-99): the line-start rules, `p` only, one step. A cell answers
+ * false: it holds no block to convert, and the table block's own hidden text must not be written. */
 function markdownLineStart(ctx: AssistCtx): boolean {
+	if (ctx.cell !== undefined) return false;
 	const { model, undo, nav, id, el } = ctx;
 	const v = model.block(id);
 	if (v === undefined || v.type !== 'p') return false;
@@ -240,9 +255,8 @@ function markdownLineStart(ctx: AssistCtx): boolean {
  * (`dropZwsp`) — the model never stores it, `sanitizeInline` strips it. */
 function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
 	if (typed !== '`' && typed !== '*' && typed !== '~') return false;
-	const { model, id, el } = ctx;
-	const v = model.block(id);
-	if (v === undefined || !TEXT_TYPES.has(v.type) || v.type === 'code') return false;
+	const { el } = ctx;
+	if (!richText(ctx)) return false; // `code` is no `TEXT_TYPES` member
 	const r = collapsedRange(el);
 	if (r === undefined) return false;
 	const node = r.startContainer;
@@ -258,7 +272,7 @@ function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
 		const len = rule.tag === 'i' && m[0].length > inner.length + 2 ? m[0].length - 1 : m[0].length;
 		const caret = caretOffset(el);
 		const start = caret - len; // the plain-text offset where the match began
-		textStep(ctx, caret, () => {
+		const stepped = textStep(ctx, caret, () => {
 			const w = document.createElement(rule.tag);
 			w.textContent = inner;
 			const cut = document.createRange();
@@ -267,7 +281,9 @@ function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
 			cut.deleteContents();
 			cut.insertNode(w);
 		});
-		// The step's observer re-synced the block from the stored string, so the element is found
+		// A cell whose row or column is gone: no step ran, and no caret is placed.
+		if (!stepped) return false;
+		// The step's observer re-synced the editable from the stored string, so the element is found
 		// again by one of the characters it now holds.
 		const w = tagAround(el, start + 1, rule.tag);
 		if (w === null) return true;
@@ -314,8 +330,7 @@ export function dropZwsp(): void {
  * landed (offidia's `emojiColon`, edit-autoreplace-emoji.js:100-106), replaced by its emoji. */
 function autoReplace(ctx: AssistCtx): boolean {
 	const { model, id, el } = ctx;
-	const v = model.block(id);
-	if (v === undefined || !TEXT_TYPES.has(v.type)) return false;
+	if (!richText(ctx)) return false;
 	const r = collapsedRange(el);
 	if (r === undefined) return false;
 	const node = r.startContainer;
@@ -324,10 +339,11 @@ function autoReplace(ctx: AssistCtx): boolean {
 	const before = node.data.slice(0, off);
 	const rule = AUTO_TEXT.find(([from]) => before.endsWith(from));
 	if (rule !== undefined) {
-		// A `p` whose whole text is `--` or `-->` keeps its dashes, so the next `-` can still make a
-		// divider (offidia's escape, edit-autoreplace-emoji.js:35).
+		// A block `p` whose whole text is `--` or `-->` keeps its dashes, so the next `-` can still make a
+		// divider (offidia's escape, edit-autoreplace-emoji.js:35); a cell makes no divider.
 		const whole = el.textContent ?? '';
-		if (v.type === 'p' && (whole === '--' || whole === '-->')) return false;
+		const para = ctx.cell === undefined && model.block(id)?.type === 'p';
+		if (para && (whole === '--' || whole === '-->')) return false;
 		const [from, to] = rule;
 		return replaceTyped(ctx, node, off, from.length, to);
 	}
@@ -341,39 +357,42 @@ function autoReplace(ctx: AssistCtx): boolean {
 }
 
 /** The `from` characters ending at `off` in `node` become `to`, as one `structural` step anchored at
- * the caret (offidia's `replaceTyped`): the replacement remembered for the Backspace that takes it
- * back, and the caret put right after it. */
-function replaceTyped(ctx: AssistCtx, node: Text, off: number, from: number, to: string): true {
-	const { model, id, el } = ctx;
+ * the caret (offidia's `replaceTyped`): the replacement remembered, by the editable's key, for the Backspace
+ * that takes it back, and the caret put right after it. False when no step ran (a cell whose row or column is
+ * gone): nothing remembered, no caret placed. */
+function replaceTyped(ctx: AssistCtx, node: Text, off: number, from: number, to: string): boolean {
+	const { model, el } = ctx;
 	const offset = caretOffset(el);
-	textStep(ctx, offset, () => {
+	const stepped = textStep(ctx, offset, () => {
 		node.replaceData(off - from, from, to);
 	});
-	// The step's observer re-syncs the block from the stored string, and the browser's own restore
+	if (!stepped) return false;
+	// The step's observer re-syncs the editable from the stored string, and the browser's own restore
 	// maps the caret to the same place right after the replacement; this keeps the placement in the
 	// assist's own hands, and `setCaret` is idempotent either way.
 	const at = offset - from + to.length;
-	lastAuto = { id, offset: at, after: Y.snapshot(model.doc) };
+	lastAuto = { id: editKey(ctx), offset: at, after: Y.snapshot(model.doc) };
 	setCaret(el, at);
 	return true;
 }
 
 /**
- * Backspace right after an auto-replace in this block, the caret not moved since: one undo, which
- * brings back the typed characters. True when it did.
+ * Backspace right after an auto-replace in this editable (the block, or the very cell, it replaced in), the caret
+ * not moved since: one undo, which brings back the typed characters. True when it did.
  */
 export function undoAutoReplace(ctx: AssistCtx): boolean {
 	const a = lastAuto;
 	if (a === null) return false;
 	lastAuto = null; // fired or not, its chance is over (offidia's `lastAuto = null` first)
-	if (a.id !== ctx.id) return false;
+	if (a.id !== editKey(ctx)) return false;
 	const r = collapsedRange(ctx.el);
 	if (r === undefined || caretOffset(ctx.el) !== a.offset) return false;
 	const now = Y.snapshot(ctx.model.doc);
 	if (!Y.equalSnapshots(now, a.after)) return false;
 	const restore = ctx.undo.undo();
 	if (restore !== undefined && restore !== null && 'caret' in restore) {
-		ctx.nav.focus(restore.caret.id, restore.caret.offset);
+		const c = restore.caret;
+		ctx.nav.focus(c.cell === undefined ? c.id : cellKey(c.id, c.cell[0], c.cell[1]), c.offset);
 	}
 	return true;
 }
@@ -428,7 +447,7 @@ export function toggleInline(ctx: AssistCtx, tag: 'code' | 's' | 'mark'): void {
 	pre.selectNodeContents(el);
 	pre.setEnd(r.endContainer, r.endOffset);
 	const end = pre.toString().length;
-	textStep(ctx, start, () => {
+	const stepped = textStep(ctx, start, () => {
 		if (hit !== null) {
 			hit.replaceWith(...hit.childNodes);
 		} else {
@@ -438,6 +457,7 @@ export function toggleInline(ctx: AssistCtx, tag: 'code' | 's' | 'mark'): void {
 			r.insertNode(w);
 		}
 	});
+	if (!stepped) return; // a cell whose row or column is gone: nothing changed, the selection left alone
 	// The observer's re-sync stored the sanitised string and built fresh nodes, which drops any
 	// range over the old ones. Wrapping: the new element's contents are selected (offidia's
 	// `selectAllChildren`) — the wrapped tag found again by the character it now holds. Unwrapping:

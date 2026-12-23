@@ -11,7 +11,7 @@
 // page three inputs in a row gives up: an e-mail address is no mention. Escape closes the menu and
 // keeps the typed text.
 //
-// A change from elsewhere to the block closes the menu (Titus only, `closeMentionIn`), as with the
+// A change from elsewhere to the block or table cell closes the menu (Titus only, `closeMentionIn`), as with the
 // emoji menu: the trigger offset it holds may no longer point at the trigger, and a pick must never
 // delete text that is not the query.
 
@@ -91,7 +91,7 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 	];
 }
 
-/** After a `[` or `@` typed into a rich block or a caption (offidia's `openLinkMenu` half,
+/** After a `[` or `@` typed into a rich block, a table cell or a caption (offidia's `openLinkMenu` half,
  * edit-input.js:68-72): when the character closes a `[[`, or `@` stands at the line's start or after a
  * space, the menu opens at once — no mention where the editor has no `ops`, and none inside `<code>`. */
 export function mentionTrigger(ctx: AssistCtx, data: string): void {
@@ -168,9 +168,10 @@ export function updateMentionMenu(composing: boolean): boolean {
 	return true;
 }
 
-/** A change from elsewhere rewrote block `id`'s text: stop listening there and close the menu. */
-export function closeMentionIn(id: string): void {
-	if (mentionCtx !== null && mentionCtx.assist.id === id) stopListening();
+/** A change from elsewhere rewrote the text of the editable keyed `key` (a block id, or a cell's key): stop
+ * listening there and close the menu. */
+export function closeMentionIn(key: string): void {
+	if (mentionCtx !== null && editKey(mentionCtx.assist) === key) stopListening();
 }
 
 /** A row's pick (offidia's `pickLink`): one `structural` step anchored at the trigger's start as a caret

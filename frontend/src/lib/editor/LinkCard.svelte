@@ -13,7 +13,7 @@
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 
-	import type { AssistCtx } from './assist';
+	import { editableCtx } from './assist';
 	import { startLink } from './format-bar.svelte';
 	import { openHref, removeLink } from './link';
 	import type { PageModel } from './model/page';
@@ -91,14 +91,15 @@
 		startLink({ model, undo, nav, blocks });
 	}
 
-	/** *Remove*: the link goes out of the document, its characters kept. */
+	/** *Remove*: the link goes out of the document, its characters kept — stored in the text it stands in, a
+	 * table cell's included (D-031). */
 	function remove(): void {
 		const a = link;
 		if (a === null) return;
 		const el = a.closest<HTMLElement>('.txt');
-		const id = a.closest('.blk')?.getAttribute('data-id') ?? '';
-		if (el === null || id === '') return;
-		const ctx: AssistCtx = { model, undo, nav, id, el };
+		if (el === null) return;
+		const ctx = editableCtx({ model, undo, nav }, el);
+		if (ctx === null) return;
 		onclose();
 		removeLink(ctx, a);
 	}
