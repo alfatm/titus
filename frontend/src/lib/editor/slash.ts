@@ -17,13 +17,13 @@
 // by how well they match, the owner's choice over offidia's fixed order (as Outline and AFFiNE rank theirs),
 // in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
-// the colour rows (`color.ts`), the block actions and the media rows are in. The rows left out come from the
-// lanes that bring them: sub-page and page link (lane 14),
+// the colour rows (`color.ts`), the block actions, the media rows and the page rows (sub-page and
+// page link) are in. The rows left out come from the lanes that bring them:
 // table (lane 21), table of contents (v1-sized); the rest — bookmark, video, audio, PDF,
 // embed, columns, breadcrumb, equations, templates, button, synced block and the databases — wait for
 // after the first version.
 
-import { Image, Paperclip, Repeat } from '@lucide/svelte';
+import { FilePlus, FileSymlink, Image, Paperclip, Repeat } from '@lucide/svelte';
 import type { LucideIcon } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { isSection } from '#lib/ui/menu';
@@ -44,6 +44,7 @@ import { pickFile } from './media/pick';
 import { uploadAsset } from './media/upload';
 import { uploads } from './media/uploads.svelte';
 import type { UploadCtx } from './media/uploads.svelte';
+import { openPageLink, subPageAt } from './page-block';
 
 export type { SlashKind } from './kinds';
 
@@ -129,19 +130,23 @@ export function slashMenu(query: string, sections: readonly SlashSection[]): Men
 /** The slash menu's entries for `query`: the block rows, the colour rows and the block actions
  * (Duplicate, Delete, Turn into, and *Move to* after Delete when `moves`); `pick` runs for a chosen block
  * row, `paint` for a chosen colour row, `act` for a chosen action row. With `media`, the *Media* rows for
- * the two v1 kinds stand after *Basic blocks*, and `media` runs for a chosen one. */
+ * the two v1 kinds stand after *Basic blocks*, and `media` runs for a chosen one. With `pages`, the
+ * *Pages* rows (sub-page, page link) stand right after *Media* — after *Basic blocks* when there is no
+ * media — and `pages` runs for a chosen one; the caller offers them only where the editor has `nav.ops`. */
 export function slashEntries(
 	query: string,
 	pick: (kind: SlashKind) => void,
 	paint: (color: string) => void,
 	act: (action: SlashAction) => void,
 	moves = false,
-	media?: (kind: MediaKind) => void
+	media?: (kind: MediaKind) => void,
+	pages?: (row: 'subpage' | 'link') => void
 ): MenuEntry[] {
 	const [basic, advanced] = blockSections(pick);
 	return slashMenu(query, [
 		basic,
 		...(media === undefined ? [] : [mediaSection(media)]),
+		...(pages === undefined ? [] : [pagesSection(pages)]),
 		advanced,
 		colorSection(paint),
 		actionSection(act, moves)
@@ -154,6 +159,20 @@ function canMove(state: SlashState): boolean {
 	const { nav, model, id } = state.assist;
 	if (nav.ops === null) return false;
 	return !anyInFlight(model, [id]);
+}
+
+/** The *Pages* seam for this menu, or none while the editor cannot reach the pages around the open
+ * one (`nav.ops` is null): the rows then stand out of the menu entirely. */
+function pagePicker(state: SlashState): ((row: 'subpage' | 'link') => void) | undefined {
+	return state.assist.nav.ops === null ? undefined : (row) => pickPageRow(row, state);
+}
+
+/** A row of *Pages*: the close leaves `/query` to the pick (`afterClose`'s rule), then *Sub-page*
+ * makes a page and opens it, or *Link to page* opens its picker under the block's row. */
+function pickPageRow(row: 'subpage' | 'link', state: SlashState): void {
+	state.picked = true;
+	if (row === 'subpage') void subPageAt(state.assist, state.start, state.query);
+	else openPageLink(state.assist, state.start, state.query);
 }
 
 /** After a `/` typed into a rich block (`ctx.el` holds it, the caret right after it): open the slash menu,
@@ -182,7 +201,8 @@ export function slashTrigger(ctx: AssistCtx, fromPlus = false): void {
 			(color) => paintSlash(color, state),
 			(action) => actSlash(action, state),
 			moves,
-			(kind) => applyMedia(kind, state)
+			(kind) => applyMedia(kind, state),
+			pagePicker(state)
 		),
 		{
 			keyboard: true,
@@ -229,7 +249,8 @@ export function updateSlash(): boolean {
 		(color) => paintSlash(color, state),
 		(action) => actSlash(action, state),
 		moves,
-		(kind) => applyMedia(kind, state)
+		(kind) => applyMedia(kind, state),
+		pagePicker(state)
 	);
 	const found = entries.some((entry) => !isSection(entry));
 	state.miss = found ? 0 : state.miss + 1;
@@ -269,6 +290,28 @@ function mediaSection(media: (kind: MediaKind) => void): SlashSection {
 		rows: [
 			row('image', m.slash_image, m.slash_image_hint, Image, 'image picture photo img картинка изображение фото рисунок'),
 			row('file', m.slash_file, m.slash_file_hint, Paperclip, 'file attachment upload document файл вложение документ')
+		]
+	};
+}
+
+/** The *Pages* section (offidia's rows 20-21): *Sub-page* makes a new page under this one and opens it;
+ * *Link to page* picks a standing page and puts a row to it here. */
+function pagesSection(pages: (row: 'subpage' | 'link') => void): SlashSection {
+	const row = (which: 'subpage' | 'link', label: () => string, hint: () => string, icon: LucideIcon, keywords: string): SlashRow => ({
+		item: { label: label(), hint: hint(), icon, action: () => pages(which) },
+		words: keywords.split(' ')
+	});
+	return {
+		title: m.slash_section_pages(),
+		rows: [
+			row(
+				'subpage',
+				m.slash_subpage,
+				m.slash_subpage_hint,
+				FilePlus,
+				'page subpage sub-page child new страница подстраница вложенная новая'
+			),
+			row('link', m.slash_page_link, m.slash_page_link_hint, FileSymlink, 'link page mention ссылка страница упоминание')
 		]
 	};
 }

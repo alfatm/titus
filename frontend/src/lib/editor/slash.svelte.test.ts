@@ -145,6 +145,47 @@ describe('the actions rows', () => {
 	});
 });
 
+describe('the page rows', () => {
+	it('with `pages`, the Pages section stands right after Media — after Basic blocks when there is no media; without `pages`, none of it shows', () => {
+		// Mutation caught: the section placed after Advanced blocks or before Media; it offered though the
+		// caller gives no seam (an editor without `ops` would be asked picks it cannot answer).
+		const sections = (entries: MenuEntry[]): string[] =>
+			entries.flatMap((entry) => (isSection(entry) ? [entry.section] : []));
+		expect(sections(slashEntries('', () => {}, () => {}, () => {}, false, () => {}, () => {}))).toEqual([
+			'Basic blocks',
+			'Media',
+			'Pages',
+			'Advanced blocks',
+			'Color',
+			'Actions'
+		]);
+		const shownNoMedia = shown(slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}));
+		expect(sections(slashEntries('', () => {}, () => {}, () => {}, false, undefined, () => {}))).toEqual([
+			'Basic blocks',
+			'Pages',
+			'Advanced blocks',
+			'Color',
+			'Actions'
+		]);
+		const at = shownNoMedia.indexOf('Pages');
+		expect(at).toBeGreaterThan(0);
+		expect(shownNoMedia.slice(at + 1, at + 3)).toEqual(['Sub-page', 'Link to page']);
+		expect(shown(slashEntries('', () => {}, () => {}, () => {}))).not.toContain('Pages');
+		expect(labels(slashEntries('', () => {}, () => {}, () => {}))).not.toContain('Sub-page');
+	});
+
+	it('a page row runs its row through the seam, and the query finds the rows by their Russian words', () => {
+		// Mutation caught: a row wired to the wrong seam value; the Russian words left out of the match.
+		const pages = vi.fn<(row: 'subpage' | 'link') => void>();
+		const entries = slashEntries('', () => {}, () => {}, () => {}, false, undefined, pages);
+		rowOf(entries, 'Sub-page').action?.();
+		rowOf(entries, 'Link to page').action?.();
+		expect(pages.mock.calls).toEqual([['subpage'], ['link']]);
+		expect(labels(slashEntries('подстр', () => {}, () => {}, () => {}, false, undefined, pages))[0]).toBe('Sub-page');
+		expect(labels(slashEntries('ссылк', () => {}, () => {}, () => {}, false, undefined, pages))[0]).toBe('Link to page');
+	});
+});
+
 describe('the seam for later sections', () => {
 	it('a later lane’s rows come through: titles with no query, a flat match list with one', () => {
 		// Mutation caught: a later section's rows left out of the flat list; the words left out of the

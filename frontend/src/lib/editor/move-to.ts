@@ -54,22 +54,34 @@ export function claimBlocks(model: PageModel, ids: readonly string[]): (() => vo
 	};
 }
 
-/** The picker's entries for `query` over `targets` (pure, for tests and the picker): the targets whose title
- * (or *Untitled*) holds the typed text, case ignored, at most 30, each the page's mark or the `FileText`
- * icon and its title, the parent's title as its hint; none → one disabled row. */
+/** The *Move to* picker's entries for `query` over `targets` (pure, for tests and the picker). */
 export function moveToEntries(
 	targets: readonly PageTarget[],
 	query: string,
 	pick: (target: PageTarget) => void
 ): MenuEntry[] {
+	return pageEntries(targets, query, pick, m.move_to_section(), m.move_to_none());
+}
+
+/** A page picker's entries for `query` over `targets`, under the title `section`: the targets whose title
+ * (or *Untitled*) holds the typed text, case ignored, at most 30, each the page's mark or the `FileText`
+ * icon and its title, the parent's title as its hint; none → one disabled `none` row. Shared by *Move to*
+ * and the slash menu's *Link to page*. */
+export function pageEntries(
+	targets: readonly PageTarget[],
+	query: string,
+	pick: (target: PageTarget) => void,
+	section: string,
+	none: string
+): MenuEntry[] {
 	const q = query.trim().toLowerCase();
 	const found = targets
 		.filter((target) => (target.title || m.editor_ph_title()).toLowerCase().includes(q))
 		.slice(0, 30);
-	const section: MenuEntry = { section: m.move_to_section() };
-	if (found.length === 0) return [section, { label: m.move_to_none(), disabled: true }];
+	const head: MenuEntry = { section };
+	if (found.length === 0) return [head, { label: none, disabled: true }];
 	return [
-		section,
+		head,
 		...found.map((target) => ({
 			label: target.title || m.editor_ph_title(),
 			icon: target.icon ?? FileText,
