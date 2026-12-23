@@ -47,6 +47,10 @@
 	person asks for one (`media/caption.svelte.ts`, D-026): the caption is the block's `.txt` editable, so it
 	edits, undoes and searches like a paragraph's text, and an empty one asked for closes when it is left.
 
+	A `page` block is offidia's page row, `PageLinkBlock.svelte`: the linked page's icon and current title
+	as a link that opens it — *Loading…* while the tree has not answered, struck *missing* when the tree no
+	longer holds the page.
+
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
 	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
@@ -77,6 +81,7 @@
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { closeMentionIn, mentionTrigger, updateMentionMenu } from './mention';
 	import { decorateMentions, decoratedMentionsHtml } from './mention-chip';
+	import PageLinkBlock from './PageLinkBlock.svelte';
 	import { LOCAL } from './model/page';
 	import type { BlockData, PageModel } from './model/page';
 	import { htmlToText, sanitizeInline } from './model/sanitize';
@@ -179,10 +184,14 @@
 		file: m.editor_ph_caption
 	};
 
-	/** A sub-page block renders a muted one-liner naming it until its own lane. */
-	const HINTS: Partial<Record<BlockType, string>> = {
-		page: m.editor_hint_page()
-	};
+	/** A fresh tree answer bumps this; `pages` below reads it, so the page link row repaints with it —
+	 * the same subscription also re-paints the mention chips. */
+	let pagesTick = $state(0);
+	/** The pages the tree has answered with (`nav.ops`' cached answer), re-read on every fresh answer. */
+	const pages = $derived.by(() => {
+		void pagesTick;
+		return nav.ops?.pages();
+	});
 
 	const isCode = $derived(view.type === 'code');
 	const ph = $derived(PH[view.type]?.() ?? '');
@@ -273,6 +282,7 @@
 		const ops = nav.ops;
 		onDestroy(
 			ops.watchPages(() => {
+				pagesTick++;
 				if (txt !== null) paintChips(txt);
 			})
 		);
@@ -678,8 +688,8 @@
 				onCaption={readonly ? undefined : () => openCaption(nav, id)}
 			/>
 		</div>
-	{:else if HINTS[view.type] !== undefined}
-		<div class="body"><span class="hint">{HINTS[view.type]}</span></div>
+	{:else if view.type === 'page'}
+		<div class="body"><PageLinkBlock pageId={view.page} {pages} /></div>
 	{:else}
 		{@render text()}
 	{/if}
@@ -1117,16 +1127,5 @@
 	.blk[data-type='page'] .body {
 		flex: 1;
 		min-width: 0;
-	}
-
-	.hint {
-		display: block;
-		font-size: 14px;
-		color: var(--muted);
-		background: var(--callout);
-		border-radius: 6px;
-		padding: 12px 16px;
-		margin: 4px 0;
-		user-select: none;
 	}
 </style>

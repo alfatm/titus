@@ -72,8 +72,8 @@ panel reads it back as versions (D-019).
 | code | block-code.js, code-highlight.js | 64+168 | partial: editing, the language menu, copy and the wrap toggle are done (code-tools.ts). Missing: syntax highlighting, caption | no |
 | divider | view-page.js | core | done | no |
 | block colour (text and background) | ui-color.js | 113 | done: drawn, and set from the slash menu, the block menu's *Color* and Ctrl+/ | no |
-| sub-page block | view-page.js, ui-slash.js | ~40 | missing: hint row only | no (`create` exists; the title comes from the tree) |
-| page link block | mention-page.js | part of 106 | missing | no |
+| sub-page block | view-page.js, ui-slash.js | ~40 | done: the row draws the page's icon, current title and address and opens it; the slash's *Sub-page* makes one under the open page and opens it | no |
+| page link block | mention-page.js | part of 106 | done: the same row for a page picked from the slash's *Link to page* picker | no |
 | image (v1) | block-image.js, block-image-tools.js, drop-files.js | 119+179+50 | done: upload, align, download, replace, caption, drop from the desktop, paste, resize, full screen | yes: upload, S3 assets, serving |
 | file (v1) | block-media.js (file part) | ~100 | done: upload, card, download, replace, caption, drop from the desktop, paste | yes: upload and download |
 | simple table (v1) | block-table.js, block-table-sel.js | 433+270 | missing (not in `BlockType`) | no (needs a mergeable text per cell) |
@@ -100,7 +100,7 @@ editor-keys inventory.
 | menu | offidia file(s) | lines | what it holds in offidia | Titus status | server? |
 |---|---|---|---|---|---|
 | menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys, a keyboard mode that leaves the caret in the editor, a refill in place, No results); a popover and modal dialogs come with the lanes that need them (the emoji picker and page icon; the trash, Library, search and history panels); custom select and date inputs missing | no |
-| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the `/` trigger, the block items with hints and keywords, the filter, convert-or-insert, colour rows | partial: Basic blocks, toggle headings, colours and the media rows (Image and File done — each opens the picker at once), ranked filtering, keys, the block actions; sub-page and page link missing | sub-page: no |
+| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the `/` trigger, the block items with hints and keywords, the filter, convert-or-insert, colour rows | partial: Basic blocks, toggle headings, colours, the media rows (Image and File done — each opens the picker at once) and the page rows (Sub-page and Link to page done), ranked filtering, keys, the block actions; templates missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done but the drop onto a sidebar page | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Copy link to block, Move to, Turn into page, Turn into, and the picture's and file's rows; Comment and the code rows missing | Move to and Turn into page: yes (they write into another page's document) |
 | format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | partial: Turn into ▾, B, I, U, S, code, highlight, link and colour ▾ done (FormatBar.svelte, format-bar.svelte.ts, inline-color.ts, link.ts, LinkCard.svelte); comment and math missing | no |
@@ -111,7 +111,7 @@ shown.
 
 | section | items | Titus |
 |---|---|---|
-| Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | partial: Sub-page and Page link missing |
+| Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | done (Sub-page and Page link are the *Pages* section) |
 | Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | Image and File done (slash rows, the picker, upload; paste); the rest → catalogue |
 | Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3 (Table and TOC are v1-sized; the rest → catalogue) |
 | Databases | Table / Board / List / Gallery / Calendar / Timeline / Chart / Form view · Full-page database · CSV import · Linked view | later → catalogue |

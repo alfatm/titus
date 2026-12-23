@@ -103,6 +103,7 @@
 	"toast_turn_page_text_only": "В страницу превращаются только блоки с текстом.",
 	"toast_turned_into_page": "Блок превращён в страницу.",
 	"toast_turn_page_failed": "Не удалось превратить блок в страницу.",
+	"toast_subpage_failed": "Не удалось создать страницу",
 	"turn_page_copied_changed": "Подстраница «{title}» создана. Блоки тем временем изменились, поэтому остались и здесь.",
 	"toast_copy_failed": "Не удалось скопировать.",
 	"toast_markdown_copied": "Скопировано как Markdown",
@@ -162,7 +163,6 @@
 	"editor_toggle_hint": "Развернуть/свернуть",
 	"editor_todo_done": "Выполнено",
 	"editor_code_plain": "обычный текст",
-	"editor_hint_page": "Страница",
 
 	"code_copy": "Копировать",
 	"code_copied": "Скопировано ✓",
@@ -232,10 +232,14 @@
 
 	"mention_section": "Ссылка на страницу",
 	"mention_missing": "Эта страница в корзине или удалена",
+	"page_link_placeholder": "Найти страницу…",
+	"page_link_none": "Нет страниц",
+	"page_block_loading": "Загрузка…",
 
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
 	"slash_section_media": "Медиа",
+	"slash_section_pages": "Страницы",
 	"slash_shortcut": "Сокращение: {keys}",
 	"slash_text": "Текст",
 	"slash_text_hint": "Обычный абзац",
@@ -260,6 +264,10 @@
 	"slash_image_hint": "Загрузить картинку",
 	"slash_file": "Файл",
 	"slash_file_hint": "Загрузить файл для скачивания",
+	"slash_subpage": "Подстраница",
+	"slash_subpage_hint": "Новая страница внутри этой",
+	"slash_page_link": "Ссылка на страницу",
+	"slash_page_link_hint": "Строка, открывающая страницу",
 
 	"block_delete": "Удалить",
 	"block_duplicate": "Дублировать",

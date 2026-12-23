@@ -103,6 +103,7 @@
 	"toast_turn_page_text_only": "Only blocks with text can be turned into pages.",
 	"toast_turned_into_page": "Turned the block into a page.",
 	"toast_turn_page_failed": "Couldn't turn the block into a page.",
+	"toast_subpage_failed": "Could not create the page",
 	"turn_page_copied_changed": "The sub-page “{title}” was made. The blocks changed meanwhile, so they stay here too.",
 	"toast_copy_failed": "Couldn't copy.",
 	"toast_markdown_copied": "Copied as Markdown",
@@ -162,7 +163,6 @@
 	"editor_toggle_hint": "Expand/collapse",
 	"editor_todo_done": "Done",
 	"editor_code_plain": "plain text",
-	"editor_hint_page": "Page",
 
 	"code_copy": "Copy",
 	"code_copied": "Copied ✓",
@@ -232,10 +232,14 @@
 
 	"mention_section": "Link to page",
 	"mention_missing": "This page is in the trash or deleted",
+	"page_link_placeholder": "Find a page…",
+	"page_link_none": "No pages",
+	"page_block_loading": "Loading…",
 
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",
 	"slash_section_media": "Media",
+	"slash_section_pages": "Pages",
 	"slash_shortcut": "Shortcut: {keys}",
 	"slash_text": "Text",
 	"slash_text_hint": "Plain paragraph",
@@ -260,6 +264,10 @@
 	"slash_image_hint": "Upload a picture",
 	"slash_file": "File",
 	"slash_file_hint": "Upload a file to download",
+	"slash_subpage": "Sub-page",
+	"slash_subpage_hint": "A new page inside this one",
+	"slash_page_link": "Link to page",
+	"slash_page_link_hint": "A row that opens a page",
 
 	"block_delete": "Delete",
 	"block_duplicate": "Duplicate",
