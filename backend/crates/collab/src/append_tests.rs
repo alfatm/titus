@@ -4,7 +4,7 @@
 //! paused, the journal's gates make callers really yield, and a silence is proven by a timer the paused clock
 //! only reaches when nothing else can run.
 
-use crate::append::{Append, Field, NewBlock, append_update};
+use crate::append::{Append, Field, NewBlock, NewCell, NewColumn, NewRow, NewTable, append_update};
 use crate::room::{Appended, Event, Limits, Refusal, Rooms, Session};
 use crate::test_journal::TestJournal;
 use erris::prelude::*;
@@ -231,7 +231,7 @@ fn string_of<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> String {
 
 /// One block to append: type, depth, text, no fields.
 fn block(kind: &str, indent: u8, html: &str) -> NewBlock {
-    NewBlock { kind: kind.to_string(), indent, html: html.to_string(), fields: Vec::new() }
+    NewBlock { kind: kind.to_string(), indent, html: html.to_string(), fields: Vec::new(), table: None }
 }
 
 /// A page of "One" and "Two": the appended blocks land after them, in order, under fresh ids that differ; the
@@ -250,8 +250,9 @@ fn blocks_go_after_the_last_one_with_fresh_ids() -> erris::Result<()> {
                 indent: 0,
                 html: "New".to_string(),
                 fields: vec![("color".to_string(), Field::Text("red".to_string()))],
+                table: None,
             },
-            NewBlock { kind: "p".to_string(), indent: 1, html: "Kid".to_string(), fields: Vec::new() },
+            NewBlock { kind: "p".to_string(), indent: 1, html: "Kid".to_string(), fields: Vec::new(), table: None },
         ],
     };
     let written = append_update(&state, &append)?;
@@ -401,6 +402,155 @@ fn two_appends_at_once_keep_both() -> erris::Result<()> {
     be::sure!(blocks.len() == 5, "the page holds its block and both appended ones")?;
     let live = blocks.iter().filter(|held| !held.deleted).count();
     be::sure!(live == 5, "neither appended block was lost")?;
+    Ok(())
+}
+
+/// The entries of a table's `cols` or `rows` map in `(pos, id)` order, the order the editor reads them in.
+fn entries_in_order<T: ReadTxn>(map: &MapRef, txn: &T) -> Vec<(String, MapRef)> {
+    let mut held: Vec<(String, String, MapRef)> = map
+        .iter(txn)
+        .filter_map(|(id, value)| {
+            match value {
+                Out::YMap(entry) => Some((string_of(&entry, txn, "pos"), id.to_string(), entry)),
+                _ => None,
+            }
+        })
+        .collect();
+    held.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    held.into_iter().map(|(_, id, entry)| (id, entry)).collect()
+}
+
+/// The nested map a map holds under `key`, or a refusal naming it.
+fn map_at<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> erris::Result<MapRef> {
+    match map.get(txn, key) {
+        Some(Out::YMap(held)) => Ok(held),
+        other => Err(erris::report!(format!("`{key}` holds {other:?}, not a map"))),
+    }
+}
+
+/// A row's cell under `col`: its shared text's string, or a refusal when it is no shared text.
+fn cell_text<T: ReadTxn>(cells: &MapRef, txn: &T, col: &str) -> erris::Result<String> {
+    match cells.get(txn, col) {
+        Some(Out::YText(text)) => Ok(text.get_string(txn)),
+        other => Err(erris::report!(format!("the cell under {col} holds {other:?}, not a shared text"))),
+    }
+}
+
+/// A table lands with its grid in the shape the editor reads: `hrow` set and no `hcol`; its columns and rows in
+/// order under fresh ids of 10 base62 characters, all distinct; a column's width as a number and its colour; a
+/// row's colour; every cell a shared text under its column's id; the cell colours under `colors` (present and
+/// empty in a row of none); the block's own `html` an empty text.
+///
+/// Mutation this catches: the grid dropped (*Move to* would remove the source and land an empty table); cells
+/// stored as strings; a cell under the wrong column; the column order lost.
+#[test]
+fn a_table_is_written_with_its_grid_and_fresh_ids() -> erris::Result<()> {
+    let state = page_state("", &[("x", "a0", "p", 0, "One", false)]);
+    let table = NewTable {
+        hrow: true,
+        hcol: false,
+        cols: vec![
+            NewColumn { width: Some(200.0), color: None },
+            NewColumn { width: None, color: Some("red".to_string()) },
+        ],
+        rows: vec![
+            NewRow {
+                color: Some("blue".to_string()),
+                cells: vec![
+                    NewCell { html: "<b>a</b>".to_string(), color: None },
+                    NewCell { html: "b".to_string(), color: Some("green_bg".to_string()) },
+                ],
+            },
+            NewRow {
+                color: None,
+                cells: vec![
+                    NewCell { html: "c".to_string(), color: None },
+                    NewCell { html: String::new(), color: None },
+                ],
+            },
+        ],
+    };
+    let grid =
+        NewBlock { kind: "table".to_string(), indent: 0, html: String::new(), fields: Vec::new(), table: Some(table) };
+    let append = Append { title: None, blocks: vec![grid] };
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "an append of a table writes an edit")?;
+
+    let doc = Doc::new();
+    let mut txn = doc.transact_mut();
+    for update in [state.as_slice(), edit.as_slice()] {
+        let decoded = Update::decode_v1(update).wrap_report(format_args!("a state does not decode"))?;
+        txn.apply_update(decoded).wrap_report(format_args!("a state does not apply"))?;
+    }
+    let blocks = be::some!(txn.get_map("blocks"), "the page holds its blocks")?;
+    let found: Vec<MapRef> = blocks
+        .iter(&txn)
+        .filter_map(|(_id, value)| {
+            match value {
+                Out::YMap(entry) => Some(entry),
+                _ => None,
+            }
+        })
+        .filter(|entry| string_of(entry, &txn, "type") == "table")
+        .collect();
+    be::sure!(found.len() == 1, "the page holds one table")?;
+    let block = be::some!(found.first(), "the table")?;
+    be::sure!(matches!(block.get(&txn, "hrow"), Some(Out::Any(Any::Bool(true)))), "hrow is true")?;
+    be::sure!(block.get(&txn, "hcol").is_none(), "hcol, not set, has no key")?;
+    let own = match block.get(&txn, "html") {
+        Some(Out::YText(text)) => Some(text.get_string(&txn)),
+        _ => None,
+    };
+    be::eq!(&own, &Some(String::new()), "the block's own html is an empty shared text")?;
+
+    let cols = entries_in_order(&map_at(block, &txn, "cols")?, &txn);
+    be::sure!(cols.len() == 2, "two columns")?;
+    let (first_col, first) = be::some!(cols.first(), "the first column")?;
+    let (second_col, second) = be::some!(cols.get(1), "the second column")?;
+    let width = match first.get(&txn, "width") {
+        Some(Out::Any(Any::Number(Number::Float(value)))) => Some(value),
+        _ => None,
+    };
+    be::eq!(&width, &Some(200.0), "the first column is 200 px wide, as a number")?;
+    be::sure!(first.get(&txn, "color").is_none(), "the first column has no colour")?;
+    be::eq!(&string_of(second, &txn, "color"), &"red".to_owned(), "the second column is red")?;
+    be::sure!(second.get(&txn, "width").is_none(), "the second column's width is automatic")?;
+
+    let rows = entries_in_order(&map_at(block, &txn, "rows")?, &txn);
+    be::sure!(rows.len() == 2, "two rows")?;
+    let (first_row, top) = be::some!(rows.first(), "the first row")?;
+    let (second_row, bottom) = be::some!(rows.get(1), "the second row")?;
+    be::eq!(&string_of(top, &txn, "color"), &"blue".to_owned(), "the first row is blue")?;
+    let cells = map_at(top, &txn, "cells")?;
+    be::eq!(&cell_text(&cells, &txn, first_col)?, &"<b>a</b>".to_owned(), "the first cell under the first column")?;
+    be::eq!(&cell_text(&cells, &txn, second_col)?, &"b".to_owned(), "the second cell under the second column")?;
+    let colors = map_at(top, &txn, "colors")?;
+    let painted: Vec<(String, String)> = colors
+        .iter(&txn)
+        .map(|(col, value)| {
+            let colour = match value {
+                Out::Any(Any::String(held)) => held.to_string(),
+                other => format!("{other:?}"),
+            };
+            (col.to_string(), colour)
+        })
+        .collect();
+    be::eq!(&painted, &vec![(second_col.clone(), "green_bg".to_owned())], "only the second cell is coloured")?;
+
+    be::sure!(bottom.get(&txn, "color").is_none(), "the second row has no colour")?;
+    let cells = map_at(bottom, &txn, "cells")?;
+    be::eq!(&cell_text(&cells, &txn, first_col)?, &"c".to_owned(), "the second row's first cell")?;
+    be::eq!(&cell_text(&cells, &txn, second_col)?, &String::new(), "the second row's empty cell is a text")?;
+    let colors = map_at(bottom, &txn, "colors")?;
+    be::sure!(colors.len(&txn) == 0, "the second row's colours are present and empty")?;
+
+    let ids = [first_col, second_col, first_row, second_row];
+    for id in ids {
+        let shaped = id.len() == 10 && id.chars().all(|c| c.is_ascii_alphanumeric());
+        be::sure!(shaped, "every row and column id is 10 base62 characters")?;
+    }
+    let distinct: std::collections::HashSet<&String> = ids.into_iter().collect();
+    be::sure!(distinct.len() == 4, "the four ids are distinct")?;
     Ok(())
 }
 

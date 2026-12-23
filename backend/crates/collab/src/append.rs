@@ -3,12 +3,13 @@
 //! lands after the greatest valid order key the page holds — deleted blocks included, so a block an undo
 //! brings back never lands among the new ones — keyed after its neighbour plus a random tail, chained, so two
 //! writers appending at once draw different keys; fresh ids, and `pos`, `type`, `indent` and `html` as the
-//! editor and the seed write them. The lone empty paragraph gives way (offidia's `moveBlocksToPage`), the
-//! title is written only into an empty one, nothing to write writes nothing, and the client's limit on one
-//! edit binds, since these are the client's bytes.
+//! editor and the seed write them; a table's grid with fresh row and column ids (D-031). The lone empty
+//! paragraph gives way (offidia's `moveBlocksToPage`), the title is written only into an empty one, nothing to
+//! write writes nothing, and the client's limit on one edit binds, since these are the client's bytes.
 
 use erris::prelude::*;
 use model::position::key_between;
+use std::collections::HashSet;
 use uuid::Uuid;
 use yrs::updates::decoder::Decode;
 use yrs::{
@@ -25,6 +26,7 @@ use yrs::{
     Text,
     TextPrelim,
     Transact,
+    TransactionMut,
     Update,
 };
 
@@ -40,6 +42,48 @@ pub struct NewBlock {
     /// The other fields (`checked`, `open`, `toggle`, `lang`, `wrap`, `icon`, `color`, `src`, `name`, `size`,
     /// `width`, `align`, `page`), each at most once; never `pos`, `type`, `indent`, `html` or `deleted`.
     pub fields: Vec<(String, Field)>,
+    /// A `table` block's grid; `None` for every other type: the caller has checked both.
+    pub table: Option<NewTable>,
+}
+
+/// A simple table's grid to write (D-031): its columns and rows in order, as the editor shows them.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NewTable {
+    /// The first row is a header.
+    pub hrow: bool,
+    /// The first column is a header.
+    pub hcol: bool,
+    /// The columns, left to right.
+    pub cols: Vec<NewColumn>,
+    /// The rows, top to bottom; the caller has checked each holds one cell per column.
+    pub rows: Vec<NewRow>,
+}
+
+/// One column: its width in px and its colour, each when set; the caller has checked both.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NewColumn {
+    /// Its width in px, 60 to 1200; `None` is automatic.
+    pub width: Option<f64>,
+    /// Its colour, one of the editor's names.
+    pub color: Option<String>,
+}
+
+/// One row: its colour, and its cells in the columns' order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NewRow {
+    /// Its colour, one of the editor's names.
+    pub color: Option<String>,
+    /// Its cells, one per column, in the columns' order.
+    pub cells: Vec<NewCell>,
+}
+
+/// One cell: its stored inline HTML and its own colour.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NewCell {
+    /// The cell's text as stored: inline HTML.
+    pub html: String,
+    /// Its own colour, one of the editor's names.
+    pub color: Option<String>,
 }
 
 /// A block field's value as the editor stores one; the server crate names no `yrs` type (it holds `yrs` only for
@@ -73,6 +117,16 @@ const INDENT: &str = "indent";
 const HTML: &str = "html";
 /// The editor's paragraph type: the block that gives way to moved-in blocks when it stands alone and empty.
 const PARAGRAPH: &str = "p";
+/// A table block's keys as the editor names them (`table.ts`): its header flags, its column and row maps, and a
+/// column's width, an entry's colour, a row's cell texts and cell colours.
+const HROW: &str = "hrow";
+const HCOL: &str = "hcol";
+const COLS: &str = "cols";
+const ROWS: &str = "rows";
+const WIDTH: &str = "width";
+const COLOR: &str = "color";
+const CELLS: &str = "cells";
+const COLORS: &str = "colors";
 
 /// The edit that writes `append` into a document holding `current` (a whole state as a Yjs v1 update), as one
 /// Yjs v1 update — `None` when it writes nothing. Refuses a state that does not decode, does not apply, or is left
@@ -180,6 +234,9 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ve
             entry.insert(&mut txn, key.as_str(), value);
         }
         entry.insert(&mut txn, HTML, TextPrelim::new(block.html.as_str()));
+        if let Some(table) = &block.table {
+            write_table(&mut txn, &entry, table)?;
+        }
         written = true;
     }
 
@@ -188,6 +245,93 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ve
         return Ok(None);
     }
     Ok(Some(txn.encode_update_v1()))
+}
+
+/// Writes a table's grid into its fresh block map, in the shape the editor's `writeTable` writes (`table.ts`):
+/// `hrow` / `hcol` only when true; `cols` holding, per column, a fresh id → its `pos` and its `width` and `color`
+/// when set; `rows` holding, per row, a fresh id → its `pos`, its `color` when set, `cells` (every column's id →
+/// the cell's shared text) and `colors` (each coloured cell's column id → its colour; present, possibly empty).
+/// The keys of the columns and of the rows are each chained from the first: a new table, nobody else draws in it.
+fn write_table(txn: &mut TransactionMut, entry: &MapRef, table: &NewTable) -> erris::Result<()> {
+    if table.hrow {
+        entry.insert(txn, HROW, true);
+    }
+    if table.hcol {
+        entry.insert(txn, HCOL, true);
+    }
+    let cols = entry.insert(txn, COLS, MapPrelim::default());
+    let rows = entry.insert(txn, ROWS, MapPrelim::default());
+    let mut taken: HashSet<String> = HashSet::new();
+
+    let mut prev: Option<String> = None;
+    let mut col_ids: Vec<String> = Vec::with_capacity(table.cols.len());
+    for column in &table.cols {
+        let pos = key_between(prev.as_deref(), None)
+            .wrap_report(format_args!("a table's column keys are spent after {prev:?}"))?;
+        let id = fresh_table_id(&mut taken);
+        let held = cols.insert(txn, id.as_str(), MapPrelim::default());
+        held.insert(txn, POS, pos.as_str());
+        if let Some(width) = column.width {
+            held.insert(txn, WIDTH, Any::from(width));
+        }
+        if let Some(color) = &column.color {
+            held.insert(txn, COLOR, color.as_str());
+        }
+        prev = Some(pos);
+        col_ids.push(id);
+    }
+
+    let mut prev: Option<String> = None;
+    for row in &table.rows {
+        let pos = key_between(prev.as_deref(), None)
+            .wrap_report(format_args!("a table's row keys are spent after {prev:?}"))?;
+        let id = fresh_table_id(&mut taken);
+        let held = rows.insert(txn, id.as_str(), MapPrelim::default());
+        held.insert(txn, POS, pos.as_str());
+        if let Some(color) = &row.color {
+            held.insert(txn, COLOR, color.as_str());
+        }
+        let cells = held.insert(txn, CELLS, MapPrelim::default());
+        let colors = held.insert(txn, COLORS, MapPrelim::default());
+        // Every column gets its cell; the caller has checked the row holds one per column, so none reads empty
+        // here but a row shorter than its columns would.
+        for (index, col) in col_ids.iter().enumerate() {
+            let cell = row.cells.get(index);
+            let html = cell.map_or("", |cell| cell.html.as_str());
+            cells.insert(txn, col.as_str(), TextPrelim::new(html));
+            let color = cell.and_then(|cell| cell.color.as_deref());
+            if let Some(color) = color {
+                colors.insert(txn, col.as_str(), color);
+            }
+        }
+        prev = Some(pos);
+    }
+    Ok(())
+}
+
+/// A table id no row or column of this table holds yet: the editor's `uniqueId` (`table.ts`).
+fn fresh_table_id(taken: &mut HashSet<String>) -> String {
+    let mut id = table_id();
+    while taken.contains(&id) {
+        id = table_id();
+    }
+    taken.insert(id.clone());
+    id
+}
+
+/// A fresh id for a table's row or column: 10 base62 characters off a fresh uuid's first ten bytes, as the editor
+/// draws one (`freshTableId`); unique within its table, which is all the editor asks.
+fn table_id() -> String {
+    let fresh = Uuid::new_v4();
+    fresh
+        .as_bytes()
+        .iter()
+        .take(10)
+        .map(|byte| {
+            let index = usize::from(*byte) % 62;
+            BASE62.get(index).map_or('0', |chosen| char::from(*chosen))
+        })
+        .collect()
 }
 
 /// What one entry of the page's `blocks` map holds, read before anything is written.

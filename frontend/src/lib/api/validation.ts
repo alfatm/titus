@@ -62,7 +62,7 @@ export const FavoriteSetPlaceInputSchema = z.object({
 
 /** One block as the editor stores it. */
 export const PageBlockInputSchema = z.object({
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, image, file or page. */
   type: z.string(),
   /** The depth, 0 to 8. */
   indent: z.number().int(),
@@ -82,6 +82,8 @@ export const PageBlockInputSchema = z.object({
   page: UUIDSchema.nullish(),
   size: z.number().nullish(),
   width: z.number().nullish(),
+  /** A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type. */
+  table: z.lazy(() => PageTableInputSchema).nullish(),
 })
 
 /** Blocks to write at the end of a page. */
@@ -160,6 +162,42 @@ export const PageSetPlaceInputSchema = z.object({
   parent_id: UUIDSchema.nullish(),
   /** The sibling to stand behind in the new row; absent means first. It must be a child of the new parent. */
   after_id: UUIDSchema.nullish(),
+})
+
+/** One cell of a table. */
+export const PageTableCellInputSchema = z.object({
+  /** The cell's text as stored: inline HTML. */
+  html: z.string(),
+  /** Its own colour: one of the block colours. */
+  color: z.string().nullish(),
+})
+
+/** One column of a table. */
+export const PageTableColumnInputSchema = z.object({
+  /** Its width in px, 60 to 1200; absent means automatic. */
+  width: z.number().nullish(),
+  /** Its colour: one of the block colours. */
+  color: z.string().nullish(),
+})
+
+/** A simple table's grid, as the editor shows it. */
+export const PageTableInputSchema = z.object({
+  /** The first row is a header. */
+  hrow: z.boolean().nullish(),
+  /** The first column is a header. */
+  hcol: z.boolean().nullish(),
+  /** The columns, left to right: at most 60. */
+  cols: z.array(z.lazy(() => PageTableColumnInputSchema)),
+  /** The rows, top to bottom: at most 1000, each with exactly one cell per column. */
+  rows: z.array(z.lazy(() => PageTableRowInputSchema)),
+})
+
+/** One row of a table. */
+export const PageTableRowInputSchema = z.object({
+  /** Its colour: one of the block colours. */
+  color: z.string().nullish(),
+  /** Its cells, one per column, in the columns' order. */
+  cells: z.array(z.lazy(() => PageTableCellInputSchema)),
 })
 
 /** How to read the page at one edit. */

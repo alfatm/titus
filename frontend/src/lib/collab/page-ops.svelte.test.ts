@@ -95,6 +95,27 @@ describe('livePageOps', () => {
 		expect(await dropped.append(T, blocks)).toEqual({ ok: false, reason: 'failed' });
 	});
 
+	it('append sends a table block’s grid as the editor holds it', async () => {
+		// Mutation caught: the generated schema stripping `table` (the SDL's `PageTableInput` not
+		// regenerated), so *Move to* would land an empty table and remove the source.
+		const table = {
+			hrow: true,
+			cols: [{}, { width: 200 }],
+			rows: [{ cells: [{ html: '<b>a</b>' }, { html: 'b', color: 'red_bg' }] }]
+		};
+		let body = '';
+		const ops = await opsOver(
+			async (_input, init) => {
+				body = String(init?.body);
+				return jsonResponse({ data: { count: 1 } });
+			},
+			'S'
+		);
+		expect(await ops.append(T, [{ type: 'table', indent: 0, html: '', table }])).toEqual({ ok: true, count: 1 });
+		const sent = JSON.parse(body) as { blocks: BlockData[] };
+		expect(sent.blocks[0]?.table).toEqual(table);
+	});
+
 	it('createChild: a new page under the open one, after its last child; a refused create answers null', async () => {
 		// Mutations caught: the page made at the top level or first among its siblings.
 		const O = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a01';

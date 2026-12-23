@@ -195,7 +195,7 @@ pub struct PageAuthor {
 /// One block as the editor stores it.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageBlockInput {
-    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page.
+    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, image, file or page.
     #[serde(rename = "type")]
     pub r#type: String,
     /// The depth, 0 to 8.
@@ -229,6 +229,10 @@ pub struct PageBlockInput {
     pub size: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
+    /// A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<PageTableInput>,
 }
 
 /// Blocks to write at the end of a page.
@@ -388,6 +392,55 @@ pub struct PageSetPlaceInput {
     /// The sibling to stand behind in the new row; absent means first. It must be a child of the new parent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_id: Option<uuid::Uuid>,
+}
+
+/// One cell of a table.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageTableCellInput {
+    /// The cell's text as stored: inline HTML.
+    pub html: String,
+    /// Its own colour: one of the block colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// One column of a table.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageTableColumnInput {
+    /// Its width in px, 60 to 1200; absent means automatic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Its colour: one of the block colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// A simple table's grid, as the editor shows it.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageTableInput {
+    /// The first row is a header.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hrow: Option<bool>,
+    /// The first column is a header.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hcol: Option<bool>,
+    /// The columns, left to right: at most 60.
+    #[validate(nested)]
+    pub cols: Vec<PageTableColumnInput>,
+    /// The rows, top to bottom: at most 1000, each with exactly one cell per column.
+    #[validate(nested)]
+    pub rows: Vec<PageTableRowInput>,
+}
+
+/// One row of a table.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageTableRowInput {
+    /// Its colour: one of the block colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Its cells, one per column, in the columns' order.
+    #[validate(nested)]
+    pub cells: Vec<PageTableCellInput>,
 }
 
 /// One version: a run of consecutive edits of the page.
