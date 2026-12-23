@@ -29,6 +29,8 @@ describe('page icon picker', () => {
 		flushSync();
 		(target.querySelector('[role=radio][aria-label="Red"]') as HTMLButtonElement).click();
 		flushSync();
+		// the icon set loads when the tab first shows
+		await expect.poll(() => target.querySelector('button[aria-label="file-text"]') !== null).toBe(true);
 		(target.querySelector('button[aria-label="file-text"]') as HTMLButtonElement).click();
 		expect(pick).toHaveBeenCalledWith('icon:file-text:red');
 		expect(localStorage.getItem('titus:icon-color')).toBe('red');

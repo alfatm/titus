@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
-import { iconNames, iconValue, loadIcon, parseIcon, searchIcons } from './page-icon';
+import { iconNames, searchIcons } from './icon-index';
+import { iconValue, loadIcon, parseIcon } from './page-icon';
 
 describe('page icon values', () => {
-	it('parses only known icons and colours', () => {
-		// Mutation: accept an unknown name, invalid colour or upper-case spelling.
+	it('parses icon spellings with a known colour', () => {
+		// Mutation: accept an upper-case spelling, a colour outside COLOR_NAMES, or an emoji as an icon.
 		expect(parseIcon('icon:file-text')).toEqual({ name: 'file-text', color: '' });
 		expect(parseIcon('icon:file-text:red')).toEqual({ name: 'file-text', color: 'red' });
-		for (const value of ['icon:File-Text', 'icon:nope-not-an-icon', 'icon:file-text:teal', '🙂']) {
+		for (const value of ['icon:File-Text', 'icon:file-text:teal', 'icon:', '🙂']) {
 			expect(parseIcon(value)).toBeNull();
 		}
 	});
@@ -16,8 +17,8 @@ describe('page icon values', () => {
 		// Mutation: include an empty colour suffix or write values longer than 64 bytes.
 		expect(iconValue('file-text', '')).toBe('icon:file-text');
 		expect(parseIcon(iconValue('file-text', 'red'))).toEqual({ name: 'file-text', color: 'red' });
-		const name = iconNames().reduce((a, b) => a.length >= b.length ? a : b);
-		const color = COLOR_NAMES.reduce((a, b) => a.length >= b.length ? a : b);
+		const name = iconNames().reduce((a, b) => (a.length >= b.length ? a : b));
+		const color = COLOR_NAMES.reduce((a, b) => (a.length >= b.length ? a : b));
 		expect(new TextEncoder().encode(iconValue(name, color)).length).toBeLessThanOrEqual(64);
 	});
 
@@ -30,8 +31,9 @@ describe('page icon values', () => {
 		expect(iconNames()).toEqual([...iconNames()].sort());
 	});
 
-	it('does not load unknown names', async () => {
-		// Mutation: return a component for an unknown icon.
+	it('loads a known icon and not an unknown one', async () => {
+		// Mutation: return a component for an unknown icon, or none for a known one.
 		expect(await loadIcon('nope-not-an-icon')).toBeNull();
+		expect(await loadIcon('file-text')).not.toBeNull();
 	});
 });

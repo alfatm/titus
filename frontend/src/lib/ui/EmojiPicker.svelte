@@ -20,7 +20,7 @@
 	import { EMOJI_CATS, recentEmoji, rememberEmoji, searchEmoji } from './emoji';
 	import { COLOR_NAMES } from '#lib/editor/model/schema';
 	import IconMark from './IconMark.svelte';
-	import { iconValue, searchIcons } from './page-icon';
+	import { iconIndex, iconValue } from './page-icon';
 
 	let { onPick, onRemove, icons = false }: { onPick: (emoji: string) => void; onRemove?: () => void; icons?: boolean } = $props();
 
@@ -35,7 +35,15 @@
 		} catch { return ''; }
 	}
 	let color = $state(readColor());
-	const iconHits = $derived(searchIcons(words, 300));
+	/** The icon set, loaded when the *Icons* tab first shows: it stays out of the main bundle. */
+	let iconSet = $state.raw<Awaited<ReturnType<typeof iconIndex>> | null>(null);
+	$effect(() => {
+		if (tab !== 'icons' || iconSet !== null) return;
+		let alive = true;
+		void iconIndex().then((loaded) => { if (alive) iconSet = loaded; });
+		return () => { alive = false; };
+	});
+	const iconHits = $derived(iconSet === null ? [] : iconSet.searchIcons(words, 300));
 	const colorLabels: Record<string, () => string> = {
 		'': m.color_default, gray: m.color_gray, brown: m.color_brown, orange: m.color_orange,
 		yellow: m.color_yellow, green: m.color_green, blue: m.color_blue, purple: m.color_purple,
