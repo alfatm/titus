@@ -44,12 +44,12 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Key while a keyboard menu is open (slash, link, emoji, colour…) | Menu takes ↑ ↓ Enter Tab Esc first (edit-keys.js:31, ui-menu.js:135-149) | **done** — the open menu takes the keys first (D-016): ↑↓ move, Enter and Tab pick, Esc closes; a composition's keys stand aside |
 | Enter, caret inside a rich block (p, h1-3, bullet, number, todo, toggle, quote, callout) | Selection deleted first; tail (formatting kept) extracted into a new block after this one, same indent; new type = same for bullet/number/todo/toggle, else `p`; caret at new block offset 0; one undo step (edit-keys.js:156-173) | **done** — keys.ts:333-374 |
 | Enter at offset 0 of a block with text (collapsed) | Inserts an empty block **above** (bullet/number/todo keep the type, toggle and others → `p`), same indent; caret stays at start of the current block (edit-keys.js:150-155) | **done** — keys.ts:328-332 |
-| Enter in an empty list row (bullet, number, todo, toggle; `text.trim()==''` and no `<br>`) | Outdent one step if possible, else turn into `p`; caret 0 (edit-keys.js:142-146) | **partial** — keys.ts:310 lacks the "no `<br>`" guard: a row holding only a Shift+Enter break is outdented instead of split |
+| Enter in an empty list row (bullet, number, todo, toggle; `text.trim()==''` and no `<br>`) | Outdent one step if possible, else turn into `p`; caret 0 (edit-keys.js:142-146) | **done** — offidia's "no `<br>`" guard has nothing to guard: the model's sanitiser drops a lone `<br>`, so a list row never holds only a break |
 | Enter in an **open** toggle / toggle heading | Tail becomes its first child: `p` at indent+1 (edit-keys.js:163-165,172) | **done** — keys.ts:348-352 |
 | Enter in a **closed** toggle / toggle heading | New block lands after the hidden subtree at the toggle's indent; toggle list → `toggle`, toggle heading → `p` (edit-keys.js:164,168-171) | **done** — keys.ts:353-359 |
 | Enter while the slash menu is open with no results | Menu closes, Enter then splits (ui-menu.js:146, edit-keys.js:139) | **done** — Enter on an empty menu closes it and falls through to the split |
 | Shift+Enter in a rich block | Soft break. At the end of the text (nothing but an optional ZWSP after the caret, no `<br>` after) it inserts `"\n​"` so the new empty line shows the caret (edit-keys.js:120-136); elsewhere the browser's break | **partial** — browser break only; ZWSP trick deliberately not ported (keys.ts:14-15,306): caret may not show on a new last line |
-| Enter in code | Inserts `\n` + the current line's leading spaces/tabs up to the caret, replacing any selection; scrolls the scroller when the caret is within 24px of its bottom (+48px) (edit-keys.js:117, code-highlight.js:145-165) | **partial** — insert done (keys.ts:463-481); no bottom-edge scroll |
+| Enter in code | Inserts `\n` + the current line's leading spaces/tabs up to the caret, replacing any selection; scrolls the scroller when the caret is within 24px of its bottom (+48px) (edit-keys.js:117, code-highlight.js:145-165) | **done** — the insert, and the scroll by the overshoot + 48px near the bottom |
 | Shift+Enter, Ctrl+Enter or Cmd+Enter in code | New `p` after the block (after the whole subtree of a container), same indent, caret 0 (edit-keys.js:116, edit-block-ops.js:32-38) | **done** — keys.ts:292-298, 215-218 |
 | Enter in an image / file caption | New `p` after the block, caret 0 (edit-keys.js:40) | **done** — keys.ts's `captionKey`; the caption (the block's own shared text, D-026) shows when it has text or after the Caption button. A code caption is L17's |
 | ↑/↓ and Esc in a caption | ↑/↓ cross blocks; Esc selects the block (edit-keys.js:41-42) | **done** — `captionKey` hands ↑↓ to `arrowVertical`, so they cross into and out of it; the caption shows when it has text or after the Caption button (D-026). Esc is offidia's block selection, which v1 has none of |
@@ -79,7 +79,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Typing in a block | Each `input` writes the DOM to the model (sanitised); code re-highlighted live (edit-input.js:28-60) | **done** — Block.svelte:191-244 (no code highlighting: **partial**) |
 | Title: Escape | Blur (edit-keys.js:97) | **done** — Title.svelte:257-260 |
 | Title: Enter (any modifier) | First block an empty rich block → caret there at 0; else new `p` inserted at the top, caret there (edit-keys.js:99-108) | **done** — Title.svelte:231-266 |
-| Title: ↓ on the title's last visual line | No blocks → as Enter; else caret into the first block's editable at the same x (`focusAtX`) (edit-keys.js:99,109-110) | **partial** — Title.svelte:269-277 needs the caret at the text end (not "last line") and lands at offset 0, not at x |
+| Title: ↓ on the title's last visual line | No blocks → as Enter; else caret into the first block's editable at the same x (`focusAtX`) (edit-keys.js:99,109-110) | **done** — from the last visual line into the first editable block at the same x; no block → as Enter |
 | Title typing / newline | `plaintext-only`; newline stored as space; no format toolbar on the title (edit-input.js:18, ui-format-toolbar.js:49) | **done** — Title.svelte:294-301 |
 | Title paste | Plain text, every `\s*\n\s*` collapsed to one space (import-html-blocks.js:343-350) | **done** — Title.svelte prevents the default and `insertText`s the plain text with every `\s*\n\s*` run collapsed to one space |
 | Database page title: Enter | Blur (edit-keys.js:98) | **n/a** |
@@ -103,10 +103,10 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | ↑/↓, no modifier, caret on the first/last visual line (within half a line height; unmeasurable = edge) | Caret to the editable above/below (title included; dividers, images, hidden toggle children skipped), at the same x on its last/first line via `caretPositionFromPoint`/`caretRangeFromPoint`; fallback end/0; `scrollIntoView({block:'nearest'})` (edit-keys.js:244-253, core-caret.js:69-101) | **done** — arrows.ts:301-402 |
 | ↑/↓ with the slash menu open | Moves the menu's active row (wraps) (edit-keys.js:245, ui-menu.js:144-145) | **done** — ↑↓ move the open menu's active row and wrap |
 | ←/→, collapsed caret at offset 0 / at text end | Caret to the end of the previous / start of the next editable (edit-keys.js:254-262) | **done** — arrows.ts:410-429 |
-| Shift+↑ at text start / Shift+↓ at text end | Block selection from this block to the visible neighbour (or itself at the page edge) (edit-keys.js:51-59) | **missing** |
+| Shift+↑ at text start / Shift+↓ at text end | Block selection from this block to the visible neighbour (or itself at the page edge) (edit-keys.js:51-59) | **done** |
 | Shift+↑/↓ with blocks selected | Extends the selection from its anchor (select-blocks.js:133-135) | **done** — PageEditor.svelte:429-448 (`selectionKeydown`, arrow case, `selection.range`) |
 | ↑/↓ with blocks selected | Selects the single block above the first / below the last selected (select-blocks.js:136-139) | **done** — PageEditor.svelte:429-448 (`selectionKeydown`, arrow case, `selection.select`) |
-| Caret placed by the editor (`setCaret`) | Focus with `preventScroll`, then `scrollIntoView({block:'nearest'})` only when the editable is within 40px of the scroller's top/bottom (core-caret.js:37-48) | **partial** — caret.ts:44-56 never scrolls (the arrows scroll themselves) |
+| Caret placed by the editor (`setCaret`) | Focus with `preventScroll`, then `scrollIntoView({block:'nearest'})` only when the editable is within 40px of the scroller's top/bottom (core-caret.js:37-48) | **done** — scrolls to the nearest edge only within 40px of the scroller's top or bottom |
 | ↑/↓, ←/→ in a table cell | Cell above/below, or out of the table to the neighbouring editable; ←/→ as `arrowLR`; Shift at the text edge starts a cell-range selection (block-table.js:344-358) | **n/a** |
 | Home / End / PageUp / PageDown | No handler: browser default inside the editable | **done** — none either |
 | Ctrl+[ / Ctrl+] | Back / forward in the visit history (shortcuts.js:23) | **done** — Shell.svelte; the browser's own history rather than offidia's own NAV stack |
@@ -203,7 +203,7 @@ shortcut are the "shortcut text" (Mac shows ⌘⌥⇧ for Ctrl/Alt/Shift, shortc
 | Gutter look | Two 22×24 buttons, colour `--faint`, radius 4; hover: bg `--hover`, colour `--muted`; `+` cursor pointer, `⋮⋮` cursor grab, `touch-action:none`; during drag the handle keeps the hover look (`.gutter.active`) (gutter-select.css:2-6); fades in .14s only when it was hidden (motion.css:104); colour/bg transition .12s (motion.css:117) | **done** |
 | Gutter tooltips (native `title`) | `+`: "Click: add a block below\nAlt+click: add above"; `⋮⋮`: "Drag to move\nClick to open menu" (view-shell.js:44-45) | **done** |
 | Click `+` | See §5 (new `/` block, slash menu); mousedown prevented; clears block selection (ui-gutter.js:86-98) | **done** |
-| Drag starting on `+` | Rubber-band selection instead (select-blocks.js:220-224) | **missing** |
+| Drag starting on `+` | Rubber-band selection instead (select-blocks.js:220-224) | **done** — a 4px move starts the rubber band |
 | Press and release `⋮⋮` without moving 4px | Selects the block (unless it is already in the selection) and opens the block menu under the handle (drag-blocks.js:23,31-34) | **done** |
 | Press `⋮⋮` and move ≥ 4px | Block drag (§9) | **done** — inside the page; onto a sidebar page missing |
 
@@ -336,7 +336,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Structural change | One step each (core-state.js:81-91) | **done** — undo.ts:81-96 |
 | Ctrl/Cmd+Z; Ctrl/Cmd+Shift+Z or Ctrl+Y | Undo; redo — in edit mode, anywhere except an `<input>`; native `historyUndo/Redo` intercepted (events.js:20-25,57-61) | **done** — PageEditor.svelte:124-159 |
 | Restore | Whole-document snapshot: an undo on another page navigates back to that page; the caret comes back, else the block selection (core-state.js:92-106) | **partial** — per-page per-person undo; no cross-page navigation, no selection restore |
-| Depth | 200 steps (core-state.js:54) | **partial** — unbounded |
+| Depth | 200 steps (core-state.js:54) | **done** — the oldest step goes past 200 |
 
 ## 14. IME and composition
 
@@ -346,7 +346,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Input during composition | Written to the model; assists (Markdown, inline rules, slash `/`) skipped (edit-input.js:36,43) | **done** — Block.svelte:191-244 |
 | Menus during composition | Slash/link/emoji menus refilled; an empty result does not count as a miss while composing (mention-page.js:41, edit-autoreplace-emoji.js:122) | **partial** — the slash and emoji menus refill mid-composition and the emoji menu counts no miss while composing; the page-link menu does not exist yet |
 | Composition end in code | Re-highlight on the next tick unless a new composition began (events.js:7-15) | **partial** — final read done (Block.svelte:246-251), no highlighting |
-| Page-changing global shortcut while composing | Composition committed by blurring first (shortcuts.js:16-21) | **missing** |
+| Page-changing global shortcut while composing | Composition committed by blurring first (shortcuts.js:16-21) | **done** — Ctrl+P, Ctrl+\, Ctrl+[ and Ctrl+] blur the composing editable first |
 | Composition in the selection sink / Ctrl+/ filter | Sink resets after composition; filter input ignores keys while composing (select-blocks.js:64-65, events.js:51) | **partial** — the Ctrl+/ filter takes no keys mid-composition; the selection sink waits for block selection (§8) |
 
 ## 15. Placeholders, empty page, click below the last block
@@ -358,7 +358,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Empty title | "Untitled" placeholder in both modes (main.css:55) | **done** — Title.svelte:366-370 |
 | Image block without a source | Callout-coloured box "🖼 Add an image — click to choose a file", pointer; click opens the file picker (view-page.js:228-233) | **done** — an empty picture offers *Add an image*, whose click opens the file picker |
 | Page with no blocks in edit mode | One empty `p` is added on render (view-page.js:108) | **not adopted** — two members opening an empty page at once would each add a `p` on render; a click on the empty page area or Enter / ↓ in the title makes the first block |
-| Deleting every block | One empty `p` remains (select-blocks.js:156, edit-block-ops.js:70) | **partial** — Backspace never removes the last block (keys.ts:401); no other delete path yet |
+| Deleting every block | One empty `p` remains (select-blocks.js:156, edit-block-ops.js:70) | **done** — a removal that empties the page inserts one empty `p` in the same step |
 | Click on the page area below the last block (target is the page itself) | Last block an empty unindented `p` → caret there; else a new `p` appended and focused, one step; not after a rubber-band drag (import-html-blocks.js:432-452, select-blocks.js:436-439) | **done** — `PageEditor`'s click rule: the page's own area below the rows enters an empty unindented last `p`, else one `undo.structural` step appends a `p` and focuses it; the band's swallowed click never reaches it, and a read-only page answers nothing |
 
 ## 16. View mode vs edit mode

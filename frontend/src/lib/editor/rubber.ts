@@ -110,7 +110,7 @@ function swallowClick(): void {
  * meets vertically is selected (`keepFocus`: the sink takes the focus on the release). A release before
  * the move is an ordinary click: nothing is selected and a selection standing at the press clears
  * (offidia's `had`, :372). Escape during the drag cancels it — the box goes, the selection clears. */
-export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Element): void {
+export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Element, threshold = 5): void {
 	e.preventDefault();
 	const selection = hooks.selection;
 	const had = selection.active;
@@ -146,7 +146,7 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 		x = ev.clientX;
 		y = ev.clientY;
 		if (box === null) {
-			if (Math.hypot(x - x0, y - y0) < 5) return;
+			if (Math.hypot(x - x0, y - y0) < threshold) return;
 			box = document.createElement('div');
 			box.className = 'rubber';
 			document.body.append(box);

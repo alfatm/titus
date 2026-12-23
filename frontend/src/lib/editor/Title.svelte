@@ -32,7 +32,8 @@
 	import { htmlToText } from './model/sanitize';
 	import { TEXT_TYPES } from './model/schema';
 	import { getEditorNav } from './nav';
-	import { caretAtEnd, caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
+	import { caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
+	import { arrowVertical } from './arrows';
 	import { markText } from './text-marks';
 	import type { TitleDiff } from './model/diff';
 
@@ -103,14 +104,26 @@
 			return;
 		}
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
-		if (event.key === 'ArrowDown' && caretAtEnd(node)) {
-			event.preventDefault();
-			// The first block that shows an editable on screen: a divider or a card is passed over,
-			// and so is anything hidden under a closed toggle. A page with nothing to move into
-			// opens one, exactly as Enter does.
+		if (event.key === 'ArrowDown' && !event.shiftKey) {
+			// the first block that shows an editable: a divider, a card or a row under a closed toggle is passed over
 			const first = model.blocks().find((b) => nav.el(b.id) !== undefined);
-			if (first !== undefined) nav.focus(first.id, 0);
-			else enterPage();
+			if (first !== undefined) {
+				arrowVertical({ ...nav, neighbor: (id, dir) => id === 'title' ? first.id : nav.neighbor(id, dir) }, 'title', node, event);
+			} else {
+				// The page has no target to ask arrowVertical to focus yet.
+				const all = document.createRange();
+				all.selectNodeContents(node);
+				const sel = document.getSelection();
+				const caret = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+				caret?.collapse(true);
+				const cr = caret?.getClientRects()[0];
+				const rects = all.getClientRects();
+				const lh = parseFloat(getComputedStyle(node).lineHeight) || 22;
+				if (!cr || !rects.length || rects[rects.length - 1].bottom - cr.bottom < lh / 2) {
+					event.preventDefault();
+					enterPage();
+				}
+			}
 		}
 	}
 

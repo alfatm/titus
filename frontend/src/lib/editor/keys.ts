@@ -17,7 +17,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
-import { arrowHorizontal, arrowVertical } from './arrows';
+import { arrowHorizontal, arrowVertical, caretRect } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { afterSubtree, planDuplicate, planMove, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
@@ -41,6 +41,7 @@ import type { BlockType, BlockView, NewBlock } from './model/schema';
 import type { EditorNav } from './nav';
 import type { PageUndo, Restore } from './model/undo';
 import { folds, toggleAllPlan } from './toggle-all';
+import { findScroller } from './rubber';
 
 export interface KeyCtx {
 	model: PageModel;
@@ -257,6 +258,21 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 		return false; // every other Ctrl/Meta chord belongs to a later lane
 	}
 	if (mod || event.altKey) return false; // every other Ctrl/Meta/Alt chord belongs to a later lane
+	if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+		const selection = document.getSelection();
+		const sink = ctx.nav.selection;
+		if (selection !== null && selection.rangeCount > 0 && ctx.el.contains(selection.focusNode) && sink !== undefined) {
+			const before = document.createRange();
+			before.selectNodeContents(ctx.el);
+			before.setEnd(selection.focusNode!, selection.focusOffset);
+			const up = event.key === 'ArrowUp';
+			if (before.toString().length === (up ? 0 : (ctx.el.textContent ?? '').length)) {
+				event.preventDefault();
+				sink.range(ctx.id, ctx.nav.neighbor(ctx.id, up ? -1 : 1) ?? ctx.id);
+				return true;
+			}
+		}
+	}
 	// offidia :93 — Escape selects the block under the caret, as Notion does; the open menus took it
 	// first (`menuKeydown` above), and the title answers its own Escape (a blur) in `Title.svelte`.
 	if (event.key === 'Escape') {
@@ -453,6 +469,10 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 		// the current line's own indentation, from the line's start to the caret, spaces and tabs only.
 		event.preventDefault();
 		codeInsert(ctx, '\n', true);
+		const caret = caretRect();
+		const scroller = findScroller(el);
+		const bottom = scroller === document.documentElement ? window.innerHeight : scroller.getBoundingClientRect().bottom;
+		if (caret !== null && caret.bottom > bottom - 24) scroller.scrollTop += caret.bottom - bottom + 48;
 		return true;
 	}
 	if (event.shiftKey) return false; // the browser's line break stands; the ZWSP trick is not ported

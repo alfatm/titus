@@ -173,6 +173,21 @@
 		else openShortcutHelp();
 	}
 
+	let composing: EventTarget | null = null;
+	function onCompositionStart(event: CompositionEvent): void {
+		composing = event.target;
+	}
+	function onCompositionEnd(event: CompositionEvent): void {
+		if (composing === event.target) composing = null;
+	}
+	function commitComposition(event: KeyboardEvent): void {
+		const active = document.activeElement;
+		if ((event.isComposing || event.keyCode === 229 || composing === active) && active instanceof HTMLElement && active.isContentEditable) {
+			active.blur();
+			composing = null;
+		}
+	}
+
 	/**
 	 * offidia's global keys. With Shift the letter is read off the physical key, so a keyboard layout cannot change
 	 * what was pressed. With Alt it must be the plain letter itself: where AltGr arrives as Ctrl+Alt, the same key may
@@ -183,6 +198,7 @@
 		// dialog Ctrl+P would open is prevented, as offidia and Notion do.
 		if (isSearchShortcut(event)) {
 			event.preventDefault();
+			if ((event.key ?? '').toLowerCase() === 'p' || event.code === 'KeyP') commitComposition(event);
 			openSearch();
 			return;
 		}
@@ -191,6 +207,7 @@
 		const key = (event.key ?? '').toLowerCase();
 		if (key === '\\' && !event.altKey) {
 			event.preventDefault();
+			commitComposition(event);
 			toggleSidebar();
 			return;
 		}
@@ -198,11 +215,13 @@
 		// (Notion has the same keys).
 		if (!event.altKey && !event.shiftKey && (event.code === 'BracketLeft' || key === '[')) {
 			event.preventDefault();
+			commitComposition(event);
 			history.back();
 			return;
 		}
 		if (!event.altKey && !event.shiftKey && (event.code === 'BracketRight' || key === ']')) {
 			event.preventDefault();
+			commitComposition(event);
 			history.forward();
 			return;
 		}
@@ -233,7 +252,7 @@
 	}
 </script>
 
-<svelte:window onkeydowncapture={onHelpKey} onkeydown={onWindowKeydown} onpointermove={onPointerMove} onmouseout={onWindowOut} onresize={onResize} />
+<svelte:window onkeydowncapture={onHelpKey} onkeydown={onWindowKeydown} oncompositionstart={onCompositionStart} oncompositionend={onCompositionEnd} onpointermove={onPointerMove} onmouseout={onWindowOut} onresize={onResize} />
 
 <div id="app">
 	<Sidebar hidden={!sidebar.open} />

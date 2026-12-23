@@ -3,6 +3,8 @@
 // text nodes only, and a text node holds entities already decoded). The editor writes and reads every caret
 // through these functions, so the offsets it hands `PageUndo` and the ones it restores are the same kind.
 
+import { findScroller } from './rubber';
+
 /** The plain-text offset of the caret inside `el`: the characters before the selection's start. 0 when the
  * selection is not inside `el` at all (offidia's `caretOffset`, core-caret.js:13-24). */
 export function caretOffset(el: HTMLElement): number {
@@ -38,7 +40,7 @@ function pointAt(el: HTMLElement, offset: number): [Node, number] {
 
 /**
  * Put the caret at the plain-text `offset` in `el`, focusing it (offidia's `setCaret`, core-caret.js:37-48,
- * minus its scroller edge-scroll, which needs the later shell wiring). An offset past the text lands at the
+ * including its scroller edge-scroll). An offset past the text lands at the
  * end — this is where every restored caret is clamped to the new content's length.
  */
 export function setCaret(el: HTMLElement, offset: number): void {
@@ -51,6 +53,12 @@ export function setCaret(el: HTMLElement, offset: number): void {
 	range.collapse(true);
 	sel.removeAllRanges();
 	sel.addRange(range);
+	const scroller = findScroller(el);
+	const box = scroller === document.documentElement
+		? { top: 0, bottom: window.innerHeight }
+		: scroller.getBoundingClientRect();
+	const rect = el.getBoundingClientRect();
+	if (rect.top < box.top + 40 || rect.bottom > box.bottom - 40) el.scrollIntoView({ block: 'nearest' });
 }
 
 /** The collapsed caret inside `el` as a point, undefined for a non-collapsed selection or one whose
