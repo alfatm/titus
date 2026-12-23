@@ -137,6 +137,19 @@ export function planDelete(ctx: ActionCtx, ids: readonly string[]): Plan | null 
 	};
 }
 
+/** Indent (`dir` 1) or outdent (-1) each of `heads` that `model.canShift` allows, in one step (offidia's
+ * `indentSelection`, select-blocks.js:174-178); null when none can move. `then` leaves the caret alone (null). */
+export function planIndent(ctx: ActionCtx, heads: readonly string[], dir: 1 | -1): Plan | null {
+	const moved = heads.filter((id) => ctx.model.canShift(id, dir));
+	if (moved.length === 0) return null;
+	return {
+		run: () => {
+			for (const id of moved) ctx.model.shiftIndent(id, dir);
+		},
+		then: () => null
+	};
+}
+
 /** Copy each block with its subtree right after its own subtree (offidia's `duplicateSelection`); the caret
  * goes to the end of the last copy. */
 export function planDuplicate(ctx: ActionCtx, ids: readonly string[]): Plan | null {
@@ -170,6 +183,42 @@ export function planMove(ctx: ActionCtx, id: string, dir: 1 | -1, caret: number 
 			if (caret === null) return null;
 			return { key: id, at: caret };
 		}
+	};
+}
+
+/** Move the selection's blocks one row up or down (offidia's `moveSelection` → `moveChunk`,
+ * edit-block-ops.js:76-89): only when the covered rows form ONE contiguous run of the page; the run goes
+ * above the previous sibling's whole subtree or below the next one's, as `moveChunk` does, in ONE
+ * `model.move` transaction inside the step; null at the page's edge or for a selection that is not one run
+ * (offidia's `ranges.length === 1` check). One head alone is `planMove(ctx, head, dir, null)`. `then` leaves
+ * the caret alone. */
+export function planMoveRange(ctx: ActionCtx, heads: readonly string[], dir: 1 | -1): Plan | null {
+	if (heads.length === 0) return null;
+	if (heads.length === 1) return planMove(ctx, heads[0], dir, null);
+	const order = ctx.model.blocks();
+	const i = ctx.model.index(heads[0]);
+	const k = ctx.model.index(heads[heads.length - 1]);
+	// one run: the covered rows stand side by side, no row of the page between them
+	if (i < 0 || k < 0 || k - i + 1 !== members(ctx.model, heads).length) return null;
+	const ids = members(ctx.model, heads);
+	const ind = order[i].indent;
+	let at: { before?: string };
+	if (dir < 0) {
+		// the row above: the nearest preceding block at the run's depth or shallower (as `canMoveBy`)
+		let j = i - 1;
+		while (j >= 0 && order[j].indent > ind) j--;
+		if (j < 0) return null;
+		at = { before: order[j].id };
+	} else {
+		// below the next block's whole subtree (as `moveBy`); at the page's end nothing moves
+		const end = ctx.model.subtreeEnd(heads[heads.length - 1]);
+		if (end >= order.length) return null;
+		const nEnd = ctx.model.subtreeEnd(order[end].id);
+		at = nEnd < order.length ? { before: order[nEnd].id } : {};
+	}
+	return {
+		run: () => ctx.model.move(ids, at),
+		then: () => null
 	};
 }
 

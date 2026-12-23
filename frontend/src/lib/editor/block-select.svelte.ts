@@ -7,6 +7,7 @@
 // focuses it and selects its single space (offidia's `focusSink`, :45-54), and `clear()` lets it go
 // when it holds the focus.
 
+import { closeMenu } from '#lib/ui/menu-state.svelte';
 import { bar } from './format-bar.svelte';
 import { heads as selHeads, members } from './block-actions';
 import type { PageModel } from './model/page';
@@ -43,8 +44,10 @@ export class BlockSelection {
 	}
 
 	/** Select `ids` (ids no longer in the page dropped; none left = clear): anchor and focus default to
-	 * the first and last. Hides the format bar, puts the focus on the sink unless `keepFocus`, and
-	 * scrolls the focus row into view (offidia's `selectBlocks`, :70-81). */
+	 * the first and last. Hides the format bar and closes the open menu (offidia's `closeSlash`,
+	 * select-blocks.js:73 — the slash and emoji menus take the block's inputs, and the sink is not the
+	 * block), puts the focus on the sink unless `keepFocus`, and scrolls the focus row into view
+	 * (offidia's `selectBlocks`, :70-81). */
 	select(ids: readonly string[], opts: { anchor?: string; focus?: string; keepFocus?: boolean } = {}): void {
 		const live = ids.filter((id) => this.model.block(id) !== undefined);
 		if (live.length === 0) {
@@ -52,6 +55,7 @@ export class BlockSelection {
 			return;
 		}
 		bar.clear();
+		closeMenu();
 		this.ids = live;
 		this.anchor =
 			opts.anchor !== undefined && this.model.block(opts.anchor) !== undefined ? opts.anchor : live[0];
@@ -76,6 +80,14 @@ export class BlockSelection {
 	/** Select every visible row (offidia's `selectAllBlocks`, :88). */
 	all(): void {
 		this.select(this.visible());
+	}
+
+	/** Add `id` to the selection or take it out when it stands in (offidia's toggle click,
+	 * select-blocks.js:227-233): the focus goes to the toggled block while it stands in, and a selection
+	 * left empty clears (`select`'s own rule). */
+	toggle(id: string): void {
+		const ids = this.ids.includes(id) ? this.ids.filter((one) => one !== id) : [...this.ids, id];
+		this.select(ids, { focus: ids.includes(id) ? id : undefined });
 	}
 
 	/** Clear; the sink loses the focus if it holds it (offidia's `clearBlockSel`, :89-95). */

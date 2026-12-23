@@ -10,6 +10,7 @@ import { planPaint, planTurn, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx, Plan } from './block-actions';
 import { actionRows, currentKind, turnRows } from './block-menu';
 import type { ActionRow } from './block-menu';
+import type { BlockSelection } from './block-select.svelte';
 import { colorSection } from './color';
 import type { KeyCtx } from './keys';
 import { mediaRows, mediaTitle } from './media/menu-rows';
@@ -84,6 +85,25 @@ export function openBlockCommand(ctx: KeyCtx): void {
 			// The caret goes back where it was (ui-block-command.js:44-49); a picked row's action then
 			// runs and puts it where its plan says.
 			if (before !== null && 'caret' in before) nav.focus(before.caret.id, before.caret.offset);
+		}
+	});
+}
+
+/** Ctrl+/ while a block selection stands: the command over `sel.heads()`, placed under the row the focus
+ * stands on (`row`, the selection's focus row); the selection is kept at the undo point, and on close the
+ * sink takes the focus back while the selection still stands. A picked row's action then runs in a
+ * microtask and puts the caret where its plan says. */
+export function openSelectionCommand(ctx: ActionCtx, sel: BlockSelection, row: HTMLElement | null): void {
+	const before: Restore = { selection: [...sel.ids] };
+	const sections = blockCommandSections(ctx, sel.heads(), ctx.nav.pageId, before);
+	openFilterMenu({
+		under: row?.getBoundingClientRect() ?? new DOMRect(),
+		placeholder: m.block_command_placeholder(),
+		label: m.block_command_label(),
+		entries: (query) => slashMenu(query, sections),
+		closeKey: isCommandKey,
+		onClose: () => {
+			if (sel.active) sel.select(sel.ids);
 		}
 	});
 }
