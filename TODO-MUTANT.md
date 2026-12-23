@@ -4,6 +4,12 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
+- backend/crates/journal/src/append_in_db_tests.rs › an_edit_in_the_callers_transaction_stands_only_with_its_commit: commit independently or write the version or title outside the caller's transaction.
+- backend/crates/journal/src/append_in_db_tests.rs › append_runs_the_same_statements_in_its_own_transaction: fail to commit or number differently from append_in.
+- backend/crates/pages/src/copy_db_tests.rs › the_subtree_lists_the_standing_pages_parents_first: include a trashed subtree or list a child before its parent.
+- backend/crates/pages/src/copy_db_tests.rs › the_copies_land_after_the_original_and_stand_only_with_the_commit: place first or last, ignore a trashed sibling's seat, commit independently, or use the original's creator.
+- backend/crates/pages/src/copy_db_tests.rs › a_trashed_original_is_refused_and_nothing_is_placed: copy a page trashed after the subtree read.
+
 - frontend/src/lib/ui/page-icon.test.ts › parses only known icons and colours: accept unknown names, invalid colours or upper-case names.
 - frontend/src/lib/ui/page-icon.test.ts › round trips values within the document limit: add an empty colour suffix or exceed 64 bytes.
 - frontend/src/lib/ui/page-icon.test.ts › searches word prefixes, featured first, with a limit: omit ordering, word-prefix matching or the limit.
