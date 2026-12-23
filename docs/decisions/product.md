@@ -353,3 +353,29 @@ the history (the copy would list others' edits, and sealed objects cannot join a
 the pages in the trash (pages nobody sees would come back, or fill the trash with entries nobody made); copying
 the page alone, as offidia's code does (the copy's sub-page blocks would open the original's sub-pages, so editing
 "the copy" edits the original); copying the assets' bytes (the same bytes are the same asset).
+
+## D-0XX. A page tells who edited it last, as the search index last read it (2026-12-24)
+
+**Problem:** offidia shows under a page's title when it was last edited and by whom. Titus's tree tells when, as
+the search index last read the page's history (D-018); nothing tells who.
+
+**Decision:** The page names the author of the very edit whose time it tells: the edit the index last read, or its
+creator while the index has read none. A sealed run of edits keeps its last edit's author beside its time, so the
+edit is named whether it is sealed or not.
+
+| What | Behaviour |
+|---|---|
+| Who | the author of the page's last edit as the index read it — a few seconds behind typing |
+| No edit read yet | the page's creator |
+| An edit by the server (a restore, blocks moved in) | the member it was made for |
+| After a rebuild of the index | every page named again from its history |
+
+**Why:** one reading gives the time and the person together, so the two can never disagree; the index already
+reads the head edit after typing pauses, so naming its author costs no write on the edit's own path. The cost: the
+name is as late as the time, seconds behind; a page edited by two people within those seconds names the one whose
+edit the index read.
+
+**Rejected:** a column on the page written with every edit (a write on the tree's row for every keystroke stored);
+reading the journal's head for every page on every tree answer (a lookup per page per answer, and a sealed head
+would mean reading its object); naming everyone who edited the newest version (the history panel shows that; the
+line under the title is one person, as in offidia and Notion).
