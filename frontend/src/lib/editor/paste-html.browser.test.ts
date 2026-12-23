@@ -1,0 +1,249 @@
+/**
+ * The paste of HTML from other apps in real Chromium: `htmlToBlocks` and `readPaste` as pure reads over
+ * a DOMParser, and the paste rule of `Block.svelte` driven with a `text/html` clipboard — a heading and
+ * a list becoming blocks in one undo step, a lone bold word going inline, a code editor's HTML read as
+ * its plain text. `DOMParser`, a `ClipboardEvent` and a `DataTransfer` exist only in a browser, which
+ * is why this file runs in the `browser` project. Each test names the mutation it would catch.
+ */
+
+import { userEvent } from 'vitest/browser';
+import { describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+
+import '../../app.css';
+import { caretState, focusAt, setup, shape, type Editor } from './editor-test-utils';
+import { htmlToBlocks, readPaste } from './paste-html';
+import type { NewBlock } from './model/schema';
+
+/** A clipboard holding HTML, as a web page, Google Docs, Word or Notion writes it. */
+function htmlDt(html: string, plain = ''): DataTransfer {
+	const dt = new DataTransfer();
+	dt.setData('text/html', html);
+	if (plain !== '') dt.setData('text/plain', plain);
+	return dt;
+}
+
+/** A clipboard event dispatched on `el`, coming back so the test can read whether it was prevented. */
+function fire(el: HTMLElement, dt: DataTransfer): ClipboardEvent {
+	const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+	el.dispatchEvent(event);
+	return event;
+}
+
+/** The live block whose text is `html`, for reaching the ids a paste gave out. */
+function idOf(ed: Editor, html: string): string {
+	const b = ed.model.blocks().find((one) => (one.html ?? one.text ?? '') === html);
+	if (b === undefined) throw new Error(`no block ${html}`);
+	return b.id;
+}
+
+/** Parsed blocks as `(type, text, indent)` triples, the way `shape` reads the page. */
+function flat(blocks: readonly NewBlock[]): Array<[string, string, number]> {
+	return blocks.map((b): [string, string, number] => [b.type, b.html ?? b.text ?? '', b.indent ?? 0]);
+}
+
+describe('reading another app’s HTML into blocks', () => {
+	it('turns h1–h6 into h1–h3: a heading keeps its level down to three and its inline text', async () => {
+		// Mutation caught: the level clamp dropped (`<h4>`+ pasting as h4, a type Titus has not) or a
+		// heading read as a paragraph.
+		expect(
+			flat(htmlToBlocks('<h1>One</h1><h3>Three</h3><h4>Four</h4><h5>Five</h5><h6>Six</h6>'))
+		).toEqual([
+			['h1', 'One', 0],
+			['h3', 'Three', 0],
+			['h3', 'Four', 0],
+			['h3', 'Five', 0],
+			['h3', 'Six', 0]
+		]);
+	});
+
+	it('nests a ul inside a ul one indent deep, items and marks of the outer list intact', async () => {
+		// Mutation caught: the nested list read at the same depth (a flat list), or the item’s own text
+		// dropped in favour of the list inside it.
+		expect(flat(htmlToBlocks('<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>'))).toEqual([
+			['bullet', 'a', 0],
+			['bullet', 'b', 1],
+			['bullet', 'c', 0]
+		]);
+		expect(flat(htmlToBlocks('<ol><li>one</li><li>two</li></ol>'))).toEqual([
+			['number', 'one', 0],
+			['number', 'two', 0]
+		]);
+	});
+
+	it('makes a checked checkbox list item a checked todo, an unchecked one an unchecked todo', async () => {
+		// Mutation caught: the checkbox never found (a to-do pasting as a bullet, its tick lost); the
+		// checked state read as false.
+		const done = htmlToBlocks('<ul><li><input type="checkbox" checked>done</li><li><input type="checkbox">more</li></ul>');
+		expect(flat(done)).toEqual([
+			['todo', 'done', 0],
+			['todo', 'more', 0]
+		]);
+		expect((done[0] as NewBlock).checked).toBe(true);
+		expect((done[1] as NewBlock).checked).toBeUndefined();
+	});
+
+	it('reads a blockquote as a quote and an aside as a callout, a leading emoji become the icon', async () => {
+		// Mutation caught: the quote read as a plain paragraph; the callout’s leading emoji left in the
+		// text instead of the `icon` field.
+		expect(flat(htmlToBlocks('<blockquote>quoted</blockquote>'))).toEqual([['quote', 'quoted', 0]]);
+		const callout = htmlToBlocks('<aside>💡 mind this</aside>');
+		expect(flat(callout)).toEqual([['callout', 'mind this', 0]]);
+		expect((callout[0] as NewBlock).icon).toBe('💡');
+	});
+
+	it('maps a pre and a language- class onto a code block’s text and a known language, an unknown one onto none', async () => {
+		// Mutation caught: the alias table dropped (`language-ts` pasting without `typescript`); an
+		// unknown language stored as a `lang` Titus has not; the code’s text read as inline HTML.
+		const blocks = htmlToBlocks(
+			'<pre><code class="language-ts">let a = 1</code></pre><pre><code class="language-klingon">qap</code></pre>'
+		);
+		expect(flat(blocks)).toEqual([
+			['code', 'let a = 1', 0],
+			['code', 'qap', 0]
+		]);
+		expect((blocks[0] as NewBlock).lang).toBe('typescript');
+		expect((blocks[1] as NewBlock).lang).toBeUndefined();
+	});
+
+	it('turns an hr into a divider and an https img into an image, a data: img into nothing at all', async () => {
+		// Mutation caught: the divider never made; a `data:` image pasted with an unreadable `src`
+		// instead of dropped whole.
+		expect(
+			flat(htmlToBlocks('<hr><img src="https://example.com/a.png"><img src="data:image/png;base64,AAAA">'))
+		).toEqual([['divider', '', 0], ['image', '', 0]]);
+	});
+
+	it('lets no script run and no handler survive the parse', async () => {
+		// Mutation caught: the HTML parsed into the live page (the script ran, the `onclick` stayed);
+		// `SKIP_TAGS` dropped so a `<script>`’s text landed in a block.
+		const blocks = htmlToBlocks(
+			'<script>window.__cp3_evil = 1</script><p onclick="window.__cp3_evil = 2">safe</p>'
+		);
+		expect(flat(blocks)).toEqual([['p', 'safe', 0]]);
+		expect((window as unknown as Record<string, unknown>).__cp3_evil).toBeUndefined();
+		expect(JSON.stringify(blocks)).not.toContain('onclick');
+	});
+
+	it('refuses a javascript: link to its text, and keeps a web link through safeHref', async () => {
+		// Mutation caught: `safeHref` skipped (the `javascript:` address standing in an `<a href>`).
+		expect(flat(htmlToBlocks('<p>see <a href="javascript:alert(1)">click</a> here</p>'))).toEqual([
+			['p', 'see click here', 0]
+		]);
+		expect(flat(htmlToBlocks('<p><a href="https://example.com">x</a></p>'))).toEqual([
+			['p', '<a href="https://example.com">x</a>', 0]
+		]);
+	});
+
+	it('does not let a Google Docs bold wrapper bold everything it stands over', async () => {
+		// Mutation caught: the `font-weight` read dropped, so `<b style="font-weight: normal">` — the
+		// shell Google Docs puts around a copy — bolded its whole content.
+		expect(flat(htmlToBlocks('<p><b style="font-weight: normal">plain</b> text</p>'))).toEqual([
+			['p', 'plain text', 0]
+		]);
+		expect(
+			flat(htmlToBlocks('<b id="docs-internal-guid-1" style="font-weight: normal"><p>deep</p></b>'))
+		).toEqual([['p', 'deep', 0]]);
+	});
+
+	it('lifts a colour span over a whole paragraph and a coloured block onto the block’s colour', async () => {
+		// Mutation caught: the palette lookup dropped (a Notion-red paragraph pasting uncoloured); the
+		// background colour read as a text one.
+		const fg = htmlToBlocks('<span style="color: rgb(212, 76, 71)">all red</span>');
+		expect(flat(fg)).toEqual([['p', 'all red', 0]]);
+		expect((fg[0] as NewBlock).color).toBe('red');
+		const bg = htmlToBlocks('<p style="background-color:#fdebec">on red ground</p>');
+		expect((bg[0] as NewBlock).color).toBe('red_bg');
+		// black text is no palette colour: it drops rather than naming a near one
+		expect(htmlToBlocks('<span style="color:#000000">ink</span>')[0]?.color).toBeUndefined();
+	});
+
+	it('reads a DataTransfer the offidia way: HTML first, then plain text, then nothing', async () => {
+		// Mutation caught: the plain text winning over the HTML (a rich clipboard pasting as Markdown);
+		// an empty clipboard answering text rather than null.
+		const rich = htmlDt('<h2>H</h2>', 'H');
+		const r = readPaste(rich);
+		expect(r !== null && 'blocks' in r ? flat(r.blocks) : null).toEqual([['h2', 'H', 0]]);
+		expect(readPaste(htmlDt('', 'just text'))).toEqual({ text: 'just text' });
+		const dt = new DataTransfer();
+		expect(readPaste(dt)).toBeNull();
+	});
+});
+
+describe('pasting another app’s HTML at the caret', () => {
+	it('a heading and a list into an empty paragraph become those blocks in one Ctrl+Z step', async () => {
+		// Mutation caught: the HTML clipboard ignored (everything landing in one paragraph); the paste
+		// split into per-block steps (one Ctrl+Z taking back one row); the caret stranded in the old
+		// empty block.
+		const ed = setup((model) => {
+			const [x] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+			model.insert({ after: x }, [{ type: 'p', html: 'after', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const empty = ed.model.blocks()[0];
+		if (empty === undefined) throw new Error('no empty block');
+		await focusAt(user, ed.txt(empty.id), 0);
+		const event = fire(ed.txt(empty.id), htmlDt('<h2>Head</h2><ul><li>one</li><li>two</li></ul>'));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([
+			['h2', 'Head', 0],
+			['bullet', 'one', 0],
+			['bullet', 'two', 0],
+			['p', 'after', 0]
+		]);
+		expect(caretState()).toEqual([idOf(ed, 'two'), 3]);
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(shape(ed.model)).toEqual([['p', '', 0], ['p', 'after', 0]]));
+		expect(caretState()).toEqual([empty.id, 0]);
+	});
+
+	it('one bold word pasted mid-text goes inline at the caret with its <b>', async () => {
+		// Mutation caught: a one-paragraph HTML clipboard splitting the block instead of inserting at the
+		// caret; the mark stripped on the way in.
+		const ed = setup((model) => {
+			model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const a = ed.model.blocks()[0];
+		if (a === undefined) throw new Error('no block');
+		await focusAt(user, ed.txt(a.id), 2);
+		const event = fire(ed.txt(a.id), htmlDt('<b>XY</b>'));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'ab<b>XY</b>cd', 0]]);
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(shape(ed.model)).toEqual([['p', 'abcd', 0]]));
+	});
+
+	it('a VS Code-like clipboard (white-space: pre spans, no block tags) pastes as its plain text', async () => {
+		// Mutation caught: `fromCodeEditor` dropped — the painted spans read as one paragraph of both
+		// lines (their breaks as `<br>`) instead of the plain text’s one block per line.
+		const ed = setup((model) => {
+			const [x] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+			model.insert({ after: x }, [{ type: 'p', html: 'after', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const empty = ed.model.blocks()[0];
+		if (empty === undefined) throw new Error('no empty block');
+		await focusAt(user, ed.txt(empty.id), 0);
+		const span = 'font-family: Consolas; white-space: pre;';
+		const event = fire(
+			ed.txt(empty.id),
+			htmlDt(
+				`<div><span style="${span}">let x = 1;</span><br><span style="${span}">let y = 2;</span></div>`,
+				'let x = 1;\nlet y = 2;'
+			)
+		);
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([
+			['p', 'let x = 1;', 0],
+			['p', 'let y = 2;', 0],
+			['p', 'after', 0]
+		]);
+	});
+});
