@@ -56,14 +56,14 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Backspace at the very start (collapsed, offset 0, no `<br>` before) of a non-`p` rich block | Turns it into `p`, text and indent kept, caret 0 (edit-keys.js:192,200) | **done** — keys.ts:389-392 |
 | Backspace at start of an indented `p` | Outdents it and its subtree (edit-keys.js:201) | **done** — keys.ts:393-396 |
 | Backspace at start of the first visible block | Empty and the page has >1 block → block deleted, caret to title end; otherwise caret to title end (edit-keys.js:202-207) | **done** — keys.ts:397-404 |
-| Backspace at start, previous block is a registered kind (table, equation, columns, toc, breadcrumb…) | Selects the previous block (a second Backspace deletes it); if the current block is empty, childless and not the last one it is deleted first (edit-keys.js:209-213) | **n/a** — no such kinds, no block selection |
+| Backspace at start, previous block is a registered kind (table, equation, columns, toc, breadcrumb…) | Selects the previous block (a second Backspace deletes it); if the current block is empty, childless and not the last one it is deleted first (edit-keys.js:209-213) | **done** for a table — selected first, an empty childless row going before it; Titus has no other registered kind |
 | Backspace at start, previous is non-text non-code (divider, image, file, page link, media, database) | Deletes the previous block, caret stays at 0 (edit-keys.js:214) | **done** — keys.ts:407-411 |
 | Backspace at start, previous is code | Current empty → current deleted, caret to code end; else caret moves to code end, nothing merges (edit-keys.js:216-220) | **done** — keys.ts:412-418 |
 | Backspace at start, previous is rich | Merge: previous html += current html, current removed (its children keep their indent), caret at the previous text's old length (edit-keys.js:221-222) | **done** — keys.ts:419-428 |
 | Backspace at offset 0 in code | Empty code → `p`; code with text → browser (nothing) (edit-keys.js:193-198) | **done** — keys.ts:381-386 |
 | Backspace right after an auto-replace (same editable, page unchanged, caret unmoved) | Undoes the replacement, restoring the typed characters (edit-keys.js:85, edit-autoreplace-emoji.js:42-49) | **done** — assist.ts:179-193, keys.ts:179-187 |
 | Delete at the very end (nothing after but an optional lone ZWSP), not code | A `<br>` right after the caret → that break removed (edit-keys.js:228-229); next visible block rich → its text appended, it is removed, caret unmoved (:236); non-text non-code → next removed (:235); code → prevented, nothing (:235) | **done** — keys.ts:431-454 (break case left to the browser, same result) |
-| Delete at end, next is a registered kind | Selects the next block (edit-keys.js:234) | **n/a** |
+| Delete at end, next is a registered kind | Selects the next block (edit-keys.js:234) | **done** for a table — selected, the text kept; Titus has no other registered kind |
 | Delete inside code | Browser default (edit-keys.js:227) | **done** — keys.ts:435 |
 | Ctrl/Cmd+Enter in todo | Toggles `checked`, caret kept at its offset, one step (edit-keys.js:68-72) | **done** — keys.ts:221-226 |
 | Ctrl/Cmd+Enter in toggle / toggle heading | `toggleOpen` → one step, caret moved to the **end** of the toggle text (edit-keys.js:70, view-page.js:281) | **done** — `onCtrlEnter` flips the fold and takes the caret to the text's end |
@@ -93,7 +93,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Tab in code | Inserts two spaces at the caret (replacing a selection); Shift+Tab swallowed, nothing (edit-keys.js:240) | **done** — keys.ts:484-490 |
 | Tab / Shift+Tab with blocks selected | Indents/outdents every selected head that can shift, one step (select-blocks.js:129,174-178) | **done** — PageEditor.svelte:418-427 (`selectionKeydown`, Tab case, via `planIndent`) |
 | Tab while a keyboard menu is open | Picks the active item (ui-menu.js:146) | **done** — Tab picks the menu's active row |
-| Tab / Shift+Tab / Enter in a table cell | Next / previous cell, wrapping rows; Tab past the last cell and Enter in the last row add a row; Shift+Enter is a line break in the cell (block-table.js:326-343) | **n/a** — no tables |
+| Tab / Shift+Tab / Enter in a table cell | Next / previous cell, wrapping rows; Tab past the last cell and Enter in the last row add a row; Shift+Enter is a line break in the cell (block-table.js:326-343) | **done** |
 | Indent drawing | 26px per level, max 8 (blocks.css:3, core-state.js:18) | **done** — Block.svelte:347, schema.ts MAX_INDENT |
 
 ## 3. Arrows, caret movement, Home/End/PageUp/PageDown
@@ -107,7 +107,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Shift+↑/↓ with blocks selected | Extends the selection from its anchor (select-blocks.js:133-135) | **done** — PageEditor.svelte:429-448 (`selectionKeydown`, arrow case, `selection.range`) |
 | ↑/↓ with blocks selected | Selects the single block above the first / below the last selected (select-blocks.js:136-139) | **done** — PageEditor.svelte:429-448 (`selectionKeydown`, arrow case, `selection.select`) |
 | Caret placed by the editor (`setCaret`) | Focus with `preventScroll`, then `scrollIntoView({block:'nearest'})` only when the editable is within 40px of the scroller's top/bottom (core-caret.js:37-48) | **done** — scrolls to the nearest edge only within 40px of the scroller's top or bottom |
-| ↑/↓, ←/→ in a table cell | Cell above/below, or out of the table to the neighbouring editable; ←/→ as `arrowLR`; Shift at the text edge starts a cell-range selection (block-table.js:344-358) | **n/a** |
+| ↑/↓, ←/→ in a table cell | Cell above/below, or out of the table to the neighbouring editable; ←/→ as `arrowLR`; Shift at the text edge starts a cell-range selection (block-table.js:344-358) | **partial** — cells and out of the table as offidia; entering from above or below lands in the cell under the caret's x (offidia: the first or last cell); Shift at the text edge waits for the range lane (T7) |
 | Home / End / PageUp / PageDown | No handler: browser default inside the editable | **done** — none either |
 | Ctrl+[ / Ctrl+] | Back / forward in the visit history (shortcuts.js:23) | **done** — Shell.svelte; the browser's own history rather than offidia's own NAV stack |
 | Ctrl+Shift+U | Go to the parent page (shortcuts.js:24) | **done** — Shell.svelte, the parent read from the cached tree query; the key stays the browser's while no parent is known (offidia took it) |

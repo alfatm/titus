@@ -105,8 +105,11 @@
 		}
 		if (event.ctrlKey || event.metaKey || event.altKey) return;
 		if (event.key === 'ArrowDown' && !event.shiftKey) {
-			// the first block that shows an editable: a divider, a card or a row under a closed toggle is passed over
-			const first = model.blocks().find((b) => nav.el(b.id) !== undefined);
+			// the first block that shows an editable (a table: one of its first row's cells): a divider, a card or a row
+			// under a closed toggle is passed over
+			const first = model
+				.blocks()
+				.find((b) => nav.el(b.id) !== undefined || nav.tableEntry?.(b.id, 1, null) !== undefined);
 			if (first !== undefined) {
 				arrowVertical({ ...nav, neighbor: (id, dir) => id === 'title' ? first.id : nav.neighbor(id, dir) }, 'title', node, event);
 			} else {

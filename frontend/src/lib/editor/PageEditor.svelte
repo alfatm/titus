@@ -70,6 +70,7 @@
 	import { setEditorNav } from './nav';
 	import { findScroller, startRubberBand, watchTextDrag } from './rubber';
 	import { cellKey } from './table-cell';
+	import { tableEntry } from './table-keys';
 	import { turnIntoPage } from './turn-page';
 	import type { DiffMark, TitleDiff } from './model/diff';
 
@@ -208,6 +209,8 @@
 		},
 		el: (key: string): HTMLElement | undefined =>
 			root?.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`) ?? undefined,
+		tableEntry: (id: string, dir: -1 | 1, x: number | null): HTMLElement | undefined =>
+			root === null ? undefined : tableEntry(root, id, dir, x),
 		focus: (key: string, at: number | 'end'): void => {
 			flushSync();
 			const node = nav.el(key);
