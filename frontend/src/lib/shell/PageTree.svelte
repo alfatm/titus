@@ -32,7 +32,7 @@
 	top-level pages, the rest named by a last row, "N more", that opens the Library on Pages; *Recently
 	edited* orders them by their last edit, newest first, their children keeping the server's order. While
 	that sort stands the rows do not drag: a drop would land in the server's order, which the rows no longer
-	show.
+	show. Ctrl+Alt+N is the same `+`, handed to the shell.
 -->
 <script lang="ts">
 	import { page } from '$app/state';
@@ -71,6 +71,7 @@
 	import { ancestorIds, lastChildId, moveTargets, siblingPlace, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage } from './page-tree';
 	import { openLibrary } from './library-dialog.svelte';
+	import { registerNewPage } from './new-page';
 	import { registerRowMenu } from './row-menu';
 	import { openSectionMenu, sideSections } from './side-sections.svelte';
 	import type { SectionKey } from './side-sections.svelte';
@@ -426,6 +427,15 @@
 			if (target === undefined) return false;
 			openPageMenu(anchor, target, false);
 			return true;
+		});
+		return unregister;
+	});
+
+	// While this tree stands, Ctrl+Alt+N is its head's `+` (`new-page.ts`), disabled as the `+` is while a create
+	// is on its way: a held key makes one page, not one per repeat.
+	$effect(() => {
+		const unregister = registerNewPage(() => {
+			if (!createPage.isPending) void newPage();
 		});
 		return unregister;
 	});

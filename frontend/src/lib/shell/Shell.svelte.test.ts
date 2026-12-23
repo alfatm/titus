@@ -8,6 +8,7 @@ import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClie
 import { closeSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 import { menuState } from '#lib/ui/menu-state.svelte';
 import Shell from './Shell.svelte';
+import { registerNewPage } from './new-page';
 import { offerPageMenu } from './page-menu.svelte';
 import { sidebar } from './sidebar.svelte';
 import { theme } from '#lib/theme/theme.svelte';
@@ -233,6 +234,73 @@ describe('Shell shortcuts', () => {
 		window.dispatchEvent(top);
 		expect(gotoStub).not.toHaveBeenCalled();
 		expect(top.defaultPrevented).toBe(false);
+	});
+
+	it('Ctrl+Alt+N starts the tree\'s new page; an AltGr letter on the same key types', async () => {
+		// Mutation caught: the key unhandled; the AltGr text (Polish `ń`) eaten as a chord.
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await tick();
+		const make = vi.fn();
+		const release = registerNewPage(make);
+		try {
+			const chord = new KeyboardEvent('keydown', {
+				key: 'n',
+				code: 'KeyN',
+				ctrlKey: true,
+				altKey: true,
+				cancelable: true
+			});
+			window.dispatchEvent(chord);
+			expect(make).toHaveBeenCalledTimes(1);
+			expect(chord.defaultPrevented).toBe(true);
+
+			const typed = new KeyboardEvent('keydown', {
+				key: 'ń',
+				code: 'KeyN',
+				ctrlKey: true,
+				altKey: true,
+				cancelable: true
+			});
+			window.dispatchEvent(typed);
+			expect(make).toHaveBeenCalledTimes(1);
+			expect(typed.defaultPrevented).toBe(false);
+		} finally {
+			release();
+		}
+	});
+
+	it('Ctrl+Alt+Shift+N opens this page in a new window the size of this one', async () => {
+		// Mutation caught: a new page made instead of a window; a tab instead of a window (no `popup`).
+		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await tick();
+		const make = vi.fn();
+		const release = registerNewPage(make);
+		try {
+			const chord = new KeyboardEvent('keydown', {
+				key: 'N',
+				code: 'KeyN',
+				ctrlKey: true,
+				altKey: true,
+				shiftKey: true,
+				cancelable: true
+			});
+			window.dispatchEvent(chord);
+			expect(openSpy).toHaveBeenCalledTimes(1);
+			const [url, target, features] = openSpy.mock.calls[0];
+			expect(url).toBe(`${location.origin}${location.pathname}`);
+			expect(target).toBe('_blank');
+			const parts = String(features).split(',');
+			expect(parts).toContain('noopener');
+			expect(parts).toContain('popup');
+			expect(parts).toContain(`width=${window.innerWidth}`);
+			expect(parts).toContain(`height=${window.innerHeight}`);
+			expect(chord.defaultPrevented).toBe(true);
+			expect(make).not.toHaveBeenCalled();
+		} finally {
+			release();
+			openSpy.mockRestore();
+		}
 	});
 });
 

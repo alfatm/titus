@@ -7,7 +7,8 @@
 	Ctrl+Shift+L switches the appearance. offidia takes Ctrl+Alt+L for the same flip as well, because Edge hands
 	Ctrl+Shift+L to its own search-and-paste, so that one goes in with it. Ctrl+P (or Ctrl+K) opens the search
 	dialog. Ctrl+[ and Ctrl+] walk the visit history wherever the focus is, and Ctrl+Shift+U opens the open page's
-	parent — the tree query answers it from the cache.
+	parent — the tree query answers it from the cache. Ctrl+Alt+N makes a new page as the sidebar's `+` does, and
+	Ctrl+Alt+Shift+N opens the page shown in a new window.
 
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
 	The shell also holds the app's one menu, its one toast, and its one search, trash and Library dialogs,
@@ -26,6 +27,7 @@
 	import { api } from '#lib/api';
 	import type { Page } from '#lib/api/generated';
 	import { openTitle } from '#lib/collab/open-title.svelte';
+	import { altGrText } from '#lib/editor/keys';
 	import * as m from '#lib/paraglide/messages.js';
 	import { isSearchShortcut } from '#lib/search/search';
 	import { openSearch } from '#lib/search/search-dialog.svelte';
@@ -41,6 +43,7 @@
 	import ShortcutHelp from './ShortcutHelp.svelte';
 	import TrashDialog from './TrashDialog.svelte';
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
+	import { newPageFromKeys } from './new-page';
 	import { pageMenu } from './page-menu.svelte';
 	import { PEEK_EDGE, PEEK_IN_MS, PEEK_OUT_MS, sidebar } from './sidebar.svelte';
 	import { closeShortcutHelp, openShortcutHelp, shortcutHelp } from './shortcut-help.svelte';
@@ -86,6 +89,14 @@
 		cancelPeekIn();
 		cancelPeekOut();
 		sidebar.toggle();
+	}
+
+	/** offidia's `openPageWindow` (ui-page-menu.js:32-35): this address, without a block's hash, in a window of this
+	 * one's size, 32px down and right of it. */
+	function openThisInNewWindow(): void {
+		const at = (n: number): number => Math.max(0, Math.round(n));
+		const features = `noopener,popup,width=${at(window.innerWidth)},height=${at(window.innerHeight)},left=${at(window.screenX + 32)},top=${at(window.screenY + 32)}`;
+		window.open(`${location.origin}${location.pathname}`, '_blank', features);
 	}
 
 	function onResize(): void {
@@ -204,6 +215,23 @@
 		}
 		const mod = event.ctrlKey || event.metaKey;
 		if (!mod) return;
+		// offidia's shortcuts.js:31-32 — the browser keeps Ctrl+N and Ctrl+Shift+N (a new window, a private one), so
+		// Alt rides with them: Ctrl+Alt+N is the sidebar's new page, Ctrl+Alt+Shift+N this page in a new window. The
+		// physical key is read; an AltGr that types a character is typing (`altGrText`).
+		if (event.altKey && event.code === 'KeyN' && !altGrText(event)) {
+			if (event.shiftKey) {
+				event.preventDefault();
+				commitComposition(event);
+				openThisInNewWindow();
+				return;
+			}
+			const taken = newPageFromKeys();
+			if (!taken) return;
+			event.preventDefault();
+			commitComposition(event);
+			if (sidebar.narrow) sidebar.setOpen(false);
+			return;
+		}
 		const key = (event.key ?? '').toLowerCase();
 		if (key === '\\' && !event.altKey) {
 			event.preventDefault();

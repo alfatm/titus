@@ -19,6 +19,8 @@ export function shortcutSections(): { title: string; rows: { label: string; keys
 			{ label: m.shortcuts_sidebar(), keys: ['Ctrl+\\'] },
 			{ label: m.shortcuts_theme(), keys: ['Ctrl+Shift+L', 'Ctrl+Alt+L'] },
 			{ label: m.shortcuts_toggles(), keys: ['Ctrl+Alt+T'] },
+			{ label: m.shortcuts_new_page(), keys: ['Ctrl+Alt+N'] },
+			{ label: m.shortcuts_new_window(), keys: ['Ctrl+Alt+Shift+N'] },
 			{ label: m.shortcuts_help(), keys: ['Ctrl+Shift+/'] },
 			{ label: m.shortcuts_history(), keys: ['Ctrl+Alt+H'] },
 			{ label: m.shortcuts_version(), keys: ['Ctrl+Alt+S'] }
