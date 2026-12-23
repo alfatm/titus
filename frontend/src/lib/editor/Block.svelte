@@ -36,8 +36,9 @@
 	whose clipboard carries files and no text
 	beside them (a copied picture) is the editor's — the files go into blocks after this one, or in its place when
 	it is an empty paragraph (`media/paste.ts`, `media/insert.ts`); a paste with text beside the files is left to
-	the browser. Plain text with a newline in it is read as Markdown — one block per line (`paste-markdown.ts`),
-	going in at the caret through `pasteBlocks.ts`; a one-line paste and an HTML-only clipboard stay the browser's.
+	the browser. Plain text with a newline in it is read as Markdown — one block per line (`paste-markdown.ts`) —
+	and HTML from another app is read into blocks (`paste-html.ts`), both going in at the caret through
+	`pasteBlocks.ts`; a one-line plain paste and a code editor's HTML (read as its plain text) stay the browser's.
 	The block wears its colour as offidia does:
 	`data-fg` and `--tc` paint its text, `data-bg` and `--bgc` a rounded ground behind the row.
 
@@ -83,6 +84,7 @@
 	import { pastedFiles } from './media/paste';
 	import { pasteBlocksAt } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
+	import { readPaste } from './paste-html';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { closeMentionIn, mentionTrigger, updateMentionMenu } from './mention';
 	import { decorateMentions, decoratedMentionsHtml } from './mention-chip';
@@ -460,30 +462,42 @@
 	}
 
 	/**
-	 * A rich text block's paste of plain text (offidia's `onPaste`, import-html-blocks.js:359-371):
-	 * text without a newline is the browser's, as today; with one, `markdownToBlocks` reads it line by
-	 * line. A result of one plain paragraph goes in at the caret as text, the clipboard's own leading
-	 * and trailing whitespace kept around it; several blocks or one non-paragraph go in through
-	 * `pasteBlocksAt`. An HTML-only clipboard (no `text/plain`) stays the browser's — CP3 will read it.
+	 * A rich text block's paste of another app's clipboard (offidia's `onPaste`,
+	 * import-html-blocks.js:355-371): `readPaste` reads it — HTML that is not a code editor's becomes
+	 * blocks (`paste-html.ts`), else the plain text. A text without a newline is the browser's, as
+	 * today; with one, `markdownToBlocks` reads it line by line. A result of one plain paragraph goes
+	 * in at the caret as text — the clipboard's own leading and trailing whitespace kept around it only
+	 * while the plain text says the same as the paragraph; several blocks or one non-paragraph go in
+	 * through `pasteBlocksAt`.
 	 */
-	function pastePlainText(event: ClipboardEvent): void {
+	function pasteForeign(event: ClipboardEvent): void {
 		const node = txt;
 		if (node === null || isCode || captioned) return; // code and the captions keep the plain-text paste
 		const v = model.block(id);
 		if (v === undefined || !TEXT_TYPES.has(v.type)) return;
-		const plain = event.clipboardData?.getData('text/plain') ?? '';
-		if (plain === '' || !mdSplits(plain)) return; // one line, or HTML only: the browser's, as today
-		const blocks = markdownToBlocks(plain);
-		if (blocks.length === 0) {
-			event.preventDefault(); // all of it was markup that reads as nothing
-			return;
+		const dt = event.clipboardData;
+		if (dt === null) return;
+		const read = readPaste(dt);
+		if (read === null) return;
+		let blocks: NewBlock[];
+		if ('text' in read) {
+			const plain = read.text;
+			if (!mdSplits(plain)) return; // one line: the browser's, as today
+			blocks = markdownToBlocks(plain);
+			if (blocks.length === 0) {
+				event.preventDefault(); // all of it was markup that reads as nothing
+				return;
+			}
+		} else {
+			blocks = read.blocks;
 		}
 		event.preventDefault();
 		const one = blocks[0] as NewBlock;
 		if (blocks.length === 1 && one.type === 'p' && one.color === undefined) {
-			// one plain paragraph: inline at the caret (offidia :363-370) — its HTML is the output of
-			// `mdInline`, which escapes everything but the marks it turns; the whitespace the line
-			// parser stepped over comes from the clipboard text itself
+			// one plain paragraph: inline at the caret (offidia :363-370) — its HTML is the reader's own
+			// (marks kept, everything else escaped and sanitised); the whitespace the reader stepped
+			// over is the clipboard's own only while its plain text says the same as the paragraph
+			const plain = dt.getData('text/plain');
 			const inner = one.html ?? '';
 			const same = htmlToText(inner) === plain.trim();
 			const pad = (re: RegExp): string =>
@@ -511,7 +525,7 @@
 		}
 		const files = pastedFiles(event.clipboardData);
 		if (files.length === 0) {
-			pastePlainText(event);
+			pasteForeign(event);
 			return;
 		}
 		const node = txt;

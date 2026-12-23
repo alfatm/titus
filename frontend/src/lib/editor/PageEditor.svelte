@@ -57,6 +57,7 @@
 	import type { BlockData, PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
 	import { markdownToBlocks, mdLineBlock, mdSplits } from './paste-markdown';
+	import { readPaste } from './paste-html';
 	import { textToHtml } from './model/sanitize';
 	import { CAPTIONED } from './model/schema';
 	import type { BlockView, NewBlock } from './model/schema';
@@ -554,11 +555,12 @@
 		if (plan !== null) runPlan({ model, undo, nav }, before, plan);
 	}
 
-	/** offidia's `bindSink` paste (:63, `pasteIntoSelection` :197-212): own blocks, or a foreign plain-text
-	 * clipboard read as Markdown — several lines one block per line (`markdownToBlocks`), one line one
-	 * paragraph — go after the last covered row, at the first head's indent, in one step that restores the
-	 * selection the paste began with; the pasted heads stand selected. A clipboard with neither (or HTML
-	 * alone, CP3's) does nothing; the prevent stops the sink's space being typed over either way. */
+	/** offidia's `bindSink` paste (:63, `pasteIntoSelection` :197-212): own blocks, or a foreign clipboard
+	 * read the way a block's paste reads it (§3) — HTML into blocks (`paste-html.ts`), plain text as
+	 * Markdown: several lines one block per line (`markdownToBlocks`), one line one paragraph — go after
+	 * the last covered row, at the first head's indent, in one step that restores the selection the
+	 * paste began with; the pasted heads stand selected. A clipboard with neither does nothing; the
+	 * prevent stops the sink's space being typed over either way. */
 	function onSinkPaste(event: ClipboardEvent): void {
 		event.preventDefault();
 		if (!selection.active) return;
@@ -571,10 +573,12 @@
 		const own = readBlocks(event.clipboardData);
 		let data: readonly BlockData[] | null = own;
 		if (data === null || data.length === 0) {
-			// the plain text of another app, read the way a block's paste reads it (§3)
-			const plain = event.clipboardData?.getData('text/plain') ?? '';
-			if (plain === '') return;
-			const made: NewBlock[] = mdSplits(plain) ? markdownToBlocks(plain) : [mdLineBlock(plain)];
+			// another app's clipboard, read the way a block's paste reads it (§3)
+			const dt = event.clipboardData;
+			const read = dt === null ? null : readPaste(dt);
+			if (read === null) return;
+			const made: NewBlock[] =
+				'blocks' in read ? read.blocks : mdSplits(read.text) ? markdownToBlocks(read.text) : [mdLineBlock(read.text)];
 			if (made.length === 0) return;
 			data = made.map(
 				(nb): BlockData => ({
