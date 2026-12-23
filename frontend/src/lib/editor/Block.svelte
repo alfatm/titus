@@ -897,6 +897,22 @@
 		color: inherit;
 	}
 
+	/* A named Lucide icon on the chip: `mention-chip.ts` draws it with `iconSvg` and rides the SVG on
+	   the chip's inline `--mention-icon`, so the CSS paints the mark — offidia's `.pgi-icon::before`
+	   (page-look.css:35): a 1em square taken out of the colour with the icon as a mask. The colour is
+	   `--mention-icon-color`, the same `--t-*` variable `IconMark` paints with, `currentColor` when
+	   the icon names none. */
+	.txt :global(a.mention[style*='--mention-icon']::before) {
+		content: '';
+		display: inline-block;
+		width: 1em;
+		height: 1em;
+		background: var(--mention-icon-color, currentColor);
+		mask: var(--mention-icon) center / contain no-repeat;
+		vertical-align: -0.125em;
+		margin-right: 3px;
+	}
+
 	/* A page the tree no longer holds (trashed or deleted): its stored text stays, faded and struck. */
 	.txt :global(a.mention.missing) {
 		text-decoration: line-through;

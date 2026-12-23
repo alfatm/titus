@@ -3,8 +3,7 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
-- frontend/src/lib/editor/mention-chip.ts:36: Lucide page marks are hidden in mention chips until SVG drawing is implemented.
-- frontend/src/lib/ui/favicon.ts:21: Lucide page marks use the default favicon until SVG favicon drawing is implemented.
+- frontend/src/lib/editor/mention-chip.ts `chipIcon`: while an icon draws for the first time the chip shows the plain-chip '↗' mark, where offidia's `pgi-pending` holds an empty box the size of the mark; the swap arrives a chunk-fetch later (once per icon per session).
 - frontend/src/lib/editor/Title.svelte:53: history's native title tooltip cannot draw SVG page icons, so Lucide marks are omitted.
 - frontend/src/lib/ui/EmojiPicker.browser.test.ts:1: keyboard navigation and persistence across picker remounts are not covered by a browser test.
 - frontend/src/lib/ui/icon-index.ts:10: the lazy index of 2,197 icon loaders is a 390 kB chunk, fetched by the first named icon a page or row draws; a generated name→file manifest could shrink it.
@@ -198,3 +197,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageEditor.svelte FLIP effects: a keystroke that wraps text moves the rows in the DOM before the snapshot is taken, so that shift jumps (offidia's `moPageShift` measures before its own change and would slide it) — kept deliberately, so typing never dances the page.
 - frontend/src/lib/shell/Shell.svelte `onPointerMove`: offidia's `SP.block` (view-shell.js:123) is not ported — with the new slide, a pointer moving over the toggle right after a collapse peeks the sidebar while it is still sliding out.
 - frontend/src/lib/editor/keys-rows.browser.test.ts:1: the composition test mounts the whole Shell with no fetch stub, so its run logs ECONNREFUSED proxy errors.
+- frontend/src/lib/collab/LivePageView.svelte faviconHref: no test pins the tab icon the open page sets (an emoji at once, a named icon once drawn, none for an unknown name).

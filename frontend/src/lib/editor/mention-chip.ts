@@ -1,14 +1,57 @@
 // The page mention chip's live look, offidia's `decorateMentions` (mention-page.js:4-15): a stored
 // `<a href="#p/ID" data-page="ID">` shows the page's *current* title and, when the tree no longer holds
 // that page, reads as missing. Display only: the sanitiser strips every attribute the decoration adds
-// (`class`, `title`, `data-icon`, `contenteditable`) on store, so what stands in the document is the text
-// the member typed until they next edit the block — and then it is the current title. The icon rides a
-// `data-icon` attribute for the CSS to show (offidia's `.txt a.mention::before { content: attr(data-icon) }`),
-// and the caret cannot stand inside the chip: in an editable it is `contenteditable="false"`, one unit.
+// (`class`, `title`, `data-icon`, `style`, `contenteditable`) on store, so what stands in the document
+// is the text the member typed until they next edit the block — and then it is the current title. An
+// emoji icon rides a `data-icon` attribute for the CSS to show (offidia's
+// `.txt a.mention::before { content: attr(data-icon) }`); a named icon is drawn by `iconSvg` and rides
+// an inline `--mention-icon` mask with its colour as `--mention-icon-color` (offidia's
+// `mentionPageIcon`, page-icons.js:122) — the document holds no drawn copy of either. The caret cannot
+// stand inside the chip: in an editable it is `contenteditable="false"`, one unit.
 
 import * as m from '#lib/paraglide/messages.js';
-import { parseIcon } from '#lib/ui/page-icon';
+import { iconSvg, parseIcon } from '#lib/ui/page-icon';
 import type { MentionPage } from './page-ops';
+
+/** The icons already drawn, name → the `url(…)` the inline `--mention-icon` carries (stroke `#000`:
+ * the mask takes the shape, CSS paints the colour). The cache keeps the decoration honest: once an
+ * icon is drawn, `decoratedMentionsHtml` — which compares against what the live chips have grown —
+ * writes the same inline properties synchronously, so a chip never reads as a difference to
+ * `verifyShown` and re-renders its block under the caret. */
+const drawn = new Map<string, string>();
+
+/** The chip carrying the drawn icon (offidia's `mentionPageIcon`): the SVG as a mask, the colour as
+ * the same `--t-*` variable `IconMark` paints with — `currentColor` where the CSS finds no colour.
+ * `mask` is the whole `url("…")` value, as the cache holds it. */
+function paintIcon(chip: HTMLElement, mask: string, color: string): void {
+	chip.style.setProperty('--mention-icon', mask);
+	if (color === '') chip.style.removeProperty('--mention-icon-color');
+	else chip.style.setProperty('--mention-icon-color', `var(--t-${color})`);
+}
+
+/** An icon value on the chip: from the cache at once, or once `iconSvg` answers — meanwhile the empty
+ * `data-icon` holds the text mark empty (offidia's `pgi-pending`, the box simply staying empty here). */
+function chipIcon(chip: HTMLElement, name: string, color: string): void {
+	const mask = drawn.get(name);
+	if (mask !== undefined) {
+		paintIcon(chip, mask, color);
+		return;
+	}
+	void iconSvg(name, '#000').then((svg) => {
+		if (svg === null) return;
+		const made = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+		drawn.set(name, made);
+		paintIcon(chip, made, color);
+	});
+}
+
+/** The drawn icon off the chip (a stale one of another value must not stand, and the property's very
+ * absence is what `decoratedMentionsHtml` compares against before the icon has drawn). */
+function undrawIcon(chip: HTMLElement): void {
+	if (chip.style.getPropertyValue('--mention-icon') === '') return;
+	chip.style.removeProperty('--mention-icon');
+	chip.style.removeProperty('--mention-icon-color');
+}
 
 /** offidia's `decorateMentions`: every `a[data-page]` inside `root` shows the page's current title
  * (`m.editor_ph_title()` while untitled), gets the class `mention`, the class `missing` when `pages` is
@@ -33,8 +76,14 @@ export function decorateMentions(
 				const title = page.title === '' ? m.editor_ph_title() : page.title;
 				if (a.textContent !== title) a.textContent = title;
 			}
-			const icon = page?.icon ?? '';
-			a.setAttribute('data-icon', parseIcon(icon) === null ? icon : '');
+			const icon = page?.icon ?? ''; // as before: a missing page rides the empty `data-icon`
+			const ref = parseIcon(icon);
+			a.setAttribute('data-icon', ref === null ? icon : ''); // an icon value keeps the text mark empty
+			if (ref === null) undrawIcon(a);
+			else {
+				if (!drawn.has(ref.name)) undrawIcon(a); // another icon's drawing goes before this one draws
+				chipIcon(a, ref.name, ref.color);
+			}
 		}
 		if (edit) a.setAttribute('contenteditable', 'false');
 	}

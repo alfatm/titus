@@ -36,7 +36,7 @@
 	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
 	import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { copyText } from '#lib/ui/clipboard';
-	import { emojiFavicon } from '#lib/ui/favicon';
+	import { emojiFavicon, pageFavicon } from '#lib/ui/favicon';
 	import { parseIcon } from '#lib/ui/page-icon';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { toast } from '#lib/ui/toast.svelte';
@@ -317,12 +317,31 @@
 				return m.page_status_refused({ code: status.code });
 		}
 	}
+
+	/** The tab icon for the page's icon: an emoji's at once, a named icon's once it has drawn; null while
+	 * there is none (the default tab icon stands). */
+	let faviconHref = $state<string | null>(null);
+	$effect(() => {
+		const icon = live.icon;
+		if (icon === null || parseIcon(icon) === null) {
+			faviconHref = icon === null ? null : emojiFavicon(icon);
+			return;
+		}
+		faviconHref = null;
+		let alive = true;
+		void pageFavicon(icon).then((href) => {
+			if (alive) faviconHref = href === '' ? null : href;
+		});
+		return () => {
+			alive = false;
+		};
+	});
 </script>
 
 <svelte:head>
 	<title>{headTitle}</title>
-	{#if live.icon !== null && parseIcon(live.icon) === null}
-		<link rel="icon" href={emojiFavicon(live.icon)} />
+	{#if faviconHref !== null}
+		<link rel="icon" href={faviconHref} />
 	{/if}
 </svelte:head>
 

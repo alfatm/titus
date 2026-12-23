@@ -522,3 +522,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/keys-rows.browser.test.ts › starts the gutter plus band at four pixels: keep the 5px threshold for the `+` press.
 - frontend/src/lib/editor/keys-rows.browser.test.ts › blurs a composing editable before navigating back: navigate without blurring the composing editable.
 - frontend/src/lib/editor/model/undo.test.ts › keeps only the newest 200 undo steps: drop the depth cap, or evict the newest step instead of the oldest.
+- frontend/src/lib/ui/icon-svg.browser.test.ts › draws a named icon as a standalone SVG: the markup written from strings without the mounted component; the `xmlns` or the stroke dropped; Svelte's `<!---->` anchors left in, where no SVG image parses.
+- frontend/src/lib/ui/icon-svg.browser.test.ts › answers null for a name the set does not hold: another icon or the empty string answered for a name the set lacks.
+- frontend/src/lib/ui/icon-svg.browser.test.ts › answers from the cache on the second call: the cache dropped (a fresh promise and mount each call); the cache keyed without the stroke.
+- frontend/src/lib/ui/icon-svg.browser.test.ts › grows the drawn icon inline, and the document holds no copy of it: the drawing never reaching the chip; its colour lost; a drawn copy or a `data-icon` standing in the stored HTML the sanitizer writes.
+- frontend/src/lib/ui/icon-svg.browser.test.ts › draws the named icon in its colour hex: the dark hex read where the light one stands; the colour ignored; the URL left un-encoded.
+- frontend/src/lib/ui/icon-svg.browser.test.ts › leaves an emoji to the text drawing and an unknown name to the default: an icon value routed to the emoji's text drawing; the empty answer turned into a broken URL.
+- frontend/src/lib/ui/favicon.test.ts › leaves icon values to `pageFavicon`: an icon value drawn as the emoji text, the tab showing the words `icon:…`.
