@@ -32,11 +32,12 @@ describe('Sidebar version title', () => {
 	});
 
 	it('shows the server version in a hover tip once the query answers', async () => {
-		// The page tree's query rides the same stub: its path answers an empty tree, every other the version.
+		// The sidebar's lists (the tree, Favorites, Recent) ride the same stub: the info path answers the
+		// version, every other an empty list.
 		fetchStub.mockImplementation(async (url: unknown) =>
-			String(url).endsWith('/v1/api/pages/tree')
-				? envelope({ data: [] })
-				: envelope({ data: { version: '0.1.0' } })
+			String(url).endsWith('/v1/api/instance/info')
+				? envelope({ data: { version: '0.1.0' } })
+				: envelope({ data: [] })
 		);
 		const view = renderSidebar();
 
