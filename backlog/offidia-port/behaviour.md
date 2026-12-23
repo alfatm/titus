@@ -265,19 +265,19 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Start | Handle press + move ≥ 4px (`Math.hypot`); the selection moves if the handle's block is in it, else that block is selected (drag-blocks.js:6-13,35-36) | **partial** — the press and a 4px move drag that block and its whole subtree; offidia's selection part waits for block selection (§8) |
+| Start | Handle press + move ≥ 4px (`Math.hypot`); the selection moves if the handle's block is in it, else that block is selected (drag-blocks.js:6-13,35-36) | **partial** — a covered handle carries the selection and subtrees; an uncovered handle clears the selection and carries its own subtree without selecting it |
 | Feedback | Ghost: clones of up to 5 rows, width min(blocks, 600px), opacity .6, shadow, radius 6, offset (+12,+8) from the pointer, "+{n} more" line; dragged rows opacity .3; `body.block-dragging` cursor grabbing everywhere, iframes inert, no text selection (drag-blocks.js:48-60, gutter-select.css:9-14, blocks.css:9) | **done** |
 | Drop line | Fixed, 4px, `--accent`, opacity .6, radius 2; y = top of the row below −3px or bottom of the row above +1px; x = box.left + depth×26 (drag-blocks.js:165-169, gutter-select.css:7) | **done** |
 | Drop between rows | Before the first row whose midline is below the pointer (drag-blocks.js:143-154) | **done** |
 | Drop as a child | Pointer moved > 30px right and inside a row's text area (≥ its text left + 26, 8px away from top/bottom; not database/columns) → first child of that row (drag-blocks.js:147-152) | **done** — without columns, databases and autoscroll |
 | Indent by horizontal distance | Default = depth of the row above; dx > 60 → +1 + ⌊(dx−60)/40⌋; dx < −30 → −(1 + ⌊(−dx−30)/30⌋); clamped to [depth of the row below if it is the above row's child, above depth + 1], ≤ 8 (drag-blocks.js:155-163) | **done** |
 | Drop beside a block | Right 40px of a top-level unindented block → new column to its right; > 30px left of the block and 20px left of the drag start → column to its left; on a columns block: at a gap / right edge / left → new column there (max 5) (drag-blocks.js:96-140) | **n/a** — no columns |
-| Drop on a sidebar page row | Row highlighted `.drop-in` (`--sel` bg, inset 1px accent); blocks move to the end of that page (an empty single `p` there is replaced), toast "Moved {n} blocks to “title”" (drag-blocks.js:72-80,218-237, sidebar.css:64) | **missing** |
+| Drop on a sidebar page row | Row highlighted `.drop-in` (`--sel` bg, inset 1px accent); blocks move to the end of that page (an empty single `p` there is replaced), toast "Moved {n} blocks to “title”" (drag-blocks.js:72-80,218-237, sidebar.css:64) | **partial** — the row highlights and D-022 appends to the target before removing the source; empty-paragraph replacement at the target has not been verified |
 | Drop on an inline database body | Each block becomes a row (drag-blocks.js:85-93) | **n/a** |
 | Esc or pointercancel | Cancels, nothing moves (drag-blocks.js:24-25) | **done** |
 | Drop in place | No step (drag-blocks.js:197-198) | **done** |
 | Drop into a closed toggle | The toggle opens (drag-blocks.js:216) | **done** |
-| After drop | One undo step; selection kept (focus sink); rows slide via FLIP 300ms (drag-blocks.js:199-200, motion.js:286-318) | **partial** — one undo step, the caret back as it stood at the press; the FLIP slide and a kept selection wait for block selection (§8) |
+| After drop | One undo step; selection kept (focus sink); rows slide via FLIP 300ms (drag-blocks.js:199-200, motion.js:286-318) | **partial** — one undo step; body drops keep the selection and sink, or restore the caret for a single-block drag; no FLIP slide |
 | Drag a sidebar page into the body | Same drop line; a page block is placed there and the page re-parented under the current page (drag-sidebar.js:77-80) | **missing** |
 | Native image drag on the page | Prevented (events.js:19) | **done** — every file drag over the page is prevented, the navigation to a dragged picture with it |
 | Drop image files on the page | Inserted as image blocks after the hovered block; view mode toast "Switch to edit mode to add images" (drop-files.js:43-48) | **done** — media/drop.ts: every file drag prevented, one block per file at the drop line's row and depth; offidia's view-mode toast has no mode here |
