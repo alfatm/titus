@@ -39,7 +39,7 @@ import { tagEnd } from './caret-map';
 import { byPos, drawKeys, rekeyed } from './order';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
-import { copyTable, readTable, TableEdit, tableFits, writeTable } from './table';
+import { copyTable, readTable, TableEdit, tableData, tableFits, writeTable } from './table';
 import { BLOCK_TYPES, CAPTIONED, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
 import type { BlockType, BlockView, NewBlock, TableData } from './schema';
 
@@ -51,6 +51,9 @@ export const LOCAL: unique symbol = Symbol('titus.local');
 /** The origin of a finished upload filling the block it was inserted for (D-025): sent to the server like
  * every change made here, but tracked by no undo manager — the insert was the step. */
 export const UPLOADED: unique symbol = Symbol('titus.uploaded');
+
+/** Crossing-cell creation and repair are sent to peers but never tracked by undo (D-031). */
+export const CROSSING: unique symbol = Symbol('titus.crossing');
 
 /** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-021). */
 export const ICON_MAX_BYTES = 64;
@@ -175,6 +178,7 @@ export interface BlockData {
 	page?: string;
 	size?: number;
 	width?: number;
+	table?: TableData;
 }
 
 export class PageModel {
@@ -182,12 +186,38 @@ export class PageModel {
 	private readonly blocksMap: YBlocks;
 	private readonly titleText: Y.Text;
 	private readonly pageMap: Y.Map<unknown>;
+	private readonly made = new Map<Y.Text, { cells: Y.Map<unknown>; col: string; seen: string }>();
 
 	constructor(doc: Y.Doc) {
 		this.doc = doc;
 		this.blocksMap = doc.getMap('blocks');
 		this.titleText = doc.getText('title');
 		this.pageMap = doc.getMap('page');
+		doc.on('beforeTransaction', (tr) => {
+			if (tr.origin === LOCAL || tr.origin === UPLOADED || tr.origin === CROSSING) return;
+			for (const [text, entry] of this.made) entry.seen = text.toString();
+		});
+		doc.on('afterTransaction', (tr) => {
+			if (tr.origin === LOCAL || tr.origin === UPLOADED || tr.origin === CROSSING) return;
+			const lost: Array<{ cells: Y.Map<unknown>; col: string; seen: string }> = [];
+			for (const [text, entry] of this.made) {
+				if (text._item?.deleted !== true) continue;
+				this.made.delete(text);
+				if (entry.seen !== '') lost.push(entry);
+			}
+			if (lost.length === 0) return;
+			doc.transact(() => {
+				for (const entry of lost) {
+					const current = entry.cells.get(entry.col);
+					if (current instanceof Y.Text) current.insert(current.length, entry.seen);
+					else {
+						const fresh = new Y.Text(entry.seen);
+						entry.cells.set(entry.col, fresh);
+						this.made.set(fresh, { ...entry, seen: '' });
+					}
+				}
+			}, CROSSING);
+		});
 	}
 
 	/** The blocks of the page, in page order. */
@@ -423,6 +453,30 @@ export class PageModel {
 		return true;
 	}
 
+	/** Make a missing crossing cell in a CROSSING transaction, remembering it for a concurrent-creation repair.
+	 * Returns false for a non-live table, row or column. Call outside an open transaction so its origin is kept. */
+	makeCell(id: string, row: string, col: string): boolean {
+		const cells = this.liveCells(id, row, col);
+		if (cells === undefined) return false;
+		if (cells.get(col) instanceof Y.Text) return true;
+		this.doc.transact(() => {
+			const text = new Y.Text();
+			cells.set(col, text);
+			this.made.set(text, { cells, col, seen: '' });
+		}, CROSSING);
+		return cells.get(col) instanceof Y.Text;
+	}
+
+	/** Make the cell if missing, then apply sanitised HTML as a character diff in one LOCAL transaction.
+	 * The caller must be outside an open transaction when the cell is missing. */
+	setCell(id: string, row: string, col: string, next: string): void {
+		if (!this.makeCell(id, row, col)) return;
+		this.doc.transact(() => {
+			const text = this.liveCells(id, row, col)?.get(col);
+			if (text instanceof Y.Text) applyStringDiff(text, sanitizeInline(next));
+		}, LOCAL);
+	}
+
 	/**
 	 * Fill block `id`, an empty `type` block, with an upload: `src`, and `name` and `size` when given, in
 	 * one transaction with the `UPLOADED` origin. `gone`, nothing written: the block is absent (removed,
@@ -622,6 +676,17 @@ export class PageModel {
 		return m;
 	}
 
+	private liveCells(id: string, row: string, col: string): Y.Map<unknown> | undefined {
+		const block = this.live(id);
+		if (block === undefined || blockType(block) !== 'table') return undefined;
+		const rows = block.get('rows'), cols = block.get('cols');
+		if (!(rows instanceof Y.Map) || !(cols instanceof Y.Map)) return undefined;
+		const r = rows.get(row), c = cols.get(col);
+		if (!(r instanceof Y.Map) || !(c instanceof Y.Map) || r.get('deleted') === true || c.get('deleted') === true) return undefined;
+		const cells = r.get('cells');
+		return cells instanceof Y.Map ? cells : undefined;
+	}
+
 	private sorted(): OrderedBlock[] {
 		const out: OrderedBlock[] = [];
 		this.blocksMap.forEach((m, id) => {
@@ -672,6 +737,7 @@ export class PageModel {
 			const v = view[key];
 			if (v !== undefined) data[key] = v;
 		}
+		if (view.type === 'table' && view.table !== undefined) data.table = tableData(view.table);
 		return data;
 	}
 
