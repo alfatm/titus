@@ -1,11 +1,12 @@
 // offidia's inline colour (`applyInlineColor` and `liftOut`, ui-color.js:19-56) under Titus's own
 // discipline: one `structural` step anchored at the selection's start as a caret (as `toggleInline`
-// anchors its own), `model.setText` storing what the sanitiser keeps, and the selection set back over
-// the same plain-text characters afterwards. `color` is what `colorEntries` hands — `''` (default),
-// `'red'`, `'red_bg'` — and one `validColor` refuses changes nothing at all.
+// anchors its own), stored through `textStep` (the block's text or the cell's) as the sanitiser keeps it,
+// and the selection set back over the same plain-text characters afterwards. `color` is what
+// `colorEntries` hands — `''` (default), `'red'`, `'red_bg'` — and one `validColor` refuses changes
+// nothing at all.
 
 import type { AssistCtx } from './assist';
-import { pointAt } from './assist';
+import { pointAt, textStep } from './assist';
 import { caretOffset } from './caret';
 import { validColor } from './model/schema';
 
@@ -43,7 +44,7 @@ function liftOut(node: Node, anc: Element): void {
  * nothing and records no step.
  */
 export function applyInlineColor(ctx: AssistCtx, color: string): void {
-	const { model, undo, id, el } = ctx;
+	const { el } = ctx;
 	const sel = document.getSelection();
 	if (sel === null || sel.rangeCount === 0) return;
 	const r = sel.getRangeAt(0);
@@ -56,7 +57,7 @@ export function applyInlineColor(ctx: AssistCtx, color: string): void {
 	pre.selectNodeContents(el);
 	pre.setEnd(r.endContainer, r.endOffset);
 	const end = pre.toString().length;
-	undo.structural({ caret: { id, offset: start } }, () => {
+	textStep(ctx, start, () => {
 		if (color === '') {
 			for (const span of Array.from(el.querySelectorAll('span[data-color]'))) {
 				if (r.intersectsNode(span)) span.replaceWith(...span.childNodes);
@@ -73,7 +74,6 @@ export function applyInlineColor(ctx: AssistCtx, color: string): void {
 				a = w.parentElement?.closest('span[data-color]') ?? null;
 			}
 		}
-		model.setText(id, el.innerHTML);
 	});
 	// The step's observer re-synced the block from the stored string, which drops any range over the
 	// old nodes; the selection goes back over the same plain-text characters it spanned (as

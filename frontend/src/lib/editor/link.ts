@@ -2,13 +2,14 @@
 // and its link click (import-html-blocks.js:432-441): find the link holding the selection's start
 // (`linkAt`), wrap a plain-text range in an `<a href>` (`applyLink`), unwrap it again
 // (`removeLink`), and open a href (`openHref`). Both edits are one `undo.structural` step anchored
-// at the range's start as a caret, stored through `model.setText` — so only what `safeHref` and the
-// sanitiser keep can ever stand, a removal keeps every character, and one Ctrl+Z takes each back.
+// at the range's start as a caret, stored through `textStep` (the block's text or the cell's) — so only
+// what `safeHref` and the sanitiser keep can ever stand, a removal keeps every character, and one Ctrl+Z
+// takes each back.
 
 import { goto } from '$app/navigation';
 
 import type { AssistCtx } from './assist';
-import { rangeOf } from './assist';
+import { rangeOf, textStep } from './assist';
 import { safeHref } from './model/sanitize';
 
 /** The `<a href>` inside `el` that holds the selection's start (or the caret), or null. */
@@ -37,7 +38,7 @@ function startOffset(el: HTMLElement, node: Element): number {
  * any `<a>` inside them unwrapped first. Answers true when the page changed.
  */
 export function applyLink(ctx: AssistCtx, from: number, to: number, href: string): boolean {
-	const { model, undo, id, el } = ctx;
+	const { el } = ctx;
 	const safe = safeHref(href);
 	if (safe === undefined || to <= from) return false;
 	// the exact-covering link keeps its identity (and its `data-page`, which the sanitiser re-checks
@@ -48,32 +49,27 @@ export function applyLink(ctx: AssistCtx, from: number, to: number, href: string
 		inner.selectNodeContents(a);
 		if (start !== from || start + inner.toString().length !== to) continue;
 		if (a.getAttribute('href') === safe) return false; // the address it already carries
-		undo.structural({ caret: { id, offset: from } }, () => {
+		return textStep(ctx, from, () => {
 			a.setAttribute('href', safe);
-			model.setText(id, el.innerHTML);
 		});
-		return true;
 	}
-	undo.structural({ caret: { id, offset: from } }, () => {
+	return textStep(ctx, from, () => {
 		const r = rangeOf(el, from, to);
 		const w = document.createElement('a');
 		w.setAttribute('href', safe);
 		w.append(r.extractContents());
 		for (const x of Array.from(w.querySelectorAll('a'))) x.replaceWith(...x.childNodes);
 		r.insertNode(w);
-		model.setText(id, el.innerHTML);
 	});
-	return true;
 }
 
-/** Unwrap the link `a` (its children kept) as one step anchored at its start; `model.setText`. */
+/** Unwrap the link `a` (its children kept) as one step anchored at its start, through `textStep`. */
 export function removeLink(ctx: AssistCtx, a: HTMLAnchorElement): void {
-	const { model, undo, id, el } = ctx;
+	const { el } = ctx;
 	if (!el.contains(a)) return;
 	const start = startOffset(el, a);
-	undo.structural({ caret: { id, offset: start } }, () => {
+	textStep(ctx, start, () => {
 		a.replaceWith(...a.childNodes);
-		model.setText(id, el.innerHTML);
 	});
 }
 
