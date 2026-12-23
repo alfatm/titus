@@ -9,7 +9,9 @@
 	reading `textContent` with each newline turned into a space), and `compositionend` reads once more as the
 	final read. Whenever the stored title differs from what the DOM shows — a peer's change, an undo, or a
 	newline this keystroke stored as a space — the text is replaced and the caret put back after the same
-	character it was after; plain typing stores exactly what is shown, so it never touches the DOM.
+	character it was after; plain typing stores exactly what is shown, so it never touches the DOM. A
+	paste puts the clipboard's plain text in through `insertText` with every `\s*\n\s*` run collapsed to
+	one space — the title is one line.
 
 	The title's keys are offidia's `titleKeydown` (`edit-keys.js:96-112`): Escape blurs; any Enter — with
 	Shift, Ctrl, Meta or bare — goes into the page, into the first block when it is an empty text one,
@@ -111,6 +113,18 @@
 		}
 	}
 
+	/** offidia's title paste (`import-html-blocks.js:343-350`): the clipboard's plain text with every
+	 * `\s*\n\s*` run collapsed to one space — the title is one line. The browser's own plaintext paste
+	 * keeps the whitespace around the breaks, so the text is put in through `insertText` and the
+	 * default prevented; the insert reaches the model through the same `beforeinput`/`input` pair as
+	 * typing. A clipboard with no plain text is left alone. */
+	function onPaste(event: ClipboardEvent): void {
+		const text = event.clipboardData?.getData('text/plain') ?? '';
+		if (text === '') return;
+		event.preventDefault();
+		document.execCommand('insertText', false, text.replace(/\s*\n\s*/g, ' '));
+	}
+
 	// The undo keys ride the editor's own listener; nothing else of `beforeinput` needs an answer here
 	// beyond the caret capture below.
 	function onBeforeInput(event: Event): void {
@@ -187,6 +201,7 @@
 	onbeforeinput={readonly ? undefined : onBeforeInput}
 	onkeydown={readonly ? undefined : onKeydown}
 	oninput={readonly ? undefined : onInput}
+	onpaste={readonly ? undefined : onPaste}
 	oncompositionend={readonly ? undefined : onCompositionEnd}
 ><!-- rendered once; the effect above owns this element's text from then on -->{model.title()}</h1>
 

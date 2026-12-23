@@ -289,8 +289,9 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 }
 
 /**
- * Ctrl+Enter (offidia :68-72): a to-do checks off and on, a toggle (or a heading carrying `toggle`)
- * opens and closes — each one step, the caret kept at its offset. In code it leaves the code, the way
+ * Ctrl+Enter (offidia :68-72): a to-do checks off and on — one step, the caret kept at its offset; a
+ * toggle (or a heading carrying `toggle`) opens and closes — one step, the caret to the **end** of
+ * its text (offidia's `toggleOpen`, view-page.js:281). In code it leaves the code, the way
  * Shift+Enter does. Any other text block answers exactly what Enter answers, Shift included.
  */
 function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
@@ -311,8 +312,9 @@ function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	}
 	if (isToggle(v)) {
 		event.preventDefault();
-		const offset = caretOffset(el);
-		structural(ctx, () => model.set(id, { open: v.open !== true }), id, offset);
+		// offidia's `toggleOpen` (view-page.js:281): after the fold flips the caret goes to the
+		// **end** of the toggle's text, not to its old offset.
+		structural(ctx, () => model.set(id, { open: v.open !== true }), id, 'end');
 		return true;
 	}
 	return onEnter(ctx, event, v);

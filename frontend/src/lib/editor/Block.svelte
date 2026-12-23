@@ -841,6 +841,14 @@
 		text-decoration: underline;
 		text-decoration-color: var(--faint);
 		text-underline-offset: 2px;
+		/* offidia's `.editing .txt a` (gutter-select.css:22): in edit mode the caret answers a link as
+		   text — the page is always editable here. */
+		cursor: text;
+	}
+
+	/* offidia's `.txt a:hover` (gutter-select.css:21): the underline takes the text's own colour. */
+	.txt :global(a:hover) {
+		text-decoration-color: var(--fg);
 	}
 
 	/* The page mention chip (`mention-chip.ts`): a plain unit the click opens (D-027), its text the
