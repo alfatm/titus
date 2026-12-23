@@ -42,6 +42,9 @@ mod instance_tests;
 mod members;
 #[cfg(test)]
 mod members_db_tests;
+mod page_copy;
+#[cfg(test)]
+mod page_copy_db_tests;
 mod pages;
 #[cfg(test)]
 mod pages_db_tests;

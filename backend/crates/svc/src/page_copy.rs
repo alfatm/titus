@@ -1,0 +1,97 @@
+//! *Duplicate* (D-030): a page and the pages under it copied as new pages, in one transaction — the tree rows
+//! and every copy's first edit stand together or not at all.
+
+use erris::prelude::*;
+use model::id::{PageId, UserId};
+use model::journal::{EditMeta, Journal};
+use pages::copy::CopyBelow;
+use sqlx::PgPool;
+use std::collections::HashMap;
+use std::sync::Arc;
+use uuid::Uuid;
+
+/// The most pages one copy makes.
+pub(crate) const COPY_MAX_PAGES: usize = 200;
+/// The most bytes of documents one copy writes: 64 MiB.
+pub(crate) const COPY_MAX_BYTES: usize = 67_108_864;
+
+/// Why a copy was refused before anything was written: past one of the limits.
+#[derive(Debug, thiserror::Error)]
+#[error("a copy holds at most {COPY_MAX_PAGES} pages and {COPY_MAX_BYTES} bytes of documents")]
+pub(crate) struct CopyTooLarge;
+
+/// Copies `original` with the pages under it that stand, as pages `by` creates, and answers the top copy's id.
+pub(crate) async fn copy_page<J: Journal>(
+    pool: &PgPool,
+    journal: &J,
+    by: UserId,
+    original: PageId,
+    title: Option<&str>,
+) -> erris::Result<PageId> {
+    // 1. The pages to copy, parents first; a missing or trashed page refuses here.
+    let originals = pages::copy::standing_subtree(pool, original).await?;
+    // 2. The page limit, before any document is read.
+    if originals.len() > COPY_MAX_PAGES {
+        return Err(CopyTooLarge.into());
+    }
+    // 3. Every original's copy id.
+    let remap: HashMap<Uuid, Uuid> = originals.iter().map(|page| (page.id.0, PageId::generate().0)).collect();
+    let remap = Arc::new(remap);
+    let top = PageId(*remap.get(&original.0).ok_or_report("the subtree does not list the page copied")?);
+
+    // 4. Every copy's document, read and built before anything is written; any failure leaves no copy.
+    let mut copies: Vec<(PageId, collab::Copied)> = Vec::with_capacity(originals.len());
+    let mut bytes: usize = 0;
+    for page in &originals {
+        let id = page.id;
+        let updates = journal.load(id).await?;
+        let map = Arc::clone(&remap);
+        let given = if id == original { title.map(str::to_owned) } else { None };
+        let built = tokio::task::spawn_blocking(move || {
+            let state = collab::state_at(id, &updates)?;
+            let spec = collab::CopySpec { title: given.as_deref(), remap: &map };
+            collab::copy_update(&state, &spec)
+        })
+        .await
+        .wrap_report(format_args!("page {id}: the copy of its document did not finish"))?;
+        let copied = built?;
+        let size = copied.update.as_ref().map_or(0, Vec::len);
+        bytes = bytes.checked_add(size).ok_or_report("the copy's documents pass the bytes a count holds")?;
+        if bytes > COPY_MAX_BYTES {
+            return Err(CopyTooLarge.into());
+        }
+        let copy = *remap.get(&id.0).ok_or_report(format_args!("page {id}: the subtree lists it without a copy"))?;
+        copies.push((PageId(copy), copied));
+    }
+
+    // 5. The copies below the top one, each under its parent's copy, in the subtree's order.
+    let mut below: Vec<CopyBelow> = Vec::with_capacity(originals.len().saturating_sub(1));
+    for page in &originals {
+        if page.id == original {
+            continue;
+        }
+        let id = page.id;
+        let copy = *remap.get(&id.0).ok_or_report(format_args!("page {id}: the subtree lists it without a copy"))?;
+        let parent = page.parent_id.and_then(|parent| remap.get(&parent.0).copied());
+        let parent = parent.ok_or_report(format_args!("page {id}: the subtree lists a page before its parent"))?;
+        below.push(CopyBelow { id: PageId(copy), parent: PageId(parent), position: page.position.clone() });
+    }
+
+    // 6. The rows and the first edits in one transaction: any `?` before the commit drops `tx`, which rolls
+    // back, and no copy stands.
+    let mut tx = pool.begin().await?;
+    pages::copy::place_copies(&mut tx, by, original, top, &below).await?;
+    for (copy, copied) in &copies {
+        let Some(update) = copied.update.as_deref() else {
+            continue;
+        };
+        let title = model::title::title_copy(&copied.title);
+        let icon = copied.icon.as_deref().and_then(model::icon::icon_copy);
+        let meta = EditMeta { title: Some(&title), icon: Some(icon.as_deref()), restored_from: None };
+        journal::append_in(&mut tx, *copy, by, update, meta).await?;
+    }
+    tx.commit().await?;
+
+    // 7. The top copy.
+    Ok(top)
+}

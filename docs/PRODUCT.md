@@ -27,7 +27,7 @@ Where two of them disagree, the earlier one wins.
 
 | Holds | Leaves out, for a later wave |
 |---|---|
-| a page tree: create, rename, move, trash, restore | databases and their views |
+| a page tree: create, rename, move, duplicate, trash, restore | databases and their views |
 | blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files | Mermaid diagrams, equations, synced blocks, buttons, embeds |
 | links between pages | comments, page templates |
 | live co-editing with the others' cursors | the AI chat |

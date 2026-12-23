@@ -604,3 +604,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/TableBlock.browser.test.ts › a table with no live row draws an empty grid whose row bar brings one back: the view assuming a first row; the bars hidden on an empty grid (or too narrow to click).
 - frontend/src/lib/editor/TableBlock.browser.test.ts › the read-only preview shows the cells' text and takes no typing: `readonly` not reaching the cells or the bars.
 - frontend/src/lib/editor/TableBlock.browser.test.ts › a plain click on a link in a cell stands no card: drop the `.tbl` check in `onPageClick` (the card stands over a cell).
+- backend/crates/svc/src/page_copy_db_tests.rs › a_copy_mirrors_the_standing_subtree_right_after_the_original: the copy placed elsewhere (first, last, other parent); a trashed child copied; a sub-page block or a mention of the set not re-pointed; a link outside the set re-pointed; block ids kept; the original written to.
+- backend/crates/svc/src/page_copy_db_tests.rs › a_copy_starts_a_history_of_its_own: the original's history carried over; the edit filed under the original's author; an absent title not keeping the original's.
+- backend/crates/svc/src/page_copy_db_tests.rs › refusals_answer_by_name_and_write_nothing: the 200-page limit off by one either way; a refusal answered as `internal_error`; anything written before a refusal.
+- backend/crates/svc/src/page_copy_db_tests.rs › a_page_whose_history_cannot_be_read_leaves_no_copy: copies written page by page (a half copy left standing); the broken page skipped.
