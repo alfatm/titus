@@ -728,3 +728,55 @@ async fn every_answer_of_a_page_tells_its_last_edit() -> erris::Result<()> {
     be::eq!(opened.page.edited_at_ms, edited, "and Recent answers the same moment")?;
     Ok(())
 }
+
+/// Every select a page is answered from names who edited it last: its creator while the index has read
+/// no edit, the edit's author once it has.
+///
+/// Mutation this catches: one of the six selects left without the editor's join (it would answer the
+/// creator, or fail on the read); the creator's name under the editor's id.
+#[tokio::test]
+#[ignore = "database"]
+async fn every_answer_of_a_page_tells_who_edited_it_last() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = be::ok!(member(pool, "Ana Author").await, "the creator")?;
+    let ed = be::ok!(member(pool, "Ed Editor").await, "the editor")?;
+    let page = be::ok!(pages::create(pool, ana, None, None).await, "a page")?;
+
+    let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
+    let stood = be::some!(tree.iter().find(|one| one.id == page.id), "the fresh page stands in the tree")?;
+    be::eq!(
+        (stood.edited_by, stood.edited_by_name.as_str()),
+        (ana, "Ana Author"),
+        "a page the index has not read answers its creator"
+    )?;
+
+    sqlx::query("INSERT INTO search_pages (page_id, indexed_seq, edited_at, edited_by) VALUES ($1, 1, now(), $2)")
+        .bind(page.id.0)
+        .bind(ed.0)
+        .execute(pool)
+        .await?;
+    let want = (ed, "Ed Editor");
+
+    let tree = be::ok!(pages::tree(pool).await, "the tree answers")?;
+    let stood = be::some!(tree.iter().find(|one| one.id == page.id), "the page stands")?;
+    be::eq!((stood.edited_by, stood.edited_by_name.as_str()), want, "the tree names the editor")?;
+    let read = be::ok!(pages::get(pool, page.id).await, "the page reads by id")?;
+    be::eq!((read.edited_by, read.edited_by_name.as_str()), want, "and `get` names the editor")?;
+    let found = be::ok!(pages::by_ids(pool, &[page.id]).await, "the page reads by ids")?;
+    let one = be::some!(found.first(), "`by_ids` answers the page")?;
+    be::eq!((one.edited_by, one.edited_by_name.as_str()), want, "and `by_ids` names the editor")?;
+    be::ok!(pages::recent::note_opened(pool, ana, page.id).await, "the creator opens the page")?;
+    let recent = be::ok!(pages::recent::list(pool, ana, 10).await, "Recent answers")?;
+    let opened = be::some!(recent.iter().find(|one| one.page.id == page.id), "the opened page stands in Recent")?;
+    be::eq!((opened.page.edited_by, opened.page.edited_by_name.as_str()), want, "and Recent names the editor")?;
+    be::ok!(pages::favorites::set(pool, ana, page.id, true).await, "the creator marks the page")?;
+    let favorites = be::ok!(pages::favorites::list(pool, ana).await, "Favourites answer")?;
+    let marked = be::some!(favorites.iter().find(|one| one.id == page.id), "the marked page stands in Favourites")?;
+    be::eq!((marked.edited_by, marked.edited_by_name.as_str()), want, "and Favourites name the editor")?;
+    be::ok!(pages::trash(pool, page.id, ana).await, "the creator trashes the page")?;
+    let trashed = be::ok!(pages::trashed(pool).await, "the trash answers")?;
+    let held = be::some!(trashed.iter().find(|one| one.page.id == page.id), "the page stands in the trash")?;
+    be::eq!((held.page.edited_by, held.page.edited_by_name.as_str()), want, "and the trash names the editor")?;
+    Ok(())
+}

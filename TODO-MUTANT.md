@@ -708,3 +708,8 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/shell/page-tree.svelte.test.ts › Ctrl+Alt+N's hand-off makes a top-level page after the last one and opens it: the tree registering nothing; a maker other than the head's `+`.
 - frontend/src/lib/shell/page-tree.svelte.test.ts › Ctrl+Alt+N held while a create is on its way makes one page, as the disabled `+` does: the `createPage.isPending` guard dropped from the registered maker.
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts › lists the new-page and new-window keys: the two rows left out of the dialog.
+- backend/crates/journal/src/journal_db_tests.rs › a_seal_keeps_the_author_of_its_last_edit: `last_by` read from the run's first edit (`seq = $2`) instead of its last.
+- backend/crates/search/src/index_db_tests.rs › the_mark_names_the_author_of_the_edit_it_read: the first edit's author named; an author written for a page with no edit; `edited_by` left out of the upsert's `DO UPDATE` (a stale author after a later edit).
+- backend/crates/search/src/index_db_tests.rs › a_sealed_head_is_named_from_its_segment: the segment branch of `HEAD_OF`'s author dropped (a sealed head named by nobody); the `edits` branch dropped (an unsealed head named by nobody).
+- backend/crates/pages/src/db_tests.rs › every_answer_of_a_page_tells_who_edited_it_last: one of the six page selects (`tree`, `by_ids`, `trashed`, `select_page`, `recent::list`, `favorites::list`) answering the creator instead of `coalesce(sp.edited_by, p.created_by)`; the creator's name under the editor's id.
+- backend/crates/svc/src/pages_db_tests.rs › the_tree_tells_who_edited_a_page_last_on_the_wire: the wire field missing or misnamed; `to_wire` filling `edited_by` from the creator.

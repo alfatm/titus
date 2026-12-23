@@ -20,7 +20,7 @@ vi.mock('#lib/api', async () => {
 
 const parent = {
 	id: 'p1', parent_id: null, position: 'a', title: 'Parent', icon: null,
-	created_by: { id: 'm1', name: 'Ada' }, created_at: '2026-01-01T00:00:00Z', edited_at: '2026-01-01T00:00:00Z'
+	created_by: { id: 'm1', name: 'Ada' }, edited_by: { id: 'm1', name: 'Ada' }, created_at: '2026-01-01T00:00:00Z', edited_at: '2026-01-01T00:00:00Z'
 };
 const child = { ...parent, id: 'p2', parent_id: 'p1', title: 'Child' };
 

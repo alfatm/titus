@@ -99,9 +99,11 @@ export interface Page {
   created_at: string
   /** The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. */
   edited_at: string
+  /** Who made the edit `editedAt` tells — the search index's last reading, a few seconds late — or the creator while it has read none. */
+  edited_by: PageAuthor
 }
 
-/** The member as the page tree shows them: enough to say who made, or trashed, a page. */
+/** The member as the page tree shows them: enough to say who made, edited or trashed a page. */
 export interface PageAuthor {
   /** The member's id, stable across sign-ins. */
   id: string

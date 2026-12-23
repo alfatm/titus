@@ -4,11 +4,12 @@
 //! write is unconditional: `indexed_seq` is a lower bound on what the rows hold, and a lower bound
 //! overwritten by another lower bound is still one. Two writers of one page (the server's indexer and a
 //! maintainer's rebuild) may land in any order; the later head simply leaves the page stale for the next
-//! sweep.
+//! sweep. The mark names the head edit's time and author together, read in one statement, so the two
+//! always describe the same edit.
 
 use crate::text;
 use erris::prelude::*;
-use model::id::PageId;
+use model::id::{PageId, UserId};
 use model::journal::Journal;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -36,11 +37,7 @@ pub struct Rebuilt {
 /// page as of that head or of an earlier edit, never a later one, so the mark written with it is a lower
 /// bound. An edit landing in between leaves the page stale again, and the next sweep reads it once more.
 pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> erris::Result<Reindexed> {
-    let head: Option<(i64, Option<i64>)> = sqlx::query_as(HEAD_OF).bind(page.0).fetch_optional(pool).await?;
-    let (seq, edited_ms) = match head {
-        Some((last_seq, edited)) => (last_seq, edited),
-        None => (0, None),
-    };
+    let Head { seq, edited_ms, edited_by } = head_of(pool, page).await?;
     let updates = journal.load(page).await?;
     let doc = text::document(&updates)?;
     let blocks = text::blocks(&doc);
@@ -54,11 +51,39 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         bodies.push(block.body);
     }
     let mut tx = pool.begin().await?;
-    sqlx::query(UPSERT_MARK).bind(page.0).bind(seq).bind(edited_ms).execute(&mut *tx).await?;
+    sqlx::query(UPSERT_MARK)
+        .bind(page.0)
+        .bind(seq)
+        .bind(edited_ms)
+        .bind(edited_by.map(|author| author.0))
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(DELETE_BLOCKS).bind(page.0).execute(&mut *tx).await?;
     sqlx::query(INSERT_BLOCKS).bind(page.0).bind(ids).bind(positions).bind(bodies).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(Reindexed { seq, blocks: count })
+}
+
+/// Where a page's history ends, as the index reads it before loading the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Head {
+    /// The head edit's number; 0 for a page with no edit.
+    pub(crate) seq: i64,
+    /// When the head edit was stored, in milliseconds since the epoch; `None` for a page with no edit.
+    pub(crate) edited_ms: Option<i64>,
+    /// Who made the head edit; `None` for a page with no edit.
+    pub(crate) edited_by: Option<UserId>,
+}
+
+/// The page's head edit, its time and its author, read in one statement from `edits` or from the last sealed run.
+pub(crate) async fn head_of(pool: &PgPool, page: PageId) -> erris::Result<Head> {
+    let row: Option<(i64, Option<i64>, Option<Uuid>)> =
+        sqlx::query_as(HEAD_OF).bind(page.0).fetch_optional(pool).await?;
+    let head = match row {
+        Some((seq, edited_ms, edited_by)) => Head { seq, edited_ms, edited_by: edited_by.map(UserId) },
+        None => Head { seq: 0, edited_ms: None, edited_by: None },
+    };
+    Ok(head)
 }
 
 /// Pages with a `pages` row whose journal head is past their mark, or that have no mark: `(page, head)`,
@@ -92,17 +117,22 @@ const HEAD_OF: &str = "
            (floor(extract(epoch FROM coalesce(
                (SELECT e.at FROM edits e WHERE e.page_id = h.page_id AND e.seq = h.last_seq),
                (SELECT s.last_at FROM segments s WHERE s.page_id = h.page_id AND s.last_seq = h.last_seq)
-           )) * 1000))::bigint AS edited_ms
+           )) * 1000))::bigint AS edited_ms,
+           coalesce(
+               (SELECT e.author_id FROM edits e WHERE e.page_id = h.page_id AND e.seq = h.last_seq),
+               (SELECT s.last_by FROM segments s WHERE s.page_id = h.page_id AND s.last_seq = h.last_seq)
+           ) AS edited_by
     FROM page_heads h
     WHERE h.page_id = $1
 ";
 
-/// The mark for the page: the head just read and the time of that edit, or NULL when the page has no edit.
-/// Unconditional — see the module doc for why no compare belongs here.
+/// The mark for the page: the head just read, the time of that edit and its author, both NULL when the page
+/// has no edit. Unconditional — see the module doc for why no compare belongs here.
 const UPSERT_MARK: &str = "
-    INSERT INTO search_pages (page_id, indexed_seq, edited_at)
-    VALUES ($1, $2, to_timestamp($3::bigint / 1000.0))
-    ON CONFLICT (page_id) DO UPDATE SET indexed_seq = EXCLUDED.indexed_seq, edited_at = EXCLUDED.edited_at
+    INSERT INTO search_pages (page_id, indexed_seq, edited_at, edited_by)
+    VALUES ($1, $2, to_timestamp($3::bigint / 1000.0), $4)
+    ON CONFLICT (page_id) DO UPDATE
+        SET indexed_seq = EXCLUDED.indexed_seq, edited_at = EXCLUDED.edited_at, edited_by = EXCLUDED.edited_by
 ";
 
 /// The page's old block rows: the new ones are the whole of the page, so the old ones go, in the same

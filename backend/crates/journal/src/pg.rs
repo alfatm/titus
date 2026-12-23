@@ -659,15 +659,16 @@ const OLDEST_UNSEALED: &str = "
     ORDER BY seq
 ";
 
-/// Records the sealed run beside the delete of the very rows it moved: the times are read from the rows
-/// themselves, in the same transaction, so the index describes exactly what the object holds.
+/// Records the sealed run beside the delete of the very rows it moved: the times and the last edit's author are
+/// read from the rows themselves, in the same transaction, so the index describes exactly what the object holds.
 const SEAL_INSERT_SEGMENT: &str = "
-    INSERT INTO segments (page_id, first_seq, last_seq, first_at, last_at, object_key, bytes, checksum)
+    INSERT INTO segments (page_id, first_seq, last_seq, first_at, last_at, object_key, bytes, checksum, last_by)
     VALUES (
         $1, $2, $3,
         (SELECT at FROM edits WHERE page_id = $1 AND seq = $2),
         (SELECT at FROM edits WHERE page_id = $1 AND seq = $3),
-        $4, $5, $6
+        $4, $5, $6,
+        (SELECT author_id FROM edits WHERE page_id = $1 AND seq = $3)
     )
 ";
 

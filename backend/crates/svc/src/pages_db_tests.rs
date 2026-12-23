@@ -568,6 +568,56 @@ async fn search_walks_the_wire() -> erris::Result<()> {
     Ok(())
 }
 
+/// The tree names who edited a page last, as `edited_by` beside `created_by`: the creator while the index
+/// has read no edit, the edit's author once it has.
+///
+/// Mutation this catches: the wire field missing or misnamed; `to_wire` filling it from the creator.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_tree_tells_who_edited_a_page_last_on_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "edited-by-maker").await, "a signed-in member")?;
+    let editor = be::ok!(member(pool, "edited-by-editor").await, "a second member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (_, made) = be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({})).await, "a page")?;
+    let made = be::ok!(data_of(&made), "its data")?;
+    let id_text = be::ok!(id_of(&made), "its id")?;
+    let id = be::ok!(uuid::Uuid::parse_str(&id_text), "and the id is a uuid")?;
+
+    let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "tree answers")?;
+    let rows = be::ok!(data_of(&tree), "its data")?;
+    let page = be::some!(rows.as_array().and_then(|rows| rows.first()).cloned(), "the page answers: {rows}")?;
+    be::eq!(
+        page.get("edited_by"),
+        Some(&json!({"id": user.0.to_string(), "name": "Member edited-by-maker"})),
+        "a page the index has not read names its creator"
+    )?;
+
+    sqlx::query("INSERT INTO search_pages (page_id, indexed_seq, edited_at, edited_by) VALUES ($1, 1, now(), $2)")
+        .bind(id)
+        .bind(editor.0)
+        .execute(pool)
+        .await?;
+    let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "tree answers again")?;
+    let rows = be::ok!(data_of(&tree), "its data")?;
+    let page = be::some!(rows.as_array().and_then(|rows| rows.first()).cloned(), "the page answers: {rows}")?;
+    be::eq!(
+        page.get("edited_by"),
+        Some(&json!({"id": editor.0.to_string(), "name": "Member edited-by-editor"})),
+        "the tree names the member whose edit the index read"
+    )?;
+    be::eq!(
+        page.get("created_by").and_then(|author| author.get("id")).and_then(Value::as_str),
+        Some(user.0.to_string().as_str()),
+        "while the creator stays the creator"
+    )?;
+    Ok(())
+}
+
 /// The filters and the sorts cross the wire whole: a creation window of `date_field` and `until`, a
 /// `sort` of `title`, a `created_by` naming the member, and a moment written wrong refused by name.
 ///

@@ -79,6 +79,10 @@ pub struct Page {
     /// The page's last edit as the search index last read it — a few seconds late — or its creation when it
     /// has none, in milliseconds since the Unix epoch.
     pub edited_at_ms: i64,
+    /// Who made the edit `edited_at_ms` tells — the index's last reading — or the creator when it has read none.
+    pub edited_by: UserId,
+    /// The display name that member's last sign-in carried.
+    pub edited_by_name: String,
 }
 
 /// A trashed page, with the mark that holds it there.
@@ -103,11 +107,13 @@ pub async fn tree(pool: &PgPool) -> erris::Result<Vec<Page>> {
          )
          SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
-                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
          FROM pages p
          LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN visible v ON v.id = p.id
          JOIN users c ON c.id = p.created_by
+         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
          ORDER BY p.parent_id NULLS FIRST, p.position",
     )
     .fetch_all(pool)
@@ -132,10 +138,12 @@ pub async fn by_ids(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Page>> {
     let rows = sqlx::query(
         "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
-                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
          FROM pages p
          LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN users c ON c.id = p.created_by
+         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
          WHERE p.id = ANY($1)",
     )
     .bind(uuids)
@@ -310,11 +318,13 @@ pub async fn trashed(pool: &PgPool) -> erris::Result<Vec<TrashedPage>> {
         "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name,
                 p.trashed_by, t.name AS trashed_by_name,
                 (floor(extract(epoch FROM p.trashed_at) * 1000))::bigint AS trashed_at_ms
          FROM pages p
          LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN users c ON c.id = p.created_by
+         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
          JOIN users t ON t.id = p.trashed_by
          WHERE p.trashed_at IS NOT NULL
          ORDER BY p.trashed_at DESC, p.id",
@@ -344,10 +354,12 @@ where
     let row = sqlx::query(
         "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
-                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
          FROM pages p
          LEFT JOIN search_pages sp ON sp.page_id = p.id
          JOIN users c ON c.id = p.created_by
+         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
          WHERE p.id = $1",
     )
     .bind(id.0)
@@ -532,5 +544,7 @@ fn page_of(row: &PgRow) -> Page {
         created_by_name: row.get("created_by_name"),
         created_at_ms: row.get("created_at_ms"),
         edited_at_ms: row.get("edited_at_ms"),
+        edited_by: UserId(row.get("edited_by")),
+        edited_by_name: row.get("edited_by_name"),
     }
 }
