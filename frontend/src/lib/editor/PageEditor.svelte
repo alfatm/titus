@@ -24,11 +24,11 @@
 	The block selection (`block-select.svelte.ts`, offidia's select-blocks.js) stands over the rows:
 	Escape or Ctrl+A in a block and Shift+click on a row select it and its neighbours; the covered
 	rows wear `data-selected`, the keys of the selection — Escape, Enter, Backspace, Delete, the arrows,
-	Ctrl+A — are answered while the off-screen sink holds the focus, and a plain click clears it through
-	the sink's blur. The mouse drags it too (`rubber.ts`): a press on the page's own area draws the
-	rubber band over the rows it crosses, and a text drag that leaves its block selects the spanned
-	rows — both autoscroll near the scroller's edge. Left for lane E1c and after: the arrows
-	between blocks, the remaining Ctrl chords, inline format keys, auto-replace, block drag.
+	Ctrl+A — and its copy, cut and paste are answered while the off-screen sink holds the focus, and a
+	plain click clears it through the sink's blur. The mouse drags it too (`rubber.ts`): a press on the
+	page's own area draws the rubber band over the rows it crosses, and a text drag that leaves its
+	block selects the spanned rows — both autoscroll near the scroller's edge. Left for lane E1c and
+	after: the arrows between blocks, the remaining Ctrl chords, inline format keys, auto-replace, block drag.
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
@@ -44,14 +44,16 @@
 	import LinkCard from './LinkCard.svelte';
 	import PageIcon from './PageIcon.svelte';
 	import Title from './Title.svelte';
-	import { planDelete, planDuplicate, planIndent, planMoveRange, planTurn, runPlan } from './block-actions';
+	import { members, planDelete, planDuplicate, planIndent, planMoveRange, planTurn, runPlan } from './block-actions';
 	import { isCommandKey, openSelectionCommand } from './block-command';
+	import { insertBlocks, readBlocks, writeBlocks } from './block-clipboard';
 	import { BlockSelection } from './block-select.svelte';
 	import { setCaret } from './caret';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
 	import { fileDrop } from './media/drop';
+	import type { PageTitleOf } from './model/markdown';
 	import type { PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
 	import { CAPTIONED } from './model/schema';
@@ -279,8 +281,8 @@
 	 * Ctrl/⌘+Shift+arrows move the run one row, Ctrl/⌘+Alt+digit turns every head, Ctrl/⌘+/ opens the
 	 * block command over the heads; a printable key is swallowed. Each changing chord is one undo step
 	 * that keeps the selection at its undo point, and the sink keeps the focus. What the table leaves out
-	 * is not the selection's (copy and cut are lane 8), and the undo keys fall through to the window
-	 * route below. */
+	 * is not the selection's keys (copy, cut and paste ride the sink's own clipboard events above), and
+	 * the undo keys fall through to the window route below. */
 	function selectionKeydown(event: KeyboardEvent): boolean {
 		// offidia :100-104 — Ctrl/⌘+Alt+digit turns every head into the digit's type; an AltGr that
 		// types a character is no chord, and a captioned block never turns (as `onTurn` in keys.ts does).
@@ -522,6 +524,55 @@
 		}, 0);
 	}
 
+	/** The Markdown of a page mention names it by title. The editor's `ops` (D-022) answers page
+	 * *writes* only and offers no title to read, so this answers null and the Markdown keeps the
+	 * untitled name for a mention. */
+	const titleOf: PageTitleOf = () => null;
+
+	/** offidia's `bindSink` copy (select-blocks.js:57): the selection's blocks go to the clipboard —
+	 * Titus's own JSON, Markdown and HTML — and the selection stands on. */
+	function onSinkCopy(event: ClipboardEvent): void {
+		if (!selection.active) return;
+		event.preventDefault();
+		const dt = event.clipboardData;
+		if (dt !== null) writeBlocks(dt, model, selection.heads(), titleOf);
+	}
+
+	/** offidia's `bindSink` cut (:58-62): the same write, then the Backspace path — one step that keeps
+	 * the selection at its undo point, so Ctrl+Z brings the blocks back selected. */
+	function onSinkCut(event: ClipboardEvent): void {
+		if (!selection.active) return;
+		event.preventDefault();
+		const dt = event.clipboardData;
+		if (dt !== null) writeBlocks(dt, model, selection.heads(), titleOf);
+		const before: Restore = { selection: [...selection.ids] };
+		const firsts = selection.heads();
+		selection.clear();
+		const plan = planDelete({ model, undo, nav }, firsts);
+		if (plan !== null) runPlan({ model, undo, nav }, before, plan);
+	}
+
+	/** offidia's `bindSink` paste (:63, `pasteIntoSelection` :197-212): own blocks go after the last
+	 * covered row, at the first head's indent, in one step that restores the selection the paste began
+	 * with; the pasted heads stand selected. A clipboard without own blocks does nothing (a later lane
+	 * reads other apps' formats); the prevent stops the sink's space being typed over either way. */
+	function onSinkPaste(event: ClipboardEvent): void {
+		event.preventDefault();
+		const blocks = readBlocks(event.clipboardData);
+		if (blocks === null || blocks.length === 0 || !selection.active) return;
+		const firsts = selection.heads();
+		const covered = members(model, firsts);
+		const last = covered[covered.length - 1];
+		const first = firsts[0] === undefined ? undefined : model.block(firsts[0]);
+		if (last === undefined || first === undefined) return;
+		const ids = [...selection.ids];
+		let pasted: string[] = [];
+		undo.structural({ selection: ids }, () => {
+			pasted = insertBlocks(model, last, first.indent, blocks);
+		});
+		if (pasted.length > 0) selection.select(pasted);
+	}
+
 	/** The clicked `<a>` the card stands under; null while the card hides. */
 	let cardLink = $state<HTMLAnchorElement | null>(null);
 
@@ -577,6 +628,9 @@
 			bind:this={sinkEl}
 			onbeforeinput={onSinkBeforeInput}
 			onblur={onSinkBlur}
+			oncopy={onSinkCopy}
+			oncut={onSinkCut}
+			onpaste={onSinkPaste}
 		></textarea>
 		<FormatBar {model} {undo} {nav} blocks={blocksEl} />
 		<LinkCard {model} {undo} {nav} blocks={blocksEl} link={cardLink} onclose={() => (cardLink = null)} />
