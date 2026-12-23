@@ -103,3 +103,31 @@ describe('the width bounds', () => {
 		expect(clampWidth(301.6, 1600)).toBe(302);
 	});
 });
+
+describe('the narrow sidebar', () => {
+	it('ignores storage while narrow and restores it on widening', async () => {
+		// Mutation caught: reading or writing the open flag while narrow, or not restoring it on widening.
+		localStorage.clear();
+		localStorage.setItem('titus:sidebar', 'true');
+		vi.stubGlobal('innerWidth', 760);
+		const get = vi.spyOn(Storage.prototype, 'getItem');
+		const set = vi.spyOn(Storage.prototype, 'setItem');
+		const sidebar = await loadSidebar();
+		expect(sidebar.narrow).toBe(true);
+		expect(sidebar.open).toBe(false);
+		expect(get.mock.calls.some(([key]) => key === 'titus:sidebar')).toBe(false);
+		sidebar.toggle();
+		expect(sidebar.open).toBe(true);
+		sidebar.toggle();
+		expect(sidebar.open).toBe(false);
+		expect(set.mock.calls.some(([key]) => key === 'titus:sidebar')).toBe(false);
+		vi.stubGlobal('innerWidth', 761);
+		window.dispatchEvent(new Event('resize'));
+		expect(sidebar.narrow).toBe(false);
+		expect(sidebar.open).toBe(true);
+		expect(localStorage.getItem('titus:sidebar')).toBe('true');
+		get.mockRestore();
+		set.mockRestore();
+		vi.unstubAllGlobals();
+	});
+});

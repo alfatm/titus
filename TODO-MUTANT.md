@@ -1,5 +1,12 @@
 # Mutations not yet run
 
+- frontend/src/lib/shell/sidebar.svelte.test.ts › ignores storage while narrow and restores it on widening: read or write the open flag while narrow, or fail to restore it when wide.
+- frontend/src/lib/shell/sidebar-peek.browser.test.ts › waits at the edge and ignores touch: remove or shorten the edge delay, or accept touch.
+- frontend/src/lib/shell/sidebar-peek.browser.test.ts › hides after leaving but waits for a menu and resize: hide early or despite an open menu or resize.
+- frontend/src/lib/shell/sidebar-peek.browser.test.ts › peeks immediately at the toggle and Ctrl+backslash docks it: delay the toggle peek or fail to persist docking.
+- frontend/src/lib/shell/sidebar-peek.browser.test.ts › starts narrow closed, floats, and consumes a main-area press: retain the wide open state, dock the drawer, or pass the press through.
+- frontend/src/lib/shell/sidebar-peek.browser.test.ts › closes on a page row link but not on its fold or action: leave the drawer open on a link or close it for row controls.
+
 A test's claim that it catches a mutation, written down instead of proved by a run. Lanes add one line per test,
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page as browserPage, userEvent } from 'vitest/browser';
 import { createRawSnippet, mount, unmount } from 'svelte';
 import { setQueryClientContext } from '@tanstack/svelte-query';
 import type { Component } from 'svelte';
@@ -46,7 +46,10 @@ async function openFromMenu(): Promise<void> {
 }
 
 describe('members dialog', () => {
-	beforeEach(() => {
+	beforeEach(async () => {
+		// The workspace menu sits in the sidebar, which a phone-wide (≤760px) frame keeps closed.
+		await browserPage.viewport(1280, 800);
+		await expect.poll(() => window.innerWidth).toBe(1280);
 		fetchStub.mockReset();
 		fetchStub.mockImplementation(async (url: string) => ({
 			ok: true, status: 200, json: async () => ({ data: url.endsWith('/members/list') ? rows : [] })

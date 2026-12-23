@@ -4,9 +4,6 @@
  * `<body>`; the flag here is the positive one, the one the shell and its shortcut read. The width rides beside it
  * as `titus:sidebar-w`, offidia's `offidia:side-w`.
  *
- * offidia's other sidebar memories — the peek on hover, the auto-close of a narrow window — are
- * not here: the peek and the drawer belong to the lanes that fill the sidebar.
- *
  * A `localStorage` that throws is an empty one that will not write: the sidebar still opens, closes and takes a
  * width, for this page.
  */
@@ -19,6 +16,9 @@ export const SIDE_MIN = 200;
 export const SIDE_MAX = 480;
 /** Dragged left of this, the sidebar closes. */
 export const SIDE_SHUT = 120;
+export const PEEK_EDGE = 8;
+export const PEEK_IN_MS = 120;
+export const PEEK_OUT_MS = 320;
 
 /** A window this wide or narrower carries the sidebar over the page; offidia's `sideNarrow()` line. */
 const NARROW = 760;
@@ -83,11 +83,35 @@ function storeWidth(width: number): void {
 }
 
 class SidebarStore {
-	#open = $state(readStoredOpen());
+	#narrow = $state(typeof window !== 'undefined' && window.innerWidth <= NARROW);
+	#open = $state(this.#narrow ? false : readStoredOpen());
+	#peeking = $state(false);
 	#width = $state(readStoredWidth());
+
+	constructor() {
+		if (typeof window !== 'undefined') window.addEventListener('resize', () => {
+			const narrow = window.innerWidth <= NARROW;
+			if (narrow === this.#narrow) return;
+			this.#narrow = narrow;
+			this.#open = narrow ? false : readStoredOpen();
+			this.#peeking = false;
+		});
+	}
 
 	get open(): boolean {
 		return this.#open;
+	}
+
+	get narrow(): boolean {
+		return this.#narrow;
+	}
+
+	get peeking(): boolean {
+		return this.#peeking;
+	}
+
+	setPeeking(peeking: boolean): void {
+		this.#peeking = peeking && !this.#open && !this.#narrow;
 	}
 
 	/** The width the sidebar stands at now, in CSS pixels. */
@@ -103,7 +127,8 @@ class SidebarStore {
 	/** Shows the sidebar or puts it away, keeping the new state. */
 	setOpen(open: boolean): void {
 		this.#open = open;
-		storeOpen(open);
+		this.#peeking = false;
+		if (!this.#narrow) storeOpen(open);
 	}
 
 	/** Stands the sidebar at `width` pixels and keeps it; the default width stores nothing. */
