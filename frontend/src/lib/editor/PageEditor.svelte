@@ -65,6 +65,7 @@
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 	import { findScroller, startRubberBand, watchTextDrag } from './rubber';
+	import { turnIntoPage } from './turn-page';
 	import type { DiffMark, TitleDiff } from './model/diff';
 
 	let {
@@ -276,12 +277,32 @@
 		}
 	}
 
+	/** Ctrl/⌘+Alt+digit and Ctrl/⌘+Shift+digit over a selection: turn every head into the digit's
+	 * `TURN_KEYS` type in one step that keeps the selection at its undo point; the digit's type is
+	 * looked up from `event.code`, so a digit outside the table turns nothing. */
+	function turnHeads(event: KeyboardEvent): void {
+		// every value TURN_KEYS holds is a SlashKind too (as `kindOf`'s own cast reads them)
+		const type = TURN_KEYS[event.code.slice(5)] as SlashKind | undefined;
+		if (type === undefined) return;
+		const ids = [...selection.ids];
+		const heads = selection
+			.heads()
+			.filter((id) => {
+				const v = model.block(id);
+				return v !== undefined && !CAPTIONED.has(v.type);
+			});
+		const plan = planTurn({ model, undo, nav }, heads, type);
+		if (plan !== null) runPlan({ model, undo, nav }, { selection: ids }, plan);
+		selection.select(ids);
+	}
+
 	/** The keys of a standing selection (offidia's `blockSelKeydown`, select-blocks.js:96-145): Escape
 	 * clears; Enter clears and puts the caret at the focus block's end; Backspace and Delete remove the
 	 * heads in one step that keeps the selection at its undo point; the arrows move the selection one
 	 * row, Shift+arrows stretch it from the anchor; Tab and Shift+Tab indent and outdent every head that
 	 * can shift; Ctrl/⌘+A takes every row, Ctrl/⌘+D duplicates the selection and selects the copies,
-	 * Ctrl/⌘+Shift+arrows move the run one row, Ctrl/⌘+Alt+digit turns every head, Ctrl/⌘+/ opens the
+	 * Ctrl/⌘+Shift+arrows move the run one row, Ctrl/⌘+Alt+digit and Ctrl/⌘+Shift+digit turn every head,
+	 * Ctrl/⌘+Shift+9 turns the first head into a page, Ctrl/⌘+/ opens the
 	 * block command over the heads; a printable key is swallowed. Each changing chord is one undo step
 	 * that keeps the selection at its undo point, and the sink keeps the focus. What the table leaves out
 	 * is not the selection's keys (copy, cut and paste ride the sink's own clipboard events above), and
@@ -291,20 +312,25 @@
 		// types a character is no chord, and a captioned block never turns (as `onTurn` in keys.ts does).
 		if ((event.ctrlKey || event.metaKey) && event.altKey && /^Digit\d$/.test(event.code) && !altGrText(event)) {
 			event.preventDefault();
-			// every value TURN_KEYS holds is a SlashKind too (as `kindOf`'s own cast reads them)
-			const type = TURN_KEYS[event.code.slice(5)] as SlashKind | undefined;
-			if (type !== undefined) {
-				const ids = [...selection.ids];
-				const heads = selection
-					.heads()
-					.filter((id) => {
-						const v = model.block(id);
-						return v !== undefined && !CAPTIONED.has(v.type);
-					});
-				const plan = planTurn({ model, undo, nav }, heads, type);
-				if (plan !== null) runPlan({ model, undo, nav }, { selection: ids }, plan);
-				selection.select(ids);
+			turnHeads(event);
+			return true;
+		}
+		// offidia's shortcuts.js:35-42 — the global Ctrl/⌘+Shift+digit turns every head the same way,
+		// and Ctrl/⌘+Shift+9 is *Turn into page* over the first head — the block menu's own row, anchored
+		// on the selection (Gutter's `before` for a selected row). Alt held as well is neither chord;
+		// the digit is read from `event.code`, where Shift leaves it a digit.
+		if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && /^Digit\d$/.test(event.code)) {
+			event.preventDefault();
+			if (event.code === 'Digit9') {
+				const first = selection.heads()[0];
+				if (first !== undefined) {
+					const ids = [...selection.ids];
+					selection.clear();
+					void turnIntoPage({ model, undo, nav }, first, { selection: ids });
+				}
+				return true;
 			}
+			turnHeads(event);
 			return true;
 		}
 		const mod = (event.ctrlKey || event.metaKey) && !event.altKey;

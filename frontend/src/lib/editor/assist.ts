@@ -19,6 +19,7 @@
 import * as Y from 'yjs';
 
 import { caretOffset, setCaret } from './caret';
+import { lastCodeLang } from './code-lang';
 import { emojiByName } from '#lib/ui/emoji';
 import type { PageModel } from './model/page';
 import { TEXT_TYPES } from './model/schema';
@@ -140,11 +141,17 @@ function markdownLineStart(ctx: AssistCtx): boolean {
 		undo.structural(before, () => {
 			// The prefix goes out of the DOM first, so what comes after it — formatting included —
 			// is exactly what `setText` stores (it sanitises); then the type change, the checked
-			// flag, and for a divider the fresh `p` the caret moves into.
+			// flag, and for a divider the fresh `p` the caret moves into. A ` ``` ` code block takes
+			// the remembered language, as `convertTo` gives the slash row and the turn menu (offidia
+			// does it in the same place, edit-block-ops.js:19).
 			rangeOf(el, 0, m[0].length).deleteContents();
 			model.setText(id, el.innerHTML);
 			model.convert(id, rule.type);
 			if (rule.checked === true) model.set(id, { checked: true });
+			if (rule.type === 'code') {
+				const lang = lastCodeLang();
+				if (lang !== '') model.set(id, { lang });
+			}
 			if (rule.type === 'divider') newId = model.insert({ after: id }, [{ type: 'p', indent: 0 }])[0] ?? '';
 		});
 		if (rule.type === 'divider') {

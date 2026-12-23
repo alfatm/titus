@@ -1,6 +1,7 @@
 // The keys that shape a block: Enter, Backspace, Delete and Tab splitting, merging and indenting, the
-// arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓, Ctrl+Alt+digit and Ctrl+Alt+T, the inline
-// format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, the Backspace that takes back an auto-replace, and,
+// arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓, Ctrl+Alt+digit, Ctrl+Shift+digit and
+// Ctrl+Alt+T, the inline format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, the Backspace that takes back an
+// auto-replace, and,
 // ahead of them all, the keys of an open slash menu — ported from offidia's `edit-keys.js` (`onEnter`
 // :113-174, `onBackspace` :190-223, `onDelete` :224-237, `onTab` :238-243, the chord dispatcher :46-84,
 // the inline keys :74-80, the Backspace hook :85, `arrowNav`/`arrowLR` :244-262).
@@ -19,10 +20,12 @@ import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
 import { arrowHorizontal, arrowVertical } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
-import { afterSubtree, planDuplicate, planMove, runPlan } from './block-actions';
+import { afterSubtree, planDuplicate, planMove, restoreAt, runPlan } from './block-actions';
+import type { ActionCtx } from './block-actions';
 import { isCommandKey, openBlockCommand } from './block-command';
 import { startLink } from './format-bar.svelte';
 import { closeSlashIn } from './slash';
+import { turnIntoPage } from './turn-page';
 import {
 	caretAtEnd,
 	caretAtStart,
@@ -32,6 +35,7 @@ import {
 	readCodeText,
 	setCaret
 } from './caret';
+import { lastCodeLang } from './code-lang';
 import type { PageModel } from './model/page';
 import { CAPTIONED, MAX_INDENT, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
@@ -56,9 +60,10 @@ const LIST_TYPES: ReadonlySet<string> = new Set(['bullet', 'number', 'todo', 'to
  * caret that left it. ArrowUp/Down are the menu's own. */
 const CARET_MOVE_KEYS: readonly string[] = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
 
-/** Ctrl/Cmd+Alt+digit turns a block into this type (offidia's `TURN_KEYS`, edit-keys.js:3). Digit 9 and
- * the global Ctrl+Shift+digit variant are a later lane. Exported for `PageEditor`'s selection keys, which
- * turn every head of a standing selection. */
+/** Ctrl/Cmd+Alt+digit turns a block into this type (offidia's `TURN_KEYS`, edit-keys.js:3). The global
+ * Ctrl+Shift+digit chord answers the same table (offidia's `TURN_KEYS_SHIFT`, shortcuts.js:3), and its
+ * extra Digit 9 — *Turn into page* — is no block type, so it stands outside this map. Exported for
+ * `PageEditor`'s selection keys, which turn every head of a standing selection. */
 export const TURN_KEYS: Readonly<Record<string, BlockType>> = {
 	'0': 'p',
 	'1': 'h1',
@@ -173,6 +178,15 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	if (mod && event.altKey && /^Digit[0-8]$/.test(event.code) && !altGrText(event)) {
 		event.preventDefault(); // the turn itself, or the swallowed digit that would change nothing
 		onTurn(ctx, event, v);
+		return true;
+	}
+	// offidia's shortcuts.js:35-42 — the global Ctrl/Cmd+Shift+digit answers the same table on the
+	// caret block, and Ctrl+Shift+9 turns it into a page. Alt held as well is neither chord. The digit
+	// is read from `event.code`, never `event.key`: Shift turns it into a symbol there.
+	if (mod && event.shiftKey && !event.altKey && /^Digit\d$/.test(event.code)) {
+		event.preventDefault(); // the turn, the page, or the swallowed digit that would change nothing
+		if (event.code === 'Digit9') onTurnPage(ctx);
+		else onTurn(ctx, event, v);
 		return true;
 	}
 	// offidia's ui-block-command.js:65-77 — Ctrl/Cmd+Alt+T opens every closed toggle of the page, or
@@ -369,9 +383,10 @@ function onMoveBy(ctx: KeyCtx, event: KeyboardEvent): boolean {
 }
 
 /**
- * Ctrl/Cmd+Alt+digit turns the block into its `TURN_KEYS` type (offidia :46-50's `turnInto`): the type
- * it already has changes nothing and records no step, otherwise one step converts and the caret goes to
- * the block's end (offidia's `focusText`).
+ * Ctrl/Cmd+Alt+digit and Ctrl/Cmd+Shift+digit turn the block into its `TURN_KEYS` type (offidia :46-50's
+ * `turnInto`): the type it already has changes nothing and records no step, otherwise one step converts
+ * and the caret goes to the block's end (offidia's `focusText`). A fresh code block takes the remembered
+ * language (offidia's `lastCodeLang`, edit-block-ops.js:19).
  */
 function onTurn(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): void {
 	// A picture or a card never turns (D-026): `# ` would make a heading of it, and the caller has
@@ -379,7 +394,23 @@ function onTurn(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): void {
 	if (CAPTIONED.has(v.type)) return;
 	const type = TURN_KEYS[event.code.slice(5)];
 	if (type === undefined || v.type === type) return;
-	structural(ctx, () => ctx.model.convert(ctx.id, type), ctx.id, 'end');
+	structural(ctx, () => {
+		ctx.model.convert(ctx.id, type);
+		if (type === 'code') {
+			const lang = lastCodeLang();
+			if (lang !== '') ctx.model.set(ctx.id, { lang });
+		}
+	}, ctx.id, 'end');
+}
+
+/**
+ * Ctrl/Cmd+Shift+9 (offidia's `TURN_KEYS_SHIFT`, shortcuts.js:3,39): *Turn into page* over this block —
+ * the block menu's own row, anchored where the caret stands (`restoreAt`). It answers asynchronously
+ * through `nav.ops`; the local step and its undo anchor are the turn's own (D-022).
+ */
+function onTurnPage(ctx: KeyCtx): void {
+	const actx: ActionCtx = { model: ctx.model, undo: ctx.undo, nav: ctx.nav };
+	void turnIntoPage(actx, ctx.id, restoreAt(actx, ctx.id));
 }
 
 /**
