@@ -17,7 +17,7 @@ import { htmlToText, sanitizeInline } from './model/sanitize';
 import type { NewBlock } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
 import type { EditorNav } from './nav';
-import { clipTooLarge, refusePaste } from './paste-blocks';
+import { clipTooLarge, PASTE_MAX_BYTES, refusePaste } from './paste-blocks';
 import { readPaste } from './paste-html';
 import { clipGrid, putGrid } from './table-clip';
 import { cellKeydown } from './table-keys';
@@ -132,6 +132,12 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
 	}
 	event.preventDefault();
 	const html = pastedInline(dt);
+	// the plain-text check above does not see the marks and links kept here, nor a clipboard holding only HTML
+	const bytes = new TextEncoder().encode(html).length;
+	if (bytes > PASTE_MAX_BYTES) {
+		refusePaste(event);
+		return;
+	}
 	if (html !== '') document.execCommand('insertHTML', false, html);
 }
 

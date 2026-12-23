@@ -244,7 +244,7 @@ describe('a grid pasted', () => {
 	});
 
 	it('a paste past 1 MiB is refused in a cell and on a range, the table unchanged', async () => {
-		// Mutation caught: either path without its check.
+		// Mutation caught: either path without its check; the cell's inline HTML not measured.
 		const { ed, user, t } = await tablePage(cellsOf(GRID));
 		await focusAt(user, cellEl(ed, t, 0, 0), 1);
 		const inCell = fire(cellEl(ed, t, 0, 0), 'paste', { 'text/plain': 'x'.repeat(PASTE_MAX_BYTES + 1) });
@@ -252,6 +252,15 @@ describe('a grid pasted', () => {
 		await tick();
 		expect(texts(ed, t)).toEqual(GRID);
 		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()]]);
+		toastSpy.mockClear();
+
+		// a clipboard holding only HTML: the plain-text check sees 0 bytes, the inline HTML kept is over the limit
+		const rich = fire(cellEl(ed, t, 0, 0), 'paste', { 'text/html': `<p><b>${'x'.repeat(PASTE_MAX_BYTES + 1)}</b></p>` });
+		expect(rich.event.defaultPrevented).toBe(true);
+		await tick();
+		expect(texts(ed, t)).toEqual(GRID);
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()]]);
+		toastSpy.mockClear();
 
 		const cells = Array.from({ length: 60 }, () => `<td>${'y'.repeat(20)}</td>`).join('');
 		const html = `<table><tbody>${`<tr>${cells}</tr>`.repeat(1000)}</tbody></table>`;
@@ -260,7 +269,7 @@ describe('a grid pasted', () => {
 		expect(onRange.event.defaultPrevented).toBe(true);
 		await tick();
 		expect(texts(ed, t)).toEqual(GRID);
-		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()], [m.toast_paste_too_large()]]);
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()]]);
 	}, 60_000);
 
 	it('a grid at the column limit is cut at the 60th column; a crossing cell stays made after Ctrl+Z', async () => {

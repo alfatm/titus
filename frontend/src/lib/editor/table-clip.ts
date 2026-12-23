@@ -10,7 +10,7 @@ import { TABLE_MAX_COLS, TABLE_MAX_ROWS, TEXT_TYPES } from './model/schema';
 import type { BlockType, TableData, TableView } from './model/schema';
 import { tableData } from './model/table';
 import type { Restore } from './model/undo';
-import { pasteTooLarge } from './paste-blocks';
+import { PASTE_MAX_BYTES, pasteTooLarge } from './paste-blocks';
 import { readPaste } from './paste-html';
 import { setRange } from './table-range.svelte';
 import type { CellId, RangeBox, RangeHost } from './table-range.svelte';
@@ -124,6 +124,13 @@ export function putGrid(
 	/** The value for cell (`r`, `c`) of the live grid, or undefined where the grid has none. */
 	const value = (r: number, c: number): string | undefined => (one ? grid[0][0] : grid[r - box.r0]?.[c - box.c0]);
 
+	// a fill repeats one value over every cell of the box: refused on its byte count before a document of its
+	// copies is built (Ctrl+A on a full table and a large value would build gigabytes)
+	if (one) {
+		const cells = (box.r1 - box.r0 + 1) * (box.c1 - box.c0 + 1);
+		const bytes = new TextEncoder().encode(grid[0][0]).length * cells;
+		if (bytes > PASTE_MAX_BYTES) return false;
+	}
 	// D-022: the box written, measured as one table of its values
 	const data: TableData = { cols: [], rows: [] };
 	for (let c = box.c0; c <= box.c1; c++) data.cols.push({});
