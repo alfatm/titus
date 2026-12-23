@@ -163,6 +163,7 @@
 	"toast_turn_page_failed": "Не удалось превратить блок в страницу.",
 	"toast_subpage_failed": "Не удалось создать страницу",
 	"turn_page_copied_changed": "Подстраница «{title}» создана. Блоки тем временем изменились, поэтому остались и здесь.",
+	"toast_paste_too_large": "Слишком много, чтобы вставить за раз.",
 	"toast_copy_failed": "Не удалось скопировать.",
 	"toast_markdown_copied": "Скопировано как Markdown",
 	"toast_trashed_one": "Страница «{title}» перемещена в корзину",

@@ -163,6 +163,7 @@
 	"toast_turn_page_failed": "Couldn't turn the block into a page.",
 	"toast_subpage_failed": "Could not create the page",
 	"turn_page_copied_changed": "The sub-page “{title}” was made. The blocks changed meanwhile, so they stay here too.",
+	"toast_paste_too_large": "Too much to paste at once.",
 	"toast_copy_failed": "Couldn't copy.",
 	"toast_markdown_copied": "Copied as Markdown",
 	"toast_trashed_one": "Moved “{title}” to trash",

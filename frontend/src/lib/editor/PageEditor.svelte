@@ -49,7 +49,7 @@
 	import Title from './Title.svelte';
 	import { members, planDelete, planDuplicate, planIndent, planMoveRange, planTurn, runPlan } from './block-actions';
 	import { isCommandKey, openSelectionCommand } from './block-command';
-	import { insertBlocks, readBlocks, writeBlocks } from './block-clipboard';
+	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
 	import { BlockSelection } from './block-select.svelte';
 	import { caretOffset, setCaret } from './caret';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
@@ -61,6 +61,7 @@
 	import type { BlockData, PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
 	import { markdownToBlocks, mdLineBlock, mdSplits } from './paste-markdown';
+	import { clipTooLarge, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { readPaste } from './paste-html';
 	import { htmlToText, textToHtml } from './model/sanitize';
 	import { CAPTIONED } from './model/schema';
@@ -619,10 +620,15 @@
 	 * Markdown: several lines one block per line (`markdownToBlocks`), one line one paragraph — go after
 	 * the last covered row, at the first head's indent, in one step that restores the selection the
 	 * paste began with; the pasted heads stand selected. A clipboard with neither does nothing; the
-	 * prevent stops the sink's space being typed over either way. */
+	 * prevent stops the sink's space being typed over either way. A paste past one edit's bytes — the
+	 * clipboard's plain text, or the blocks as inserted — is refused whole, before the step, with a toast. */
 	function onSinkPaste(event: ClipboardEvent): void {
 		event.preventDefault();
 		if (!selection.active) return;
+		if (clipTooLarge(event.clipboardData)) {
+			refusePaste(event);
+			return;
+		}
 		const firsts = selection.heads();
 		const covered = members(model, firsts);
 		const last = covered[covered.length - 1];
@@ -647,6 +653,10 @@
 			);
 		}
 		const paste = data; // `let` narrowing does not carry into the step's closure
+		if (pasteTooLarge(rebaseIndents(paste, first.indent))) {
+			refusePaste(event);
+			return;
+		}
 		let pasted: string[] = [];
 		undo.structural({ selection: ids }, () => {
 			pasted = insertBlocks(model, last, first.indent, paste);

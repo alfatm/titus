@@ -8,11 +8,24 @@
 import { userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
+import * as Y from 'yjs';
 
 import '../../app.css';
+import * as m from '#lib/paraglide/messages.js';
 import { BLOCKS_MIME, readBlocks } from './block-clipboard';
+import { PageModel } from './model/page';
+import type { NewBlock } from './model/schema';
 import { tableData } from './model/table';
 import { caretState, focusAt, setup, shape, type Editor } from './editor-test-utils';
+import { cellKey } from './table-cell';
+
+// A refused paste answers with the toast: the queue stands in as a spy, as in `link.browser.test.ts`;
+// the real module still backs every other export.
+const toastSpy = vi.hoisted(() => vi.fn());
+vi.mock('#lib/ui/toast.svelte', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/ui/toast.svelte')>();
+	return { ...actual, toast: toastSpy };
+});
 
 /** The selection's sink. */
 function sink(): HTMLTextAreaElement {
@@ -304,5 +317,93 @@ describe('the block clipboard', () => {
 		expect(read({ hrow: 'yes', cols: [{ width: -5 }], rows: [{ cells: [{ html: 'a' }] }] })).toEqual([
 			{ type: 'table', indent: 0, html: '', table: { cols: [{}], rows: [{ cells: [{ html: 'a' }] }] } }
 		]);
+	});
+});
+
+/** Titus's own JSON of `blocks`, as a copy of them from a page would write it. */
+function dataOf(blocks: NewBlock[]): unknown[] {
+	const doc = new Y.Doc();
+	try {
+		const model = new PageModel(doc);
+		return model.blockData(model.insert({}, blocks));
+	} finally {
+		doc.destroy();
+	}
+}
+
+/** A 2 × 2 table to paste. */
+const TABLE: NewBlock = {
+	type: 'table',
+	indent: 0,
+	table: { cols: [{}, {}], rows: [{ cells: [{ html: 'a' }, { html: 'b' }] }, { cells: [{ html: 'c' }, { html: 'd' }] }] }
+};
+
+describe('own blocks: the caret after a table, and the 1 MiB bound', () => {
+	it('own blocks ending with a table pasted at a caret put it in the table’s first cell', async () => {
+		// Mutation caught: the caret still restricted to text and code (it stays in `one` after a table
+		// tail); the last block's caret taken from the first placed block instead.
+		for (const [paste, lands] of [
+			[[{ type: 'p', indent: 0, html: 'X' }, TABLE], 'table'],
+			[[TABLE, { type: 'p', indent: 0, html: 'Y' }], 'Y']
+		] as const) {
+			let a = '';
+			const ed = setup((model) => {
+				[a] = model.insert({}, [{ type: 'p', html: 'one', indent: 0 }]);
+				model.insert({ after: a }, [{ type: 'p', html: 'after', indent: 0 }]);
+			});
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 3);
+			const event = fire(ed.txt(a), 'paste', ownDt(dataOf([...paste])));
+			expect(event.defaultPrevented).toBe(true);
+			await tick();
+			const types = ed.model.blocks().map((b) => b.type);
+			expect(types).toEqual(lands === 'table' ? ['p', 'p', 'table', 'p'] : ['p', 'table', 'p', 'p']);
+			if (lands === 'table') {
+				const t = ed.model.blocks()[2];
+				const row = t?.table?.rows[0];
+				const col = t?.table?.cols[0];
+				if (t === undefined || row === undefined || col === undefined) throw new Error('no table');
+				await vi.waitFor(() => expect(caretState()).toEqual([cellKey(t.id, row.id, col.id), 0]));
+			} else {
+				await vi.waitFor(() => expect(caretState()).toEqual([idOf(ed, 'Y'), 1]));
+			}
+		}
+	});
+
+	it('own blocks past 1 MiB are refused at a caret and on the selection sink', async () => {
+		// Mutation caught: either path without the check (the blocks placed, no toast, a step on the
+		// undo stack, or the selection replaced by the pasted heads). The clipboard holds the own JSON
+		// only, so the plain text's check cannot stand in for the blocks' one.
+		toastSpy.mockClear();
+		const huge = (): DataTransfer =>
+			ownDt([
+				{ type: 'p', indent: 0, html: 'x'.repeat(600_000) },
+				{ type: 'p', indent: 0, html: 'y'.repeat(600_000) }
+			]);
+		let a = '';
+		let b = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'one', indent: 0 }]);
+			[b] = model.insert({ after: a }, [{ type: 'p', html: 'two', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 3);
+		const atCaret = fire(ed.txt(a), 'paste', huge());
+		expect(atCaret.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'one', 0], ['p', 'two', 0]]);
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()]]);
+		await user.keyboard('{Escape}');
+		await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+		expect(selected(ed)).toEqual([a, b]);
+		const onSink = fire(sink(), 'paste', huge());
+		expect(onSink.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'one', 0], ['p', 'two', 0]]);
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()], [m.toast_paste_too_large()]]);
+		expect(selected(ed)).toEqual([a, b]);
+		expect(ed.undo.undo()).toBeUndefined();
 	});
 });
