@@ -7,6 +7,7 @@
 // and the caret cannot stand inside the chip: in an editable it is `contenteditable="false"`, one unit.
 
 import * as m from '#lib/paraglide/messages.js';
+import { parseIcon } from '#lib/ui/page-icon';
 import type { MentionPage } from './page-ops';
 
 /** offidia's `decorateMentions`: every `a[data-page]` inside `root` shows the page's current title
@@ -32,7 +33,8 @@ export function decorateMentions(
 				const title = page.title === '' ? m.editor_ph_title() : page.title;
 				if (a.textContent !== title) a.textContent = title;
 			}
-			a.setAttribute('data-icon', page?.icon ?? '');
+			const icon = page?.icon ?? '';
+			a.setAttribute('data-icon', parseIcon(icon) === null ? icon : '');
 		}
 		if (edit) a.setAttribute('contenteditable', 'false');
 	}

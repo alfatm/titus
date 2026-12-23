@@ -16,6 +16,7 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
+	import IconMark from '#lib/ui/IconMark.svelte';
 	import type { PageModel } from './model/page';
 	import type { PageUndo } from './model/undo';
 
@@ -66,7 +67,7 @@
 
 {#if icon !== null}
 	{#if readonly}
-		<div class="page-icon">{icon}</div>
+		<div class="page-icon"><IconMark value={icon} size={64} /></div>
 	{:else}
 		<Popover bind:open={open}>
 			<PopoverTrigger>
@@ -77,11 +78,11 @@
 						aria-label={m.page_icon_change()}
 						title={m.page_icon_change()}
 						onmousedown={(event) => triggerMousedown(props, event)}
-					>{icon}</button>
+					><IconMark value={icon} size={64} /></button>
 				{/snippet}
 			</PopoverTrigger>
 			<PopoverContent side="bottom" align="start" sideOffset={4}>
-				<EmojiPicker onPick={pick} onRemove={remove} />
+				<EmojiPicker onPick={pick} onRemove={remove} icons />
 			</PopoverContent>
 		</Popover>
 	{/if}
@@ -101,7 +102,7 @@
 				{/snippet}
 			</PopoverTrigger>
 			<PopoverContent side="bottom" align="start" sideOffset={4}>
-				<EmojiPicker onPick={pick} />
+				<EmojiPicker onPick={pick} icons />
 			</PopoverContent>
 		</Popover>
 	</div>

@@ -26,6 +26,7 @@
 	import { onDestroy } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
+	import { parseIcon } from '#lib/ui/page-icon';
 	import type { PageModel } from './model/page';
 	import type { PageUndo, Restore } from './model/undo';
 	import { htmlToText } from './model/sanitize';
@@ -49,7 +50,7 @@
 			: diff.mark === 'add'
 				? m.history_diff_title_add()
 				: m.history_diff_title_was({
-						title: (diff.icon === null ? '' : diff.icon + ' ') + (diff.title === '' ? '—' : diff.title)
+						title: (diff.icon === null || parseIcon(diff.icon) !== null ? '' : diff.icon + ' ') + (diff.title === '' ? '—' : diff.title)
 					})
 	);
 

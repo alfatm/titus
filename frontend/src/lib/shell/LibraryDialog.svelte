@@ -24,6 +24,7 @@
 	import type { Page } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import IconMark from '#lib/ui/IconMark.svelte';
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
 	import { closeLibrary, libraryDialog } from './library-dialog.svelte';
 	import type { LibraryTab } from './library-dialog.svelte';
@@ -251,7 +252,7 @@
 						onclick={() => openPage(page)}
 					>
 						<span class="li">
-							{#if page.icon}{page.icon}{:else}<FileText size={16} />{/if}
+							{#if page.icon}<IconMark value={page.icon} />{:else}<FileText size={16} />{/if}
 						</span>
 						<div class="lb">
 							<b>

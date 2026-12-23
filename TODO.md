@@ -1,5 +1,13 @@
 # Holes found and not yet fixed
 
+- frontend/src/lib/editor/mention-chip.ts:36: Lucide page marks are hidden in mention chips until SVG drawing is implemented.
+- frontend/src/lib/ui/favicon.ts:21: Lucide page marks use the default favicon until SVG favicon drawing is implemented.
+- frontend/src/lib/editor/Title.svelte:53: history's native title tooltip cannot draw SVG page icons, so Lucide marks are omitted.
+- frontend/src/lib/ui/EmojiPicker.browser.test.ts:1: keyboard navigation and persistence across picker remounts are not covered by a browser test.
+- frontend/src/lib/ui/page-icon.ts:7: Vite's 2,197-entry lazy glob index increases the largest client chunk from the reported 366.81 kB baseline to 455.16 kB; icons already imported by the app are shared rather than separate chunks.
+- frontend/src/lib/ui/EmojiPicker.svelte:150: opening the Icons tab mounts and requests up to 300 separate icon chunks even when most cells are outside the scroll viewport.
+- frontend/src/lib/ui/IconMark.svelte:13: a failed dynamic icon import is not handled, and the rejected promise remains cached.
+
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 

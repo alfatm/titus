@@ -13,6 +13,7 @@
 	import type { ComponentProps } from 'svelte';
 	import { onDestroy, untrack } from 'svelte';
 	import * as m from '#lib/paraglide/messages.js';
+	import IconMark from './IconMark.svelte';
 	import { isApplePlatform, menuBlocks, sdkAnchor, shortcutLabel } from './menu';
 	import type { MenuItemData } from './menu';
 	import {
@@ -244,7 +245,7 @@
 	{@const icon = item.icon}
 	{#if typeof icon === 'string'}
 		<!-- The style rides an inner span, so a colour swatch's ground hugs the mark instead of the whole icon box. -->
-		<span class="ic" aria-hidden="true"><span style={item.iconStyle}>{icon}</span></span>
+		<span class="ic" aria-hidden="true"><span style={item.iconStyle}><IconMark value={icon} size={18} /></span></span>
 	{:else if icon !== undefined}
 		{@const Icon = icon}
 		<span class="ic" aria-hidden="true"><Icon size={18} /></span>

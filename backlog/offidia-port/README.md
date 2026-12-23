@@ -42,7 +42,7 @@ hold the detail.
 | 10 | The page row `⋯` menu and the breadcrumbs | done, except *Duplicate* (server), *Rename*, *Export…* and *Set as start page* |
 | 11 | Dragging pages in the tree | done, with the drop into the body as a sub-page block |
 | 12 | The trash with restore | done, with the read-only trashed page (D-028) |
-| 13 | The icon and emoji picker | done for emoji; Lucide and image icons are left |
+| 13 | The icon and emoji picker | done for emoji and coloured Lucide page icons; image icons are left |
 | 14 | Page mentions (`[[`, `@`) and the sub-page block | done: `[[` and `@` with a live chip, the sub-page block and the page link block |
 | 15 | The page `⋯` menu, the theme menu, the shortcut help, export to Markdown | done: the menu, the export (Markdown, HTML, and print or save as PDF), the theme menu with "system" (from the workspace name) and the shortcut help (Ctrl+Shift+/) |
 | 16 | The sidebar's sections: Favorites and Recent (each member's own, on the server, D-015), the Library | done for the three; the section `⋯` menu, ↗ and "N more" wait for the owner's answer on where section settings live |

@@ -25,6 +25,7 @@
 	import { ChevronDown, FileText } from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
+	import IconMark from '#lib/ui/IconMark.svelte';
 	import { dropAfter, favoritesQuery, placeFavorite } from './favorites.svelte';
 	import { openRowMenu } from './row-menu';
 	import { CLICK_GUARD_MS, DRAG_START_PX } from './tree-drag';
@@ -226,7 +227,7 @@
 			{#each rows as row (row.id)}
 				<div class="tnode" data-fav data-id={row.id}>
 					{#if row.icon}
-						<span class="ti">{row.icon}</span>
+						<span class="ti"><IconMark value={row.icon} /></span>
 					{:else}
 						<span class="ti default-icon"><FileText size={16} /></span>
 					{/if}
