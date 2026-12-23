@@ -1,4 +1,4 @@
-# Gap inventory: offidia → Titus, the feature level (2026-12-18, Titus at a144feb)
+# Gap inventory: offidia → Titus, the feature level (2026-12-18; the statuses re-checked 2026-12-23, Titus at 901a79f)
 
 **Scope of this file:**
 - The editor's block types and menus, at the feature level.
@@ -27,28 +27,33 @@ needed.
 
 ## What Titus has today
 
-**Editor** (`Block.svelte` 580, `keys.ts` 497, `assist.ts` 272, `PageEditor.svelte` 187, `Title.svelte` 184, model
+**Editor** (`Block.svelte`, `keys.ts`, `assist.ts`, `PageEditor.svelte`, `Title.svelte`, model
 `page.ts`, `undo.ts`, `sanitize.ts`, `schema.ts`):
 - 15 block types in the schema. p, h1–3, bullet, number, todo, toggle, quote, callout, code and divider are rendered and
-  editable. image, file and page are only a grey hint row.
+  editable. image and file are blocks of their own (upload, align, caption, resize, lightbox, download, replace);
+  page is still a grey hint row.
 - offidia's Enter, Backspace, Delete, Tab and arrows.
 - The chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓ and Ctrl+Alt+0–8.
 - Inline toggles: Ctrl+E, Ctrl+Shift+S/X and Ctrl+Shift+H.
 - Native Ctrl+B/I/U, which works because the sanitiser keeps B/I/U.
-- Markdown line starts, the arrow auto-replace, and per-person undo.
-- **No menu of any kind exists yet.**
+- Markdown line starts, inline markdown and the arrow auto-replace, the `:name:` emoji and its menu, and per-person undo.
+- **The slash, block and Ctrl+/ menus, the gutter with its block drag, the format bar with links and inline
+  colour, the emoji and code-language menus, and the Markdown export are in.**
 
 **Shell** (`Shell.svelte`, `Sidebar.svelte`, `PageTree.svelte`):
 - Sidebar toggle (Ctrl+\) and theme flip (Ctrl+Shift+L, Ctrl+Alt+L).
-- The *Pages* head with `+`.
-- Tree rows: fold, icon, title link, and hover buttons `+` (add inside) and trash.
-- Member row with sign-out, theme button, workspace name with the server version as its tooltip.
+- The Search and Library items, the Favorites and Recent sections above the *Pages* head with its `+`, and the
+  topbar's breadcrumbs, ☆ star and ⋯ menu.
+- Tree rows: fold, icon, title link, and hover buttons `+` (add inside) and `⋯` (the page menu); the sidebar's edge
+  handle drags to resize.
+- Member row with sign-out, theme button, trash door, and workspace name with the server version as its tooltip.
 
 **Page route:** the live document, with one status line above the title (D-013).
 
-**API** (`api/pages.graphql`): `tree, get, create, setPlace, delete, restore, trash`. The frontend calls only `tree`,
-`create` and `delete`; **`setPlace`, `restore` and `trash` have no UI.** The journal (`edits`, `segments`)
-stores every edit with its author and time, and nothing reads it back yet.
+**API** (`api/pages.graphql`): `tree, get, create, setPlace, delete, restore, trash` — all with a UI: the tree drag
+and *Move to* send `setPlace`, the footer trash opens the dialog and *Restore*, and a page in the trash opens
+read-only (D-028). The journal (`edits`, `segments`) stores every edit with its author and time, and the history
+panel reads it back as versions (D-019).
 
 ---
 
@@ -66,7 +71,7 @@ stores every edit with its author and time, and nothing reads it back yet.
 | callout | view-page.js, ui-page-menu.js | ~20 | done: the icon opens the emoji picker | no |
 | code | block-code.js, code-highlight.js | 64+168 | partial: editing, the language menu, copy and the wrap toggle are done (code-tools.ts). Missing: syntax highlighting, caption | no |
 | divider | view-page.js | core | done | no |
-| block colour (text and background) | ui-color.js | 113 | partial: drawn, and set from the slash menu; the block menu's Color comes with lane 3 | no |
+| block colour (text and background) | ui-color.js | 113 | done: drawn, and set from the slash menu, the block menu's *Color* and Ctrl+/ | no |
 | sub-page block | view-page.js, ui-slash.js | ~40 | missing: hint row only | no (`create` exists; the title comes from the tree) |
 | page link block | mention-page.js | part of 106 | missing | no |
 | image (v1) | block-image.js, block-image-tools.js, drop-files.js | 119+179+50 | done: upload, align, download, replace, caption, drop from the desktop, paste, resize, full screen | yes: upload, S3 assets, serving |
@@ -88,15 +93,15 @@ stores every edit with its author and time, and nothing reads it back yet.
 
 ## 3. Editor menus
 
-The menu kit's menu is in; every other row below is **missing**. The item-by-item behaviour is in the
+The menu kit's menu is in; what a row below still lacks stands in its own status. The item-by-item behaviour is in the
 editor-keys inventory.
 
 | menu | offidia file(s) | lines | what it holds in offidia | Titus status | server? |
 |---|---|---|---|---|---|
-| menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys, a keyboard mode that leaves the caret in the editor, a refill in place, No results); popover, dialog, custom select and date inputs missing | no |
-| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | partial: Basic blocks, toggle headings, colours and the media rows (Image and File done — each opens the picker at once), ranked filtering, keys, the block actions; sub-page and page link missing | sub-page: no |
+| menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys, a keyboard mode that leaves the caret in the editor, a refill in place, No results); a popover and modal dialogs come with the lanes that need them (the emoji picker and page icon; the trash, Library, search and history panels); custom select and date inputs missing | no |
+| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the `/` trigger, the block items with hints and keywords, the filter, convert-or-insert, colour rows | partial: Basic blocks, toggle headings, colours and the media rows (Image and File done — each opens the picker at once), ranked filtering, keys, the block actions; sub-page and page link missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done but the drop onto a sidebar page | no |
-| block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Copy link to block, Move to, Turn into page, Turn into; Comment and the per-type rows missing | Move to and Turn into page: yes (they write into another page's document) |
+| block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Copy link to block, Move to, Turn into page, Turn into, and the picture's and file's rows; Comment and the code rows missing | Move to and Turn into page: yes (they write into another page's document) |
 | format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | partial: Turn into ▾, B, I, U, S, code, highlight, link and colour ▾ done (FormatBar.svelte, format-bar.svelte.ts, inline-color.ts, link.ts, LinkCard.svelte); comment and math missing | no |
 | code language menu; callout emoji | ui-page-menu.js (first part) | ~40 | language list; emoji picker | done: the code language menu, and the emoji picker on the callout's icon | no |
 
@@ -114,13 +119,13 @@ shown.
 
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| **topbar** layout: sidebar toggle · breadcrumbs · version badge · save status · ☆ favourite · `⋯` more menu · Edit/Done | view-shell.js `buildShell` | ~40 of 270 | partial: the sidebar toggle and the ⋯ page menu | see rows below |
+| **topbar** layout: sidebar toggle · breadcrumbs · version badge · save status · ☆ favourite · `⋯` more menu · Edit/Done | view-shell.js `buildShell` | ~40 of 270 | done: the sidebar toggle, the breadcrumbs, the save status over the title, the ☆ and the ⋯ menu; the version badge and Edit/Done are their own rows below, not planned | see rows below |
 | **breadcrumbs**: ancestors with icon and title, each a link, `/` between them | view-sidebar.js `renderCrumbs` | 9 | done (Breadcrumbs.svelte, breadcrumbs.ts) | no (the tree has parents) |
 | version badge (a new release → Update dialog) | app-update.js | 384 | not planned (no self-update; the server version shows as the workspace name's tooltip) | — |
 | save / connection status | app-mode-save.js, sync-progress.js | 201+198 | done in Titus's own form: a status line above the title (connecting, saved, saving, offline, signed-out, gone, refused; LivePageView) | done |
 | Edit / Done mode button | app-mode-save.js | (in 201) | not planned: Titus is always live and editable; offidia needs the mode to gain write access to its file | — |
 | ☆ favourite star in the topbar | view-shell.js `favBtn`, favorites.js | ~10 | done: the star before the ⋯ while a page is open, filled while the page is a favourite, the ⋯'s own look and state (`aria-pressed`), disabled until the list answers (Shell.svelte, favorites.svelte.ts); sub-pages under a favourite and the Library stars left | yes (see §6) |
-| **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: Version history and Name current version; the rest missing | history: yes; the rest: no |
+| **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: Version history, Name current version and the Copy/Download-as-Markdown rows (the ☆ sits beside the ⋯ as its own button); the rest missing | history: yes; the rest: no |
 | title | view-page.js, edit-keys.js `titleKeydown` | ~20 | done (Title.svelte; co-edited, D-014) | done |
 | page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: an emoji icon above the title, set and removed with the emoji picker; Lucide icons, image icons and custom emoji missing | emoji: no; image icons: yes (upload) |
 | hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | partial: Add icon; cover, tags, comment and backlinks missing | no |
@@ -139,14 +144,14 @@ shown.
 | **Search dialog** (Ctrl+P): all words must match; scope (titles + text / titles / this page); location (under a page); type; date edited or created; sort; `#tag` filters; highlighted snippets; jump to the block; recent pages while the query is empty | search.js | 269 | done (search/), except kind and tags, which v1 does not have | **yes**: search over titles and text (PRODUCT v1) |
 | **Library** item and dialog: Favorites / Recent / Pages tabs; filter by title; sort default / recently edited / name; star toggles; add hidden sections back | library.js | 80 | done: the sidebar's *Library* button and the dialog — tabs with counts, the title filter with marked words, the three sorts, the star toggling without opening the page, the path and day line (Sidebar.svelte, LibraryDialog.svelte, library.ts, library-dialog.svelte.ts); the *Add to sidebar* / *Hide from sidebar* pin waits for the section menu, and the section ↗ and "N more" doors wait for their sections | favourites: yes |
 | **To-dos** item (every to-do across pages, open/done tabs, edit in place) | tasks.js | 199 | missing; not in PRODUCT v1 | yes (a cross-page query) |
-| **sections** Favorites · Recent · Pages: the head folds the section; hover shows ↗ (open in Library), `⋯` (section menu) and `+` (Pages only). Settings and folds are per browser | sidebar-sections.js | 182 | partial: the Recent head folds and the Pages head has its `+`; Favorites, the hover ↗ and `⋯` missing | see rows below |
+| **sections** Favorites · Recent · Pages: the head folds the section; hover shows ↗ (open in Library), `⋯` (section menu) and `+` (Pages only). Settings and folds are per browser | sidebar-sections.js | 182 | partial: the three sections stand — Favorites, Recent and the Pages head with its `+` — and the Favorites' and Recent's heads fold per browser; the hover ↗ and `⋯` missing | see rows below |
 | section `⋯` menu: Sort (Manual / Recently edited, Pages only); Show (how many rows); Move up; Move down; Hide from sidebar | sidebar-sections.js `openSideSecMenu` | ~25 | missing | sort by edit: yes (an updated time per page) |
 | **"N more"** row: past the section's limit, opens the Library | sidebar-sections.js | ~5 | missing | no |
 | **Favorites** section: favourite pages with their sub-pages foldable; drag to reorder | favorites.js, sidebar-sections.js | 78+~40 | done: every favourite as a row in the member's own order, the open page included, the head folds per browser, dragging a row sends `setPlace` and the answer reorders the rows (FavoritesSection.svelte); sub-pages under a favourite foldable left | **yes**: per-member favourites (table and API); offidia keeps them in the shared document |
 | **Recent** section: recently visited pages, per browser | nav.js, sidebar-sections.js | 73+~10 | done: each member's, from the server (D-015); five rows, the open page left out, the head folds per browser | no (kept in the browser) |
 | **Pages** tree: fold, icon, title, `.on` for the open page, ancestors unfold on arrival | view-sidebar.js | 102 | done (PageTree.svelte, page-tree.ts, page-tree-folds) | done |
 | tree row hover buttons: `+` (add sub-page) and `⋯` (page menu) | view-sidebar.js | ~5 | done | — |
-| right-click on any sidebar page row (Pages, Favorites, Recent) opens the same page menu | favorites.js `onSideContext` | ~10 | partial: the Pages rows; Favorites and Recent do not exist yet | — |
+| right-click on any sidebar page row (Pages, Favorites, Recent) opens the same page menu | favorites.js `onSideContext` | ~10 | partial: the Pages rows answer, at the button and at the pointer; the Favorites' and Recent's rows do not yet | — |
 | drag pages in the tree (before / after / inside; drop into the body = sub-page block) | drag-sidebar.js | 141 | partial: before / after / inside done; the drop into the body waits for the sub-page block | no (`setPlace` exists) |
 | sidebar resize; peek on hover while hidden; narrow-screen mode | view-shell.js | ~90 | partial: resize done (drag, click to close, keys); peek and narrow-screen mode missing | no |
 
@@ -197,7 +202,7 @@ Outside edit mode, offidia shows only items 8–10.
 
 | mark | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| favourite (★): the topbar star, the row menu item, the Favorites section, Library stars | favorites.js | 78 | partial: the star, the row menu item and the section are done (Shell.svelte, PageTree.svelte, FavoritesSection.svelte, favorites.svelte.ts — the one door to the service, the three reading one cache); Library stars and sub-pages under a favourite left | yes — server done (D-015): the per-member `favorite_pages` table and the Favorites API, ordered by the member, the same on every device; the star, menu item and section are the web's |
+| favourite (★): the topbar star, the row menu item, the Favorites section, Library stars | favorites.js | 78 | partial: the star, the row menu item, the section and the Library stars are done (Shell.svelte, PageTree.svelte, FavoritesSection.svelte, LibraryDialog.svelte, favorites.svelte.ts — the one door to the service, the three reading one cache); sub-pages under a favourite left | yes — server done (D-015): the per-member `favorite_pages` table and the Favorites API, ordered by the member, the same on every device; the star, menu item and section are the web's |
 | start page (🏠) | ui-page-menu.js | ~2 | missing | yes (workspace setting) |
 | tags (a row under the title; `#tag` in search) | page-tags.js | 144 | missing; not in PRODUCT v1 → catalogue | yes |
 | lock (🔒) | view-page-look.js | ~30 | missing → catalogue (page look) | no |
@@ -208,7 +213,7 @@ Outside edit mode, offidia shows only items 8–10.
 | widget | offidia file(s) | Titus status | plan |
 |---|---|---|---|
 | floating button bottom-right: ✨ AI chat (Ctrl+J) | ai-chat-panel.js | — | not planned → catalogue |
-| sidebar panels: Inbox, Search, Library, To-dos | see §5 | missing | Search v1; the others later or the owner decides |
+| sidebar panels: Inbox, Search, Library, To-dos | see §5 | partial: Search and Library stand in the sidebar; Inbox and To-dos later | Search v1; the others later or the owner decides |
 | page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | missing | backlinks with search; the rest → catalogue |
 | live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | missing | small; v1 if the owner wants them |
 | toasts ("Link copied") | ui-dialog.js | done | comes with the menu kit |
@@ -259,9 +264,9 @@ Outside edit mode, offidia shows only items 8–10.
 
 | status | rows |
 |---|---|
-| done | 13 |
-| partial | 12 |
-| missing | 70 |
+| done | 54 |
+| partial | 18 |
+| missing | 23 |
 | later / not planned / refused / → catalogue | 11 |
 
 ## Titus has, offidia lacks
