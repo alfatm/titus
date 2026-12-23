@@ -1,7 +1,8 @@
 // The format bar over a selection (offidia's ui-format-toolbar.js): when it shows and where it
 // stands (`update` and `place`, offidia's `updateFmt` :43-51 and :84-88), and the actions its
-// buttons run. `FormatBar.svelte` is the bar itself, mounted once by `PageEditor` unless the editor
-// is readonly. `linkOpen` is the field the link input stands under (offidia's `fmtLink` check, :44):
+// buttons run. It stands over a selection in a rich-text block, a caption, or a table cell (D-031);
+// over a cell it has no *Turn into*. `FormatBar.svelte` is the bar itself, mounted once by
+// `PageEditor` unless the editor is readonly. `linkOpen` is the field the link input stands under (offidia's `fmtLink` check, :44):
 // while it does the bar keeps its place over the selection and shows the address field instead of
 // its buttons; `startLink` raises it and `finishLink` / `cancelLink` put it down.
 
@@ -22,7 +23,7 @@ import type { EditorNav } from './nav';
 import * as m from '#lib/paraglide/messages.js';
 import { openMenu } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
-import { insideTag, rangeOf, toggleInline } from './assist';
+import { editableCtx, insideTag, rangeOf, textLive, toggleInline } from './assist';
 import type { AssistCtx } from './assist';
 
 /** What the bar needs from its editor: the page, its undo, the nav, and the column the blocks stand
@@ -37,7 +38,8 @@ export interface BarHost {
 class FormatBar {
 	/** Whether the bar shows over the current selection. */
 	visible = $state(false);
-	/** The block the selection stands in: its id (the row's `data-id`) and the `.txt` to act on. */
+	/** The block the selection stands in — for a cell, its table: its id (the row's `data-id`) and the
+	 * `.txt` to act on. */
 	id = $state('');
 	el = $state.raw<HTMLElement | null>(null);
 	/** The current kind, and whether the block turns into another kind: rich text only, never a
@@ -71,8 +73,10 @@ class FormatBar {
 	linkHref = '';
 
 	/** offidia's `updateFmt` (:43-51): show only over a real selection whose both ends sit inside one
-	 * rich-text or captioned block's editable of this editor, with a box to stand over; hide
-	 * otherwise. The title has no `.txt` and a code block is no text type, so neither ever qualifies. */
+	 * editable of this editor — a rich-text or captioned block's, or a table cell's (D-031) — with a box
+	 * to stand over; hide otherwise. The title has no `.txt` and a code block is no text type, so neither
+	 * ever qualifies. Over a cell the bar has no *Turn into* (offidia's `turnable`, :66-78: a cell is no
+	 * block). */
 	update(host: BarHost): void {
 		const sel = document.getSelection();
 		// A standing input keeps the bar exactly where it stands (offidia's `fmtLink` check, :44):
@@ -83,17 +87,17 @@ class FormatBar {
 		const n = r.commonAncestorContainer;
 		const txt = (n.nodeType === 1 ? (n as Element) : n.parentElement)?.closest<HTMLDivElement>('.txt') ?? null;
 		if (txt === null || host.blocks === null || !host.blocks.contains(txt)) return this.hide();
-		const id = txt.closest('.blk')?.getAttribute('data-id') ?? '';
-		const view = host.model.block(id);
-		if (view === undefined || view.type === 'code' || (!TEXT_TYPES.has(view.type) && !CAPTIONED.has(view.type)))
-			return this.hide();
+		const ctx = editableCtx(host, txt);
+		if (ctx === null || !barStands(host.model, ctx)) return this.hide();
 		const rect = r.getBoundingClientRect();
 		if (!rect.width && !rect.height) return this.hide();
-		this.id = id;
+		// a cell has no block view of its own: no kind, and nothing to turn
+		const view = ctx.cell === undefined ? host.model.block(ctx.id) : undefined;
+		this.id = ctx.id;
 		this.el = txt;
 		this.anchor = rect;
-		this.turnable = TEXT_TYPES.has(view.type);
-		this.kind = this.turnable ? kindOf(view) : undefined;
+		this.turnable = view !== undefined && TEXT_TYPES.has(view.type);
+		this.kind = view !== undefined && this.turnable ? kindOf(view) : undefined;
 		this.bold = document.queryCommandState('bold');
 		this.italic = document.queryCommandState('italic');
 		this.underline = document.queryCommandState('underline');
@@ -137,11 +141,18 @@ class FormatBar {
 
 export const bar = new FormatBar();
 
-/** The `AssistCtx` over the bar's target block, null when no block stands under it. */
+/** Whether the bar may stand over the editable of `ctx`: a cell whose table, row and column still stand
+ * (`textLive`), or a rich-text or captioned block that is not code. */
+function barStands(model: PageModel, ctx: AssistCtx): boolean {
+	if (ctx.cell !== undefined) return textLive(ctx);
+	const view = model.block(ctx.id);
+	return view !== undefined && view.type !== 'code' && (TEXT_TYPES.has(view.type) || CAPTIONED.has(view.type));
+}
+
+/** The `AssistCtx` over the bar's target editable (a block's, or a table cell's), null when none stands
+ * under it. */
 export function barCtx(host: BarHost): AssistCtx | null {
-	const el = bar.el;
-	if (el === null) return null;
-	return { model: host.model, undo: host.undo, nav: host.nav, id: bar.id, el };
+	return bar.el === null ? null : editableCtx(host, bar.el);
 }
 
 /** offidia's `exec` (:64): the native command — the same input Ctrl+B and friends give the block —
@@ -197,9 +208,9 @@ function putBack(el: HTMLElement, from: number, to: number): void {
 
 /**
  * offidia's `startLink` (:90-119): stand the bar's address field over the selection. With a
- * non-collapsed selection in a rich-text or captioned block of this editor, remember the block, the
- * selection's plain-text range and the link around its start (if any); with a collapsed caret inside
- * a link, the link's characters are selected first and the same happens. Nothing otherwise. The bar
+ * non-collapsed selection in a rich-text or captioned block, or a table cell, of this editor,
+ * remember the block (for a cell, its table), the selection's plain-text range and the link around
+ * its start (if any); with a collapsed caret inside a link, the link's characters are selected first and the same happens. Nothing otherwise. The bar
  * stands over the selection as it already stood; `linkOpen` keeps it there (offidia's `fmtLink`).
  */
 export function startLink(host: BarHost): boolean {
@@ -210,10 +221,8 @@ export function startLink(host: BarHost): boolean {
 	const e = n.nodeType === 1 ? (n as Element) : n.parentElement;
 	const txt = e?.closest<HTMLDivElement>('.txt') ?? null;
 	if (txt === null || !host.blocks.contains(txt)) return false;
-	const id = txt.closest('.blk')?.getAttribute('data-id') ?? '';
-	const view = host.model.block(id);
-	if (view === undefined || view.type === 'code' || (!TEXT_TYPES.has(view.type) && !CAPTIONED.has(view.type)))
-		return false;
+	const ctx = editableCtx(host, txt);
+	if (ctx === null || !barStands(host.model, ctx)) return false;
 	const link = linkAt(txt);
 	if (r.collapsed) {
 		if (link === null) return false; // a bare caret outside a link: nothing to ask an address for
@@ -231,7 +240,7 @@ export function startLink(host: BarHost): boolean {
 	pre.setEnd(r.endContainer, r.endOffset);
 	const to = pre.toString().length;
 	if (to <= from) return false;
-	bar.id = id;
+	bar.id = ctx.id;
 	bar.el = txt;
 	bar.linkFrom = from;
 	bar.linkTo = to;

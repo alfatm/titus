@@ -234,3 +234,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/table-cell.ts:138: the corner bar at the row limit records an undo step holding only the column it added and marked deleted again; its Ctrl+Z changes nothing on screen.
 - frontend/src/lib/editor/TableBlock.svelte:74: the handles are placed on hover or focus only; a horizontal scroll of a wide table, or a row growing as one types, leaves them standing where the cell was until the pointer moves.
 - frontend/src/lib/editor/TableBlock.svelte:174: the row and column handles take no keyboard focus, so their menus have no keyboard way in; only the block menu's *Table options* is reachable without a pointer.
+- frontend/src/lib/editor/format-bar.svelte.ts:147: the bar hiding over a cell whose row or column another member deleted under the selection has no test.
+- frontend/src/lib/editor/assist.ts:84: `textStep` answering false when the cell's row or column is gone (nothing written, no step) has no test.

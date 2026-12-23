@@ -1,9 +1,14 @@
 // The keys of a table cell, offidia's `tblKeydown` (`block-table.js:326-358`), and where a caret entering a table
 // lands. Moves of the caret record no step; a key that adds a row is one `structural` step anchored at the caret as
-// the key arrived (`cellCaret`).
+// the key arrived (`cellCaret`). The inline-format chords (Ctrl/⌘+E, Shift+S, Shift+X, Shift+H) toggle in the cell
+// and Ctrl/⌘+K opens the bar's address field, as in a text block, each stored in the cell; Ctrl/⌘+D and Ctrl/⌘+Enter
+// do nothing.
 
 import { caretRect, focusAtX, onEdgeLine, targetEditable } from './arrows';
+import { toggleInline } from './assist';
+import type { AssistCtx } from './assist';
 import { caretOffset, setCaret } from './caret';
+import { startLink } from './format-bar.svelte';
 import type { PageModel } from './model/page';
 import type { PageUndo } from './model/undo';
 import type { EditorNav } from './nav';
@@ -19,15 +24,6 @@ export interface CellCtx {
 	row: string;
 	col: string;
 	el: HTMLElement;
-}
-
-/** The Ctrl/⌘ chords a cell swallows: the duplicate and the inline-format keys of a text block, which wait for the
- * cell-assists lane, and Ctrl/⌘+Enter (offidia prevents Ctrl+D). */
-function swallowed(event: KeyboardEvent): boolean {
-	if (event.key === 'Enter') return true;
-	const k = event.key.toLowerCase();
-	if (event.shiftKey) return k === 's' || k === 'x' || k === 'h';
-	return k === 'd' || k === 'e' || k === 'k';
 }
 
 /** Adds a row at the table's end as one step anchored at the caret, then puts the caret at 0 in its column `col`
@@ -64,9 +60,37 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 		return row === undefined || col === undefined ? undefined : nav.el(cellKey(id, row.id, col.id));
 	};
 	const mod = event.ctrlKey || event.metaKey;
-	if (mod && !event.altKey && swallowed(event)) {
-		event.preventDefault();
-		return true;
+	if (mod && !event.altKey) {
+		// offidia `block-table.js:329-336`, as `keys.ts`' inline branch runs them in a text block: the inline-format
+		// chords toggle in this cell, Ctrl/⌘+K asks for a link address in the bar's field; Ctrl/⌘+D (a block's
+		// duplicate) and Ctrl/⌘+Enter are prevented and do nothing.
+		const k = event.key.toLowerCase();
+		const actx: AssistCtx = { model, undo: ctx.undo, nav, id, el, cell: [ctx.row, ctx.col] };
+		if (k === 'e' && !event.shiftKey) {
+			event.preventDefault();
+			toggleInline(actx, 'code');
+			return true;
+		}
+		if (event.shiftKey && (k === 's' || k === 'x')) {
+			event.preventDefault();
+			toggleInline(actx, 's');
+			return true;
+		}
+		if (event.shiftKey && k === 'h') {
+			event.preventDefault();
+			toggleInline(actx, 'mark');
+			return true;
+		}
+		if (k === 'k' && !event.shiftKey) {
+			event.preventDefault();
+			startLink({ model, undo: ctx.undo, nav, blocks: el.closest<HTMLElement>('.blocks') });
+			return true;
+		}
+		if ((k === 'd' && !event.shiftKey) || event.key === 'Enter') {
+			event.preventDefault();
+			return true;
+		}
+		return false;
 	}
 	if (mod || event.altKey) return false;
 	switch (event.key) {

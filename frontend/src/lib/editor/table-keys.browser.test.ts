@@ -196,8 +196,8 @@ describe('the keys of a table cell', () => {
 		expect(selected).toEqual([t]);
 	});
 
-	it('Ctrl+D and Ctrl+E in a cell change nothing', async () => {
-		// Mutation caught: the chords falling through to a block-level duplicate or an inline toggle.
+	it('Ctrl+D in a cell changes nothing', async () => {
+		// Mutation caught: the chord falling through to a block-level duplicate.
 		const { ed, user, ids } = await page([para('top'), tableBlock(data([['ab', 'b'], ['c', 'd']]))]);
 		const [, t] = ids;
 		const before = shape(ed.model);
@@ -208,7 +208,6 @@ describe('the keys of a table cell', () => {
 		document.getSelection()?.removeAllRanges();
 		document.getSelection()?.addRange(range);
 		await user.keyboard('{Control>}d{/Control}');
-		await user.keyboard('{Control>}e{/Control}');
 		await tick();
 		expect(shape(ed.model)).toEqual(before);
 		expect(ed.model.blocks().filter((b) => b.type === 'table').length).toBe(1);

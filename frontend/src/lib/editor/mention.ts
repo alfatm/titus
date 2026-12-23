@@ -20,7 +20,7 @@ import { isSection } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 import { closeMenu, fillMenu, openMenu } from '#lib/ui/menu-state.svelte';
 import { caretRect } from './arrows';
-import { insideTag, rangeOf } from './assist';
+import { editKey, insideTag, rangeOf, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
 import type { MentionPage } from './page-ops';
@@ -177,13 +177,13 @@ export function closeMentionIn(id: string): void {
  * cuts the trigger and query and puts the chip and one space — the place the caret stands — in their
  * place. On a block no longer there, or a page the tree gave up since the row was drawn, nothing. */
 function pickMention(state: MentionMenuState, pageId: string): void {
-	const { model, undo, nav, id, el } = state.assist;
-	if (model.block(id) === undefined || !el.isConnected) return;
+	const { nav, el } = state.assist;
+	if (!textLive(state.assist) || !el.isConnected) return;
 	const page = nav.ops?.pages()?.find((one) => one.id === pageId);
 	if (page === undefined) return;
 	const title = page.title === '' ? m.editor_ph_title() : page.title;
 	const end = Math.max(caretOffset(el), state.start + state.len);
-	undo.structural({ caret: { id, offset: state.start } }, () => {
+	textStep(state.assist, state.start, () => {
 		const cut = rangeOf(el, state.start, end);
 		cut.deleteContents();
 		const a = document.createElement('a');
@@ -193,7 +193,6 @@ function pickMention(state: MentionMenuState, pageId: string): void {
 		const sp = document.createTextNode(' '); // the space the caret stands after (offidia)
 		cut.insertNode(sp);
 		cut.insertNode(a);
-		model.setText(id, el.innerHTML);
 	});
-	nav.focus(id, state.start + title.length + 1);
+	nav.focus(editKey(state.assist), state.start + title.length + 1);
 }

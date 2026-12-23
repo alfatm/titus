@@ -12,7 +12,8 @@
 // block's text, formatting included. The inline rules turn a typed closing mark into its element, as
 // one step, the caret placed right after the element.
 //
-// The DOM edits happen before the step stores the block's `innerHTML`, and the block's observer then
+// The DOM edits happen before the step stores the editable's `innerHTML` through `textStep` (the block's
+// text or the cell's), and the block's observer then
 // re-syncs its DOM from the stored (sanitised) string — a selection the step restored is re-set
 // after that, over the plain-text range it spanned, since the re-sync builds fresh nodes.
 
@@ -26,6 +27,7 @@ import { TEXT_TYPES } from './model/schema';
 import type { BlockType } from './model/schema';
 import type { EditorNav } from './nav';
 import type { PageUndo, Restore } from './model/undo';
+import { cellKey } from './table-cell';
 
 export interface AssistCtx {
 	model: PageModel;
@@ -33,10 +35,75 @@ export interface AssistCtx {
 	nav: EditorNav;
 	id: string;
 	el: HTMLElement;
+	/** The table cell this editable is (D-031): `[row, col]` of the table `id`. Absent: the block `id`'s own text. */
+	cell?: readonly [row: string, col: string];
 	/** The block's own-edit flag (`Block.svelte`): up while a step writes this block's text, so its
 	 * observer leaves the DOM to the caller's own caret placement. Optional: contexts built without a
 	 * block component (the key tests') simply carry no observer to silence. */
 	selfEdit?: (on: boolean) => void;
+}
+
+/** The edit key of the context's editable, as `nav.focus` and `nav.el` take it: the block id, or
+ * `cellKey(id, row, col)` for a cell. */
+export function editKey(ctx: AssistCtx): string {
+	return ctx.cell === undefined ? ctx.id : cellKey(ctx.id, ctx.cell[0], ctx.cell[1]);
+}
+
+/** A caret at `offset` in the context's editable as a `Restore`: `{ caret: { id, offset } }`, with `cell` for a
+ * cell. */
+export function caretAt(ctx: AssistCtx, offset: number): Restore {
+	const { id, cell } = ctx;
+	return cell === undefined ? { caret: { id, offset } } : { caret: { id, offset, cell: [cell[0], cell[1]] } };
+}
+
+/** Whether the context's text still stands: for a cell `model.cell(id, row, col) !== undefined`, else
+ * `model.block(id) !== undefined`. */
+export function textLive(ctx: AssistCtx): boolean {
+	const { model, id, cell } = ctx;
+	return cell === undefined ? model.block(id) !== undefined : model.cell(id, cell[0], cell[1]) !== undefined;
+}
+
+/**
+ * One `structural` step over the context's own text, anchored at `caretAt(ctx, offset)`: `edit` changes `ctx.el`'s
+ * DOM, then the editable's `innerHTML` is stored — `model.setText(id, …)` for a block, `model.setCell(id, row, col,
+ * …)` for a cell. For a cell, `model.makeCell(id, row, col)` runs first, outside the step, so a crossing cell's
+ * making stays `CROSSING` and no Ctrl+Z takes the cell away; when it answers false (the row or column is gone)
+ * nothing runs and the answer is false. True when the step ran.
+ */
+export function textStep(ctx: AssistCtx, offset: number, edit: () => void): boolean {
+	const { model, undo, id, el, cell } = ctx;
+	const before = caretAt(ctx, offset);
+	if (cell === undefined) {
+		undo.structural(before, () => {
+			edit();
+			model.setText(id, el.innerHTML);
+		});
+		return true;
+	}
+	const [row, col] = cell;
+	const exists = model.makeCell(id, row, col);
+	if (!exists) return false;
+	undo.structural(before, () => {
+		edit();
+		model.setCell(id, row, col, el.innerHTML);
+	});
+	return true;
+}
+
+/** The `AssistCtx` of the text editable `el` under `base`'s editor: a cell's editable (`data-table`, `data-row` and
+ * `data-col` all set) gives `{ id: data-table, cell: [data-row, data-col] }`; any other gives the id of the
+ * `.blk` around it. Null when `el` sits in no block. */
+export function editableCtx(
+	base: { model: PageModel; undo: PageUndo; nav: EditorNav },
+	el: HTMLElement
+): AssistCtx | null {
+	const { model, undo, nav } = base;
+	const { table, row, col } = el.dataset;
+	if (table !== undefined && row !== undefined && col !== undefined) {
+		return { model, undo, nav, id: table, el, cell: [row, col] };
+	}
+	const id = el.closest('.blk')?.getAttribute('data-id') ?? null;
+	return id === null ? null : { model, undo, nav, id, el };
 }
 
 /** offidia's `MD_RULES` (edit-input.js:76-80) as it stands. A rule fires only with the caret exactly
@@ -173,7 +240,7 @@ function markdownLineStart(ctx: AssistCtx): boolean {
  * (`dropZwsp`) — the model never stores it, `sanitizeInline` strips it. */
 function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
 	if (typed !== '`' && typed !== '*' && typed !== '~') return false;
-	const { model, undo, id, el } = ctx;
+	const { model, id, el } = ctx;
 	const v = model.block(id);
 	if (v === undefined || !TEXT_TYPES.has(v.type) || v.type === 'code') return false;
 	const r = collapsedRange(el);
@@ -191,7 +258,7 @@ function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
 		const len = rule.tag === 'i' && m[0].length > inner.length + 2 ? m[0].length - 1 : m[0].length;
 		const caret = caretOffset(el);
 		const start = caret - len; // the plain-text offset where the match began
-		undo.structural({ caret: { id, offset: caret } }, () => {
+		textStep(ctx, caret, () => {
 			const w = document.createElement(rule.tag);
 			w.textContent = inner;
 			const cut = document.createRange();
@@ -199,7 +266,6 @@ function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
 			cut.setEnd(node, off);
 			cut.deleteContents();
 			cut.insertNode(w);
-			model.setText(id, el.innerHTML);
 		});
 		// The step's observer re-synced the block from the stored string, so the element is found
 		// again by one of the characters it now holds.
@@ -278,11 +344,10 @@ function autoReplace(ctx: AssistCtx): boolean {
  * the caret (offidia's `replaceTyped`): the replacement remembered for the Backspace that takes it
  * back, and the caret put right after it. */
 function replaceTyped(ctx: AssistCtx, node: Text, off: number, from: number, to: string): true {
-	const { model, undo, id, el } = ctx;
+	const { model, id, el } = ctx;
 	const offset = caretOffset(el);
-	undo.structural({ caret: { id, offset } }, () => {
+	textStep(ctx, offset, () => {
 		node.replaceData(off - from, from, to);
-		model.setText(id, el.innerHTML);
 	});
 	// The step's observer re-syncs the block from the stored string, and the browser's own restore
 	// maps the caret to the same place right after the replacement; this keeps the placement in the
@@ -350,7 +415,7 @@ export function tagAround(el: HTMLElement, offset: number, tag: string): Element
  * step anchored at the selection's start.
  */
 export function toggleInline(ctx: AssistCtx, tag: 'code' | 's' | 'mark'): void {
-	const { model, undo, id, el } = ctx;
+	const { el } = ctx;
 	const sel = document.getSelection();
 	if (sel === null || sel.rangeCount === 0) return;
 	const hit = insideTag(el, tag);
@@ -363,7 +428,7 @@ export function toggleInline(ctx: AssistCtx, tag: 'code' | 's' | 'mark'): void {
 	pre.selectNodeContents(el);
 	pre.setEnd(r.endContainer, r.endOffset);
 	const end = pre.toString().length;
-	undo.structural({ caret: { id, offset: start } }, () => {
+	textStep(ctx, start, () => {
 		if (hit !== null) {
 			hit.replaceWith(...hit.childNodes);
 		} else {
@@ -372,7 +437,6 @@ export function toggleInline(ctx: AssistCtx, tag: 'code' | 's' | 'mark'): void {
 			for (const x of Array.from(w.querySelectorAll(tag))) x.replaceWith(...x.childNodes);
 			r.insertNode(w);
 		}
-		model.setText(id, el.innerHTML);
 	});
 	// The observer's re-sync stored the sanitised string and built fresh nodes, which drops any
 	// range over the old ones. Wrapping: the new element's contents are selected (offidia's

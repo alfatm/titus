@@ -13,7 +13,7 @@ import { emojiSuggest } from '#lib/ui/emoji';
 import { EMOJI_DATA } from '#lib/ui/emoji-data';
 import type { MenuEntry } from '#lib/ui/menu';
 import { closeMenu, fillMenu, openMenu } from '#lib/ui/menu-state.svelte';
-import { rangeOf } from './assist';
+import { editKey, rangeOf, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
 import { caretRect } from './arrows';
 import { caretOffset } from './caret';
@@ -143,14 +143,13 @@ function otherWords(emoji: string, name: string): string | undefined {
 /** A row's pick (offidia's `pickEmoji`): one `structural` step replaces the text from the `:` to the
  * caret with the emoji, the caret right after it. On a block no longer there, nothing. */
 function pickEmoji(state: EmojiMenuState, emoji: string): void {
-	const { model, undo, nav, id, el } = state.assist;
-	if (model.block(id) === undefined || !el.isConnected) return;
+	const { nav, el } = state.assist;
+	if (!textLive(state.assist) || !el.isConnected) return;
 	const end = Math.max(caretOffset(el), state.start + 1);
-	undo.structural({ caret: { id, offset: end } }, () => {
+	textStep(state.assist, end, () => {
 		const cut = rangeOf(el, state.start, end);
 		cut.deleteContents();
 		cut.insertNode(document.createTextNode(emoji));
-		model.setText(id, el.innerHTML);
 	});
-	nav.focus(id, state.start + emoji.length);
+	nav.focus(editKey(state.assist), state.start + emoji.length);
 }
