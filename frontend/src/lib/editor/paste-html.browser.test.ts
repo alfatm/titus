@@ -42,6 +42,16 @@ function flat(blocks: readonly NewBlock[]): Array<[string, string, number]> {
 	return blocks.map((b): [string, string, number] => [b.type, b.html ?? b.text ?? '', b.indent ?? 0]);
 }
 
+/** A table block's cells as HTML, row by row. */
+function cellsOf(block: NewBlock | undefined): string[][] {
+	return (block?.table?.rows ?? []).map((row) => row.cells.map((cell) => cell.html));
+}
+
+/** A table with a header row in `thead`, a cell spanning two columns and a cell on Notion's orange ground. */
+const COLSPAN_TABLE =
+	'<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead><tbody><tr><td colspan="2"><b>x</b></td>' +
+	'<td style="background:#fbecdd">y</td></tr></tbody></table>';
+
 describe('reading another app’s HTML into blocks', () => {
 	it('turns h1–h6 into h1–h3: a heading keeps its level down to three and its inline text', async () => {
 		// Mutation caught: the level clamp dropped (`<h4>`+ pasting as h4, a type Titus has not) or a
@@ -168,6 +178,48 @@ describe('reading another app’s HTML into blocks', () => {
 		const dt = new DataTransfer();
 		expect(readPaste(dt)).toBeNull();
 	});
+
+	it('reads a table with thead, a colspan and a coloured cell as one table block', async () => {
+		// Mutation caught: colspan collapsing the row; the cell colour dropped; `thead` not making the
+		// header row.
+		const blocks = htmlToBlocks(COLSPAN_TABLE);
+		expect(blocks.map((b) => b.type)).toEqual(['table']);
+		const table = (blocks[0] as NewBlock).table;
+		expect(table?.hrow).toBe(true);
+		expect(table?.hcol).toBeUndefined();
+		expect(table?.cols.length).toBe(3);
+		expect(cellsOf(blocks[0])).toEqual([
+			['A', 'B', 'C'],
+			['<b>x</b>', '', 'y']
+		]);
+		expect(table?.rows[1]?.cells[2]?.color).toBe('orange_bg');
+		expect((blocks[0] as NewBlock).color).toBeUndefined();
+	});
+
+	it('marks a header column when every row starts with a th, and drops a table with no text', async () => {
+		// Mutation caught: `hcol` on a one-row or mixed table; an empty table emitted; inner rows read as
+		// outer rows.
+		const side = htmlToBlocks('<table><tr><th>k</th><td>v</td></tr><tr><th>l</th><td>w</td></tr></table>');
+		expect(side[0]?.table?.hcol).toBe(true);
+		expect(side[0]?.table?.hrow).toBeUndefined();
+		const one = htmlToBlocks('<table><tr><th>k</th><td>v</td></tr></table>');
+		expect(one[0]?.table?.hcol).toBeUndefined();
+		const mixed = htmlToBlocks('<table><tr><th>k</th><td>v</td></tr><tr><td>l</td><td>w</td></tr></table>');
+		expect(mixed[0]?.table?.hcol).toBeUndefined();
+		expect(htmlToBlocks('<table><tr><td> </td></tr></table>')).toEqual([]);
+		const nested = htmlToBlocks(
+			'<table><tr><td><table><tr><td>inner</td></tr><tr><td>two</td></tr></table></td></tr></table>'
+		);
+		expect(nested.map((b) => b.type)).toEqual(['table']);
+		expect(cellsOf(nested[0])).toEqual([['inner<br>two']]);
+	});
+
+	it('keeps a table past 60 columns as tab-joined paragraphs', async () => {
+		// Mutation caught: a silent cut to 60; a refused table dropped.
+		const cells = Array.from({ length: 61 }, (_, k) => 'c' + k);
+		const blocks = htmlToBlocks('<table><tr>' + cells.map((c) => `<td>${c}</td>`).join('') + '</tr></table>');
+		expect(flat(blocks)).toEqual([['p', cells.join('\t'), 0]]);
+	});
 });
 
 describe('pasting another app’s HTML at the caret', () => {
@@ -245,5 +297,42 @@ describe('pasting another app’s HTML at the caret', () => {
 			['p', 'let y = 2;', 0],
 			['p', 'after', 0]
 		]);
+	});
+
+	it('a table pasted into an empty paragraph replaces it in one Ctrl+Z step', async () => {
+		// Mutation caught: the convert branch writing the table's text into a paragraph; the empty block
+		// kept beside the table; two undo steps.
+		const ed = setup((model) => {
+			model.insert({}, [
+				{ type: 'p', html: 'a', indent: 0 },
+				{ type: 'p', html: '', indent: 0 },
+				{ type: 'p', html: 'b', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const empty = ed.model.blocks()[1];
+		if (empty === undefined) throw new Error('no empty block');
+		await focusAt(user, ed.txt(empty.id), 0);
+		const event = fire(ed.txt(empty.id), htmlDt(COLSPAN_TABLE));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		const blocks = ed.model.blocks();
+		expect(blocks.map((b) => b.type)).toEqual(['p', 'table', 'p']);
+		const table = blocks[1]?.table;
+		expect(table?.hrow).toBe(true);
+		expect(table?.rows.map((row) => row.cells.map((cell) => cell.html))).toEqual([
+			['A', 'B', 'C'],
+			['<b>x</b>', '', 'y']
+		]);
+		expect(table?.rows[1]?.cells[2]?.color).toBe('orange_bg');
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() =>
+			expect(shape(ed.model)).toEqual([
+				['p', 'a', 0],
+				['p', '', 0],
+				['p', 'b', 0]
+			])
+		);
 	});
 });
