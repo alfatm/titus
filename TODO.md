@@ -213,5 +213,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte faviconHref: no test pins the tab icon the open page sets (an emoji at once, a named icon once drawn, none for an unknown name).
 - backend/crates/collab/src/revert_tests.rs:728: the table restore tests do not merge a concurrent cell edit in both update orders or exercise a newly created target cell colliding with a peer's creation.
 - backend/crates/search/src/text_tests.rs:69: the table tests do not pin malformed map entries or non-text cells.
-- backend/crates/collab/src/copy.rs:192: a live row's cell and cell colour under a deleted column's id are copied (as hidden text, never shown); a table-aware copy would drop them with the column.
 - backend/crates/collab/src/copy.rs:165: a text is copied as its string: formatting attributes or embeds on a `Y.Text` (the editor writes none) would be flattened or lost, where `revert_update` replaces such a text whole.

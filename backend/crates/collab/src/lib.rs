@@ -17,7 +17,7 @@
 //! [`state_at`] replays the journal's stored updates into the read-only page a version opens. A restore
 //! ([`Rooms::restore`]) is computed and stored by the page's room like an edit. The room also writes the blocks
 //! a member moves into its page ([`Rooms::append`]), as one edit by that member. [`copy_update`] writes the
-//! document of a page's copy (D-0XX).
+//! document of a page's copy (D-030).
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 

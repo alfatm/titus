@@ -152,6 +152,10 @@ fn copies_the_title_the_icon_and_the_live_blocks_with_new_ids() -> erris::Result
     be::eq!(&copied.title, &"Notes".to_owned(), "the title is reported")?;
     be::eq!(&copied.icon, &Some("📄".to_owned()), "the icon is reported")?;
     be::sure!(copy.blocks.len() == 2, "exactly the two live blocks are copied")?;
+    let raw = load(&update)?;
+    let raw_txn = raw.transact();
+    let raw_count = raw_txn.get_map("blocks").map_or(0, |blocks| blocks.len(&raw_txn));
+    be::eq!(raw_count, 2, "the deleted block is not in the copy at all, not even marked")?;
     for (copied_block, held) in copy.blocks.iter().zip(original.blocks.iter()) {
         be::eq!(&copied_block.fields, &held.fields, "every field, in the source's order")?;
         be::eq!(&copied_block.html, &held.html, "the text")?;
@@ -257,6 +261,15 @@ fn a_value_the_copy_cannot_carry_refuses_it() -> erris::Result<()> {
     });
     be::sure!(copy_update(&with_text, &spec).is_err(), "a text under another key refuses the copy")?;
 
+    let with_nested_array = written(|txn, _page, blocks| {
+        let entry = blocks.insert(txn, "x", MapPrelim::default());
+        entry.insert(txn, "pos", "a0");
+        let rows = entry.insert(txn, "rows", MapPrelim::default());
+        let row = rows.insert(txn, "r1", MapPrelim::default());
+        row.insert(txn, "extra", ArrayPrelim::default());
+    });
+    be::sure!(copy_update(&with_nested_array, &spec).is_err(), "an array inside a table row refuses the copy")?;
+
     let with_page_text = written(|txn, page, _blocks| {
         page.insert(txn, "note", TextPrelim::new("hidden"));
     });
@@ -312,8 +325,10 @@ fn a_table_copies_its_live_rows_and_columns() -> erris::Result<()> {
         r1.insert(txn, "color", "blue");
         let cells = r1.insert(txn, "cells", MapPrelim::default());
         cells.insert(txn, "c1", TextPrelim::new(cell.as_str()));
+        cells.insert(txn, "c2", TextPrelim::new("under the deleted column"));
         let colors = r1.insert(txn, "colors", MapPrelim::default());
         colors.insert(txn, "c1", "red");
+        colors.insert(txn, "c2", "green");
         let r2 = rows.insert(txn, "r2", MapPrelim::default());
         r2.insert(txn, "pos", "a1");
         r2.insert(txn, "deleted", true);
@@ -349,7 +364,9 @@ fn a_table_copies_its_live_rows_and_columns() -> erris::Result<()> {
     be::eq!(&r1.get(&txn, "color"), &Some(Out::Any(Any::from("blue"))), "with its colour")?;
     let colors = be::some!(map_at(&r1, &txn, "colors"), "its cell colours")?;
     be::eq!(&colors.get(&txn, "c1"), &Some(Out::Any(Any::from("red"))), "a cell's own colour")?;
+    be::sure!(colors.get(&txn, "c2").is_none(), "no colour under the deleted column")?;
     let cells = be::some!(map_at(&r1, &txn, "cells"), "its cells")?;
+    be::sure!(cells.get(&txn, "c2").is_none(), "no cell under the deleted column")?;
     let text = match cells.get(&txn, "c1") {
         Some(Out::YText(text)) => text.get_string(&txn),
         _ => String::new(),

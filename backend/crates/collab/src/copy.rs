@@ -1,9 +1,9 @@
-//! The document of a page's copy (D-0XX): an original's document as one update for a new, empty document —
+//! The document of a page's copy (D-030): an original's document as one update for a new, empty document —
 //! its title, its page-wide fields and every block not deleted, with new block ids, and the links to pages of
 //! the copied set re-pointed at their copies. Deleted blocks and the history stay behind.
 
 use erris::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use yrs::updates::decoder::Decode;
 use yrs::{
@@ -159,6 +159,8 @@ fn copy_block<T: ReadTxn>(
     remap: &HashMap<Uuid, Uuid>,
     id: &str,
 ) -> erris::Result<()> {
+    // A table's deleted columns stay behind with their cells: a live row keeps no cell or colour under their ids.
+    let dead_cols = deleted_columns(source, read);
     for (key, value) in source.iter(read) {
         match value {
             Out::YText(text) if key == HTML => {
@@ -178,7 +180,7 @@ fn copy_block<T: ReadTxn>(
             }
             Out::YMap(nested) => {
                 let inner = entry.insert(txn, key, MapPrelim::default());
-                copy_nested(&nested, read, &inner, txn, remap, id, key)?;
+                copy_nested(&nested, read, &inner, txn, remap, &dead_cols, id, key)?;
             }
             _ => return Err(erris::report!("block {id} holds under {key:?} a value a copy cannot carry")),
         }
@@ -188,17 +190,24 @@ fn copy_block<T: ReadTxn>(
 
 /// Copies a map nested in block `id` under `path` (a table's `cols` or `rows`, a row's `cells` or `colors`):
 /// plain values as they are, texts (a table's cells) with their mentions re-pointed, nested maps recursively —
-/// a nested map marked deleted (a table's row or column) left behind. Any other shared type refuses the copy.
+/// a nested map marked deleted (a table's row or column) left behind, and in a row's `cells` and `colors` the
+/// entries under a column of `dead_cols` with it. Any other shared type refuses the copy.
+#[expect(clippy::too_many_arguments, reason = "the recursion carries the copy's whole context")]
 fn copy_nested<T: ReadTxn>(
     source: &MapRef,
     read: &T,
     entry: &MapRef,
     txn: &mut TransactionMut<'_>,
     remap: &HashMap<Uuid, Uuid>,
+    dead_cols: &HashSet<String>,
     id: &str,
     path: &str,
 ) -> erris::Result<()> {
+    let under_dead = path.ends_with(".cells") || path.ends_with(".colors");
     for (key, value) in source.iter(read) {
+        if under_dead && dead_cols.contains(key) {
+            continue;
+        }
         match value {
             Out::Any(held) => {
                 entry.insert(txn, key, held);
@@ -213,7 +222,7 @@ fn copy_nested<T: ReadTxn>(
                 }
                 let inner = entry.insert(txn, key, MapPrelim::default());
                 let deeper = format!("{path}.{key}");
-                copy_nested(&nested, read, &inner, txn, remap, id, &deeper)?;
+                copy_nested(&nested, read, &inner, txn, remap, dead_cols, id, &deeper)?;
             }
             _ => {
                 return Err(erris::report!("block {id} holds under \"{path}.{key}\" a value a copy cannot carry"));
@@ -221,6 +230,21 @@ fn copy_nested<T: ReadTxn>(
         }
     }
     Ok(())
+}
+
+/// The ids of a table block's columns marked deleted; empty for any other block.
+fn deleted_columns<T: ReadTxn>(block: &MapRef, read: &T) -> HashSet<String> {
+    let mut dead = HashSet::new();
+    if let Some(Out::YMap(cols)) = block.get(read, "cols") {
+        for (col, value) in cols.iter(read) {
+            if let Out::YMap(col_map) = value
+                && is_deleted(&col_map, read)
+            {
+                dead.insert(col.to_owned());
+            }
+        }
+    }
+    dead
 }
 
 /// The mentions of `html` that name a page of `remap`, re-pointed: for each pair, every `"#p/<old>"` (with its
