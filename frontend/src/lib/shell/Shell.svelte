@@ -36,10 +36,12 @@
 	import Breadcrumbs from './Breadcrumbs.svelte';
 	import LibraryDialog from './LibraryDialog.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import ShortcutHelp from './ShortcutHelp.svelte';
 	import TrashDialog from './TrashDialog.svelte';
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
 	import { pageMenu } from './page-menu.svelte';
 	import { sidebar } from './sidebar.svelte';
+	import { closeShortcutHelp, openShortcutHelp, shortcutHelp } from './shortcut-help.svelte';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -77,6 +79,16 @@
 		const here = pages.find((one) => one.id === id);
 		if (here === undefined) return null;
 		return here.parent_id ?? null;
+	}
+
+	/** Ctrl+Shift+/ (offidia's shortcuts.js) opens and closes the shortcut help. It listens in the capture phase: the
+	 * editor's Ctrl+/ (the block command) would otherwise take the same key with Shift held. */
+	function onHelpKey(event: KeyboardEvent): void {
+		if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.code !== 'Slash') return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (shortcutHelp.open) closeShortcutHelp();
+		else openShortcutHelp();
 	}
 
 	/**
@@ -139,7 +151,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydowncapture={onHelpKey} onkeydown={onWindowKeydown} />
 
 <div id="app">
 	<Sidebar hidden={!sidebar.open} />
@@ -197,6 +209,7 @@
 <SearchDialog />
 <TrashDialog />
 <LibraryDialog />
+<ShortcutHelp />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */
