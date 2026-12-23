@@ -11,6 +11,7 @@ import { tick } from 'svelte';
 
 import '../../app.css';
 import { BLOCKS_MIME, readBlocks } from './block-clipboard';
+import { tableData } from './model/table';
 import { caretState, focusAt, setup, shape, type Editor } from './editor-test-utils';
 
 /** The selection's sink. */
@@ -219,5 +220,89 @@ describe('the block clipboard', () => {
 		]));
 		await tick();
 		expect(shape(ed.model)).toEqual([['p', 'keep', 0], ['p', 'hi <b>t</b>', 0]]);
+	});
+
+	it('copy of a selected table writes its grid in the JSON, a pipe table in the text and a table in the HTML', async () => {
+		// Mutation caught: `writeBlocks` writing the table's hidden empty text (no `| --- |`, a `<p></p>`
+		// instead of a `<table>`), the JSON dropping `table`, or a deleted row copied with the live ones.
+		let a = '';
+		let t = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'one', indent: 0 }]);
+			[t] = model.insert({ after: a }, [{ type: 'table', indent: 0, table: {
+				hrow: true,
+				cols: [{ width: 200 }, { color: 'green' }],
+				rows: [
+					{ cells: [{ html: 'h1' }, { html: 'h2' }] },
+					{ cells: [{ html: 'gone' }, { html: 'gone too' }] },
+					{ color: 'red_bg', cells: [{ html: 'a|b' }, { html: 'c', color: 'blue' }] }
+				]
+			} }]);
+			const doomed = model.block(t)?.table?.rows[1]?.id ?? '';
+			model.editTable(t, (table) => table.removeRow(doomed));
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('{Escape}');
+		await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+		expect(selected(ed)).toEqual([a, t]);
+		const dt = new DataTransfer();
+		fire(sink(), 'copy', dt);
+		const clip = JSON.parse(dt.getData(BLOCKS_MIME)) as { blocks: Array<{ type: string; table?: unknown }> };
+		const view = ed.model.block(t)?.table;
+		if (view === undefined) throw new Error('no table');
+		expect(view.rows).toHaveLength(2);
+		expect(clip.blocks[1]?.type).toBe('table');
+		expect(clip.blocks[1]?.table).toEqual(tableData(view));
+		expect(JSON.stringify(clip.blocks[1]?.table)).not.toContain('gone');
+		expect(dt.getData('text/plain')).toContain('| --- |');
+		expect(dt.getData('text/html')).toContain('<table>');
+	});
+
+	it('a table\'s JSON pasted into an empty paragraph lands as the same grid with fresh ids', async () => {
+		// Mutation caught: `dataBlock` or `newBlockOf` dropping `table` (an empty 3 × 2 comes back in its
+		// place), or the pasted rows sharing the source's ids.
+		let t = '';
+		let x = '';
+		const ed = setup((model) => {
+			[t] = model.insert({}, [{ type: 'table', indent: 0, table: {
+				hcol: true,
+				cols: [{ width: 150 }, {}],
+				rows: [{ cells: [{ html: '<b>a</b>' }, { html: 'b', color: 'blue' }] }, { color: 'gray', cells: [{ html: 'c' }, { html: '' }] }]
+			} }]);
+			[x] = model.insert({ after: t }, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(x), 0);
+		fire(ed.txt(x), 'paste', ownDt(ed.model.blockData([t])));
+		await tick();
+		const source = ed.model.block(t)?.table;
+		const pasted = ed.model.blocks().find((b) => b.type === 'table' && b.id !== t)?.table;
+		if (source === undefined || pasted === undefined) throw new Error('no table pasted');
+		expect(ed.model.blocks().map((b) => b.type)).toEqual(['table', 'table']);
+		expect(tableData(pasted)).toEqual(tableData(source));
+		const sourceRows = new Set(source.rows.map((row) => row.id));
+		expect(pasted.rows.some((row) => sourceRows.has(row.id))).toBe(false);
+	});
+
+	it('readBlocks refuses a table without its grid, with a malformed grid, or past the limits', () => {
+		// Mutation caught: a broken grid let through to `writeTable` (a missing or junk `cells`, an `html`
+		// not a string), the column limit cut silently to 60 instead of refusing, a row wider than the
+		// columns accepted; or a wrong optional field kept instead of dropped.
+		const read = (table: unknown): unknown => {
+			const dt = new DataTransfer();
+			dt.setData(BLOCKS_MIME, JSON.stringify({ titus: 1, blocks: [{ type: 'table', indent: 0, html: '', table }] }));
+			return readBlocks(dt);
+		};
+		expect(read(undefined)).toBeNull();
+		expect(read({ cols: [{}], rows: [{ cells: 'a' }] })).toBeNull();
+		expect(read({ cols: [{}], rows: [{ cells: [{ html: 7 }] }] })).toBeNull();
+		expect(read({ cols: Array.from({ length: 61 }, () => ({})), rows: [{ cells: [] }] })).toBeNull();
+		expect(read({ cols: [{}], rows: [{ cells: [{ html: 'a' }, { html: 'b' }] }] })).toBeNull();
+		expect(read({ hrow: 'yes', cols: [{ width: -5 }], rows: [{ cells: [{ html: 'a' }] }] })).toEqual([
+			{ type: 'table', indent: 0, html: '', table: { cols: [{}], rows: [{ cells: [{ html: 'a' }] }] } }
+		]);
 	});
 });

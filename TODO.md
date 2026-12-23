@@ -214,3 +214,5 @@ removed in the commit that fixes them.
 - backend/crates/collab/src/revert_tests.rs:728: the table restore tests do not merge a concurrent cell edit in both update orders or exercise a newly created target cell colliding with a peer's creation.
 - backend/crates/search/src/text_tests.rs:69: the table tests do not pin malformed map entries or non-text cells.
 - backend/crates/collab/src/copy.rs:165: a text is copied as its string: formatting attributes or embeds on a `Y.Text` (the editor writes none) would be flattened or lost, where `revert_update` replaces such a text whole.
+- frontend/src/lib/editor/model/html.ts pageToHtml: a table cell's `data-color` has no style rule in the downloaded file, so the colours a table shows are carried but not seen there.
+- frontend/src/lib/editor/block-clipboard.ts readBlocks: no paste is refused past 1 MiB (D-031's row); a large table pasted from the JSON stalls the provider (`refused`) — the guard belongs in the paste paths of `Block.svelte` and `PageEditor.svelte`.

@@ -3,7 +3,8 @@
 // a copy writes Titus's own JSON beside the HTML and Markdown other apps read, and a paste of that
 // JSON back lands as blocks — after the last covered row of a standing selection, or into the block
 // the caret sits in. Turning another app's HTML or Markdown into blocks is a later lane; until it
-// lands, a foreign clipboard does nothing here that it does not do today.
+// lands, a foreign clipboard does nothing here that it does not do today. The JSON carries a table's grid
+// (D-031); a table whose grid is malformed or past the limits refuses the whole clipboard, as any bad block does.
 
 import * as m from '#lib/paraglide/messages.js';
 import { afterSubtree, members } from './block-actions';
@@ -13,7 +14,8 @@ import type { PageTitleOf } from './model/markdown';
 import type { BlockData, PageModel } from './model/page';
 import { htmlToText } from './model/sanitize';
 import { BLOCK_TYPES } from './model/schema';
-import type { BlockType, BlockView, NewBlock } from './model/schema';
+import type { BlockType, BlockView, NewBlock, TableData } from './model/schema';
+import { tableFits } from './model/table';
 
 /** Titus's own clipboard type: `{ "titus": 1, "blocks": BlockData[] }`. */
 export const BLOCKS_MIME = 'application/x-titus-blocks+json';
@@ -34,8 +36,46 @@ export function writeBlocks(
 	dt.setData('text/html', blocksToHtml(views, m.editor_ph_title(), titleOf));
 }
 
+/** Whether `v` is a plain object (not null, not an array). */
+function isRecord(v: unknown): v is Record<string, unknown> {
+	return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** A pasted `table` field as a grid, or null when it is not one: an object whose `cols` is an array of objects and
+ * whose `rows` is an array of objects each with a `cells` array of objects each with a string `html`. Kept beside
+ * that: `hrow` / `hcol` when `true`; a column's `width` when a finite number > 0; a `color` (column, row, cell) when a
+ * string — the model clamps the widths and checks the colours as it writes (`writeTable`). Null too when the grid
+ * fails `tableFits`. */
+function tableDataOf(raw: unknown): TableData | null {
+	if (!isRecord(raw) || !Array.isArray(raw.cols) || !Array.isArray(raw.rows)) return null;
+	const data: TableData = { cols: [], rows: [] };
+	if (raw.hrow === true) data.hrow = true;
+	if (raw.hcol === true) data.hcol = true;
+	for (const col of raw.cols as unknown[]) {
+		if (!isRecord(col)) return null;
+		const out: TableData['cols'][number] = {};
+		if (typeof col.width === 'number' && Number.isFinite(col.width) && col.width > 0) out.width = col.width;
+		if (typeof col.color === 'string') out.color = col.color;
+		data.cols.push(out);
+	}
+	for (const row of raw.rows as unknown[]) {
+		if (!isRecord(row) || !Array.isArray(row.cells)) return null;
+		const out: TableData['rows'][number] = { cells: [] };
+		if (typeof row.color === 'string') out.color = row.color;
+		for (const cell of row.cells as unknown[]) {
+			if (!isRecord(cell) || typeof cell.html !== 'string') return null;
+			const next: { html: string; color?: string } = { html: cell.html };
+			if (typeof cell.color === 'string') next.color = cell.color;
+			out.cells.push(next);
+		}
+		data.rows.push(out);
+	}
+	return tableFits(data) ? data : null;
+}
+
 /** One pasted entry as `BlockData`, or null when it is not one: it needs a known `type`, a finite
- * `indent` ≥ 0 and a string `html`; of the optional fields only the known ones of their own kind stay. */
+ * `indent` ≥ 0 and a string `html`, and a table its grid (`tableDataOf`); of the optional fields only
+ * the known ones of their own kind stay. */
 function dataBlock(one: unknown): BlockData | null {
 	if (typeof one !== 'object' || one === null || Array.isArray(one)) return null;
 	const b = one as Record<string, unknown>;
@@ -54,6 +94,11 @@ function dataBlock(one: unknown): BlockData | null {
 	for (const key of ['size', 'width'] as const) {
 		const v = b[key];
 		if (typeof v === 'number' && Number.isFinite(v) && v > 0) out[key] = v;
+	}
+	if (out.type === 'table') {
+		const table = tableDataOf(b.table);
+		if (table === null) return null;
+		out.table = table;
 	}
 	return out;
 }
@@ -95,6 +140,7 @@ function newBlockOf(b: BlockData, ind: number): NewBlock {
 		if (v !== undefined) (nb as Record<string, unknown>)[key] = v;
 	}
 	if (b.align === 'left' || b.align === 'right') nb.align = b.align;
+	if (b.table !== undefined) nb.table = b.table;
 	return nb;
 }
 
