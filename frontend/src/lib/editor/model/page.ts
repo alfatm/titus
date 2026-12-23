@@ -30,15 +30,20 @@
 // number reads as none, an indent outside 0..8 is clamped, and a position that is not a valid key is re-keyed
 // before anything is placed next to it. This module and its siblings (except sanitize.ts) touch no DOM, so the
 // model runs under plain node and under jsdom alike.
+// A table block keeps its rows and columns in maps keyed by their own ids under the block, ordered and deleted
+// as blocks are, each cell a `Y.Text` (D-0XX).
 
-import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import * as Y from 'yjs';
 
 import { tagEnd } from './caret-map';
+import { byPos, drawKeys, rekeyed } from './order';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
+import { copyTable, readTable, TableEdit, tableFits, writeTable } from './table';
 import { BLOCK_TYPES, CAPTIONED, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
-import type { BlockType, BlockView, NewBlock } from './schema';
+import type { BlockType, BlockView, NewBlock, TableData } from './schema';
+
+const DEFAULT_TABLE: TableData = { cols: [{}, {}], rows: [{ cells: [] }, { cells: [] }, { cells: [] }] };
 
 /** The transaction origin of this person's local edits; remote updates carry any other origin. */
 export const LOCAL: unique symbol = Symbol('titus.local');
@@ -118,6 +123,8 @@ const COPY_KEYS: readonly string[] = [
 	'width',
 	'align',
 	'page',
+	'hrow',
+	'hcol',
 	'html'
 ];
 
@@ -279,6 +286,7 @@ export class PageModel {
 	 */
 	insert(at: { before?: string; after?: string }, blocks: NewBlock[]): string[] {
 		if (blocks.length === 0) return [];
+		if (blocks.some((block) => block.type === 'table' && block.table !== undefined && !tableFits(block.table))) return [];
 		const ids = blocks.map(() => crypto.randomUUID());
 		let placed = false;
 		this.doc.transact(() => {
@@ -385,7 +393,7 @@ export class PageModel {
 	 * Set plain fields of a block (`html` and `text` go through `setText`; a type change goes through
 	 * `convert`). A value of undefined, false, 0 or the empty string deletes the key, leaving the default.
 	 */
-	set(id: string, fields: Partial<Omit<BlockView, 'id' | 'pos' | 'html' | 'text' | 'type'>>): void {
+	set(id: string, fields: Partial<Omit<BlockView, 'id' | 'pos' | 'html' | 'text' | 'type' | 'table'>>): void {
 		this.doc.transact(() => {
 			const m = this.live(id);
 			if (m === undefined) return;
@@ -405,6 +413,14 @@ export class PageModel {
 				}
 			}
 		}, LOCAL);
+	}
+
+	/** Run a change on a live table in one LOCAL transaction; false for an absent or non-table block. */
+	editTable(id: string, change: (table: TableEdit) => void): boolean {
+		const block = this.live(id);
+		if (block === undefined || blockType(block) !== 'table') return false;
+		this.doc.transact(() => change(new TableEdit(block)), LOCAL);
+		return true;
 	}
 
 	/**
@@ -448,6 +464,7 @@ export class PageModel {
 			const m = this.live(id);
 			if (m === undefined) return;
 			const from = blockType(m);
+			if (from === 'table' || type === 'table') return;
 			// A change to the type it already has changes nothing — its fields (a code block's `lang`) stay.
 			if (from === type) return;
 			const isToggle = from === 'toggle' || (m.get('toggle') === true && isHeading(from));
@@ -535,6 +552,7 @@ export class PageModel {
 						fresh.set(key, v);
 					}
 				}
+				if (blockType(src) === 'table') copyTable(src, fresh);
 			});
 		}, LOCAL);
 		return copyId;
@@ -615,7 +633,7 @@ export class PageModel {
 				indent: indentOf(m)
 			});
 		});
-		out.sort((a, b) => (a.pos === b.pos ? (a.id < b.id ? -1 : 1) : a.pos < b.pos ? -1 : 1));
+		out.sort(byPos);
 		return out;
 	}
 
@@ -628,40 +646,7 @@ export class PageModel {
 	 * client, so two clients doing it at once agree. Runs inside the caller's transaction.
 	 */
 	private placeable(): OrderedBlock[] {
-		const all = this.sorted();
-		let s = 0;
-		while (s < all.length) {
-			if (validKey(all[s].pos)) {
-				s++;
-				continue;
-			}
-			let e = s + 1;
-			while (e < all.length && !validKey(all[e].pos)) e++;
-			const prev = s > 0 ? all[s - 1].pos : null;
-			const next = e < all.length ? all[e].pos : null;
-			const keys = generateNKeysBetween(prev, next, e - s);
-			for (let k = s; k < e; k++) {
-				all[k].pos = keys[k - s];
-				this.blocksMap.get(all[k].id)?.set('pos', keys[k - s]);
-			}
-			s = e;
-		}
-		let t = 0;
-		while (t < all.length) {
-			let e = t + 1;
-			while (e < all.length && all[e].pos === all[t].pos) e++;
-			if (e - t > 1) {
-				const prev = t > 0 ? all[t - 1].pos : null;
-				const next = e < all.length ? all[e].pos : null;
-				const keys = generateNKeysBetween(prev, next, e - t);
-				for (let k = t; k < e; k++) {
-					all[k].pos = keys[k - t];
-					this.blocksMap.get(all[k].id)?.set('pos', keys[k - t]);
-				}
-			}
-			t = e;
-		}
-		return all;
+		return rekeyed(this.sorted(), (id, pos) => this.blocksMap.get(id)?.set('pos', pos));
 	}
 
 	/** One live block as another page's room takes it: its `Y.Text` verbatim, and every defined field of the
@@ -700,6 +685,7 @@ export class PageModel {
 			pos: strField(m, 'pos') ?? '',
 			indent: indentOf(m)
 		};
+		if (type === 'table') view.table = readTable(m);
 		// the one shared text, read through the type: HTML for a rich block and for a captioned one
 		// (D-026), plain text for a code one, hidden for a type that carries no text
 		const html = m.get('html');
@@ -781,6 +767,7 @@ export class PageModel {
 			// the first insert
 			m.set('html', new Y.Text());
 		}
+		if (type === 'table') writeTable(m, nb.table ?? DEFAULT_TABLE);
 		if (nb.checked) m.set('checked', true);
 		if (nb.open) m.set('open', true);
 		if (nb.toggle) m.set('toggle', true);
@@ -815,48 +802,6 @@ export class PageModel {
 		for (const [id, m] of this.blocksMap) if (m === cur) return id;
 		return undefined;
 	}
-}
-
-/** Whether `pos` is a key `fractional-indexing` accepts as a neighbour: base62 throughout, and a key the
- * generator itself takes as valid. */
-function validKey(pos: string): boolean {
-	if (!/^[0-9A-Za-z]+$/.test(pos)) return false;
-	try {
-		generateKeyBetween(pos, null);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-/** The 62 characters a fractional key is made of, and the tail a freshly drawn key gets on top of them. */
-const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-
-/** Three base62 characters from the CSPRNG, the last never `0` (a key may not end in one). */
-function randomTail(): string {
-	const bytes = new Uint8Array(3);
-	crypto.getRandomValues(bytes);
-	const last = bytes[2] % BASE62.length;
-	return (
-		BASE62.charAt(bytes[0] % BASE62.length) +
-		BASE62.charAt(bytes[1] % BASE62.length) +
-		BASE62.charAt(last === 0 ? 1 : last)
-	);
-}
-
-/**
- * `n` keys between `prev` and `next` for a block that is being placed now, each carrying a random tail:
- * two people drawing at the same place at the same moment then get different keys and no twins converge.
- * A tail is dropped when it would carry the key past the key that follows. Re-keying inside `placeable`
- * draws without tails, so it stays the same on every client.
- */
-function drawKeys(prev: string | null, next: string | null, n: number): string[] {
-	const keys = generateNKeysBetween(prev, next, n);
-	return keys.map((k, i) => {
-		const upper = i + 1 < keys.length ? keys[i + 1] : next;
-		const candidate = k + randomTail();
-		return upper === null || candidate < upper ? candidate : k;
-	});
 }
 
 /** The type of a stored block; anything unknown reads as a paragraph, as offidia's `isRich` treats it. */

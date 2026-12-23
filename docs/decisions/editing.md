@@ -442,3 +442,72 @@ door a mouse finds.
 
 **Rejected:** offidia's edit-mode rule alone (Ctrl+click only: nobody finds it), Notion's click-opens (the caret can
 no longer be put inside a link by mouse).
+
+## D-0XX. A simple table is one block whose rows and columns are keyed by id (2026-12-23)
+
+**Problem:** a simple table needs each cell to merge when two people type in it (D-005), and its rows and columns
+to be added, moved and deleted while others type, without losing text, as a page's blocks are (D-011). offidia's
+table is one block holding a grid of strings changed by position: the later writer of the block erases the other's
+cells.
+
+**Decision:** Owner decision, questions 1 to 7 a. A table is one block. Its rows and its columns are each kept under
+an id of their own, ordered by a fractional key as blocks are, and deleted by a mark; each cell is a mergeable text
+of inline rich text, kept in its row under its column's id. The header row and the header column are flags of the
+block. A width belongs to a column; a colour to a row, a column or a cell, and a cell shows its own, else its row's,
+else its column's. A table is not turned into another type, nor another type into a table.
+
+| What happens | What the people see |
+|---|---|
+| Two people add a row, or a column, at the same place | both appear, side by side, in one order everywhere |
+| One adds a row while another adds a column | the cell where they cross is made by the first typing in it; when two people type there before either hears of the other, the tab that learns of it adds its own text after the other's, as an edit nobody's Ctrl+Z takes back |
+| A row or column deleted while someone types in it | it disappears for both; the typing stays in the page's document, out of sight, and comes back with the deleter's Ctrl+Z |
+| A row or column moved while someone types in it | the typing stays in its cell |
+| Two people type in one cell | merged by character (D-005) |
+| Two people resize one column, or colour one cell | the later one stands |
+| The header row switched on while someone moves the first row | the header is whichever row is first afterwards |
+| Ctrl+Z of a row someone else has typed into since | the row goes, with their typing, which the page's history keeps: as for a block |
+| A version restored (D-020) | rows and columns added since are hidden and cells read as the version; nothing is removed |
+| A table copied, duplicated or moved to another page (D-022) | its live rows and columns go with it, with their widths, colours and header flags; deleted ones stay behind |
+| More than 1 MiB of table in one paste or one move | refused whole, with a message (D-022) |
+| The history panel (D-024) | rows and columns added or removed are marked as blocks are; a changed cell's characters are marked |
+| Search (D-018) | a word in any cell finds the table: one hit for the whole table, its cells read row by row; text past the first 20 000 characters of one table is not found |
+| `/` typed in a cell | a slash: every row of the slash menu makes a block, which a cell cannot hold; mentions and `:emoji` work there |
+
+| Limit | Value |
+|---|---|
+| Columns | 60 |
+| Rows | 1000 |
+| A column's width | 60 to 1200 px |
+| A new table | 3 rows × 2 columns, no header |
+| The last row, the last column | cannot be deleted: delete the table |
+
+| Key | In a cell | On a range of cells |
+|---|---|---|
+| Tab, Shift+Tab | the next, the previous cell, wrapping rows; past the last cell a new row | move the range |
+| Enter | the cell below; in the last row a new row | edit the focused cell |
+| Shift+Enter | a line break in the cell | — |
+| ↑ ↓ | the cell above or below, then out of the table | move; with Shift, extend |
+| Shift+arrow at the text's edge | starts a range | extends it |
+| Delete, Backspace | text | clear the cells |
+| Ctrl+A | text | the whole table |
+| Escape | selects the table block | selects the table block |
+
+**Why:** a table stays one block to every page rule (selection, drag, indent, *Move to*, the history, search), and
+each structural change is a key rewritten or a mark set, so it never touches a cell's text: D-011's two guarantees,
+one level down. AFFiNE keeps its tables in the same shape. Colours on rows and columns cover the cells someone adds
+later. The cost: a crossing cell two people type into at once is joined by the tab that learns of it, and a tab
+closed at that instant leaves the second text in the history only; a deleted column's cells stay in the page's
+document for good; one paste or move is bounded by the 1 MiB edit; a table is one search hit, and its snippet runs
+neighbouring cells together.
+
+**Rejected:** offidia's grid of strings (the last writer of the table wins); rows as child blocks, as Notion stores
+them (every page rule would have to tell a row from a block, and a deleted table's rows would attach to the block
+above, D-011); a block per cell (the same, per cell); nested arrays, as ProseMirror's tables in Yjs (a move or a
+delete drops typing that lands meanwhile, and a restore cannot write arrays); offidia's conversion to and from text
+(it drops the rows); the server filling a crossing cell after each edit (work on the edit path, which D-018 kept off
+it, and a cell nobody can type in until the fill arrives); a crossing cell without the repair (one person's text
+leaves the page in silence); colours per cell only (a row painted while someone adds a column leaves the new cell
+bare); the history marking a changed table as a whole (one changed word in two hundred cells left to find, as D-024
+rejected for blocks); a large paste written as several edits (a failure between them leaves half a paste, as D-020
+rejected for restores); one search entry per row (the index and the jump would learn a row id; it can follow without
+changing the document); a short inline menu on `/` (a second menu for what the typed triggers already open).

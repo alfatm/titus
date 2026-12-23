@@ -1,5 +1,19 @@
 # Mutations not yet run
 
+- frontend/src/lib/editor/model/table.svelte.test.ts › a new table is 3 × 2 with every cell a text of its own, and a given grid is kept: defer cells until typing or omit HTML sanitisation.
+- frontend/src/lib/editor/model/table.svelte.test.ts › two people adding a row at one place both keep it, in one order: omit random position tails.
+- frontend/src/lib/editor/model/table.svelte.test.ts › a row and a column added at once leave the crossing cell missing, read as empty: drop rows with missing cells or create a crossing cell prematurely.
+- frontend/src/lib/editor/model/table.svelte.test.ts › a column deleted while someone types in it hides the typing, and the deleter's undo brings it back: remove entries rather than marking them.
+- frontend/src/lib/editor/model/table.svelte.test.ts › a row moved while someone types in it keeps the typing: replace moved entries instead of changing their position.
+- frontend/src/lib/editor/model/table.svelte.test.ts › the last live row and the last live column are never removed: omit the last-live guard or count deleted entries.
+- frontend/src/lib/editor/model/table.svelte.test.ts › limits: 60 columns, 1000 rows, and a grid past them is refused whole: change a limit or truncate oversized grids.
+- frontend/src/lib/editor/model/table.svelte.test.ts › widths clamp, colours are checked, and a cell shows its own colour, else its row's, else its column's: reverse colour precedence or omit width clamping.
+- frontend/src/lib/editor/model/table.svelte.test.ts › the header flags set and clear: store false rather than deleting a flag.
+- frontend/src/lib/editor/model/table.svelte.test.ts › duplicating a table copies its live grid with its ids, each cell a text of its own: skip the grid, share cell text, or copy deleted entries.
+- frontend/src/lib/editor/model/table.svelte.test.ts › a table is never converted, to or from: remove the table conversion guard.
+- frontend/src/lib/editor/model/table.svelte.test.ts › rows sharing one key are re-keyed the same way on two clients before placing next to them: omit deterministic rekeying.
+- frontend/src/lib/editor/model/table.svelte.test.ts › a table without its rows map reads empty and its changes do nothing: throw on a missing map or change a broken table.
+
 A test's claim that it catches a mutation, written down instead of proved by a run. Lanes add one line per test,
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
