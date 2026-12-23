@@ -44,8 +44,10 @@ const DELETED: &str = "deleted";
 /// - the root map `page` is made to match the target's field by field; a field the target lacks is removed,
 ///   and a target without that root reads as an empty map;
 /// - a block the target has is made to match it field by field — a plain value set where it differs, a text
-///   as above, a nested map recursively — and a field the target lacks is removed, which takes back a
+///   as above, a nested map recursively — and a plain field the target lacks is removed, which takes back a
 ///   `deleted` mark;
+/// - inside a block, a nested map the target lacks — a table's row or column added since — is marked
+///   `deleted: true`, and a text it lacks — a cell made since — is emptied; neither is removed (D-031);
 /// - a block the target has and the document does not (or holds as something other than a map) is written
 ///   anew under the same key, with the target's fields and texts;
 /// - a block map the target lacks is marked `deleted: true`, as the editor deletes; never removed from the
@@ -178,8 +180,8 @@ fn set_text(txn: &mut TransactionMut, text: &TextRef, want: &str) -> erris::Resu
 
 /// Makes `map` read as the target map, field by field, and says whether it changed anything: a field the
 /// target holds is written as its value (set, diffed into a text, or matched recursively), a field the
-/// target lacks is removed. A target of `None` reads as an empty map; a value of a kind the editor never
-/// writes is left alone.
+/// target lacks is removed if plain, a nested map is marked deleted, and a text is emptied, neither removed
+/// (D-031). A target of `None` reads as an empty map; a value of a kind the editor never writes is left alone.
 fn match_map<T: ReadTxn>(
     txn: &mut TransactionMut,
     map: &MapRef,
@@ -218,6 +220,8 @@ fn match_map<T: ReadTxn>(
                 let text_changed = match &held {
                     Some(Out::YText(held)) => set_text(txn, held, &want)?,
                     _ => {
+                        // A concurrent creation of this same missing cell can win the key over this new text,
+                        // or lose to it; the editor re-adds the member's text if it loses.
                         map.insert(txn, key.as_str(), TextPrelim::new(want));
                         true
                     }
@@ -229,7 +233,8 @@ fn match_map<T: ReadTxn>(
                     Some(Out::YMap(held)) => match_map(txn, held, ttxn, Some(&want))?,
                     _ => {
                         let fresh = map.insert(txn, key.as_str(), MapPrelim::default());
-                        match_map(txn, &fresh, ttxn, Some(&want))?
+                        match_map(txn, &fresh, ttxn, Some(&want))?;
+                        true
                     }
                 };
                 changed |= deep_changed;
@@ -247,8 +252,32 @@ fn match_map<T: ReadTxn>(
             None => false,
         };
         if !in_target {
-            map.remove(txn, key.as_str());
-            changed = true;
+            let held = map.get(txn, key.as_str());
+            match held {
+                Some(Out::YMap(nested)) => {
+                    // Only an ordered entry (a row or a column, which holds `pos`) can be hidden by a mark; any
+                    // other map is matched against nothing: its plain fields go, its texts are emptied, and
+                    // nothing nested in it is removed.
+                    let ordered = nested.get(txn, "pos").is_some();
+                    if ordered {
+                        let mark = nested.get(txn, DELETED);
+                        let already = matches!(mark, Some(Out::Any(Any::Bool(true))));
+                        if !already {
+                            nested.insert(txn, DELETED, true);
+                            changed = true;
+                        }
+                    } else {
+                        changed |= match_map(txn, &nested, ttxn, None)?;
+                    }
+                }
+                Some(Out::YText(text)) => {
+                    changed |= set_text(txn, &text, "")?;
+                }
+                _ => {
+                    map.remove(txn, key.as_str());
+                    changed = true;
+                }
+            }
         }
     }
     Ok(changed)

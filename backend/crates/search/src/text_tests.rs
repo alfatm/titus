@@ -45,6 +45,86 @@ fn page(root: &MapRef, txn: &mut TransactionMut<'_>, id: &str, pos: &str, kind: 
     entry.insert(txn, "html", TextPrelim::new(html));
 }
 
+/// A table block and its initially empty column and row maps.
+fn table(root: &MapRef, txn: &mut TransactionMut<'_>, id: &str) -> (MapRef, MapRef) {
+    let block = root.insert(txn, id, MapPrelim::default());
+    block.insert(txn, "type", "table");
+    block.insert(txn, "pos", "a0");
+    block.insert(txn, "html", TextPrelim::new(""));
+    let cols = block.insert(txn, "cols", MapPrelim::default());
+    let rows = block.insert(txn, "rows", MapPrelim::default());
+    (cols, rows)
+}
+
+/// Insert one positioned row or column.
+fn entry(entries: &MapRef, txn: &mut TransactionMut<'_>, id: &str, pos: &str, deleted: bool) -> MapRef {
+    let map = entries.insert(txn, id, MapPrelim::default());
+    map.insert(txn, "pos", pos);
+    if deleted {
+        map.insert(txn, "deleted", true);
+    }
+    map
+}
+
+/// Mutation this catches: table skipped, map iteration order or id order used instead of `(pos, id)` (the ids
+/// here sort against their positions, and two columns share one position), deleted entries indexed, HTML
+/// retained, or an empty or missing cell joined with an extra space (one sits between two non-empty cells).
+#[test]
+fn a_tables_live_cells_read_row_by_row_as_one_text() -> erris::Result<()> {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let (cols, rows) = table(&root, &mut txn, "table");
+    entry(&cols, &mut txn, "cz", "a0", false);
+    entry(&cols, &mut txn, "cy", "a1", false);
+    entry(&cols, &mut txn, "cx", "a1", false);
+    entry(&cols, &mut txn, "cw", "a2", true);
+    let rz = entry(&rows, &mut txn, "rz", "a0", false);
+    let ry = entry(&rows, &mut txn, "ry", "a1", false);
+    let rx = entry(&rows, &mut txn, "rx", "a2", true);
+    let cells = rz.insert(&mut txn, "cells", MapPrelim::default());
+    cells.insert(&mut txn, "cz", TextPrelim::new("<b>one</b>"));
+    cells.insert(&mut txn, "cx", TextPrelim::new(""));
+    cells.insert(&mut txn, "cy", TextPrelim::new("two"));
+    cells.insert(&mut txn, "cw", TextPrelim::new("hidden"));
+    let cells = ry.insert(&mut txn, "cells", MapPrelim::default());
+    cells.insert(&mut txn, "cx", TextPrelim::new("three"));
+    cells.insert(&mut txn, "cy", TextPrelim::new("four"));
+    cells.insert(&mut txn, "cw", TextPrelim::new("hidden"));
+    let cells = rx.insert(&mut txn, "cells", MapPrelim::default());
+    for id in ["cz", "cy", "cx", "cw"] {
+        cells.insert(&mut txn, id, TextPrelim::new("hidden"));
+    }
+    page(&root, &mut txn, "paragraph", "a1", Some("p"), "after");
+    drop(txn);
+    let wanted = vec![
+        BlockText { id: "table".to_owned(), pos: "a0".to_owned(), body: "one two three four".to_owned() },
+        BlockText { id: "paragraph".to_owned(), pos: "a1".to_owned(), body: "after".to_owned() },
+    ];
+    be::eq!(blocks(&doc), wanted, "the table is one block before the paragraph, its cells in (pos, id) order")?;
+    Ok(())
+}
+
+/// Mutation this catches: applying the character limit to each cell instead of the whole table.
+#[test]
+fn a_table_keeps_its_first_20000_characters() -> erris::Result<()> {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let (cols, rows) = table(&root, &mut txn, "table");
+    let row = entry(&rows, &mut txn, "r1", "a0", false);
+    let cells = row.insert(&mut txn, "cells", MapPrelim::default());
+    for id in ["c1", "c2", "c3"] {
+        entry(&cols, &mut txn, id, id, false);
+        cells.insert(&mut txn, id, TextPrelim::new("x".repeat(8_000)));
+    }
+    drop(txn);
+    let found = blocks(&doc);
+    let body = found.first().map(|block| block.body.chars().count());
+    be::eq!(body, Some(BODY_MAX_CHARS), "the table as a whole is capped")?;
+    Ok(())
+}
+
 /// One page document as the editor's own writes make it: `blocks` entries with their `pos`, `type` and
 /// shared `html` — and the entries a reader never sees text of: a marked block, a divider's and a page's
 /// hidden `html`, a type the editor reads as a paragraph, a block with none, a blank, a control character,
