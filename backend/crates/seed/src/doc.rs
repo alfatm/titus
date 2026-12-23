@@ -21,9 +21,9 @@ const HREF: &str = "href=\"";
 /// The block types Titus's editor knows — `BLOCK_TYPES` of
 /// `frontend/src/lib/editor/model/schema.ts`. A block of any other type offidia's demo carries waits for
 /// the wave that ports it.
-const BLOCK_TYPES: [&str; 15] = [
+const BLOCK_TYPES: [&str; 16] = [
     "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "image",
-    "file", "page",
+    "file", "page", "table",
 ];
 
 /// What a field must be for the document to keep it, as the editor's `createBlock` writes it.
@@ -39,7 +39,7 @@ enum Shape {
 
 /// The fields the seed copies through: `page.ts`'s `COPY_KEYS` without `pos`, which the seed draws itself,
 /// and without `html`, which it translates. Nothing else of an offidia block reaches a Titus document.
-const COPY: [(&str, Shape); 15] = [
+const COPY: [(&str, Shape); 17] = [
     ("type", Shape::Text),
     ("indent", Shape::Number),
     ("checked", Shape::Flag),
@@ -55,7 +55,40 @@ const COPY: [(&str, Shape); 15] = [
     ("width", Shape::Number),
     ("align", Shape::Text),
     ("page", Shape::Text),
+    ("hrow", Shape::Flag),
+    ("hcol", Shape::Flag),
 ];
+
+/// The editor's colour names, each with its background twin.
+const COLOURS: [&str; 18] = [
+    "gray",
+    "brown",
+    "orange",
+    "yellow",
+    "green",
+    "blue",
+    "purple",
+    "pink",
+    "red",
+    "gray_bg",
+    "brown_bg",
+    "orange_bg",
+    "yellow_bg",
+    "green_bg",
+    "blue_bg",
+    "purple_bg",
+    "pink_bg",
+    "red_bg",
+];
+
+/// A simple table's grid as the seed writes it: offidia's `rows`, `bg` and `colW`, translated.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableOut {
+    /// Each column's width in px when offidia set one between 60 and 1200; `None` otherwise.
+    pub widths: Vec<Option<f64>>,
+    /// Rows in order, each cell's translated HTML and recognised colour.
+    pub rows: Vec<Vec<(String, Option<String>)>>,
+}
 
 /// One block as the seed writes it: the key its map stands under, the fields to store, and the text of its
 /// `html`.
@@ -67,6 +100,8 @@ pub struct BlockOut {
     pub fields: Vec<(String, Any)>,
     /// The shared text: translated, escaped where the editor escapes it, and its links rewritten.
     pub html: String,
+    /// A table block's grid; `None` for every other type.
+    pub table: Option<TableOut>,
 }
 
 /// Why a block is not written.
@@ -153,7 +188,59 @@ pub fn convert(block: &Block, reading: &Reading<'_>) -> erris::Result<Converted>
         fields.push(("icon".to_string(), Any::from(CALLOUT_DEFAULT_ICON)));
     }
     let html = block_html(block, reading, kind, id);
-    Ok(Converted::Write(BlockOut { id: id.to_string(), fields, html }))
+    let table = if kind == "table" { Some(table_of(block, reading, id)?) } else { None };
+    Ok(Converted::Write(BlockOut { id: id.to_string(), fields, html, table }))
+}
+
+/// Read a rectangular table, refusing malformed rows, padding short rows, and translating each cell.
+fn table_of(block: &Block, reading: &Reading<'_>, id: &str) -> erris::Result<TableOut> {
+    let invalid = || erris::report!("table block `{id}` has invalid `rows`");
+    let source = block.get("rows").and_then(serde_json::Value::as_array).ok_or_else(invalid)?;
+    let mut parsed = Vec::with_capacity(source.len());
+    for row in source {
+        let row = row.as_array().ok_or_else(invalid)?;
+        let mut cells = Vec::with_capacity(row.len());
+        for cell in row {
+            cells.push(cell.as_str().ok_or_else(invalid)?);
+        }
+        parsed.push(cells);
+    }
+    let count = parsed.iter().map(Vec::len).max().unwrap_or(0).max(1);
+    let widths = (0..count)
+        .map(|c| {
+            block
+                .get("colW")
+                .and_then(|v| v.as_array())
+                .and_then(|v| v.get(c))
+                .and_then(|v| v.as_f64())
+                .filter(|width| (60.0..=1200.0).contains(width))
+        })
+        .collect();
+    let rows = parsed
+        .iter()
+        .enumerate()
+        .map(|(r, row)| {
+            (0..count)
+                .map(|c| {
+                    let html = rewrite_links(
+                        &translate(reading.english, id, row.get(c).copied().unwrap_or("")),
+                        reading.pages,
+                    );
+                    let color = block
+                        .get("bg")
+                        .and_then(|v| v.as_array())
+                        .and_then(|v| v.get(r))
+                        .and_then(|v| v.as_array())
+                        .and_then(|v| v.get(c))
+                        .and_then(|v| v.as_str())
+                        .filter(|color| COLOURS.contains(color))
+                        .map(str::to_string);
+                    (html, color)
+                })
+                .collect()
+        })
+        .collect();
+    Ok(TableOut { widths, rows })
 }
 
 /// The whole page document as one Yjs update, v1 encoding: the root `title` text, the root map `page` with
@@ -180,6 +267,36 @@ pub fn page_update(title: &str, icon: Option<&str>, blocks: &[BlockOut]) -> erri
             entry.insert(&mut txn, key.as_str(), value.clone());
         }
         entry.insert(&mut txn, "html", TextPrelim::new(block.html.as_str()));
+        if let Some(table) = &block.table {
+            let cols = entry.insert(&mut txn, "cols", MapPrelim::default());
+            let mut previous = None;
+            for (c, width) in table.widths.iter().enumerate() {
+                let pos = next_pos(previous.as_deref())?;
+                let col = cols.insert(&mut txn, format!("c{c}"), MapPrelim::default());
+                col.insert(&mut txn, "pos", pos.as_str());
+                if let Some(width) = width {
+                    col.insert(&mut txn, "width", Any::from(*width));
+                }
+                previous = Some(pos);
+            }
+            let rows = entry.insert(&mut txn, "rows", MapPrelim::default());
+            let mut previous = None;
+            for (r, cells) in table.rows.iter().enumerate() {
+                let pos = next_pos(previous.as_deref())?;
+                let row = rows.insert(&mut txn, format!("r{r}"), MapPrelim::default());
+                row.insert(&mut txn, "pos", pos.as_str());
+                let texts = row.insert(&mut txn, "cells", MapPrelim::default());
+                let colors = row.insert(&mut txn, "colors", MapPrelim::default());
+                for (c, (html, color)) in cells.iter().enumerate() {
+                    let key = format!("c{c}");
+                    texts.insert(&mut txn, key.as_str(), TextPrelim::new(html.as_str()));
+                    if let Some(color) = color {
+                        colors.insert(&mut txn, key.as_str(), color.as_str());
+                    }
+                }
+                previous = Some(pos);
+            }
+        }
         prev = Some(pos);
     }
     Ok(txn.encode_update_v1())

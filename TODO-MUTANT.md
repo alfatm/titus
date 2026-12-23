@@ -1,5 +1,10 @@
 # Mutations not yet run
 
+- backend/crates/seed/src/doc_tests.rs › a_type_titus_has_none_for_is_skipped_and_a_field_it_has_none_for_is_dropped: accept synced blocks, copy unknown fields, or write false flags.
+- backend/crates/seed/src/doc_tests.rs › a_table_is_written_with_its_grid_translated_and_painted: skip translation, shift colour or width columns, omit short-row padding, or write strings instead of texts.
+- backend/crates/seed/src/doc_tests.rs › a_table_whose_rows_are_not_lists_is_an_error: accept a malformed grid as empty.
+- backend/crates/seed/src/seed_db_tests.rs › a_full_run_fills_an_empty_database_with_offidias_demo: skip the six tables or miscount skipped blocks.
+
 A test's claim that it catches a mutation, written down instead of proved by a run. Lanes add one line per test,
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).

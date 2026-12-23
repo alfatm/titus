@@ -199,21 +199,21 @@ fn read_via(
 /// A block of a type Titus has none for is skipped and counted under that type; a field Titus does not store
 /// reaches no document, and a flag that is not set is no field at all.
 ///
-/// Mutation this catches: the type list ignored — a `table` is stored as a block the editor reads back as a
-/// paragraph and its rows are lost in silence; unknown fields copied — a `foo` sits in a document the editor
+/// Mutation this catches: the type list ignored — a `synced` block is stored as one the editor reads back as a
+/// paragraph and its content is lost in silence; unknown fields copied — a `foo` sits in a document the editor
 /// never writes; an unset flag written — the document carries `wrap: false`, which `createBlock` never stores.
 #[test]
 fn a_type_titus_has_none_for_is_skipped_and_a_field_it_has_none_for_is_dropped() -> erris::Result<()> {
-    let table = json!({ "id": "b-1", "type": "table", "rows": [["a"]], "hrow": true });
-    let converted = read(table)?;
+    let synced = json!({ "id": "b-1", "type": "synced" });
+    let converted = read(synced)?;
     let skip = match converted {
         Converted::Skip(skip) => Some(skip),
         Converted::Write(_) => None,
     };
-    let skip = be::some!(skip, "a table is not a block Titus has")?;
+    let skip = be::some!(skip, "a synced block is not a block Titus has")?;
     match skip {
-        doc::Skipped::Kind(kind) => be::eq!(kind.as_str(), "table", "counted under its own type")?,
-        other => return Err(erris::report!("a table was refused for the wrong reason: {other:?}")),
+        doc::Skipped::Kind(kind) => be::eq!(kind.as_str(), "synced", "counted under its own type")?,
+        other => return Err(erris::report!("a synced block was refused for the wrong reason: {other:?}")),
     }
     let blocks = written(
         json!([
@@ -242,6 +242,75 @@ fn a_type_titus_has_none_for_is_skipped_and_a_field_it_has_none_for_is_dropped()
     let checked = map.get(&txn, "checked");
     be::sure!(matches!(checked, Some(Out::Any(Any::Bool(true)))), "a flag that is set is written: {checked:?}")?;
     be::eq!(text_field(&map, &txn, "align").as_deref(), Some("center"), "and a string field rides along")?;
+    Ok(())
+}
+
+/// Mutation this catches: untranslated cells, misplaced colours or widths, missing padding, or strings
+/// instead of texts.
+#[test]
+fn a_table_is_written_with_its_grid_translated_and_painted() -> erris::Result<()> {
+    let english = dictionary(&[("가", Some("A"))]);
+    let blocks = written(
+        json!([{ "id": "b-t", "type": "table", "rows": [["가", "<b>b</b>"], ["c"]],
+            "bg": [["", "red_bg"], ["teal", ""]], "colW": [null, 240], "hrow": true }]),
+        &english,
+        &HashMap::new(),
+        &BTreeMap::new(),
+    )?;
+    let (doc, _) = applied("t", &blocks)?;
+    let root = blocks_root(&doc);
+    let txn = doc.transact();
+    let table = map_of(&root, &txn, "b-t")?;
+    be::sure!(matches!(table.get(&txn, "hrow"), Some(Out::Any(Any::Bool(true)))), "header row is set")?;
+    be::sure!(table.get(&txn, "hcol").is_none(), "header column is absent")?;
+    let cols = map_of(&table, &txn, "cols")?;
+    let c0 = map_of(&cols, &txn, "c0")?;
+    let c1 = map_of(&cols, &txn, "c1")?;
+    be::eq!(held(&cols, &txn).len(), 2, "two columns")?;
+    let c0pos = be::some!(text_field(&c0, &txn, "pos"), "first column has a position")?;
+    let c1pos = be::some!(text_field(&c1, &txn, "pos"), "second column has a position")?;
+    be::sure!(c0pos < c1pos, "columns in order")?;
+    be::sure!(c0.get(&txn, "width").is_none(), "first column has no width")?;
+    be::sure!(
+        matches!(number_field(&c1, &txn, "width"), Some(Number::Int(240)) | Some(Number::Float(240.0))),
+        "second column width"
+    )?;
+    let rows = map_of(&table, &txn, "rows")?;
+    let r0 = map_of(&rows, &txn, "r0")?;
+    let r1 = map_of(&rows, &txn, "r1")?;
+    be::eq!(held(&rows, &txn).len(), 2, "two rows")?;
+    let r0pos = be::some!(text_field(&r0, &txn, "pos"), "first row has a position")?;
+    let r1pos = be::some!(text_field(&r1, &txn, "pos"), "second row has a position")?;
+    be::sure!(r0pos < r1pos, "rows in order")?;
+    for (row, expected) in [(&r0, ["A", "<b>b</b>"]), (&r1, ["c", ""])] {
+        let cells = map_of(row, &txn, "cells")?;
+        be::eq!(held(&cells, &txn).len(), 2, "one cell per column")?;
+        for (c, want) in expected.iter().enumerate() {
+            let value = cells.get(&txn, &format!("c{c}"));
+            let text = match value {
+                Some(Out::YText(text)) => text,
+                other => return Err(erris::report!("cell is not a text: {other:?}")),
+            };
+            be::eq!(text.get_string(&txn).as_str(), *want, "cell content")?;
+        }
+    }
+    let colors0 = map_of(&r0, &txn, "colors")?;
+    let colors1 = map_of(&r1, &txn, "colors")?;
+    be::eq!(held(&colors0, &txn).len(), 1, "one painted cell")?;
+    be::eq!(text_field(&colors0, &txn, "c1").as_deref(), Some("red_bg"), "paint belongs to the second cell")?;
+    be::sure!(held(&colors1, &txn).is_empty(), "unknown colour is dropped")?;
+    Ok(())
+}
+
+/// Mutation this catches: malformed rows silently written as an empty table.
+#[test]
+fn a_table_whose_rows_are_not_lists_is_an_error() -> erris::Result<()> {
+    let result = read(json!({ "id": "b-t", "type": "table", "rows": "x" }));
+    let error = match result {
+        Err(error) => error,
+        Ok(other) => return Err(erris::report!("invalid table was accepted: {other:?}")),
+    };
+    be::sure!(format!("{error:?}").contains("b-t"), "the error names the block: {error:?}")?;
     Ok(())
 }
 
