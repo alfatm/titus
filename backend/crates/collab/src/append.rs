@@ -62,7 +62,7 @@ pub struct NewTable {
 /// One column: its width in px and its colour, each when set; the caller has checked both.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NewColumn {
-    /// Its width in px, 60 to 1200; `None` is automatic.
+    /// Its width in px, 60 to 1200; `None` is automatic. Stored rounded to a whole px, as the editor stores it.
     pub width: Option<f64>,
     /// Its colour, one of the editor's names.
     pub color: Option<String>,
@@ -272,7 +272,7 @@ fn write_table(txn: &mut TransactionMut, entry: &MapRef, table: &NewTable) -> er
         let held = cols.insert(txn, id.as_str(), MapPrelim::default());
         held.insert(txn, POS, pos.as_str());
         if let Some(width) = column.width {
-            held.insert(txn, WIDTH, Any::from(width));
+            held.insert(txn, WIDTH, Any::from(width.round()));
         }
         if let Some(color) = &column.color {
             held.insert(txn, COLOR, color.as_str());

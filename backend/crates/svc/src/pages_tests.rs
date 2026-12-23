@@ -1,10 +1,20 @@
 //! The pages service's pure parts: the timestamp told to the wire, and the mapping from a domain refusal to
-//! the code an operation answers. These tests need no database and run in the ordinary `cargo test` pass.
+//! the code an operation answers; the blocks checked and turned into the room's shape. These tests need no
+//! database and run in the ordinary `cargo test` pass.
 
-use crate::pages::{InvalidDate, answered, civil_from_days, classify, epoch_ms, iso_utc};
+use crate::pages::{InvalidDate, answered, blocks_of, civil_from_days, classify, epoch_ms, iso_utc};
 use erris::be;
 use erris::prelude::*;
-use generated_api::generated::{ErrorCode, PagesServiceGetCodes, PagesServiceRestoreCodes};
+use generated_api::generated::{
+    ErrorCode,
+    PageBlockInput,
+    PageTableCellInput,
+    PageTableColumnInput,
+    PageTableInput,
+    PageTableRowInput,
+    PagesServiceGetCodes,
+    PagesServiceRestoreCodes,
+};
 use model::id::PageId;
 use treat::rpc::WireEnum as _;
 
@@ -161,5 +171,136 @@ fn a_code_beyond_the_declaration_narrows_to_internal() -> erris::Result<()> {
     let meta = be::some!(failure.meta().cloned(), "the raised code rides the meta")?;
     let told = serde_json::to_string(&serde_json::Value::Object(meta)).unwrap_or_default();
     be::contains!(&told, "page_cycle", "and it says what was actually raised")?;
+    Ok(())
+}
+
+/// A `table` block carrying `grid`, every other field absent, as the wire delivers one.
+fn table_block(grid: PageTableInput) -> PageBlockInput {
+    PageBlockInput {
+        r#type: "table".to_owned(),
+        indent: 0,
+        html: String::new(),
+        checked: None,
+        open: None,
+        toggle: None,
+        wrap: None,
+        lang: None,
+        icon: None,
+        color: None,
+        src: None,
+        name: None,
+        align: None,
+        page: None,
+        size: None,
+        width: None,
+        table: Some(grid),
+    }
+}
+
+/// A grid of `cols` and `rows`, with no header row or column.
+fn grid_of(cols: Vec<PageTableColumnInput>, rows: Vec<PageTableRowInput>) -> PageTableInput {
+    PageTableInput { hrow: None, hcol: None, cols, rows }
+}
+
+/// A column of `width` and `color`.
+fn column(width: Option<f64>, color: Option<&str>) -> PageTableColumnInput {
+    PageTableColumnInput { width, color: color.map(str::to_owned) }
+}
+
+/// A row of `color` and `cells`.
+fn row(color: Option<&str>, cells: Vec<PageTableCellInput>) -> PageTableRowInput {
+    PageTableRowInput { color: color.map(str::to_owned), cells }
+}
+
+/// A cell of `html` and `color`.
+fn cell(html: &str, color: Option<&str>) -> PageTableCellInput {
+    PageTableCellInput { html: html.to_owned(), color: color.map(str::to_owned) }
+}
+
+/// The blocks `blocks_of` makes of the one table carrying `grid`, or its refusal as a report.
+fn converted(grid: PageTableInput) -> erris::Result<Vec<collab::NewBlock>> {
+    match blocks_of(&[table_block(grid)]) {
+        std::result::Result::Ok(blocks) => erris::Result::Ok(blocks),
+        std::result::Result::Err(refusal) => erris::Result::Err(erris::report!(refusal)),
+    }
+}
+
+/// The API's grid reaches the room whole: `blocks_of` turns a table block into the `collab::NewTable` the room
+/// writes, every cell's html, every colour (column, row, cell), the width set and the one left automatic, `hrow`
+/// true and `hcol` false, the rows in their order.
+///
+/// Mutation this catches: a cell's html emptied or a cell dropped; a colour (column, row, cell) dropped; a width
+/// dropped; `hrow` or `hcol` read wrong; a row dropped or reordered. Any of them lets *Move to* remove a source
+/// whose target holds an emptied grid.
+#[test]
+fn a_table_converts_to_the_grid_the_room_writes() -> erris::Result<()> {
+    let grid = PageTableInput {
+        hrow: Some(true),
+        hcol: None,
+        cols: vec![column(Some(240.0), Some("blue")), column(None, None)],
+        rows: vec![
+            row(Some("red"), vec![cell("<b>a</b>", Some("green")), cell("b", None)]),
+            row(None, vec![cell("c", None), cell("", None)]),
+        ],
+    };
+    let blocks = converted(grid)?;
+    be::eq!(blocks.len(), 1, "one block in, one block out")?;
+    let block = be::some!(blocks.first(), "the table block")?;
+    let wanted = collab::NewTable {
+        hrow: true,
+        hcol: false,
+        cols: vec![
+            collab::NewColumn { width: Some(240.0), color: Some("blue".to_owned()) },
+            collab::NewColumn { width: None, color: None },
+        ],
+        rows: vec![
+            collab::NewRow {
+                color: Some("red".to_owned()),
+                cells: vec![
+                    collab::NewCell { html: "<b>a</b>".to_owned(), color: Some("green".to_owned()) },
+                    collab::NewCell { html: "b".to_owned(), color: None },
+                ],
+            },
+            collab::NewRow {
+                color: None,
+                cells: vec![
+                    collab::NewCell { html: "c".to_owned(), color: None },
+                    collab::NewCell { html: String::new(), color: None },
+                ],
+            },
+        ],
+    };
+    be::eq!(&block.table, &Some(wanted), "the grid the room writes is the grid the API sent")?;
+    Ok(())
+}
+
+/// `blocks_of` refuses a table the editor could not hold, each limit beside its edge admitted: 1001 rows
+/// refused and 1000 kept; a column 1200.5 px wide refused and 1200 kept; 59.5 px refused and 60 kept; a column
+/// colour and a row colour the editor does not know refused.
+///
+/// Mutation this catches: each limit off by one or deleted (the row count, the widest and the narrowest width);
+/// a column or row colour left unchecked.
+#[test]
+fn table_of_refuses_what_the_editor_cannot_hold() -> erris::Result<()> {
+    let rows = |count: usize| (0..count).map(|_| row(None, Vec::new())).collect::<Vec<_>>();
+    let refused = [
+        ("1001 rows", grid_of(Vec::new(), rows(1001))),
+        ("a column 1200.5 px wide", grid_of(vec![column(Some(1200.5), None)], Vec::new())),
+        ("a column 59.5 px wide", grid_of(vec![column(Some(59.5), None)], Vec::new())),
+        ("a column coloured teal", grid_of(vec![column(None, Some("teal"))], Vec::new())),
+        ("a row coloured teal", grid_of(Vec::new(), vec![row(Some("teal"), Vec::new())])),
+    ];
+    for (case, grid) in refused {
+        let outcome = converted(grid);
+        be::sure!(outcome.is_err(), "{case} is refused")?;
+    }
+    let admitted = [
+        ("1000 rows", grid_of(Vec::new(), rows(1000))),
+        ("a column 1200 px wide", grid_of(vec![column(Some(1200.0), None)], Vec::new())),
+        ("a column 60 px wide", grid_of(vec![column(Some(60.0), None)], Vec::new())),
+    ];
+    for (case, grid) in admitted {
+        be::ok!(converted(grid), "{case} is kept")?;
+    }
     Ok(())
 }
