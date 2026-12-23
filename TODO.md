@@ -222,8 +222,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/TableBlock.svelte:63: a peer deleting the row or column under the caret takes the cell and the caret with it; D-031's design moves the caret to the neighbouring cell.
 - frontend/src/lib/editor/table-cell.ts:99: every mounted cell of a table is verified (its DOM serialised and compared) on each change of that table, a cost that grows with the table; a change could name the cells it touched.
 - frontend/src/lib/editor/table-cell.ts:128: the corner bar at the column limit still adds the row (or at the row limit the column) and places no caret; it could refuse both.
-- backend/crates/svc/src/page_copy.rs:60: no test reaches the 64 MiB byte limit of a copy (`COPY_MAX_BYTES`); only the 200-page limit is pinned.
-- backend/crates/svc/src/page_copy.rs:32: the subtree is read before the transaction; a page under the original moved, trashed or added meanwhile is copied as it stood at the read (`place_copies` re-checks only the original).
+- backend/crates/svc/src/page_copy.rs:56: the subtree is read before the transaction; a page under the original moved, trashed or added meanwhile is copied as it stood at the read (`place_copies` re-checks only the original).
 - frontend/src/lib/editor/paste-markdown.ts:134: a pipe table's `:` alignment marks are read and dropped (a table column has no alignment), and a separator with fewer or more cells than the header still makes a table (GFM refuses it).
 - frontend/src/lib/editor/paste-markdown.ts:125: `\\|` (an escaped backslash before a pipe) is read as an escaped pipe, so the cell is not split there; a `<br>` inside a code span of a cell still breaks the line.
 - frontend/src/lib/editor/paste-html.ts:521: a pasted table's `<caption>` and its `rowspan` are out: the caption's text is dropped, and a cell under a spanning one shifts left a column.

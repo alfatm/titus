@@ -2,6 +2,7 @@
 //! `#[ignore = "database"]` and run under `just test-db`.
 
 use crate::State;
+use crate::page_copy::{COPY_LIMITS, CopyLimits, CopyTooLarge, copy_page_within};
 use crate::pages_db_tests::{call, code_of, data_of, member, state_on};
 use axum::http::StatusCode;
 use erris::be;
@@ -313,5 +314,141 @@ async fn a_page_whose_history_cannot_be_read_leaves_no_copy() -> erris::Result<(
     let (_, answer) = call(&state, COPY, Some(&ann), json!({"id": a})).await?;
     be::eq!(code_of(&answer)?.as_str(), "internal_error", "a history that cannot be read")?;
     be::eq!(counts(pool).await?, before, "no copy stands, not even A's")?;
+    Ok(())
+}
+
+/// A failure inside the write transaction, after the copies' rows are placed and the first copy's edit is
+/// appended, leaves no copy: no row, no head, no edit.
+///
+/// Mutation this catches: a commit right after `place_copies`; a copy's edit appended outside the transaction
+/// (in a transaction of its own).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_failure_inside_the_write_leaves_no_copy() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (_, ann) = signed_in(pool, "atomic-ann").await?;
+    let (bob_id, bob) = signed_in(pool, "atomic-bob").await?;
+    let a = create(&state, &ann, None, None).await?;
+    let b = create(&state, &ann, Some(&a), None).await?;
+    write(&state, &ann, &a, "Plan", json!([{"type": "p", "indent": 0, "html": "one"}])).await?;
+    write(&state, &ann, &b, "Child", json!([{"type": "p", "indent": 0, "html": "kid"}])).await?;
+    sqlx::query(
+        "CREATE FUNCTION refuse_second_edit() RETURNS trigger AS $$ BEGIN
+           IF (SELECT count(*) FROM edits WHERE author_id = NEW.author_id) >= 1 THEN
+             RAISE EXCEPTION 'refused by the test';
+           END IF;
+           RETURN NEW;
+         END $$ LANGUAGE plpgsql",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER refuse_second_edit BEFORE INSERT ON edits FOR EACH ROW EXECUTE FUNCTION refuse_second_edit()",
+    )
+    .execute(pool)
+    .await?;
+
+    let before = counts(pool).await?;
+    let rows_before = tree(&state, &ann).await?;
+    let (_, answer) = call(&state, COPY, Some(&bob), json!({"id": a})).await?;
+    be::eq!(code_of(&answer)?.as_str(), "internal_error", "the second copy's edit is refused")?;
+    be::eq!(counts(pool).await?, before, "no copy's row or head stands")?;
+    be::eq!(tree(&state, &ann).await?, rows_before, "the tree is as it was")?;
+    let made: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM pages WHERE created_by = $1").bind(bob_id.0).fetch_one(pool).await?;
+    be::eq!(made, 0, "no page made by the member who copied")?;
+    let edits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM edits WHERE author_id = $1").bind(bob_id.0).fetch_one(pool).await?;
+    be::eq!(edits, 0, "not even the first copy's edit stands")?;
+
+    sqlx::query("DROP TRIGGER refuse_second_edit ON edits").execute(pool).await?;
+    sqlx::query("DROP FUNCTION refuse_second_edit()").execute(pool).await?;
+    Ok(())
+}
+
+/// How many times each step of the byte-limit test copies: a copy's size varies by a few bytes with the length
+/// of its random client id (a shorter one about once in 16 copies), so one copy cannot pin the boundary.
+const TRIES: usize = 4;
+
+/// The bytes of the one edit the copy `id` holds.
+async fn stored_size(pool: &PgPool, id: PageId) -> erris::Result<usize> {
+    let size: i32 = sqlx::query_scalar("SELECT octet_length(payload) FROM edits WHERE page_id = $1")
+        .bind(id.0)
+        .fetch_one(pool)
+        .await?;
+    be::ok!(usize::try_from(size), "a stored size is not negative")
+}
+
+/// Copies `original` as `by`, held to 200 pages and `bytes`: the stored size of the copy, or `None` when it is
+/// refused as too large, having written nothing.
+async fn copy_within(
+    state: &State,
+    pool: &PgPool,
+    by: UserId,
+    original: PageId,
+    bytes: usize,
+) -> erris::Result<Option<usize>> {
+    let before = counts(pool).await?;
+    let limits = CopyLimits { pages: 200, bytes };
+    let copied = copy_page_within(pool, state.rooms.journal().as_ref(), by, original, None, limits).await;
+    match copied {
+        Ok(copy) => Ok(Some(stored_size(pool, copy).await?)),
+        Err(report) => {
+            be::sure!(report.unwrap_ref::<CopyTooLarge>().is_some(), "refused as too large: {report:?}")?;
+            be::eq!(counts(pool).await?, before, "nothing written past the byte limit")?;
+            Ok(None)
+        }
+    }
+}
+
+/// A copy one byte past the byte limit is refused whole, and one of exactly the limit stands.
+///
+/// Mutation this catches: the byte check deleted; `>` turned into `>=`; the check moved after the commit (a
+/// refusal that leaves rows behind).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_copy_past_the_byte_limit_is_refused_whole() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (ann_id, ann) = signed_in(pool, "bytes-ann").await?;
+    let a = create(&state, &ann, None, None).await?;
+    let blocks = json!([
+        {"type": "p", "indent": 0, "html": "one"},
+        {"type": "p", "indent": 0, "html": "two"},
+        {"type": "p", "indent": 0, "html": "three"},
+    ]);
+    write(&state, &ann, &a, "Plan", blocks).await?;
+    let a_page = page_id(&a)?;
+
+    // `n`: the size of a copy whose client id takes its full length, the largest of a few copies.
+    let mut n = 0;
+    for _ in 0..TRIES {
+        let size = copy_within(&state, pool, ann_id, a_page, COPY_LIMITS.bytes).await?;
+        n = n.max(be::some!(size, "D-030's limits copy a few blocks")?);
+    }
+
+    let mut refused = 0;
+    for _ in 0..TRIES {
+        let outcome = copy_within(&state, pool, ann_id, a_page, n - 1).await?;
+        match outcome {
+            None => refused += 1,
+            Some(size) => be::lt!(size, n, "a copy that stands past the limit")?,
+        }
+    }
+    be::ne!(refused, 0, "a copy one byte past the limit is refused")?;
+
+    let mut exact = 0;
+    for _ in 0..TRIES {
+        let size = copy_within(&state, pool, ann_id, a_page, n).await?;
+        let size = be::some!(size, "a copy within the limit stands")?;
+        be::le!(size, n, "a copy no larger than the largest measured")?;
+        if size == n {
+            exact += 1;
+        }
+    }
+    be::ne!(exact, 0, "a copy of exactly the limit stands")?;
     Ok(())
 }

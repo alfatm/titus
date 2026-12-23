@@ -628,3 +628,5 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/shell/page-tree.svelte.test.ts › Duplicate copies the page with the title “(copy)”, refetches the tree and opens the copy: the wrong page sent; the title not localised or without the suffix; no tree refetch; the copy not opened.
 - frontend/src/lib/shell/page-tree.svelte.test.ts › an untitled page is duplicated as “Untitled (copy)”: the raw empty title sent, as ` (copy)`.
 - frontend/src/lib/shell/page-tree.svelte.test.ts › a copy past the limits says so and opens nothing: the `copy_too_large` refusal swallowed silently; the copy opened after a refusal.
+- backend/crates/svc/src/page_copy_db_tests.rs › a_failure_inside_the_write_leaves_no_copy: a commit right after `place_copies`; a copy's edit appended in a transaction of its own.
+- backend/crates/svc/src/page_copy_db_tests.rs › a_copy_past_the_byte_limit_is_refused_whole: the byte check deleted; `>` turned into `>=`; the check moved after the commit.
