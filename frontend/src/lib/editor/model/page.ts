@@ -488,6 +488,16 @@ export class PageModel {
 		}, LOCAL);
 	}
 
+	/** The stored inline HTML of the cell (`row`, `col`) of the live table `id`, read with `toString()` and never
+	 * through the sanitiser: `''` for a cell not made yet (the crossing of a row and a column added at once);
+	 * undefined when the table, the row or the column is not live. */
+	cell(id: string, row: string, col: string): string | undefined {
+		const cells = this.liveCells(id, row, col);
+		if (cells === undefined) return undefined;
+		const text = cells.get(col);
+		return text instanceof Y.Text ? text.toString() : '';
+	}
+
 	/**
 	 * Fill block `id`, an empty `type` block, with an upload: `src`, and `name` and `size` when given, in
 	 * one transaction with the `UPLOADED` origin. `gone`, nothing written: the block is absent (removed,

@@ -12,7 +12,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/caret.ts:193: mapping by string diff cannot distinguish edits at repeated equal characters, so a peer's edit can move the caret to the wrong equal character.
 - frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
 - frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
-- frontend/src/lib/editor/model/table.ts:260: two peers each removing a different row of a two-row table (or column) leave no live row: nothing is lost, the marks undo, but the table view must draw an empty grid and offer a way back.
 - backend/crates/seed/src/doc_tests.rs:249: the table tests do not pin link rewriting, width bounds, malformed individual rows or cells, or the empty-grid minimum column.
 - backend/crates/pages/src/copy_db_tests.rs:34: the subtree test checks the root and trashed refusal, but does not coordinate a concurrent trash between the standing check and walk, so it does not pin their shared snapshot.
 - backend/crates/pages/src/copy.rs:60: `place_copies` trusts `below` to name a previously inserted copy as parent; a malformed caller can insert under an existing unrelated page.
@@ -213,3 +212,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte faviconHref: no test pins the tab icon the open page sets (an emoji at once, a named icon once drawn, none for an unknown name).
 - backend/crates/collab/src/revert_tests.rs:728: the table restore tests do not merge a concurrent cell edit in both update orders or exercise a newly created target cell colliding with a peer's creation.
 - backend/crates/search/src/text_tests.rs:69: the table tests do not pin malformed map entries or non-text cells.
+- frontend/src/lib/editor/TableBlock.svelte:63: a peer deleting the row or column under the caret takes the cell and the caret with it; D-031's design moves the caret to the neighbouring cell.
+- frontend/src/lib/editor/table-cell.ts:99: every mounted cell of a table is verified (its DOM serialised and compared) on each change of that table, a cost that grows with the table; a change could name the cells it touched.
+- frontend/src/lib/editor/table-cell.ts:128: the corner bar at the column limit still adds the row (or at the row limit the column) and places no caret; it could refuse both.

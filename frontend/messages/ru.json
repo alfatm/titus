@@ -305,6 +305,8 @@
 	"slash_divider": "Разделитель",
 	"slash_toggle_heading": "Раскрывающийся заголовок {n}",
 	"slash_toggle_heading_hint": "Заголовок, который можно свернуть",
+	"slash_table": "Таблица",
+	"slash_table_hint": "Простая таблица: строки и столбцы",
 	"slash_image": "Изображение",
 	"slash_image_hint": "Загрузить картинку",
 	"slash_file": "Файл",
@@ -313,6 +315,10 @@
 	"slash_subpage_hint": "Новая страница внутри этой",
 	"slash_page_link": "Ссылка на страницу",
 	"slash_page_link_hint": "Строка, открывающая страницу",
+
+	"table_add_row": "Добавить строку",
+	"table_add_col": "Добавить столбец",
+	"table_add_both": "Добавить строку и столбец",
 
 	"block_delete": "Удалить",
 	"block_duplicate": "Дублировать",

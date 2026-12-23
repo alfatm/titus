@@ -18,8 +18,8 @@
 // in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
 // the colour rows (`color.ts`), the block actions, the media rows and the page rows (sub-page and
-// page link) are in. The rows left out come from the lanes that bring them:
-// table (lane 21), table of contents (v1-sized); the rest — bookmark, video, audio, PDF,
+// page link) and the table (D-031) are in. The rows left out come from the lanes that bring them:
+// table of contents (v1-sized); the rest — bookmark, video, audio, PDF,
 // embed, columns, breadcrumb, equations, templates, button, synced block and the databases — wait for
 // after the first version.
 
@@ -36,7 +36,7 @@ import { planDelete, planDuplicate, runPlan } from './block-actions';
 import { ACTION_WORDS, actionItem, currentKind, turnRows } from './block-menu';
 import { caretOffset } from './caret';
 import { colorSection } from './color';
-import { ADVANCED_ITEMS, BASIC_ITEMS, convertTo } from './kinds';
+import { ADVANCED_ITEMS, BASIC_ITEMS, TABLE_ITEM, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
 import type { MediaKind } from './media/files';
@@ -45,6 +45,7 @@ import { uploadAsset } from './media/upload';
 import { uploads } from './media/uploads.svelte';
 import type { UploadCtx } from './media/uploads.svelte';
 import { openPageLink, subPageAt } from './page-block';
+import { cellKey } from './table-cell';
 
 export type { SlashKind } from './kinds';
 
@@ -275,7 +276,7 @@ function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSec
 	});
 	return [
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
-		{ title: m.slash_section_advanced(), rows: ADVANCED_ITEMS.map(row) }
+		{ title: m.slash_section_advanced(), rows: [...ADVANCED_ITEMS, TABLE_ITEM].map(row) }
 	];
 }
 
@@ -345,7 +346,9 @@ function paintSlash(color: string, state: SlashState): void {
 	nav.focus(id, state.start);
 }
 
-/** offidia's `applySlash` (ui-slash.js:82-119) for the kinds Titus has: one undo step. */
+/** offidia's `applySlash` (ui-slash.js:82-119) for the kinds Titus has: one undo step. A table is inserted, never
+ * converted into (D-031): in an empty paragraph's place (the paragraph removed in the same step), else right after
+ * the block; the caret then goes to its first cell (offidia's `focusBlock`). */
 function applySlash(kind: SlashKind, state: SlashState): void {
 	const { model, undo, nav, id, el } = state.assist;
 	const view = model.block(id);
@@ -355,10 +358,16 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 	const intact = text.slice(state.start, end) === '/' + state.query;
 	if (!intact) return;
 	let focusId = '';
+	let table = '';
 	undo.structural({ caret: { id, offset: end } }, () => {
 		rangeOf(el, state.start, end).deleteContents();
 		model.setText(id, el.innerHTML);
 		const empty = (el.textContent ?? '').trim() === '';
+		if (kind === 'table') {
+			table = model.insert({ after: id }, [{ type: 'table', indent: view.indent }])[0] ?? '';
+			if (empty && table !== '') model.remove([id]);
+			return;
+		}
 		let target = id;
 		if (!empty) target = model.insert({ after: id }, [{ type: 'p', indent: view.indent }])[0] ?? '';
 		if (target === '') return;
@@ -370,6 +379,13 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 		focusId = target;
 		convertTo(model, target, kind);
 	});
+	if (table !== '') {
+		const grid = model.block(table)?.table;
+		const row = grid?.rows[0]?.id;
+		const col = grid?.cols[0]?.id;
+		if (row !== undefined && col !== undefined) nav.focus(cellKey(table, row, col), 0);
+		return;
+	}
 	if (focusId !== '') nav.focus(focusId, 'end');
 }
 

@@ -3,7 +3,7 @@
 // the table lives here, away from both menus, so their imports stay one-way.
 
 import type { LucideIcon } from '@lucide/svelte';
-import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, SquareCheck, Type } from '@lucide/svelte';
+import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, SquareCheck, Table, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { lastCodeLang } from './code-lang';
@@ -13,7 +13,7 @@ import type { BlockType, BlockView } from './model/schema';
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
 export type SlashKind =
 	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3';
+	| 'th1' | 'th2' | 'th3' | 'table';
 
 export interface SlashItem {
 	kind: SlashKind;
@@ -45,6 +45,17 @@ export const ADVANCED_ITEMS: readonly SlashItem[] = [
 	{ kind: 'th2', label: () => m.slash_toggle_heading({ n: '2' }), hint: () => m.slash_toggle_heading_hint(), icon: Heading2, keywords: 'toggle heading h2 раскрывающийся заголовок свернуть' },
 	{ kind: 'th3', label: () => m.slash_toggle_heading({ n: '3' }), hint: () => m.slash_toggle_heading_hint(), icon: Heading3, keywords: 'toggle heading h3 раскрывающийся заголовок свернуть' }
 ];
+
+/** *Advanced blocks*' last row, after the toggle headings (offidia's slash row 25): a new table. It is in neither list
+ * above, so the turn list and `kindOf` never offer it — a table is not turned into another type, nor another type into
+ * a table (D-031). */
+export const TABLE_ITEM: SlashItem = {
+	kind: 'table',
+	label: () => m.slash_table(),
+	hint: () => m.slash_table_hint(),
+	icon: Table,
+	keywords: 'table grid таблица сетка'
+};
 
 export const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };
 
