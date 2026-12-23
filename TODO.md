@@ -3,6 +3,11 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/editor/code-highlight.browser.test.ts:1: the live tests do not exercise a real IME composition or a peer edit while composing; the existing observer can rewrite the IME's DOM.
+- frontend/src/lib/editor/Block.svelte:221: no test covers a read-only highlighted code block with history change marks and a trailing newline, including its display-only trailing break.
+- frontend/src/lib/editor/code-highlight.svelte.test.ts:4: most language-specific rules and the HTML tag attribute renderer have no direct test; the tokenizer is ported but their exact classes are not pinned.
+- frontend/src/lib/editor/code-highlight.browser.test.ts:17: no test pins that already-correct highlighted markup is left untouched or that pasted divs and breaks are redrawn.
+
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts:35: the shared API client captures fetch before this test stubs it, so shell queries attempt the local proxy and log connection refusals; the tested dialog still works.
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts:82: the workspace menu test chooses dark but does not assert which submenu row is checked or the workspace version tooltip.
 - frontend/src/lib/shell/Shell.svelte:89: the shortcut help capture handler prevents the editor's Ctrl+/ handler from firing, but the browser test dispatches on window rather than from an editor.

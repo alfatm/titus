@@ -56,7 +56,7 @@ hold the detail.
 | 19 | The member list | left |
 | 20 | Uploads, then the image and file blocks | done (D-025, D-026) |
 | 21 | Simple tables | left; a design brief first (a mergeable text per cell) |
-| 22 | Code tools: language, highlighting, copy, wrap | done for the language menu, copy and wrap; highlighting and a caption are left |
+| 22 | Code tools: language, highlighting, copy, wrap | done for the language menu, highlighting, copy and wrap; a caption is left |
 
 **D. After the first version (D-001)**
 
