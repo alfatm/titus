@@ -360,6 +360,7 @@ describe('dragging a page in the tree', () => {
 		await rightClick('t1');
 		await expect.poll(menuLabels).toEqual([
 			m.tree_add_inside(),
+			m.tree_duplicate(),
 			m.tree_move_up(),
 			m.tree_move_down(),
 			m.tree_move_to(),

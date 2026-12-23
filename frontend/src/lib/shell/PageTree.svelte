@@ -3,9 +3,9 @@
 	The page tree in the sidebar's middle: offidia's section head (*Pages* and its hover ↗, `⋯` and `+`)
 	over one row per page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its
 	`::after` stretched over the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
-	menu a right-click opens at the pointer: add a page inside, move up or down one step among the siblings,
-	move to another page, add the page to or remove it from the member's favourites, copy the link, open in
-	a new tab, and move to trash. The order and nesting are the
+	menu a right-click opens at the pointer: add a page inside, duplicate it with the pages under it, move up
+	or down one step among the siblings, move to another page, add the page to or remove it from the
+	member's favourites, copy the link, open in a new tab, and move to trash. The order and nesting are the
 	server's `tree` answer; a page whose parent is absent from it is not drawn. While that answer is on its
 	way the head stands alone; one that failed names itself and offers *Try again*, and only an answered empty tree says *No pages yet*.
 
@@ -44,6 +44,7 @@
 		ArrowUp,
 		ArrowUpRight,
 		ChevronRight,
+		Copy,
 		CornerDownRight,
 		Ellipsis,
 		FileText,
@@ -54,6 +55,7 @@
 		Trash2
 	} from '@lucide/svelte';
 	import { api } from '#lib/api';
+	import { RpcError } from '#lib/api/generated';
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
@@ -90,6 +92,7 @@
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
 	const favs = createQuery(() => favoritesQuery());
 	const createPage = createMutation(() => api.pagesservice.create.mutationOptions());
+	const copyPage = createMutation(() => api.pagesservice.createCopy.mutationOptions());
 	const trashPage = createMutation(() => api.pagesservice.delete.mutationOptions());
 	const restorePage = createMutation(() => api.pagesservice.restore.mutationOptions());
 	const placePage = createMutation(() => api.pagesservice.setPlace.mutationOptions());
@@ -203,6 +206,24 @@
 	}
 
 	/**
+	 * *Duplicate* (offidia's `duplicatePage`): the server copies the page with the pages under it, right
+	 * after it, titled "<title> (copy)" in the member's language (D-030); the tree refetches and the copy
+	 * opens. A copy past the server's limits says so in a toast; any other failure is a trace, as `create`'s.
+	 */
+	async function duplicate(target: TreePage): Promise<void> {
+		let copy: Page;
+		try {
+			copy = await copyPage.mutateAsync({ id: target.id, title: m.tree_copy_title({ title: rowTitle(target) }) });
+		} catch (error) {
+			if (error instanceof RpcError && error.is('copy_too_large')) toast(m.toast_copy_too_large());
+			else console.warn('could not duplicate a page', error);
+			return;
+		}
+		refreshTree();
+		void goto(`/p/${copy.id}`);
+	}
+
+	/**
 	 * A row's trash: the page and its whole subtree leave the tree; the page open inside them goes home.
 	 * Success says so in a toast naming the page (offidia's `trashToast`) and offering *Undo*, 7000ms of
 	 * a hand's reach; a failed one was already refused by the gate's watcher and says nothing here.
@@ -244,6 +265,12 @@
 				icon: Plus,
 				disabled: createPage.isPending,
 				action: () => void addInside(target)
+			},
+			{
+				label: m.tree_duplicate(),
+				icon: Copy,
+				disabled: copyPage.isPending,
+				action: () => void duplicate(target)
 			},
 			{
 				label: m.tree_move_up(),
