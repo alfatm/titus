@@ -4,6 +4,16 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
+- frontend/src/lib/editor/code-highlight.svelte.test.ts › colours JavaScript tokens in rule order: a keyword, string, number, comment or call classified as plain text.
+- frontend/src/lib/editor/code-highlight.svelte.test.ts › resolves aliases and refuses unknown languages: aliases ignored, unknown names treated as languages, or lookup case kept.
+- frontend/src/lib/editor/code-highlight.svelte.test.ts › escapes token text and leaves a trailing break for the last empty line: raw token markup emitted or the final break omitted.
+- frontend/src/lib/editor/code-highlight.svelte.test.ts › uses CSS brace state to distinguish selectors from properties: CSS depth ignored or a property treated as a selector.
+- frontend/src/lib/editor/code-highlight.svelte.test.ts › recognizes bash comments at a word boundary but not inside a word: every hash starts a comment, or a line-start hash is not a comment.
+- frontend/src/lib/editor/code-highlight.svelte.test.ts › does not tokenize text at the size limit: the size cap omitted or changed from exclusive to inclusive.
+- frontend/src/lib/editor/code-highlight.browser.test.ts › shows tokens and recolours a typed character without moving the caret or storing spans: initial highlighting omitted, typed content not recoloured, caret moved, or spans stored.
+- frontend/src/lib/editor/code-highlight.browser.test.ts › Enter keeps the caret on the new line and Ctrl+Z restores text and colours: code insertion losing the newline caret, or undo restoring uncoloured DOM.
+- frontend/src/lib/editor/code-highlight.browser.test.ts › removes spans when the language changes to plain text: language changes not resynchronising the displayed markup.
+
 - frontend/src/lib/theme/theme.svelte.test.ts › follows a dark system preference when this browser was never asked: ignore the media change or report an explicit initial choice.
 - frontend/src/lib/theme/theme.svelte.test.ts › keeps an explicit choice until system is chosen again: follow media while explicit or fail to remove the stored choice.
 - frontend/src/lib/theme/theme.svelte.test.ts › keeps the stored choice over what the system asks for: prefer the system to stored light.

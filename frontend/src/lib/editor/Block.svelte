@@ -63,6 +63,7 @@
 	import { afterTextInput, dropZwsp } from './assist';
 	import { insertBlocks, readBlocks, rebaseIndents } from './block-clipboard';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
+	import { highlightCode } from './code-highlight';
 	import { openLangMenu } from './code-lang';
 	import { copyCode, toggleWrap } from './code-tools';
 	import { blockColor } from './color';
@@ -117,6 +118,8 @@
 	};
 
 	let txt = $state<HTMLDivElement | null>(null);
+	/** The detached parser used to compare the browser's highlighted HTML serialisation. */
+	let inert: Document | undefined;
 	/** The caret of the input currently arriving, taken by its `beforeinput` (offidia's `preInput`). */
 	let pendingBefore: Restore | null = null;
 	/** Whether the transaction now running started from this block's own edit: its DOM already shows it. */
@@ -203,19 +206,25 @@
 		if ((txt?.textContent ?? '') === '') closeCaption(id);
 	}
 
-	/** The content of a fresh editable: HTML for a rich block, plain text for code. An action, run once
+	/** The content of a fresh editable: sanitised HTML for a rich block, highlighted text for code. An action, run once
 	 * per element — deliberately not an `$effect`: an effect that reads props re-runs whenever the parent
 	 * updates any prop, and rewriting the editable's content would drop the caret under the user's feet.
 	 * From here on only the `input` handlers and the observer below touch this content. */
 	function firstContent(node: HTMLDivElement): void {
 		const v = model.block(id);
 		if (v === undefined) return;
-		if (v.type === 'code') node.textContent = v.text ?? '';
+		if (v.type === 'code') node.innerHTML = highlightCode(v.text ?? '', v.lang);
 		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) {
 			node.innerHTML = sanitizeInline(v.html ?? '');
 			paintChips(node);
 		}
-		if (readonly && before !== undefined) markText(node, before);
+		if (readonly && before !== undefined) {
+			// The extra BR displays a final empty code line; it is not a character for the history diff.
+			const trailing = v.type === 'code' && (v.text ?? '').endsWith('\n') ? node.lastChild : null;
+			trailing?.remove();
+			markText(node, before);
+			if (trailing !== null) node.append(trailing);
+		}
 	}
 
 	/** The page mention chips in this block's `.txt`, painted to their pages' current look
@@ -236,7 +245,7 @@
 		const asCode = v.type === 'code';
 		const offset = !keep ? 0 : asCode ? codeCaretOffset(node) : caretOffset(node);
 		const before = asCode ? readCodeText(node) : (node.textContent ?? '');
-		if (v.type === 'code') node.textContent = v.text ?? '';
+		if (v.type === 'code') node.innerHTML = highlightCode(v.text ?? '', v.lang);
 		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) {
 			node.innerHTML = sanitizeInline(v.html ?? '');
 			paintChips(node);
@@ -327,17 +336,20 @@
 		// renders as; compared raw, every line break would re-render and strand the caret before it.
 		// A DOM-only U+200B (the caret holder `assist.ts` leaves after an inline element) is never stored,
 		// so it must not count here: compared with it in, every inline markdown keystroke would re-sync.
-		const shown = (isCode ? readCodeText(node) : node.innerHTML.replace(/\r\n?|\n/g, '<br>')).replace(/\u200b/g, '');
+		if (isCode) {
+			// Compare the browser's serialisation, not the raw generated HTML (entities can normalise).
+			if (inert === undefined) inert = document.implementation.createHTMLDocument('');
+			const box = inert.createElement('div');
+			box.innerHTML = highlightCode(v.text ?? '', v.lang);
+			if (node.innerHTML !== box.innerHTML) syncContent();
+			return;
+		}
+		const shown = node.innerHTML.replace(/\r\n?|\n/g, '<br>').replace(/\u200b/g, '');
 		// The chip's decoration (`mention-chip.ts`) is display-only: the DOM may differ from the stored
 		// text by exactly what `decorateMentions` writes, so the stored string is decorated the same way
 		// before the comparison — a block holding a chip is not rewritten under the caret every keystroke.
-		const stored = isCode
-			? (v.text ?? '')
-			: decoratedMentionsHtml(sanitizeInline(v.html ?? ''), nav.ops?.pages(), !readonly);
-		// Code's DOM is one text node: a paste that left `<br>`s or `<div>`s is redrawn, so every later caret
-		// offset counts a newline as the character it is stored as.
-		const foreignMarkup = isCode && node.childElementCount > 0;
-		if (shown !== stored || foreignMarkup) syncContent();
+		const stored = decoratedMentionsHtml(sanitizeInline(v.html ?? ''), nav.ops?.pages(), !readonly);
+		if (shown !== stored) syncContent();
 	}
 
 	function onInput(event: Event): void {
@@ -1027,6 +1039,35 @@
 		padding: 30px 18px 16px;
 		tab-size: 2;
 	}
+
+	/* Highlight spans are generated at runtime and carry no Svelte scope marker. */
+	.blk[data-type='code'] .txt :global(.tk-comment) { color: #708090; }
+	.blk[data-type='code'] .txt :global(.tk-keyword) { color: #0077aa; }
+	.blk[data-type='code'] .txt :global(.tk-string) { color: #669900; }
+	.blk[data-type='code'] .txt :global(.tk-number),
+	.blk[data-type='code'] .txt :global(.tk-literal) { color: #990055; }
+	.blk[data-type='code'] .txt :global(.tk-function),
+	.blk[data-type='code'] .txt :global(.tk-type) { color: #dd4a68; }
+	.blk[data-type='code'] .txt :global(.tk-property),
+	.blk[data-type='code'] .txt :global(.tk-tag) { color: #990055; }
+	.blk[data-type='code'] .txt :global(.tk-attr),
+	.blk[data-type='code'] .txt :global(.tk-builtin) { color: #669900; }
+	.blk[data-type='code'] .txt :global(.tk-variable) { color: #ee9900; }
+	.blk[data-type='code'] .txt :global(.tk-meta) { color: #0077aa; }
+
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-comment) { color: #7f848e; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-keyword) { color: #c678dd; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-string) { color: #98c379; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-number),
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-literal) { color: #d19a66; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-function) { color: #61afef; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-type) { color: #e5c07b; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-property),
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-tag) { color: #e06c75; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-attr) { color: #d19a66; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-builtin) { color: #56b6c2; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-variable) { color: #e06c75; }
+	:global(:root[data-theme='dark']) .blk[data-type='code'] .txt :global(.tk-meta) { color: #c678dd; }
 
 	.blk[data-type='code'] .lang {
 		position: absolute;
