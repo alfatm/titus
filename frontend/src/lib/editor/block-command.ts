@@ -1,8 +1,8 @@
 // offidia's block command (ui-block-command.js) over the caret's block until there is a block selection;
 // its rows are the block menu's actions (G3A), ranked by the slash menu's rule (D-017) under the filter
 // input (G3C's `menu-filter.ts`). *Turn into*, *Actions*, *Text color*, *Background color* — offidia's
-// order, without Comment and the code rows, which come with their lanes; the picture and file rows (M13) ride
-// in after *Actions* over a single one of them.
+// order, without Comment, which comes with its lane; the picture and file rows (M13) and the code rows
+// ride in after *Actions* over a single one of them.
 
 import * as m from '#lib/paraglide/messages.js';
 import { openFilterMenu } from '#lib/ui/menu-filter';
@@ -10,6 +10,7 @@ import { planPaint, planTurn, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx, Plan } from './block-actions';
 import { actionRows, currentKind, turnRows } from './block-menu';
 import type { ActionRow } from './block-menu';
+import { codeRows } from './code-tools';
 import { colorSection } from './color';
 import type { KeyCtx } from './keys';
 import { mediaRows, mediaTitle } from './media/menu-rows';
@@ -19,8 +20,9 @@ import { slashMenu } from './slash';
 import type { SlashSection } from './slash';
 
 /** The command's sections over `ids` (ui-block-command.js:21-36): *Turn into*, *Actions*, the picture or file
- * rows over a single one of them (M13), *Text color*, *Background color*; every row runs its plan as one step
- * restoring `before` (a plan that changes nothing records nothing, as in `block-menu.ts`). */
+ * rows over a single one of them (M13), the code rows the same way, *Text color*, *Background color*; every
+ * row runs its plan as one step restoring `before` (a plan that changes nothing records nothing, as in
+ * `block-menu.ts`). */
 export function blockCommandSections(
 	ctx: ActionCtx,
 	ids: readonly string[],
@@ -35,6 +37,7 @@ export function blockCommandSections(
 	const colors = colorSection((color) => run(planPaint(ctx, ids, color))).rows;
 	const media = ids.length === 1 ? mediaRows(ctx, ids[0], before) : [];
 	const mediaSection = media.length === 0 ? undefined : mediaTitle(ctx, ids[0]);
+	const code = ids.length === 1 ? codeRows(ctx, ids[0], before) : [];
 	// offidia's place for the page row (ui-block-menu.js:203): the last of *Turn into*, under its short
 	// label. The slash menu's *Turn into* does not offer it: it turns the line the menu is typed in.
 	const toPage: ActionRow[] =
@@ -54,6 +57,7 @@ export function blockCommandSections(
 			rows: [rows.delete, rows.duplicate, rows.up, rows.down, rows.link, ...(ops === null ? [] : [rows.moveto])]
 		},
 		...(mediaSection === undefined ? [] : [{ title: mediaSection, rows: media }]),
+		...(code.length === 0 ? [] : [{ title: m.code_section(), rows: code }]),
 		{ title: m.color_hint_text(), rows: colors.slice(0, COLOR_NAMES.length + 1) },
 		{ title: m.color_hint_background(), rows: colors.slice(COLOR_NAMES.length + 1) }
 	];

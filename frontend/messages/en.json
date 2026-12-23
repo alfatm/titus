@@ -164,6 +164,14 @@
 	"editor_code_plain": "plain text",
 	"editor_hint_page": "Page",
 
+	"code_copy": "Copy",
+	"code_copied": "Copied ✓",
+	"code_copied_toast": "Code copied",
+	"code_wrap": "Wrap",
+	"code_copy_row": "Copy code",
+	"code_wrap_row": "Wrap long lines",
+	"code_section": "Code",
+
 	"callout_icon_change": "Change icon",
 	"page_icon_add": "Add icon",
 	"page_icon_change": "Change icon",

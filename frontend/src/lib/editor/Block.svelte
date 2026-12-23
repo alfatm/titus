@@ -14,8 +14,9 @@
 	the content and puts the caret after the same character it was after; a change this block made itself
 	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
 	only when the caret really sits in this block, and so is the callout icon's emoji pick. The language
-	button opens the language menu (`code-lang.ts`) and the callout icon the emoji picker. With `readonly`
-	the block cannot change (the history preview).
+	button opens the language menu (`code-lang.ts`) and the callout icon the emoji picker; the copy and wrap
+	tools (`code-tools.ts`) stand at the top right of a code block, shown on hover and hidden in print. With
+	`readonly` the block cannot change (the history preview).
 	Read-only with `before`, the block marks the characters changed since then (the history's *Show changes*).
 
 	The block keys answer through `keys.ts` on the editable's `keydown`, offidia's behaviour as it
@@ -58,6 +59,7 @@
 	import { afterTextInput, dropZwsp } from './assist';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 	import { openLangMenu } from './code-lang';
+	import { copyCode, toggleWrap } from './code-tools';
 	import { blockColor } from './color';
 	import { closeEmojiIn, emojiTrigger, updateEmojiMenu } from './emoji-menu';
 	import { blockKeydown } from './keys';
@@ -401,6 +403,35 @@
 		event.preventDefault();
 	}
 
+	/** Whether the copy button shows *Copied ✓* (offidia's 1.5 s pause before the label goes back). */
+	let copyDone = $state(false);
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** The copy button (offidia's `copyCode`): copy the code, then hold the button at *Copied ✓* for
+	 * 1.5 s; a click meanwhile copies again and restarts the pause. */
+	function onCopy(): void {
+		void copyCode(model, id);
+		copyDone = true;
+		clearTimeout(copyTimer);
+		copyTimer = setTimeout(() => {
+			copyDone = false;
+		}, 1500);
+	}
+	onDestroy(() => clearTimeout(copyTimer));
+
+	/** The wrap button (offidia's `toggleCodeWrap`): one `structural` step restoring the caret where it
+	 * sits (`code-tools.ts`); `selfEdit` keeps the observer from rewriting the text under that caret. */
+	function onWrap(): void {
+		const node = txt;
+		const caret: Restore = node !== null && caretInside(node) ? { caret: { id, offset: caretAt(node) } } : null;
+		selfEdit = true;
+		try {
+			toggleWrap({ model, undo, nav }, id, caret);
+		} finally {
+			selfEdit = false;
+		}
+	}
+
 	/** Whether the callout's emoji picker stands open. */
 	let iconOpen = $state(false);
 
@@ -519,6 +550,22 @@
 				onmousedown={readonly ? undefined : keepCaret}
 				onclick={readonly ? undefined : onLang}
 			>{view.lang ?? m.editor_code_plain()}</button>
+			<!-- offidia's `codeExtras`: the tools at the block's top right, the caret kept by `keepCaret`. -->
+			<div class="code-tools" contenteditable="false">
+				<button type="button" tabindex="-1" class:done={copyDone} onmousedown={keepCaret} onclick={onCopy}>
+					{copyDone ? m.code_copied() : m.code_copy()}
+				</button>
+				{#if !readonly}
+					<button
+						type="button"
+						tabindex="-1"
+						class:on={view.wrap === true}
+						aria-pressed={view.wrap === true || undefined}
+						onmousedown={keepCaret}
+						onclick={onWrap}
+					>{m.code_wrap()}</button>
+				{/if}
+			</div>
 			{@render text()}
 		</div>
 	{:else if view.type === 'divider'}
@@ -884,6 +931,54 @@
 
 	.blk[data-type='code'] .lang:hover {
 		background: var(--hover);
+	}
+
+	/* offidia's tools at the code block's top right (`gutter-select.css:49-56`): hidden until the row is
+	   hovered or a tool holds focus, the button ringed rather than bordered. */
+	.code-tools {
+		position: absolute;
+		top: 5px;
+		right: 8px;
+		z-index: 1;
+		display: flex;
+		gap: 3px;
+		opacity: 0;
+		transition: opacity 0.12s;
+	}
+
+	.blk[data-type='code']:hover .code-tools,
+	.code-tools:focus-within {
+		opacity: 1;
+	}
+
+	.code-tools button {
+		border: 0;
+		background: var(--bg);
+		color: var(--muted);
+		box-shadow: 0 0 0 1px var(--line);
+		padding: 2px 7px;
+		border-radius: 4px;
+		cursor: pointer;
+		font-size: 12px;
+		line-height: 1.5;
+	}
+
+	.code-tools button:hover {
+		color: var(--fg);
+	}
+
+	.code-tools button.on {
+		color: var(--accent);
+	}
+
+	.code-tools button.done {
+		color: var(--ok);
+	}
+
+	@media print {
+		.code-tools {
+			display: none;
+		}
 	}
 
 	.blk[data-type='code'].wrap .body > .txt {

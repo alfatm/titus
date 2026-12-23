@@ -164,6 +164,14 @@
 	"editor_code_plain": "обычный текст",
 	"editor_hint_page": "Страница",
 
+	"code_copy": "Копировать",
+	"code_copied": "Скопировано ✓",
+	"code_copied_toast": "Код скопирован",
+	"code_wrap": "Перенос",
+	"code_copy_row": "Копировать код",
+	"code_wrap_row": "Переносить длинные строки",
+	"code_section": "Код",
+
 	"callout_icon_change": "Сменить значок",
 	"page_icon_add": "Добавить иконку",
 	"page_icon_change": "Сменить иконку",
