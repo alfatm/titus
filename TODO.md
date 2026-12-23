@@ -1,5 +1,7 @@
 # Holes found and not yet fixed
 
+- frontend/src/lib/shell/sidebar-peek.browser.test.ts:1: the tests do not exercise pointer exit from the window, cancellation of an edge dwell, or a resize across the breakpoint while a peek is pending.
+
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 

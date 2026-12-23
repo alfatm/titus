@@ -126,6 +126,19 @@
 	// reopens as wide as it was, not at the hair's-breadth width it had the moment before it shut.
 	let dragWidth = $state<number | null>(null);
 	let shownWidth = $derived(dragWidth ?? sidebar.width);
+	let peekLeaving = $state(false);
+	let wasPeeking = false;
+	let peekLeavingTimer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		const peeking = sidebar.peeking;
+		const hidden = !sidebar.open && !sidebar.narrow;
+		clearTimeout(peekLeavingTimer);
+		if (wasPeeking && !peeking && hidden) {
+			peekLeaving = true;
+			peekLeavingTimer = setTimeout(() => { peekLeaving = false; }, 180);
+		} else peekLeaving = false;
+		wasPeeking = peeking;
+	});
 
 	/** Detaches the window listeners of the press being tracked; null when no press stands. `onDestroy` uses it. */
 	let endRz: (() => void) | null = null;
@@ -197,14 +210,23 @@
 		sidebar.setWidth(clampWidth(want, window.innerWidth));
 	}
 
+	function onRowClick(event: MouseEvent): void {
+		if (!sidebar.narrow || event.defaultPrevented || event.button !== 0 ||
+			event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		if (event.target instanceof Element && event.target.closest('.tnode a.tt')) sidebar.setOpen(false);
+	}
+
 	onDestroy(() => {
 		if (endRz !== null) endRz();
+		clearTimeout(peekLeavingTimer);
 	});
 </script>
 
 <aside
 	class="sidebar"
 	class:hidden
+	class:peeking={sidebar.peeking}
+	class:peek-leaving={peekLeaving}
 	aria-label={m.shell_sidebar_label()}
 	style={`--side-w: ${shownWidth}px`}
 >
@@ -218,7 +240,7 @@
 		<span class="si" aria-hidden="true"><Library size={17} /></span>
 		<span class="sl">{m.library_open()}</span>
 	</button>
-	<div class="side-scroll">
+	<div class="side-scroll" role="presentation" onclick={onRowClick}>
 		<FavoritesSection />
 		<RecentSection />
 		<PageTree />
@@ -318,6 +340,39 @@
 
 	.sidebar.hidden {
 		display: none;
+	}
+
+	.sidebar.hidden.peeking,
+	.sidebar.hidden.peek-leaving {
+		display: flex;
+		position: fixed;
+		top: 0;
+		left: 0;
+		bottom: 0;
+		z-index: 40;
+		box-shadow: var(--shadow);
+	}
+
+	.sidebar.hidden.peek-leaving {
+		pointer-events: none;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.sidebar.hidden.peeking {
+			animation: peek-in 300ms ease-out;
+		}
+
+		.sidebar.hidden.peek-leaving {
+			animation: peek-out 180ms ease-in forwards;
+		}
+
+		@keyframes peek-in {
+			from { transform: translateX(-100%); }
+		}
+
+		@keyframes peek-out {
+			to { transform: translateX(-100%); }
+		}
 	}
 
 	@media (max-width: 760px) {

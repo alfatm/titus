@@ -19,6 +19,7 @@
 	import { page } from '$app/state';
 	import { Ellipsis, PanelLeft, Star } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
+	import { onDestroy } from 'svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
@@ -30,7 +31,7 @@
 	import { openSearch } from '#lib/search/search-dialog.svelte';
 	import SearchDialog from '#lib/search/SearchDialog.svelte';
 	import { theme } from '#lib/theme/theme.svelte';
-	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
 	import MenuHost from '#lib/ui/MenuHost.svelte';
 	import ToastHost from '#lib/ui/ToastHost.svelte';
 	import Breadcrumbs from './Breadcrumbs.svelte';
@@ -41,7 +42,7 @@
 	import TrashDialog from './TrashDialog.svelte';
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
 	import { pageMenu } from './page-menu.svelte';
-	import { sidebar } from './sidebar.svelte';
+	import { PEEK_EDGE, PEEK_IN_MS, PEEK_OUT_MS, sidebar } from './sidebar.svelte';
 	import { closeShortcutHelp, openShortcutHelp, shortcutHelp } from './shortcut-help.svelte';
 
 	let { children }: { children: Snippet } = $props();
@@ -67,6 +68,86 @@
 	}
 
 	const sidebarLabel = m.shell_sidebar_toggle({ mod: modifierPrefix() });
+
+	let peekIn: ReturnType<typeof setTimeout> | undefined;
+	let peekOut: ReturnType<typeof setTimeout> | undefined;
+
+	function cancelPeekIn(): void {
+		clearTimeout(peekIn);
+		peekIn = undefined;
+	}
+
+	function cancelPeekOut(): void {
+		clearTimeout(peekOut);
+		peekOut = undefined;
+	}
+
+	function toggleSidebar(): void {
+		cancelPeekIn();
+		cancelPeekOut();
+		sidebar.toggle();
+	}
+
+	function onResize(): void {
+		cancelPeekIn();
+		cancelPeekOut();
+	}
+
+	function peekLater(): void {
+		if (peekOut !== undefined) return;
+		peekOut = setTimeout(() => {
+			peekOut = undefined;
+			if (!sidebar.peeking) return;
+			if (menuState.open || document.body.classList.contains('side-resizing')) peekLater();
+			else sidebar.setPeeking(false);
+		}, PEEK_OUT_MS);
+	}
+
+	function onPointerMove(event: PointerEvent): void {
+		if (event.pointerType !== 'mouse' || sidebar.open || sidebar.narrow) {
+			cancelPeekIn();
+			return;
+		}
+		const target = event.target instanceof Element ? event.target : null;
+		const onToggle = target?.closest('[data-sidebar-toggle]') !== null && target !== null;
+		const inside = sidebar.peeking && target?.closest('.sidebar') !== null && target !== null;
+		if (!onToggle && event.clientX > PEEK_EDGE && !inside) {
+			cancelPeekIn();
+			if (sidebar.peeking) peekLater();
+			return;
+		}
+		cancelPeekOut();
+		if (sidebar.peeking) return;
+		if (onToggle) {
+			cancelPeekIn();
+			sidebar.setPeeking(true);
+		} else if (peekIn === undefined) {
+			peekIn = setTimeout(() => {
+				peekIn = undefined;
+				sidebar.setPeeking(true);
+			}, PEEK_IN_MS);
+		}
+	}
+
+	function onWindowOut(event: MouseEvent): void {
+		if (event.relatedTarget !== null) return;
+		cancelPeekIn();
+		if (sidebar.peeking) peekLater();
+	}
+
+	function onMainPress(event: PointerEvent): void {
+		if (!sidebar.narrow || !sidebar.open) return;
+		if (event.target instanceof Element && event.target.closest('[data-sidebar-toggle]')) return;
+		event.preventDefault();
+		event.stopPropagation();
+		sidebar.setOpen(false);
+	}
+
+	onDestroy(() => {
+		cancelPeekIn();
+		cancelPeekOut();
+		sidebar.setPeeking(false);
+	});
 
 	/**
 	 * The open page's parent, as the cached tree answer knows it: `null` when no page is open, the tree
@@ -110,7 +191,7 @@
 		const key = (event.key ?? '').toLowerCase();
 		if (key === '\\' && !event.altKey) {
 			event.preventDefault();
-			sidebar.toggle();
+			toggleSidebar();
 			return;
 		}
 		// offidia's shortcuts.js:23 — Ctrl+[ and Ctrl+] walk the visit history wherever the focus is
@@ -152,21 +233,22 @@
 	}
 </script>
 
-<svelte:window onkeydowncapture={onHelpKey} onkeydown={onWindowKeydown} />
+<svelte:window onkeydowncapture={onHelpKey} onkeydown={onWindowKeydown} onpointermove={onPointerMove} onmouseout={onWindowOut} onresize={onResize} />
 
 <div id="app">
 	<Sidebar hidden={!sidebar.open} />
-	<main class="main" class:side-hidden={!sidebar.open}>
+	<main class="main" class:side-hidden={!sidebar.open} onpointerdowncapture={onMainPress}>
 		<div class="topbar">
 			<!-- The button floats over the sidebar's head row and the main area alike, offidia's side-toggle. A
 			     `@ui-sdk/svelte` part takes its look from utilities: a class named in this file's own style would say
 			     nothing to an element another component renders. -->
 			<Button
 				class="fixed top-[9px] left-[10px] z-[41] grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--fg)] hover:bg-[color:var(--hover)]"
-				onclick={() => sidebar.toggle()}
+				onclick={toggleSidebar}
 				title={sidebarLabel}
 				aria-label={sidebarLabel}
 				aria-expanded={sidebar.open}
+				data-sidebar-toggle
 			>
 				<PanelLeft size={18} />
 			</Button>
