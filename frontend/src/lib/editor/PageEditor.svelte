@@ -25,7 +25,9 @@
 	Escape or Ctrl+A in a block and Shift+click on a row select it and its neighbours; the covered
 	rows wear `data-selected`, the keys of the selection — Escape, Enter, Backspace, Delete, the arrows,
 	Ctrl+A — are answered while the off-screen sink holds the focus, and a plain click clears it through
-	the sink's blur. Left for lane E1c and after: the arrows
+	the sink's blur. The mouse drags it too (`rubber.ts`): a press on the page's own area draws the
+	rubber band over the rows it crosses, and a text drag that leaves its block selects the spanned
+	rows — both autoscroll near the scroller's edge. Left for lane E1c and after: the arrows
 	between blocks, the remaining Ctrl chords, inline format keys, auto-replace, block drag.
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
@@ -57,6 +59,7 @@
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
+	import { findScroller, startRubberBand, watchTextDrag } from './rubber';
 	import type { DiffMark, TitleDiff } from './model/diff';
 
 	let {
@@ -439,20 +442,39 @@
 		}
 	}
 
-	/** Shift+click on a block row (offidia's mousedown rule, select-blocks.js:238-243): the rows from the
-	 * caret's block — or, a selection standing, its anchor — to the clicked one are selected, and the
-	 * press is prevented so the sink keeps the focus. Inside the caret's own block the browser's stands
-	 * (it extends the text selection). The toggle click (offidia's `blockToggleClickId`, :227-233 and
-	 * :295-300) is answered ahead of it: Alt+Shift — Mac: ⌘+Shift — toggles the row's block in the
-	 * selection. A plain click needs no answer of its own: the sink's blur clears the selection and the
-	 * click does what it does today. */
+	/** Where no rubber band starts (offidia's `NO_RUBBER`, select-blocks.js:294): the inputs, buttons,
+	 * links, editables, figures, images and icons of the page — the gutter answers its own presses
+	 * (`+` and `⋮⋮`), so it is out of the page's own area too. */
+	const NO_RUBBER = 'input,button,a,select,textarea,summary,[contenteditable],figure,img,.c-icon,.page-icon';
+
+	/** A primary press on the page (offidia's `onScrollerMouseDown`, :200-244). Shift+click on a block
+	 * row selects the rows from the caret's block — or, a selection standing, its anchor — to the
+	 * clicked one, the press prevented so the sink keeps the focus; inside the caret's own block the
+	 * browser's stands (it extends the text selection). The toggle click (offidia's
+	 * `blockToggleClickId`, :227-233 and :295-300) is answered ahead of it: Alt+Shift — Mac: ⌘+Shift —
+	 * toggles the row's block in the selection. Without Shift the press is a drag's start (`rubber.ts`):
+	 * inside a block's text it watches the text drag, on the page's own area it starts the rubber band.
+	 * A plain click needs no answer of its own: the sink's blur clears the selection and the click does
+	 * what it does today. */
 	function onPageMousedown(event: MouseEvent): void {
-		if (readonly || !event.shiftKey || event.button !== 0) return;
+		if (readonly || event.button !== 0) return;
 		const target = event.target;
 		if (!(target instanceof Element)) return;
+		if (target.closest('.gutter')) return; // `+` starts the band past a 5px move; `⋮⋮` drags the block
 		const row = target.closest<HTMLElement>('.blk[data-id]');
-		if (row === null) return;
-		const id = row.getAttribute('data-id');
+		const id = row === null ? null : row.getAttribute('data-id');
+		if (!event.shiftKey) {
+			const editable = target.closest<HTMLElement>('[contenteditable="true"], [contenteditable="plaintext-only"]');
+			if (editable !== null) {
+				// The text drag: the title has no row — there the browser's selection stands.
+				if (id !== null) watchTextDrag(id, { selection, blocks: () => blocksEl }, findScroller(target));
+				return;
+			}
+			if (target.closest(NO_RUBBER) === null) {
+				startRubberBand(event, { selection, blocks: () => blocksEl }, findScroller(target));
+			}
+			return;
+		}
 		if (id === null) return;
 		// The toggle click: the row's block joins the selection or leaves it, with no selection standing
 		// it starts one; the press is prevented, so the sink keeps the focus.
@@ -600,5 +622,26 @@
 		border-radius: 4px;
 		pointer-events: none;
 		z-index: 1;
+	}
+
+	/* offidia's `.rubber` (gutter-select.css:11): the band from the press point to the pointer, drawn
+	   by `rubber.ts` on the body. */
+	:global(.rubber) {
+		position: fixed;
+		z-index: 60;
+		background: rgba(35, 131, 226, 0.1);
+		border: 1px solid rgba(35, 131, 226, 0.5);
+		pointer-events: none;
+	}
+
+	/* offidia's body rules (gutter-select.css:12-14): no text selection while a band or a text drag is
+	   in flight — and the gutter hides with it (offidia's `hideGutter`). */
+	:global(body.sel-dragging .page),
+	:global(body.sel-dragging .page *) {
+		user-select: none;
+	}
+
+	:global(body.sel-dragging .gutter) {
+		display: none;
 	}
 </style>

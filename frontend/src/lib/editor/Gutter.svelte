@@ -7,11 +7,12 @@
 
 	`+` adds a block and opens the slash menu in it: an empty `p` row takes the `/` in place (Alt not held), any
 	other row gets a new `p` after its whole subtree (Alt: just before the row); closed without a pick, the menu
-	takes the `/` back (`slash.ts`). `⋮⋮` is drag-blocks.js:6-34's press: prevented, and a release before the
-	pointer moved 4px opens the block menu under the handle, the row wearing `data-picked`; a press that moved
-	drags the block with its whole subtree between the rows — the ghost, the drop line and the drop itself are
-	`beginDrag`/`dragTo`/`endDrag` here, the geometry in `gutter.ts`'s `dropTarget`; Escape or a pointercancel
-	takes it back, and the distance dragged sideways sets the depth.
+	takes the `/` back (`slash.ts`). A `+` press that moves ≥ 5px starts the rubber band instead (`rubber.ts`);
+	a press released without that move stays the `+` click. `⋮⋮` is drag-blocks.js:6-34's press: prevented, and
+	a release before the pointer moved 4px opens the block menu under the handle, the row wearing `data-picked`;
+	a press that moved drags the block with its whole subtree between the rows — the ghost, the drop line and
+	the drop itself are `beginDrag`/`dragTo`/`endDrag` here, the geometry in `gutter.ts`'s `dropTarget`; Escape
+	or a pointercancel takes it back, and the distance dragged sideways sets the depth.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -27,6 +28,7 @@
 	import { htmlToText } from './model/sanitize';
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
+	import { findScroller, startRubberBand } from './rubber';
 	import { slashTrigger } from './slash';
 
 	let {
@@ -132,6 +134,19 @@
 		void version;
 		untrack(hide);
 	});
+
+	/** `+`'s press (offidia's `onScrollerMouseDown`, :216-221): prevented as always, so the caret stays, and
+	 * watched from here — once the pointer moved 5px the rubber band starts at the press (offidia starts the
+	 * watch on the press itself); a press released without that move stays the `+` click. */
+	function onAddDown(event: MouseEvent): void {
+		const sel = nav.selection;
+		const from = event.target instanceof Element ? event.target : null;
+		if (event.button !== 0 || sel === undefined || from === null) {
+			event.preventDefault();
+			return;
+		}
+		startRubberBand(event, { selection: sel, blocks: () => blocks }, findScroller(from));
+	}
 
 	/** `+` (ui-gutter.js:86-98, with the in-place rule of D-023): the row's indent and its whole subtree kept;
 	 * an empty `p` (Alt not held) takes the `/` in place, any other row gets a new `p` after its subtree (Alt:
@@ -384,7 +399,7 @@
 		tabindex="-1"
 		title={m.gutter_add()}
 		aria-label={m.gutter_add()}
-		onmousedown={(event) => event.preventDefault()}
+		onmousedown={onAddDown}
 		onclick={onAdd}
 	>
 		<Plus size={16} />
