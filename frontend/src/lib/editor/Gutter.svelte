@@ -29,6 +29,7 @@
 	import type { PageUndo, Restore } from './model/undo';
 	import { moveBlocks } from './move-to';
 	import type { EditorNav } from './nav';
+	import { registerBodyDrop } from './page-drop';
 	import { findScroller, startRubberBand } from './rubber';
 	import { slashTrigger } from './slash';
 
@@ -58,6 +59,89 @@
 	/** The block menu this gutter opened is open: the gutter stays on its row. */
 	let pinned = $state(false);
 	let handle = $state<HTMLButtonElement | null>(null);
+
+	/** The sidebar drag's place and line live until the drop or cancellation. */
+	let bodyTarget: { id: string; target: ReturnType<typeof dropTarget> } | null = null;
+	let bodyLine: HTMLElement | null = null;
+
+	function clearBody(): void {
+		bodyTarget = null;
+		bodyLine?.remove();
+		bodyLine = null;
+	}
+
+	function overBody(x: number, y: number, id: string): boolean {
+		const box = blocks;
+		if (box === null) {
+			clearBody();
+			return false;
+		}
+		const rect = box.getBoundingClientRect();
+		if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+			clearBody();
+			return false;
+		}
+		const order = model.blocks();
+		const own = order.find((one) => one.type === 'page' && one.page === id);
+		const moving = new Set(own === undefined ? [] : members(model, [own.id]));
+		const rows: DropRow[] = [];
+		for (const row of box.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')) {
+			if (moving.has(row.dataset.id ?? '')) continue;
+			const r = row.getBoundingClientRect();
+			rows.push({
+				id: row.dataset.id ?? '', top: r.top, bottom: r.bottom, left: r.left, right: r.right,
+				indent: parseFloat(row.style.getPropertyValue('--indent')) || 0
+			});
+		}
+		const target = dropTarget(rows, rect, x, y, x);
+		bodyTarget = { id, target };
+		if (bodyLine === null) {
+			bodyLine = document.createElement('div');
+			bodyLine.className = 'drop-line';
+			document.body.append(bodyLine);
+		}
+		bodyLine.style.top = `${target.line.top}px`;
+		bodyLine.style.left = `${target.line.left}px`;
+		bodyLine.style.width = `${target.line.width}px`;
+		return true;
+	}
+
+	function dropBody(id: string): boolean {
+		const held = bodyTarget;
+		clearBody();
+		if (held === null || held.id !== id || !nav.alive()) return false;
+		const { target } = held;
+		if (target.before !== null && model.block(target.before) === undefined) return false;
+		const order = model.blocks();
+		const own = order.find((one) => one.type === 'page' && one.page === id);
+		const ids = own === undefined ? [] : members(model, [own.id]);
+		if (target.before !== null && ids.includes(target.before)) return false;
+		if (own !== undefined && target.before === (order[model.subtreeEnd(own.id)]?.id ?? null) && target.indent === own.indent) return true;
+		const sel = nav.selection;
+		const active = document.activeElement instanceof HTMLElement
+			? document.activeElement.closest<HTMLElement>('[data-edit]')?.dataset.edit
+			: undefined;
+		const before: Restore = sel?.active ? { selection: [...sel.ids] }
+			: active === undefined ? null : restoreAt({ model, undo, nav }, active);
+		undo.structural(before, () => {
+			if (own === undefined) {
+				model.insert(target.before === null ? {} : { before: target.before }, [
+					{ type: 'page', indent: target.indent, page: id }
+				]);
+			} else {
+				model.move(ids, target.before === null ? {} : { before: target.before }, target.indent - own.indent);
+			}
+			const opener = target.after === null ? undefined : model.block(target.after);
+			const closed = opener !== undefined && (opener.type === 'toggle' || opener.toggle === true) && opener.open !== true;
+			if (closed && target.indent > opener.indent) model.set(opener.id, { open: true });
+		});
+		return true;
+	}
+
+	$effect(() => {
+		if (nav.ops === null) return;
+		return registerBodyDrop({ pageId: nav.pageId, over: overBody, drop: dropBody, clear: clearBody });
+	});
 
 	/** The rendered rows as boxes, in page order (the rows sit top to bottom). */
 	function rowBoxes(): RowBox[] {
