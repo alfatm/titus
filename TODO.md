@@ -3,8 +3,8 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
-- frontend/src/lib/editor/mention-chip.ts:36: Lucide page marks are hidden in mention chips until SVG drawing is implemented.
-- frontend/src/lib/ui/favicon.ts:21: Lucide page marks use the default favicon until SVG favicon drawing is implemented.
+- frontend/src/lib/ui/favicon.ts `pageFavicon`: answers the SVG tab icon for a named page icon, but nothing asks it yet — LivePageView.svelte:324 renders the `<link rel="icon">` only for an emoji and its own answer is synchronous; wiring the asynchronous one stands outside the named-icons lane's file scope.
+- frontend/src/lib/editor/mention-chip.ts `chipIcon`: while an icon draws for the first time the chip shows the plain-chip '↗' mark, where offidia's `pgi-pending` holds an empty box the size of the mark; the swap arrives a chunk-fetch later (once per icon per session).
 - frontend/src/lib/editor/Title.svelte:53: history's native title tooltip cannot draw SVG page icons, so Lucide marks are omitted.
 - frontend/src/lib/ui/EmojiPicker.browser.test.ts:1: keyboard navigation and persistence across picker remounts are not covered by a browser test.
 - frontend/src/lib/ui/icon-index.ts:10: the lazy index of 2,197 icon loaders is a 390 kB chunk, fetched by the first named icon a page or row draws; a generated name→file manifest could shrink it.

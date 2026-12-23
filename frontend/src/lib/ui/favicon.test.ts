@@ -23,4 +23,12 @@ describe('the emoji tab icon', () => {
 		expect(hostile).toContain('&lt;&amp;&gt;');
 		expect(hostile).not.toContain('<&>');
 	});
+
+	it('leaves icon values to `pageFavicon`', () => {
+		// Mutation caught: an icon value drawn as the emoji text — the tab would show the words
+		// `icon:…` as its picture where the answer is `''`, the default tab icon staying. The named
+		// icon's own drawing needs a DOM to mount into, so it stands in `icon-svg.browser.test.ts`.
+		expect(emojiFavicon('icon:file-text')).toBe('');
+		expect(emojiFavicon('icon:file-text:red')).toBe('');
+	});
 });

@@ -33,6 +33,21 @@ export function iconIndex(): Promise<typeof import('./icon-index')> {
 	return import('./icon-index');
 }
 
+/** offidia's `PI_HEX` (page-icons.js:21): every text colour as `[light, dark]` hex — the colour behind the
+ *  `--t-*` variable, for the places a CSS variable cannot reach (the tab icon). `''` is the default one. */
+export const ICON_HEX: Readonly<Record<string, readonly [string, string]>> = {
+	'': ['#55534e', '#c8c6c1'],
+	gray: ['#787774', '#9b9b9b'],
+	brown: ['#9f6b53', '#ba856f'],
+	orange: ['#d9730d', '#c77d48'],
+	yellow: ['#cb912f', '#ca9849'],
+	green: ['#448361', '#529e72'],
+	blue: ['#337ea9', '#5e87c9'],
+	purple: ['#9065b0', '#9d68d3'],
+	pink: ['#c14c8a', '#d15796'],
+	red: ['#d44c47', '#df5452']
+};
+
 /** The icon's component, loaded on first use and cached; null for a name the set does not hold. */
 export function loadIcon(name: string): Promise<IconComponent | null> {
 	let promise = cache.get(name);
@@ -45,6 +60,40 @@ export function loadIcon(name: string): Promise<IconComponent | null> {
 				return null;
 			});
 		cache.set(name, promise);
+	}
+	return promise;
+}
+
+const svgCache = new Map<string, Promise<string | null>>();
+
+/** The named icon as a standalone SVG string (`xmlns`, 24×24 viewBox, `stroke` = `stroke`), drawn by
+ *  mounting the Lucide component into a detached element and reading its markup; null for a name the
+ *  set does not hold. Cached per name and stroke. */
+export function iconSvg(name: string, stroke: string): Promise<string | null> {
+	const key = `${name} ${stroke}`;
+	let promise = svgCache.get(key);
+	if (promise === undefined) {
+		promise = loadIcon(name)
+			.then(async (component) => {
+				if (component === null) return null;
+				// `mount` is the browser build's; the dynamic import keeps it out of the node runs that
+				// read this module for its parsing alone.
+				const { mount, tick, unmount } = await import('svelte');
+				const box = document.createElement('div');
+				const app = mount(component, { target: box, props: { size: 24, color: stroke, strokeWidth: 2 } });
+				await tick(); // the mounted markup is there at once, but a tick makes it certain
+				// An SVG image is parsed as XML, where Svelte's `<!---->` anchors are illegal comments —
+				// stripped or no browser draws the string it hands out.
+				const svg = (box.firstElementChild?.outerHTML ?? '').replaceAll('<!---->', '');
+				await unmount(app); // unmounted and detached alike: the string is the whole holding
+				return svg === '' ? null : svg;
+			})
+			.catch(() => {
+				// a failed draw (the component would not mount) answers nothing now and tries again next time
+				svgCache.delete(key);
+				return null;
+			});
+		svgCache.set(key, promise);
 	}
 	return promise;
 }
