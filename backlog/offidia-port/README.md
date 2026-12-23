@@ -28,11 +28,11 @@ hold the detail.
 | 1 | Menu kit: the UI SDK menu, popover, toast and tooltip in offidia's look and motion | done for the menu and the toast; a popover, custom select and date inputs come with the lanes that need them |
 | 2 | Slash menu: every item for the block types Titus has, filtering, colours | done, except the sub-page and page link rows (lane 14) |
 | 3 | The block gutter `+` and `⋮⋮`, the block menu, block colours shown | done; the block menu's *Turn into page* and *Comment* are left |
-| 4 | Block selection: Esc, shift-click, the rubber band, the keys on a selection | **next**: the model, Esc, Shift+click, the keys and the look first; the rubber band and text-drag second |
-| 5 | Block drag and drop: the drop line, nesting by horizontal distance, several blocks at once | after 4 |
+| 4 | Block selection: Esc, shift-click, the rubber band, the keys on a selection | done for the model, the look, Escape, Ctrl+A, Shift+click and the toggle click, the keys and the menus over a selection; **next**: the rubber band, the text drag and autoscroll |
+| 5 | Block drag and drop: the drop line, nesting by horizontal distance, several blocks at once | done for one block with its subtree (the drop line, nesting by distance, into a closed toggle); several selected blocks at once, the drop on a sidebar page and the FLIP slide are left |
 | 6 | Format toolbar, links (Ctrl+K), text and background colour | done (D-027); comment and math wait for their features |
 | 7 | Inline markdown and text assists (`**x**`, `` `x` ``, `~~x~~`, `->`), `:emoji:` | done for inline markdown and the `:name` emoji menu; what is left is in behaviour.md §4 |
-| 8 | Copy and paste of several blocks: Markdown, HTML, the editor's own blocks | partial: files and images paste; blocks wait for 4 |
+| 8 | Copy and paste of several blocks: Markdown, HTML, the editor's own blocks | partial: files and images paste; **next**: copy, cut and paste of selected blocks |
 | 9 | The empty page, a click below the last block, and the partial behaviours listed in behaviour.md | partial |
 
 **B. The app shell**
@@ -43,7 +43,7 @@ hold the detail.
 | 11 | Dragging pages in the tree | done; the drop into the body waits for the sub-page block |
 | 12 | The trash with restore | done, with the read-only trashed page (D-028) |
 | 13 | The icon and emoji picker | done for emoji; Lucide and image icons are left |
-| 14 | Page mentions (`[[`, `@`) and the sub-page block | **next** |
+| 14 | Page mentions (`[[`, `@`) and the sub-page block | **running**: `[[` and `@` with a live chip; the page link block and the sub-page block after |
 | 15 | The page `⋯` menu, the theme menu, the shortcut help, export to Markdown | partial: the menu and the export are done; the theme menu (with "system") and the shortcut help are left |
 | 16 | The sidebar's sections: Favorites and Recent (each member's own, on the server, D-015), the Library | done for the three; the section `⋯` menu, ↗ and "N more" wait for the owner's answer on where section settings live |
 
@@ -56,7 +56,7 @@ hold the detail.
 | 19 | The member list | left |
 | 20 | Uploads, then the image and file blocks | done (D-025, D-026) |
 | 21 | Simple tables | left; a design brief first (a mergeable text per cell) |
-| 22 | Code tools: language, highlighting, copy, wrap | **next**: copy and wrap; the language menu is done; highlighting after |
+| 22 | Code tools: language, highlighting, copy, wrap | done for the language menu, copy and wrap; highlighting and a caption are left |
 
 **D. After the first version (D-001)**
 

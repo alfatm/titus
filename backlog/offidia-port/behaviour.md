@@ -241,25 +241,25 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Model | Selected ids + anchor + focus; a selected block covers its subtree; heads = selected blocks not under another selected one (select-blocks.js:4-37) | **missing** — `Restore` has an unused `selection` form (model/undo.ts:13) |
-| Look | `.bsel::after`: `--sel` (light rgba(35,131,226,.16), dark rgba(82,156,202,.28)), radius 4, from indent−3px to right+3px, 1px above/below, above content, no pointer events; nested selected rows not doubled (blocks.css:8, block-toggle-heading.css:5) | **missing** |
-| Focus | A hidden textarea "sink" holds focus and receives keys and clipboard; its blur to anything else clears the selection (select-blocks.js:45-68) | **missing** |
-| Esc in text | Selects the caret block (edit-keys.js:93) | **missing** |
-| Esc with a selection | Clears it (select-blocks.js:117) | **missing** |
-| Enter with a selection | Caret to the end of the focus block; a page-link block opens its page (select-blocks.js:118-127) | **missing** |
-| Backspace / Delete | Deletes all selected ranges (one step); caret to the end of the row above the first selected; the page keeps one empty `p` (select-blocks.js:128,146-161) | **missing** |
-| Tab / Shift+Tab | Indent / outdent heads (select-blocks.js:129) | **missing** |
-| ↑ / ↓, Shift+↑ / Shift+↓ | Single block above/below; extend from the anchor (select-blocks.js:130-141) | **missing** |
-| Ctrl+A | All blocks (select-blocks.js:108); from text: see §1 | **missing** |
-| Ctrl+D, Ctrl+Shift+↑/↓, Ctrl+Alt+digit, Ctrl+Shift+digit, Ctrl+Shift+M | Duplicate (copies inserted after the last range and selected), move, turn into, comment (select-blocks.js:100-111,163-182) | **missing** |
+| Model | Selected ids + anchor + focus; a selected block covers its subtree; heads = selected blocks not under another selected one (select-blocks.js:4-37) | **done** — ids, anchor, focus; a selected block covers its subtree |
+| Look | `.bsel::after`: `--sel` (light rgba(35,131,226,.16), dark rgba(82,156,202,.28)), radius 4, from indent−3px to right+3px, 1px above/below, above content, no pointer events; nested selected rows not doubled (blocks.css:8, block-toggle-heading.css:5) | **partial** — every covered row painted as its own box (rows are flat siblings in Titus, so no nesting to undo); colours as `--sel` |
+| Focus | A hidden textarea "sink" holds focus and receives keys and clipboard; its blur to anything else clears the selection (select-blocks.js:45-68) | **done** — an off-screen sink textarea; its blur clears the selection |
+| Esc in text | Selects the caret block (edit-keys.js:93) | **done** |
+| Esc with a selection | Clears it (select-blocks.js:117) | **done** |
+| Enter with a selection | Caret to the end of the focus block; a page-link block opens its page (select-blocks.js:118-127) | **partial** — the caret goes to the end of the focus block; a page-link block does not exist yet |
+| Backspace / Delete | Deletes all selected ranges (one step); caret to the end of the row above the first selected; the page keeps one empty `p` (select-blocks.js:128,146-161) | **done** — one step; Ctrl+Z reselects |
+| Tab / Shift+Tab | Indent / outdent heads (select-blocks.js:129) | **done** |
+| ↑ / ↓, Shift+↑ / Shift+↓ | Single block above/below; extend from the anchor (select-blocks.js:130-141) | **done** |
+| Ctrl+A | All blocks (select-blocks.js:108); from text: see §1 | **done** |
+| Ctrl+D, Ctrl+Shift+↑/↓, Ctrl+Alt+digit, Ctrl+Shift+digit, Ctrl+Shift+M | Duplicate (copies inserted after the last range and selected), move, turn into, comment (select-blocks.js:100-111,163-182) | **partial** — Ctrl+D (copies selected), Ctrl+Shift+↑/↓ (one contiguous run), Ctrl+Alt+digit done; Ctrl+Shift+digit and Ctrl+Shift+M (comments) missing |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy writes `application/x-offidia+json` (blocks + assets + page titles), `text/html`, `text/plain` Markdown; cut also deletes; paste inserts after the last range re-indented to the first range's depth, pasted blocks selected (select-blocks.js:56-63,184-212) | **missing** |
-| Printable keys with a selection | Swallowed (select-blocks.js:143) | **missing** |
-| Shift+click on another block (caret in a block, or a selection exists) | Range from the caret block / anchor to the clicked block (select-blocks.js:238-243) | **missing** |
-| Shift+Ctrl/Alt+click (Mac: Shift+Cmd+click) on a block | Toggles that block in the selection (select-blocks.js:227-233,295-300) | **missing** |
+| Printable keys with a selection | Swallowed (select-blocks.js:143) | **done** |
+| Shift+click on another block (caret in a block, or a selection exists) | Range from the caret block / anchor to the clicked block (select-blocks.js:238-243) | **done** |
+| Shift+Ctrl/Alt+click (Mac: Shift+Cmd+click) on a block | Toggles that block in the selection (select-blocks.js:227-233,295-300) | **done** — Alt+Shift+click, ⌘+Shift+click on a Mac, as offidia reads it |
 | Text drag from one block into another | Becomes a block selection of the spanned rows; text selection removed; `body.sel-dragging` (no user-select); gutter hidden; autoscroll (select-blocks.js:305-365) | **missing** — browser stops at the editable's edge |
 | Mouse down on empty page area (not inputs, buttons, links, editables, figures, images, icons, DB) or on the gutter `+` | Rubber band after 5px: `.rubber` fixed box (fill rgba(35,131,226,.1), 1px rgba(35,131,226,.5)); rows whose box meets it vertically are selected (a columns block fully covered = itself, partly = rows inside touched columns); release without drag clears the selection; the click after a drag is swallowed (select-blocks.js:367-443, gutter-select.css:11) | **missing** |
 | Autoscroll during rubber / text-drag / block drag | Within 48px of the scroller edge: speed = distance/3, capped at 40px per frame (select-blocks.js:446-463) | **missing** |
-| Undo after a selection action | The selection comes back with the undone state (core-state.js:105) | **missing** |
+| Undo after a selection action | The selection comes back with the undone state (core-state.js:105) | **done** |
 
 ## 9. Drag and drop
 
