@@ -29,6 +29,19 @@ function syncInto(from: Y.Doc, into: Y.Doc): void {
 }
 
 describe('PageUndo', () => {
+	it('keeps only the newest 200 undo steps', () => {
+		// Mutation caught: removing the depth cap or evicting the newest step.
+		const { model } = freshPage();
+		const undo = new PageUndo(model);
+		for (let i = 1; i <= 201; i++) undo.structural(null, () => model.setTitle(String(i)));
+		for (let i = 0; i < 200; i++) expect(undo.undo()).toBeNull();
+		expect(model.title()).toBe('1');
+		expect(undo.undo()).toBeUndefined();
+		for (let i = 0; i < 200; i++) expect(undo.redo()).toBeNull();
+		expect(model.title()).toBe('201');
+		undo.destroy();
+	});
+
 	it('reports nothing to undo or redo when new', () => {
 		const { model } = freshPage();
 		const undo = new PageUndo(model);

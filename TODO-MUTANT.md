@@ -515,3 +515,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/motion.browser.test.ts › measures nothing past six hundred rows: the 600-row cap dropped (every re-render of a huge page measures hundreds of boxes) or off by one, silencing a 600-row page that should still slide.
 - frontend/src/lib/editor/motion.browser.test.ts › reduced motion slides nothing and lets a new row only fade: the reduced-motion check dropped — a member who asked for no motion watches rows slide and rise; or the fade was thrown out with the rise.
 - frontend/src/lib/editor/motion.browser.test.ts › typing a character into a block starts no row animation: the play keyed on the rows' re-render rather than on places that moved — every keystroke would fade or slide the rows under the caret.
+- frontend/src/lib/editor/keys-rows.browser.test.ts › scrolls a code caret near the bottom after Enter: drop the scroll after the code Enter, or scroll by the overshoot alone without the 48px.
+- frontend/src/lib/editor/keys-rows.browser.test.ts › moves down from the title last visual line at the same x: require the caret at the title's text end, or land at offset 0 instead of the same x.
+- frontend/src/lib/editor/keys-rows.browser.test.ts › starts a block selection at both text edges: drop the Shift+↑/↓ edge rule, or range to the block itself instead of its neighbour.
+- frontend/src/lib/editor/keys-rows.browser.test.ts › scrolls setCaret only at a scroller edge: scroll on every setCaret, or never.
+- frontend/src/lib/editor/keys-rows.browser.test.ts › starts the gutter plus band at four pixels: keep the 5px threshold for the `+` press.
+- frontend/src/lib/editor/keys-rows.browser.test.ts › blurs a composing editable before navigating back: navigate without blurring the composing editable.
+- frontend/src/lib/editor/model/undo.test.ts › keeps only the newest 200 undo steps: drop the depth cap, or evict the newest step instead of the oldest.

@@ -46,6 +46,7 @@ export class PageUndo {
 		);
 		this.model.doc.on('beforeTransaction', this.onBeforeTransaction);
 		this.um.on('stack-item-added', (event) => {
+			if (event.type === 'undo' && this.um.undoStack.length > 200) this.um.undoStack.shift();
 			if (this.pending !== null && event.origin === LOCAL) {
 				event.stackItem.meta.set(RESTORE_KEY, this.pending.value);
 			} else if (event.origin === this.um && this.um.currStackItem !== null) {

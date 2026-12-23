@@ -846,9 +846,9 @@ describe('the title', () => {
 		expect(x).toBeDefined();
 	});
 
-	it('ArrowDown at the title’s end goes to the first block, elsewhere it stands', async () => {
-		// Mutation caught: the at-end test dropped (ArrowDown would abandon a half-typed title), or
-		// the key left un-prevented so the browser scrolled the page too.
+	it('ArrowDown on the title’s last line goes to the first block at the same x, above it it stands', async () => {
+		// Mutation caught: the last-line test dropped (ArrowDown on a wrapped title's first line would
+		// leave it), the caret landing at 0 instead of under the title's x, or the key left un-prevented.
 		let first = '';
 		const ed = setup((model) => {
 			model.setTitle('ab');
@@ -860,11 +860,15 @@ describe('the title', () => {
 		await focusAt(user, ed.title(), 2);
 		await user.keyboard('{ArrowDown}');
 		await tick();
-		expect(caretState()).toEqual([first, 0]);
+		expect(caretState()[0]).toBe(first);
+		expect(caretState()[1]).toBeGreaterThan(0); // under the end of `ab`, not at the row's start
 		expect(shape(ed.model)).toEqual([['p', 'first', 0]]);
 		expect(ed.undo.canUndo()).toBe(false);
 
-		await focusAt(user, ed.title(), 1); // mid-title: the key stays the browser's caret move (E1c nav aside)
+		// a title wrapped over several lines: on its first line the key stays the browser's caret move
+		ed.model.setTitle('word '.repeat(80).trim());
+		await tick();
+		await focusAt(user, ed.title(), 1);
 		await user.keyboard('{ArrowDown}');
 		await tick();
 		expect(caretState()[0]).toBe('title'); // the editor did not consume the key
@@ -908,7 +912,7 @@ describe('the title', () => {
 		await focusAt(user, ed.title(), 2);
 		await user.keyboard('{ArrowDown}');
 		await tick();
-		expect(caretState()).toEqual([body, 0]);
+		expect(caretState()[0]).toBe(body);
 		expect(shape(ed.model)).toEqual([['divider', '', 0], ['p', 'body', 0]]);
 		expect(ed.undo.canUndo()).toBe(false);
 

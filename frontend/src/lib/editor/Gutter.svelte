@@ -230,7 +230,7 @@
 			event.preventDefault();
 			return;
 		}
-		startRubberBand(event, { selection: sel, blocks: () => blocks }, findScroller(from));
+		startRubberBand(event, { selection: sel, blocks: () => blocks }, findScroller(from), 4);
 	}
 
 	/** `+` (ui-gutter.js:86-98, with the in-place rule of D-023): the row's indent and its whole subtree kept;
