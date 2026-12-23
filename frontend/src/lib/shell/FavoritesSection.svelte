@@ -1,9 +1,9 @@
 <!--
 	@component
 	The sidebar's Favorites section (D-015, offidia's `fav`): the member's favourites, in the member's own
-	order, kept on the server — every one shows, the open page included (it is a favourite of its own, not a
-	duplicate of the tree's row). A row's title and icon come from the tree's answer when the tree holds the
-	page, and from the favourites answer otherwise, so a rename shows at once.
+	order, kept on the server — every one shows up to the *Show* limit, the open page included (it is a
+	favourite of its own, not a duplicate of the tree's row). A row's title and icon come from the tree's
+	answer when the tree holds the page, and from the favourites answer otherwise, so a rename shows at once.
 
 	Dragging a row reorders it, offidia's `onFavPointerDown`: a left press that travels 5px starts the drag,
 	the drop line follows the pointer where offidia places it, `Escape` and a cancelled press end it with
@@ -18,17 +18,29 @@
 	read takes the section open, one that refuses the write leaves the fold to this tab alone. A
 	right-click on a row asks the page tree for that page's menu (offidia's `onSideContext`), the same
 	menu the Pages rows open; a page the tree does not hold leaves the browser's own menu.
+
+	The head's hover buttons are offidia's: ↗ opens the Library on Favorites, and `⋯` the section menu
+	(`side-sections.svelte.ts`). *Show* limits the rows; past the limit a last row, "N more", opens the
+	Library on Favorites.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { createQuery } from '@tanstack/svelte-query';
-	import { ChevronDown, FileText } from '@lucide/svelte';
+	import { ArrowUpRight, ChevronDown, Ellipsis, FileText } from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { dropAfter, favoritesQuery, placeFavorite } from './favorites.svelte';
+	import { openLibrary } from './library-dialog.svelte';
 	import { openRowMenu } from './row-menu';
+	import { openSectionMenu, sideSections } from './side-sections.svelte';
+	import type { SectionKey } from './side-sections.svelte';
 	import { CLICK_GUARD_MS, DRAG_START_PX } from './tree-drag';
+
+	/** The sections the head menu's moves walk, as the sidebar shows them; mounted alone, the ones not hidden. */
+	let {
+		shownKeys = sideSections.order.filter((key) => !sideSections.hidden(key))
+	}: { shownKeys?: readonly SectionKey[] } = $props();
 
 	/** This browser's fold of the section: `'1'` when folded, absent when open. */
 	const STORAGE_KEY = 'titus:side-fold-favorites';
@@ -68,6 +80,11 @@
 			return { id: one.id, title: source.title, icon: source.icon ?? null };
 		});
 	});
+
+	// The rows *Show* leaves (0: all of them), and how many it hides.
+	const limit = $derived(sideSections.show('favorites'));
+	const shown = $derived(limit === 0 ? rows : rows.slice(0, limit));
+	const more = $derived(rows.length - shown.length);
 
 	let rowsEl: HTMLDivElement | undefined = $state(undefined);
 
@@ -214,6 +231,25 @@
 			{m.side_section_favorites()}
 			<span class="fold" class:shut={folded} aria-hidden="true"><ChevronDown size={14} /></span>
 		</button>
+		<span class="sl-a">
+			<button
+				type="button"
+				title={m.side_open_library()}
+				aria-label={m.side_open_library()}
+				onclick={() => openLibrary('favorites')}
+			>
+				<ArrowUpRight size={16} />
+			</button>
+			<button
+				type="button"
+				title={m.side_section_menu()}
+				aria-label={m.side_section_menu()}
+				aria-haspopup="menu"
+				onclick={(event) => openSectionMenu(event.currentTarget, 'favorites', shownKeys)}
+			>
+				<Ellipsis size={16} />
+			</button>
+		</span>
 	</div>
 	{#if !folded}
 		<div
@@ -224,7 +260,7 @@
 			onclickcapture={swallowClickAfterDrag}
 			oncontextmenu={onRowContextmenu}
 		>
-			{#each rows as row (row.id)}
+			{#each shown as row (row.id)}
 				<div class="tnode" data-fav data-id={row.id}>
 					{#if row.icon}
 						<span class="ti"><IconMark value={row.icon} /></span>
@@ -239,6 +275,12 @@
 				</div>
 			{/each}
 		</div>
+		{#if more > 0}
+			<button type="button" class="side-more" title={m.side_open_library()} onclick={() => openLibrary('favorites')}>
+				<span class="ti" aria-hidden="true"><Ellipsis size={16} /></span>
+				<span class="tt">{m.side_more({ n: more })}</span>
+			</button>
+		{/if}
 	{/if}
 {/if}
 
@@ -263,8 +305,7 @@
 		color: var(--muted);
 	}
 
-	/* offidia's head button: the name and its chevron, on the head's own text, no button's chrome.
-	   There are no hover buttons in this head, so `@media (hover: none)` changes nothing here. */
+	/* offidia's head button: the name and its chevron, on the head's own text, no button's chrome. */
 	.sl-name {
 		display: flex;
 		align-items: center;
@@ -298,6 +339,86 @@
 		.sl-name .fold :global(svg) {
 			transition: none;
 		}
+	}
+
+	/* The head's hover buttons, PageTree's `.sl-a`: shown on hover or focus, and always where nothing hovers. */
+	.side-label .sl-a {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		margin-left: auto;
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.side-label:hover .sl-a,
+	.side-label:focus-within .sl-a {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	@media (hover: none) {
+		.side-label .sl-a {
+			opacity: 1;
+			pointer-events: auto;
+		}
+	}
+
+	.sl-a button {
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		padding: 0;
+		cursor: pointer;
+		color: var(--muted);
+	}
+
+	.sl-a button:hover {
+		background: var(--press);
+		color: var(--fg);
+	}
+
+	/* The last row past the limit, offidia's `.side-more`: a row's height in the faint tone. */
+	.side-more {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		width: 100%;
+		height: 30px;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		cursor: pointer;
+		color: var(--faint);
+		padding: 0 4px 0 2px;
+		font: inherit;
+		font-size: 13px;
+		text-align: left;
+	}
+
+	.side-more:hover {
+		background: var(--hover);
+		color: var(--muted);
+	}
+
+	.side-more .ti {
+		width: 20px;
+		flex: none;
+		display: grid;
+		place-items: center;
+		margin-right: 6px;
+	}
+
+	.side-more .tt {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	/* One row, in the tree's look: 30px tall, muted, the title's link covering it. */

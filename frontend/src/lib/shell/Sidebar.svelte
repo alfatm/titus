@@ -4,9 +4,12 @@
 	fixed sidebar button of `Shell.svelte` sits, a scrolling middle that holds the page tree, and the workspace name
 	at the bottom, over a hairline of its own.
 
-	The middle is Favorites above Recent above the page tree: the member's favourite pages in their own
-	order, in `FavoritesSection` (reordered by dragging its rows), then the member's recent pages, in
-	`RecentSection`, then the *Pages* head and its rows, in `PageTree`. The buttons at the foot are the
+	The middle holds the three sections in this browser's order (`side-sections.svelte.ts`), a hidden one
+	not at all: the member's favourite pages in their own order, in `FavoritesSection` (reordered by
+	dragging its rows), the member's recent pages, in `RecentSection`, and the *Pages* head and its rows,
+	in `PageTree` — Favorites, Recent, Pages until the member moves them. Each head's menu moves its
+	section among the shown ones: not hidden, and with rows to show (an empty Favorites or Recent hides
+	with its head). The buttons at the foot are the
 	trash door, the member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries
 	them in offidia opens from the workspace name for theme and shortcut help. The name shows the server's version as a
 	hover tip once the query answers; while the answer is unknown or failed it carries none — a missing version
@@ -26,6 +29,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { Library, LogOut, Moon, Search, Sun, Trash2 } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -45,10 +49,13 @@
 	import FavoritesSection from './FavoritesSection.svelte';
 	import PageTree from './PageTree.svelte';
 	import RecentSection from './RecentSection.svelte';
+	import { favoritesQuery } from './favorites.svelte';
 	import { openLibrary } from './library-dialog.svelte';
 	import { openMembers } from './members-dialog.svelte';
 	import { clampWidth, SIDE_MIN, SIDE_SHUT, sideMax, sidebar } from './sidebar.svelte';
 	import { openShortcutHelp } from './shortcut-help.svelte';
+	import { RECENT_READ, sideSections } from './side-sections.svelte';
+	import type { SectionKey } from './side-sections.svelte';
 	import { shortcutLabel as helpShortcutLabel } from './shortcuts';
 	import { openTrash } from './trash-dialog.svelte';
 
@@ -77,6 +84,20 @@
 	);
 
 	const queryClient = useQueryClient();
+
+	// The sections a head's *Move up* and *Move down* walk (offidia's `shown`): not hidden, and with rows to
+	// show — the same two answers the sections read, Recent with the open page left out as it leaves it.
+	const favs = createQuery(() => favoritesQuery());
+	const recent = createQuery(() => api.recentservice.list.queryOptions({ limit: RECENT_READ }));
+	const shownKeys: SectionKey[] = $derived.by(() => {
+		const openId = page.params.id ?? null;
+		const hasRows: Record<SectionKey, boolean> = {
+			favorites: (favs.data ?? []).length > 0,
+			recent: (recent.data ?? []).some((one) => one.page.id !== openId),
+			pages: true
+		};
+		return sideSections.order.filter((key) => !sideSections.hidden(key) && hasRows[key]);
+	});
 
 	/** The locales each name their own tongue with, offidia's `UI_LANGS`: these words never translate. */
 	const LANGUAGE_NAMES: Record<(typeof locales)[number], string> = { en: 'English', ru: 'Русский' };
@@ -310,9 +331,17 @@
 		<span class="sl">{m.library_open()}</span>
 	</button>
 	<div class="side-scroll" role="presentation" onclick={onRowClick}>
-		<FavoritesSection />
-		<RecentSection />
-		<PageTree />
+		{#each sideSections.order as key (key)}
+			{#if !sideSections.hidden(key)}
+				{#if key === 'favorites'}
+					<FavoritesSection {shownKeys} />
+				{:else if key === 'recent'}
+					<RecentSection {shownKeys} />
+				{:else}
+					<PageTree {shownKeys} />
+				{/if}
+			{/if}
+		{/each}
 	</div>
 	{#if member}
 		<div class="member">
