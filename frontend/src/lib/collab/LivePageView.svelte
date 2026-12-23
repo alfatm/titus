@@ -342,9 +342,13 @@
 {/if}
 
 {#if live.ready}
-	<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} />
+	<div class="page-entry">
+		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} />
+	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
-	<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly />
+	<div class="page-entry">
+		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly />
+	</div>
 {/if}
 
 <PageHistory {id} {live} />
@@ -386,5 +390,31 @@
 		color: var(--fg);
 		font-size: 13.5px;
 		font-family: var(--font);
+	}
+
+	/* offidia's page entry (motion.js:176-178): opening a page fades it in and rises it 10px over
+	   380ms `EASE_OUT`. The route keys this view by id, so the entry plays once per page opened and
+	   never on a sync; under reduced motion the rise is dropped and the fade stays, as motion.css:126. */
+	.page-entry {
+		animation: page-in 380ms cubic-bezier(0.23, 1, 0.32, 1);
+	}
+
+	@keyframes page-in {
+		from {
+			opacity: 0;
+			transform: translateY(10px);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.page-entry {
+			animation: page-fade 380ms ease-out;
+		}
+
+		@keyframes page-fade {
+			from {
+				opacity: 0;
+			}
+		}
 	}
 </style>

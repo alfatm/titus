@@ -55,6 +55,7 @@
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
 	import { fileDrop } from './media/drop';
+	import { playRows, snapshotRows } from './motion';
 	import type { PageTitleOf } from './model/markdown';
 	import type { BlockData, PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
@@ -118,6 +119,20 @@
 	});
 
 	const rows = $derived(rowsOf(version, model, readonly));
+
+	// offidia's FLIP around the list re-render (motion.js:274-317, kept by `motion.ts`): the row
+	// tops are measured while the DOM still stands as before, and replayed once the `each` caught
+	// up — moved rows slide from where they stood, new ones fade in and rise. Typing rewrites a
+	// block's text in its own DOM before reporting the change, so the snapshot already holds the
+	// rows as they now stand and a keystroke starts no animation.
+	let rowSnapshot: Map<string, DOMRectReadOnly> | null = null;
+	$effect.pre(() => {
+		rowSnapshot = rows.length === 0 || blocksEl === null ? null : snapshotRows(blocksEl);
+	});
+	$effect(() => {
+		if (rows.length === 0 || blocksEl === null) return;
+		playRows(blocksEl, rowSnapshot);
+	});
 
 	/** The page's block selection (offidia's `BS`), over the visible rows and this editor's sink. */
 	// svelte-ignore state_referenced_locally
