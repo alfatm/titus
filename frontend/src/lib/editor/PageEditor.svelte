@@ -54,10 +54,12 @@
 	import { openHref } from './link';
 	import { fileDrop } from './media/drop';
 	import type { PageTitleOf } from './model/markdown';
-	import type { PageModel } from './model/page';
+	import type { BlockData, PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
+	import { markdownToBlocks, mdLineBlock, mdSplits } from './paste-markdown';
+	import { textToHtml } from './model/sanitize';
 	import { CAPTIONED } from './model/schema';
-	import type { BlockView } from './model/schema';
+	import type { BlockView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
@@ -552,23 +554,39 @@
 		if (plan !== null) runPlan({ model, undo, nav }, before, plan);
 	}
 
-	/** offidia's `bindSink` paste (:63, `pasteIntoSelection` :197-212): own blocks go after the last
-	 * covered row, at the first head's indent, in one step that restores the selection the paste began
-	 * with; the pasted heads stand selected. A clipboard without own blocks does nothing (a later lane
-	 * reads other apps' formats); the prevent stops the sink's space being typed over either way. */
+	/** offidia's `bindSink` paste (:63, `pasteIntoSelection` :197-212): own blocks, or a foreign plain-text
+	 * clipboard read as Markdown — several lines one block per line (`markdownToBlocks`), one line one
+	 * paragraph — go after the last covered row, at the first head's indent, in one step that restores the
+	 * selection the paste began with; the pasted heads stand selected. A clipboard with neither (or HTML
+	 * alone, CP3's) does nothing; the prevent stops the sink's space being typed over either way. */
 	function onSinkPaste(event: ClipboardEvent): void {
 		event.preventDefault();
-		const blocks = readBlocks(event.clipboardData);
-		if (blocks === null || blocks.length === 0 || !selection.active) return;
+		if (!selection.active) return;
 		const firsts = selection.heads();
 		const covered = members(model, firsts);
 		const last = covered[covered.length - 1];
 		const first = firsts[0] === undefined ? undefined : model.block(firsts[0]);
 		if (last === undefined || first === undefined) return;
 		const ids = [...selection.ids];
+		const own = readBlocks(event.clipboardData);
+		let data: readonly BlockData[] | null = own;
+		if (data === null || data.length === 0) {
+			// the plain text of another app, read the way a block's paste reads it (§3)
+			const plain = event.clipboardData?.getData('text/plain') ?? '';
+			if (plain === '') return;
+			const made: NewBlock[] = mdSplits(plain) ? markdownToBlocks(plain) : [mdLineBlock(plain)];
+			if (made.length === 0) return;
+			data = made.map(
+				(nb): BlockData => ({
+					...nb,
+					html: nb.type === 'code' ? textToHtml(nb.text ?? '') : (nb.html ?? '')
+				})
+			);
+		}
+		const paste = data; // `let` narrowing does not carry into the step's closure
 		let pasted: string[] = [];
 		undo.structural({ selection: ids }, () => {
-			pasted = insertBlocks(model, last, first.indent, blocks);
+			pasted = insertBlocks(model, last, first.indent, paste);
 		});
 		if (pasted.length > 0) selection.select(pasted);
 	}

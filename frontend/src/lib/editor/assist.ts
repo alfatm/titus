@@ -32,6 +32,10 @@ export interface AssistCtx {
 	nav: EditorNav;
 	id: string;
 	el: HTMLElement;
+	/** The block's own-edit flag (`Block.svelte`): up while a step writes this block's text, so its
+	 * observer leaves the DOM to the caller's own caret placement. Optional: contexts built without a
+	 * block component (the key tests') simply carry no observer to silence. */
+	selfEdit?: (on: boolean) => void;
 }
 
 /** offidia's `MD_RULES` (edit-input.js:76-80) as it stands. A rule fires only with the caret exactly

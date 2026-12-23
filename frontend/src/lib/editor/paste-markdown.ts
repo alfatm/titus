@@ -1,0 +1,218 @@
+// A paste of multi-line text read as Markdown: offidia's `mdToBlocks` and `mdInline`
+// (edit-paste.js:5-139) cut to the block types Titus has, one block per line.
+// Rich HTML from other apps is a later lane (CP3); this reads plain text only — and reads back what
+// `model/markdown.ts` writes, so an exported page pastes home with the same types and the same text.
+// Math (`$$`) and pipe tables have no Titus block: their lines land as paragraphs as written.
+
+import { htmlToText, safeHref, textToHtml } from './model/sanitize';
+import { TEXT_TYPES } from './model/schema';
+import type { NewBlock } from './model/schema';
+import { CODE_LANGS } from './code-lang';
+
+/** What a line's start turns into: the block and the rest of the line, inline-marked. */
+interface LineBlock {
+	type: NewBlock['type'];
+	/** The text after the marker, in its inline-Markdown form. */
+	html?: string;
+	checked?: boolean;
+	src?: string;
+}
+
+/** What a whole line whose start matched a rule became: the block, or null for a line no rule holds. */
+interface Matched {
+	line: number;
+	block: NewBlock | null;
+}
+
+/** The `& < >` of plain text, in the form `sanitizeInline` keeps them. */
+function esc(s: string): string {
+	return s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c);
+}
+
+/** `& < > "` of a URL inside an attribute (`esc` plus the quote). */
+function escAttr(s: string): string {
+	return esc(s).replace(/"/g, '&quot;');
+}
+
+/** The length of the block's plain text (offidia's `plainLen`): tags and entities count as the characters they
+ * show, a `<br>` as the `\n` it reads as. */
+export function plainLen(html: string | undefined): number {
+	return htmlToText(html ?? '').length;
+}
+
+/**
+ * One line's text as inline HTML, offidia's `mdInline` (edit-paste.js:5-33) without math and without
+ * the bare-`<url>` autolink: code spans and backslash escapes go aside first so their marks are never
+ * read as emphasis, the rest is escaped, then the link and the emphasis turns run. A link's address
+ * only stands what `safeHref` allows; refused, the markup stays as written. The result is not
+ * sanitised — the model sanitises every block's `html` on store.
+ */
+function mdInline(s: string): string {
+	const keep: string[] = [];
+	// U+0001 `n` U+0001 stashes a finished fragment; the input is stripped of both control characters
+	// first, so it can never name one (offidia's `stash`).
+	const stash = (html: string): string => '\u0001' + (keep.push(html) - 1) + '\u0001';
+	let out = s.replace(/[\u0000\u0001]/g, '');
+	// `` `x` `` and ``` ``x`` ``` are one code span; `\`` and `\\` are the characters themselves.
+	out = out.replace(
+		/\\\\|\\`|``(.+?)``|`([^`]+)`/g,
+		(m0, a: string | undefined, b: string | undefined) =>
+			m0 === '\\\\'
+				? m0
+				: m0 === '\\`'
+					? stash('`')
+					: stash('<code>' + esc((a !== undefined ? a : b ?? '').trim()) + '</code>')
+	);
+	// `\x` is a literal `x`, out of the emphasis rules' way (offidia :14).
+	out = out.replace(/\\([\\`*_{}[\]()#+\-.!~|<>$])/g, (_m0, c: string) => stash(esc(c)));
+	out = esc(out);
+	// An image inside text keeps its alt text alone (offidia :18).
+	out = out.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+	// `[t](u)`: through `safeHref`, refused as written (offidia :19-25). The opening tag is stashed so
+	// the address is not re-read for emphasis; the link's text still gets the turns below.
+	out = out.replace(
+		/\[((?:[^[\]]|\[[^[\]]*\])+)\]\(\s*(?:<([^<>]*)>|(https?:\/\/[^\s()]+|[^\s()]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g,
+		(m0, t: string, angle: string | undefined, bare: string | undefined) => {
+			const href = safeHref((angle !== undefined ? angle : bare ?? '').trim());
+			return href === undefined ? m0 : stash('<a href="' + escAttr(href) + '">') + t + '</a>';
+		}
+	);
+	out = out
+		.replace(/\*\*\*([^*]+)\*\*\*/g, '<b><i>$1</i></b>')
+		.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+		.replace(/(^|[^\w*])__([^_]+)__(?!\w)/g, '$1<b>$2</b>')
+		.replace(/(^|[^\w*])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>')
+		.replace(/(^|[^\w_])_([^_\s][^_]*?)_(?!\w)/g, '$1<i>$2</i>')
+		.replace(/~~([^~]+)~~/g, '<s>$1</s>');
+	return out.replace(/\u0001(\d+)\u0001/g, (m0, n: string) => keep[Number(n)] ?? m0);
+}
+
+/** The block a line's start names (offidia's `mdToBlocks` chain, edit-paste.js:104-123), by line
+ * index; the fence consumes its whole run. A code language only stands as a `lang` of `CODE_LANGS`. */
+function blockAt(lines: string[], i: number): Matched | null {
+	const line = (lines[i] ?? '').trim();
+	const m = line.match(/^(`{3,}|~{3,})[ \t]*([^`\s]*)/);
+	if (m !== null) {
+		// the fence takes every line to its own closer; the opener's indentation strips off them all
+		const ws = (lines[i] ?? '').match(/^[ \t]*/)?.[0] ?? '';
+		const fence = m[1] ?? '';
+		const body: string[] = [];
+		const close = new RegExp('^[ \\t]*' + fence.charAt(0) + '{' + fence.length + ',}[ \\t]*$');
+		const cut = new RegExp('^[ \\t]{0,' + ws.length + '}');
+		let j = i;
+		while (j + 1 < lines.length && !close.test(lines[j + 1])) body.push((lines[++j] ?? '').replace(cut, ''));
+		const nb: NewBlock = { type: 'code', indent: 0, text: body.join('\n') };
+		const lang = (m[2] ?? '').toLowerCase();
+		if (lang !== '' && CODE_LANGS.includes(lang)) nb.lang = lang;
+		// the run ends on the closer (offidia's `i` stands there), which is no line of its own
+		return { line: j + 1, block: nb };
+	}
+	const lb = lineBlock(line);
+	if (lb === null) return null;
+	const nb: NewBlock = { type: lb.type, indent: 0 };
+	if (lb.html !== undefined) nb.html = lb.html;
+	if (lb.checked === true) nb.checked = true;
+	if (lb.src !== undefined) nb.src = lb.src;
+	return { line: i, block: nb };
+}
+
+/** What one trimmed line's start says it is (offidia's `mdToBlocks` chain, edit-paste.js:104-123);
+ * null is an ordinary paragraph. */
+function lineBlock(line: string): LineBlock | null {
+	let m: RegExpMatchArray | null;
+	if ((m = line.match(/^!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)$/)) !== null) {
+		// an image only stands over an http(s) address (Titus pastes no local file); else the line is
+		// a paragraph, and mdInline leaves an image's alt text alone
+		const url = m[2] ?? '';
+		return /^https?:\/\//i.test(url) ? { type: 'image', src: url } : { type: 'p', html: mdInline(line) };
+	}
+	if (/^(-{3,}|\*{3,}|_{3,}|(?:-\s+){2,}-|(?:\*\s+){2,}\*)$/.test(line)) return { type: 'divider' };
+	if ((m = line.match(/^(#{1,6})\s+(.*?)(?:\s+#+)?$/)) !== null) {
+		return { type: ('h' + Math.min(3, (m[1] ?? '').length)) as NewBlock['type'], html: mdInline(m[2] ?? '') };
+	}
+	if ((m = line.match(/^(?:[-*+]\s+)?\[([ xX]?)\]\s+(.*)$/)) !== null) {
+		return { type: 'todo', html: mdInline(m[2] ?? ''), ...(m[1] !== undefined && m[1].trim() !== '' ? { checked: true } : {}) };
+	}
+	if ((m = line.match(/^[-*+•]\s+(.*)$/)) !== null) return { type: 'bullet', html: mdInline(m[1] ?? '') };
+	if ((m = line.match(/^\d+[.)]\s+(.*)$/)) !== null) return { type: 'number', html: mdInline(m[1] ?? '') };
+	if ((m = line.match(/^>\s?(.*)$/)) !== null) return { type: 'quote', html: mdInline(m[1] ?? '') };
+	return { type: 'p', html: mdInline(line) };
+}
+
+/** The text as Markdown blocks, one per line (offidia's `mdToBlocks`, edit-paste.js:39-139, without
+ * the import-only `join`/`breaks`/`special` modes): line endings normalised, blank lines dropped,
+ * leading indent — two spaces or one tab to a level — turned offidia's width ladder into `indent`s,
+ * each block at most one deeper than the one before. */
+export function markdownToBlocks(text: string): NewBlock[] {
+	const lines = text.replace(/\r\n?/g, '\n').split('\n');
+	// offidia's `widths` ladder, a tab now worth one level (two spaces): the depths the leads seen so
+	// far form, a shallower lead popping back out of them.
+	const widths: number[] = [];
+	const depth = (lead: number): number => {
+		while (widths.length > 0 && lead < (widths[widths.length - 1] ?? 0)) widths.pop();
+		if (widths.length === 0 || lead > (widths[widths.length - 1] ?? 0)) widths.push(lead);
+		return widths.length - 1;
+	};
+	const out: NewBlock[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		const raw = lines[i] ?? '';
+		if (raw.trim() === '') continue; // blank lines separate and are dropped
+		const ws = raw.match(/^[ \t]*/)?.[0] ?? '';
+		const hit = blockAt(lines, i);
+		if (hit === null) continue; // a fence's lines without its fence hold no block
+		if (hit.block !== null) {
+			hit.block.indent = depth(ws.replace(/\t/g, '  ').length);
+			out.push(hit.block);
+		}
+		i = hit.line;
+	}
+	return out;
+}
+
+/** Whether the paste of `text` stands split across blocks: text carrying a newline (offidia's
+ * onPaste:359 — a paste without one stays the editor's own single-run insert). */
+export function mdSplits(text: string): boolean {
+	return text.includes('\n');
+}
+
+/** The block of a one-line clipboard text (offidia's single paragraph): a `p` the model sanitises. */
+export function mdLineBlock(text: string): NewBlock {
+	return { type: 'p', indent: 0, html: mdInline(text) };
+}
+
+/** The fields a pasted block carries into the block it replaces (every stored field but the text and
+ * the place; `convert` has just cleared the block's own). */
+export function pasteFields(nb: NewBlock): Partial<NewBlock> {
+	const out: Partial<NewBlock> = {};
+	for (const key of [
+		'checked',
+		'open',
+		'toggle',
+		'lang',
+		'wrap',
+		'icon',
+		'color',
+		'src',
+		'name',
+		'page',
+		'size',
+		'width',
+		'align'
+	] as const) {
+		const v = nb[key];
+		if (v !== undefined) (out as Record<string, unknown>)[key] = v;
+	}
+	return out;
+}
+
+/** `blocks` with `base` added to every indent (offidia's `pasteBlocks`:383-384). */
+export function withBaseIndent(blocks: readonly NewBlock[], base: number): NewBlock[] {
+	return blocks.map((nb) => ({ ...nb, indent: (nb.indent ?? 0) + base }));
+}
+
+/** Whether `after` joins the last pasted block: only a rich one holds it (offidia's `isRich` — a
+ * code tail's newlines may not stand text, and a divider or image carries none). */
+export function richTail(nb: NewBlock): boolean {
+	return TEXT_TYPES.has(nb.type);
+}
+

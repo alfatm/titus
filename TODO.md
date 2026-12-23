@@ -7,12 +7,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/Block.svelte:221: no test covers a read-only highlighted code block with history change marks and a trailing newline, including its display-only trailing break.
 - frontend/src/lib/editor/code-highlight.svelte.test.ts:4: most language-specific rules and the HTML tag attribute renderer have no direct test; the tokenizer is ported but their exact classes are not pinned.
 - frontend/src/lib/editor/code-highlight.browser.test.ts:17: no test pins that already-correct highlighted markup is left untouched or that pasted divs and breaks are redrawn.
-
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts:35: the shared API client captures fetch before this test stubs it, so shell queries attempt the local proxy and log connection refusals; the tested dialog still works.
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts:82: the workspace menu test chooses dark but does not assert which submenu row is checked or the workspace version tooltip.
 - frontend/src/lib/shell/Shell.svelte:89: the shortcut help capture handler prevents the editor's Ctrl+/ handler from firing, but the browser test dispatches on window rather than from an editor.
 - frontend/src/lib/shell/shortcuts.ts:32: the emoji, color and automatic replacement rows were added after the single permitted green test and check runs; their rendered labels are not separately tested.
-
 - frontend/src/lib/search/SearchDialog.browser.test.ts: under load the whole file has failed twice (every test), and
   passed whole on the next run. Not reproduced in 21 runs under load (load 14 to 23). Suspects, unproven: `afterEach`
   unmounts without awaiting (`void unmount(app)`), and `open()` waits on `expect.poll`'s default timeout (about 1s).
@@ -160,3 +158,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/page-ops.ts:103 `watchPages`: `getQueryCache().subscribe` wakes `cb` for *any* event on the tree query — an observer joining, a staleness flip — not only when the cached answer changed; every wake repaints every chip and refills an open mention menu for nothing. The `watchPages` notice is cheap by design and nothing pins the extra wakes away.
 - frontend/src/lib/editor/mention-chip.ts:17 `decorateMentions`: with `pages` undefined (no cached answer) an earlier `missing` class, `title` and `data-icon` stand — the contract's undefined case is "only the class and contenteditable", which never re-reads a page that was known when the chip was last painted.
 - frontend/src/lib/editor/mention.ts:182 `pickMention`: the pick re-reads `pages()` at pick time and does nothing when it answers `undefined` (the cache emptied while the menu stood) — the typed `[[query` silently stays. offidia's local doc always knows the page; the synchronous-cache contract has no answer for the evicted mid-menu case.
+- frontend/src/lib/editor/paste-markdown.ts:57: a double-backtick code span run (``` ``x`` ```) is greedy across a line’s own fence start — a code span containing three backticks can keep the opener from being read as a fence (offidia’s rule, kept as it stands).
+- frontend/src/lib/editor/Block.svelte:407: the whitespace-keeping one-plain-paragraph rule only runs when the clipboard text carries a newline — the guard checks the raw text (offidia’s :359 checks the trimmed form, which would make §3’s keep-whitespace rule unreachable), so a one-line paste that ends in a newline is inserted here instead of by the browser.
+- frontend/src/lib/editor/paste-blocks.ts:87: a first pasted block merged mid-text keeps only its text, not its type (offidia :407 as written) — pasting `# Title` into a paragraph’s middle appends `Title` and drops the mark; at the block’s start or in an empty block the type does stand.
