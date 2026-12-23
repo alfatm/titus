@@ -2,16 +2,15 @@
  * The appearance of this page: light or dark, kept in this browser and stamped on `<html>` as `data-theme`, which is
  * what `styles/theme.css` picks its tokens by.
  *
- * The first value is the stored choice, or the system's when this browser was never asked. The two stores'
- * difference from offidia's is mechanism, not behaviour: offidia keeps a third `system` setting and rewrites the
- * stylesheet's `prefers-color-scheme` conditions to force it, while here the system preference answers only the
- * question 'has anyone chosen yet?', and the choice is an attribute the CSS reads directly.
+ * Like offidia, this keeps a system / light / dark choice. System follows changes to the operating system;
+ * explicit choices override it. The actual appearance is an attribute the CSS reads directly.
  *
  * A `localStorage` that throws — private mode, a blocked origin, a full quota — is treated as an empty one that
  * refuses to write: the theme still opens, still flips, and lasts for this page.
  */
 
 export type Theme = 'light' | 'dark';
+export type ThemeChoice = 'system' | Theme;
 
 const STORAGE_KEY = 'titus:theme';
 const DARK_SCHEME = '(prefers-color-scheme: dark)';
@@ -26,9 +25,10 @@ function readStoredTheme(): Theme | null {
 	}
 }
 
-function storeTheme(next: Theme): void {
+function storeTheme(next: ThemeChoice): void {
 	try {
-		localStorage.setItem(STORAGE_KEY, next);
+		if (next === 'system') localStorage.removeItem(STORAGE_KEY);
+		else localStorage.setItem(STORAGE_KEY, next);
 	} catch {
 		/* A storage that will not take it leaves the choice to this page alone. */
 	}
@@ -48,19 +48,46 @@ function applyTheme(next: Theme): void {
 
 class ThemeStore {
 	#current: Theme = $state('light');
+	#choice: ThemeChoice = $state('system');
+	#media: MediaQueryList | null = null;
 
 	constructor() {
 		const stored = readStoredTheme();
-		this.#current = stored ?? systemTheme();
+		this.#media = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+			? window.matchMedia(DARK_SCHEME)
+			: null;
+		this.#choice = stored ?? 'system';
+		this.#current = stored ?? (this.#media?.matches ? 'dark' : 'light');
 		applyTheme(this.#current);
+		this.#media?.addEventListener('change', (event) => {
+			if (this.#choice !== 'system') return;
+			this.#current = event.matches ? 'dark' : 'light';
+			applyTheme(this.#current);
+		});
 	}
 
 	get current(): Theme {
 		return this.#current;
 	}
 
+	get choice(): ThemeChoice {
+		return this.#choice;
+	}
+
+	choose(next: ThemeChoice): void {
+		if (next !== 'system') {
+			this.set(next);
+			return;
+		}
+		this.#choice = next;
+		storeTheme(next);
+		this.#current = this.#media === null ? systemTheme() : this.#media.matches ? 'dark' : 'light';
+		applyTheme(this.#current);
+	}
+
 	/** Makes `next` the appearance, applies it to the document and keeps it for the next visit. */
 	set(next: Theme): void {
+		this.#choice = next;
 		this.#current = next;
 		storeTheme(next);
 		applyTheme(next);

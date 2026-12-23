@@ -36,10 +36,12 @@
 	import Breadcrumbs from './Breadcrumbs.svelte';
 	import LibraryDialog from './LibraryDialog.svelte';
 	import Sidebar from './Sidebar.svelte';
+	import ShortcutHelp from './ShortcutHelp.svelte';
 	import TrashDialog from './TrashDialog.svelte';
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
 	import { pageMenu } from './page-menu.svelte';
 	import { sidebar } from './sidebar.svelte';
+	import { closeShortcutHelp, openShortcutHelp, shortcutHelp } from './shortcut-help.svelte';
 
 	let { children }: { children: Snippet } = $props();
 
@@ -84,6 +86,14 @@
 	 * what was pressed. With Alt it must be the plain letter itself: where AltGr arrives as Ctrl+Alt, the same key may
 	 * type a character of its own (Polish `ł`), and that is typing, not a shortcut.
 	 */
+	function onHelpKey(event: KeyboardEvent): void {
+		if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.code !== 'Slash') return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (shortcutHelp.open) closeShortcutHelp();
+		else openShortcutHelp();
+	}
+
 	function onWindowKeydown(event: KeyboardEvent): void {
 		// offidia's events.js:54 — Ctrl/Cmd+P always, Ctrl/Cmd+K while nobody took the key; the print
 		// dialog Ctrl+P would open is prevented, as offidia and Notion do.
@@ -139,7 +149,7 @@
 	}
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydowncapture={onHelpKey} onkeydown={onWindowKeydown} />
 
 <div id="app">
 	<Sidebar hidden={!sidebar.open} />
@@ -197,6 +207,7 @@
 <SearchDialog />
 <TrashDialog />
 <LibraryDialog />
+<ShortcutHelp />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */

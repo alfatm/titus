@@ -8,7 +8,7 @@
 	order, in `FavoritesSection` (reordered by dragging its rows), then the member's recent pages, in
 	`RecentSection`, then the *Pages* head and its rows, in `PageTree`. The buttons at the foot are the
 	trash door, the member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries
-	them in offidia waits for the actions it would offer. The workspace name shows the server's version as a
+	them in offidia opens from the workspace name for theme and shortcut help. The name shows the server's version as a
 	hover tip once the query answers; while the answer is unknown or failed it carries none — a missing version
 	is not worth a broken corner.
 
@@ -37,6 +37,7 @@
 	import { useMember } from '#lib/session/session.svelte';
 	import { anyUnsaved } from '#lib/session/unsaved';
 	import { theme } from '#lib/theme/theme.svelte';
+	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 	import Tip from '#lib/ui/Tip.svelte';
 	import FavoritesSection from './FavoritesSection.svelte';
@@ -44,9 +45,11 @@
 	import RecentSection from './RecentSection.svelte';
 	import { openLibrary } from './library-dialog.svelte';
 	import { clampWidth, SIDE_MIN, SIDE_SHUT, sideMax, sidebar } from './sidebar.svelte';
+	import { openShortcutHelp } from './shortcut-help.svelte';
+	import { shortcutLabel as helpShortcutLabel } from './shortcuts';
 	import { openTrash } from './trash-dialog.svelte';
 
-	/** The trigger props `Tip` hands its snippet; the workspace name spreads them onto its own `<span>`. */
+	/** The trigger props `Tip` hands its snippet; the workspace name spreads them onto its button. */
 	type TipTriggerProps = Parameters<NonNullable<ComponentProps<typeof TooltipTrigger>['render']>>[0]['props'];
 
 	let { hidden = false }: { hidden?: boolean } = $props();
@@ -71,6 +74,19 @@
 	);
 
 	const queryClient = useQueryClient();
+
+	function openWorkspaceMenu(event: MouseEvent): void {
+		const anchor = event.currentTarget;
+		if (!(anchor instanceof HTMLElement)) return;
+		openMenu(anchor, [
+			{ label: m.shell_theme(), submenu: [
+				{ label: m.shell_theme_system(), checked: theme.choice === 'system', action: () => theme.choose('system') },
+				{ label: m.shell_theme_light(), checked: theme.choice === 'light', action: () => theme.choose('light') },
+				{ label: m.shell_theme_dark(), checked: theme.choice === 'dark', action: () => theme.choose('dark') }
+			] },
+			{ label: m.shortcuts_title(), hint: helpShortcutLabel('Ctrl+Shift+/'), action: openShortcutHelp }
+		]);
+	}
 
 	/**
 	 * End the session at the server, forget everything it answered, and stand at the sign-in page. The bare
@@ -235,7 +251,7 @@
 		{#if versionTitle !== undefined}
 			<Tip text={versionTitle} trigger={wsName} />
 		{:else}
-			<span class="ws-name">{m.shell_workspace_name()}</span>
+			<button type="button" class="ws-name" aria-haspopup="menu" onclick={openWorkspaceMenu}>{m.shell_workspace_name()}</button>
 		{/if}
 		<div class="ws-actions">
 			<Button
@@ -280,7 +296,7 @@
 </aside>
 
 {#snippet wsName(props: TipTriggerProps)}
-	<span {...props} class="ws-name">{m.shell_workspace_name()}</span>
+	<button {...props} type="button" class="ws-name" aria-haspopup="menu" onclick={openWorkspaceMenu}>{m.shell_workspace_name()}</button>
 {/snippet}
 
 <style>
@@ -429,6 +445,11 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		padding: 6px 2px;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
 	}
 
 	.ws-actions {

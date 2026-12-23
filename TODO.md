@@ -3,6 +3,11 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/shell/ShortcutHelp.browser.test.ts:35: the shared API client captures fetch before this test stubs it, so shell queries attempt the local proxy and log connection refusals; the tested dialog still works.
+- frontend/src/lib/shell/ShortcutHelp.browser.test.ts:82: the workspace menu test chooses dark but does not assert which submenu row is checked or the workspace version tooltip.
+- frontend/src/lib/shell/Shell.svelte:89: the shortcut help capture handler prevents the editor's Ctrl+/ handler from firing, but the browser test dispatches on window rather than from an editor.
+- frontend/src/lib/shell/shortcuts.ts:32: the emoji, color and automatic replacement rows were added after the single permitted green test and check runs; their rendered labels are not separately tested.
+
 - frontend/src/lib/search/SearchDialog.browser.test.ts: under load the whole file has failed twice (every test), and
   passed whole on the next run. Not reproduced in 21 runs under load (load 14 to 23). Suspects, unproven: `afterEach`
   unmounts without awaiting (`void unmount(app)`), and `open()` waits on `expect.poll`'s default timeout (about 1s).

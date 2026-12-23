@@ -4,6 +4,16 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
+- frontend/src/lib/theme/theme.svelte.test.ts › follows a dark system preference when this browser was never asked: ignore the media change or report an explicit initial choice.
+- frontend/src/lib/theme/theme.svelte.test.ts › keeps an explicit choice until system is chosen again: follow media while explicit or fail to remove the stored choice.
+- frontend/src/lib/theme/theme.svelte.test.ts › keeps the stored choice over what the system asks for: prefer the system to stored light.
+- frontend/src/lib/theme/theme.svelte.test.ts › toggle flips the value, applies it to the document and keeps it: omit the storage write or invert the flip.
+- frontend/src/lib/theme/theme.svelte.test.ts › opens and flips with a localStorage that throws: let storage exceptions escape.
+- frontend/src/lib/shell/ShortcutHelp.browser.test.ts › Ctrl+Shift+/ opens, toggles and Escape closes the dialog: omit the chord, toggle or Escape handling, or accept Alt.
+- frontend/src/lib/shell/ShortcutHelp.browser.test.ts › formats Mac modifiers and leaves other platforms unchanged: omit the Mac conversion or apply it on Linux.
+- frontend/src/lib/shell/ShortcutHelp.browser.test.ts › lists search but not the unsupported AI shortcut: omit Ctrl+P or add Ctrl+J.
+- frontend/src/lib/shell/ShortcutHelp.browser.test.ts › opens the workspace menu and chooses a theme: omit the submenu or fail to apply the selected theme.
+
 - frontend/src/lib/editor/toggle-all.test.ts › opens exactly the closed folds, a toggle heading counted and a plain heading not: `folds` ignoring toggle headings (the closed `h2` carrying `toggle` stays shut); the ids including already-open folds.
 - frontend/src/lib/editor/toggle-all.test.ts › closes every fold when all are open, and answers null when the page has no fold: `some` ↔ `every` swapped in `toggleAllPlan` (the mixed page of the test above would collapse all instead of opening the one closed fold).
 - frontend/src/lib/editor/keys-chords.browser.test.ts › opens every closed toggle as ONE step and says so in a toast: a `model.set` per fold outside `structural` — each fold becomes its own undo step and one Ctrl+Z closes only the last one.

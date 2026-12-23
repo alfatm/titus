@@ -185,7 +185,7 @@ Outside edit mode, offidia shows only items 8–10.
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
 | workspace icon (click opens the icon picker) | view-shell.js `renderWsIcon`, `pickDocIcon` | ~15 | missing | yes (no workspace name or icon in the API; `instance.info` has the version only) |
-| workspace name; a click opens the **document menu**. Document: Rename · Change icon · Members… Settings: Theme (system / light / dark) · Keyboard shortcuts (Ctrl+Shift+/) · Language · Date format · AI provider · Check for updates · Privacy policy · Mermaid CDN. Templates…, Trash…, New document…, Download a copy, Split document…, Connect to cloud / file / WebDAV… | ui-more-menu.js `openDocumentMenu`, shortcuts.js `moreMenuExtra`, trash-template-history-common.js `moreMenuDocX` | ~60 | partial: name shown with the version tooltip; no menu. Titus puts the member row (sign-out) and a theme flip button here | rename / icon: yes. Theme menu, shortcut help, language: no. Members: yes (a member list API). The rest: not planned or later → catalogue |
+| workspace name; a click opens the **document menu**. Document: Rename · Change icon · Members… Settings: Theme (system / light / dark) · Keyboard shortcuts (Ctrl+Shift+/) · Language · Date format · AI provider · Check for updates · Privacy policy · Mermaid CDN. Templates…, Trash…, New document…, Download a copy, Split document…, Connect to cloud / file / WebDAV… | ui-more-menu.js `openDocumentMenu`, shortcuts.js `moreMenuExtra`, trash-template-history-common.js `moreMenuDocX` | ~60 | partial: name with version tooltip opens Theme and Keyboard shortcuts; member row, theme flip and trash button remain beside it | rename / icon: yes. Language: no. Members: yes (a member list API). The rest: not planned or later → catalogue |
 | footer **Trash** button | view-shell.js | 1 | done | no (`trash` list exists) |
 | footer **Import** button (the down-arrow icon is *Import*, not download) | view-shell.js, import*.js | — | not planned → catalogue | — |
 
@@ -233,9 +233,9 @@ Outside edit mode, offidia shows only items 8–10.
 
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| theme | theme.js | 41 | partial: a light/dark flip (button and Ctrl+Shift+L); no "system" option, no menu | no |
+| theme | theme.js | 41 | done: system / light / dark menu and quick flip | no |
 | language | i18n.js | 200 | partial: en and ru through paraglide, chosen by paraglide's strategy; no switch in the UI | no |
-| keyboard shortcut help (Ctrl+Shift+/) | shortcuts.js | ~40 | missing | no |
+| keyboard shortcut help (Ctrl+Shift+/) | shortcuts.js | ~40 | done: lists the shortcuts Titus handles | no |
 | date format | shortcuts.js, i18n.js | ~20 | missing | no |
 | members dialog | people.js | 292 | missing | yes (member list) |
 
