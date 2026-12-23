@@ -12,7 +12,9 @@ import * as Y from 'yjs';
 
 import '../../app.css';
 import MenuHost from '#lib/ui/MenuHost.svelte';
-import { closeMenu } from '#lib/ui/menu-state.svelte';
+import { isSection } from '#lib/ui/menu';
+import type { MenuItemData } from '#lib/ui/menu';
+import { closeMenu, menuState } from '#lib/ui/menu-state.svelte';
 import { caretState, focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
@@ -128,6 +130,14 @@ const sections = (): string[] =>
 async function pick(user: User, label: string): Promise<void> {
 	await expect.poll(() => labels()).toContain(label);
 	await user.click(menuRows().find((row) => labelOf(row) === label) as HTMLElement);
+}
+
+/** Run the open menu's row named `label` straight from the menu store, wherever the menu stands on screen. */
+function runRow(label: string): void {
+	const rows = menuState.entries.filter((entry): entry is MenuItemData => !isSection(entry));
+	const row = rows.find((item) => item.label === label);
+	expect(row, `no menu row named ${label}`).toBeDefined();
+	row?.action?.();
 }
 
 const peers: Y.Doc[] = [];
@@ -305,6 +315,27 @@ describe('a range of cells', () => {
 		await expect.poll(() => sections()[0]).toBe('Cell');
 	});
 
+	it('the range menu clears nothing once a peer has deleted the range\'s focus row under it', async () => {
+		// Mutation caught: the menu's actions keeping the cells seen when it opened (the deleted row's text and the
+		// anchor's row emptied).
+		const { ed, user, t } = await tablePage(cellsOf(GRID));
+		await standRange(ed, t, [0, 0], [1, 1]);
+		await user.click(cellEl(ed.container, keyAt(ed, t, 1, 0)), { button: 'right' });
+		await expect.poll(() => sections()[0]).toBe('4 cells selected');
+		const focusRow = grid(ed.model, t).rows[1].id;
+		const peer = peerOf(ed);
+		peer.model.editTable(t, (table) => {
+			table.removeRow(focusRow);
+		});
+		syncInto(peer.doc, ed.doc);
+		await tick();
+		expect(menuState.open).toBe(true);
+		runRow('Clear contents');
+		await tick();
+		expect(texts(ed, t)).toEqual([GRID[0], GRID[2]]);
+		closeMenu();
+	});
+
 	it('a press elsewhere, a block selection, or a peer deleting the anchor\'s row puts the range down', async () => {
 		// Mutation caught: a stale range Delete would clear.
 		const { ed, user, t, p } = await tablePage(cellsOf(GRID), true);
@@ -338,8 +369,8 @@ describe('a range of cells', () => {
 	});
 
 	it('a peer moving a row keeps the range on the same cells', async () => {
-		// Mutation caught: a range kept by indexes.
-		const { ed, t } = await tablePage(cellsOf([['a', 'b'], ['c', 'd']]));
+		// Mutation caught: a range kept by indexes (highlight and Delete).
+		const { ed, user, t } = await tablePage(cellsOf([['a', 'b'], ['c', 'd']]));
 		await standRange(ed, t, [0, 0], [0, 1]);
 		const [r0, r1] = grid(ed.model, t).rows.map((row) => row.id);
 		const peer = peerOf(ed);
@@ -352,5 +383,12 @@ describe('a range of cells', () => {
 		await vi.waitFor(() => expect(picked(ed)).toEqual(['1,0', '1,1']));
 		const shown = [...ed.container.querySelectorAll<HTMLElement>('.tbl .tsel')].map((el) => el.textContent);
 		expect(shown).toEqual(['a', 'b']);
+		await user.keyboard('{Delete}');
+		await vi.waitFor(() =>
+			expect(texts(ed, t)).toEqual([
+				['c', 'd'],
+				['', '']
+			])
+		);
 	});
 });

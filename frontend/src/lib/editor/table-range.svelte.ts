@@ -342,9 +342,22 @@ export function rangePointer(node: HTMLTableElement, host: RangeHost): { destroy
 	};
 }
 
+/** The cells and focus of the range standing on table `host.id` now, read from the model; null when none stands
+ * there. The range menu's actions read it when they run, not when the menu opened: keys outside the menu still move
+ * the range under it, and a peer can delete its rows meanwhile, so the cells seen at the open may no longer be the
+ * ones shown selected. */
+function liveRange(host: RangeHost): { cells: CellId[]; focus: CellId } | null {
+	const grid = host.model.block(host.id)?.table;
+	const box = grid === undefined ? null : rangeBox(host.id, grid);
+	const focus = range.focus;
+	if (grid === undefined || box === null || focus === null) return null;
+	return { cells: boxCells(grid, box), focus };
+}
+
 /** The right-click menu over a range of two cells or more (offidia's `tselContextMenu`): section
- * `m.table_cells_n({ n })`, Cell colour (its action opens `colorEntries((c) => paintCells({ host, before }, cells, c))`
- * as a second keyboard menu at the same point), Clear contents (the step `rangeKeydown`'s Delete runs), then
+ * `m.table_cells_n({ n })`, Cell colour (its action opens a second keyboard menu of colours at the same point),
+ * Clear contents (the step `rangeKeydown`'s Delete runs) — both acting on the range standing when picked
+ * (`liveRange`), nothing if it is gone —, then
  * `optionEntries(host, host.id, before)` — `before` a caret in the focus cell at 0 (`{ caret: { id, offset: 0,
  * cell: focus } }`). */
 export function rangeMenu(host: RangeHost, grid: TableView, box: RangeBox): MenuEntry[] {
@@ -360,10 +373,24 @@ export function rangeMenu(host: RangeHost, grid: TableView, box: RangeBox): Menu
 			hint: m.table_color_hint(),
 			action: () => {
 				const at = menuState.anchor ?? { x: 0, y: 0 };
-				openMenu(at, colorEntries((c) => paintCells({ host, before }, cells, c)), { keyboard: true });
+				openMenu(
+					at,
+					colorEntries((c) => {
+						const live = liveRange(host);
+						if (live !== null) paintCells({ host, before: focusCaret(host.id, live.focus) }, live.cells, c);
+					}),
+					{ keyboard: true }
+				);
 			}
 		},
-		{ label: m.table_clear(), icon: Eraser, action: () => clearStep(host, cells, focus) },
+		{
+			label: m.table_clear(),
+			icon: Eraser,
+			action: () => {
+				const live = liveRange(host);
+				if (live !== null) clearStep(host, live.cells, live.focus);
+			}
+		},
 		...optionEntries(host, host.id, before)
 	];
 }
