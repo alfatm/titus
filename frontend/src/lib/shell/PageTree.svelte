@@ -32,7 +32,9 @@
 	top-level pages, the rest named by a last row, "N more", that opens the Library on Pages; *Recently
 	edited* orders them by their last edit, newest first, their children keeping the server's order. While
 	that sort stands the rows do not drag: a drop would land in the server's order, which the rows no longer
-	show. Ctrl+Alt+N is the same `+`, handed to the shell.
+	show.
+
+	Ctrl+Alt+N is the head's `+`, handed to the shell.
 -->
 <script lang="ts">
 	import { page } from '$app/state';
