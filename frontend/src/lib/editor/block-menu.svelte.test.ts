@@ -161,3 +161,25 @@ describe('the menu', () => {
 		expect(shown(blockMenuEntries(ctx, ids, 'P', null))).not.toContain('Image');
 	});
 });
+
+describe('the block menu over a table', () => {
+	it('the block menu over one table offers Table options in place of Turn into', () => {
+		// Mutation caught: turn rows offered for a table; the Header row action not one step, or not setting `hrow`.
+		const { model, undo, ctx } = page();
+		const [t] = model.insert({}, [{ type: 'table', indent: 0 }]);
+		const entries = blockMenuEntries(ctx, [t], 'P', null);
+		const list = shown(entries);
+		expect(list).not.toContain('Turn into');
+		for (const label of TURN_LABELS) expect(list).not.toContain(label);
+		expect(list.slice(list.indexOf('Table options'))).toEqual(['Table options', 'Header row', 'Header column']);
+		expect(rowOf(entries, 'Header row').checked).toBe(false);
+
+		rowOf(entries, 'Header row').action?.();
+		expect(model.block(t)?.table?.hrow).toBe(true);
+		undo.undo();
+		expect(model.block(t)?.table?.hrow).toBeUndefined();
+		expect(undo.canUndo()).toBe(true);
+		undo.undo();
+		expect(model.block(t)).toBeUndefined();
+	});
+});
