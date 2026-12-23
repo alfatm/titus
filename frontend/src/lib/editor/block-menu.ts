@@ -14,6 +14,7 @@ import type { SlashKind } from './kinds';
 import { mediaRows, mediaTitle } from './media/menu-rows';
 import { openMoveTo } from './move-to';
 import type { Restore } from './model/undo';
+import { optionEntries } from './table-menu';
 import { turnIntoPage } from './turn-page';
 
 /** A row with the words a filter finds it by, in English and Russian whatever the interface language. */
@@ -115,11 +116,17 @@ export function turnRows(current: SlashKind | undefined, apply: (kind: SlashKind
 /** The block menu over `ids`: Delete, Duplicate, Move up, Move down, Color (the colour submenu), Copy link to
  * block, Move to and Turn into page (when the editor can reach other pages), the picture or file rows over a
  * single one of them in a section of their own (M13), the code rows the same way (their section stands where
- * the media one does — a block is one type, so the two never meet), then *Turn into* and its rows. */
+ * the media one does — a block is one type, so the two never meet), then *Turn into* and its rows. Over a single
+ * table the *Turn into* section and its rows give way to *Table options* (`optionEntries`): a table is turned into
+ * nothing (D-031). */
 export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId: string, before: Restore): MenuEntry[] {
 	const rows = actionRows(ctx, ids, pageId, before);
 	const ops = ctx.nav.ops;
+	const table = ids.length === 1 && ctx.model.block(ids[0])?.type === 'table';
 	const turn = turnRows(currentKind(ctx, ids), (kind) => run(ctx, before, planTurn(ctx, ids, kind)));
+	const tail: MenuEntry[] = table
+		? optionEntries(ctx, ids[0], before)
+		: [{ section: m.block_turn_into() }, ...turn.map((row) => row.item)];
 	const media = ids.length === 1 ? mediaRows(ctx, ids[0], before) : [];
 	const mediaSection = media.length === 0 ? undefined : mediaTitle(ctx, ids[0]);
 	const code = ids.length === 1 ? codeRows(ctx, ids[0], before) : [];
@@ -138,7 +145,6 @@ export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId:
 		...(ops === null ? [] : [rows.moveto.item, rows.topage.item]),
 		...(mediaSection === undefined ? [] : [{ section: mediaSection }, ...media.map((row) => row.item)]),
 		...(code.length === 0 ? [] : [{ section: m.code_section() }, ...code.map((row) => row.item)]),
-		{ section: m.block_turn_into() },
-		...turn.map((row) => row.item)
+		...tail
 	];
 }

@@ -17,6 +17,7 @@ import { caretOffset } from './caret';
 import { caretState, focusAt, setup, shape, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
+import { TABLE_MAX_COLS } from './model/schema';
 import type { TableData, TableView } from './model/schema';
 import { PageUndo } from './model/undo';
 import { cellKey } from './table-cell';
@@ -266,6 +267,20 @@ describe('the grid drawn', () => {
 			const back = grid(ed.model, t);
 			expect([back.rows.length, back.cols.length]).toEqual([3, 3]);
 		});
+	});
+
+	it('the corner bar at the column limit adds nothing', async () => {
+		// Mutation caught: the row added alone.
+		const { ed, user, t } = await tablePage({
+			cols: Array.from({ length: TABLE_MAX_COLS }, () => ({})),
+			rows: [{ cells: Array.from({ length: TABLE_MAX_COLS }, () => ({ html: '' })) }]
+		});
+		expect(ed.undo.canUndo()).toBe(false);
+		await user.click(ed.container.querySelector<HTMLElement>('.tbl-add-both') as HTMLElement);
+		await tick();
+		const now = grid(ed.model, t);
+		expect([now.rows.length, now.cols.length]).toEqual([1, TABLE_MAX_COLS]);
+		expect(ed.undo.canUndo()).toBe(false);
 	});
 
 	it('a table with no live row draws an empty grid whose row bar brings one back', async () => {

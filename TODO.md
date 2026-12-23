@@ -3,7 +3,6 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
-- frontend/src/lib/editor/TableBlock.svelte:70: a focused cell loses its caret when its row becomes or stops being the header row (the cell flips between `th` and `td` and its editable remounts), and when a row move carries the focused row; nothing typed is lost. For T6: one element type for every cell, or a refocus on the same cell after the change.
 - frontend/src/lib/editor/model/page.ts:191: remembered crossing cells remain in memory for the lifetime of the model and are scanned on every non-local transaction, even after their creation has synced.
 - frontend/src/lib/editor/model/page.ts:207: a crossing cell's repair holds for two first typists only: with three (or a third typing into the losing text) the middle one's text is lost, since only this tab's own made texts are remembered; fix by remembering every crossing text this tab wrote into and re-adding only its own characters (D-031 records the limit).
 - frontend/src/lib/editor/model/page.ts:207: after a repair the losing typist's next Ctrl+Z takes back the step before their typing (usually the row or column they added): their typing step now changes nothing and yjs skips it; the repair could be tracked as their typing instead.
@@ -219,9 +218,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/side-sections.svelte.ts:245: the section's `⋯` does not stay lit (`aria-expanded`) while its menu is open, as offidia's `sl-menu` does; the head's buttons hide once focus moves into the menu.
 - frontend/src/lib/editor/model/html.ts pageToHtml: a table cell's `data-color` has no style rule in the downloaded file, so the colours a table shows are carried but not seen there.
 - frontend/src/lib/editor/block-clipboard.ts readBlocks: no paste is refused past 1 MiB (D-031's row); a large table pasted from the JSON stalls the provider (`refused`) — the guard belongs in the paste paths of `Block.svelte` and `PageEditor.svelte`.
-- frontend/src/lib/editor/TableBlock.svelte:63: a peer deleting the row or column under the caret takes the cell and the caret with it; D-031's design moves the caret to the neighbouring cell.
 - frontend/src/lib/editor/table-cell.ts:99: every mounted cell of a table is verified (its DOM serialised and compared) on each change of that table, a cost that grows with the table; a change could name the cells it touched.
-- frontend/src/lib/editor/table-cell.ts:128: the corner bar at the column limit still adds the row (or at the row limit the column) and places no caret; it could refuse both.
 - backend/crates/svc/src/page_copy.rs:56: the subtree is read before the transaction; a page under the original moved, trashed or added meanwhile is copied as it stood at the read (`place_copies` re-checks only the original).
 - frontend/src/lib/editor/paste-markdown.ts:134: a pipe table's `:` alignment marks are read and dropped (a table column has no alignment), and a separator with fewer or more cells than the header still makes a table (GFM refuses it).
 - frontend/src/lib/editor/paste-markdown.ts:125: `\\|` (an escaped backslash before a pipe) is read as an escaped pipe, so the cell is not split there; a `<br>` inside a code span of a cell still breaks the line.
@@ -230,3 +227,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/PageTree.svelte:219: a *Duplicate* refused for any reason but `copy_too_large` (`not_found`, `page_trashed`: another member trashed the page meanwhile) is only a console trace, as `create`'s failures are: the member clicks and nothing happens.
 - backend/crates/svc/src/pages.rs:354: a width of `NaN` cannot arrive over JSON, so the finiteness check has no test.
 - backend/crates/collab/src/append.rs:301: cell HTML is written as the client sent it, unsanitised, as every block's `html` already is; the editor's `writeTable` sanitises on its own write, and the reader sanitises before the DOM.
+- frontend/src/lib/editor/table-cell.ts:138: the corner bar at the row limit records an undo step holding only the column it added and marked deleted again; its Ctrl+Z changes nothing on screen.
+- frontend/src/lib/editor/TableBlock.svelte:74: the handles are placed on hover or focus only; a horizontal scroll of a wide table, or a row growing as one types, leaves them standing where the cell was until the pointer moves.
+- frontend/src/lib/editor/TableBlock.svelte:174: the row and column handles take no keyboard focus, so their menus have no keyboard way in; only the block menu's *Table options* is reachable without a pointer.
