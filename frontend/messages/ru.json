@@ -230,6 +230,9 @@
 	"media_original_size": "Исходный размер",
 	"media_width_now": "Сейчас {width} px",
 
+	"mention_section": "Ссылка на страницу",
+	"mention_missing": "Эта страница в корзине или удалена",
+
 	"slash_section_basic": "Основные блоки",
 	"slash_section_advanced": "Расширенные блоки",
 	"slash_section_media": "Медиа",

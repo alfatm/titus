@@ -85,6 +85,7 @@ stores every edit with its author and time, and nothing reads it back yet.
 | inline markdown as you type | edit-input.js | ~40 | done: code, bold, italic, strike (math not ported) | no |
 | auto-replace (→ ← ↔ ⇒ —) | edit-autoreplace-emoji.js | ~50 | done (assist.ts) | no |
 | `:emoji:` shortcode | edit-autoreplace-emoji.js | ~100 | done: a closed `:name:` becomes its emoji, and a menu lists matches while the name is typed | no |
+| page mention: `[[` and `@` menu, a live chip | mention-page.js | ~60 of 106 | done: `[[` or `@` opens the page menu, a pick writes one chip in one step, the chip shows the page's current title and opens on a plain click (mention.ts, mention-chip.ts, D-027); the *New page* row, people and dates in `@` missing | no |
 
 ## 3. Editor menus
 

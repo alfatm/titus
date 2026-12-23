@@ -83,7 +83,9 @@ function appendOps(
 			calls.push({ id, blocks, live: texts(p.model) });
 			return result;
 		},
-		createChild: async () => null
+		createChild: async () => null,
+		pages: () => undefined,
+		watchPages: () => () => {}
 	};
 	return { calls };
 }
@@ -104,7 +106,9 @@ function heldOps(p: { model: PageModel; ctx: ActionCtx }): {
 			calls.push({ id, blocks, live: texts(p.model) });
 			return answer;
 		},
-		createChild: async () => null
+		createChild: async () => null,
+		pages: () => undefined,
+		watchPages: () => () => {}
 	};
 	return { calls, settle };
 }

@@ -119,7 +119,9 @@ async function beePage(withOps = true): Promise<{
 			calls.push({ id, blocks });
 			return { ok: true, count: 1 };
 		},
-		createChild: async () => null
+		createChild: async () => null,
+		pages: () => undefined,
+		watchPages: () => () => {}
 	};
 	const container = document.createElement('div');
 	document.body.append(container);
