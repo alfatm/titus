@@ -1,4 +1,5 @@
 # Holes found and not yet fixed
+- frontend/src/lib/editor/TableBlock.svelte:70: a focused cell loses its caret when its row becomes or stops being the header row (the cell flips between `th` and `td` and its editable remounts), and when a row move carries the focused row; nothing typed is lost. For T6: one element type for every cell, or a refocus on the same cell after the change.
 
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
