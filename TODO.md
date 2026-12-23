@@ -236,3 +236,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/TableBlock.svelte:174: the row and column handles take no keyboard focus, so their menus have no keyboard way in; only the block menu's *Table options* is reachable without a pointer.
 - frontend/src/lib/editor/format-bar.svelte.ts:147: the bar hiding over a cell whose row or column another member deleted under the selection has no test.
 - frontend/src/lib/editor/assist.ts:84: `textStep` answering false when the cell's row or column is gone (nothing written, no step) has no test.
+- frontend/src/lib/editor/table-drag.ts:292: a bar drag's target is a count, not a difference: a peer adding or removing rows (columns) during the drag makes the release add or remove other than what the preview showed (never a row with text).
+- frontend/src/lib/editor/table-drag.ts:158: a handle drag reads the gap's neighbour from the DOM at the last move; a peer's reorder between that move and the release places the row before that neighbour wherever it now stands.
+- frontend/src/lib/editor/table-drag.ts:252: the bar steps are the last row's height and the last column's width at the press, so a table with uneven rows or columns grows by a different count than the rows the pointer passed.
+- frontend/src/lib/editor/TableBlock.svelte:148: the border line stands outside `.tbl-scroll`; on a wide table scrolled sideways a column's border outside the visible part can still show its line at the wrap's edge.
+- frontend/src/lib/editor/table-drag.ts:115: the drags have no keyboard counterpart (move, resize, fit, add or remove several); the menus cover move and insert one at a time.

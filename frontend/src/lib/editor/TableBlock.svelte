@@ -2,9 +2,11 @@
 	offidia's table (`block-table.js:384-391`, `block-table.css:2-20`): the grid of a `table` block in row and column
 	order, header cells as `<th>`, each cell painted with the colour it shows and its column's width. Each cell's
 	editable is the snippet `Block.svelte` hands in, so a cell's text wears the block text's styles. The `+` bars
-	right, below and in the corner add a column, a row, or both. The row and column handles beside the hovered or
-	focused cell open their menus, a right-click a cell's (`table-menu.ts`); a change from elsewhere keeps the caret in
-	its cell (`table-focus.ts`). Read-only: no bars, no handles, no menus.
+	right, below and in the corner add a column, a row, or both on a click, and add or remove several on a drag. The
+	row and column handles beside the hovered or focused cell open their menus on a click and move their row or column
+	on a drag, a right-click opens a cell's menu (`table-menu.ts`); the line on a column's right border resizes it on a
+	drag and fits it to its content on a double-click (the drags: `table-drag.ts`); a change from elsewhere keeps the
+	caret in its cell (`table-focus.ts`). Read-only: no bars, no handles, no border line, no menus.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -20,8 +22,9 @@
 	import { cellColor } from './model/table';
 	import type { PageUndo } from './model/undo';
 	import { getEditorNav } from './nav';
-	import { addFromBar, cellCaret, syncCells } from './table-cell';
+	import { cellCaret, syncCells } from './table-cell';
 	import type { CellHost } from './table-cell';
+	import { barDown, drag, fitCol, handleDown, resizeDown } from './table-drag';
 	import { holdCaret, restoreCaret } from './table-focus';
 	import { cellMenu, colMenu, rowMenu } from './table-menu';
 
@@ -65,7 +68,7 @@
 	}
 
 	let wrap: HTMLDivElement | undefined = $state();
-	let grid: HTMLTableElement | undefined = $state();
+	let tableEl: HTMLTableElement | undefined = $state();
 	/** The cell the handles stand by — its row and column ids — and where they stand in the wrap, px. */
 	let hover = $state<{ row: string; col: string; rowTop: number; colLeft: number; top: number } | null>(null);
 
@@ -74,10 +77,10 @@
 	function place(td: HTMLTableCellElement): void {
 		const row = td.parentElement?.dataset.row;
 		const col = td.dataset.col;
-		if (wrap === undefined || grid === undefined || row === undefined || col === undefined) return;
+		if (wrap === undefined || tableEl === undefined || row === undefined || col === undefined) return;
 		const w = wrap.getBoundingClientRect();
 		const q = td.getBoundingClientRect();
-		const t = grid.getBoundingClientRect();
+		const t = tableEl.getBoundingClientRect();
 		hover = {
 			row,
 			col,
@@ -89,18 +92,95 @@
 
 	/** The cell of this table `target` sits in, or null. */
 	function cellAt(target: EventTarget | null): HTMLTableCellElement | null {
-		if (!(target instanceof Element) || grid === undefined) return null;
+		if (!(target instanceof Element) || tableEl === undefined) return null;
 		const td = target.closest<HTMLTableCellElement>('th,td');
-		return td !== null && grid.contains(td) ? td : null;
+		return td !== null && tableEl.contains(td) ? td : null;
 	}
 
 	function onMouseMove(event: MouseEvent): void {
+		if (drag.active) return;
 		const td = cellAt(event.target);
 		if (td !== null) place(td);
 	}
 
 	function onMouseLeave(): void {
+		if (drag.active) return;
+		border = null;
 		if (wrap?.contains(document.activeElement) !== true) hover = null;
+	}
+
+	/** The line on a column's right border, where it stands in the wrap, px: shown while the pointer is within 4 px of
+	 * that border in the first row, or on the line itself. */
+	let border = $state<{ col: string; left: number; top: number; height: number } | null>(null);
+	let borderEl: HTMLDivElement | undefined = $state();
+	/** The width the border drag previews on column `col`, drawn in place of the stored one. */
+	let resizing = $state<{ col: string; width: number } | null>(null);
+	/** The counts a bar drag previews: rows from index `rows` and cells from index `cols` hidden, ghost cells and rows
+	 * filling out to them. */
+	let grow = $state<{ rows: number; cols: number } | null>(null);
+	/** The bar being dragged. */
+	let growing = $state<'row' | 'col' | 'both' | null>(null);
+
+	/** The border line on the right border of first-row cell `q`. */
+	function borderAt(col: string, q: HTMLElement): void {
+		if (wrap === undefined || tableEl === undefined) return;
+		const w = wrap.getBoundingClientRect();
+		const r = q.getBoundingClientRect();
+		const t = tableEl.getBoundingClientRect();
+		border = { col, left: r.right - w.left - 4, top: t.top - w.top, height: t.height };
+	}
+
+	/** The first row's drawn cells. */
+	function firstCells(): HTMLElement[] {
+		const first = tableEl?.querySelector(':scope > tbody > tr[data-row]');
+		return first == null ? [] : [...first.querySelectorAll<HTMLElement>(':scope > [data-col]')];
+	}
+
+	function onTableMove(event: MouseEvent): void {
+		if (drag.active) return;
+		const q = firstCells().find((cell) => Math.abs(event.clientX - cell.getBoundingClientRect().right) <= 4);
+		const col = q?.dataset.col;
+		if (q !== undefined && col !== undefined) borderAt(col, q);
+		else if (borderEl?.matches(':hover') !== true) border = null;
+	}
+
+	/** After the view drew a previewed width, the border line back on that column's border. */
+	function followBorder(col: string): void {
+		void tick().then(() => {
+			const q = firstCells().find((cell) => cell.dataset.col === col);
+			if (q !== undefined) borderAt(col, q);
+		});
+	}
+
+	function onBorderDown(event: PointerEvent): void {
+		const at = border;
+		if (at === null || tableEl === undefined) return;
+		const { col } = at;
+		resizeDown(host, col, tableEl, event, (width) => {
+			resizing = width === null ? null : { col, width };
+			followBorder(col);
+		});
+	}
+
+	function onBorderDblClick(event: MouseEvent): void {
+		const at = border;
+		if (at === null || tableEl === undefined) return;
+		event.preventDefault();
+		fitCol(host, at.col, tableEl);
+		followBorder(at.col);
+	}
+
+	function onBarDown(event: PointerEvent, kind: 'row' | 'col' | 'both'): void {
+		if (tableEl === undefined) return;
+		barDown(host, kind, tableEl, event, (g) => {
+			grow = g;
+			growing = g === null ? null : kind;
+		});
+	}
+
+	/** The indexes `from` up to `to`, `to` left out. */
+	function range(from: number, to: number): number[] {
+		return Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
 	}
 
 	function onFocusIn(event: FocusEvent): void {
@@ -117,16 +197,15 @@
 		openMenu({ x: event.clientX, y: event.clientY }, cellMenu({ host, before: cellCaret(id) }, row, col));
 	}
 
-	function openRowMenu(event: MouseEvent & { currentTarget: HTMLButtonElement }): void {
+	/** A press on a handle: a click opens its menu, a drag moves its row or column (`handleDown`). */
+	function onHandleDown(event: PointerEvent & { currentTarget: HTMLButtonElement }, kind: 'row' | 'col'): void {
 		const at = hover;
-		if (at === null) return;
-		openMenu(event.currentTarget, rowMenu({ host, before: cellCaret(id) }, at.row, at.col));
-	}
-
-	function openColMenu(event: MouseEvent & { currentTarget: HTMLButtonElement }): void {
-		const at = hover;
-		if (at === null) return;
-		openMenu(event.currentTarget, colMenu({ host, before: cellCaret(id) }, at.row, at.col));
+		const anchor = event.currentTarget;
+		if (at === null || tableEl === undefined) return;
+		const menu = kind === 'row' ? rowMenu : colMenu;
+		handleDown(host, kind, kind === 'row' ? at.row : at.col, tableEl, event, () =>
+			openMenu(anchor, menu({ host, before: cellCaret(id) }, at.row, at.col))
+		);
 	}
 </script>
 
@@ -141,21 +220,23 @@
 	<div class="tbl-scroll">
 		<table
 			class="tbl"
-			bind:this={grid}
+			bind:this={tableEl}
 			onfocusin={readonly ? undefined : onFocusIn}
 			oncontextmenu={readonly ? undefined : onContextMenu}
+			onmousemove={readonly ? undefined : onTableMove}
 		>
 			<tbody>
 				{#each table.rows as row, r (row.id)}
-					<tr data-row={row.id}>
+					<tr data-row={row.id} hidden={grow !== null && r >= grow.rows}>
 						{#each row.cells as c, x (c.col)}
 							{@const color = cellColor(table, r, x)}
 							{@const paint = blockColor(color)}
-							{@const width = table.cols[x]?.width}
+							{@const width = resizing?.col === c.col ? resizing.width : table.cols[x]?.width}
 							<svelte:element
 								this={(table.hrow === true && r === 0) || (table.hcol === true && x === 0) ? 'th' : 'td'}
 								data-col={c.col}
 								data-color={color}
+								hidden={grow !== null && x >= grow.cols}
 								style:color={paint.fg === undefined ? undefined : `var(--t-${paint.fg})`}
 								style:background={paint.bg === undefined ? undefined : `var(--b-${paint.bg})`}
 								style:width={width === undefined ? undefined : `${width}px`}
@@ -163,8 +244,28 @@
 								style:max-width={width === undefined ? undefined : `${width}px`}
 							>{@render cell(host, row.id, c.col)}</svelte:element>
 						{/each}
+						{#if grow !== null}
+							{#each range(row.cells.length, grow.cols) as x (x)}
+								<svelte:element
+									this={(table.hrow === true && r === 0) || (table.hcol === true && x === 0) ? 'th' : 'td'}
+									class="tbl-new"
+								><div class="txt"></div></svelte:element>
+							{/each}
+						{/if}
 					</tr>
 				{/each}
+				{#if grow !== null}
+					{#each range(table.rows.length, grow.rows) as r (r)}
+						<tr class="tbl-new">
+							{#each range(0, grow.cols) as x (x)}
+								<svelte:element
+									this={(table.hrow === true && r === 0) || (table.hcol === true && x === 0) ? 'th' : 'td'}
+									class="tbl-new"
+								><div class="txt"></div></svelte:element>
+							{/each}
+						</tr>
+					{/each}
+				{/if}
 			</tbody>
 		</table>
 	</div>
@@ -175,9 +276,9 @@
 			class="tbl-h tbl-rh"
 			style:top="{hover.rowTop}px"
 			aria-label={m.table_row_menu()}
-			title={m.table_row_menu()}
+			title={m.table_row_handle()}
 			onmousedown={keepCaret}
-			onclick={openRowMenu}
+			onpointerdown={(e) => onHandleDown(e, 'row')}
 		><GripVertical size={12} /></button>
 		<button
 			type="button"
@@ -186,38 +287,57 @@
 			style:left="{hover.colLeft}px"
 			style:top="{hover.top}px"
 			aria-label={m.table_col_menu()}
-			title={m.table_col_menu()}
+			title={m.table_col_handle()}
 			onmousedown={keepCaret}
-			onclick={openColMenu}
+			onpointerdown={(e) => onHandleDown(e, 'col')}
 		><GripHorizontal size={12} /></button>
+	{/if}
+	{#if border !== null && !readonly}
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+		<div
+			class="tbl-rz"
+			role="separator"
+			aria-orientation="vertical"
+			title={m.table_resize()}
+			bind:this={borderEl}
+			style:left="{border.left}px"
+			style:top="{border.top}px"
+			style:height="{border.height}px"
+			onmousedown={keepCaret}
+			onpointerdown={onBorderDown}
+			ondblclick={onBorderDblClick}
+		></div>
 	{/if}
 	{#if !readonly}
 		<button
 			type="button"
 			tabindex="-1"
 			class="tbl-add tbl-add-col"
+			class:drag={growing === 'col'}
 			aria-label={m.table_add_col()}
-			title={m.table_add_col()}
+			title={m.table_add_col_tip()}
 			onmousedown={keepCaret}
-			onclick={() => addFromBar(host, 'col')}
+			onpointerdown={(e) => onBarDown(e, 'col')}
 		><Plus size={14} /></button>
 		<button
 			type="button"
 			tabindex="-1"
 			class="tbl-add tbl-add-row"
+			class:drag={growing === 'row'}
 			aria-label={m.table_add_row()}
-			title={m.table_add_row()}
+			title={m.table_add_row_tip()}
 			onmousedown={keepCaret}
-			onclick={() => addFromBar(host, 'row')}
+			onpointerdown={(e) => onBarDown(e, 'row')}
 		><Plus size={14} /></button>
 		<button
 			type="button"
 			tabindex="-1"
 			class="tbl-add tbl-add-both"
+			class:drag={growing === 'both'}
 			aria-label={m.table_add_both()}
-			title={m.table_add_both()}
+			title={m.table_add_both_tip()}
 			onmousedown={keepCaret}
-			onclick={() => addFromBar(host, 'both')}
+			onpointerdown={(e) => onBarDown(e, 'both')}
 		><Plus size={14} /></button>
 	{/if}
 </div>
@@ -276,8 +396,8 @@
 		box-shadow: inset 0 0 0 1.5px var(--accent);
 	}
 
-	/* offidia's block-table.css:15-20, the bars: a click only (drag is later), so a plain pointer, not the
-	   resize cursors */
+	/* offidia's block-table.css:15-20, the bars: a click adds one, a drag adds or removes several, hence the resize
+	   cursors */
 	.tbl-add {
 		position: absolute;
 		display: grid;
@@ -296,14 +416,15 @@
 		line-height: 1;
 		user-select: none;
 		touch-action: none;
-		cursor: pointer;
 	}
 
-	.tbl-wrap:hover .tbl-add {
+	.tbl-wrap:hover .tbl-add,
+	.tbl-add.drag {
 		opacity: 1;
 	}
 
-	.tbl-add:hover {
+	.tbl-add:hover,
+	.tbl-add.drag {
 		background: var(--press);
 		color: var(--muted);
 	}
@@ -313,6 +434,7 @@
 		bottom: 26px;
 		right: 2px;
 		width: 16px;
+		cursor: col-resize;
 	}
 
 	.tbl-add-row {
@@ -320,6 +442,7 @@
 		right: 26px;
 		bottom: 2px;
 		height: 16px;
+		cursor: row-resize;
 	}
 
 	.tbl-add-both {
@@ -329,6 +452,7 @@
 		height: 16px;
 		border-radius: 50%;
 		font-size: 11px;
+		cursor: nwse-resize;
 	}
 
 	/* offidia's block-table.css `.tbl-h`: the row and column handles */
@@ -343,7 +467,7 @@
 		border-radius: 4px;
 		color: var(--faint);
 		line-height: 1;
-		cursor: pointer;
+		cursor: grab;
 		user-select: none;
 		touch-action: none;
 	}
@@ -365,9 +489,52 @@
 		height: 14px;
 	}
 
+	/* offidia's block-table.css `.tbl-rz`: the line on a column's right border */
+	.tbl-rz {
+		position: absolute;
+		z-index: 4;
+		width: 8px;
+		cursor: col-resize;
+		touch-action: none;
+	}
+
+	.tbl-rz::after {
+		content: '';
+		position: absolute;
+		left: 3px;
+		top: 0;
+		bottom: 0;
+		width: 2px;
+		border-radius: 1px;
+		background: var(--accent);
+		opacity: 0.8;
+	}
+
+	/* while a drag runs (`table-drag.ts`): its cursor everywhere, and no text selected in the page */
+	:global(body.tbl-resizing-col),
+	:global(body.tbl-resizing-col *) {
+		cursor: col-resize !important;
+	}
+
+	:global(body.tbl-resizing-row),
+	:global(body.tbl-resizing-row *) {
+		cursor: row-resize !important;
+	}
+
+	:global(body.tbl-resizing-both),
+	:global(body.tbl-resizing-both *) {
+		cursor: nwse-resize !important;
+	}
+
+	:global(body.tbl-resizing .page),
+	:global(body.tbl-resizing .page *) {
+		user-select: none;
+	}
+
 	@media print {
 		.tbl-add,
-		.tbl-h {
+		.tbl-h,
+		.tbl-rz {
 			display: none;
 		}
 	}
