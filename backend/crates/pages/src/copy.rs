@@ -1,7 +1,7 @@
 //! The tree's half of a page's copy (D-0XX): the pages to copy, read without the lock, and the copies' rows,
 //! inserted under it inside the caller's transaction.
 
-use crate::{ensure_standing, lock_tree, parent_of, position_for};
+use crate::{Error, ensure_standing, lock_tree, parent_of, position_for};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use sqlx::{PgConnection, PgPool};
@@ -29,10 +29,11 @@ pub struct CopyBelow {
 /// The page `id` and every page under it that stands, excluding trash and everything hidden under it.
 /// Ordered by depth, parent, then position: every parent comes before its children.
 /// Refuses [`crate::Error::NotFound`] for no page and [`crate::Error::Trashed`] for a hidden page.
-/// Reads without the tree lock.
+/// Reads without the tree lock, with the standing check and walk sharing one snapshot.
 pub async fn standing_subtree(pool: &PgPool, id: PageId) -> erris::Result<Vec<Original>> {
-    let mut conn = pool.acquire().await?;
-    ensure_standing(&mut conn, id).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
+    ensure_standing(&mut tx, id).await?;
     let rows: Vec<(uuid::Uuid, Option<uuid::Uuid>, String)> = sqlx::query_as(
         "WITH RECURSIVE subtree AS (
              SELECT id, parent_id, position, 0 AS depth FROM pages WHERE id = $1 AND trashed_at IS NULL
@@ -43,8 +44,13 @@ pub async fn standing_subtree(pool: &PgPool, id: PageId) -> erris::Result<Vec<Or
          SELECT id, parent_id, position FROM subtree ORDER BY depth, parent_id NULLS FIRST, position",
     )
     .bind(id.0)
-    .fetch_all(&mut *conn)
+    .fetch_all(&mut *tx)
     .await?;
+    let starts_at_id = rows.first().is_some_and(|row| row.0 == id.0);
+    if !starts_at_id {
+        return Err(Error::Trashed(id).into());
+    }
+    tx.commit().await?;
     Ok(rows
         .into_iter()
         .map(|(id, parent, position)| Original { id: PageId(id), parent_id: parent.map(PageId), position })

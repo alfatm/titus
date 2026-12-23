@@ -28,21 +28,35 @@ fn refused_as(report: &erris::Report, wanted: impl FnOnce(&Error) -> bool) -> bo
     report.unwrap_ref::<Error>().is_some_and(wanted)
 }
 
-// Mutation caught: including a trashed subtree, or placing a child before its parent.
+// Mutation caught: including a trashed subtree, dropping depth order, or omitting the requested root.
 #[tokio::test]
 #[ignore = "database"]
 async fn the_subtree_lists_the_standing_pages_parents_first() -> erris::Result<()> {
     let database = Database::migrated().await?;
     let pool = database.pool();
     let by = member(pool, "author").await?;
-    let a = pages::create(pool, by, None, None).await?;
-    let b = pages::create(pool, by, Some(a.id), None).await?;
+    let a_id = PageId(uuid::Uuid::from_u128(u128::MAX));
+    let b_id = PageId(uuid::Uuid::from_u128(1));
+    let d_id = PageId(uuid::Uuid::from_u128(2));
+    let position = pages::key_between(None, None)?;
+    for (id, parent) in [(a_id, None), (b_id, Some(a_id)), (d_id, Some(b_id))] {
+        sqlx::query("INSERT INTO pages (id, parent_id, position, title, created_by) VALUES ($1, $2, $3, '', $4)")
+            .bind(id.0)
+            .bind(parent.map(|parent| parent.0))
+            .bind(&position)
+            .bind(by.0)
+            .execute(pool)
+            .await?;
+    }
+    let a = pages::get(pool, a_id).await?;
+    let b = pages::get(pool, b_id).await?;
+    let d = pages::get(pool, d_id).await?;
     let c = pages::create(pool, by, Some(a.id), Some(b.id)).await?;
-    let d = pages::create(pool, by, Some(b.id), None).await?;
     let e = pages::create(pool, by, Some(c.id), None).await?;
     let _f = pages::create(pool, by, None, Some(a.id)).await?;
     pages::trash(pool, c.id, by).await?;
     assert_eq!(standing_subtree(pool, a.id).await?, vec![original(&a), original(&b), original(&d)]);
+    assert_eq!(standing_subtree(pool, b.id).await?.first().map(|page| page.id), Some(b.id));
     let outcome = standing_subtree(pool, c.id).await;
     let c_error = be::err!(outcome, "C is trashed")?;
     assert!(refused_as(&c_error, |error| matches!(error, Error::Trashed(id) if *id == c.id)));
@@ -56,7 +70,8 @@ async fn the_subtree_lists_the_standing_pages_parents_first() -> erris::Result<(
     Ok(())
 }
 
-// Mutation caught: placing first or last, committing independently, or taking the original's creator.
+// Mutation caught: placing first or last, committing independently, taking the original's creator, or
+// inserting every descendant under the root instead of its own copied parent.
 #[tokio::test]
 #[ignore = "database"]
 async fn the_copies_land_after_the_original_and_stand_only_with_the_commit() -> erris::Result<()> {
@@ -69,15 +84,20 @@ async fn the_copies_land_after_the_original_and_stand_only_with_the_commit() -> 
     let hidden = pages::create(pool, author, None, Some(a.id)).await?;
     let y = pages::create(pool, author, None, Some(hidden.id)).await?;
     let b = pages::create(pool, author, Some(a.id), None).await?;
+    let c = pages::create(pool, author, Some(b.id), None).await?;
     pages::trash(pool, hidden.id, author).await?;
     let a2 = PageId::generate();
     let b2 = PageId::generate();
-    let below = [CopyBelow { id: b2, parent: a2, position: b.position.clone() }];
+    let c2 = PageId::generate();
+    let below = [
+        CopyBelow { id: b2, parent: a2, position: b.position.clone() },
+        CopyBelow { id: c2, parent: b2, position: c.position.clone() },
+    ];
     let mut tx = pool.begin().await?;
     place_copies(&mut tx, copier, a.id, a2, &below).await?;
     tx.rollback().await?;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM pages WHERE id = ANY($1)")
-        .bind(vec![a2.0, b2.0])
+        .bind(vec![a2.0, b2.0, c2.0])
         .fetch_one(pool)
         .await?;
     assert_eq!(count, 0);
@@ -90,10 +110,13 @@ async fn the_copies_land_after_the_original_and_stand_only_with_the_commit() -> 
     assert_eq!(top, vec![x.id, a.id, a2, y.id]);
     let root = pages::get(pool, a2).await?;
     let child = pages::get(pool, b2).await?;
+    let grandchild = pages::get(pool, c2).await?;
     assert_eq!(root.parent_id, None);
     assert!(a.position < root.position && root.position < hidden.position);
     assert_eq!(child.parent_id, Some(a2));
     assert_eq!(child.position, b.position);
+    assert_eq!(grandchild.parent_id, Some(b2));
+    assert_eq!(grandchild.position, c.position);
     assert_eq!((root.title.as_str(), child.title.as_str()), ("", ""));
     assert_eq!((root.created_by, child.created_by), (copier, copier));
     Ok(())

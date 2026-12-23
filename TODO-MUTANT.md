@@ -6,8 +6,8 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 
 - backend/crates/journal/src/append_in_db_tests.rs › an_edit_in_the_callers_transaction_stands_only_with_its_commit: commit independently or write the version or title outside the caller's transaction.
 - backend/crates/journal/src/append_in_db_tests.rs › append_runs_the_same_statements_in_its_own_transaction: fail to commit or number differently from append_in.
-- backend/crates/pages/src/copy_db_tests.rs › the_subtree_lists_the_standing_pages_parents_first: include a trashed subtree or list a child before its parent.
-- backend/crates/pages/src/copy_db_tests.rs › the_copies_land_after_the_original_and_stand_only_with_the_commit: place first or last, ignore a trashed sibling's seat, commit independently, or use the original's creator.
+- backend/crates/pages/src/copy_db_tests.rs › the_subtree_lists_the_standing_pages_parents_first: include a trashed subtree, drop depth ordering, or omit the requested root.
+- backend/crates/pages/src/copy_db_tests.rs › the_copies_land_after_the_original_and_stand_only_with_the_commit: place first or last, ignore a trashed sibling's seat, commit independently, use the original's creator, or insert every descendant under the root.
 - backend/crates/pages/src/copy_db_tests.rs › a_trashed_original_is_refused_and_nothing_is_placed: copy a page trashed after the subtree read.
 
 - frontend/src/lib/ui/page-icon.test.ts › parses only known icons and colours: accept unknown names, invalid colours or upper-case names.

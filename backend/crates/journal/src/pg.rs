@@ -444,6 +444,7 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 /// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s
 /// statements: the next number, edit, version, and the tree's title and icon copies. Nothing is stored
 /// until the caller commits; rollback burns no number and leaves no row.
+/// On any error the caller must roll back the transaction; a refusal does not necessarily abort it.
 ///
 /// Every edit of a page that exists goes through the page's room (D-008). This is for a page no room can
 /// hold: one whose `pages` row the same transaction inserts — a page's copy (D-0XX).
@@ -454,7 +455,10 @@ pub async fn append_in(
     update: &[u8],
     meta: EditMeta<'_>,
 ) -> erris::Result<()> {
-    // The upsert's row lock orders simultaneous appends of one page; rollback takes the bump with it.
+    // One transaction for the number, the row, the version and the copies: a failed append burns no
+    // number and leaves no half-written edit, because a rollback takes the bumped `page_heads` row
+    // with it. The upsert's row lock orders simultaneous appends of one page — each waits for the
+    // previous commit and takes the next number — while pages never touch one another's row.
     let seq: i64 = sqlx::query_scalar(NEXT_SEQ).bind(page.0).fetch_one(&mut *conn).await?;
     sqlx::query(INSERT_EDIT).bind(page.0).bind(seq).bind(author.0).bind(update).execute(&mut *conn).await?;
     let extended = sqlx::query(EXTEND_VERSION)
@@ -475,7 +479,7 @@ pub async fn append_in(
             .await?;
         let one = opened.rows_affected() == 1;
         if !one {
-            return Err(erris::report!("page {page}: edit {seq} opened no version; the transaction is rolled back"));
+            return Err(erris::report!("page {page}: edit {seq} opened no version; the caller must roll back"));
         }
     }
     if let Some(title) = meta.title {

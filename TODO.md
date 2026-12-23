@@ -3,7 +3,7 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
-- backend/crates/pages/src/copy.rs:33: the required standing check and subtree query use separate READ COMMITTED snapshots; a concurrent trash, move, or purge between them can make the answer empty or include a root hidden under a newly trashed ancestor, rather than a standing subtree from one moment.
+- backend/crates/pages/src/copy_db_tests.rs:34: the subtree test checks the root and trashed refusal, but does not coordinate a concurrent trash between the standing check and walk, so it does not pin their shared snapshot.
 - backend/crates/pages/src/copy.rs:60: `place_copies` trusts `below` to name a previously inserted copy as parent; a malformed caller can insert under an existing unrelated page.
 - frontend/src/lib/editor/mention-chip.ts `chipIcon`: while an icon draws for the first time the chip shows the plain-chip '↗' mark, where offidia's `pgi-pending` holds an empty box the size of the mark; the swap arrives a chunk-fetch later (once per icon per session).
 - frontend/src/lib/editor/Title.svelte:53: history's native title tooltip cannot draw SVG page icons, so Lucide marks are omitted.
