@@ -60,6 +60,7 @@
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, moveTargets, siblingPlace, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage } from './page-tree';
+	import { registerRowMenu } from './row-menu';
 	import {
 		CLICK_GUARD_MS,
 		DRAG_START_PX,
@@ -345,6 +346,19 @@
 			closeMenu();
 			menuFor = null;
 		}
+	});
+
+	// While this tree stands, it is the row menu's opener: the Favorites and Recent sections ask it
+	// for the same menu a row's `⋯` opens — `openPageMenu` and its `menuFor` bookkeeping — and a page
+	// this tree does not hold answers false, leaving the browser's own menu in place.
+	$effect(() => {
+		const unregister = registerRowMenu((anchor, id) => {
+			const target = pages.find((one) => one.id === id);
+			if (target === undefined) return false;
+			openPageMenu(anchor, target);
+			return true;
+		});
+		return unregister;
 	});
 
 	/** A right-click anywhere in the tree opens that row's page menu at the pointer, keeping the

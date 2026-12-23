@@ -15,8 +15,8 @@ export async function compileI18n() {
 		project: path.join(FRONTEND_ROOT, 'project.inlang'),
 		outdir: path.join(FRONTEND_ROOT, 'src/lib', 'paraglide'),
 		// The same strategy as `paraglideVitePlugin` in `vite.config.ts`, so what is type-checked and tested is what
-		// ships: the browser's list, then the base locale.
-		strategy: ['preferredLanguage', 'baseLocale'],
+		// ships: the stored choice, then the browser's list, then the base locale.
+		strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
 		outputStructure: 'locale-modules'
 	});
 }

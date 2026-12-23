@@ -18,6 +18,7 @@
 	import { ChevronDown, FileText } from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
+	import { openRowMenu } from './row-menu';
 
 	/** Rows the section shows (offidia's `SIDE_SHOW_DEFAULT.recent`); the read asks for one more, so
 	 * five stay after the open page is left out. */
@@ -62,6 +63,16 @@
 			.filter((one) => one.id !== openId)
 			.slice(0, RECENT_SHOWN)
 	);
+
+	/** A right-click on a row asks the tree for that page's menu (offidia's `onSideContext`); when the
+	 * tree answers that it holds the page, the browser's own menu stays away. A page it does not hold
+	 * keeps the browser's menu, as it stands today. */
+	function onRowContextmenu(event: MouseEvent): void {
+		const row = event.target instanceof Element ? event.target.closest<HTMLElement>('.tnode[data-id]') : null;
+		const id = row?.dataset.id;
+		if (id === undefined) return;
+		if (openRowMenu({ x: event.clientX, y: event.clientY }, id)) event.preventDefault();
+	}
 </script>
 
 {#if rows.length > 0}
@@ -80,16 +91,18 @@
 		</button>
 	</div>
 	{#if !folded}
-		{#each rows as row (row.id)}
-			<div class="tnode">
-				{#if row.icon}
-					<span class="ti">{row.icon}</span>
-				{:else}
-					<span class="ti default-icon"><FileText size={16} /></span>
-				{/if}
-				<a class="tt" href="/p/{row.id}">{row.title === '' ? m.editor_ph_title() : row.title}</a>
-			</div>
-		{/each}
+		<div class="recent-rows" role="presentation" oncontextmenu={onRowContextmenu}>
+			{#each rows as row (row.id)}
+				<div class="tnode" data-id={row.id}>
+					{#if row.icon}
+						<span class="ti">{row.icon}</span>
+					{:else}
+						<span class="ti default-icon"><FileText size={16} /></span>
+					{/if}
+					<a class="tt" href="/p/{row.id}">{row.title === '' ? m.editor_ph_title() : row.title}</a>
+				</div>
+			{/each}
+		</div>
 	{/if}
 {/if}
 
