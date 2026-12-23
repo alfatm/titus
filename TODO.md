@@ -5,7 +5,6 @@ removed in the commit that fixes them.
 
 - frontend/src/lib/shell/PageTree.svelte:554: the body line and target remain until the asynchronous re-parent answers; clearing at drag end would forget the place before the required server-first drop.
 - frontend/src/lib/editor/Gutter.svelte:82: body hit-testing follows the requested `.blocks` rectangle, so the page padding below the last block is not a drop target.
-- frontend/src/lib/shell/page-tree-drag.browser.test.ts:361: the menu-order expectation omits the existing “Add to favorites” row, so the required regression run fails independently of body dragging.
 - frontend/src/lib/shell/PageTree.svelte:554: re-parenting and the editor's undo are separate stores: undoing the page block does not undo its tree move, and a vanished editor or anchor after server acceptance leaves only the tree move.
 - frontend/src/lib/editor/page-drop.browser.test.ts:1: body-drop tests do not cover already-parented pages, pointercancel, overlapping requests, changed or removed anchors, and closed-toggle opening.
 - frontend/src/lib/editor/Gutter.svelte:101: moving an existing subtree to a deeper target can clamp descendants at the maximum indent, as the existing block-drag path does.

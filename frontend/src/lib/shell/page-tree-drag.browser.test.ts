@@ -355,7 +355,7 @@ describe('dragging a page in the tree', () => {
 
 	it('the row menu stands in offidia\'s order, disabled at the end of the row it cannot leave', async () => {
 		// Mutation caught: the three new rows dropped or reordered (the menu no longer reads as offidia's
-		// 1-3-4-6-8-9-13); the disabled flag inverted, or taken from the neighbour rather than the page —
+		// 1-3-4-6-7-8-9-13); the disabled flag inverted, or taken from the neighbour rather than the page —
 		// the first sibling could be told *Move up* (and would send a place that stands nowhere).
 		await rightClick('t1');
 		await expect.poll(menuLabels).toEqual([
@@ -363,6 +363,7 @@ describe('dragging a page in the tree', () => {
 			m.tree_move_up(),
 			m.tree_move_down(),
 			m.tree_move_to(),
+			m.tree_favorite_add(),
 			m.tree_copy_link(),
 			m.tree_open_new_tab(),
 			m.tree_move_to_trash()
