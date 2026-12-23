@@ -64,7 +64,7 @@ stores every edit with its author and time, and nothing reads it back yet.
 | toggle heading 1–3 | block-extra-common.js | ~10 | done: renders, folds; the slash menu and Turn into make one | no |
 | quote | view-page.js | core | done | no |
 | callout | view-page.js, ui-page-menu.js | ~20 | done: the icon opens the emoji picker | no |
-| code | block-code.js, code-highlight.js | 64+168 | partial: editing and the language menu are done. Missing: syntax highlighting, copy, caption, wrap toggle | no |
+| code | block-code.js, code-highlight.js | 64+168 | partial: editing, the language menu, copy and the wrap toggle are done (code-tools.ts). Missing: syntax highlighting, caption | no |
 | divider | view-page.js | core | done | no |
 | block colour (text and background) | ui-color.js | 113 | partial: drawn, and set from the slash menu; the block menu's Color comes with lane 3 | no |
 | sub-page block | view-page.js, ui-slash.js | ~40 | missing: hint row only | no (`create` exists; the title comes from the tree) |
