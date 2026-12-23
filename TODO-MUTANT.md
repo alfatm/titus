@@ -4,6 +4,12 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
+- frontend/src/lib/editor/text-sync.browser.test.ts › typing is stored as one step anchored at the caret before its first keystroke: take the caret on input or make each keystroke a separate step.
+- frontend/src/lib/editor/text-sync.browser.test.ts › what the sanitiser strips is re-synced out of the editable: skip verify or compare the wrong strings.
+- frontend/src/lib/editor/text-sync.browser.test.ts › a peer's change is shown with the caret after the same character: fail to map the caret through the change.
+- frontend/src/lib/editor/text-sync.browser.test.ts › the editable's own write never rewrites its DOM: do not raise selfEdit around the write.
+- frontend/src/lib/editor/text-sync.browser.test.ts › a code block is read and written as its text: read code as innerHTML or fail to count newlines.
+
 - frontend/src/lib/editor/model/table.svelte.test.ts › a new table is 3 × 2 with every cell a text of its own, and a given grid is kept: defer cells until typing or omit HTML sanitisation.
 - frontend/src/lib/editor/model/table.svelte.test.ts › two people adding a row at one place both keep it, in one order: omit random position tails.
 - frontend/src/lib/editor/model/table.svelte.test.ts › a new row has a cell under every column, deleted ones too, and its colours map; a new column a cell in every row: addRow or addCol skipping the cells (a missing cell reads empty, and two first typists then each create it, one losing the text) or the colours map (a cell colour on that row silently dropped)
