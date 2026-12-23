@@ -20,6 +20,15 @@ export type AppendResult =
 	| { ok: true; count: number }
 	| { ok: false; reason: 'gone' | 'too-large' | 'failed' };
 
+/** A standing page as a mention shows it. */
+export interface MentionPage {
+	id: string;
+	title: string;
+	icon: string | null;
+	/** The ancestors' titles joined by ' / '; '' at the top level. */
+	path: string;
+}
+
 /** What the editor asks of the pages around the open one (the live page answers; an editor without it offers no
  * move between pages). */
 export interface PageOps {
@@ -29,4 +38,9 @@ export interface PageOps {
 	append(id: string, blocks: BlockData[], title?: string): Promise<AppendResult>;
 	/** A new untitled page under the open one, after its last child: its id, or null when it could not be made. */
 	createChild(): Promise<string | null>;
+	/** Every standing page (the open one included), in the tree's order, from the tree query's cache; undefined while
+	 * the cache holds no answer. `path`: the ancestors' titles joined by ' / ', '' at the top level. Synchronous. */
+	pages(): MentionPage[] | undefined;
+	/** Call `cb` whenever the tree query's cached answer changes; answers the unsubscribe. */
+	watchPages(cb: () => void): () => void;
 }

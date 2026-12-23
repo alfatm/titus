@@ -19,7 +19,7 @@
 	(`media/drop.ts`). Over a selection floats the format bar (`FormatBar.svelte`, offidia's
 	ui-format-toolbar.js), mounted unless the editor is readonly; a plain click on a link leaves the
 	caret and stands the link card under it, and Ctrl/⌘+click — a plain click in the preview — opens
-	the link (D-027, `LinkCard.svelte`).
+	the link (D-027, `LinkCard.svelte`); a plain click on a page mention chip opens it at once, no card.
 
 	The block selection (`block-select.svelte.ts`, offidia's select-blocks.js) stands over the rows:
 	Escape or Ctrl+A in a block and Shift+click on a row select it and its neighbours; the covered
@@ -578,8 +578,10 @@
 
 	/** The link rule (D-027): a plain click on an `<a href>` inside a `.txt` of this editor leaves the
 	 * caret where the browser put it and stands the card under the link; a Ctrl/⌘+click — and, in the
-	 * read-only preview, a plain click — is prevented and opens the link at once, no card. Any other
-	 * click leaves no card standing (the card answers its own clicks and stops them here). */
+	 * read-only preview, a plain click — is prevented and opens the link at once, no card. A page
+	 * mention chip has no card either: a plain click opens it at once — no caret goes inside a chip,
+	 * which is the reason the card exists for other links. Any other click leaves no card standing (the
+	 * card answers its own clicks and stops them here). */
 	function onPageClick(event: MouseEvent): void {
 		const target = event.target;
 		if (!(target instanceof Element)) return;
@@ -593,6 +595,12 @@
 			return;
 		}
 		if (event.shiftKey) return; // extending a selection, not asking for the card
+		if (a.hasAttribute('data-page')) {
+			// A plain click on a page mention chip: it opens at once, no card (D-027).
+			event.preventDefault();
+			if (href !== '') openHref(href);
+			return;
+		}
 		cardLink = a;
 	}
 </script>

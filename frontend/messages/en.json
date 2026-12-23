@@ -230,6 +230,9 @@
 	"media_original_size": "Original size",
 	"media_width_now": "Now {width}px",
 
+	"mention_section": "Link to page",
+	"mention_missing": "This page is in the trash or deleted",
+
 	"slash_section_basic": "Basic blocks",
 	"slash_section_advanced": "Advanced blocks",
 	"slash_section_media": "Media",

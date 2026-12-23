@@ -28,10 +28,12 @@
 	`->`-style pairs rewrite what was just typed. Every key that changes the page is one undo step.
 	A `/` typed anywhere in a text block opens the slash menu (`slash.ts`), which then takes the block's input
 	and keys; a `:` typed at the line's start or after a space starts the emoji menu listening (`emoji-menu.ts`),
-	which shows once the half-typed name matches and takes the input and keys as the slash menu does; block
-	selection and the other menus come later. A paste whose clipboard carries Titus's own blocks goes in as
-	those blocks — after this one, or in its place when it is an empty paragraph (`block-clipboard.ts`); a
-	paste whose clipboard carries files and no text
+	which shows once the half-typed name matches and takes the input and keys as the slash menu does; a `[[`
+	or an `@` at the line's start or after a space opens the page mention menu (`mention.ts`), whose pick puts
+	a live chip in the text — the page's current title, shown through `decorateMentions` (`mention-chip.ts`)
+	and opened by a plain click (D-027). A paste whose clipboard carries Titus's own blocks goes in as those
+	blocks — after this one, or in its place when it is an empty paragraph (`block-clipboard.ts`); a paste
+	whose clipboard carries files and no text
 	beside them (a copied picture) is the editor's — the files go into blocks after this one, or in its place when
 	it is an empty paragraph (`media/paste.ts`, `media/insert.ts`); a paste with text beside the files is left to
 	the browser. The block wears its colour as offidia does:
@@ -73,6 +75,8 @@
 	import type { FilePlace } from './media/insert';
 	import { pastedFiles } from './media/paste';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
+	import { closeMentionIn, mentionTrigger, updateMentionMenu } from './mention';
+	import { decorateMentions, decoratedMentionsHtml } from './mention-chip';
 	import { LOCAL } from './model/page';
 	import type { BlockData, PageModel } from './model/page';
 	import { htmlToText, sanitizeInline } from './model/sanitize';
@@ -207,8 +211,17 @@
 		const v = model.block(id);
 		if (v === undefined) return;
 		if (v.type === 'code') node.textContent = v.text ?? '';
-		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
+		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) {
+			node.innerHTML = sanitizeInline(v.html ?? '');
+			paintChips(node);
+		}
 		if (readonly && before !== undefined) markText(node, before);
+	}
+
+	/** The page mention chips in this block's `.txt`, painted to their pages' current look
+	 * (`mention-chip.ts`): display only — the sanitiser strips everything it writes on store. */
+	function paintChips(node: HTMLElement): void {
+		decorateMentions(node, nav.ops?.pages(), !readonly);
 	}
 
 	/** Replace the editable's content from the model. When the caret sits inside, it is restored after the
@@ -224,7 +237,10 @@
 		const offset = !keep ? 0 : asCode ? codeCaretOffset(node) : caretOffset(node);
 		const before = asCode ? readCodeText(node) : (node.textContent ?? '');
 		if (v.type === 'code') node.textContent = v.text ?? '';
-		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) node.innerHTML = sanitizeInline(v.html ?? '');
+		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) {
+			node.innerHTML = sanitizeInline(v.html ?? '');
+			paintChips(node);
+		}
 		else return; // a type that shows no text
 		if (keep) setCaret(node, mapCaretOffset(before, node.textContent ?? '', offset));
 	}
@@ -239,15 +255,28 @@
 	const stopObserve = model.observe((changed, origin) => {
 		if (!changed.has(id)) return;
 		if (origin === LOCAL && selfEdit) return;
-		// A change from elsewhere moves the text under the menu's `/` or `:`.
+		// A change from elsewhere moves the text under the menu's `/`, `:` or `[[`/`@`.
 		closeSlashIn(id);
 		closeEmojiIn(id);
+		closeMentionIn(id);
 		syncContent();
 	});
 	onDestroy(stopObserve);
 	onDestroy(() => closeSlashIn(id));
 	onDestroy(() => closeEmojiIn(id));
+	onDestroy(() => closeMentionIn(id));
 	onDestroy(() => closeCaption(id));
+
+	// A fresh tree answer changes what the chips show — their pages' titles and icons, and which ids
+	// stand at all. Re-paint; the decoration writes nothing (`mention-chip.ts`).
+	if (nav.ops !== null) {
+		const ops = nav.ops;
+		onDestroy(
+			ops.watchPages(() => {
+				if (txt !== null) paintChips(txt);
+			})
+		);
+	}
 
 	/** The caret as a model offset: code counts each newline as the character it is stored as. */
 	function caretAt(node: HTMLElement): number {
@@ -299,7 +328,12 @@
 		// A DOM-only U+200B (the caret holder `assist.ts` leaves after an inline element) is never stored,
 		// so it must not count here: compared with it in, every inline markdown keystroke would re-sync.
 		const shown = (isCode ? readCodeText(node) : node.innerHTML.replace(/\r\n?|\n/g, '<br>')).replace(/\u200b/g, '');
-		const stored = isCode ? (v.text ?? '') : sanitizeInline(v.html ?? '');
+		// The chip's decoration (`mention-chip.ts`) is display-only: the DOM may differ from the stored
+		// text by exactly what `decorateMentions` writes, so the stored string is decorated the same way
+		// before the comparison — a block holding a chip is not rewritten under the caret every keystroke.
+		const stored = isCode
+			? (v.text ?? '')
+			: decoratedMentionsHtml(sanitizeInline(v.html ?? ''), nav.ops?.pages(), !readonly);
 		// Code's DOM is one text node: a paste that left `<br>`s or `<div>`s is redrawn, so every later caret
 		// offset counts a newline as the character it is stored as.
 		const foreignMarkup = isCode && node.childElementCount > 0;
@@ -326,6 +360,12 @@
 			if (!input.isComposing) verifyShown();
 			return;
 		}
+		// A page mention menu takes every input the same way (`mention.ts`), as the slash menu does.
+		const mentionOpen = updateMentionMenu(input.isComposing);
+		if (mentionOpen) {
+			if (!input.isComposing) verifyShown();
+			return;
+		}
 		// Typed a character into a text block, not mid-composition: the markdown line start and the
 		// auto-replace get the first say (`assist.ts`). When one changed the page its own step stored
 		// what the DOM now shows, so the check below has nothing to add.
@@ -339,6 +379,12 @@
 				if (changed) return;
 				if (input.data === '/') slashTrigger({ model, undo, nav, id, el: node });
 				if (input.data === ':') emojiTrigger({ model, undo, nav, id, el: node });
+				if (input.data === '[' || input.data === '@')
+					mentionTrigger({ model, undo, nav, id, el: node }, input.data);
+			} else if (node !== null && type !== undefined && CAPTIONED.has(type)) {
+				// The page mention is the one typing assist a caption gets (offidia's edit-input.js:52-56).
+				if (input.data === '[' || input.data === '@')
+					mentionTrigger({ model, undo, nav, id, el: node }, input.data);
 			}
 		}
 		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.
@@ -722,6 +768,34 @@
 		text-decoration: underline;
 		text-decoration-color: var(--faint);
 		text-underline-offset: 2px;
+	}
+
+	/* The page mention chip (`mention-chip.ts`): a plain unit the click opens (D-027), its text the
+	   page's current title, its icon the `data-icon` the decoration wrote — a page without one keeps
+	   offidia's marker. `:global` because the element arrives from stored HTML, never from this file. */
+	.txt :global(a.mention) {
+		text-decoration: none;
+		color: var(--fg);
+		background: var(--hover);
+		border-radius: 4px;
+		padding: 0 3px;
+		cursor: pointer;
+	}
+
+	.txt :global(a.mention::before) {
+		content: '↗ ';
+		color: var(--faint);
+	}
+
+	.txt :global(a.mention[data-icon]:not([data-icon=''])::before) {
+		content: attr(data-icon) ' ';
+		color: inherit;
+	}
+
+	/* A page the tree no longer holds (trashed or deleted): its stored text stays, faded and struck. */
+	.txt :global(a.mention.missing) {
+		text-decoration: line-through;
+		color: var(--faint);
 	}
 
 	.txt :global(code) {

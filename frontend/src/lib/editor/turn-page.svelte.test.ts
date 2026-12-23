@@ -94,7 +94,9 @@ function turnOps(
 		createChild: async () => {
 			calls.creates += 1;
 			return child;
-		}
+		},
+		pages: () => undefined,
+		watchPages: () => () => {}
 	};
 	return calls;
 }
@@ -123,7 +125,9 @@ function heldTurnOps(p: { ctx: ActionCtx }): {
 		createChild: async () => {
 			calls.creates += 1;
 			return 'N';
-		}
+		},
+		pages: () => undefined,
+		watchPages: () => () => {}
 	};
 	calls.settle = (result) => settle(result);
 	return calls;
@@ -154,7 +158,9 @@ function heldCreate(p: { ctx: ActionCtx }): {
 		createChild: async () => {
 			calls.creates += 1;
 			return answer;
-		}
+		},
+		pages: () => undefined,
+		watchPages: () => () => {}
 	};
 	calls.settle = (child) => settle(child);
 	return calls;

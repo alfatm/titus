@@ -432,6 +432,7 @@ block is copied; plain text (AFFiNE's): Notion and offidia format captions.
 | A plain click on a link | the caret where it was put, and the card under the link: *Open*, *Edit*, *Remove* |
 | A Ctrl/⌘+click on a link | it opens at once |
 | A page mention | it opens in this tab; any other link opens in a new tab |
+| A plain click on a page mention chip | it opens at once: no caret goes inside a chip |
 | A Ctrl/⌘+K, or the bar's *Link* button | the address field |
 | An empty address | removes the link |
 | An address the sanitiser refuses | refused with a word |

@@ -1,15 +1,17 @@
 // The live page's answers to the editor's `PageOps` (D-022): the plain `tree()` call for the pages to move
 // between — never through the query cache, as in `pageCheck` — `createBlocks` for the write into the
-// target page's room, and `create` for the child page *Turn into page* asks for. A page the call made or
-// renamed is a change to the tree, so the tree query is invalidated after it. Bound to the open page's id;
-// built once per open page.
+// target page's room, `create` for the child page *Turn into page* asks for, and the tree query's cache
+// for the page mentions (`pages`/`watchPages`, which never call the API themselves). A page the call made
+// or renamed is a change to the tree, so the tree query is invalidated after it. Bound to the open page's
+// id; built once per open page.
 
 import { api } from '#lib/api';
 import type { Page } from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
-import type { AppendResult, PageOps, PageTarget } from '#lib/editor/page-ops';
-import { lastChildId, treeRows } from '#lib/shell/page-tree';
+import { hashKey } from '@tanstack/svelte-query';
+import type { AppendResult, MentionPage, PageOps, PageTarget } from '#lib/editor/page-ops';
+import { ancestorIds, lastChildId, treeRows } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
 
 /** The tree answer as `page-tree` reads it. */
@@ -25,6 +27,29 @@ function toTreePages(pages: Page[]): TreePage[] {
 /** Say the tree query may be stale; nobody watches it from here, so the answer is nobody's business. */
 function refreshTree(): void {
 	void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
+}
+
+/** The tree query's cached answer as mentions show it: every standing page in the tree's order, each with
+ * the ancestors' titles as its path. `undefined` while the cache holds no answer; a `prefetchQuery` is
+ * started then, so a later read (or a `watchPages` notice) finds one. */
+function mentionPages(): MentionPage[] | undefined {
+	const key = api.pagesservice.tree.queryKey();
+	const cached = queryClient.getQueryData<Page[]>(key);
+	if (cached === undefined) {
+		void queryClient.prefetchQuery(api.pagesservice.tree.queryOptions());
+		return undefined;
+	}
+	const tree = toTreePages(cached);
+	const titles = new Map(tree.map((page) => [page.id, page.title]));
+	return treeRows(tree, new Set(tree.map((page) => page.id))).map((row) => ({
+		id: row.page.id,
+		title: row.page.title,
+		icon: row.page.icon ?? null,
+		path: ancestorIds(tree, row.page.id)
+			.reverse()
+			.map((id) => titles.get(id) ?? '')
+			.join(' / ')
+	}));
 }
 
 /** The live page's `PageOps` over the API: the tree for the targets, `createBlocks` for the write, `create`
@@ -73,6 +98,13 @@ export function livePageOps(openId: string): PageOps {
 			} catch {
 				return null;
 			}
+		},
+		pages: mentionPages,
+		watchPages: (cb): (() => void) => {
+			const own = hashKey(api.pagesservice.tree.queryKey());
+			return queryClient.getQueryCache().subscribe((event) => {
+				if (event.query !== undefined && hashKey(event.query.queryKey) === own) cb();
+			});
 		}
 	};
 }
