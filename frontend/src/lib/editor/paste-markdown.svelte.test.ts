@@ -19,6 +19,11 @@ function shape(blocks: readonly NewBlock[]): Array<[string, string, number]> {
 	]);
 }
 
+/** A table block's cells as HTML, row by row. */
+function grid(block: NewBlock | undefined): string[][] {
+	return (block?.table?.rows ?? []).map((row) => row.cells.map((cell) => cell.html));
+}
+
 describe('pasted Markdown as blocks', () => {
 	it('reads every line start: headings (h4 down to h3), lists, a checked todo after a bullet mark, a quote, a divider and a plain paragraph', () => {
 		// Catches: the heading cap at 3 dropped (an h4 becomes a block type Titus has not); `1)` not
@@ -116,16 +121,59 @@ describe('pasted Markdown as blocks', () => {
 		expect(shape(markdownToBlocks('![pic](javascript:x)'))).toEqual([['p', 'pic', 0]]);
 	});
 
-	it('drops blank lines and lands math and table lines as paragraphs as written', () => {
+	it('drops blank lines and lands math lines as paragraphs as written', () => {
 		// Catches: a blank line becoming an empty block; a math block invented; a table line eaten.
 		expect(shape(markdownToBlocks('a\n\n\nb'))).toEqual([
 			['p', 'a', 0],
 			['p', 'b', 0]
 		]);
 		expect(shape(markdownToBlocks('$$e=mc^2$$'))).toEqual([['p', '$$e=mc^2$$', 0]]);
-		expect(shape(markdownToBlocks('| a | b |\n| - | - |'))).toEqual([
+	});
+
+	it('reads a pipe table as one table block: the header row, inline marks, an escaped pipe and a break', () => {
+		// Catches: `\|` splitting a cell; `<br>` escaped as text; the separator kept as a row; the header not marked.
+		const blocks = markdownToBlocks('| A | **B** |\n| --- | :-: |\n| c\\|d | e<br>f |');
+		expect(blocks.map((b) => b.type)).toEqual(['table']);
+		const table = blocks[0]?.table;
+		expect(table?.hrow).toBe(true);
+		expect(table?.cols.length).toBe(2);
+		expect(grid(blocks[0])).toEqual([
+			['A', '<b>B</b>'],
+			['c|d', 'e<br>f']
+		]);
+	});
+
+	it('reads a table without edge pipes, an empty header as no header row, and a short row padded', () => {
+		// Catches: a cell cut; the empty header kept as a row; a ragged row dropped.
+		const bare = markdownToBlocks('a | b\n--- | ---\nc');
+		expect(bare[0]?.table?.hrow).toBe(true);
+		expect(grid(bare[0])).toEqual([
+			['a', 'b'],
+			['c', '']
+		]);
+		const empty = markdownToBlocks('|   |   |\n| --- | --- |\n| x | y |');
+		expect(empty.map((b) => b.type)).toEqual(['table']);
+		expect(empty[0]?.table?.hrow).toBeUndefined();
+		expect(grid(empty[0])).toEqual([['x', 'y']]);
+		const wide = markdownToBlocks('| a | b |\n| --- | --- |\n| x | y | z |');
+		expect(wide[0]?.table?.cols.length).toBe(3);
+		expect(grid(wide[0])).toEqual([
+			['a', 'b', ''],
+			['x', 'y', 'z']
+		]);
+	});
+
+	it('lands a pipe line with no separator, and a table past 60 columns, as paragraphs as written', () => {
+		// Catches: any `|` line made a table; a 60-column cut.
+		expect(shape(markdownToBlocks('| a | b |\nx'))).toEqual([
 			['p', '| a | b |', 0],
-			['p', '| - | - |', 0]
+			['p', 'x', 0]
+		]);
+		const head = '| ' + Array.from({ length: 61 }, (_, k) => 'c' + k).join(' | ') + ' |';
+		const sep = '| ' + Array.from({ length: 61 }, () => '---').join(' | ') + ' |';
+		expect(shape(markdownToBlocks(head + '\n' + sep))).toEqual([
+			['p', head, 0],
+			['p', sep, 0]
 		]);
 	});
 

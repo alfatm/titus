@@ -2,11 +2,13 @@
 // (edit-paste.js:5-139) cut to the block types Titus has, one block per line.
 // Rich HTML from other apps is a later lane (CP3); this reads plain text only — and reads back what
 // `model/markdown.ts` writes, so an exported page pastes home with the same types and the same text.
-// Math (`$$`) and pipe tables have no Titus block: their lines land as paragraphs as written.
+// Math (`$$`) lands as paragraphs as written; a GFM pipe table is a table block (D-031), one past the limits
+// lands as its lines.
 
 import { htmlToText, safeHref, textToHtml } from './model/sanitize';
 import { TEXT_TYPES } from './model/schema';
-import type { NewBlock } from './model/schema';
+import type { NewBlock, TableData } from './model/schema';
+import { tableFits } from './model/table';
 import { CODE_LANGS } from './code-lang';
 
 /** What a line's start turns into: the block and the rest of the line, inline-marked. */
@@ -107,6 +109,8 @@ function blockAt(lines: string[], i: number): Matched | null {
 		// the run ends on the closer (offidia's `i` stands there), which is no line of its own
 		return { line: j + 1, block: nb };
 	}
+	const grid = pipeTable(lines, i);
+	if (grid !== null) return { line: grid.line, block: { type: 'table', indent: 0, table: grid.table } };
 	const lb = lineBlock(line);
 	if (lb === null) return null;
 	const nb: NewBlock = { type: lb.type, indent: 0 };
@@ -114,6 +118,65 @@ function blockAt(lines: string[], i: number): Matched | null {
 	if (lb.checked === true) nb.checked = true;
 	if (lb.src !== undefined) nb.src = lb.src;
 	return { line: i, block: nb };
+}
+
+/** A line's cells as a pipe-table row: one leading and one trailing `|` cut, split on every `|` not after a `\`,
+ * each cell trimmed. Null when the line holds no unescaped `|`. */
+function pipeCells(line: string): string[] | null {
+	let s = line.trim();
+	if (!/(^|[^\\])\|/.test(s)) return null;
+	if (s.startsWith('|')) s = s.slice(1);
+	if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+	return s.split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+/** A pipe table's separator line: `---` cells, `:` alignment marks allowed (and ignored). */
+const PIPE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/** A pipe-table cell's text as inline HTML: `\|` read as `|`, `<br>` as a line break kept as `<br>`, the rest
+ * `mdInline`. */
+function pipeCellHtml(text: string): string {
+	return text
+		.split(/(?<!\\)<br\s*\/?>/i)
+		.map((part) => mdInline(part.replace(/\\\|/g, '|')))
+		.join('<br>');
+}
+
+/** The pipe table starting at line `i` (offidia's, edit-paste.js): its header line, a separator line
+ * (`/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/`), and every following line `pipeCells` reads — and, as GFM,
+ * a following line with no `|` that starts no other block, as a one-cell row; a blank line ends it. The grid is
+ * as wide as its widest line, short rows padded with `''`; a header of empty cells is no row, any other is row 0
+ * and `hrow`. A cell's HTML is `mdInline` of its text with `\|` read as `|` and `<br>` as a line break, the break
+ * kept as `<br>`. Null when line `i + 1` is no separator, the grid holds no row, or it fails `tableFits`. */
+function pipeTable(lines: string[], i: number): { line: number; table: TableData } | null {
+	const head = pipeCells(lines[i] ?? '');
+	if (head === null || !PIPE_SEPARATOR.test(lines[i + 1] ?? '')) return null;
+	const hrow = head.some((cell) => cell !== '');
+	const texts: string[][] = hrow ? [head] : [];
+	let j = i + 1;
+	while (j + 1 < lines.length) {
+		const next = (lines[j + 1] ?? '').trim();
+		if (next === '') break;
+		let cells = pipeCells(next);
+		if (cells === null) {
+			// GFM: a line with no pipe is a row of one cell, unless it starts another block
+			const starts = /^(`{3,}|~{3,})/.test(next) ? 'code' : lineBlock(next)?.type;
+			if (starts !== 'p') break;
+			cells = [next];
+		}
+		texts.push(cells);
+		j++;
+	}
+	const width = texts.reduce((w, cells) => Math.max(w, cells.length), head.length);
+	const table: TableData = {
+		cols: Array.from({ length: width }, () => ({})),
+		rows: texts.map((cells) => ({
+			cells: Array.from({ length: width }, (_, k) => ({ html: pipeCellHtml(cells[k] ?? '') }))
+		}))
+	};
+	if (hrow) table.hrow = true;
+	if (table.rows.length === 0 || !tableFits(table)) return null;
+	return { line: j, table };
 }
 
 /** What one trimmed line's start says it is (offidia's `mdToBlocks` chain, edit-paste.js:104-123);

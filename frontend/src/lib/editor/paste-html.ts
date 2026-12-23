@@ -1,15 +1,16 @@
 // A paste of HTML from another app read as blocks: offidia's `htmlToBlocks` (import-html-blocks.js:104-331)
 // cut to the block types Titus has — headings, lists with nesting, to-dos, quotes, callouts, code with its
-// language, dividers, images, colours — and `readClipboard` from its HTML step on (edit-paste.js:151-160).
-// Titus's own blocks and files are read before this, by the callers (`block-clipboard.ts`, `media/paste.ts`).
-// Out of the port, as out of Titus's model: tables (each row lands as one paragraph of tab-joined cells),
-// math, Notion's export marks, offidia's exports (captions, columns, nested `kids` boxes) and its
-// Notion-palette class names — the holes stand in `TODO.md`.
+// language, dividers, images, tables (D-031), colours — and `readClipboard` from its HTML step on
+// (edit-paste.js:151-160). Titus's own blocks and files are read before this, by the callers (`block-clipboard.ts`,
+// `media/paste.ts`). Out of the port, as out of Titus's model: a table past the limits (each row lands as one
+// paragraph of tab-joined cells), math, Notion's export marks, offidia's exports (captions, columns, nested `kids`
+// boxes) and its Notion-palette class names — the holes stand in `TODO.md`.
 
 import { CODE_LANGS } from './code-lang';
 import { htmlToText, safeHref, sanitizeInline, textToHtml } from './model/sanitize';
 import { validColor } from './model/schema';
-import type { NewBlock } from './model/schema';
+import { tableFits } from './model/table';
+import type { NewBlock, TableData } from './model/schema';
 
 /** offidia's `BLOCK_TAGS` (import-html-blocks.js:2-4): what stands on its own line. */
 const BLOCK_TAGS = new Set([
@@ -235,8 +236,8 @@ function liftColor(inner: string): { html: string; color?: string } {
  * with `DOMParser` into an inert document — a script in it never runs and an image never loads — then
  * walked: block elements start blocks, inline ones join the paragraph being collected, lists nest into
  * `indent`s, a checkbox in a list item turns it into a to-do, a `<pre>` into code, a colour the whole
- * block carries onto the nearest of Titus's colours. Tables land one row per paragraph, cells joined by
- * a tab; math, Notion's marks and offidia's export columns and captions are out.
+ * block carries onto the nearest of Titus's colours. A table is one table block (one past the limits lands one
+ * row per paragraph, cells joined by a tab); math, Notion's marks and offidia's export columns and captions are out.
  */
 export function htmlToBlocks(html: string): NewBlock[] {
 	const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -324,7 +325,7 @@ export function htmlToBlocks(html: string): NewBlock[] {
 				flush(c, 'toggle');
 				return;
 			case 'TABLE':
-				return tableRows(el, c);
+				return tableBlock(el, c);
 			case 'FIGURE': {
 				// a figure of nothing but images: each one an image block (offidia :158-163; its
 				// figcaption is out — Titus's image caption is the block's own text)
@@ -492,35 +493,79 @@ export function htmlToBlocks(html: string): NewBlock[] {
 		emit({ type: 'image', indent: 0, src }, ctx);
 	}
 
-	/** A table as one paragraph per row, its cells joined by a tab (the contract's stand-in for offidia's
-	 * `table` block, :290-323, which Titus's model has no kind for): cell text, nested paragraphs joined
-	 * with breaks; colspan, header rows and cell colours are out. */
-	function tableRows(el: Element, ctx: Ctx): void {
-		const cellHtml = (td: Element): string => {
-			if (!hasBlockInside(td)) return inlineOf(td);
-			const parts: string[] = [];
-			let run: Node[] = [];
-			const push = (): void => {
-				const s = run.length > 0 ? tidyInline(inlineHtmlOf(run)) : '';
-				run = [];
-				if (s !== '') parts.push(s);
-			};
-			for (const n of Array.from(td.childNodes)) {
-				if (n.nodeType === 1 && (isBlockEl(n) || hasBlockInside(n))) {
-					push();
-					const s = cellHtml(n as Element);
-					if (s !== '') parts.push(s);
-				} else {
-					run.push(n);
-				}
-			}
-			push();
-			return parts.join('<br>');
+	/** A table's cell as inline HTML: its text, nested paragraphs (a table nested in it too) joined with breaks. */
+	function cellHtml(td: Element): string {
+		if (!hasBlockInside(td)) return inlineOf(td);
+		const parts: string[] = [];
+		let run: Node[] = [];
+		const push = (): void => {
+			const s = run.length > 0 ? tidyInline(inlineHtmlOf(run)) : '';
+			run = [];
+			if (s !== '') parts.push(s);
 		};
+		for (const n of Array.from(td.childNodes)) {
+			if (n.nodeType === 1 && (isBlockEl(n) || hasBlockInside(n))) {
+				push();
+				const s = cellHtml(n as Element);
+				if (s !== '') parts.push(s);
+			} else {
+				run.push(n);
+			}
+		}
+		push();
+		return parts.join('<br>');
+	}
+
+	/** A table's own rows (`tr` whose nearest table is `el`, a nested table's rows left to its cell) that hold a
+	 * `td` or `th`, each with its cells. */
+	function ownRows(el: Element): Array<{ tr: Element; cells: Element[] }> {
+		const rows: Array<{ tr: Element; cells: Element[] }> = [];
 		for (const tr of Array.from(el.querySelectorAll('tr'))) {
 			if (tr.closest('table') !== el) continue; // a row of a table nested in a cell
 			const cells = Array.from(tr.children).filter((x) => x.tagName === 'TD' || x.tagName === 'TH');
-			if (cells.length === 0) continue;
+			if (cells.length > 0) rows.push({ tr, cells });
+		}
+		return rows;
+	}
+
+	/** A `<table>` as one table block (offidia's `table()`, import-html-blocks.js:290-320): its own rows, each
+	 * `td`/`th` a cell of `cellHtml`, a `colspan` of n adding min(n, 20) - 1 empty cells after it; a cell's colour
+	 * `colorOf(cell) ?? colorOf(tr)`; `hrow` when the first row is all `th` or sits in a `thead`; `hcol` when there
+	 * are two rows or more and every row's first cell is a `th`. The grid is as wide as its widest row after the
+	 * spread, short rows padded with empty cells. A table whose cells hold no text emits nothing; one past
+	 * `tableFits` emits `tableRows`' paragraphs instead. Emitted with no block colour and no widths. */
+	function tableBlock(el: Element, ctx: Ctx): void {
+		const rows = ownRows(el);
+		const grid: TableData['rows'] = rows.map(({ tr, cells }) => {
+			const out: Array<{ html: string; color?: string }> = [];
+			for (const cell of cells) {
+				const one: { html: string; color?: string } = { html: cellHtml(cell) };
+				const color = colorOf(cell) ?? colorOf(tr);
+				if (color !== null) one.color = color;
+				out.push(one);
+				const span = parseInt(cell.getAttribute('colspan') ?? '1', 10);
+				for (let k = 1; k < Math.min(Number.isFinite(span) ? span : 1, 20); k++) out.push({ html: '' });
+			}
+			return { cells: out };
+		});
+		if (grid.every((row) => row.cells.every((cell) => htmlToText(cell.html).trim() === ''))) return;
+		const width = grid.reduce((w, row) => Math.max(w, row.cells.length), 0);
+		for (const row of grid) while (row.cells.length < width) row.cells.push({ html: '' });
+		const table: TableData = { cols: Array.from({ length: width }, () => ({})), rows: grid };
+		const first = rows[0] as { tr: Element; cells: Element[] };
+		const thead = first.tr.closest('thead');
+		if (first.cells.every((x) => x.tagName === 'TH') || (thead !== null && thead.closest('table') === el)) {
+			table.hrow = true;
+		}
+		if (rows.length >= 2 && rows.every((row) => row.cells[0]?.tagName === 'TH')) table.hcol = true;
+		if (!tableFits(table)) return tableRows(el, ctx);
+		emit({ type: 'table', indent: 0, table }, { indent: ctx.indent, color: null });
+	}
+
+	/** A table past the limits (`tableFits`) as one paragraph per row, its cells joined by a tab: cell text, nested
+	 * paragraphs joined with breaks; colspan, header rows and cell colours are out. */
+	function tableRows(el: Element, ctx: Ctx): void {
+		for (const { cells } of ownRows(el)) {
 			const html = cells.map((cell) => cellHtml(cell)).join('\t');
 			if (htmlToText(html).replace(/\t/g, '').trim() === '') continue;
 			emit({ type: 'p', indent: 0, html }, ctx);
