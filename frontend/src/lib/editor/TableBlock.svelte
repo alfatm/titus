@@ -7,8 +7,8 @@
 	on a drag, a right-click opens a cell's menu (`table-menu.ts`); the line on a column's right border resizes it on a
 	drag and fits it to its content on a double-click (the drags: `table-drag.ts`); a change from elsewhere keeps the
 	caret in its cell (`table-focus.ts`). A range of cells (`table-range.svelte.ts`) is painted here and its keys taken
-	by the table's sink; a right-click inside a range of two cells or more opens the range's menu. Read-only: no bars,
-	no handles, no border line, no menus, no range.
+	by the table's sink, with its copy, cut and paste (`table-clip.ts`); a right-click inside a range of two cells or more
+	opens the range's menu. Read-only: no bars, no handles, no border line, no menus, no range.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -18,18 +18,30 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import { toast } from '#lib/ui/toast.svelte';
 	import { blockColor } from './color';
 	import type { PageModel } from './model/page';
 	import type { TableView } from './model/schema';
 	import { cellColor } from './model/table';
 	import type { PageUndo } from './model/undo';
 	import { getEditorNav } from './nav';
+	import { clipTooLarge } from './paste-blocks';
 	import { cellCaret, syncCells } from './table-cell';
 	import type { CellHost } from './table-cell';
+	import { clipGrid, putGrid, writeRange } from './table-clip';
 	import { barDown, drag, fitCol, handleDown, resizeDown } from './table-drag';
 	import { holdCaret, restoreCaret } from './table-focus';
 	import { cellMenu, colMenu, rowMenu } from './table-menu';
-	import { clearRange, range as cellRange, rangeBox, rangeKeydown, rangeMenu, rangePointer } from './table-range.svelte';
+	import {
+		clearBox,
+		clearRange,
+		range as cellRange,
+		rangeBox,
+		rangeKeydown,
+		rangeMenu,
+		rangePointer
+	} from './table-range.svelte';
+	import type { RangeBox } from './table-range.svelte';
 
 	let {
 		model,
@@ -91,6 +103,52 @@
 
 	function onSinkKeydown(event: KeyboardEvent): void {
 		if (sinkEl !== undefined) rangeKeydown(host, sinkEl, event);
+	}
+
+	/** The live grid and the range standing on it, or null when none stands on this table. */
+	function liveBox(): { grid: TableView; b: RangeBox } | null {
+		const grid = model.block(id)?.table;
+		const b = grid === undefined ? null : rangeBox(id, grid);
+		return grid === undefined || b === null ? null : { grid, b };
+	}
+
+	/** The sink's copy while a range stands on this table: the range's box to the clipboard (`writeRange`). */
+	function onSinkCopy(event: ClipboardEvent): void {
+		const live = liveBox();
+		const dt = event.clipboardData;
+		if (live === null || dt === null) return;
+		event.preventDefault();
+		writeRange(dt, live.grid, live.b);
+	}
+
+	/** The sink's cut: the copy, then the range's clear (Delete's step). */
+	function onSinkCut(event: ClipboardEvent): void {
+		const live = liveBox();
+		const dt = event.clipboardData;
+		if (live === null || dt === null) return;
+		event.preventDefault();
+		writeRange(dt, live.grid, live.b);
+		clearBox(host, live.grid, live.b);
+	}
+
+	/** The sink's paste onto the range (offidia's `tselPasteEvent`): the clipboard read loosely as a grid and written
+	 * from the range's top-left cell, one value filling the whole range; past one edit's bytes, refused with a toast. */
+	function onSinkPaste(event: ClipboardEvent): void {
+		const live = liveBox();
+		const dt = event.clipboardData;
+		const anchor = cellRange.anchor;
+		if (live === null || dt === null || anchor === null) return;
+		event.preventDefault();
+		if (clipTooLarge(dt)) {
+			toast(m.toast_paste_too_large());
+			return;
+		}
+		const grid = clipGrid(dt, true);
+		if (grid === null) return;
+		const put = putGrid(host, sinkEl ?? null, [live.b.r0, live.b.c0], grid, live.b, {
+			caret: { id, offset: 0, cell: [anchor[0], anchor[1]] }
+		});
+		if (!put) toast(m.toast_paste_too_large());
 	}
 
 	/** `rangePointer` on the `<table>` while editing; nothing read-only. */
@@ -333,6 +391,9 @@
 			bind:this={sinkEl}
 			onbeforeinput={onSinkBeforeInput}
 			onkeydown={onSinkKeydown}
+			oncopy={onSinkCopy}
+			oncut={onSinkCut}
+			onpaste={onSinkPaste}
 			onblur={onSinkBlur}
 		></textarea>
 	{/if}

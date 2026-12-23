@@ -27,6 +27,7 @@ import * as Y from 'yjs';
 import { byPos, drawKeys, rekeyed } from './order';
 import type { Keyed } from './order';
 import { sanitizeInline } from './sanitize';
+import { applyStringDiff } from './text-diff';
 import { TABLE_MAX_COLS, TABLE_MAX_ROWS, TABLE_MAX_WIDTH, TABLE_MIN_WIDTH, validColor } from './schema';
 import type { TableData, TableView } from './schema';
 
@@ -341,6 +342,19 @@ export class TableEdit {
 			const rowCells = entry instanceof Y.Map ? entry.get('cells') : undefined;
 			const text = rowCells instanceof Y.Map ? rowCells.get(col) : undefined;
 			if (text instanceof Y.Text && text.length > 0) text.delete(0, text.length);
+		}
+	}
+
+	/** Writes each named cell's text to `sanitizeInline(html)` by a character diff (`applyStringDiff`), so text a peer
+	 * types in the same cell survives where the diff leaves it; a cell not made yet, or a row or column not live, is
+	 * skipped (the caller makes crossing cells before its step). */
+	setCells(cells: ReadonlyArray<readonly [row: string, col: string, html: string]>): void {
+		for (const [row, col, html] of cells) {
+			const entry = this.live('rows', row);
+			if (entry === undefined || this.live('cols', col) === undefined) continue;
+			const rowCells = entry.get('cells');
+			const text = rowCells instanceof Y.Map ? rowCells.get(col) : undefined;
+			if (text instanceof Y.Text) applyStringDiff(text, sanitizeInline(html));
 		}
 	}
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { LOCAL, PageModel } from './page';
+import { sanitizeInline } from './sanitize';
 import type { TableData, TableView } from './schema';
 import { cellColor } from './table';
 import { PageUndo } from './undo';
@@ -253,5 +254,33 @@ describe('table structure', () => {
 		a.model.editTable(id, (t) => { result = t.addRow({}); t.setHeader({ hrow: true }); });
 		expect(result).toBe('');
 		expect(grid(a.model, id)).toEqual({ cols: [], rows: [] });
+	});
+
+	// Mutation: a delete-and-insert instead of a diff (the peer's character moves out of the middle); a cell made
+	// inside `setCells` (the crossing would exist after it); the cell HTML not sanitised.
+	it('setCells writes each named cell by a diff, sanitised, and skips a missing or deleted one', () => {
+		const { a, b, id } = setup({ cols: [{}, {}], rows: [{ cells: [{ html: 'ab' }, { html: 'cd' }] }, { cells: [{ html: 'ef' }, { html: 'gh' }] }] });
+		const v = grid(a.model, id);
+		const [r0, r1] = [v.rows[0].id, v.rows[1].id];
+		const [c0, c1] = [v.cols[0].id, v.cols[1].id];
+		// a crossing cell: a row here and a column there, added at once
+		let row = '', col = '';
+		a.model.editTable(id, (t) => { row = t.addRow({}); });
+		b.model.editTable(id, (t) => { col = t.addCol({}); });
+		both(a.doc, b.doc);
+		a.model.editTable(id, (t) => { t.removeRow(r1); });
+		both(a.doc, b.doc);
+		// the peer types inside the first cell while this side rewrites it
+		b.doc.transact(() => cell(b.doc, id, r0, c0).insert(1, 'Z'), LOCAL);
+		const unsafe = '<script>alert(1)</script><b>y</b>';
+		expect(() =>
+			a.model.editTable(id, (t) => t.setCells([[r0, c0, 'abX'], [r0, c1, unsafe], [row, col, 'no'], [r1, c0, 'gone']]))
+		).not.toThrow();
+		expect(cell(a.doc, id, r0, c1).toString()).toBe(sanitizeInline(unsafe));
+		expect(cell(a.doc, id, r0, c1).toString()).not.toContain('script');
+		expect((entries(a.doc, id, 'rows').get(row)!.get('cells') as Y.Map<Y.Text>).has(col)).toBe(false);
+		expect(cell(a.doc, id, r1, c0).toString()).toBe('ef');
+		both(a.doc, b.doc);
+		for (const peer of [a, b]) expect(cell(peer.doc, id, r0, c0).toString()).toBe('aZbX');
 	});
 });

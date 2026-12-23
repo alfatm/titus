@@ -96,9 +96,13 @@ function focusCaret(id: string, focus: CellId): Restore {
 	return { caret: { id, offset: 0, cell: [focus[0], focus[1]] } };
 }
 
-/** One step emptying `cells`, anchored at a caret in `focus` at 0 (offidia's range Delete). */
-function clearStep(host: RangeHost, cells: readonly CellId[], focus: CellId): void {
+/** One step emptying `box`'s cells over `grid`, anchored at a caret in the range's focus cell at 0 (offidia's range
+ * Delete); the box's top-left cell stands for the focus when no range stands on this table. */
+export function clearBox(host: RangeHost, grid: TableView, box: RangeBox): void {
 	const { model, undo, id } = host;
+	const focus: CellId =
+		range.id === id && range.focus !== null ? range.focus : [grid.rows[box.r0].id, grid.cols[box.c0].id];
+	const cells = boxCells(grid, box);
 	undo.structural(focusCaret(id, focus), () => {
 		model.editTable(id, (t) => t.clearCells(cells));
 	});
@@ -145,7 +149,7 @@ export function rangeKeydown(host: RangeHost, sink: HTMLElement, event: Keyboard
 		case 'Delete':
 		case 'Backspace':
 			event.preventDefault();
-			clearStep(host, boxCells(grid, box), focus);
+			clearBox(host, grid, box);
 			return true;
 		case 'Enter':
 			event.preventDefault();
@@ -346,12 +350,12 @@ export function rangePointer(node: HTMLTableElement, host: RangeHost): { destroy
  * there. The range menu's actions read it when they run, not when the menu opened: keys outside the menu still move
  * the range under it, and a peer can delete its rows meanwhile, so the cells seen at the open may no longer be the
  * ones shown selected. */
-function liveRange(host: RangeHost): { cells: CellId[]; focus: CellId } | null {
+function liveRange(host: RangeHost): { grid: TableView; box: RangeBox; cells: CellId[]; focus: CellId } | null {
 	const grid = host.model.block(host.id)?.table;
 	const box = grid === undefined ? null : rangeBox(host.id, grid);
 	const focus = range.focus;
 	if (grid === undefined || box === null || focus === null) return null;
-	return { cells: boxCells(grid, box), focus };
+	return { grid, box, cells: boxCells(grid, box), focus };
 }
 
 /** The right-click menu over a range of two cells or more (offidia's `tselContextMenu`): section
@@ -388,7 +392,7 @@ export function rangeMenu(host: RangeHost, grid: TableView, box: RangeBox): Menu
 			icon: Eraser,
 			action: () => {
 				const live = liveRange(host);
-				if (live !== null) clearStep(host, live.cells, live.focus);
+				if (live !== null) clearBox(host, live.grid, live.box);
 			}
 		},
 		...optionEntries(host, host.id, before)

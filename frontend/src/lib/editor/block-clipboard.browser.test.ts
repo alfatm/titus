@@ -29,7 +29,7 @@ vi.mock('#lib/ui/toast.svelte', async (importOriginal) => {
 
 /** The selection's sink. */
 function sink(): HTMLTextAreaElement {
-	const el = document.querySelector<HTMLTextAreaElement>('.sel-sink');
+	const el = document.querySelector<HTMLTextAreaElement>('.sel-sink:not(.tbl-sink)');
 	if (el === null) throw new Error('no sink');
 	return el;
 }
