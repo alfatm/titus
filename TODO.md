@@ -3,6 +3,12 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/editor/mention-chip.ts:36: Lucide page marks are hidden in mention chips until SVG drawing is implemented.
+- frontend/src/lib/ui/favicon.ts:21: Lucide page marks use the default favicon until SVG favicon drawing is implemented.
+- frontend/src/lib/editor/Title.svelte:53: history's native title tooltip cannot draw SVG page icons, so Lucide marks are omitted.
+- frontend/src/lib/ui/EmojiPicker.browser.test.ts:1: keyboard navigation and persistence across picker remounts are not covered by a browser test.
+- frontend/src/lib/ui/icon-index.ts:10: the lazy index of 2,197 icon loaders is a 390 kB chunk, fetched by the first named icon a page or row draws; a generated name→file manifest could shrink it.
+- frontend/src/lib/ui/EmojiPicker.svelte:150: opening the Icons tab mounts and requests up to 300 separate icon chunks even when most cells are outside the scroll viewport.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts:1: the tests do not exercise pointer exit from the window, cancellation of an edge dwell, or a resize across the breakpoint while a peek is pending.
 - backend/crates/svc/src/members_db_tests.rs:15: the list test does not pin the id tie-break for members whose names fold equally.
 - frontend/src/lib/shell/MembersDialog.browser.test.ts:1: no test holds the members request open to pin the loading text or checks that no request is sent while the dialog is closed.

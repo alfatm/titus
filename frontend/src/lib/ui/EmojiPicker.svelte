@@ -18,11 +18,55 @@
 	import { EMOJI_DATA } from './emoji-data';
 	import type { EmojiCategory } from './emoji-data';
 	import { EMOJI_CATS, recentEmoji, rememberEmoji, searchEmoji } from './emoji';
+	import { COLOR_NAMES } from '#lib/editor/model/schema';
+	import IconMark from './IconMark.svelte';
+	import { iconIndex, iconValue } from './page-icon';
 
-	let { onPick, onRemove }: { onPick: (emoji: string) => void; onRemove?: () => void } = $props();
+	let { onPick, onRemove, icons = false }: { onPick: (emoji: string) => void; onRemove?: () => void; icons?: boolean } = $props();
 
 	let scroll = $state<HTMLDivElement | null>(null);
 	let words = $state('');
+	let tab = $state<'emoji' | 'icons'>('emoji');
+	let active = $state(0);
+	function readColor(): string {
+		try {
+			const color = localStorage.getItem('titus:icon-color') ?? '';
+			return COLOR_NAMES.includes(color) ? color : '';
+		} catch { return ''; }
+	}
+	let color = $state(readColor());
+	/** The icon set, loaded when the *Icons* tab first shows: it stays out of the main bundle. */
+	let iconSet = $state.raw<Awaited<ReturnType<typeof iconIndex>> | null>(null);
+	$effect(() => {
+		if (tab !== 'icons' || iconSet !== null) return;
+		let alive = true;
+		void iconIndex().then((loaded) => { if (alive) iconSet = loaded; });
+		return () => { alive = false; };
+	});
+	const iconHits = $derived(iconSet === null ? [] : iconSet.searchIcons(words, 300));
+	const colorLabels: Record<string, () => string> = {
+		'': m.color_default, gray: m.color_gray, brown: m.color_brown, orange: m.color_orange,
+		yellow: m.color_yellow, green: m.color_green, blue: m.color_blue, purple: m.color_purple,
+		pink: m.color_pink, red: m.color_red
+	};
+
+	function chooseColor(next: string): void {
+		color = next;
+		try { localStorage.setItem('titus:icon-color', next); } catch { /* This tab keeps the choice. */ }
+	}
+
+	function iconKeydown(event: KeyboardEvent): void {
+		if (event.isComposing || event.keyCode === 229 || iconHits.length === 0) return;
+		const delta: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -9, ArrowDown: 9 };
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			onPick(iconValue(iconHits[Math.min(active, iconHits.length - 1)], color));
+		} else if (event.key in delta) {
+			event.preventDefault();
+			active = (Math.min(active, iconHits.length - 1) + delta[event.key] % iconHits.length + iconHits.length) % iconHits.length;
+			scroll?.querySelectorAll('button')[active]?.scrollIntoView({ block: 'nearest' });
+		}
+	}
 
 	const recent = $derived(recentEmoji());
 	const hits = $derived(searchEmoji(words));
@@ -73,6 +117,10 @@
 
 	/** Enter picks the first hit; a composition's Enter belongs to the IME, *No results* answers nothing. */
 	function onFieldKeydown(event: KeyboardEvent): void {
+		if (tab === 'icons') {
+			iconKeydown(event);
+			return;
+		}
 		if (event.isComposing || event.key !== 'Enter') return;
 		event.preventDefault();
 		const first = searchEmoji(words)[0];
@@ -91,11 +139,40 @@
 			placeholder={m.emoji_search_placeholder()}
 			aria-label={m.emoji_search_label()}
 			onkeydown={onFieldKeydown}
+			oninput={() => (active = 0)}
 		/>
 		{#if onRemove !== undefined}
 			<button type="button" class="ep-remove" onclick={onRemove}>{m.emoji_remove()}</button>
 		{/if}
 	</div>
+	{#if icons}
+		<div class="ep-tabs" role="tablist">
+			<button type="button" role="tab" aria-selected={tab === 'emoji'} onclick={() => { tab = 'emoji'; active = 0; }}>{m.picker_tab_emoji()}</button>
+			<button type="button" role="tab" aria-selected={tab === 'icons'} onclick={() => { tab = 'icons'; active = 0; }}>{m.picker_tab_icons()}</button>
+		</div>
+	{/if}
+	{#if tab === 'icons'}
+		<div class="ep-colors" role="radiogroup" aria-label={m.color_section()}>
+			{#each ['', ...COLOR_NAMES] as option (option)}
+				<button type="button" role="radio" aria-label={colorLabels[option]()} aria-checked={color === option}
+					style:color={option === '' ? 'var(--fg)' : `var(--t-${option})`} onclick={() => chooseColor(option)}>●</button>
+			{/each}
+		</div>
+		<div class="ep-scroll" bind:this={scroll}>
+			{#if iconHits.length}
+				<div class="emoji-grid">
+					{#each iconHits as name, index (name)}
+						<button type="button" aria-label={name} class:active={active === index}
+							onkeydown={iconKeydown} onclick={() => onPick(iconValue(name, color))}>
+							<IconMark value={iconValue(name, color)} size={20} />
+						</button>
+					{/each}
+				</div>
+			{:else}
+				<div class="ep-none">{m.emoji_none()}</div>
+			{/if}
+		</div>
+	{:else}
 	<div class="ep-cats" class:hidden={searching}>
 		{#if recent.length > 0}
 			<button type="button" title={m.emoji_recent()} onclick={() => jump('recent')}>🕘</button>
@@ -139,9 +216,28 @@
 			{/each}
 		{/if}
 	</div>
+	{/if}
 </div>
 
 <style>
+	.ep-tabs, .ep-colors {
+		display: flex;
+		gap: 2px;
+		padding: 4px 0;
+	}
+
+	.ep-tabs button, .ep-colors button {
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		padding: 4px 6px;
+		cursor: pointer;
+	}
+
+	.ep-tabs button[aria-selected='true'], .ep-colors button[aria-checked='true'],
+	.emoji-grid button.active {
+		background: var(--press);
+	}
 	/* ---- offidia's icon-cover.css:9-21, the picker's half, at 9 columns of 32px cells ---- */
 	.ep {
 		width: 320px;

@@ -18,6 +18,7 @@
 	import { ChevronDown, FileText } from '@lucide/svelte';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
+	import IconMark from '#lib/ui/IconMark.svelte';
 	import { openRowMenu } from './row-menu';
 
 	/** Rows the section shows (offidia's `SIDE_SHOW_DEFAULT.recent`); the read asks for one more, so
@@ -95,7 +96,7 @@
 			{#each rows as row (row.id)}
 				<div class="tnode" data-id={row.id}>
 					{#if row.icon}
-						<span class="ti">{row.icon}</span>
+						<span class="ti"><IconMark value={row.icon} /></span>
 					{:else}
 						<span class="ti default-icon"><FileText size={16} /></span>
 					{/if}

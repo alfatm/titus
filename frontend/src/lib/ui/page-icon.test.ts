@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { COLOR_NAMES } from '#lib/editor/model/schema';
+import { iconNames, searchIcons } from './icon-index';
+import { iconValue, loadIcon, parseIcon } from './page-icon';
+
+describe('page icon values', () => {
+	it('parses icon spellings with a known colour', () => {
+		// Mutation: accept an upper-case spelling, a colour outside COLOR_NAMES, or an emoji as an icon.
+		expect(parseIcon('icon:file-text')).toEqual({ name: 'file-text', color: '' });
+		expect(parseIcon('icon:file-text:red')).toEqual({ name: 'file-text', color: 'red' });
+		for (const value of ['icon:File-Text', 'icon:file-text:teal', 'icon:', '🙂']) {
+			expect(parseIcon(value)).toBeNull();
+		}
+	});
+
+	it('round trips values within the document limit', () => {
+		// Mutation: include an empty colour suffix or write values longer than 64 bytes.
+		expect(iconValue('file-text', '')).toBe('icon:file-text');
+		expect(parseIcon(iconValue('file-text', 'red'))).toEqual({ name: 'file-text', color: 'red' });
+		const name = iconNames().reduce((a, b) => (a.length >= b.length ? a : b));
+		const color = COLOR_NAMES.reduce((a, b) => (a.length >= b.length ? a : b));
+		expect(new TextEncoder().encode(iconValue(name, color)).length).toBeLessThanOrEqual(64);
+	});
+
+	it('searches word prefixes, featured first, with a limit', () => {
+		// Mutation: drop the featured order, prefix matching or the result limit.
+		expect(searchIcons('', 3)).toEqual(['file-text', 'notebook-pen', 'book-open']);
+		expect(searchIcons('file t', 300)).toContain('file-text');
+		expect(searchIcons('FILE-T', 2)).toHaveLength(2);
+		expect(searchIcons('', 0)).toEqual([]);
+		expect(iconNames()).toEqual([...iconNames()].sort());
+	});
+
+	it('loads a known icon and not an unknown one', async () => {
+		// Mutation: return a component for an unknown icon, or none for a known one.
+		expect(await loadIcon('nope-not-an-icon')).toBeNull();
+		expect(await loadIcon('file-text')).not.toBeNull();
+	});
+});

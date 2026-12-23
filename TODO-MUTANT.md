@@ -4,6 +4,14 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
+- frontend/src/lib/ui/page-icon.test.ts › parses only known icons and colours: accept unknown names, invalid colours or upper-case names.
+- frontend/src/lib/ui/page-icon.test.ts › round trips values within the document limit: add an empty colour suffix or exceed 64 bytes.
+- frontend/src/lib/ui/page-icon.test.ts › searches word prefixes, featured first, with a limit: omit ordering, word-prefix matching or the limit.
+- frontend/src/lib/ui/page-icon.test.ts › does not load unknown names: return a component for an unknown icon.
+- frontend/src/lib/ui/IconMark.browser.test.ts › loads an SVG using the selected text colour: render raw icon text or ignore its colour.
+- frontend/src/lib/ui/IconMark.browser.test.ts › leaves emoji as text and null empty: hide emoji or draw for null.
+- frontend/src/lib/ui/EmojiPicker.browser.test.ts › offers tabs and picks a red icon: hide the icon tab or lose the selected colour.
+- frontend/src/lib/ui/EmojiPicker.browser.test.ts › keeps the emoji-only picker free of tabs: show tabs without the icons prop.
 - frontend/src/lib/shell/sidebar.svelte.test.ts › ignores storage while narrow and restores it on widening: read or write the open flag while narrow, or fail to restore it when wide.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts › waits at the edge and ignores touch: remove or shorten the edge delay, or accept touch.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts › hides after leaving but waits for a menu and resize: hide early or despite an open menu or resize.

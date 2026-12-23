@@ -38,6 +38,7 @@
 	import { openDocument } from '#lib/collab/open-document.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import IconMark from '#lib/ui/IconMark.svelte';
 	import { closeSearch, searchDialog } from './search-dialog.svelte';
 	import { filtersSet, NO_FILTERS, searchInput, shownMoment } from './filters';
 	import type { DateRange, SearchFilters, SearchScope } from './filters';
@@ -407,7 +408,7 @@
 					onmousemove={() => (active = i)}
 					onclick={() => choose(i)}
 				>
-					<span class="ri">{row.icon}{#if !row.icon}<FileText size={16} />{/if}</span>
+					<span class="ri">{#if row.icon}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
 					<div class="rb">
 						{#each row.title as part, j (j)}
 							{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}

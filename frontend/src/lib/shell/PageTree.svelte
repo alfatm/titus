@@ -52,6 +52,7 @@
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { copyText } from '#lib/ui/clipboard';
+	import IconMark from '#lib/ui/IconMark.svelte';
 	import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
 	import { openFilterMenu } from '#lib/ui/menu-filter';
 	import { closeMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
@@ -674,7 +675,7 @@
 					<span class="tw" aria-hidden="true"></span>
 				{/if}
 				{#if row.page.icon}
-					<span class="ti">{row.page.icon}</span>
+					<span class="ti"><IconMark value={row.page.icon} /></span>
 				{:else}
 					<span class="ti default-icon"><FileText size={16} /></span>
 				{/if}
@@ -720,7 +721,7 @@
 	     would land at, and the row stands lit while the drop would land inside it. -->
 	<div class="drag-ghost tree-ghost" style:transform={`translate(${ghost.x}px, ${ghost.y}px)`}>
 		{#if ghost.icon !== null}
-			<span class="ti">{ghost.icon}</span>
+			<span class="ti"><IconMark value={ghost.icon} size={18} /></span>
 		{:else}
 			<span class="ti default-icon"><FileText size={18} /></span>
 		{/if}
