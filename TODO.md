@@ -3,6 +3,9 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/editor/Gutter.svelte:379: sidebar drops wait for `targets()` before claiming the carried blocks; an overlapping move or edit during that wait may change what is finally sent.
+- frontend/src/lib/editor/Gutter.svelte:181: destroying the editor during a handle press does not detach its window listeners or clean up an active drag until a later pointer or Escape event.
+- frontend/src/lib/editor/block-drag.browser.test.ts:1: sidebar target rejection, missing/open targets, pointercancel, leaving a row and actual PageTree highlight styling are not covered by these drag tests.
 - frontend/src/lib/editor/code-highlight.browser.test.ts:1: the live tests do not exercise a real IME composition or a peer edit while composing; the existing observer can rewrite the IME's DOM.
 - frontend/src/lib/editor/Block.svelte:221: no test covers a read-only highlighted code block with history change marks and a trailing newline, including its display-only trailing break.
 - frontend/src/lib/editor/code-highlight.svelte.test.ts:4: most language-specific rules and the HTML tag attribute renderer have no direct test; the tokenizer is ported but their exact classes are not pinned.

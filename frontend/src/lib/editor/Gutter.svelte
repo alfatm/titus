@@ -20,13 +20,14 @@
 	import { GripVertical, Plus } from '@lucide/svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { closeMenu, openMenu } from '#lib/ui/menu-state.svelte';
-	import { afterSubtree, restoreAt } from './block-actions';
+	import { afterSubtree, heads, members, restoreAt } from './block-actions';
 	import { blockMenuEntries } from './block-menu';
 	import { dropTarget, rowAtY } from './gutter';
 	import type { DropRow, RowBox } from './gutter';
 	import type { PageModel } from './model/page';
 	import { htmlToText } from './model/sanitize';
 	import type { PageUndo, Restore } from './model/undo';
+	import { moveBlocks } from './move-to';
 	import type { EditorNav } from './nav';
 	import { findScroller, startRubberBand } from './rubber';
 	import { slashTrigger } from './slash';
@@ -175,8 +176,8 @@
 	}
 
 	/** `⋮⋮` (drag-blocks.js:6-34): the press is prevented, so the caret stays where it was; a release before the
-	 * pointer moved 4px opens the block menu, a press that moved drags the block (and what is nested under it)
-	 * between the rows. Escape — caught here in the capture phase, before the editor's keys — or a pointercancel
+	 * pointer moved 4px opens the block menu, a press that moved drags the covered selection or the block and
+	 * its subtree between rows or onto a sidebar page. Escape — caught before the editor's keys — or a pointercancel
 	 * cancels; every listener goes with the end of the press, however it ends. */
 	function onHandleDown(event: PointerEvent): void {
 		if (event.button !== 0 || shownId === null) return;
@@ -222,8 +223,8 @@
 		window.addEventListener('keydown', key, true);
 	}
 
-	/** The drag in flight, or null. A module-private state object: the ids the handle's block drags (itself and
-	 * its whole subtree), the head's depth, the `Restore` taken at the press, the press's x, the ghost and the
+	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth,
+	 * the `Restore` taken at the press, the press's x, the ghost and the
 	 * line, the last drop target, the rendered rows wearing `data-dragging`, and `next` — the first rendered row
 	 * after the dragged ones — for the in-place check. */
 	interface DragState {
@@ -235,7 +236,9 @@
 		line: HTMLElement;
 		rows: HTMLElement[];
 		next: string | null;
-		target: ReturnType<typeof dropTarget> | null;
+		contiguous: boolean;
+		treeRow: HTMLElement | null;
+		target: ReturnType<typeof dropTarget> | { page: string } | null;
 	}
 	let drag: DragState | null = null;
 
@@ -248,20 +251,28 @@
 		const order = model.blocks();
 		const start = model.index(id);
 		if (start < 0) return;
-		const ids = order.slice(start, model.subtreeEnd(id)).map((b) => b.id);
-		const headIndent = order[start].indent;
+		const sel = nav.selection;
+		const selected = sel !== undefined && sel.active && sel.covered().has(id);
+		const before: Restore = selected ? { selection: [...sel.ids] } : restoreAt({ model, undo, nav }, id);
+		const ids = selected ? members(model, sel.heads()) : order.slice(start, model.subtreeEnd(id)).map((b) => b.id);
+		if (!selected) sel?.clear();
+		const first = model.index(ids[0]);
+		const last = model.index(ids[ids.length - 1]);
+		const contiguous = last - first + 1 === ids.length;
+		const headIndent = order[first].indent;
 		const dragged = new Set(ids);
 		const rows = [...box.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')];
 		const dragRows = rows.filter((row) => dragged.has(row.dataset.id ?? ''));
 		let next: string | null = null;
-		let seen = false;
-		for (const row of rows) {
-			const isDragged = dragged.has(row.dataset.id ?? '');
-			if (seen && !isDragged) {
+		let lastRendered = -1;
+		rows.forEach((row, index) => {
+			if (dragged.has(row.dataset.id ?? '')) lastRendered = index;
+		});
+		for (const row of rows.slice(lastRendered + 1)) {
+			if (!dragged.has(row.dataset.id ?? '')) {
 				next = row.dataset.id || null;
 				break;
 			}
-			if (isDragged) seen = true;
 		}
 		const ghost = document.createElement('div');
 		ghost.className = 'drag-ghost';
@@ -291,24 +302,37 @@
 		drag = {
 			ids,
 			headIndent,
-			before: restoreAt({ model, undo, nav }, id),
+			before,
 			x0,
 			ghost,
 			line,
 			rows: dragRows,
 			next,
+			contiguous,
+			treeRow: null,
 			target: null
 		};
 	}
 
-	/** Every move of the drag: the ghost follows the pointer at its offset, and the drop target and the line are
-	 * recomputed over the rendered rows but the dragged ones (drag-blocks.js:62-171 without the side zones). */
+	/** Every move: the ghost follows the pointer; sidebar rows take precedence over the body drop line. */
 	function dragTo(x: number, y: number): void {
 		const state = drag;
 		const box = blocks;
 		if (state === null || box === null) return;
 		state.ghost.style.left = `${x + 12}px`;
 		state.ghost.style.top = `${y + 8}px`;
+		const hit = document.elementFromPoint(x, y);
+		const treeRow = nav.ops === null ? null : hit?.closest<HTMLElement>('.tnode[data-id]') ?? null;
+		if (state.treeRow !== treeRow) {
+			state.treeRow?.classList.remove('block-drop');
+			state.treeRow = treeRow;
+			treeRow?.classList.add('block-drop');
+		}
+		if (treeRow !== null) {
+			state.target = { page: treeRow.dataset.id ?? '' };
+			state.line.hidden = true;
+			return;
+		}
 		const dragged = new Set(state.ids);
 		const rows: DropRow[] = [];
 		for (const row of box.querySelectorAll<HTMLElement>(':scope > .blk[data-id]')) {
@@ -334,20 +358,31 @@
 	/** The end of the drag (drag-blocks.js:177-201): the ghost, the line, the faint rows and the body state go,
 	 * the gutter unpins; with a target and a drop, one structural step moves the block and its subtree before the
 	 * row below the gap (or to the page's end) at the depth the drag set — opening a closed toggle it landed
-	 * inside — and the caret comes back as it was at the press. A drop where the blocks already stand records
-	 * nothing. */
+	 * inside — and the selection or caret comes back as it was at the press. A contiguous drop in place records
+	 * nothing. A sidebar drop uses the shared cross-page move. */
 	function endDrag(drop: boolean): void {
 		const state = drag;
 		if (state === null) return;
 		drag = null;
 		state.ghost.remove();
 		state.line.remove();
+		state.treeRow?.classList.remove('block-drop');
 		for (const row of state.rows) row.removeAttribute('data-dragging');
 		document.body.classList.remove('block-dragging');
 		pinned = false;
 		const target = drop ? state.target : null;
 		if (target === null) return;
-		if (target.before === state.next && target.indent === state.headIndent) return; // in place
+		if ('page' in target) {
+			const ops = nav.ops;
+			if (ops === null || target.page === nav.pageId) return;
+			const moving = heads(model, state.ids);
+			void ops.targets().then((targets) => {
+				const page = targets.find((one) => one.id === target.page);
+				if (page !== undefined && nav.alive()) return moveBlocks({ model, undo, nav }, moving, page, state.before);
+			}).catch(() => {});
+			return;
+		}
+		if (state.contiguous && target.before === state.next && target.indent === state.headIndent) return; // in place
 		const { ids, headIndent, before } = state;
 		undo.structural(before, () => {
 			model.move(ids, target.before === null ? {} : { before: target.before }, target.indent - headIndent);
@@ -355,7 +390,8 @@
 			const closed = opener !== undefined && (opener.type === 'toggle' || opener.toggle === true) && opener.open !== true;
 			if (closed && target.indent > opener.indent) model.set(opener.id, { open: true });
 		});
-		if (before !== null && 'caret' in before) nav.focus(before.caret.id, before.caret.offset);
+		if (before !== null && 'selection' in before) nav.selection?.select(before.selection, { keepFocus: true });
+		else if (before !== null && 'caret' in before) nav.focus(before.caret.id, before.caret.offset);
 	}
 
 	/** The block menu under the handle (drag-blocks.js:31-34), an ordinary menu over the one block: `restoreAt`
@@ -501,6 +537,13 @@
 
 	:global(.blk[data-dragging]) {
 		opacity: 0.3;
+	}
+
+	:global(.tnode.block-drop),
+	:global(.tnode.tnode.block-drop:hover),
+	:global(.tnode.tnode.block-drop.on) {
+		background: var(--sel);
+		box-shadow: inset 0 0 0 1px var(--accent);
 	}
 
 	:global(body.block-dragging .page),

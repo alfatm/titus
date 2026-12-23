@@ -4,6 +4,13 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
+- frontend/src/lib/editor/block-drag.browser.test.ts › moves non-adjacent selected blocks in order and undo restores their selection: carry only the handled block, reorder heads, or omit the undo selection.
+- frontend/src/lib/editor/block-drag.browser.test.ts › moves only an uncovered block and its subtree and clears the selection: carry the unrelated selection or retain its paint.
+- frontend/src/lib/editor/block-drag.browser.test.ts › records no undo step for a contiguous selection dropped in place: write new positions for an in-place drop.
+- frontend/src/lib/editor/block-drag.browser.test.ts › does not mistake a non-adjacent selection for an in-place drop: ignore gaps in the carried blocks.
+- frontend/src/lib/editor/block-drag.browser.test.ts › drops a selection on a sidebar page after its write succeeds: skip the target write, carry one head, or leave the highlight behind.
+- frontend/src/lib/editor/block-drag.browser.test.ts › keeps every block when the sidebar write fails: delete the source before the target accepts the write.
+- frontend/src/lib/editor/block-drag.browser.test.ts › Escape over a sidebar row cancels and removes its highlight: write on Escape or leave the row highlighted.
 - frontend/src/lib/editor/code-highlight.svelte.test.ts › colours JavaScript tokens in rule order: a keyword, string, number, comment or call classified as plain text.
 - frontend/src/lib/editor/code-highlight.svelte.test.ts › resolves aliases and refuses unknown languages: aliases ignored, unknown names treated as languages, or lookup case kept.
 - frontend/src/lib/editor/code-highlight.svelte.test.ts › escapes token text and leaves a trailing break for the last empty line: raw token markup emitted or the final break omitted.
