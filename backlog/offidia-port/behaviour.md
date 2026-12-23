@@ -66,7 +66,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Delete at end, next is a registered kind | Selects the next block (edit-keys.js:234) | **n/a** |
 | Delete inside code | Browser default (edit-keys.js:227) | **done** — keys.ts:435 |
 | Ctrl/Cmd+Enter in todo | Toggles `checked`, caret kept at its offset, one step (edit-keys.js:68-72) | **done** — keys.ts:221-226 |
-| Ctrl/Cmd+Enter in toggle / toggle heading | `toggleOpen` → one step, caret moved to the **end** of the toggle text (edit-keys.js:70, view-page.js:281) | **partial** — keys.ts:227-232 keeps the caret at its offset |
+| Ctrl/Cmd+Enter in toggle / toggle heading | `toggleOpen` → one step, caret moved to the **end** of the toggle text (edit-keys.js:70, view-page.js:281) | **done** — `onCtrlEnter` flips the fold and takes the caret to the text's end |
 | Ctrl/Cmd+Enter in any other text block | Same as Enter (falls through to `onEnter`) | **done** — keys.ts:233 |
 | Ctrl/Cmd+D | Duplicates block + subtree after the subtree, comments stripped, caret at end of the copy (edit-keys.js:81, edit-block-ops.js:60-65) | **done** — keys.ts:238-247 |
 | Ctrl/Cmd+Shift+↑/↓ | Moves block + subtree past the neighbouring chunk (a column's first block never leaves the column); caret keeps its offset (edit-keys.js:83, edit-block-ops.js:76-95) | **done** — keys.ts:254-277 |
@@ -81,7 +81,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Title: Enter (any modifier) | First block an empty rich block → caret there at 0; else new `p` inserted at the top, caret there (edit-keys.js:99-108) | **done** — Title.svelte:231-266 |
 | Title: ↓ on the title's last visual line | No blocks → as Enter; else caret into the first block's editable at the same x (`focusAtX`) (edit-keys.js:99,109-110) | **partial** — Title.svelte:269-277 needs the caret at the text end (not "last line") and lands at offset 0, not at x |
 | Title typing / newline | `plaintext-only`; newline stored as space; no format toolbar on the title (edit-input.js:18, ui-format-toolbar.js:49) | **done** — Title.svelte:294-301 |
-| Title paste | Plain text, every `\s*\n\s*` collapsed to one space (import-html-blocks.js:343-350) | **partial** — browser plaintext paste, each `\n` → space; whitespace around breaks kept |
+| Title paste | Plain text, every `\s*\n\s*` collapsed to one space (import-html-blocks.js:343-350) | **done** — Title.svelte prevents the default and `insertText`s the plain text with every `\s*\n\s*` run collapsed to one space |
 | Database page title: Enter | Blur (edit-keys.js:98) | **n/a** |
 
 ## 2. Tab / Shift+Tab
@@ -246,7 +246,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Focus | A hidden textarea "sink" holds focus and receives keys and clipboard; its blur to anything else clears the selection (select-blocks.js:45-68) | **done** — an off-screen sink textarea; its blur clears the selection |
 | Esc in text | Selects the caret block (edit-keys.js:93) | **done** |
 | Esc with a selection | Clears it (select-blocks.js:117) | **done** |
-| Enter with a selection | Caret to the end of the focus block; a page-link block opens its page (select-blocks.js:118-127) | **partial** — the caret goes to the end of the focus block; a page-link block does not exist yet |
+| Enter with a selection | Caret to the end of the focus block; a page-link block opens its page (select-blocks.js:118-127) | **done** — the caret goes to the end of the focus block; Enter on a selected page row opens its page (`openHref`) |
 | Backspace / Delete | Deletes all selected ranges (one step); caret to the end of the row above the first selected; the page keeps one empty `p` (select-blocks.js:128,146-161) | **done** — one step; Ctrl+Z reselects |
 | Tab / Shift+Tab | Indent / outdent heads (select-blocks.js:129) | **done** |
 | ↑ / ↓, Shift+↑ / Shift+↓ | Single block above/below; extend from the anchor (select-blocks.js:130-141) | **done** |
@@ -299,7 +299,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Ctrl/Cmd+K with a non-collapsed selection | Opens the link input (edit-keys.js:77); with a collapsed selection Ctrl+K opens page search (events.js:54) | **done** — with a selection the bar stands its address field; a bare caret outside a link leaves the key, and the shell's page search takes Ctrl+K |
 | Ctrl/Cmd+Shift+E | Selected text → inline TeX, or edit the equation (edit-keys.js:75) | **n/a** — no math |
 | Inline colour | One colour per character: nested colour spans lifted out; Default removes; selection kept on the result (ui-color.js:33-56) | **done** — the new colour lifts out of any enclosing one, Default unwraps what the selection touches, and the selection goes back over the same characters |
-| Esc | Hides the toolbar (events.js:67) | **missing** |
+| Esc | Hides the toolbar (events.js:67) | **done** — Escape in a block selects it and the text selection goes with it, and `BlockSelection.select` calls `bar.clear()`; the bar is gone with the selection the same tick (pinned in page-click.browser.test.ts) |
 
 ## 11. Links and mentions
 
@@ -307,7 +307,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 |---|---|---|
 | Ctrl+K or 🔗 with text selected | The toolbar turns into an input "Link URL (leave empty to remove link)", prefilled with the existing href, and an "Apply" button; Enter applies (`safeHref`; empty → unlink), Esc returns to the toolbar with the selection back; a mousedown outside closes it (ui-format-toolbar.js:90-118, events.js:46) | **partial** — the bar turns into its address field, prefilled, with *Apply*; Enter applies (`safeHref`; empty removes, a refused address is answered with a word), Esc puts the field down with the selection back; a mousedown outside does not put the field down |
 | Click on a link in a text block | View mode: opens (`#…` → in-app navigation, else new tab `noopener`). Edit mode: only with Ctrl/Cmd, except page mentions which open on a plain click (import-html-blocks.js:436-443) | **done** — Ctrl/⌘+click opens, a plain click stands the link card under the link whose *Open* opens too, Titus being always editable (D-027); page mentions, which open on a plain click, Titus has none of |
-| Link look | Underline in `--faint`, offset 2px, hover underline `--fg`; cursor text in edit mode (gutter-select.css:20-22) | **partial** — Block.svelte:392-397 has the underline, no hover colour |
+| Link look | Underline in `--faint`, offset 2px, hover underline `--fg`; cursor text in edit mode (gutter-select.css:20-22) | **done** — Block.svelte has the underline, its hover colour `--fg`, and the edit-mode text cursor |
 | `[[` typed, or `@` at line start / after whitespace | Page menu at the caret: section "Link to page", ≤8 pages scored exact > prefix > contains then by last edit, hint = parent path; for `@` also person and "Date" items; with a query, section "New": "New page “q”" ("Create inside this page and link to it"). Closes on query > 40 chars, newline, `@` + space, 3 empty results for `@` (mention-page.js:27-62) | **missing** |
 | Pick a page | Trigger + query replaced by `<a href="#p/ID" data-page>title</a>` (non-editable chip showing the live title and icon) and a space; caret after the space; one step (mention-page.js:69-104, 4-15) | **missing** |
 | Paste a link to a block of this document | Becomes a block mention chip (ui-block-menu.js:98-127) | **missing** |
@@ -354,12 +354,12 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
 | Empty text block | Placeholder shown only while focused, in edit mode; headings show theirs whenever empty (`.editing .txt:empty:focus::before`, `.editing .blk[data-type^=h] .txt:empty::before`, colour `--faint`) (gutter-select.css:19) | **done** — Block.svelte:383-388 (always edit mode) |
-| Placeholder texts | p "Type '/' for commands", h1-3 "Heading 1/2/3", bullet/number "List", todo "To-do", toggle "Toggle", quote "Quote", callout "Type something…" (view-shell.js:5-6) | **partial** — callout reads "Callout content…" (messages/en.json:39) |
+| Placeholder texts | p "Type '/' for commands", h1-3 "Heading 1/2/3", bullet/number "List", todo "To-do", toggle "Toggle", quote "Quote", callout "Type something…" (view-shell.js:5-6) | **done** — the callout reads offidia's "Type something…" ("Введите текст…") |
 | Empty title | "Untitled" placeholder in both modes (main.css:55) | **done** — Title.svelte:366-370 |
 | Image block without a source | Callout-coloured box "🖼 Add an image — click to choose a file", pointer; click opens the file picker (view-page.js:228-233) | **done** — an empty picture offers *Add an image*, whose click opens the file picker |
-| Page with no blocks in edit mode | One empty `p` is added on render (view-page.js:108) | **missing** — PageEditor renders none; only Title Enter/↓ creates one |
+| Page with no blocks in edit mode | One empty `p` is added on render (view-page.js:108) | **not adopted** — two members opening an empty page at once would each add a `p` on render; a click on the empty page area or Enter / ↓ in the title makes the first block |
 | Deleting every block | One empty `p` remains (select-blocks.js:156, edit-block-ops.js:70) | **partial** — Backspace never removes the last block (keys.ts:401); no other delete path yet |
-| Click on the page area below the last block (target is the page itself) | Last block an empty unindented `p` → caret there; else a new `p` appended and focused, one step; not after a rubber-band drag (import-html-blocks.js:432-452, select-blocks.js:436-439) | **missing** |
+| Click on the page area below the last block (target is the page itself) | Last block an empty unindented `p` → caret there; else a new `p` appended and focused, one step; not after a rubber-band drag (import-html-blocks.js:432-452, select-blocks.js:436-439) | **done** — `PageEditor`'s click rule: the page's own area below the rows enters an empty unindented last `p`, else one `undo.structural` step appends a `p` and focuses it; the band's swallowed click never reaches it, and a read-only page answers nothing |
 
 ## 16. View mode vs edit mode
 

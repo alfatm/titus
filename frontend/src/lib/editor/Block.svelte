@@ -857,6 +857,17 @@
 		text-underline-offset: 2px;
 	}
 
+	/* offidia's `.editing .txt a` (gutter-select.css:22): in an editable block the caret answers a link as
+	   text (a click stands the card, D-027); in the read-only preview a click opens it, so no text cursor. */
+	.txt[contenteditable='true'] :global(a) {
+		cursor: text;
+	}
+
+	/* offidia's `.txt a:hover` (gutter-select.css:21): the underline takes the text's own colour. */
+	.txt :global(a:hover) {
+		text-decoration-color: var(--fg);
+	}
+
 	/* The page mention chip (`mention-chip.ts`): a plain unit the click opens (D-027), its text the
 	   page's current title, its icon the `data-icon` the decoration wrote — a page without one keeps
 	   offidia's marker. `:global` because the element arrives from stored HTML, never from this file. */

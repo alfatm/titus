@@ -27,7 +27,9 @@
 	Ctrl+A — and its copy, cut and paste are answered while the off-screen sink holds the focus, and a
 	plain click clears it through the sink's blur. The mouse drags it too (`rubber.ts`): a press on the
 	page's own area draws the rubber band over the rows it crosses, and a text drag that leaves its
-	block selects the spanned rows — both autoscroll near the scroller's edge. Left for lane E1c and
+	block selects the spanned rows — both autoscroll near the scroller's edge. A plain click on the
+	page's own area below the last row opens the page's next block (offidia's `onPageClick`); it never
+	follows a band drag — the band swallows that click. Left for lane E1c and
 	after: the arrows between blocks, the remaining Ctrl chords, inline format keys, auto-replace, block drag.
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
@@ -48,7 +50,7 @@
 	import { isCommandKey, openSelectionCommand } from './block-command';
 	import { insertBlocks, readBlocks, writeBlocks } from './block-clipboard';
 	import { BlockSelection } from './block-select.svelte';
-	import { setCaret } from './caret';
+	import { caretOffset, setCaret } from './caret';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
@@ -58,7 +60,7 @@
 	import type { PageOps } from './page-ops';
 	import { markdownToBlocks, mdLineBlock, mdSplits } from './paste-markdown';
 	import { readPaste } from './paste-html';
-	import { textToHtml } from './model/sanitize';
+	import { htmlToText, textToHtml } from './model/sanitize';
 	import { CAPTIONED } from './model/schema';
 	import type { BlockView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
@@ -374,7 +376,16 @@
 				event.preventDefault();
 				const at = selection.focus;
 				selection.clear();
-				if (at !== null) nav.focus(at, 'end');
+				if (at !== null) {
+					// offidia :118-127 — a selected page row opens its page instead of taking the caret
+					// into it (offidia clicks the row's `.plink`).
+					const v = model.block(at);
+					if (v !== undefined && v.type === 'page' && v.page !== undefined && v.page !== '') {
+						openHref('#p/' + v.page);
+						return true;
+					}
+					nav.focus(at, 'end');
+				}
 				return true;
 			}
 			case 'Backspace':
@@ -598,32 +609,75 @@
 	/** The clicked `<a>` the card stands under; null while the card hides. */
 	let cardLink = $state<HTMLAnchorElement | null>(null);
 
+	/** The caret as the click arrives — the block's or the title's editable holding the focus inside
+	 * this page — or null when none does: the appended block's undo step is anchored there. */
+	function clickAnchor(): Restore | null {
+		const el = document.activeElement;
+		if (!(el instanceof HTMLElement) || !el.isContentEditable) return null;
+		const key = el.getAttribute('data-edit');
+		if (key === null || root === null || !root.contains(el)) return null;
+		return { caret: { id: key, offset: caretOffset(el) } };
+	}
+
 	/** The link rule (D-027): a plain click on an `<a href>` inside a `.txt` of this editor leaves the
 	 * caret where the browser put it and stands the card under the link; a Ctrl/⌘+click — and, in the
 	 * read-only preview, a plain click — is prevented and opens the link at once, no card. A page
 	 * mention chip has no card either: a plain click opens it at once — no caret goes inside a chip,
 	 * which is the reason the card exists for other links. Any other click leaves no card standing (the
-	 * card answers its own clicks and stops them here). */
+	 * card answers its own clicks and stops them here).
+	 *
+	 * A click the link rule leaves alone lands on the page's own area below the rows (offidia's
+	 * `onPageClick`, import-html-blocks.js:432-452): an empty unindented last `p` is entered, anything
+	 * else appends one and focuses it, one step anchored at the caret as it stood. This is also an
+	 * empty page's first block — offidia's `p` on render is not ported (two members would each add
+	 * one). After a rubber band the click never arrives: `rubber.ts` swallows it (select-blocks.js
+	 * :437-440), and a readonly page answers no click. */
 	function onPageClick(event: MouseEvent): void {
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		cardLink = null;
 		const a = target.closest<HTMLAnchorElement>('a[href]');
-		if (a === null || a.closest('.txt') === null) return;
-		const href = a.getAttribute('href') ?? '';
-		if (readonly || event.ctrlKey || event.metaKey) {
-			event.preventDefault();
-			if (href !== '') openHref(href);
+		if (a !== null && a.closest('.txt') !== null) {
+			const href = a.getAttribute('href') ?? '';
+			if (readonly || event.ctrlKey || event.metaKey) {
+				event.preventDefault();
+				if (href !== '') openHref(href);
+				return;
+			}
+			if (event.shiftKey) return; // extending a selection, not asking for the card
+			if (a.hasAttribute('data-page')) {
+				// A plain click on a page mention chip: it opens at once, no card (D-027).
+				event.preventDefault();
+				if (href !== '') openHref(href);
+				return;
+			}
+			cardLink = a;
 			return;
 		}
-		if (event.shiftKey) return; // extending a selection, not asking for the card
-		if (a.hasAttribute('data-page')) {
-			// A plain click on a page mention chip: it opens at once, no card (D-027).
-			event.preventDefault();
-			if (href !== '') openHref(href);
+		// The click below the last block: the page's own area (its padding below the rows), plain.
+		if (
+			readonly ||
+			event.button !== 0 ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.altKey ||
+			event.shiftKey ||
+			(target !== root && target !== blocksEl) ||
+			blocksEl === null ||
+			event.clientY < blocksEl.getBoundingClientRect().bottom
+		)
+			return;
+		const blocks = model.blocks();
+		const last = blocks[blocks.length - 1];
+		if (last !== undefined && last.type === 'p' && last.indent === 0 && htmlToText(last.html ?? '') === '') {
+			nav.focus(last.id, 0);
 			return;
 		}
-		cardLink = a;
+		let newId = '';
+		undo.structural(clickAnchor(), () => {
+			newId = model.insert({}, [{ type: 'p', indent: 0 }])[0] ?? '';
+		});
+		if (newId !== '') nav.focus(newId, 0);
 	}
 </script>
 
