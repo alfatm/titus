@@ -12,7 +12,8 @@
 	typed or pasted is re-synced back out of the model, the caret mapped along; only a format input is a
 	`structural` step of its own, the rest run through `PageUndo.typing`. A change from elsewhere replaces
 	the content and puts the caret after the same character it was after; a change this block made itself
-	never touches its DOM. The checkbox and the toggle marker are `structural` steps too, and record a caret
+	never touches its DOM. These guarantees live in `text-sync.ts`, shared with a table cell.
+	The checkbox and the toggle marker are `structural` steps too, and record a caret
 	only when the caret really sits in this block, and so is the callout icon's emoji pick. The language
 	button opens the language menu (`code-lang.ts`) and the callout icon the emoji picker; the copy and wrap
 	tools (`code-tools.ts`) stand at the top right of a code block, shown on hover and hidden in print. With
@@ -69,8 +70,7 @@
 	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
 	import { afterTextInput, dropZwsp } from './assist';
 	import { insertBlocks, readBlocks, rebaseIndents } from './block-clipboard';
-	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
-	import { highlightCode } from './code-highlight';
+	import { caretInside } from './caret';
 	import { openLangMenu } from './code-lang';
 	import { copyCode, toggleWrap } from './code-tools';
 	import { blockColor } from './color';
@@ -88,16 +88,15 @@
 	import { readPaste } from './paste-html';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { closeMentionIn, mentionTrigger, updateMentionMenu } from './mention';
-	import { decorateMentions, decoratedMentionsHtml } from './mention-chip';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import { LOCAL } from './model/page';
 	import type { BlockData, PageModel } from './model/page';
-	import { htmlToText, sanitizeInline } from './model/sanitize';
+	import { htmlToText } from './model/sanitize';
 	import { CAPTIONED, TEXT_TYPES } from './model/schema';
 	import type { BlockType, BlockView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
-	import { markText } from './text-marks';
+	import { blockTarget, TextSync } from './text-sync';
 	import type { DiffMark } from './model/diff';
 
 	let {
@@ -130,15 +129,11 @@
 	};
 
 	let txt = $state<HTMLDivElement | null>(null);
-	/** The detached parser used to compare the browser's highlighted HTML serialisation. */
-	let inert: Document | undefined;
-	/** The caret of the input currently arriving, taken by its `beforeinput` (offidia's `preInput`). */
-	let pendingBefore: Restore | null = null;
-	/** Whether the transaction now running started from this block's own edit: its DOM already shows it. */
-	let selfEdit = false;
-
 	// The page's nav for this block's keys; asked once, while this component initialises.
 	const nav = getEditorNav();
+	// One component per block: these props do not change while it is mounted.
+	// svelte-ignore state_referenced_locally
+	const sync = new TextSync(blockTarget(model, undo, id), { readonly, pages: () => nav.ops?.pages() });
 
 	/** The block keys (`keys.ts`). A handled keydown arrives `preventDefault`ed; typing and the undo keys
 	 * are untouched. */
@@ -226,49 +221,7 @@
 	 * per element — deliberately not an `$effect`: an effect that reads props re-runs whenever the parent
 	 * updates any prop, and rewriting the editable's content would drop the caret under the user's feet.
 	 * From here on only the `input` handlers and the observer below touch this content. */
-	function firstContent(node: HTMLDivElement): void {
-		const v = model.block(id);
-		if (v === undefined) return;
-		if (v.type === 'code') node.innerHTML = highlightCode(v.text ?? '', v.lang);
-		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) {
-			node.innerHTML = sanitizeInline(v.html ?? '');
-			paintChips(node);
-		}
-		if (readonly && before !== undefined) {
-			// The extra BR displays a final empty code line; it is not a character for the history diff.
-			const trailing = v.type === 'code' && (v.text ?? '').endsWith('\n') ? node.lastChild : null;
-			trailing?.remove();
-			markText(node, before);
-			if (trailing !== null) node.append(trailing);
-		}
-	}
-
-	/** The page mention chips in this block's `.txt`, painted to their pages' current look
-	 * (`mention-chip.ts`): display only — the sanitiser strips everything it writes on store. */
-	function paintChips(node: HTMLElement): void {
-		decorateMentions(node, nav.ops?.pages(), !readonly);
-	}
-
-	/** Replace the editable's content from the model. When the caret sits inside, it is restored after the
-	 * same character it was after (clamped to the new text). */
-	function syncContent(): void {
-		const node = txt;
-		if (node === null) return;
-		const v = model.block(id);
-		if (v === undefined) return; // removed: the list takes the row away
-		const keep = caretInside(node);
-		// A code block is measured in its own text, where a `<br>` the browser left is the `\n` it reads as.
-		const asCode = v.type === 'code';
-		const offset = !keep ? 0 : asCode ? codeCaretOffset(node) : caretOffset(node);
-		const before = asCode ? readCodeText(node) : (node.textContent ?? '');
-		if (v.type === 'code') node.innerHTML = highlightCode(v.text ?? '', v.lang);
-		else if (TEXT_TYPES.has(v.type) || CAPTIONED.has(v.type)) {
-			node.innerHTML = sanitizeInline(v.html ?? '');
-			paintChips(node);
-		}
-		else return; // a type that shows no text
-		if (keep) setCaret(node, mapCaretOffset(before, node.textContent ?? '', offset));
-	}
+	const firstContent = (node: HTMLDivElement): void => sync.fill(node, readonly ? before : undefined);
 
 	// Watch this block for changes made elsewhere, from the moment this component comes into being (not
 	// from the first effect flush, so no change slips through). This component's own edits (`selfEdit`)
@@ -279,12 +232,12 @@
 	// svelte-ignore state_referenced_locally
 	const stopObserve = model.observe((changed, origin) => {
 		if (!changed.has(id)) return;
-		if (origin === LOCAL && selfEdit) return;
+		if (origin === LOCAL && sync.selfEdit) return;
 		// A change from elsewhere moves the text under the menu's `/`, `:` or `[[`/`@`.
 		closeSlashIn(id);
 		closeEmojiIn(id);
 		closeMentionIn(id);
-		syncContent();
+		if (txt !== null) sync.sync(txt);
 	});
 	onDestroy(stopObserve);
 	onDestroy(() => closeSlashIn(id));
@@ -299,74 +252,13 @@
 		onDestroy(
 			ops.watchPages(() => {
 				pagesTick++;
-				if (txt !== null) paintChips(txt);
+				if (txt !== null) sync.paint(txt);
 			})
 		);
 	}
 
-	/** The caret as a model offset: code counts each newline as the character it is stored as. */
-	function caretAt(node: HTMLElement): number {
-		return isCode ? codeCaretOffset(node) : caretOffset(node);
-	}
-
 	function onBeforeInput(event: Event): void {
-		// `historyUndo` / `historyRedo` are the editor's undo keys, routed by PageEditor; no caret to keep.
-		const inputType = (event as InputEvent).inputType;
-		if (inputType === 'historyUndo' || inputType === 'historyRedo') return;
-		if (txt !== null) pendingBefore = { caret: { id, offset: caretAt(txt) } };
-	}
-
-	/**
-	 * Read the editable and hand the whole text to the model, anchored at this keystroke's caret — always,
-	 * an open composition included (offidia's `onInput` syncs the editable before it returns on
-	 * `isComposing`): mid-composition the DOM holds text the model lacks, and a peer's change to this
-	 * block would rewrite that DOM and lose the half-typed word. `compositionend` calls this once more as
-	 * the final read. A format input (`formatBold` and friends) is its own undo step, not a continuation
-	 * of the typing run (offidia ends the run around it, edit-input.js:33-38).
-	 */
-	function applyText(inputType: string): void {
-		const node = txt;
-		if (node === null) return;
-		const next = isCode ? readCodeText(node) : node.innerHTML;
-		const before: Restore = pendingBefore ?? { caret: { id, offset: caretAt(node) } };
-		pendingBefore = null;
-		selfEdit = true;
-		try {
-			if (inputType.startsWith('format')) undo.structural(before, () => model.setText(id, next));
-			else undo.typing(id, next, before);
-		} finally {
-			selfEdit = false;
-		}
-	}
-
-	/**
-	 * After the write: the DOM may still show what the model did not store — an image or styling the
-	 * sanitiser stripped, the lone `<br>` Chrome leaves when the block is emptied. Re-sync from the
-	 * model, the caret mapped along, so the screen never claims text that is not in the model.
-	 */
-	function verifyShown(): void {
-		const node = txt;
-		if (node === null) return;
-		const v = model.block(id);
-		if (v === undefined) return;
-		// A Shift+Enter in a `pre-wrap` editable is a `\n` text node, which the model stores as the `<br>` it
-		// renders as; compared raw, every line break would re-render and strand the caret before it.
-		// A DOM-only U+200B (the caret holder `assist.ts` leaves after an inline element) is never stored,
-		// so it must not count here: compared with it in, every inline markdown keystroke would re-sync.
-		if (isCode) {
-			// Compare the browser's serialisation, not the raw generated HTML (entities can normalise).
-			if (inert === undefined) inert = document.implementation.createHTMLDocument('');
-			const box = inert.createElement('div');
-			box.innerHTML = highlightCode(v.text ?? '', v.lang);
-			if (node.innerHTML !== box.innerHTML) syncContent();
-			return;
-		}
-		const shown = node.innerHTML.replace(/\r\n?|\n/g, '<br>').replace(/\u200b/g, '');
-		// The chip's decoration (`mention-chip.ts`) is display-only: the DOM may differ from the stored
-		// text by exactly what `decorateMentions` writes, so the stored string is decorated the same way
-		// before the comparison — a block holding a chip is not rewritten under the caret every keystroke.
-		const stored = decoratedMentionsHtml(sanitizeInline(v.html ?? ''), nav.ops?.pages(), !readonly);
-		if (shown !== stored) syncContent();
+		if (txt !== null) sync.beforeInput(txt, event as InputEvent);
 	}
 
 	function onInput(event: Event): void {
@@ -375,24 +267,24 @@
 		// also holds the inline markdown's U+200B holder, the holder goes out before the read below
 		// (offidia calls `dropZwsp` first too; mid-composition it must not touch the IME's DOM).
 		if (!input.isComposing) dropZwsp();
-		applyText(input.inputType ?? '');
+		if (txt !== null) sync.write(txt, input.inputType ?? '');
 		// An open slash menu takes every input, a composition's included (offidia edit-input.js:40): it filters
 		// or closes, and no typing assist runs.
 		const slashOpen = updateSlash();
 		if (slashOpen) {
-			if (!input.isComposing) verifyShown();
+			if (!input.isComposing && txt !== null) sync.verify(txt);
 			return;
 		}
 		// A shown emoji menu takes every input the same way (`emoji-menu.ts`).
 		const emojiOpen = updateEmojiMenu(input.isComposing);
 		if (emojiOpen) {
-			if (!input.isComposing) verifyShown();
+			if (!input.isComposing && txt !== null) sync.verify(txt);
 			return;
 		}
 		// A page mention menu takes every input the same way (`mention.ts`), as the slash menu does.
 		const mentionOpen = updateMentionMenu(input.isComposing);
 		if (mentionOpen) {
-			if (!input.isComposing) verifyShown();
+			if (!input.isComposing && txt !== null) sync.verify(txt);
 			return;
 		}
 		// Typed a character into a text block, not mid-composition: the markdown line start and the
@@ -417,14 +309,14 @@
 			}
 		}
 		// Not mid-composition: rewriting the DOM there would disturb the IME. `compositionend` runs the check.
-		if (!input.isComposing) verifyShown();
+		if (!input.isComposing && txt !== null) sync.verify(txt);
 	}
 
 	function onCompositionEnd(): void {
 		// An IME run finalises with the composition: the last read, and the model-vs-DOM check the
 		// `input`s skipped while it was open.
-		applyText('');
-		verifyShown();
+		if (txt !== null) sync.write(txt, '');
+		if (txt !== null) sync.verify(txt);
 	}
 
 	/** A paste carrying Titus's own blocks (lane CP1, `block-clipboard.ts`): they go in as blocks in one
@@ -434,7 +326,7 @@
 	function pasteOwnBlocks(event: ClipboardEvent, blocks: readonly BlockData[]): void {
 		const node = txt;
 		if (node === null) return;
-		const offset = caretAt(node); // the caret before anything changes
+		const offset = sync.caretOffset(node); // the caret before anything changes
 		const empty = view.type === 'p' && (node.textContent ?? '') === '';
 		event.preventDefault();
 		let placed: string[] = [];
@@ -459,7 +351,7 @@
 	/** Hand the block's own-edit flag to `pasteBlocksAt`, whose writes run under the paste's one step
 	 * (`assist.ts`'s `AssistCtx.selfEdit`). */
 	function setSelfEdit(on: boolean): void {
-		selfEdit = on;
+		sync.selfEdit = on;
 	}
 
 	/**
@@ -531,7 +423,7 @@
 		}
 		const node = txt;
 		if (node === null) return;
-		const offset = caretAt(node); // the caret before anything changes
+		const offset = sync.caretOffset(node); // the caret before anything changes
 		const empty = view.type === 'p' && (node.textContent ?? '') === '';
 		const place: FilePlace = empty
 			? { at: { after: id }, indent: view.indent, replace: id }
@@ -545,12 +437,12 @@
 	 * when the step is taken back. */
 	function structural(change: () => void): void {
 		const node = txt;
-		const caret = node !== null && caretInside(node) ? { caret: { id, offset: caretAt(node) } } : null;
-		selfEdit = true;
+		const caret = node !== null && caretInside(node) ? { caret: { id, offset: sync.caretOffset(node) } } : null;
+		sync.selfEdit = true;
 		try {
 			undo.structural(caret, change);
 		} finally {
-			selfEdit = false;
+			sync.selfEdit = false;
 		}
 	}
 
@@ -601,12 +493,12 @@
 	 * sits (`code-tools.ts`); `selfEdit` keeps the observer from rewriting the text under that caret. */
 	function onWrap(): void {
 		const node = txt;
-		const caret: Restore = node !== null && caretInside(node) ? { caret: { id, offset: caretAt(node) } } : null;
-		selfEdit = true;
+		const caret: Restore = node !== null && caretInside(node) ? { caret: { id, offset: sync.caretOffset(node) } } : null;
+		sync.selfEdit = true;
 		try {
 			toggleWrap({ model, undo, nav }, id, caret);
 		} finally {
-			selfEdit = false;
+			sync.selfEdit = false;
 		}
 	}
 

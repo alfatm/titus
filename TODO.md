@@ -8,6 +8,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/page.ts:207: after a repair the losing typist's next Ctrl+Z takes back the step before their typing (usually the row or column they added): their typing step now changes nothing and yjs skips it; the repair could be tracked as their typing instead.
 - frontend/src/lib/editor/model/table.ts:284: duplicating a row or column copies raw width or colour fields, so malformed peer data containing a shared Yjs type there can attempt to integrate that type twice.
 - frontend/src/lib/editor/model/table-cells.svelte.test.ts:1: the cell suite does not cover duplication at row or column limits, copying deleted entries, or malformed peer cell maps.
+- frontend/src/lib/editor/text-sync.browser.test.ts:55: the five prescribed tests do not exercise format-input undo isolation, composition, removed targets, or a non-block TextTarget.
+- frontend/src/lib/editor/caret.ts:193: mapping by string diff cannot distinguish edits at repeated equal characters, so a peer's edit can move the caret to the wrong equal character.
 - frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
 - frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
 - frontend/src/lib/editor/model/table.ts:260: two peers each removing a different row of a two-row table (or column) leave no live row: nothing is lost, the marks undo, but the table view must draw an empty grid and offer a way back.
