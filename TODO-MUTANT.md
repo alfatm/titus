@@ -1,5 +1,9 @@
 # Mutations not yet run
 
+A test's claim that it catches a mutation, written down instead of proved by a run. Lanes add one line per test,
+`- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
+through this list and removes the lines it proves (or moves a survivor to TODO.md).
+
 - frontend/src/lib/editor/model/table.svelte.test.ts › a new table is 3 × 2 with every cell a text of its own, and a given grid is kept: defer cells until typing or omit HTML sanitisation.
 - frontend/src/lib/editor/model/table.svelte.test.ts › two people adding a row at one place both keep it, in one order: omit random position tails.
 - frontend/src/lib/editor/model/table.svelte.test.ts › a new row has a cell under every column, deleted ones too, and its colours map; a new column a cell in every row: addRow or addCol skipping the cells (a missing cell reads empty, and two first typists then each create it, one losing the text) or the colours map (a cell colour on that row silently dropped)
@@ -14,11 +18,10 @@
 - frontend/src/lib/editor/model/table.svelte.test.ts › a table is never converted, to or from: remove the table conversion guard.
 - frontend/src/lib/editor/model/table.svelte.test.ts › rows sharing one key are re-keyed the same way on two clients before placing next to them: omit deterministic rekeying, or rekey twins with random tails (each client then draws different keys).
 - frontend/src/lib/editor/model/table.svelte.test.ts › a table without its rows map reads empty and its changes do nothing: throw on a missing map or change a broken table.
-
-A test's claim that it catches a mutation, written down instead of proved by a run. Lanes add one line per test,
-`- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
-through this list and removes the lines it proves (or moves a survivor to TODO.md).
-
+- backend/crates/seed/src/doc_tests.rs › a_type_titus_has_none_for_is_skipped_and_a_field_it_has_none_for_is_dropped: accept synced blocks, copy unknown fields, or write false flags.
+- backend/crates/seed/src/doc_tests.rs › a_table_is_written_with_its_grid_translated_and_painted: skip translation, shift colour or width columns, omit short-row padding, or write strings instead of texts.
+- backend/crates/seed/src/doc_tests.rs › a_table_whose_rows_are_not_lists_is_an_error: accept a malformed grid as empty.
+- backend/crates/seed/src/seed_db_tests.rs › a_full_run_fills_an_empty_database_with_offidias_demo: skip the six tables or miscount skipped blocks.
 - backend/crates/journal/src/append_in_db_tests.rs › an_edit_in_the_callers_transaction_stands_only_with_its_commit: commit independently or write the version or title outside the caller's transaction.
 - backend/crates/journal/src/append_in_db_tests.rs › append_runs_the_same_statements_in_its_own_transaction: fail to commit or number differently from append_in.
 - backend/crates/pages/src/copy_db_tests.rs › the_subtree_lists_the_standing_pages_parents_first: include a trashed subtree, drop depth ordering, or omit the requested root.

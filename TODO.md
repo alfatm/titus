@@ -1,12 +1,12 @@
 # Holes found and not yet fixed
 
-- frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
-- frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
-- frontend/src/lib/editor/model/table.ts:260: two peers each removing a different row of a two-row table (or column) leave no live row: nothing is lost, the marks undo, but the table view must draw an empty grid and offer a way back.
-
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
+- frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
+- frontend/src/lib/editor/model/table.ts:260: two peers each removing a different row of a two-row table (or column) leave no live row: nothing is lost, the marks undo, but the table view must draw an empty grid and offer a way back.
+- backend/crates/seed/src/doc_tests.rs:249: the table tests do not pin link rewriting, width bounds, malformed individual rows or cells, or the empty-grid minimum column.
 - backend/crates/pages/src/copy_db_tests.rs:34: the subtree test checks the root and trashed refusal, but does not coordinate a concurrent trash between the standing check and walk, so it does not pin their shared snapshot.
 - backend/crates/pages/src/copy.rs:60: `place_copies` trusts `below` to name a previously inserted copy as parent; a malformed caller can insert under an existing unrelated page.
 - frontend/src/lib/editor/mention-chip.ts `chipIcon`: while an icon draws for the first time the chip shows the plain-chip '↗' mark, where offidia's `pgi-pending` holds an empty box the size of the mark; the swap arrives a chunk-fetch later (once per icon per session).
