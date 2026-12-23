@@ -218,7 +218,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/side-sections.svelte.ts:32: Recent reads at most fifty pages (the server's limit), so its "N more" and *Show All* stop at the fiftieth page.
 - frontend/src/lib/shell/side-sections.svelte.ts:245: the section's `⋯` does not stay lit (`aria-expanded`) while its menu is open, as offidia's `sl-menu` does; the head's buttons hide once focus moves into the menu.
 - frontend/src/lib/editor/model/html.ts pageToHtml: a table cell's `data-color` has no style rule in the downloaded file, so the colours a table shows are carried but not seen there.
-- frontend/src/lib/editor/block-clipboard.ts readBlocks: no paste is refused past 1 MiB (D-031's row); a large table pasted from the JSON stalls the provider (`refused`) — the guard belongs in the paste paths of `Block.svelte` and `PageEditor.svelte`.
 - frontend/src/lib/editor/TableBlock.svelte:63: a peer deleting the row or column under the caret takes the cell and the caret with it; D-031's design moves the caret to the neighbouring cell.
 - frontend/src/lib/editor/table-cell.ts:99: every mounted cell of a table is verified (its DOM serialised and compared) on each change of that table, a cost that grows with the table; a change could name the cells it touched.
 - frontend/src/lib/editor/table-cell.ts:128: the corner bar at the column limit still adds the row (or at the row limit the column) and places no caret; it could refuse both.
@@ -230,3 +229,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/PageTree.svelte:219: a *Duplicate* refused for any reason but `copy_too_large` (`not_found`, `page_trashed`: another member trashed the page meanwhile) is only a console trace, as `create`'s failures are: the member clicks and nothing happens.
 - backend/crates/svc/src/pages.rs:354: a width of `NaN` cannot arrive over JSON, so the finiteness check has no test.
 - backend/crates/collab/src/append.rs:301: cell HTML is written as the client sent it, unsanitised, as every block's `html` already is; the editor's `writeTable` sanitises on its own write, and the reader sanitises before the DOM.
+- frontend/src/lib/editor/paste-blocks.ts:29: the size checks see the pasted text or blocks alone, against the limit less a 16 KiB slack; a paste between the two (a few KiB under 1 MiB, plus the joined block's diff, positions and the step's deletions) can still make an update the provider refuses (`refused`), and the page stops saving until reload.
+- frontend/src/lib/editor/paste-blocks.ts:40: the trial inserts the whole paste into a throwaway page, and a foreign paste runs it twice (`pasteForeign`'s check, then `pasteBlocksAt`'s own), so a large table (1000 × 60) builds its Yjs structure two or three times before it lands or is refused.
+- frontend/src/lib/editor/Title.svelte:138: the title's paste is not bounded (out of lane PX1's scope): a one-line text past 1 MiB pasted into the title makes one update the provider refuses.

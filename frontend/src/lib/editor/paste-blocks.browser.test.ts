@@ -11,7 +11,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 
 import '../../app.css';
+import * as m from '#lib/paraglide/messages.js';
 import { caretState, focusAt, setup, shape, type Editor } from './editor-test-utils';
+import type { NewBlock } from './model/schema';
+import { PASTE_MAX_BYTES, pasteTooLarge } from './paste-blocks';
+import { cellKey } from './table-cell';
+
+// A refused paste answers with the toast: the queue stands in as a spy, as in `link.browser.test.ts`;
+// the real module still backs every other export.
+const toastSpy = vi.hoisted(() => vi.fn());
+vi.mock('#lib/ui/toast.svelte', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/ui/toast.svelte')>();
+	return { ...actual, toast: toastSpy };
+});
 
 /** A clipboard holding plain text, as another app’s editor writes it. */
 function textDt(text: string): DataTransfer {
@@ -316,5 +328,151 @@ describe('pasting multi-line text as blocks', () => {
 		]);
 		expect(selected(ed)).toEqual([idOf(ed, 'Solo')]);
 		expect(b).not.toBe('');
+	});
+});
+
+/** A clipboard holding HTML only, as a spreadsheet's copy without its text would. */
+function htmlDt(html: string): DataTransfer {
+	const dt = new DataTransfer();
+	dt.setData('text/html', html);
+	return dt;
+}
+
+/** An HTML table of `rows` × `cols` cells, each holding `cell`. */
+function htmlTable(rows: number, cols: number, cell: string): string {
+	const row = `<tr>${`<td>${cell}</td>`.repeat(cols)}</tr>`;
+	return `<table>${row.repeat(rows)}</table>`;
+}
+
+/** The `data-edit` key of table `id`'s first cell. */
+function firstCell(ed: Editor, id: string): string {
+	const table = ed.model.block(id)?.table;
+	const row = table?.rows[0];
+	const col = table?.cols[0];
+	if (row === undefined || col === undefined) throw new Error(`no cell in ${id}`);
+	return cellKey(id, row.id, col.id);
+}
+
+/** The id of the page's only table. */
+function tableId(ed: Editor): string {
+	const t = ed.model.blocks().find((b) => b.type === 'table');
+	if (t === undefined) throw new Error('no table');
+	return t.id;
+}
+
+describe('a paste ending with a table, and the 1 MiB bound', () => {
+	it('an HTML table pasted into an empty paragraph puts the caret in its first cell', async () => {
+		// Mutation caught: the table branch keeping a null caret (the caret nowhere after the paste).
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		const event = fire(ed.txt(a), htmlDt(htmlTable(2, 2, 'v')));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(ed.model.blocks().map((b) => b.type)).toEqual(['table']);
+		const t = tableId(ed);
+		await vi.waitFor(() => expect(caretState()).toEqual([firstCell(ed, t), 0]));
+	});
+
+	it('Markdown text ending with a pipe table pasted at a text’s end puts the caret in the table’s first cell; with text after the caret it stays at that text', async () => {
+		// Mutation caught: the non-rich tail branch left at null (no caret after the table); every
+		// paste's caret moved into a table (the paragraph made of `cd` losing it).
+		const md = 'x\n\n| a | b |\n|---|---|\n| 1 | 2 |';
+		{
+			let a = '';
+			const ed = setup((model) => {
+				[a] = model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
+			});
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 2);
+			fire(ed.txt(a), textDt(md));
+			await tick();
+			expect(ed.model.blocks().map((b) => [b.type, b.html ?? ''])).toEqual([['p', 'abx'], ['table', '']]);
+			const t = tableId(ed);
+			await vi.waitFor(() => expect(caretState()).toEqual([firstCell(ed, t), 0]));
+		}
+		{
+			let a = '';
+			const ed = setup((model) => {
+				[a] = model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+			});
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 2);
+			fire(ed.txt(a), textDt(md));
+			await tick();
+			expect(ed.model.blocks().map((b) => [b.type, b.html ?? ''])).toEqual([['p', 'abx'], ['table', ''], ['p', 'cd']]);
+			await vi.waitFor(() => expect(caretState()).toEqual([idOf(ed, 'cd'), 0]));
+		}
+	});
+
+	it('a one-line text past 1 MiB is refused whole with a message', async () => {
+		// Mutation caught: no text check (the browser's paste going through: not prevented, no toast); a
+		// check in characters instead of bytes (the two-byte text, under the limit in characters, going
+		// through); `>=` for `>` (a text of exactly the limit refused).
+		toastSpy.mockClear();
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 2);
+		const ascii = fire(ed.txt(a), textDt('a'.repeat(PASTE_MAX_BYTES + 1)));
+		expect(ascii.defaultPrevented).toBe(true);
+		const wide = fire(ed.txt(a), textDt('é'.repeat(PASTE_MAX_BYTES / 2 + 1)));
+		expect(wide.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'abcd', 0]]);
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()], [m.toast_paste_too_large()]]);
+		expect(ed.undo.undo()).toBeUndefined();
+		const exact = fire(ed.txt(a), textDt('é'.repeat(PASTE_MAX_BYTES / 2)));
+		expect(exact.defaultPrevented).toBe(false); // one line within the limit: the browser's paste
+		expect(toastSpy).toHaveBeenCalledTimes(2);
+	});
+
+	it('an HTML table of 1000 × 60 cells refused whole, one of 10 × 3 pasted', { timeout: 60_000 }, async () => {
+		// Mutation caught: the trial skipped for foreign blocks (the huge table placed, no toast); the
+		// check run after the step (the page changed, a step on the undo stack).
+		toastSpy.mockClear();
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		const big = fire(ed.txt(a), htmlDt(htmlTable(1000, 60, 'x'.repeat(20))));
+		expect(big.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', '', 0]]);
+		expect(ed.undo.undo()).toBeUndefined();
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()]]);
+		const small = fire(ed.txt(a), htmlDt(htmlTable(10, 3, 'x'.repeat(20))));
+		expect(small.defaultPrevented).toBe(true);
+		await tick();
+		expect(ed.model.blocks().map((b) => b.type)).toEqual(['table']);
+		const t = tableId(ed);
+		expect(ed.model.block(t)?.table?.rows.length).toBe(10);
+		await vi.waitFor(() => expect(caretState()).toEqual([firstCell(ed, t), 0]));
+		expect(toastSpy).toHaveBeenCalledTimes(1);
+	});
+
+	it('pasteTooLarge answers false for blocks the model refuses and for a small paste', () => {
+		// Mutation caught: an inverted check (the small paste refused); the trial doc measuring nothing
+		// (the paragraph of the limit's size let through); the refused table measured as if placed.
+		const refused: NewBlock = {
+			type: 'table',
+			indent: 0,
+			table: { cols: [{}], rows: Array.from({ length: 1001 }, () => ({ cells: [{ html: 'x'.repeat(2000) }] })) }
+		};
+		expect(pasteTooLarge([refused])).toBe(false);
+		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'one' }])).toBe(false);
+		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'x'.repeat(PASTE_MAX_BYTES) }])).toBe(true);
 	});
 });

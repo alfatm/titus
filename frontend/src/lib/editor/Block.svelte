@@ -86,7 +86,7 @@
 	import type { FilePlace } from './media/insert';
 	import { reducedMotion } from './motion';
 	import { pastedFiles } from './media/paste';
-	import { pasteBlocksAt } from './paste-blocks';
+	import { clipTooLarge, pasteBlocksAt, pasteCaret, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
 	import { readPaste } from './paste-html';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
@@ -328,10 +328,16 @@
 	/** A paste carrying Titus's own blocks (lane CP1, `block-clipboard.ts`): they go in as blocks in one
 	 * `structural` step that restores the caret where it stood — in this empty paragraph's place (it is
 	 * removed in the same step), else right after this block and its subtree, at its indent — and the
-	 * caret ends at the end of the last pasted block that shows an editable. */
+	 * caret ends where `pasteCaret` puts it in the last pasted block that holds one (a text's or a
+	 * code's end, a table's first cell). Blocks past one edit's bytes are refused whole, before the
+	 * step (`pasteTooLarge`). */
 	function pasteOwnBlocks(event: ClipboardEvent, blocks: readonly BlockData[]): void {
 		const node = txt;
 		if (node === null) return;
+		if (pasteTooLarge(rebaseIndents(blocks, view.indent))) {
+			refusePaste(event);
+			return;
+		}
 		const offset = sync.caretOffset(node); // the caret before anything changes
 		const empty = view.type === 'p' && (node.textContent ?? '') === '';
 		event.preventDefault();
@@ -346,12 +352,9 @@
 				placed = insertBlocks(model, id, view.indent, blocks);
 			}
 		});
-		let last = '';
-		for (const one of placed) {
-			const v = model.block(one);
-			if (v !== undefined && (TEXT_TYPES.has(v.type) || v.type === 'code')) last = one;
-		}
-		if (last !== '') nav.focus(last, 'end');
+		let to: { key: string; at: number | 'end' } | null = null;
+		for (const one of placed) to = pasteCaret(model, one) ?? to;
+		if (to !== null) nav.focus(to.key, to.at);
 	}
 
 	/** Hand the block's own-edit flag to `pasteBlocksAt`, whose writes run under the paste's one step
@@ -390,6 +393,10 @@
 		} else {
 			blocks = read.blocks;
 		}
+		if (pasteTooLarge(blocks)) {
+			refusePaste(event);
+			return;
+		}
 		event.preventDefault();
 		const one = blocks[0] as NewBlock;
 		if (blocks.length === 1 && one.type === 'p' && one.color === undefined) {
@@ -415,8 +422,14 @@
 	 * they go in through `insertFiles` — in an empty paragraph's place, else as blocks right after this
 	 * one, at its indent — and the event is prevented. A paste that also carries text is left to the
 	 * plain-text rule below: cells copied from a spreadsheet carry a rendered picture beside their
-	 * text, and the text is what was meant. */
+	 * text, and the text is what was meant. First of all, a clipboard whose plain text is past one
+	 * edit's bytes is refused whole (`clipTooLarge`): every paste of the block, the browser's own among
+	 * them. */
 	function onPaste(event: ClipboardEvent): void {
+		if (clipTooLarge(event.clipboardData)) {
+			refusePaste(event);
+			return;
+		}
 		const own = readBlocks(event.clipboardData);
 		if (own !== null && own.length > 0) {
 			pasteOwnBlocks(event, own);
