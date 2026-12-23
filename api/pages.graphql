@@ -210,7 +210,7 @@ input PageBlocksCreateInput {
 
 "One block as the editor stores it."
 input PageBlockInput {
-    "The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page."
+    "The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, image, file or page."
     type: String!
     "The depth, 0 to 8."
     indent: Int!
@@ -230,6 +230,44 @@ input PageBlockInput {
     page: UUID
     size: Float
     width: Float
+    "A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type."
+    table: PageTableInput
+}
+
+"A simple table's grid, as the editor shows it."
+input PageTableInput {
+    "The first row is a header."
+    hrow: Boolean
+    "The first column is a header."
+    hcol: Boolean
+    "The columns, left to right: at most 60."
+    cols: [PageTableColumnInput!]!
+    "The rows, top to bottom: at most 1000, each with exactly one cell per column."
+    rows: [PageTableRowInput!]!
+}
+
+"One column of a table."
+input PageTableColumnInput {
+    "Its width in px, 60 to 1200; absent means automatic."
+    width: Float
+    "Its colour: one of the block colours."
+    color: String
+}
+
+"One row of a table."
+input PageTableRowInput {
+    "Its colour: one of the block colours."
+    color: String
+    "Its cells, one per column, in the columns' order."
+    cells: [PageTableCellInput!]!
+}
+
+"One cell of a table."
+input PageTableCellInput {
+    "The cell's text as stored: inline HTML."
+    html: String!
+    "Its own colour: one of the block colours."
+    color: String
 }
 
 "What a write of blocks did."

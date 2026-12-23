@@ -872,7 +872,7 @@ async fn blocks_create_refuses_a_trashed_or_missing_page() -> erris::Result<()> 
 /// 0 to 8, a colour it does not have — each answered `block_invalid`, and the journal stands unchanged
 /// each time.
 ///
-/// Mutation this catches: a check dropped (the editor would show a paragraph where a table was sent).
+/// Mutation this catches: a check dropped (the editor would show a paragraph where a column was sent).
 #[tokio::test]
 #[ignore = "database"]
 async fn blocks_create_refuses_a_block_the_editor_cannot_show() -> erris::Result<()> {
@@ -885,7 +885,7 @@ async fn blocks_create_refuses_a_block_the_editor_cannot_show() -> erris::Result
     let id = page.id.0.to_string();
 
     let refusals: Vec<Value> = vec![
-        json!({"type": "table", "indent": 0, "html": "x"}),
+        json!({"type": "column", "indent": 0, "html": "x"}),
         json!({"type": "p", "indent": 9, "html": "x"}),
         json!({"type": "p", "indent": 0, "html": "x", "color": "teal"}),
     ];
@@ -903,6 +903,76 @@ async fn blocks_create_refuses_a_block_the_editor_cannot_show() -> erris::Result
         be::eq!(code_of(&envelope)?.as_str(), "block_invalid", "a block the editor cannot show is refused by name")?;
         let held = edit_count(pool, page.id).await?;
         be::eq!(held, 0, "the refused write stored nothing")?;
+    }
+    Ok(())
+}
+
+/// A table's grid travels: a valid 2 × 2 table is written. A grid the editor could not hold refuses the whole
+/// write — a `table` without its grid, a paragraph carrying one, 61 columns, a row of one cell under two
+/// columns, a column 30 px wide, a cell colour the editor does not have — each answered `block_invalid`, and the
+/// journal stands unchanged each time.
+///
+/// Mutation this catches: a check dropped (an over-limit or ragged grid lands in a page).
+#[tokio::test]
+#[ignore = "database"]
+async fn blocks_create_writes_a_table_and_refuses_a_grid_the_editor_cannot_hold() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Blocks-Table-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let id = page.id.0.to_string();
+
+    let two = json!([{"html": "a"}, {"html": "b", "color": "red_bg"}]);
+    let valid = json!({
+        "type": "table",
+        "indent": 0,
+        "html": "",
+        "table": {
+            "hrow": true,
+            "cols": [{"width": 200.0}, {"color": "blue"}],
+            "rows": [{"cells": two}, {"color": "green", "cells": [{"html": "c"}, {"html": ""}]}],
+        },
+    });
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/blocks/create", Some(token.as_str()), json!({"id": id, "blocks": [valid]}))
+            .await,
+        "the table answers",
+    )?;
+    let data = be::ok!(data_of(&answer), "and what it did")?;
+    be::eq!(data.get("count"), Some(&json!(1)), "the table is written")?;
+    let stored = edit_count(pool, page.id).await?;
+
+    let many: Vec<Value> = (0..61).map(|_| json!({})).collect();
+    let refusals: Vec<Value> = vec![
+        json!({"type": "table", "indent": 0, "html": ""}),
+        json!({"type": "p", "indent": 0, "html": "x", "table": {"cols": [], "rows": []}}),
+        json!({"type": "table", "indent": 0, "html": "", "table": {"cols": many, "rows": []}}),
+        json!({"type": "table", "indent": 0, "html": "", "table": {
+            "cols": [{}, {}],
+            "rows": [{"cells": [{"html": "a"}]}],
+        }}),
+        json!({"type": "table", "indent": 0, "html": "", "table": {"cols": [{"width": 30.0}], "rows": []}}),
+        json!({"type": "table", "indent": 0, "html": "", "table": {
+            "cols": [{}],
+            "rows": [{"cells": [{"html": "a", "color": "teal"}]}],
+        }}),
+    ];
+    for block in refusals {
+        let (_, envelope) = be::ok!(
+            call(
+                &state,
+                "/v1/api/pages/page/blocks/create",
+                Some(token.as_str()),
+                json!({"id": id, "blocks": [block]}),
+            )
+            .await,
+            "the bad grid answers",
+        )?;
+        be::eq!(code_of(&envelope)?.as_str(), "block_invalid", "a grid the editor cannot hold is refused by name")?;
+        let held = edit_count(pool, page.id).await?;
+        be::eq!(held, stored, "the refused write stored nothing")?;
     }
     Ok(())
 }

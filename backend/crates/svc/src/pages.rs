@@ -246,10 +246,10 @@ impl PagesServiceService for Pages {
     }
 }
 
-/// The editor's fifteen block types.
-const BLOCK_TYPES: [&str; 15] = [
-    "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "image",
-    "file", "page",
+/// The editor's sixteen block types.
+const BLOCK_TYPES: [&str; 16] = [
+    "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "table",
+    "image", "file", "page",
 ];
 
 /// The editor's colour names, each with its background twin.
@@ -278,9 +278,9 @@ const BLOCK_COLORS: [&str; 18] = [
 const BLOCK_MAX_INDENT: u8 = 8;
 
 /// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
-/// 0 to 8, its colour if it holds one — naming the block's place in the refusal. The first refusal stops the
-/// walk: nothing is written when one block is one the editor could not show. The fields the block holds ride
-/// in the order of the input type; the author is never one of them.
+/// 0 to 8, its colour if it holds one, the grid a table carries — naming the block's place in the refusal. The
+/// first refusal stops the walk: nothing is written when one block is one the editor could not show. The fields
+/// the block holds ride in the order of the input type; the author is never one of them.
 fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock>, String> {
     let mut blocks: Vec<collab::NewBlock> = Vec::with_capacity(input.len());
     for (place, block) in input.iter().enumerate() {
@@ -308,6 +308,7 @@ fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock>, String> 
             let colour = chosen.unwrap_or_default();
             return Err(format!("block {position}: the editor knows no colour `{colour}`"));
         }
+        let table = table_of(position, block)?;
         let mut fields: Vec<(String, collab::Field)> = Vec::new();
         for (key, value) in
             [("checked", block.checked), ("open", block.open), ("toggle", block.toggle), ("wrap", block.wrap)]
@@ -336,9 +337,81 @@ fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock>, String> 
                 fields.push((key.to_owned(), collab::Field::Number(number)));
             }
         }
-        blocks.push(collab::NewBlock { kind: block.r#type.clone(), indent: depth, html: block.html.clone(), fields });
+        blocks.push(collab::NewBlock {
+            kind: block.r#type.clone(),
+            indent: depth,
+            html: block.html.clone(),
+            fields,
+            table,
+        });
     }
     Ok(blocks)
+}
+
+/// The table a block carries, checked against what the editor keeps (D-031): required for a `table` and refused for
+/// any other type; at most 60 columns and 1000 rows; each row exactly one cell per column; a width finite and from 60
+/// to 1200; every colour one of `BLOCK_COLORS`. Each refusal names the block's place (and the row or column, 1-based).
+fn table_of(position: usize, block: &PageBlockInput) -> Result<Option<collab::NewTable>, String> {
+    /// The most columns and rows a table holds, and a column's narrowest and widest width in px: the editor's
+    /// `TABLE_MAX_COLS`, `TABLE_MAX_ROWS`, `TABLE_MIN_WIDTH` and `TABLE_MAX_WIDTH` (`schema.ts`).
+    const MAX_COLS: usize = 60;
+    const MAX_ROWS: usize = 1000;
+    const MIN_WIDTH: f64 = 60.0;
+    const MAX_WIDTH: f64 = 1200.0;
+
+    /// The colour as given when the editor knows it (or none is given), else the refusal naming it.
+    fn colour_of(position: usize, colour: Option<&String>) -> Result<Option<String>, String> {
+        match colour {
+            Some(name) if !BLOCK_COLORS.contains(&name.as_str()) => {
+                Err(format!("block {position}: the editor knows no colour `{name}`"))
+            }
+            other => Ok(other.cloned()),
+        }
+    }
+
+    let is_table = block.r#type == "table";
+    let grid = match (&block.table, is_table) {
+        (None, false) => return Ok(None),
+        (None, true) => return Err(format!("block {position}: a table carries no grid")),
+        (Some(_), false) => return Err(format!("block {position}: a `{}` carries no table", block.r#type)),
+        (Some(grid), true) => grid,
+    };
+    let columns = grid.cols.len();
+    if columns > MAX_COLS {
+        return Err(format!("block {position}: {columns} columns, past the {MAX_COLS} a table holds"));
+    }
+    let rows = grid.rows.len();
+    if rows > MAX_ROWS {
+        return Err(format!("block {position}: {rows} rows, past the {MAX_ROWS} a table holds"));
+    }
+    let mut cols: Vec<collab::NewColumn> = Vec::with_capacity(columns);
+    for (place, column) in grid.cols.iter().enumerate() {
+        let number = place.saturating_add(1);
+        if let Some(width) = column.width {
+            let fits = width.is_finite() && (MIN_WIDTH..=MAX_WIDTH).contains(&width);
+            if !fits {
+                return Err(format!("block {position}: column {number} is {width} px wide, not 60 to 1200"));
+            }
+        }
+        let color = colour_of(position, column.color.as_ref())?;
+        cols.push(collab::NewColumn { width: column.width, color });
+    }
+    let mut written: Vec<collab::NewRow> = Vec::with_capacity(rows);
+    for (place, row) in grid.rows.iter().enumerate() {
+        let number = place.saturating_add(1);
+        let held = row.cells.len();
+        if held != columns {
+            return Err(format!("block {position}: row {number} holds {held} cells for {columns} columns"));
+        }
+        let color = colour_of(position, row.color.as_ref())?;
+        let mut cells: Vec<collab::NewCell> = Vec::with_capacity(held);
+        for cell in &row.cells {
+            let color = colour_of(position, cell.color.as_ref())?;
+            cells.push(collab::NewCell { html: cell.html.clone(), color });
+        }
+        written.push(collab::NewRow { color, cells });
+    }
+    Ok(Some(collab::NewTable { hrow: grid.hrow == Some(true), hcol: grid.hcol == Some(true), cols, rows: written }))
 }
 
 /// The outcome of a `pages` call, told through the code set one operation declares: the domain refusal

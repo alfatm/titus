@@ -44,7 +44,7 @@ mod wire;
 #[cfg(test)]
 mod wire_tests;
 
-pub use append::{Append, Field, NewBlock, append_update};
+pub use append::{Append, Field, NewBlock, NewCell, NewColumn, NewRow, NewTable, append_update};
 pub use copy::{Copied, CopySpec, copy_update};
 pub use replay::state_at;
 pub use revert::revert_update;

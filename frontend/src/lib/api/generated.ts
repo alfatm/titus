@@ -111,7 +111,7 @@ export interface PageAuthor {
 
 /** One block as the editor stores it. */
 export interface PageBlockInput {
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, image, file or page. */
   type: string
   /** The depth, 0 to 8. */
   indent: number
@@ -131,6 +131,8 @@ export interface PageBlockInput {
   page?: string | null
   size?: number | null
   width?: number | null
+  /** A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type. */
+  table?: PageTableInput | null
 }
 
 /** Blocks to write at the end of a page. */
@@ -241,6 +243,42 @@ export interface PageSetPlaceInput {
   parent_id?: string | null
   /** The sibling to stand behind in the new row; absent means first. It must be a child of the new parent. */
   after_id?: string | null
+}
+
+/** One cell of a table. */
+export interface PageTableCellInput {
+  /** The cell's text as stored: inline HTML. */
+  html: string
+  /** Its own colour: one of the block colours. */
+  color?: string | null
+}
+
+/** One column of a table. */
+export interface PageTableColumnInput {
+  /** Its width in px, 60 to 1200; absent means automatic. */
+  width?: number | null
+  /** Its colour: one of the block colours. */
+  color?: string | null
+}
+
+/** A simple table's grid, as the editor shows it. */
+export interface PageTableInput {
+  /** The first row is a header. */
+  hrow?: boolean | null
+  /** The first column is a header. */
+  hcol?: boolean | null
+  /** The columns, left to right: at most 60. */
+  cols: PageTableColumnInput[]
+  /** The rows, top to bottom: at most 1000, each with exactly one cell per column. */
+  rows: PageTableRowInput[]
+}
+
+/** One row of a table. */
+export interface PageTableRowInput {
+  /** Its colour: one of the block colours. */
+  color?: string | null
+  /** Its cells, one per column, in the columns' order. */
+  cells: PageTableCellInput[]
 }
 
 /** One version: a run of consecutive edits of the page. */
