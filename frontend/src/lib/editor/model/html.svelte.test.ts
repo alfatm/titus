@@ -4,8 +4,8 @@
  * and the standalone document's head. Each test names in a comment the mutation it catches.
  */
 import { describe, expect, it } from 'vitest';
-import { blocksToHtml, pageToHtml } from './html';
-import type { BlockView } from './schema';
+import { blocksToHtml, pageToHtml, tableHtml } from './html';
+import type { BlockView, TableView } from './schema';
 
 describe('the page as HTML', () => {
 	it('escapes a title wearing markup in `<title>` and `<h1>`', () => {
@@ -66,5 +66,30 @@ describe('the page as HTML', () => {
 			true
 		);
 		expect(doc.endsWith('<h1>T</h1></body></html>')).toBe(true);
+	});
+});
+
+describe('a table as HTML', () => {
+	it('writes a table with th for the header row and column and the colour each cell shows', () => {
+		// Catches: header cells written as `td`; the colour precedence reversed (a cell showing its
+		// column's or row's colour over its own); the stored inline HTML escaped; an empty grid writing an
+		// empty `<table>`.
+		const table: TableView = {
+			hrow: true,
+			hcol: true,
+			cols: [{ id: 'c1' }, { id: 'c2', color: 'green' }],
+			rows: [
+				{ id: 'r1', cells: [{ col: 'c1', html: 'a' }, { col: 'c2', html: '<b>b</b>' }] },
+				{ id: 'r2', color: 'red_bg', cells: [{ col: 'c1', html: 'c' }, { col: 'c2', html: 'd', color: 'blue' }] }
+			]
+		};
+		expect(tableHtml(table)).toBe(
+			'<table><tbody><tr><th>a</th><th data-color="green"><b>b</b></th></tr>' +
+				'<tr><th data-color="red_bg">c</th><td data-color="blue">d</td></tr></tbody></table>'
+		);
+		const block: BlockView = { id: 't', type: 'table', pos: 'a', indent: 0, html: '', table };
+		expect(blocksToHtml([block], 'Untitled', () => null)).toBe(tableHtml(table));
+		expect(tableHtml({ cols: [], rows: [] })).toBe('');
+		expect(tableHtml({ cols: [{ id: 'c1' }], rows: [] })).toBe('');
 	});
 });

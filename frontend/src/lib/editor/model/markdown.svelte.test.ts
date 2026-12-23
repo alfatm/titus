@@ -4,8 +4,8 @@
  * Each test names in a comment the mutation it catches.
  */
 import { describe, expect, it } from 'vitest';
-import { inlineMarkdown, markdownFileName, pageToMarkdown } from './markdown';
-import type { BlockView } from './schema';
+import { blocksToMarkdown, inlineMarkdown, markdownFileName, pageToMarkdown } from './markdown';
+import type { BlockView, TableView } from './schema';
 
 describe('the page as Markdown', () => {
 	it('exports a page holding every block type, exactly', () => {
@@ -107,5 +107,43 @@ describe('the page as Markdown', () => {
 		expect(markdownFileName('   ', 'Untitled')).toBe('Untitled');
 		expect(markdownFileName('a\\b:c*d?e"f<g>h|i\u0001j', 'X')).toBe('a-b-c-d-e-f-g-h-i-j');
 		expect(markdownFileName('x'.repeat(120), 'X')).toBe('x'.repeat(100));
+	});
+});
+
+describe('a table as Markdown', () => {
+	/** A table block holding `table`, built by hand. */
+	const tableBlock = (table: TableView): BlockView => ({ id: 't', type: 'table', pos: 'a', indent: 0, html: '', table });
+
+	it('writes a table as a GFM pipe table: the header row first, a pipe escaped, a line break as <br>', () => {
+		// Catches: `|` not escaped (the row splits into three cells); the break written as a newline (the
+		// row ends mid-cell); the header row written twice, once as the header and once as a body row.
+		const table: TableView = {
+			hrow: true,
+			hcol: true,
+			cols: [{ id: 'c1' }, { id: 'c2' }],
+			rows: [
+				{ id: 'r1', cells: [{ col: 'c1', html: 'a' }, { col: 'c2', html: '<b>b</b>' }] },
+				{ id: 'r2', cells: [{ col: 'c1', html: 'c|d' }, { col: 'c2', html: 'e<br>f' }] }
+			]
+		};
+		expect(blocksToMarkdown([tableBlock(table)], 'Untitled', () => null)).toBe(
+			'| a | **b** |\n| --- | --- |\n| c\\|d | e<br>f |'
+		);
+	});
+
+	it('without a header row an empty header line comes first, and an empty grid writes nothing', () => {
+		// Catches: the first body row promoted to the header (`| a | b |` first); an empty grid writing a
+		// bare `|` line or a blank one between the paragraphs.
+		const table: TableView = {
+			cols: [{ id: 'c1' }, { id: 'c2' }],
+			rows: [{ id: 'r1', cells: [{ col: 'c1', html: 'a' }, { col: 'c2', html: 'b' }] }]
+		};
+		expect(blocksToMarkdown([tableBlock(table)], 'Untitled', () => null)).toBe('|   |   |\n| --- | --- |\n| a | b |');
+		const blocks: BlockView[] = [
+			{ id: 'x', type: 'p', pos: 'a', indent: 0, html: 'x' },
+			{ id: 't', type: 'table', pos: 'b', indent: 0, html: '', table: { cols: [], rows: [{ id: 'r1', cells: [] }] } },
+			{ id: 'y', type: 'p', pos: 'c', indent: 0, html: 'y' }
+		];
+		expect(blocksToMarkdown(blocks, 'Untitled', () => null)).toBe('x\n\ny');
 	});
 });

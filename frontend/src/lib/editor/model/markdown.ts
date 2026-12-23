@@ -2,8 +2,9 @@
 // `pageToMarkdown`, `blocksToMarkdown`) for Titus's block types. Offidia's `mdEsc` first asks whether the
 // text survives a Markdown reader and escapes only when it does not; Titus escapes plainly, and the
 // `mdLineEsc` that follows is what keeps a line's start from reading as a heading, a list or a fence.
+// A table is a GFM pipe table (D-031), as offidia's `md` writes it: no header column, colours or widths.
 
-import type { BlockView } from './schema';
+import type { BlockView, TableView } from './schema';
 
 /** What the page's links read: a sub-page block's title by page id, null when unknown. */
 export type PageTitleOf = (id: string) => string | null;
@@ -65,6 +66,21 @@ function exportable(src: string | undefined): boolean {
 	return /^(https?:\/\/|\/)/.test(src ?? '');
 }
 
+/** A table block as a GFM pipe table (offidia's `md`, block-table.js:394-399): the header row first, else an empty
+ * header line of one blank cell per column; then the `---` line; then the other rows. A cell is `inlineMarkdown` of
+ * its HTML with every `|` written `\|` and every line break (`  \n`, and the spaces before it) written `<br>`, so a
+ * row stays one line. Null for an empty grid (no live row or no live column). */
+export function tableMarkdown(table: TableView): string | null {
+	if (table.rows.length === 0 || table.cols.length === 0) return null;
+	const line = (cells: readonly string[]): string => '| ' + cells.join(' | ') + ' |';
+	const rows = table.rows.map((row) =>
+		line(row.cells.map((cell) => inlineMarkdown(cell.html).replace(/\|/g, '\\|').replace(/ *\n/g, '<br>')))
+	);
+	const head = table.hrow ? (rows[0] as string) : line(table.cols.map(() => ' '));
+	const body = table.hrow ? rows.slice(1) : rows;
+	return [head, line(table.cols.map(() => '---')), ...body].join('\n');
+}
+
 /** The block lines of offidia's `blocksToMarkdown`, for Titus's types. Exported for the clipboard
  * (`block-clipboard.ts`), which writes a selection's blocks as Markdown beside its own JSON. */
 export function blocksToMarkdown(blocks: readonly BlockView[], untitled: string, titleOf: PageTitleOf): string {
@@ -124,6 +140,9 @@ export function blocksToMarkdown(blocks: readonly BlockView[], untitled: string,
 				line = pad + `[${name}](/p/${b.page ?? ''})`;
 				break;
 			}
+			case 'table':
+				line = b.table === undefined ? null : tableMarkdown(b.table);
+				break;
 			default:
 				line = pad + mdLineEsc(t); // `p`
 		}

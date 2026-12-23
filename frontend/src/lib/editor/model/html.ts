@@ -2,14 +2,35 @@
 // `blocksToHtml`, ui-more-menu.js:68-112, which names its sub-page in the export too), and
 // `pageToHtml`, which wraps the blocks in a standalone document for *Download as HTML*. A block's
 // inline HTML goes in as stored — the model sanitised it on the way in — and only the code's text,
-// the media addresses and the written titles are escaped.
+// the media addresses and the written titles are escaped. A table (D-031) is a `<table>` with `<th>`
+// for its header cells and the colour a cell shows as `data-color`; its widths are not written.
 
 import type { PageTitleOf } from './markdown';
-import type { BlockView } from './schema';
+import type { BlockView, TableView } from './schema';
+import { cellColor } from './table';
 
 /** What `& < > "` become inside the written HTML. */
 export function escHtml(s: string): string {
 	return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
+}
+
+/** A table block as HTML (offidia's export, export.js:283-286): `<table><tbody>`, one `<tr>` per row, `<th>` for a
+ * cell of the header row (`hrow`, the first row) or the header column (`hcol`, the first column), else `<td>`; a cell
+ * whose `cellColor` is set carries it as `data-color` (escaped); its inline HTML as stored. `''` for an empty grid. */
+export function tableHtml(table: TableView): string {
+	if (table.rows.length === 0 || table.cols.length === 0) return '';
+	let out = '<table><tbody>';
+	table.rows.forEach((row, r) => {
+		out += '<tr>';
+		row.cells.forEach((cell, c) => {
+			const tag = (table.hrow === true && r === 0) || (table.hcol === true && c === 0) ? 'th' : 'td';
+			const color = cellColor(table, r, c);
+			const attr = color === undefined ? '' : ` data-color="${escHtml(color)}"`;
+			out += `<${tag}${attr}>${cell.html}</${tag}>`;
+		});
+		out += '</tr>';
+	});
+	return out + '</tbody></table>';
 }
 
 /** The blocks as HTML: each block one element — the list kinds as `<li>` with one `<ul>`/`<ol>` per
@@ -68,6 +89,9 @@ export function blocksToHtml(blocks: readonly BlockView[], untitled: string, tit
 				out += `<p><a href="#p/${escHtml(b.page ?? '')}">${escHtml(name)}</a></p>`;
 				break;
 			}
+			case 'table':
+				out += b.table === undefined ? '' : tableHtml(b.table);
+				break;
 			default:
 				out += `<p>${html}</p>`;
 		}
@@ -92,7 +116,9 @@ export function pageToHtml(
 		`<style>body{max-width:780px;margin:0 auto;padding:48px 24px;color:#1a1a1a;` +
 		`font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}` +
 		`pre,code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#f4f4f5;border-radius:6px}` +
-		`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}</style>` +
+		`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}` +
+		`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
+		`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}</style>` +
 		`</head><body><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf)}</body></html>`
 	);
 }
