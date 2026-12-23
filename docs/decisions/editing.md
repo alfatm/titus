@@ -459,7 +459,7 @@ else its column's. A table is not turned into another type, nor another type int
 | What happens | What the people see |
 |---|---|
 | Two people add a row, or a column, at the same place | both appear, side by side, in one order everywhere |
-| One adds a row while another adds a column | the cell where they cross is made by the first typing in it; when two people type there before either hears of the other, the tab that learns of it adds its own text after the other's, as an edit nobody's Ctrl+Z takes back |
+| One adds a row while another adds a column | the cell where they cross is made by the first typing in it; when two people type there before either hears of the other, the tab that learns of it adds its own text after the other's, as an edit nobody's Ctrl+Z takes back. Kept for two typists only: with three, or a third typing into the text that lost, the text of the one in the middle can be lost; and the losing typist's next Ctrl+Z takes back the step before their typing (usually the row or column they added), since their typing is now in the winner's text |
 | A row or column deleted while someone types in it | it disappears for both; the typing stays in the page's document, out of sight, and comes back with the deleter's Ctrl+Z |
 | A row or column moved while someone types in it | the typing stays in its cell |
 | Two people type in one cell | merged by character (D-005) |

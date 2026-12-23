@@ -68,10 +68,11 @@ describe('table cells', () => {
 		undo.undo();
 		expect(cell(a.doc, id, row, col)).toBeInstanceOf(Y.Text);
 		expect(cell(a.doc, id, row, col).toString()).toBe('');
+		expect(undo.canUndo()).toBe(false);
 		undo.destroy();
 	});
 
-	// Mutation: omit the repair, snapshot too late, repeat it, or track creation/repair in undo.
+	// Mutation: omit the repair, snapshot too late, or track creation/repair in undo.
 	it("two first inputs into one crossing cell both stay, the dropped one after the winner's", () => {
 		const { a, b, id, row, col } = crossing();
 		const ua = new PageUndo(a.model), ub = new PageUndo(b.model);

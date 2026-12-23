@@ -125,7 +125,9 @@ export function readTable(block: Y.Map<unknown>): TableView {
 	return grid;
 }
 
-/** Copy the live grid without ids, preserving stored cell HTML. */
+/** The grid a copy carries (D-022): `hrow`/`hcol` only when true, each live column's `width`/`color` when set,
+ * each live row's `color` and one cell per live column, `html` as stored (never sanitised here) and its own
+ * `color` when set. */
 export function tableData(view: TableView): TableData {
 	const data: TableData = { cols: [], rows: [] };
 	if (view.hrow) data.hrow = true;
@@ -276,7 +278,9 @@ export class TableEdit {
 		return id;
 	}
 
-	/** Copy a live row just below it, including cells for deleted columns. */
+	/** A copy of the row right below it (before the next live row), under a fresh id: a new `Y.Text` per column
+	 * entry, deleted ones included, holding the source cell's string (`''` when missing), the row's colour and its
+	 * `colors` entries. Its id, or `''` at `TABLE_MAX_ROWS` live rows. */
 	duplicateRow(row: string): string {
 		const pair = maps(this.block);
 		const source = this.live('rows', row);
@@ -301,7 +305,9 @@ export class TableEdit {
 		return id;
 	}
 
-	/** Copy a live column just after it, including cells in deleted rows. */
+	/** A copy of the column right after it: its width and colour, and in every row entry, deleted ones included, a
+	 * new `Y.Text` holding the source cell's string and the source's `colors` entry. Its id, or `''` at
+	 * `TABLE_MAX_COLS` live columns. */
 	duplicateCol(col: string): string {
 		const pair = maps(this.block);
 		const source = this.live('cols', col);
@@ -325,7 +331,8 @@ export class TableEdit {
 		return id;
 	}
 
-	/** Delete existing characters without replacing the shared cell texts. */
+	/** Empties each named cell that exists by deleting its characters (one delete over its whole length), so text a
+	 * peer types at the same moment survives; a missing cell needs nothing. */
 	clearCells(cells: ReadonlyArray<readonly [row: string, col: string]>): void {
 		const pair = maps(this.block);
 		if (pair === undefined) return;

@@ -5,8 +5,8 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
 - frontend/src/lib/editor/model/table-cells.svelte.test.ts › two people typing in one cell merge by character: replace a cell text instead of applying a character diff.
-- frontend/src/lib/editor/model/table-cells.svelte.test.ts › the first input into a crossing cell makes it, and its undo takes the typing, not the cell: skip a missing cell or track its creation in undo.
-- frontend/src/lib/editor/model/table-cells.svelte.test.ts › two first inputs into one crossing cell both stay, the dropped one after the winner's: omit repair, snapshot after the remote change, repeat repair, or track creation or repair in undo.
+- frontend/src/lib/editor/model/table-cells.svelte.test.ts › the first input into a crossing cell makes it, and its undo takes the typing, not the cell: skip a missing cell or track its creation in undo (canUndo stays true after the one undo).
+- frontend/src/lib/editor/model/table-cells.svelte.test.ts › two first inputs into one crossing cell both stay, the dropped one after the winner's: omit repair, snapshot after the remote change, or track creation or repair in undo.
 - frontend/src/lib/editor/model/table-cells.svelte.test.ts › a cell of a deleted row or column takes no typing: allow editing a hidden row or column.
 - frontend/src/lib/editor/model/table-cells.svelte.test.ts › typing runs are per cell, and an undo restores the caret in its cell: use only the block id for typing runs.
 - frontend/src/lib/editor/model/table-cells.svelte.test.ts › duplicating a row or a column copies its cells' text and colours, each cell a text of its own: share cell text, drop colour or width, or place the copy at the end.

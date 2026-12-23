@@ -52,7 +52,9 @@ export const LOCAL: unique symbol = Symbol('titus.local');
  * every change made here, but tracked by no undo manager — the insert was the step. */
 export const UPLOADED: unique symbol = Symbol('titus.uploaded');
 
-/** Crossing-cell creation and repair are sent to peers but never tracked by undo (D-031). */
+/** The origin of the model's own edits to a crossing cell (D-031): its making, just before the first input lands in
+ * it, and the re-adding of text a concurrent making dropped. Sent to the server like every change made here, tracked
+ * by no undo manager (as `UPLOADED`): no Ctrl+Z ever takes a cell away, only the characters typed into it. */
 export const CROSSING: unique symbol = Symbol('titus.crossing');
 
 /** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-021). */
@@ -193,6 +195,9 @@ export class PageModel {
 		this.blocksMap = doc.getMap('blocks');
 		this.titleText = doc.getText('title');
 		this.pageMap = doc.getMap('page');
+		// A crossing cell made here that loses to a peer's concurrent making reads '' once the remote transaction ends,
+		// so its string is taken before each remote transaction and re-added after the winner's text once it is lost.
+		// A cell whose row or table went with it (only an undo of their adding) is let go: nothing would show it.
 		doc.on('beforeTransaction', (tr) => {
 			if (tr.origin === LOCAL || tr.origin === UPLOADED || tr.origin === CROSSING) return;
 			for (const [text, entry] of this.made) entry.seen = text.toString();
@@ -203,7 +208,7 @@ export class PageModel {
 			for (const [text, entry] of this.made) {
 				if (text._item?.deleted !== true) continue;
 				this.made.delete(text);
-				if (entry.seen !== '') lost.push(entry);
+				if (entry.seen !== '' && entry.cells._item?.deleted !== true) lost.push(entry);
 			}
 			if (lost.length === 0) return;
 			doc.transact(() => {
@@ -453,8 +458,13 @@ export class PageModel {
 		return true;
 	}
 
-	/** Make a missing crossing cell in a CROSSING transaction, remembering it for a concurrent-creation repair.
-	 * Returns false for a non-live table, row or column. Call outside an open transaction so its origin is kept. */
+	/**
+	 * Makes the missing cell (`row`, `col`) of the live table `id` — the crossing of a row and a column added at once —
+	 * as an empty `Y.Text`, in a transaction of its own with the `CROSSING` origin, and remembers it: should a peer's
+	 * concurrent making of the same cell win, the text typed here is added after the winner's. Answers whether the
+	 * cell exists now: `false` for a table, row or column that is not live. Call it outside any open transaction —
+	 * inside one, the making joins that transaction and its origin.
+	 */
 	makeCell(id: string, row: string, col: string): boolean {
 		const cells = this.liveCells(id, row, col);
 		if (cells === undefined) return false;
@@ -470,7 +480,8 @@ export class PageModel {
 	/** Make the cell if missing, then apply sanitised HTML as a character diff in one LOCAL transaction.
 	 * The caller must be outside an open transaction when the cell is missing. */
 	setCell(id: string, row: string, col: string, next: string): void {
-		if (!this.makeCell(id, row, col)) return;
+		const exists = this.makeCell(id, row, col);
+		if (!exists) return;
 		this.doc.transact(() => {
 			const text = this.liveCells(id, row, col)?.get(col);
 			if (text instanceof Y.Text) applyStringDiff(text, sanitizeInline(next));

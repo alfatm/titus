@@ -64,7 +64,8 @@ export class PageUndo {
 		this.run(id, before, () => this.model.setText(id, next));
 	}
 
-	/** Type into a table cell, with a typing run of its own. */
+	/** Type into a table's cell: a typing run of its own per cell (its run key is `${id}:${row}:${col}`; block ids
+	 * are UUIDs and the title's key is `title`, so it cannot clash). */
 	typingCell(id: string, row: string, col: string, next: string, before: Restore): void {
 		this.model.makeCell(id, row, col);
 		this.run(`${id}:${row}:${col}`, before, () => this.model.setCell(id, row, col, next));
