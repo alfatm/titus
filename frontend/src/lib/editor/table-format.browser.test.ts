@@ -132,13 +132,16 @@ describe('inline formatting in a table cell', () => {
 			['c', 'd']
 		]);
 		expect(ed.model.block(t)?.html ?? '').toBe('');
+		// The caret leaves for another cell, so only the step's own anchor can bring it back.
+		await focusAt(user, cellEl(ed.container, keyAt(ed.model, t, 1, 0)), 0);
 		await user.keyboard('{Control>}z{/Control}');
 		await vi.waitFor(() => expect(cells(ed.model, t)[0][1]).toBe('abcd'));
 		expect(caretState()).toEqual([key, 1]);
 	});
 
-	it('Ctrl+Shift+S, Ctrl+Shift+X and Ctrl+Shift+H toggle s and mark in a cell, and Ctrl+D stays swallowed', async () => {
-		// Mutation caught: a chord left swallowed; X not mapped to `s`.
+	it('Ctrl+Shift+S, Ctrl+Shift+X and Ctrl+Shift+H toggle s and mark in a cell, and Ctrl+D and Ctrl+Enter are prevented', async () => {
+		// Mutation caught: a chord left swallowed; X not mapped to `s`; the `d` or Enter branch deleted (the chord left
+		// unprevented).
 		const { ed, user, ids } = await page([tableBlock(data([['abcd', 'b'], ['c', 'd']]))]);
 		const [t] = ids;
 		const el = cellEl(ed.container, keyAt(ed.model, t, 0, 0));
@@ -161,6 +164,11 @@ describe('inline formatting in a table cell', () => {
 		await tick();
 		expect(shape(ed.model)).toEqual(before);
 		expect(stored()).toBe('abcd');
+		for (const key of ['d', 'Enter']) {
+			const event = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
+			el.dispatchEvent(event);
+			expect(event.defaultPrevented, key).toBe(true);
+		}
 	});
 
 	it('the format bar stands over a selection in a cell, without Turn into, and its Code and Colour act on the cell', async () => {
@@ -244,7 +252,7 @@ describe('inline formatting in a table cell', () => {
 		expect(made.get(col)).toBeInstanceOf(Y.Text);
 	});
 
-	it("a block's toggle, link and colour still store in the block", async () => {
+	it("a block's Ctrl+E still stores in the block", async () => {
 		// Mutation caught: `textStep` sending a block's write to `setCell`.
 		const { ed, user, ids } = await page([{ type: 'p', html: 'abcd', indent: 0 }]);
 		const [p] = ids;

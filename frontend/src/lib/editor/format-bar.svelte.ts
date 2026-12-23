@@ -1,8 +1,8 @@
 // The format bar over a selection (offidia's ui-format-toolbar.js): when it shows and where it
 // stands (`update` and `place`, offidia's `updateFmt` :43-51 and :84-88), and the actions its
 // buttons run. It stands over a selection in a rich-text block, a caption, or a table cell (D-031);
-// over a cell it has no *Turn into*. `FormatBar.svelte` is the bar itself, mounted once by `PageEditor` unless the editor
-// is readonly. `linkOpen` is the field the link input stands under (offidia's `fmtLink` check, :44):
+// over a cell it has no *Turn into*. `FormatBar.svelte` is the bar itself, mounted once by
+// `PageEditor` unless the editor is readonly. `linkOpen` is the field the link input stands under (offidia's `fmtLink` check, :44):
 // while it does the bar keeps its place over the selection and shows the address field instead of
 // its buttons; `startLink` raises it and `finishLink` / `cancelLink` put it down.
 
@@ -208,9 +208,9 @@ function putBack(el: HTMLElement, from: number, to: number): void {
 
 /**
  * offidia's `startLink` (:90-119): stand the bar's address field over the selection. With a
- * non-collapsed selection in a rich-text or captioned block, or a table cell, of this editor, remember the
- * block (for a cell, its table), the selection's plain-text range and the link around its start (if any); with a collapsed caret inside
- * a link, the link's characters are selected first and the same happens. Nothing otherwise. The bar
+ * non-collapsed selection in a rich-text or captioned block, or a table cell, of this editor,
+ * remember the block (for a cell, its table), the selection's plain-text range and the link around
+ * its start (if any); with a collapsed caret inside a link, the link's characters are selected first and the same happens. Nothing otherwise. The bar
  * stands over the selection as it already stood; `linkOpen` keeps it there (offidia's `fmtLink`).
  */
 export function startLink(host: BarHost): boolean {

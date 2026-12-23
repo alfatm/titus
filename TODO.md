@@ -230,3 +230,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/PageTree.svelte:219: a *Duplicate* refused for any reason but `copy_too_large` (`not_found`, `page_trashed`: another member trashed the page meanwhile) is only a console trace, as `create`'s failures are: the member clicks and nothing happens.
 - backend/crates/svc/src/pages.rs:354: a width of `NaN` cannot arrive over JSON, so the finiteness check has no test.
 - backend/crates/collab/src/append.rs:301: cell HTML is written as the client sent it, unsanitised, as every block's `html` already is; the editor's `writeTable` sanitises on its own write, and the reader sanitises before the DOM.
+- frontend/src/lib/editor/format-bar.svelte.ts:147: the bar hiding over a cell whose row or column another member deleted under the selection has no test.
+- frontend/src/lib/editor/assist.ts:84: `textStep` answering false when the cell's row or column is gone (nothing written, no step) has no test.
