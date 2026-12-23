@@ -1,11 +1,16 @@
 // One table cell's editable (D-031): the cell's `Y.Text` read and written through `TextSync` exactly as a block's
-// text is, one observer per table re-reading the cells a change from elsewhere touched, and the `+` bars.
+// text is, its input running the same menus and typing assists as a block's through `afterInput` (`text-input.ts`),
+// one observer per table re-reading the cells a change from elsewhere touched, and the `+` bars.
 
+import { dropZwsp } from './assist';
 import { caretOffset } from './caret';
+import { closeEmojiIn } from './emoji-menu';
+import { closeMentionIn } from './mention';
 import type { PageModel } from './model/page';
 import type { PageUndo, Restore } from './model/undo';
 import type { EditorNav } from './nav';
 import { cellKeydown } from './table-keys';
+import { afterInput } from './text-input';
 import type { TextTarget } from './text-sync';
 import { TextSync } from './text-sync';
 
@@ -54,10 +59,11 @@ export function cellTarget(model: PageModel, undo: PageUndo, id: string, row: st
  * The Svelte action of a cell editable. Makes `new TextSync(cellTarget(...), { readonly: host.readonly, pages: () =>
  * host.nav.ops?.pages() })` and `fill`s the node. Read-only: nothing more. Otherwise it registers in `host.cells` and
  * listens on the node as `Block.svelte` does on its `.txt`: `beforeinput` → `sync.beforeInput(node, event)`;
- * `input` → `sync.write(node, event.inputType ?? '')`, then `sync.verify(node)` unless `event.isComposing`;
+ * `input` → `dropZwsp()` unless `event.isComposing`, `sync.write(node, event.inputType ?? '')`, then `afterInput`
+ * (`text-input.ts`) as a `cell` — the emoji and mention menus, inline Markdown, auto-replace, then `sync.verify`;
  * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`; `keydown` → `cellKeydown` (`table-keys.ts`). With
  * `host.nav.ops` it repaints the chips on a fresh tree answer (`ops.watchPages(() => sync.paint(node))`). `destroy`
- * undoes all of it.
+ * undoes all of it and closes a menu listening in this cell (`closeEmojiIn`, `closeMentionIn` with its key).
  */
 export function tableCell(node: HTMLElement, params: { host: CellHost; row: string; col: string }): { destroy(): void } {
 	const { host, row, col } = params;
@@ -71,8 +77,16 @@ export function tableCell(node: HTMLElement, params: { host: CellHost; row: stri
 	const onBeforeInput = (event: Event): void => sync.beforeInput(node, event as InputEvent);
 	const onInput = (event: Event): void => {
 		const input = event as InputEvent;
+		// The inline markdown's U+200B holder goes out before the read, as in a block (mid-composition the DOM is
+		// the IME's).
+		if (!input.isComposing) dropZwsp();
 		sync.write(node, input.inputType ?? '');
-		if (!input.isComposing) sync.verify(node);
+		afterInput(
+			{ model: host.model, undo: host.undo, nav: host.nav, id: host.id, el: node, cell: [row, col] },
+			sync,
+			input,
+			'cell'
+		);
 	};
 	const onCompositionEnd = (): void => {
 		sync.write(node, '');
@@ -95,6 +109,9 @@ export function tableCell(node: HTMLElement, params: { host: CellHost; row: stri
 			node.removeEventListener('compositionend', onCompositionEnd);
 			node.removeEventListener('keydown', onKeydown);
 			stopPages?.();
+			const key = cellKey(host.id, row, col);
+			closeEmojiIn(key);
+			closeMentionIn(key);
 		}
 	};
 }
@@ -102,11 +119,18 @@ export function tableCell(node: HTMLElement, params: { host: CellHost; row: stri
 /** After any change to the table: each mounted cell runs `sync.verify(node)` — it re-reads its text, the caret kept
  * after the same character, only when its DOM shows other than what is stored. A cell whose own write is running
  * (`sync.selfEdit`) is skipped whatever the origin: its first keystroke into a crossing cell runs a `CROSSING` making
- * before its `LOCAL` write, and a re-read between the two would drop the keystroke from the DOM and the caret to 0. */
+ * before its `LOCAL` write, and a re-read between the two would drop the keystroke from the DOM and the caret to 0.
+ * A cell it re-read closes the emoji or mention menu listening in it (`closeEmojiIn`, `closeMentionIn` with the
+ * cell's `data-edit` key): the offset the menu holds may no longer point at its trigger. A change to another cell
+ * of the table leaves that menu open. */
 export function syncCells(host: CellHost): void {
 	for (const [node, sync] of host.cells) {
 		if (sync.selfEdit) continue;
-		sync.verify(node);
+		const rewrote = sync.verify(node);
+		if (!rewrote) continue;
+		const key = node.dataset.edit ?? '';
+		closeEmojiIn(key);
+		closeMentionIn(key);
 	}
 }
 

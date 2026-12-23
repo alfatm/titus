@@ -241,3 +241,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/table-drag.ts:252: the bar steps are the last row's height and the last column's width at the press, so a table with uneven rows or columns grows by a different count than the rows the pointer passed.
 - frontend/src/lib/editor/TableBlock.svelte:148: the border line stands outside `.tbl-scroll`; on a wide table scrolled sideways a column's border outside the visible part can still show its line at the wrap's edge.
 - frontend/src/lib/editor/table-drag.ts:115: the drags have no keyboard counterpart (move, resize, fit, add or remove several); the menus cover move and insert one at a time.
+- frontend/src/lib/editor/assist.ts:285: `inlineMarkdown`, `replaceTyped` (:369) and `toggleInline` (:460) returning at once when the cell's row or column is gone (no caret placed, no `lastAuto`) have no test.
+- frontend/src/lib/editor/table-cell.ts:113: a cell unmounted (its row or column deleted) while the emoji or mention menu listens in it closes the menu; no test.
+- frontend/src/lib/editor/LinkCard.svelte:81: the card's *Edit* over a link in a table cell has no test (Ctrl+K in a cell has).
+- frontend/src/lib/editor/text-input.ts:36: the emoji and mention menus refilling mid-composition in a table cell have no test (a block's have).
+- backlog/offidia-port/behaviour.md:311: the `[[` / `@` and *Pick a page* rows still read **missing** although the inline page chip and its menu stand; their status wants a rewrite (people, dates and *New page* are still missing).

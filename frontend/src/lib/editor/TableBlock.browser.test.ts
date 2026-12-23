@@ -338,29 +338,16 @@ describe('around the cells', () => {
 		expect(container.querySelectorAll('.tbl-add').length).toBe(0);
 	});
 
-	it('a plain click on a link in a cell stands no card', async () => {
-		// Mutation caught: the card standing over a cell.
-		let p = '';
-		let t = '';
-		const ed = setup((model) => {
-			[p, t] = model.insert({}, [
-				{ type: 'p', html: 'a<a href="https://x.y">link</a>b', indent: 0 },
-				{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: '<a href="https://x.y">link</a>' }] }] } }
-			]);
-		});
-		const user = userEvent.setup();
-		await tick();
+	it('a plain click on a link in a cell stands the card, whose Remove unwraps the link in that cell', async () => {
+		// Mutation caught: the card's *Remove* writing the table block's text.
+		const { ed, user, t } = await tablePage({ cols: [{}], rows: [{ cells: [{ html: '<a href="https://x.y">x</a>' }] }] });
 		const card = (): Element | null => document.querySelector('[data-card="link"]');
-		// The same click on a block's link stands the card: this mount draws one.
-		await user.click(ed.txt(p).querySelector('a') as HTMLElement);
-		await expect.poll(card).not.toBeNull();
-		await user.keyboard('{Escape}');
-		await expect.poll(card).toBeNull();
 		const { rows, cols } = grid(ed.model, t);
 		const link = cellEl(ed.container, cellKey(t, rows[0].id, cols[0].id)).querySelector('a') as HTMLElement;
 		await user.click(link);
-		await tick();
-		await new Promise((resolve) => setTimeout(resolve, 100));
-		expect(card()).toBeNull();
+		await expect.poll(card).not.toBeNull();
+		await user.click(document.querySelector('[data-link="remove"]') as HTMLElement);
+		await expect.poll(() => ed.model.cell(t, rows[0].id, cols[0].id)).toBe('x');
+		expect(ed.model.block(t)?.html ?? '').toBe('');
 	});
 });

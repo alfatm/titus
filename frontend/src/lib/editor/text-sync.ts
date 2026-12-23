@@ -103,11 +103,12 @@ export class TextSync {
 	/**
 	 * After the write: the DOM may still show what the model did not store — an image or styling the sanitiser
 	 * stripped, the lone `<br>` Chrome leaves when the text is emptied. Re-sync from the model, the caret mapped along,
-	 * so the screen never claims text that is not in the model.
+	 * so the screen never claims text that is not in the model. True when it re-read the editable from the model
+	 * (it called `sync`), false otherwise.
 	 */
-	verify(node: HTMLElement): void {
+	verify(node: HTMLElement): boolean {
 		const v = this.target.shown();
-		if (v === undefined) return;
+		if (v === undefined) return false;
 		// A Shift+Enter in a `pre-wrap` editable is a `\n` text node, which the model stores as the `<br>` it
 		// renders as; compared raw, every line break would re-render and strand the caret before it.
 		// A DOM-only U+200B (the caret holder `assist.ts` leaves after an inline element) is never stored,
@@ -117,8 +118,9 @@ export class TextSync {
 			if (this.inert === undefined) this.inert = document.implementation.createHTMLDocument('');
 			const box = this.inert.createElement('div');
 			box.innerHTML = highlightCode(v.text ?? '', v.lang);
-			if (node.innerHTML !== box.innerHTML) this.sync(node);
-			return;
+			if (node.innerHTML === box.innerHTML) return false;
+			this.sync(node);
+			return true;
 		}
 		const shown = node.innerHTML.replace(/\r\n?|\n/g, '<br>').replace(/\u200b/g, '');
 		// The chip's decoration is display-only; compare against the stored string decorated the same way.
@@ -127,7 +129,9 @@ export class TextSync {
 			this.opts.pages(),
 			!this.opts.readonly
 		);
-		if (shown !== stored) this.sync(node);
+		if (shown === stored) return false;
+		this.sync(node);
+		return true;
 	}
 
 	/** Replace the editable's content from the model. When the caret sits inside, it is restored after the same

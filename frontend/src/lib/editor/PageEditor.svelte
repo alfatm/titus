@@ -709,8 +709,6 @@
 				if (href !== '') openHref(href);
 				return;
 			}
-			// A link in a table cell stands no card: its *Remove* writes the block's own text, not the cell's.
-			if (a.closest('.tbl') !== null) return;
 			cardLink = a;
 			return;
 		}
