@@ -260,3 +260,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/table-cell.ts:166: the read-only fill marks a changed cell's characters by `markText`, as a block's; a cell the version emptied, or one that only changed its inline marks (same text), reads as changed by its `c-chg` bar alone, no characters marked; no test of either.
 - frontend/src/lib/shell/Shell.svelte:232: Ctrl+Alt+N on a narrow window closes the sidebar first; no test pins it (the client tests run at jsdom's width, where `sidebar.narrow` is false).
 - frontend/src/lib/shell/Shell.svelte:96: the new window's `left` / `top` (32px down and right of this one) and the address dropping a block's hash have no test; jsdom's `screenX` and `location.hash` are 0 and empty.
+- frontend/src/lib/collab/title-select.ts:9: a request whose navigation is cancelled (the leave confirm declined) stands for up to 30 s; opening that page by hand within them selects its title.

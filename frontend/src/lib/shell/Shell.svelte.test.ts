@@ -413,3 +413,36 @@ describe('Shell topbar star', () => {
 		expect(container.querySelector('[data-page-favorite]')).toBeNull();
 	});
 });
+
+describe('Shell scroll box', () => {
+	afterEach(() => {
+		cleanup();
+	});
+
+	it('opening another page puts the scroll box back at its top', async () => {
+		// Mutations caught: the reset missing (a page opened from far down a long one opens half way down);
+		// the reset run on the first mount only, or on every change of the route's state, not of the page.
+		const state = await appPage();
+		state.params = { id: 'a' };
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/favorites')) return envelope({ data: [] });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		const scroller = container.querySelector<HTMLElement>('.scroller');
+		if (scroller === null) throw new Error('no scroll box');
+		// jsdom keeps no scroll position: a setter of the element's own records what the shell writes.
+		const spy = vi.fn();
+		Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => 300, set: spy });
+
+		state.params = { id: 'b' };
+		await tick();
+		expect(spy).toHaveBeenCalledWith(0);
+
+		spy.mockClear();
+		state.params = { id: 'b' };
+		await tick();
+		expect(spy).not.toHaveBeenCalled();
+	});
+});

@@ -20,6 +20,7 @@ import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
 import { anyUnsaved, onAskAgain, signedInAgain } from '#lib/session/unsaved';
 import { openDocument } from './open-document.svelte';
 import { openTitle } from './open-title.svelte';
+import { requestTitleSelect, takeTitleSelect } from './title-select';
 import LivePageView from './LivePageView.svelte';
 import type { CheckAnswer } from './live-page.svelte';
 import type { TrashedDeps } from './trashed-page.svelte';
@@ -433,6 +434,32 @@ describe('the open page', () => {
 			.poll(() => toastStub.mock.calls.map((call) => call[0]), { timeout: 5000 })
 			.toContain(m.search_block_missing());
 		expect(blockJump.pending).toBeNull();
+	});
+
+	it('a page asked for opens with its whole title selected', async () => {
+		// Mutations caught: the title focused without its text selected (typing would add to the name,
+		// not replace it); the request read before the document shows (no title yet: the ask is spent on
+		// nothing).
+		const v = mountView({ roomText: 'x', roomTitle: 'Plan' });
+		requestTitleSelect('abc-123');
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title() !== null && document.activeElement === v.title(), { timeout: 5000 }).toBe(true);
+		expect(document.getSelection()?.toString()).toBe('Plan');
+	});
+
+	it('a page nobody asked for leaves the focus where it was', async () => {
+		// Mutation caught: every page opening with its title selected, asked or not.
+		takeTitleSelect('abc-123'); // spends any request an earlier test left standing
+		const v = mountView({ roomText: 'x', roomTitle: 'Plan' });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		await tick();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(document.activeElement).not.toBe(v.title());
 	});
 
 	it('a block link hash asks for the jump, and the row flashes once the room has spoken', async () => {

@@ -14,13 +14,14 @@
 	The shell also holds the app's one menu, its one toast, and its one search, trash and Library dialogs,
 	whose hosts stand outside the frame they open over. The topbar's right end holds the open page's ☆ star —
 	filled while the page is a favourite — and its ⋯ menu, and only while a page offers one. Between the
-	toggle and the star the breadcrumbs show the open page's ancestors and itself.
+	toggle and the star the breadcrumbs show the open page's ancestors and itself. Opening another page puts the
+	scroll box back at its top.
 -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { Ellipsis, PanelLeft, Star } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import type { Snippet } from 'svelte';
@@ -58,6 +59,17 @@
 	const openId = $derived(page.params.id ?? null);
 	const favs = createQuery(() => favoritesQuery());
 	const isFav = $derived(openId !== null && (favs.data ?? []).some((one) => one.id === openId));
+
+	/** The scroll box the route's page shows in. */
+	let scrollerEl = $state<HTMLDivElement | null>(null);
+
+	// offidia's `go` (nav.js:24): every page opens at its top. The window is not what scrolls here, so the
+	// router's own reset never reaches the page; a hash move on the same page keeps its place.
+	$effect(() => {
+		void openId;
+		const el = untrack(() => scrollerEl);
+		if (el !== null) el.scrollTop = 0;
+	});
 
 	/** The topbar button's look, the ⋯ and the star's alike; `ml-auto` rides the star while it stands, and
 	 * the ⋯ alone when it does not, so the right-hand pair keeps together at the end of the bar. */
@@ -328,7 +340,7 @@
 				</Button>
 			{/if}
 		</div>
-		<div class="scroller">
+		<div class="scroller" bind:this={scrollerEl}>
 			{@render children()}
 		</div>
 	</main>

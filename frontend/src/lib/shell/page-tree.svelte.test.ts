@@ -419,6 +419,24 @@ describe('PageTree', () => {
 		expect(created[1]).toEqual({ parent_id: 't2' });
 	});
 
+	it('a page made by the head\'s + or a row\'s + asks to open with its title selected', async () => {
+		// Mutation: `newPage` or `addInside` navigates without `requestTitleSelect`, so the new page opens
+		// with nothing focused and typing names nothing.
+		const { view, testing } = await mountTree();
+		const { takeTitleSelect } = await import('#lib/collab/title-select');
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+
+		await testing.fireEvent.click(testing.getByRole(view.container, 'button', { name: 'New page' }));
+		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
+		expect(takeTitleSelect('fresh')).toBe(true);
+
+		await testing.fireEvent.click(
+			testing.getByRole(rowById(view, 't1'), 'button', { name: 'Add a page inside' })
+		);
+		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledTimes(2));
+		expect(takeTitleSelect('fresh')).toBe(true);
+	});
+
 	it('opens the page menu at the row’s ⋯: every entry in offidia’s order, with their actions', async () => {
 		// Mutation: the entries reordered (the menu lies about what each row will do), the `danger`
 		// flag on the wrong row (a red *Open in new tab* hiding the real risk elsewhere), a wrong URL

@@ -708,3 +708,12 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/shell/page-tree.svelte.test.ts › Ctrl+Alt+N's hand-off makes a top-level page after the last one and opens it: the tree registering nothing; a maker other than the head's `+`.
 - frontend/src/lib/shell/page-tree.svelte.test.ts › Ctrl+Alt+N held while a create is on its way makes one page, as the disabled `+` does: the `createPage.isPending` guard dropped from the registered maker.
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts › lists the new-page and new-window keys: the two rows left out of the dialog.
+- frontend/src/lib/collab/title-select.test.ts › a request is taken once, by its own page only: a request taken twice; another page taking or spending it.
+- frontend/src/lib/collab/title-select.test.ts › a request past the budget is dropped: the `JUMP_TTL_MS` age check removed.
+- frontend/src/lib/shell/page-tree.svelte.test.ts › a page made by the head's + or a row's + asks to open with its title selected: `requestTitleSelect` dropped from `newPage` or `addInside`.
+- frontend/src/lib/editor/page-block.browser.test.ts › the page /sub makes asks to open with its title selected: `requestTitleSelect` dropped from `subPageAt`.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › a page asked for opens with its whole title selected: `selectAllChildren` dropped (focus only); the request taken before `live.ready`.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › a page nobody asked for leaves the focus where it was: the title focused whatever `takeTitleSelect` answers.
+- frontend/src/lib/shell/Shell.svelte.test.ts › opening another page puts the scroll box back at its top: the `scrollTop = 0` effect removed, or made to run on the first mount only / on every route state change.
+- frontend/src/lib/ui/button-feel.browser.test.ts › a plain button eases over .15s and wears the accent ring on a keyboard focus: the `:where(button)` transition or `:focus-visible` rule removed from app.css.
+- frontend/src/lib/ui/button-feel.browser.test.ts › a utility class of a button's own wins over the ring: the button rules moved out of `@layer base`.
