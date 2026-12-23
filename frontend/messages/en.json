@@ -316,6 +316,8 @@
 	"slash_divider": "Divider",
 	"slash_toggle_heading": "Toggle heading {n}",
 	"slash_toggle_heading_hint": "Heading that can be collapsed",
+	"slash_table": "Table",
+	"slash_table_hint": "Simple table with free rows and columns",
 	"slash_image": "Image",
 	"slash_image_hint": "Upload a picture",
 	"slash_file": "File",
@@ -324,6 +326,10 @@
 	"slash_subpage_hint": "A new page inside this one",
 	"slash_page_link": "Link to page",
 	"slash_page_link_hint": "A row that opens a page",
+
+	"table_add_row": "Add row",
+	"table_add_col": "Add column",
+	"table_add_both": "Add row and column",
 
 	"block_delete": "Delete",
 	"block_duplicate": "Duplicate",

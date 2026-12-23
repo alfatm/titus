@@ -55,6 +55,9 @@
 	as a link that opens it — *Loading…* while the tree has not answered, struck *missing* when the tree no
 	longer holds the page.
 
+	A `table` block is `TableBlock.svelte` (D-031), its cells this component's `.txt` snippet `cellText`. Each
+	cell has its own typing path over the cell's text (`table-cell.ts`).
+
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
 	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
@@ -89,6 +92,9 @@
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { closeMentionIn, mentionTrigger, updateMentionMenu } from './mention';
 	import PageLinkBlock from './PageLinkBlock.svelte';
+	import TableBlock from './TableBlock.svelte';
+	import { cellKey, tableCell } from './table-cell';
+	import type { CellHost } from './table-cell';
 	import { LOCAL } from './model/page';
 	import type { BlockData, PageModel } from './model/page';
 	import { htmlToText } from './model/sanitize';
@@ -588,6 +594,22 @@
 		></div>
 	{/snippet}
 
+	{#snippet cellText(host: CellHost, row: string, col: string)}
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<div
+			class="txt"
+			data-edit={cellKey(id, row, col)}
+			data-table={id}
+			data-row={row}
+			data-col={col}
+			role={readonly ? undefined : 'textbox'}
+			aria-multiline={readonly ? undefined : 'true'}
+			tabindex={readonly ? undefined : 0}
+			contenteditable={readonly ? 'false' : 'true'}
+			use:tableCell={{ host, row, col }}
+		></div>
+	{/snippet}
+
 	{#if view.type === 'callout'}
 		<div class="body">
 			{#if readonly}
@@ -664,6 +686,8 @@
 				onCaption={readonly ? undefined : () => openCaption(nav, id)}
 			/>
 		</div>
+	{:else if view.type === 'table' && view.table !== undefined}
+		<div class="body"><TableBlock {model} {undo} {id} table={view.table} {readonly} cell={cellText} /></div>
 	{:else if view.type === 'page'}
 		<div class="body"><PageLinkBlock pageId={view.page} {pages} /></div>
 	{:else}
@@ -1165,7 +1189,8 @@
 
 	.blk[data-type='image'] .body,
 	.blk[data-type='file'] .body,
-	.blk[data-type='page'] .body {
+	.blk[data-type='page'] .body,
+	.blk[data-type='table'] .body {
 		flex: 1;
 		min-width: 0;
 	}

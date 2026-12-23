@@ -3,6 +3,7 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/editor/TableBlock.svelte:70: a focused cell loses its caret when its row becomes or stops being the header row (the cell flips between `th` and `td` and its editable remounts), and when a row move carries the focused row; nothing typed is lost. For T6: one element type for every cell, or a refocus on the same cell after the change.
 - frontend/src/lib/editor/model/page.ts:191: remembered crossing cells remain in memory for the lifetime of the model and are scanned on every non-local transaction, even after their creation has synced.
 - frontend/src/lib/editor/model/page.ts:207: a crossing cell's repair holds for two first typists only: with three (or a third typing into the losing text) the middle one's text is lost, since only this tab's own made texts are remembered; fix by remembering every crossing text this tab wrote into and re-adding only its own characters (D-031 records the limit).
 - frontend/src/lib/editor/model/page.ts:207: after a repair the losing typist's next Ctrl+Z takes back the step before their typing (usually the row or column they added): their typing step now changes nothing and yjs skips it; the repair could be tracked as their typing instead.
@@ -12,7 +13,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/caret.ts:193: mapping by string diff cannot distinguish edits at repeated equal characters, so a peer's edit can move the caret to the wrong equal character.
 - frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
 - frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
-- frontend/src/lib/editor/model/table.ts:260: two peers each removing a different row of a two-row table (or column) leave no live row: nothing is lost, the marks undo, but the table view must draw an empty grid and offer a way back.
 - backend/crates/seed/src/doc_tests.rs:249: the table tests do not pin link rewriting, width bounds, malformed individual rows or cells, or the empty-grid minimum column.
 - backend/crates/pages/src/copy_db_tests.rs:34: the subtree test checks the root and trashed refusal, but does not coordinate a concurrent trash between the standing check and walk, so it does not pin their shared snapshot.
 - backend/crates/pages/src/copy.rs:60: `place_copies` trusts `below` to name a previously inserted copy as parent; a malformed caller can insert under an existing unrelated page.
@@ -220,3 +220,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/side-sections.svelte.ts:245: the section's `⋯` does not stay lit (`aria-expanded`) while its menu is open, as offidia's `sl-menu` does; the head's buttons hide once focus moves into the menu.
 - frontend/src/lib/editor/model/html.ts pageToHtml: a table cell's `data-color` has no style rule in the downloaded file, so the colours a table shows are carried but not seen there.
 - frontend/src/lib/editor/block-clipboard.ts readBlocks: no paste is refused past 1 MiB (D-031's row); a large table pasted from the JSON stalls the provider (`refused`) — the guard belongs in the paste paths of `Block.svelte` and `PageEditor.svelte`.
+- frontend/src/lib/editor/TableBlock.svelte:63: a peer deleting the row or column under the caret takes the cell and the caret with it; D-031's design moves the caret to the neighbouring cell.
+- frontend/src/lib/editor/table-cell.ts:99: every mounted cell of a table is verified (its DOM serialised and compared) on each change of that table, a cost that grows with the table; a change could name the cells it touched.
+- frontend/src/lib/editor/table-cell.ts:128: the corner bar at the column limit still adds the row (or at the row limit the column) and places no caret; it could refuse both.

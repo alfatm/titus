@@ -7,8 +7,9 @@
 	keyed by id), so the caret in an untouched block survives every re-render. The undo keys are routed
 	here: `Ctrl/Cmd+Z` undoes, `Ctrl+Y`, `Ctrl/Cmd+Shift+Z` redo — and the browser's own
 	`historyUndo`/`historyRedo` inputs are prevented, so no keystroke edits the DOM behind the model's
-	back (offidia's events.js:20-25). A `Restore` with a caret puts it back in the named editable, one
-	with a block selection selects those blocks again, and `null` leaves focus alone.
+	back (offidia's events.js:20-25). A `Restore` with a caret puts it back in the named editable — in a
+	table, in the cell it names —, one with a block selection selects those blocks again, and `null` leaves
+	focus alone.
 
 	It also hands every block and the title the `EditorNav` their keys ask for (`nav.ts`): the neighbour
 	as the rows are drawn, and a caret put into an editable once the DOM caught up — the same door
@@ -68,6 +69,7 @@
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 	import { findScroller, startRubberBand, watchTextDrag } from './rubber';
+	import { cellKey } from './table-cell';
 	import { turnIntoPage } from './turn-page';
 	import type { DiffMark, TitleDiff } from './model/diff';
 
@@ -226,7 +228,9 @@
 			return;
 		}
 		selection.clear();
-		nav.focus(restore.caret.id, restore.caret.offset);
+		const cell = restore.caret.cell;
+		const key = cell === undefined ? restore.caret.id : cellKey(restore.caret.id, cell[0], cell[1]);
+		nav.focus(key, restore.caret.offset);
 	}
 
 	/** offidia's undo keys are global — they work outside the editables too (events.js:57-61) — so they
@@ -692,6 +696,8 @@
 				if (href !== '') openHref(href);
 				return;
 			}
+			// A link in a table cell stands no card: its *Remove* writes the block's own text, not the cell's.
+			if (a.closest('.tbl') !== null) return;
 			cardLink = a;
 			return;
 		}
