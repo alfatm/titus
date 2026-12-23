@@ -6,7 +6,9 @@
 	row and column handles beside the hovered or focused cell open their menus on a click and move their row or column
 	on a drag, a right-click opens a cell's menu (`table-menu.ts`); the line on a column's right border resizes it on a
 	drag and fits it to its content on a double-click (the drags: `table-drag.ts`); a change from elsewhere keeps the
-	caret in its cell (`table-focus.ts`). Read-only: no bars, no handles, no border line, no menus.
+	caret in its cell (`table-focus.ts`). A range of cells (`table-range.svelte.ts`) is painted here and its keys taken
+	by the table's sink; a right-click inside a range of two cells or more opens the range's menu. Read-only: no bars,
+	no handles, no border line, no menus, no range.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -27,6 +29,7 @@
 	import { barDown, drag, fitCol, handleDown, resizeDown } from './table-drag';
 	import { holdCaret, restoreCaret } from './table-focus';
 	import { cellMenu, colMenu, rowMenu } from './table-menu';
+	import { clearRange, range as cellRange, rangeBox, rangeKeydown, rangeMenu, rangePointer } from './table-range.svelte';
 
 	let {
 		model,
@@ -59,8 +62,41 @@
 		const held = holdCaret(id);
 		syncCells(host);
 		if (held !== null) void tick().then(() => restoreCaret(nav, model, id, held));
+		// a range whose anchor's or focus's row or column is gone goes with it
+		const fresh = model.block(id)?.table;
+		if (cellRange.id === id && (fresh === undefined || rangeBox(id, fresh) === null)) clearRange();
 	});
-	onDestroy(stopObserve);
+	onDestroy(() => {
+		stopObserve();
+		if (cellRange.id === id) clearRange();
+	});
+
+	/** The range standing on this table, over the grid drawn. */
+	const box = $derived(rangeBox(id, table));
+	let sinkEl: HTMLTextAreaElement | undefined = $state();
+
+	/** The sink takes no input of its own: every `beforeinput` but a composition's is prevented (as `PageEditor`'s). */
+	function onSinkBeforeInput(event: Event): void {
+		const inputType = (event as InputEvent).inputType ?? '';
+		if (!/Composition/.test(inputType)) event.preventDefault();
+	}
+
+	/** The sink losing the focus: once it settled elsewhere, the range goes; nothing when it came back. */
+	function onSinkBlur(): void {
+		queueMicrotask(() => {
+			if (document.activeElement === sinkEl) return;
+			if (cellRange.id === id) clearRange();
+		});
+	}
+
+	function onSinkKeydown(event: KeyboardEvent): void {
+		if (sinkEl !== undefined) rangeKeydown(host, sinkEl, event);
+	}
+
+	/** `rangePointer` on the `<table>` while editing; nothing read-only. */
+	function rangeWhileEditing(node: HTMLTableElement, h: CellHost): { destroy(): void } {
+		return h.readonly ? { destroy: () => {} } : rangePointer(node, h);
+	}
 
 	/** The press on a bar never moves the caret out of its cell: the step's anchor is read from it. */
 	function keepCaret(event: MouseEvent): void {
@@ -194,7 +230,16 @@
 		const col = td?.dataset.col;
 		if (row === undefined || col === undefined) return;
 		event.preventDefault();
-		openMenu({ x: event.clientX, y: event.clientY }, cellMenu({ host, before: cellCaret(id) }, row, col));
+		const at = { x: event.clientX, y: event.clientY };
+		const b = box;
+		const r = table.rows.findIndex((one) => one.id === row);
+		const x = table.cols.findIndex((one) => one.id === col);
+		const many = b !== null && (b.r1 - b.r0 + 1) * (b.c1 - b.c0 + 1) >= 2;
+		if (b !== null && many && r >= b.r0 && r <= b.r1 && x >= b.c0 && x <= b.c1) {
+			openMenu(at, rangeMenu(host, table, b), { keyboard: true });
+			return;
+		}
+		openMenu(at, cellMenu({ host, before: cellCaret(id) }, row, col));
 	}
 
 	/** A press on a handle: a click opens its menu, a drag moves its row or column (`handleDown`). */
@@ -220,7 +265,9 @@
 	<div class="tbl-scroll">
 		<table
 			class="tbl"
+			class:has-tsel={box !== null}
 			bind:this={tableEl}
+			use:rangeWhileEditing={host}
 			onfocusin={readonly ? undefined : onFocusIn}
 			oncontextmenu={readonly ? undefined : onContextMenu}
 			onmousemove={readonly ? undefined : onTableMove}
@@ -232,8 +279,14 @@
 							{@const color = cellColor(table, r, x)}
 							{@const paint = blockColor(color)}
 							{@const width = resizing?.col === c.col ? resizing.width : table.cols[x]?.width}
+							{@const picked = box !== null && r >= box.r0 && r <= box.r1 && x >= box.c0 && x <= box.c1}
 							<svelte:element
 								this={(table.hrow === true && r === 0) || (table.hcol === true && x === 0) ? 'th' : 'td'}
+								class:tsel={picked}
+								class:ct={picked && r === box?.r0}
+								class:cb={picked && r === box?.r1}
+								class:cl={picked && x === box?.c0}
+								class:cr={picked && x === box?.c1}
 								data-col={c.col}
 								data-color={color}
 								hidden={grow !== null && x >= grow.cols}
@@ -269,6 +322,20 @@
 			</tbody>
 		</table>
 	</div>
+	{#if !readonly}
+		<!-- svelte-ignore a11y_label_has_associated_control: the sink is the range's focus holder, hidden from
+		     assistive tech on purpose, as the page's own sink. -->
+		<textarea
+			class="sel-sink tbl-sink"
+			aria-hidden="true"
+			tabindex="-1"
+			spellcheck="false"
+			bind:this={sinkEl}
+			onbeforeinput={onSinkBeforeInput}
+			onkeydown={onSinkKeydown}
+			onblur={onSinkBlur}
+		></textarea>
+	{/if}
 	{#if hover !== null && !readonly}
 		<button
 			type="button"
@@ -394,6 +461,61 @@
 	.tbl-wrap.editing th:focus-within,
 	.tbl-wrap.editing td:focus-within {
 		box-shadow: inset 0 0 0 1.5px var(--accent);
+	}
+
+	/* offidia's block-table.css, the chosen cells: a range's cells wear the selection's tint and its box an accent
+	   border along its outer edges; while one stands, no cell shows the focus ring */
+	.tbl-wrap.editing .tbl.has-tsel th:focus-within:not(.tsel),
+	.tbl-wrap.editing .tbl.has-tsel td:focus-within:not(.tsel) {
+		box-shadow: none;
+	}
+
+	.tbl-wrap.editing td.tsel,
+	.tbl-wrap.editing th.tsel {
+		position: relative;
+		box-shadow: inset 0 0 0 100vmax var(--sel);
+	}
+
+	.tbl .tsel::after {
+		content: '';
+		position: absolute;
+		inset: -1px;
+		border: 0 solid var(--accent);
+		pointer-events: none;
+		z-index: 1;
+	}
+
+	.tbl .tsel.ct::after {
+		border-top-width: 2px;
+	}
+
+	.tbl .tsel.cb::after {
+		border-bottom-width: 2px;
+	}
+
+	.tbl .tsel.cl::after {
+		border-left-width: 2px;
+	}
+
+	.tbl .tsel.cr::after {
+		border-right-width: 2px;
+	}
+
+	/* while a drag stands a range: no text selected in the table, the cell cursor */
+	:global(body.tbl-cell-dragging) .tbl,
+	:global(body.tbl-cell-dragging) .tbl :global(*) {
+		user-select: none;
+		cursor: cell;
+	}
+
+	/* as `PageEditor`'s `.sel-sink`: the range's focus holder, off-screen */
+	.tbl-sink {
+		position: fixed;
+		left: -9999px;
+		top: 0;
+		width: 1px;
+		height: 1px;
+		opacity: 0;
 	}
 
 	/* offidia's block-table.css:15-20, the bars: a click adds one, a drag adds or removes several, hence the resize
