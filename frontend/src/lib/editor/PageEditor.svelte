@@ -808,4 +808,13 @@
 	:global(body.sel-dragging .gutter) {
 		display: none;
 	}
+
+	/* Print: the page runs the full width of the sheet — the centred column and its screen padding
+	   belong to the reading view, and the scroller above no longer clips. */
+	@media print {
+		.page {
+			max-width: none;
+			padding: 0;
+		}
+	}
 </style>

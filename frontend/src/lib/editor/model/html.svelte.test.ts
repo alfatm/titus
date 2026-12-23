@@ -1,0 +1,70 @@
+/**
+ * The page as HTML (client project): a written title escaped in both places it lands, the list runs
+ * closed one per kind, stored inline HTML kept while the code's text is escaped, the sub-page link,
+ * and the standalone document's head. Each test names in a comment the mutation it catches.
+ */
+import { describe, expect, it } from 'vitest';
+import { blocksToHtml, pageToHtml } from './html';
+import type { BlockView } from './schema';
+
+describe('the page as HTML', () => {
+	it('escapes a title wearing markup in `<title>` and `<h1>`', () => {
+		// Catches: the title written unescaped — `<b>` living in the exported document, or a quote
+		// closing an attribute it sits in; one of the two places escaping while the other does not.
+		const doc = pageToHtml('a<&"b', [], 'Untitled', () => null, 'en');
+		expect(doc).toContain('<title>a&lt;&amp;&quot;b</title>');
+		expect(doc).toContain('<h1>a&lt;&amp;&quot;b</h1>');
+	});
+
+	it('names a blank title by the placeholder', () => {
+		// Catches: the blank title exported as an empty `<title>` and `<h1>` instead of `untitled`.
+		const doc = pageToHtml('', [], 'Untitled', () => null, 'en');
+		expect(doc).toContain('<title>Untitled</title>');
+		expect(doc).toContain('<h1>Untitled</h1>');
+	});
+
+	it('runs a bullet run then a number as one `ul` then one `ol`', () => {
+		// Catches: a list never closed, or closed between two items of the same run; the two kinds
+		// merged into one list; the kind change opening nothing.
+		const blocks: BlockView[] = [
+			{ id: 'b1', type: 'bullet', pos: 'a', indent: 0, html: 'first' },
+			{ id: 'b2', type: 'bullet', pos: 'b', indent: 0, html: 'second' },
+			{ id: 'n1', type: 'number', pos: 'c', indent: 0, html: 'one' },
+			{ id: 'n2', type: 'number', pos: 'd', indent: 0, html: 'two' },
+			{ id: 'b3', type: 'bullet', pos: 'e', indent: 0, html: 'after' }
+		];
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe(
+			'<ul><li>first</li><li>second</li></ul><ol><li>one</li><li>two</li></ol><ul><li>after</li></ul>'
+		);
+	});
+
+	it('escapes the code text and keeps a paragraph\'s stored inline HTML', () => {
+		// Catches: the code's text written raw (its `a<b` turning into a tag) or the paragraph's
+		// stored `<b>x</b>` escaped away — the export losing the bold the reader sees on screen.
+		const blocks: BlockView[] = [
+			{ id: 'cd', type: 'code', pos: 'a', indent: 0, text: 'a<b' },
+			{ id: 'p1', type: 'p', pos: 'b', indent: 0, html: '<b>x</b>' }
+		];
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe('<pre><code>a&lt;b</code></pre><p><b>x</b></p>');
+	});
+
+	it('links a page block to `#p/<id>` under its title', () => {
+		// Catches: the sub-page exported as the empty `<p></p>` it was before; the title unescaped;
+		// an unknown page named by its raw id instead of the placeholder.
+		const blocks: BlockView[] = [{ id: 'pg', type: 'page', pos: 'a', indent: 0, page: 'sub-1' }];
+		expect(blocksToHtml(blocks, 'Untitled', (id) => (id === 'sub-1' ? 'Child <b>' : null))).toBe(
+			'<p><a href="#p/sub-1">Child &lt;b&gt;</a></p>'
+		);
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe('<p><a href="#p/sub-1">Untitled</a></p>');
+	});
+
+	it('puts `lang` and the document head on `<html>`', () => {
+		// Catches: the `lang` attribute dropped or taken from elsewhere than the argument; the
+		// doctype, the `<meta charset>` or the `<style>` missing from the standalone file.
+		const doc = pageToHtml('T', [], 'Untitled', () => null, 'ru');
+		expect(doc.startsWith('<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>T</title><style>')).toBe(
+			true
+		);
+		expect(doc.endsWith('<h1>T</h1></body></html>')).toBe(true);
+	});
+});

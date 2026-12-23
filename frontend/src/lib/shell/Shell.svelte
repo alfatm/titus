@@ -349,5 +349,15 @@
 		.scroller {
 			overflow: visible;
 		}
+
+		/* Everything that frames the page goes: the sidebar hides under its own print rule
+		   (Sidebar.svelte); the block gutter, the format bar, the menu and the toast belong to other
+		   components, so they are reached globally by the classes those components already wear. */
+		:global(.gutter),
+		:global(.fmtbar),
+		:global(.menu[data-slot='menu-content']),
+		:global(.toast-region) {
+			display: none;
+		}
 	}
 </style>

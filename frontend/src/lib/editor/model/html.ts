@@ -1,0 +1,98 @@
+// The page as HTML: `escHtml` and `blocksToHtml` moved out of `block-clipboard.ts` (offidia's
+// `blocksToHtml`, ui-more-menu.js:68-112, which names its sub-page in the export too), and
+// `pageToHtml`, which wraps the blocks in a standalone document for *Download as HTML*. A block's
+// inline HTML goes in as stored — the model sanitised it on the way in — and only the code's text,
+// the media addresses and the written titles are escaped.
+
+import type { PageTitleOf } from './markdown';
+import type { BlockView } from './schema';
+
+/** What `& < > "` become inside the written HTML. */
+export function escHtml(s: string): string {
+	return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
+}
+
+/** The blocks as HTML: each block one element — the list kinds as `<li>` with one `<ul>`/`<ol>` per
+ * run — the inline HTML as stored, only the code's text and the attributes escaped. A sub-page is a
+ * link to `#p/<id>` under the title `titleOf` answers, `untitled` when it knows none. */
+export function blocksToHtml(blocks: readonly BlockView[], untitled: string, titleOf: PageTitleOf): string {
+	let out = '';
+	let list: 'ul' | 'ol' | null = null;
+	const close = (): void => {
+		if (list !== null) out += `</${list}>`;
+		list = null;
+	};
+	for (const b of blocks) {
+		const html = b.html ?? '';
+		const item: 'ul' | 'ol' | null =
+			b.type === 'number' ? 'ol' : b.type === 'bullet' || b.type === 'todo' ? 'ul' : null;
+		if (item !== null) {
+			// a run of items shares one list; the kind changing between them starts the other one
+			if (list !== item) {
+				close();
+				out += `<${item}>`;
+				list = item;
+			}
+			out += `<li>${html}</li>`;
+			continue;
+		}
+		close();
+		switch (b.type) {
+			case 'h1':
+			case 'h2':
+			case 'h3':
+				out += `<${b.type}>${html}</${b.type}>`;
+				break;
+			case 'quote':
+				out += `<blockquote>${html}</blockquote>`;
+				break;
+			case 'callout':
+				out += `<aside>${html}</aside>`;
+				break;
+			case 'code':
+				out += `<pre><code>${escHtml(b.text ?? '')}</code></pre>`;
+				break;
+			case 'divider':
+				out += '<hr>';
+				break;
+			case 'image':
+				out += `<img src="${escHtml(b.src ?? '')}" alt="${escHtml(b.name ?? '')}">`;
+				break;
+			case 'file':
+				out += `<a href="${escHtml(b.src ?? '')}">${escHtml(b.name ?? '')}</a>`;
+				break;
+			case 'page': {
+				// the title read like Markdown's: the placeholder stands for a known-empty one too
+				const title = titleOf(b.page ?? '');
+				const name = title === null || title === '' ? untitled : title;
+				out += `<p><a href="#p/${escHtml(b.page ?? '')}">${escHtml(name)}</a></p>`;
+				break;
+			}
+			default:
+				out += `<p>${html}</p>`;
+		}
+	}
+	close();
+	return out;
+}
+
+/** A standalone document (offidia's exported HTML file): the language on `<html>`, the title in
+ * `<title>` and an `<h1>`, a short inline style that carries the reading width, the system font and
+ * the monospace of the code, then the blocks. */
+export function pageToHtml(
+	title: string,
+	blocks: readonly BlockView[],
+	untitled: string,
+	titleOf: PageTitleOf,
+	lang: string
+): string {
+	const head = escHtml(title === '' ? untitled : title);
+	return (
+		`<!doctype html><html lang="${escHtml(lang)}"><head><meta charset="utf-8"><title>${head}</title>` +
+		`<style>body{max-width:780px;margin:0 auto;padding:48px 24px;color:#1a1a1a;` +
+		`font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}` +
+		`pre,code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#f4f4f5;border-radius:6px}` +
+		`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}</style>` +
+		`</head><body><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf)}</body></html>`
+	);
+}
