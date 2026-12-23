@@ -166,7 +166,7 @@ Order in edit mode:
 | # | item | offidia | what it does | Titus status | server? |
 |---|---|---|---|---|---|
 | 1 | Add sub-page | ui-page-menu.js `addPage` | new page as the last child, opens it | done | no |
-| 2 | Duplicate | `duplicatePage` | copies the page with its sub-pages, right after it | missing | **yes**: copy page documents server-side |
+| 2 | Duplicate | `duplicatePage` | copies the page with its sub-pages, right after it | done: second in the row menu; the copy opens (D-030) | done (`createCopy`) |
 | 3 | Move up | `movePage(id,-1)` | swaps with the previous sibling | done | no (`setPlace`) |
 | 4 | Move down | `movePage(id,1)` | swaps with the next sibling | done | no (`setPlace`) |
 | 5 | Rename | `openRenamePop` | popover at the row: icon button + title input; Enter or a click outside applies, Esc cancels | missing | no (D-014: the title is typed in the page; the popover would write the document's title, or focus the page's title) |

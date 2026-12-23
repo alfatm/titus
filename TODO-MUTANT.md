@@ -615,3 +615,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/paste-html.browser.test.ts › marks a header column when every row starts with a th, and drops a table with no text: `hcol` on a one-row or mixed table; an empty table emitted; inner rows read as outer rows.
 - frontend/src/lib/editor/paste-html.browser.test.ts › keeps a table past 60 columns as tab-joined paragraphs: a silent cut to 60; a refused table dropped.
 - frontend/src/lib/editor/paste-html.browser.test.ts › a table pasted into an empty paragraph replaces it in one Ctrl+Z step: the convert branch writing the table's text into a paragraph; the empty block kept beside the table; two undo steps.
+- frontend/src/lib/shell/page-tree.svelte.test.ts › opens the page menu at the row’s ⋯: every entry in offidia’s order, with their actions: *Duplicate* dropped or out of second place; *Open in new tab* opening the wrong address.
+- frontend/src/lib/shell/page-tree.svelte.test.ts › Duplicate copies the page with the title “(copy)”, refetches the tree and opens the copy: the wrong page sent; the title not localised or without the suffix; no tree refetch; the copy not opened.
+- frontend/src/lib/shell/page-tree.svelte.test.ts › an untitled page is duplicated as “Untitled (copy)”: the raw empty title sent, as ` (copy)`.
+- frontend/src/lib/shell/page-tree.svelte.test.ts › a copy past the limits says so and opens nothing: the `copy_too_large` refusal swallowed silently; the copy opened after a refusal.

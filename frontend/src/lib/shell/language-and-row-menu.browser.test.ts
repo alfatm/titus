@@ -180,6 +180,7 @@ describe('the language switch and the row menu', () => {
 		await expect.poll(() => menuLabels()[0]).toBe(m.tree_add_inside());
 		expect(menuLabels()).toEqual([
 			m.tree_add_inside(),
+			m.tree_duplicate(),
 			m.tree_move_up(),
 			m.tree_move_down(),
 			m.tree_move_to(),

@@ -50,9 +50,25 @@ vi.mock('$app/state', () => {
 	};
 });
 
+// The same indirection as `$app/state`'s: the client is built from the module generation `rebuild()` runs
+// in, so the `RpcError` it throws is the very class PageTree's own import checks against — a client built
+// once, by the first generation, throws a stranger `instanceof` never matches.
 vi.mock('#lib/api', async () => {
 	const generated = await import('#lib/api/generated');
-	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
+	type Api = ReturnType<typeof generated.createApi>;
+	const holder: { current: Api } = {
+		current: generated.createApi(new generated.RpcClient({ fetch: fetchStub }))
+	};
+	return {
+		get api(): Api {
+			return holder.current;
+		},
+		/** Test-only: build the client again from the current module generation. */
+		async rebuild(): Promise<void> {
+			const fresh = await import('#lib/api/generated');
+			holder.current = fresh.createApi(new fresh.RpcClient({ fetch: fetchStub }));
+		}
+	};
 });
 
 function envelope(body: unknown): Response {
@@ -90,6 +106,8 @@ const TREE: Page[] = [
 	wire('t2', { title: 'Top two' })
 ];
 const CREATED: Page = wire('fresh', { title: 'Fresh' });
+/** The answer `createCopy` gives: the copy of `t1`, standing after it. */
+const COPIED: Page = wire('copied', { title: 'Top one (copy)' });
 /** The favourites list the tree's row menu reads by default: empty, so every row offers *Add to favorites*. */
 let FAVS: Page[] = [];
 
@@ -148,6 +166,7 @@ describe('PageTree', () => {
 		copyTextStub.mockReset();
 		FAVS = [];
 		await appPage(); // the fresh module set's live route state, standing at no page
+		await ((await import('#lib/api')) as unknown as { rebuild(): Promise<void> }).rebuild();
 		fetchStub.mockImplementation(async (url: unknown) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
@@ -156,6 +175,7 @@ describe('PageTree', () => {
 			if (path.endsWith('/page/delete')) return envelope({ data: TREE[0] });
 			if (path.endsWith('/page/restore')) return envelope({ data: TREE[0] });
 			if (path.endsWith('/page/favorite/set')) return envelope({ data: [] });
+			if (path.endsWith('/page/copy/create')) return envelope({ data: COPIED });
 			throw new Error(`unexpected wire call: ${path}`);
 		});
 	});
@@ -372,6 +392,7 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toBe(opener);
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'Duplicate',
 			'Move up',
 			'Move down',
 			'Move to…',
@@ -389,8 +410,8 @@ describe('PageTree', () => {
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
 		expect(bodiesFor('/page/create')).toEqual([{ parent_id: 't1', after_id: 'k2' }]);
 
-		const openTab = menuState.entries[6];
-		if (openTab === undefined || isSection(openTab)) throw new Error('the seventh entry is no row');
+		const openTab = menuState.entries[7];
+		if (openTab === undefined || isSection(openTab)) throw new Error('the eighth entry is no row');
 		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		openTab.action?.();
 		expect(openSpy).toHaveBeenCalledWith('/p/t1', '_blank', 'noopener');
@@ -414,6 +435,7 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toEqual({ x: 40, y: 50 });
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'Duplicate',
 			'Move up',
 			'Move down',
 			'Move to…',
@@ -430,6 +452,7 @@ describe('PageTree', () => {
 		expect(menuState.anchor).toEqual({ x: 10, y: 20 });
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'Duplicate',
 			'Move up',
 			'Move down',
 			'Move to…',
@@ -449,7 +472,7 @@ describe('PageTree', () => {
 	it('Copy link copies this install’s address for the page and says so', async () => {
 		// Mutation: a wrong URL (a root-relative copy loses the install's origin; a `#p/` hash is
 		// offidia's address, not Titus's route); the entry out of offidia's order (here: the label
-		// list, fifth of eight); no word said once it is on the clipboard.
+		// list, seventh of nine); no word said once it is on the clipboard.
 		const { view, testing } = await mountTree();
 		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
 		const { menuState } = await import('#lib/ui/menu-state.svelte');
@@ -459,6 +482,7 @@ describe('PageTree', () => {
 		);
 		expect(entryLabels(menuState.entries)).toEqual([
 			'Add a page inside',
+			'Duplicate',
 			'Move up',
 			'Move down',
 			'Move to…',
@@ -468,11 +492,75 @@ describe('PageTree', () => {
 			'Move to trash'
 		]);
 
-		const copy = menuState.entries[5];
-		if (copy === undefined || isSection(copy)) throw new Error('the sixth entry is no row');
+		const copy = menuState.entries[6];
+		if (copy === undefined || isSection(copy)) throw new Error('the seventh entry is no row');
 		copy.action?.();
 		expect(copyTextStub).toHaveBeenCalledTimes(1);
 		expect(copyTextStub).toHaveBeenCalledWith(`${location.origin}/p/t1`, 'Copied link to page.');
+	});
+
+	/** The row `id`'s menu, opened at its `⋯`, and its second entry — *Duplicate* — taken. */
+	async function duplicateRow(
+		view: { container: HTMLElement },
+		testing: typeof import('@testing-library/svelte'),
+		id: string
+	): Promise<void> {
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+		await testing.fireEvent.click(testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' }));
+		const duplicate = menuState.entries[1];
+		if (duplicate === undefined || isSection(duplicate)) throw new Error('the second entry is no row');
+		expect(duplicate.label).toBe('Duplicate');
+		duplicate.action?.();
+	}
+
+	it('Duplicate copies the page with the title “(copy)”, refetches the tree and opens the copy', async () => {
+		// Mutation: the wrong page sent; the title not localised or without the suffix; no refetch (the
+		// copy stands on the server, missing from the sidebar); the copy not opened.
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const treesBefore = callsFor('/api/pages/tree').length;
+
+		await duplicateRow(view, testing, 't1');
+
+		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/copied'));
+		expect(bodiesFor('/page/copy/create')).toEqual([{ id: 't1', title: 'Top one (copy)' }]);
+		await testing.waitFor(() => expect(callsFor('/api/pages/tree').length).toBeGreaterThan(treesBefore));
+		expect(toastStub).not.toHaveBeenCalled();
+	});
+
+	it('an untitled page is duplicated as “Untitled (copy)”', async () => {
+		// Mutation: the raw empty title sent, as ` (copy)` — a copy named by its suffix alone.
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		await testing.fireEvent.click(rowById(view, 't1').querySelector('.tw') as HTMLButtonElement);
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 'k1', 'k2', 't2']));
+
+		await duplicateRow(view, testing, 'k1');
+
+		await testing.waitFor(() => expect(bodiesFor('/page/copy/create')).toEqual([{ id: 'k1', title: 'Untitled (copy)' }]));
+	});
+
+	it('a copy past the limits says so and opens nothing', async () => {
+		// Mutation: the refusal swallowed silently (the member clicks and nothing happens); the copy
+		// opened after a refusal (a navigation to a page that does not exist).
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/api/pages/favorites')) return envelope({ data: FAVS });
+			if (path.endsWith('/page/copy/create')) {
+				return envelope({ errors: [{ code: 'copy_too_large', message: 'too much to copy' }] });
+			}
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+
+		await duplicateRow(view, testing, 't1');
+
+		await testing.waitFor(() => expect(toastStub).toHaveBeenCalledTimes(1));
+		expect(toastStub).toHaveBeenCalledWith('Too much to duplicate at once: at most 200 pages and 64 MB.');
+		expect(callsFor('/page/copy/create')).toHaveLength(1);
+		expect(gotoStub).not.toHaveBeenCalled();
 	});
 
 	it('the trash toast names the page, and its Undo restores and refetches', async () => {

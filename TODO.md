@@ -227,3 +227,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/paste-markdown.ts:134: a pipe table's `:` alignment marks are read and dropped (a table column has no alignment), and a separator with fewer or more cells than the header still makes a table (GFM refuses it).
 - frontend/src/lib/editor/paste-markdown.ts:125: `\\|` (an escaped backslash before a pipe) is read as an escaped pipe, so the cell is not split there; a `<br>` inside a code span of a cell still breaks the line.
 - frontend/src/lib/editor/paste-html.ts:521: a pasted table's `<caption>` and its `rowspan` are out: the caption's text is dropped, and a cell under a spanning one shifts left a column.
+- frontend/src/lib/shell/PageTree.svelte:219: a *Duplicate* refused for any reason but `copy_too_large` (`not_found`, `page_trashed`: another member trashed the page meanwhile) is only a console trace, as `create`'s failures are: the member clicks and nothing happens.
