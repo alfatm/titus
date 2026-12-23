@@ -1,16 +1,18 @@
 # offidia editor behaviour spec, and Titus status
 
 Source of truth: offidia at github.com/cr545l/offidia, commit `dc03ad6` (offidia paths below are relative to `src/js/` and
-`src/css/`), compared with Titus `main` at `baa2dad` (Titus paths relative to `frontend/src/lib/`).
+`src/css/`), compared with Titus `main` at `901a79f`, the statuses re-checked 2026-12-23 (Titus paths relative to
+`frontend/src/lib/`).
 Line numbers are offidia's own per-file numbers. UI strings are quoted in English from `i18n-en.js`.
 
 Status words: **done** = same behaviour; **partial** = present but differs (the difference is named);
 **missing** = not in Titus; **n/a** = depends on a block kind or feature Titus does not have at all.
 
-Titus today: one always-editable page (`editor/PageEditor.svelte`, `Block.svelte`, `Title.svelte`), keys in
-`editor/keys.ts`, typing assists in `editor/assist.ts`, arrows in `editor/arrows.ts`, undo in
-`editor/model/undo.ts`; shell in `shell/Shell.svelte`, `shell/Sidebar.svelte`, `shell/PageTree.svelte`. No view
-mode, no menus, no block selection, no gutter, no drag, no paste handler, no toolbar.
+Titus today: one always-editable page with the slash, block and Ctrl+/ menus, the gutter `+` and `⋮⋮` with the
+block drag, the format bar over a selection with links and inline colours, the emoji and code-language menus,
+image and file blocks with captions, uploads, paste and desktop drops, block and inline colour, file pastes and
+a file-drop handler, per-person undo, and in the shell the breadcrumbs, favourites, Recent, the Library, search,
+history and the trash; still no view mode and no block selection.
 
 ## Files read
 
@@ -39,13 +41,13 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 |---|---|---|
 | Any keydown while composing (`isComposing` or `keyCode 229`), view mode, or locked page | Ignored by the editor (edit-keys.js:26-27) | **done** — keys.ts:131 (no view mode / lock in Titus) |
 | Any key without Ctrl/Meta | Hides the block gutter (edit-keys.js:30); mouse move shows it again | **done** |
-| Key while a keyboard menu is open (slash, link, emoji, colour…) | Menu takes ↑ ↓ Enter Tab Esc first (edit-keys.js:31, ui-menu.js:135-149) | **missing** — no menus |
+| Key while a keyboard menu is open (slash, link, emoji, colour…) | Menu takes ↑ ↓ Enter Tab Esc first (edit-keys.js:31, ui-menu.js:135-149) | **done** — the open menu takes the keys first (D-016): ↑↓ move, Enter and Tab pick, Esc closes; a composition's keys stand aside |
 | Enter, caret inside a rich block (p, h1-3, bullet, number, todo, toggle, quote, callout) | Selection deleted first; tail (formatting kept) extracted into a new block after this one, same indent; new type = same for bullet/number/todo/toggle, else `p`; caret at new block offset 0; one undo step (edit-keys.js:156-173) | **done** — keys.ts:333-374 |
 | Enter at offset 0 of a block with text (collapsed) | Inserts an empty block **above** (bullet/number/todo keep the type, toggle and others → `p`), same indent; caret stays at start of the current block (edit-keys.js:150-155) | **done** — keys.ts:328-332 |
 | Enter in an empty list row (bullet, number, todo, toggle; `text.trim()==''` and no `<br>`) | Outdent one step if possible, else turn into `p`; caret 0 (edit-keys.js:142-146) | **partial** — keys.ts:310 lacks the "no `<br>`" guard: a row holding only a Shift+Enter break is outdented instead of split |
 | Enter in an **open** toggle / toggle heading | Tail becomes its first child: `p` at indent+1 (edit-keys.js:163-165,172) | **done** — keys.ts:348-352 |
 | Enter in a **closed** toggle / toggle heading | New block lands after the hidden subtree at the toggle's indent; toggle list → `toggle`, toggle heading → `p` (edit-keys.js:164,168-171) | **done** — keys.ts:353-359 |
-| Enter while the slash menu is open with no results | Menu closes, Enter then splits (ui-menu.js:146, edit-keys.js:139) | **missing** — no slash menu |
+| Enter while the slash menu is open with no results | Menu closes, Enter then splits (ui-menu.js:146, edit-keys.js:139) | **done** — Enter on an empty menu closes it and falls through to the split |
 | Shift+Enter in a rich block | Soft break. At the end of the text (nothing but an optional ZWSP after the caret, no `<br>` after) it inserts `"\n​"` so the new empty line shows the caret (edit-keys.js:120-136); elsewhere the browser's break | **partial** — browser break only; ZWSP trick deliberately not ported (keys.ts:14-15,306): caret may not show on a new last line |
 | Enter in code | Inserts `\n` + the current line's leading spaces/tabs up to the caret, replacing any selection; scrolls the scroller when the caret is within 24px of its bottom (+48px) (edit-keys.js:117, code-highlight.js:145-165) | **partial** — insert done (keys.ts:463-481); no bottom-edge scroll |
 | Shift+Enter, Ctrl+Enter or Cmd+Enter in code | New `p` after the block (after the whole subtree of a container), same indent, caret 0 (edit-keys.js:116, edit-block-ops.js:32-38) | **done** — keys.ts:292-298, 215-218 |
@@ -90,7 +92,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Shift+Tab in a rich block | Outdents block + subtree while its visual indent (inside a column: relative to the column) > 0 (edit-block-ops.js:51) | **done** |
 | Tab in code | Inserts two spaces at the caret (replacing a selection); Shift+Tab swallowed, nothing (edit-keys.js:240) | **done** — keys.ts:484-490 |
 | Tab / Shift+Tab with blocks selected | Indents/outdents every selected head that can shift, one step (select-blocks.js:129,174-178) | **missing** |
-| Tab while a keyboard menu is open | Picks the active item (ui-menu.js:146) | **missing** |
+| Tab while a keyboard menu is open | Picks the active item (ui-menu.js:146) | **done** — Tab picks the menu's active row |
 | Tab / Shift+Tab / Enter in a table cell | Next / previous cell, wrapping rows; Tab past the last cell and Enter in the last row add a row; Shift+Enter is a line break in the cell (block-table.js:326-343) | **n/a** — no tables |
 | Indent drawing | 26px per level, max 8 (blocks.css:3, core-state.js:18) | **done** — Block.svelte:347, schema.ts MAX_INDENT |
 
@@ -99,7 +101,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
 | ↑/↓, no modifier, caret on the first/last visual line (within half a line height; unmeasurable = edge) | Caret to the editable above/below (title included; dividers, images, hidden toggle children skipped), at the same x on its last/first line via `caretPositionFromPoint`/`caretRangeFromPoint`; fallback end/0; `scrollIntoView({block:'nearest'})` (edit-keys.js:244-253, core-caret.js:69-101) | **done** — arrows.ts:301-402 |
-| ↑/↓ with the slash menu open | Moves the menu's active row (wraps) (edit-keys.js:245, ui-menu.js:144-145) | **missing** |
+| ↑/↓ with the slash menu open | Moves the menu's active row (wraps) (edit-keys.js:245, ui-menu.js:144-145) | **done** — ↑↓ move the open menu's active row and wrap |
 | ←/→, collapsed caret at offset 0 / at text end | Caret to the end of the previous / start of the next editable (edit-keys.js:254-262) | **done** — arrows.ts:410-429 |
 | Shift+↑ at text start / Shift+↓ at text end | Block selection from this block to the visible neighbour (or itself at the page edge) (edit-keys.js:51-59) | **missing** |
 | Shift+↑/↓ with blocks selected | Extends the selection from its anchor (select-blocks.js:133-135) | **missing** |
@@ -117,13 +119,13 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Line-start rules, in a `p` only, caret exactly at the end of the match (U+00A0 read as space) | `# ` h1 · `## ` h2 · `### ` h3 · `- ` `* ` `+ ` bullet · `1. ` `1) ` number · `[] ` `[ ] ` todo · `[x] ` `[X] ` todo checked · `>> ` toggle (opens) · `> ` quote · `" ` quote · ` ``` ` code (fires on the third backtick, no space) · `---` `***` divider + a new `p` after, caret there. The prefix is deleted, the rest (with formatting) kept, one undo step, caret 0 (edit-input.js:76-99) | **done** — assist.ts:36-49,110-140 |
 | …which input fires them | Any non-composing `input` (also a deletion or paste that leaves `- ` with the caret after it) (edit-input.js:43,60) | **partial** — Block.svelte:232 runs them on `insertText` only |
 | ` ``` ` → code language | New code block takes the last language picked in the language menu (`offidia.lastCodeLang` in localStorage) (edit-block-ops.js:19, code-highlight.js:166-167, ui-page-menu.js:8) | **missing** — no language memory |
-| Inline: typing the closing `` ` `` `*` `~` `$` in a rich block, table cell or caption (not inside `<code>`, collapsed caret, within one text node) | `` `x` `` → `<code>`; `**x**` → `<b>`; `~~x~~` → `<s>`; `*x*` (not after `*`, no leading space) → `<i>`; `$$x$$` → inline math. The match becomes the element; the caret goes after it into a ZWSP text node so typing continues unformatted; the ZWSP is removed by the next real character (`dropZwsp`) and on save. One undo step (edit-input.js:62,101-147) | **missing** |
+| Inline: typing the closing `` ` `` `*` `~` `$` in a rich block, table cell or caption (not inside `<code>`, collapsed caret, within one text node) | `` `x` `` → `<code>`; `**x**` → `<b>`; `~~x~~` → `<s>`; `*x*` (not after `*`, no leading space) → `<i>`; `$$x$$` → inline math. The match becomes the element; the caret goes after it into a ZWSP text node so typing continues unformatted; the ZWSP is removed by the next real character (`dropZwsp`) and on save. One undo step (edit-input.js:62,101-147) | **partial** — code, bold, italic and strike fire on the closing mark, one step, the caret rests after the element outside a DOM-only ZWSP that the next character drops; the picture's and card's caption does not run the rules, cells Titus has none of; `$$x$$` stays text — Titus has no math |
 | `_x_`, `__x__` typed | Not converted while typing (only in pasted Markdown, edit-paste.js:28-30) | **done** — not converted either |
 | Typed `[text](url)` | Not converted while typing (only in pasted Markdown) | **done** — not converted either |
-| Auto-replace on typing `>` or `-` (rich blocks, cells, captions; not in `<code>`, math, or inside an unclosed `$$`) | `<->` and `←>` → ↔, `->` → →, `<-` → ←, `=>` → ⇒, `--` → —; a `p` whose whole text is `--` or `-->` is left alone (keeps `---` reachable). One undo step; Backspace right after takes it back (edit-autoreplace-emoji.js:4-49) | **partial** — assist.ts:54-61,144-173; no unclosed-`$$` guard (no math yet) |
-| `:name:` typed (closing colon) | Replaced by the emoji (short names like `:smile:`, `:+1:`, keywords) (edit-autoreplace-emoji.js:99-106) | **missing** |
-| `:` at line start or after whitespace, then ≥2 ASCII (≥1 non-ASCII) chars | Suggestion menu: section "Emoji", ≤8 items, label `:name:`, icon the emoji, hint up to 3 other keywords; closes on whitespace, `:`, >24 chars, 2 misses (edit-autoreplace-emoji.js:107-150) | **missing** |
-| `/`, `[[`, `@` | Slash menu (§5) and page-link menu (§11) | **missing** |
+| Auto-replace on typing `>` or `-` (rich blocks, cells, captions; not in `<code>`, math, or inside an unclosed `$$`) | `<->` and `←>` → ↔, `->` → →, `<-` → ←, `=>` → ⇒, `--` → —; a `p` whose whole text is `--` or `-->` is left alone (keeps `---` reachable). One undo step; Backspace right after takes it back (edit-autoreplace-emoji.js:4-49) | **partial** — assist.ts:54-61,144-173; the caption does not run the rules, cells Titus has none of; no unclosed-`$$` guard (no math yet) |
+| `:name:` typed (closing colon) | Replaced by the emoji (short names like `:smile:`, `:+1:`, keywords) (edit-autoreplace-emoji.js:99-106) | **done** — a closed `:name:` at the line's start or after a space becomes its emoji, one step; Backspace right after takes it back |
+| `:` at line start or after whitespace, then ≥2 ASCII (≥1 non-ASCII) chars | Suggestion menu: section "Emoji", ≤8 items, label `:name:`, icon the emoji, hint up to 3 other keywords; closes on whitespace, `:`, >24 chars, 2 misses (edit-autoreplace-emoji.js:107-150) | **done** — the menu while the name types: one section, ≤8 rows, `:name:` labels over the emoji, up to three other keywords as the hint; closes on a space, a second `:`, a name past 24 characters or two misses, and a composition's empty answer is no miss |
+| `/`, `[[`, `@` | Slash menu (§5) and page-link menu (§11) | **partial** — the slash menu is in; `[[` and `@` wait for the page-link menu (§11, lane 14) |
 
 ## 5. Slash menu
 
@@ -208,7 +210,7 @@ shortcut are the "shortcut text" (Mac shows ⌘⌥⇧ for Ctrl/Alt/Shift, shortc
 ## 7. Block menu (`⋮⋮` click) and block command (Ctrl+/)
 
 Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. Titus: rows 1–5, 7, 8, 9 and 15
-**done** for one block; the rest **missing**.
+**done** for one block, and row 11's image rows and row 12's picture and file rows; the rest **missing**.
 
 | # | Item | Hint | Condition / action |
 |---|---|---|---|
@@ -232,7 +234,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
 | Ctrl/Cmd+/ (edit mode, not composing) | Block command: a filter input ("Filter block commands…", glass, 240px, radius 10) below the caret block or the first selected block, and a keyboard menu under it: section "Turn into" (11 types + 3 toggle headings + Page), section "Actions" (Delete, Duplicate, Move up, Move down, Comment, Copy link to block, Move to, image/code items), then colours. Typing filters by label+keywords into a flat list; blur closes; closing restores the caret or the selection. Pressing Ctrl+/ again closes (ui-block-command.js:11-61, shortcuts.js:34) | **done** for the caret's block — the rows ranked as the slash menu's |
-| Turn menu from the toolbar's type button | "Turn into" list with ✓ on the current type (`  ✓` → check icon at right), toggle headings, Page; caret to the end of the block (ui-color.js:57-63) | **missing** |
+| Turn menu from the toolbar's type button | "Turn into" list with ✓ on the current type (`  ✓` → check icon at right), toggle headings, Page; caret to the end of the block (ui-color.js:57-63) | **done** — the bar's type button opens the turn list with ✓ on the current kind; the caret stays where the turn left it rather than offidia's block end |
 | Ctrl+Alt+T | Expand all toggles if any is closed, else collapse all; toast "Expanded all toggles" / "Collapsed all toggles" (ui-block-command.js:65-77) | **done** — keys.ts + PageEditor's window listener: global within the page as offidia's (the caret anywhere answers; dialogs and text fields leave it alone); one structural step, the caret kept when the block took the key |
 
 ## 8. Block selection
@@ -263,7 +265,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Start | Handle press + move ≥ 4px (`Math.hypot`); the selection moves if the handle's block is in it, else that block is selected (drag-blocks.js:6-13,35-36) | **missing** |
+| Start | Handle press + move ≥ 4px (`Math.hypot`); the selection moves if the handle's block is in it, else that block is selected (drag-blocks.js:6-13,35-36) | **partial** — the press and a 4px move drag that block and its whole subtree; offidia's selection part waits for block selection (§8) |
 | Feedback | Ghost: clones of up to 5 rows, width min(blocks, 600px), opacity .6, shadow, radius 6, offset (+12,+8) from the pointer, "+{n} more" line; dragged rows opacity .3; `body.block-dragging` cursor grabbing everywhere, iframes inert, no text selection (drag-blocks.js:48-60, gutter-select.css:9-14, blocks.css:9) | **done** |
 | Drop line | Fixed, 4px, `--accent`, opacity .6, radius 2; y = top of the row below −3px or bottom of the row above +1px; x = box.left + depth×26 (drag-blocks.js:165-169, gutter-select.css:7) | **done** |
 | Drop between rows | Before the first row whose midline is below the pointer (drag-blocks.js:143-154) | **done** |
@@ -275,36 +277,36 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Esc or pointercancel | Cancels, nothing moves (drag-blocks.js:24-25) | **done** |
 | Drop in place | No step (drag-blocks.js:197-198) | **done** |
 | Drop into a closed toggle | The toggle opens (drag-blocks.js:216) | **done** |
-| After drop | One undo step; selection kept (focus sink); rows slide via FLIP 300ms (drag-blocks.js:199-200, motion.js:286-318) | **missing** |
+| After drop | One undo step; selection kept (focus sink); rows slide via FLIP 300ms (drag-blocks.js:199-200, motion.js:286-318) | **partial** — one undo step, the caret back as it stood at the press; the FLIP slide and a kept selection wait for block selection (§8) |
 | Drag a sidebar page into the body | Same drop line; a page block is placed there and the page re-parented under the current page (drag-sidebar.js:77-80) | **missing** |
-| Native image drag on the page | Prevented (events.js:19) | **missing** |
+| Native image drag on the page | Prevented (events.js:19) | **done** — every file drag over the page is prevented, the navigation to a dragged picture with it |
 | Drop image files on the page | Inserted as image blocks after the hovered block; view mode toast "Switch to edit mode to add images" (drop-files.js:43-48) | **done** — media/drop.ts: every file drag prevented, one block per file at the drop line's row and depth; offidia's view-mode toast has no mode here |
 
 ## 10. Inline format toolbar
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Selection change (rAF-throttled) | Shows when edit mode, non-collapsed selection inside a page editable that is not the title and not `plaintext-only` (so never in code), selection rect non-empty; hides otherwise; follows scroll (ui-format-toolbar.js:43-51, events.js:40,43) | **missing** |
-| Position | Centred above the selection, 8px gap; if that is < 8px from the top, 8px below; clamped 8px from window edges (ui-format-toolbar.js:84-88) | **missing** |
-| Pointer | mousedown on the bar prevented (selection kept); actions on click (ui-format-toolbar.js:53,63) | **missing** |
-| Buttons in order | [main editable of a rich block only] "{type label} ▾" (title "Turn into (Ctrl+Alt+0~8)", muted 13px) → turn menu · separator · **B** "Bold (Ctrl+B)" · *I* "Italic (Ctrl+I)" · U "Underline (Ctrl+U)" · S "Strikethrough (Ctrl+Shift+S)" · `</>` "Code (Ctrl+E)" · 🖍 "Highlight (Ctrl+Shift+H)" · 🔗 Link "Link (Ctrl+K)" · [rich block or table cell] 💬 "Comment (Ctrl+Shift+M)" · √x "Equation (Ctrl+Shift+E)" · separator · "A ▾" text/background colour → colour menu (ui-format-toolbar.js:68-83) | **missing** |
-| Button state | `.on` (bg `--hover`) from `queryCommandState` for B/I/U/S, from an enclosing `code`/`mark`/`a`/coloured span for the others (ui-format-toolbar.js:69-80, popups.css:13) | **missing** |
-| Look / motion | 30×28 buttons radius 4, hover bg `--hover`; glass bar radius 10; enters scale .9→1 .3s spring from bottom centre + fade .12s; leaves fade .1s (popups.css:11-15, motion.css:26,29,79,90) | **missing** |
+| Selection change (rAF-throttled) | Shows when edit mode, non-collapsed selection inside a page editable that is not the title and not `plaintext-only` (so never in code), selection rect non-empty; hides otherwise; follows scroll (ui-format-toolbar.js:43-51, events.js:40,43) | **partial** — shows and hides by the same rules (the title has no editable to qualify, code is no text type); the bar does not follow the page's scroll |
+| Position | Centred above the selection, 8px gap; if that is < 8px from the top, 8px below; clamped 8px from window edges (ui-format-toolbar.js:84-88) | **done** |
+| Pointer | mousedown on the bar prevented (selection kept); actions on click (ui-format-toolbar.js:53,63) | **done** |
+| Buttons in order | [main editable of a rich block only] "{type label} ▾" (title "Turn into (Ctrl+Alt+0~8)", muted 13px) → turn menu · separator · **B** "Bold (Ctrl+B)" · *I* "Italic (Ctrl+I)" · U "Underline (Ctrl+U)" · S "Strikethrough (Ctrl+Shift+S)" · `</>` "Code (Ctrl+E)" · 🖍 "Highlight (Ctrl+Shift+H)" · 🔗 Link "Link (Ctrl+K)" · [rich block or table cell] 💬 "Comment (Ctrl+Shift+M)" · √x "Equation (Ctrl+Shift+E)" · separator · "A ▾" text/background colour → colour menu (ui-format-toolbar.js:68-83) | **partial** — the type ▾, B, I, U, S, code, highlight, link and colour ▾ stand in offidia's order; *Comment* and *Equation* wait for their features |
+| Button state | `.on` (bg `--hover`) from `queryCommandState` for B/I/U/S, from an enclosing `code`/`mark`/`a`/coloured span for the others (ui-format-toolbar.js:69-80, popups.css:13) | **done** — B, I, U from the document's command state, the rest from the tag standing around the selection |
+| Look / motion | 30×28 buttons radius 4, hover bg `--hover`; glass bar radius 10; enters scale .9→1 .3s spring from bottom centre + fade .12s; leaves fade .1s (popups.css:11-15, motion.css:26,29,79,90) | **partial** — the bar and its buttons wear the look; the spring-in and fade-out motion is not ported |
 | Code, highlight toggle | Selection inside the tag → unwrap; else wrap the selection (nested same tags removed) and select the wrapped contents; one undo step (ui-format-toolbar.js:27-42) | **done** for the keys — assist.ts:231-272 |
 | Ctrl/Cmd+E | Toggle `<code>` (edit-keys.js:76) | **done** — keys.ts:157-161 |
 | Ctrl/Cmd+Shift+S or X | `execCommand('strikeThrough')` (edit-keys.js:78) | **partial** — keys.ts:162-166 wraps/unwraps `<s>` with the code toggle instead; a selection partly struck behaves differently |
 | Ctrl/Cmd+Shift+H | Toggle `<mark>` (edit-keys.js:79) | **done** — keys.ts:167-171 |
-| Ctrl/Cmd+K with a non-collapsed selection | Opens the link input (edit-keys.js:77); with a collapsed selection Ctrl+K opens page search (events.js:54) | **missing** |
+| Ctrl/Cmd+K with a non-collapsed selection | Opens the link input (edit-keys.js:77); with a collapsed selection Ctrl+K opens page search (events.js:54) | **done** — with a selection the bar stands its address field; a bare caret outside a link leaves the key, and the shell's page search takes Ctrl+K |
 | Ctrl/Cmd+Shift+E | Selected text → inline TeX, or edit the equation (edit-keys.js:75) | **n/a** — no math |
-| Inline colour | One colour per character: nested colour spans lifted out; Default removes; selection kept on the result (ui-color.js:33-56) | **missing** |
+| Inline colour | One colour per character: nested colour spans lifted out; Default removes; selection kept on the result (ui-color.js:33-56) | **done** — the new colour lifts out of any enclosing one, Default unwraps what the selection touches, and the selection goes back over the same characters |
 | Esc | Hides the toolbar (events.js:67) | **missing** |
 
 ## 11. Links and mentions
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Ctrl+K or 🔗 with text selected | The toolbar turns into an input "Link URL (leave empty to remove link)", prefilled with the existing href, and an "Apply" button; Enter applies (`safeHref`; empty → unlink), Esc returns to the toolbar with the selection back; a mousedown outside closes it (ui-format-toolbar.js:90-118, events.js:46) | **missing** |
-| Click on a link in a text block | View mode: opens (`#…` → in-app navigation, else new tab `noopener`). Edit mode: only with Ctrl/Cmd, except page mentions which open on a plain click (import-html-blocks.js:436-443) | **missing** — the browser does nothing in a contenteditable |
+| Ctrl+K or 🔗 with text selected | The toolbar turns into an input "Link URL (leave empty to remove link)", prefilled with the existing href, and an "Apply" button; Enter applies (`safeHref`; empty → unlink), Esc returns to the toolbar with the selection back; a mousedown outside closes it (ui-format-toolbar.js:90-118, events.js:46) | **partial** — the bar turns into its address field, prefilled, with *Apply*; Enter applies (`safeHref`; empty removes, a refused address is answered with a word), Esc puts the field down with the selection back; a mousedown outside does not put the field down |
+| Click on a link in a text block | View mode: opens (`#…` → in-app navigation, else new tab `noopener`). Edit mode: only with Ctrl/Cmd, except page mentions which open on a plain click (import-html-blocks.js:436-443) | **done** — Ctrl/⌘+click opens, a plain click stands the link card under the link whose *Open* opens too, Titus being always editable (D-027); page mentions, which open on a plain click, Titus has none of |
 | Link look | Underline in `--faint`, offset 2px, hover underline `--fg`; cursor text in edit mode (gutter-select.css:20-22) | **partial** — Block.svelte:392-397 has the underline, no hover colour |
 | `[[` typed, or `@` at line start / after whitespace | Page menu at the caret: section "Link to page", ≤8 pages scored exact > prefix > contains then by last edit, hint = parent path; for `@` also person and "Date" items; with a query, section "New": "New page “q”" ("Create inside this page and link to it"). Closes on query > 40 chars, newline, `@` + space, 3 empty results for `@` (mention-page.js:27-62) | **missing** |
 | Pick a page | Trigger + query replaced by `<a href="#p/ID" data-page>title</a>` (non-editable chip showing the live title and icon) and a space; caret after the space; one step (mention-page.js:69-104, 4-15) | **missing** |
@@ -342,10 +344,10 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 |---|---|---|
 | Keydown during composition (incl. Safari's commit Enter, keyCode 229) | Ignored (edit-keys.js:26) | **done** — keys.ts:131, Title.svelte:256 |
 | Input during composition | Written to the model; assists (Markdown, inline rules, slash `/`) skipped (edit-input.js:36,43) | **done** — Block.svelte:191-244 |
-| Menus during composition | Slash/link/emoji menus refilled; an empty result does not count as a miss while composing (mention-page.js:41, edit-autoreplace-emoji.js:122) | **partial** — the slash menu refills mid-composition; the page-link and emoji menus do not exist yet |
+| Menus during composition | Slash/link/emoji menus refilled; an empty result does not count as a miss while composing (mention-page.js:41, edit-autoreplace-emoji.js:122) | **partial** — the slash and emoji menus refill mid-composition and the emoji menu counts no miss while composing; the page-link menu does not exist yet |
 | Composition end in code | Re-highlight on the next tick unless a new composition began (events.js:7-15) | **partial** — final read done (Block.svelte:246-251), no highlighting |
 | Page-changing global shortcut while composing | Composition committed by blurring first (shortcuts.js:16-21) | **missing** |
-| Composition in the selection sink / Ctrl+/ filter | Sink resets after composition; filter input ignores keys while composing (select-blocks.js:64-65, events.js:51) | **missing** |
+| Composition in the selection sink / Ctrl+/ filter | Sink resets after composition; filter input ignores keys while composing (select-blocks.js:64-65, events.js:51) | **partial** — the Ctrl+/ filter takes no keys mid-composition; the selection sink waits for block selection (§8) |
 
 ## 15. Placeholders, empty page, click below the last block
 
@@ -354,7 +356,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Empty text block | Placeholder shown only while focused, in edit mode; headings show theirs whenever empty (`.editing .txt:empty:focus::before`, `.editing .blk[data-type^=h] .txt:empty::before`, colour `--faint`) (gutter-select.css:19) | **done** — Block.svelte:383-388 (always edit mode) |
 | Placeholder texts | p "Type '/' for commands", h1-3 "Heading 1/2/3", bullet/number "List", todo "To-do", toggle "Toggle", quote "Quote", callout "Type something…" (view-shell.js:5-6) | **partial** — callout reads "Callout content…" (messages/en.json:39) |
 | Empty title | "Untitled" placeholder in both modes (main.css:55) | **done** — Title.svelte:366-370 |
-| Image block without a source | Callout-coloured box "🖼 Add an image — click to choose a file", pointer; click opens the file picker (view-page.js:228-233) | **missing** — muted "Image" hint (Block.svelte:116-121) |
+| Image block without a source | Callout-coloured box "🖼 Add an image — click to choose a file", pointer; click opens the file picker (view-page.js:228-233) | **done** — an empty picture offers *Add an image*, whose click opens the file picker |
 | Page with no blocks in edit mode | One empty `p` is added on render (view-page.js:108) | **missing** — PageEditor renders none; only Title Enter/↓ creates one |
 | Deleting every block | One empty `p` remains (select-blocks.js:156, edit-block-ops.js:70) | **partial** — Backspace never removes the last block (keys.ts:401); no other delete path yet |
 | Click on the page area below the last block (target is the page itself) | Last block an empty unindented `p` → caret there; else a new `p` appended and focused, one step; not after a rubber-band drag (import-html-blocks.js:432-452, select-blocks.js:436-439) | **missing** |
@@ -376,7 +378,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Caret placed by a command | Scroll only when within 40px of the scroller edge (core-caret.js:46-47) | **partial** — no edge scroll (caret.ts:40-56) |
 | Arrow into another block | `scrollIntoView({block:'nearest'})` (core-caret.js:95) | **done** — arrows.ts:354,359 |
 | Block selection change | Focus row `scrollIntoView({block:'nearest'})` (select-blocks.js:80) | **missing** |
-| Open a block link | Closed ancestor toggles open; row scrolled to centre and flashed (`.blk-flash`, yellow rgba(255,212,0,.38) fading over 1.6s) (ui-block-menu.js:53-71, comments.css:2-3) | **missing** |
+| Open a block link | Closed ancestor toggles open; row scrolled to centre and flashed (`.blk-flash`, yellow rgba(255,212,0,.38) fading over 1.6s) (ui-block-menu.js:53-71, comments.css:2-3) | **done** — a hash naming a block (and a search hit) opens the folds that hid it, as one undo step, centres the row and flashes it; with reduced motion it only scrolls |
 | Undo/redo | Caret (or selection) restored (core-state.js:104-105) | **done** for the caret — PageEditor.svelte:100-103 |
 
 ## 18. Animations (editor surface)
@@ -389,7 +391,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Page change | Page fades in and rises 10px, 380ms (motion.js:176-178) | **missing** |
 | Page icon added/changed/removed | Pops from .7/.4 → 1; a removed icon shrinks out .2s (view-page.js:32-41, motion.css:114) | **missing** |
 | Gutter appears | Fade .14s (motion.css:104) | **missing** |
-| Reduced motion | Only opacity fades (motion.css:124-129, motion.js:20) | **partial** — only the tree chevron honours it |
+| Reduced motion | Only opacity fades (motion.css:124-129, motion.js:20) | **partial** — the tree and section chevrons, the toasts, the menu motion and the block flash honour it; the editor's own motion does not yet |
 
 ## 19. Global keys (outside a block)
 
@@ -411,20 +413,20 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 
 | Trigger | offidia reaction (file:line, selector, timing) | Titus status |
 |---|---|---|
-| Hover a row | Gutter appears next to it (§6); fade .14s only from hidden | **missing** |
+| Hover a row | Gutter appears next to it (§6); fade .14s only from hidden | **partial** — the gutter follows the row under the pointer (§6); its fade-in is not ported |
 | Hover toggle marker | bg `--hover`, radius 4, cursor pointer (gutter-select.css:38-39) | **done** — Block.svelte:482-492 |
 | Click toggle marker | Edit: one step, caret moved to the end of the toggle's text; view: screen only (view-page.js:206,277-283) | **partial** — Block.svelte:272-274 does not move the caret |
 | Todo checkbox | 16px, accent colour, cursor pointer; disabled in view; click = one step, no caret move (view-page.js:198-200, gutter-select.css:36) | **done** — Block.svelte:291-294,469-475 |
 | Checked todo text | Line-through, `--faint` (gutter-select.css:37) | **done** — Block.svelte:477-480 |
-| Callout icon | Edit: cursor pointer, hover bg `--hover`; click → emoji picker (view-page.js:211, gutter-select.css:34-35) | **missing** — icon shows only |
-| Code language button | Edit: cursor pointer, hover bg; click → menu of 21 languages (plain text, javascript, typescript, python, html, css, json, bash, powershell, sql, java, kotlin, c, cpp, csharp, go, rust, swift, markdown, yaml, mermaid), keyboard; pick remembered as the next default (ui-page-menu.js:2-11, gutter-select.css:44-45) | **partial** — Block.svelte:329 has the hover look, no menu |
+| Callout icon | Edit: cursor pointer, hover bg `--hover`; click → emoji picker (view-page.js:211, gutter-select.css:34-35) | **done** — the icon opens the emoji picker; a pick is one step and picking the icon it shows records nothing |
+| Code language button | Edit: cursor pointer, hover bg; click → menu of 21 languages (plain text, javascript, typescript, python, html, css, json, bash, powershell, sql, java, kotlin, c, cpp, csharp, go, rust, swift, markdown, yaml, mermaid), keyboard; pick remembered as the next default (ui-page-menu.js:2-11, gutter-select.css:44-45) | **partial** — the menu of the languages, keyboard-driven, the block's own marked; mermaid Titus draws none of, and the pick remembered as the next default is not ported |
 | Hover a code block | Tools fade in .12s at top-right: "Copy" (→ "Copied ✓" in `--ok` for 1.5s, toast "Code copied"), edit only "Caption", "Wrap" (`.on` accent when on) (block-code.js:18-48, gutter-select.css:49-54) | **missing** |
 | Hover an image | Tools and side resize handles fade in .12s; handles cursor ew-resize; size badge while resizing; dblclick → lightbox; zoom-in cursor (gutter-select.css:73-99, block-image-tools.js:23) | **done** — the pill, the edge handles and the size badge are in ImageBlock.svelte (M11); the dblclick lightbox and the zoom-in cursor with it (M12: Lightbox.svelte, open-lightbox.ts) |
 | Hover a page-link block | bg `--hover`, title underlined with `--line` (gutter-select.css:65-67) | **missing** — hint only |
 | Hover a link in text | Underline turns `--fg`; cursor text in edit (gutter-select.css:21-22) | **partial** — no hover colour |
 | Divider | cursor default, 12px padding (gutter-select.css:57) | **done** — Block.svelte:551-561 |
-| Selected rows / dragged rows | `.bsel` overlay; `.dragging` opacity .3 (blocks.css:8-9) | **missing** |
-| Block colour | `data-fg` sets text colour; `data-bg` paints a rounded ::before from the indent (callout: its body) (blocks.css:4-7) | **missing** — `color` not rendered |
+| Selected rows / dragged rows | `.bsel` overlay; `.dragging` opacity .3 (blocks.css:8-9) | **partial** — the dragged rows go faint (.3); the selection overlay waits for block selection (§8) |
+| Block colour | `data-fg` sets text colour; `data-bg` paints a rounded ::before from the indent (callout: its body) (blocks.css:4-7) | **done** — `data-fg` paints the text, `data-bg` a rounded ground behind the row from its indent, the callout's on its own box |
 
 ### R2. Sidebar rows and sidebar
 
@@ -434,15 +436,15 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Current page row | `.on`: bg `--press`, `--fg`, weight 500; the bg is a `::before` that slides from the previously current row, 380ms drawer easing (sidebar.css:72, motion.css:48-49, motion.js:166-173) | **partial** — PageTree.svelte:316-320, no slide |
 | Click a row | Opens the page; ignored within 300ms after a tree drag (view-sidebar.js:52) | **done** — link over the row; the 300ms guard after a drag is done too (`swallowClickAfterDrag`) |
 | Fold arrow `.tw` | 20×20, hover `--press`; chevron rotates 90° .16s ease-out; the branch opens/closes with a 240ms height+opacity animation (sidebar.css:73-74, icons.css:29-30, motion.js:451-511) | **partial** — rotation .16s `ease` done (PageTree.svelte:345-351); no branch height animation |
-| Row actions `.ta` | Appear on row hover or focus-within (opacity, no transition); always on touch. Buttons 22×22, hover `--press`: `+` "Add subpage" (edit only) and `…` "Page menu" (view-sidebar.js:56-58, sidebar.css:78-82) | **partial** — `+` and a 🗑 "Move to trash" button instead of `…` (PageTree.svelte:183-201) |
-| `…` click or right-click on a row | Page menu at the button / at the pointer. Edit mode: ＋ Add subpage · ⧉ Duplicate · ↑ Move up · ↓ Move down · ✎ Rename · ↪ Move to ("Under another page") · ☆ Add to favorites / ★ Remove from favorites · 🔗 Copy link (toast "Copied link to page.") · ↗ Open in new tab · Export… ("Markdown · HTML · PDF") · template items · 🏠 Set as start page (not on the home page) · 🗑 Delete (red; trash without asking, a locked page asks first). View mode: Copy link · Open in new tab · Export… (ui-page-menu.js:12-54, favorites.js:64-71) | **missing** |
+| Row actions `.ta` | Appear on row hover or focus-within (opacity, no transition); always on touch. Buttons 22×22, hover `--press`: `+` "Add subpage" (edit only) and `…` "Page menu" (view-sidebar.js:56-58, sidebar.css:78-82) | **done** — `+` and `⋯`, on hover and focus-within, always shown on touch; what the menu still lacks is in features.md §5a |
+| `…` click or right-click on a row | Page menu at the button / at the pointer. Edit mode: ＋ Add subpage · ⧉ Duplicate · ↑ Move up · ↓ Move down · ✎ Rename · ↪ Move to ("Under another page") · ☆ Add to favorites / ★ Remove from favorites · 🔗 Copy link (toast "Copied link to page.") · ↗ Open in new tab · Export… ("Markdown · HTML · PDF") · template items · 🏠 Set as start page (not on the home page) · 🗑 Delete (red; trash without asking, a locked page asks first). View mode: Copy link · Open in new tab · Export… (ui-page-menu.js:12-54, favorites.js:64-71) | **partial** — the menu opens at the button and at the pointer, in offidia's order, and trashes without asking; *Duplicate*, *Rename*, *Export…* and *Set as start page* missing |
 | Rename | Popover at the row: icon button (emoji picker) + title input (all selected) + ✕ "Remove icon"; Enter or outside click applies, Esc cancels (ui-page-menu.js:56-82) | **missing** |
-| Move to | Popover: "Move “title”", search "Search for a destination…", "⤒ Move to top level" first when the page has a parent, ≤60 pages with paths, ↑↓ Enter; toast "Moved under “title”." / "Moved to the top level." (ui-page-menu.js:100-147) | **missing** |
+| Move to | Popover: "Move “title”", search "Search for a destination…", "⤒ Move to top level" first when the page has a parent, ≤60 pages with paths, ↑↓ Enter; toast "Moved under “title”." / "Moved to the top level." (ui-page-menu.js:100-147) | **partial** — the menu kit's filter menu stands in place of the popover: a search field, *Top level* first for a page that has a parent, ≤30 pages hinted with their parents, ↑↓ Enter; the move answers no toast |
 | Drag a row (edit, ≥5px) | Ghost (icon+title); zones: top 28% before, bottom 28% after (drop line inset by depth×14+24), middle = inside (row `.drop-in`); onto the page body = page block there; Esc cancels (drag-sidebar.js:5-67) | **partial** — the tree drag is done: ghost, zones, line, `.drop-in`, Esc, one `setPlace` ; dropping onto the page body waits for the sub-page block |
-| Section head ("Pages") | Hover bg + `--muted`; fold arrow appears (opacity .12s, rotates −90° when shut .16s); actions ↗ library · ••• section menu · ＋ new page appear on hover; click toggles the section (sidebar.css:42-55) | **partial** — hover look and `+` only (PageTree.svelte:133-146,208-246) |
+| Section head ("Pages") | Hover bg + `--muted`; fold arrow appears (opacity .12s, rotates −90° when shut .16s); actions ↗ library · ••• section menu · ＋ new page appear on hover; click toggles the section (sidebar.css:42-55) | **partial** — the three heads show their hover look, the Favorites' and the Recent's fold on a click, the Pages' carries its ＋; the hover ↗ and `⋯` and a fold on the Pages head are left |
 | Collapse / expand the sidebar | Ctrl+\ or the button; sidebar slides by margin 340ms drawer easing, the page reflows with it (view-shell.js:117-129, motion.js:516-541) | **partial** — toggle done (Shell.svelte), no slide |
 | Collapsed sidebar peek | Pointer within 8px of the left edge or on the sidebar button → after 120ms the sidebar floats over the page (slides 300ms); leaving it closes after 320ms (slides out 180ms) (view-shell.js:130-160, motion.js:543-558) | **missing** |
-| Width handle | 8px on the right border, cursor col-resize, hover line `--press`; drag resizes; drag to the far left or a plain click collapses (sidebar.css:12-17) | **missing** |
+| Width handle | 8px on the right border, cursor col-resize, hover line `--press`; drag resizes; drag to the far left or a plain click collapses (sidebar.css:12-17) | **done** — the 8px strip drags the width and darkens on hover, a drag to the far left or a plain click closes it, and the focused handle answers arrows, Home and End |
 | Narrow window (≤ 760px) | Sidebar covers the page; tapping the page or choosing a page closes it (view-shell.js:115-116) | **partial** — dim cover only (Shell.svelte:117-127) |
 
 ### R3. Topbar and page header
@@ -450,11 +452,11 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Trigger | offidia reaction | Titus status |
 |---|---|---|
 | Topbar buttons (`.tb-btn`) | Radius 5, padding 4×8, hover bg `--hover` (main.css:6-7) | **done** for the sidebar button (Shell.svelte:59-67) |
-| Breadcrumbs | Ancestors / current, "/" separators `--faint`; each link hover bg, max 220px ellipsis (view-sidebar.js:93-101, main.css:8-11) | **missing** |
+| Breadcrumbs | Ancestors / current, "/" separators `--faint`; each link hover bg, max 220px ellipsis (view-sidebar.js:93-101, main.css:8-11) | **done** |
 | Save status | Dot + text: ok green, busy accent, warn/bad orange, bad text red; click → status action (main.css:12-21) | **partial** — status line above the editor (LivePageView.svelte:98-105), other look |
-| ☆ favourite, `…` More | More menu: zoom control · Small text · Full width · Lock page ("Prevent accidental edits") · ⚙ Customize page ("Backlinks · Page comments") · section "Pages" · Add/Remove favorites · 🔍 Search pages (Ctrl+P) · 💬 View comments · M Copy page as Markdown · page extras · Document settings (only when the sidebar is hidden) (ui-more-menu.js:108-127, view-page-look.js:392-404) | **missing** |
-| Page header hover | `.page-tools` buttons (Add icon, Add cover, Add tag, Add comment, backlinks) hidden, appear on head hover: opacity .22s + rise 4px .36s, staggered 0/35/70/105ms; leave together .14s; always visible on touch; height reserved so the title never moves (view-page.js:88-101, main.css:47-53, motion.css:105-110) | **missing** |
-| Page icon | 64px; edit: cursor pointer, hover bg, click → emoji picker with Remove (view-page.js:54-55, main.css:42-44) | **missing** |
+| ☆ favourite, `…` More | More menu: zoom control · Small text · Full width · Lock page ("Prevent accidental edits") · ⚙ Customize page ("Backlinks · Page comments") · section "Pages" · Add/Remove favorites · 🔍 Search pages (Ctrl+P) · 💬 View comments · M Copy page as Markdown · page extras · Document settings (only when the sidebar is hidden) (ui-more-menu.js:108-127, view-page-look.js:392-404) | **partial** — the ☆ stands before the ⋯ (filled while the page is a favourite), the ⋯ carries *Version history*, *Name current version* and the two Markdown rows; the zoom, text, width, lock, customize, comments and settings rows, the footer stats and the theme menu are left |
+| Page header hover | `.page-tools` buttons (Add icon, Add cover, Add tag, Add comment, backlinks) hidden, appear on head hover: opacity .22s + rise 4px .36s, staggered 0/35/70/105ms; leave together .14s; always visible on touch; height reserved so the title never moves (view-page.js:88-101, main.css:47-53, motion.css:105-110) | **partial** — *Add icon* over the head on hover, the picker opening on its click; cover, tags, comment and backlinks missing |
+| Page icon | 64px; edit: cursor pointer, hover bg, click → emoji picker with Remove (view-page.js:54-55, main.css:42-44) | **done** — the icon stands above the title in large; the click opens the emoji picker, *Remove* beside the search |
 | "Last edited …" line | 12px `--faint` under the title (view-page.js:67, main.css:56) | **missing** |
 | Any button press | `scale .97` while active (150ms), focus-visible outline 2px accent offset 2px, colour/bg/shadow transitions .15s (motion.css:42-43,76) | **missing** |
 
@@ -466,9 +468,9 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Menu look | Glass (blur 16px, saturate 1.5), radius 12, min 240 / max 320px wide, max 340px tall scrolling; rows 2.75rem with a 22px icon box, no border, label + small hint line, ✓ at right when checked, danger rows red, section titles 12px `--faint` 600 (popups.css:2-10, icons.css:11-18, motion.css:26-28) | **done** |
 | Hover / keyboard in a menu | Active row bg `--hover` (transition .12s); mouse move sets active; ↑↓ wrap, Enter/Tab pick, Esc close; active row kept in view (ui-menu.js:103-149) | **done** |
 | Close a menu | Outside mousedown, Esc, scroller scroll, window resize, picking; clicking the same opener again only closes it; leaves as a ghost copy scale .98 + fade .12s (events.js:36-45, ui-menu.js:6-62, motion.js:51-71, motion.css:89) | **done** — any scroll outside the menu closes it, not only the page's |
-| Popovers (`.dbpop`: rename, move to, properties) | Below the anchor, or above when below is short; max-height shrinks to fit (≥140px); focus its input; Esc and outside mousedown close (db-popovers.js:7-37, db-create.js:79) | **missing** |
+| Popovers (`.dbpop`: rename, move to, properties) | Below the anchor, or above when below is short; max-height shrinks to fit (≥140px); focus its input; Esc and outside mousedown close (db-popovers.js:7-37, db-create.js:79) | **partial** — the popover kit stands under the emoji picker and the page icon, and *Move to* answers as the menu kit's filter menu with a focused search field, Esc and outside-click closing; offidia's rename and database popovers wait for their features |
 | Hover tooltip (`hoverTip`) | After 400ms: dark bubble (rgba(15,15,15,.92), 12px, max 320px) centred under the element (above if no room); pops .3s; hidden by pointerdown, keydown or wheel (ui-dialog.js:52-78, popups.css:17-19) | **done** — the workspace name's version; no other surface uses one yet |
-| Native tooltips | `title` on buttons (gutter, tree actions, toolbar) | **partial** — titles on tree and shell buttons |
+| Native tooltips | `title` on buttons (gutter, tree actions, toolbar) | **done** — titles on the gutter, tree and shell buttons and the format bar |
 | Right-click | Sidebar row → page menu at the pointer; table cell → cell colour menu; database row → row menu; custom emoji → its menu (favorites.js:64-74, block-table.js:90, db-create.js:17, emoji-custom.js:29) | **partial** — sidebar Pages rows only |
 | Double-click | Image → lightbox; table/DB column resize handle → fit to content (block-image-tools.js:23, block-table.js:118, db-view-table.js:13) | **n/a** |
 | Long-press | None; touch screens (`hover:none`) show hover-only actions permanently (sidebar.css:52,80, main.css:53) | **done** for tree actions (PageTree.svelte:241-246,403-408) |
@@ -477,6 +479,6 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 
 | Trigger | offidia reaction | Titus status |
 |---|---|---|
-| Modal open | Backdrop `--dim` (rgba(0,0,0,.3), dark .5) fades .2s; glass box radius 18 rises scale .92→1 .6s spring; primary (or last) button focused; pill buttons (ui-dialog.js:4-20, motion.css:31-32,40,83,86) | **missing** — sign-out uses the native `confirm()` (Sidebar.svelte) |
-| Modal close | Esc (capture), mousedown on the backdrop, any button; leaves fade .15s, box sinks to .97 (ui-dialog.js:8-12, motion.css:91-92) | **missing** |
+| Modal open | Backdrop `--dim` (rgba(0,0,0,.3), dark .5) fades .2s; glass box radius 18 rises scale .92→1 .6s spring; primary (or last) button focused; pill buttons (ui-dialog.js:4-20, motion.css:31-32,40,83,86) | **partial** — the trash, Library, search and history panels are modal dialogs with a backdrop and a focused field; sign-out still uses the native `confirm()` (Sidebar.svelte) |
+| Modal close | Esc (capture), mousedown on the backdrop, any button; leaves fade .15s, box sinks to .97 (ui-dialog.js:8-12, motion.css:91-92) | **partial** — Esc and a click on the backdrop close the kit's modals; the leaving motion is not ported |
 | Toast | Bottom centre 24px, glass radius 14; enters scale .8 + 10px rise .6s spring; a new message while shown bumps .96→1; hides after 2.8s (default) scaling 1.03 with blur .15s; optional action link in accent (ui-dialog.js:22-39, motion.css:35-36,88,93, motion.js:124-134) | **done** |

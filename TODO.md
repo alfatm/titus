@@ -117,3 +117,19 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte:109: no test answers the mid-edit probe with `failed` — narrowing the banner's gate to `probeState === 'trashed'` (a failed read taking the way back down) survives every test in the file.
 - frontend/src/lib/collab/LivePageView.svelte:95: nothing counts the probe's `get` calls mid-edit — with the effect's dependencies unchanged, dropping `probedGone` still probes once per `gone` stop, so "not on every render" is pinned only by the effect's shape.
 - frontend/src/lib/shell/restored-toast.ts:13: the `editor_ph_title` placeholder for an untitled page is pinned by no test on either call site (TrashDialog's tests name their pages; the trashed-page test asserts the plain line only) — `after.title` read raw would toast *Restored “”* with empty quotes.
+- frontend/src/lib/editor/keys.ts:392: Enter in an "empty" list row has no offidia "no `<br>` before" guard — a row holding only a Shift+Enter break outdents (or turns to `p`) where offidia splits.
+- frontend/src/lib/editor/keys.ts:385: Enter in code inserts the newline and indent but never scrolls the scroller when the caret stands near its bottom edge (offidia's `codeInsert` tail, code-highlight.js:154-165).
+- frontend/src/lib/editor/keys.ts:277: Ctrl/Cmd+Enter on a toggle keeps the caret at its offset; offidia moves it to the end of the toggle's text (edit-keys.js:70, view-page.js:281).
+- frontend/src/lib/editor/keys.ts:61: the global Ctrl/Cmd+Shift+digit turn-into and Ctrl+Shift+9 (turn into subpage) are absent — the comment marks them "a later lane".
+- frontend/src/lib/editor/Block.svelte:327: the typing assists fire on `insertText` inputs only; offidia runs them on any input, so a deletion or paste that leaves `- ` with the caret after it converts too (edit-input.js:43,60).
+- frontend/src/lib/editor/Block.svelte:389: a click on the toggle marker flips the fold but leaves the caret where it stands; offidia moves it to the end of the toggle's text (view-page.js:277-283).
+- frontend/src/lib/editor/Block.svelte:635: a link in text has no hover colour — the underline stays `--faint` where offidia turns it `--fg` (gutter-select.css:21).
+- frontend/src/lib/editor/code-lang.ts:31: a picked code language is not remembered as the next code block's default (offidia's `offidia.lastCodeLang` in localStorage, ui-page-menu.js:9).
+- frontend/src/lib/editor/caret.ts:44: `setCaret` focuses with `preventScroll` and never scrolls toward the scroller's edges (its own note awaits "the later shell wiring", core-caret.js:44-47).
+- frontend/src/lib/editor/format-bar.svelte.ts:80: while the link field stands, `update` returns early and no outside mousedown puts the field down (offidia's closes it, ui-format-toolbar.js:117).
+- frontend/src/lib/editor/Title.svelte:103: ↓ from the title asks the caret to sit at the text's end rather than offidia's "last visual line" check, and lands it at offset 0, not at the caret's x (edit-keys.js:109-110, `focusAtX`).
+- frontend/src/lib/editor/Title.svelte:131: a pasted newline becomes one space but the whitespace around it stands — offidia collapses each `\s*\n\s*` to a single space (import-html-blocks.js:343-350).
+- frontend/messages/en.json:160: the callout placeholder reads *Callout content…*; offidia's reads "Type something…" (view-shell.js:6).
+- frontend/src/lib/shell/Shell.svelte:87: the global shortcuts fire mid-IME-composition — offidia commits the composition by blurring the editable first (shortcuts.js:16-21).
+- frontend/src/lib/shell/PageTree.svelte:122: a tree move sends `setPlace` and answers with no toast; offidia toasts "Moved under “title”." / "Moved to the top level." (ui-page-menu.js:138-147).
+- frontend/src/lib/editor/Gutter.svelte:394: the gutter appears at once on a row's hover; offidia fades it in .14s when it was hidden (motion.css:104).
