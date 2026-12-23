@@ -135,6 +135,26 @@ impl Page {
         Ok(txn.encode_update_v1())
     }
 
+    /// Insert a one-row table, returning its shared maps for further edits.
+    fn insert_table(&self, key: &str) -> (yrs::MapRef, yrs::MapRef, yrs::MapRef, yrs::MapRef) {
+        let blocks = self.doc.get_or_insert_map(BLOCKS);
+        let mut txn = self.doc.transact_mut();
+        let table = blocks.insert(&mut txn, key, MapPrelim::default());
+        table.insert(&mut txn, "type", "table");
+        table.insert(&mut txn, "pos", "a0");
+        table.insert(&mut txn, HTML, TextPrelim::new(""));
+        let cols = table.insert(&mut txn, "cols", MapPrelim::default());
+        let col = cols.insert(&mut txn, "c1", MapPrelim::default());
+        col.insert(&mut txn, "pos", "a0");
+        let rows = table.insert(&mut txn, "rows", MapPrelim::default());
+        let row = rows.insert(&mut txn, "r1", MapPrelim::default());
+        row.insert(&mut txn, "pos", "a0");
+        let cells = row.insert(&mut txn, "cells", MapPrelim::default());
+        cells.insert(&mut txn, "c1", TextPrelim::new("one"));
+        row.insert(&mut txn, "colors", MapPrelim::default());
+        (cols, rows, row, cells)
+    }
+
     /// The block's `html` text, the shared text every block holds.
     fn html_of(blocks: &yrs::MapRef, txn: &mut yrs::TransactionMut, key: &str) -> erris::Result<yrs::TextRef> {
         let held = blocks.get(txn, key);
@@ -702,4 +722,95 @@ fn nested_maps_and_stray_entries_match_the_target() -> erris::Result<()> {
         "an `Any` entry under `blocks` is set from the target"
     )?;
     be::none!(blocks_map.get(&txn, "stray"), "the stray non-map entry the target lacks is gone")
+}
+
+/// Find a nested map in a test document.
+fn map_at<T: ReadTxn>(parent: &yrs::MapRef, txn: &T, key: &str) -> erris::Result<yrs::MapRef> {
+    match parent.get(txn, key) {
+        Some(Out::YMap(map)) => Ok(map),
+        _ => Err(erris::report!("expected a map under {key}")),
+    }
+}
+
+/// Find a nested shared text and read it.
+fn text_at<T: ReadTxn>(parent: &yrs::MapRef, txn: &T, key: &str) -> erris::Result<String> {
+    match parent.get(txn, key) {
+        Some(Out::YText(text)) => Ok(text.get_string(txn)),
+        _ => Err(erris::report!("expected a text under {key}")),
+    }
+}
+
+/// Mutation this catches: removing an added row or column, removing rather than emptying an added cell,
+/// or retaining a plain field absent from the target.
+#[test]
+fn rows_and_columns_added_since_are_marked_deleted_and_keep_their_text() -> erris::Result<()> {
+    let current = Page::new(1);
+    let (cols, rows, row, cells) = current.insert_table("k");
+    let target = current.state();
+    {
+        let mut txn = current.doc.transact_mut();
+        let col = cols.insert(&mut txn, "c2", MapPrelim::default());
+        col.insert(&mut txn, "pos", "a1");
+        let added = rows.insert(&mut txn, "r2", MapPrelim::default());
+        added.insert(&mut txn, "pos", "a1");
+        let added_cells = added.insert(&mut txn, "cells", MapPrelim::default());
+        added_cells.insert(&mut txn, "c1", TextPrelim::new("typed"));
+        let colors = added.insert(&mut txn, "colors", MapPrelim::default());
+        colors.insert(&mut txn, "c1", "red");
+        cells.insert(&mut txn, "c2", TextPrelim::new("x"));
+        row.insert(&mut txn, "color", "blue");
+    }
+    let after = revert_applied(&current, &target)?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+    let blocks = be::some!(txn.get_map(BLOCKS), "blocks exist")?;
+    let table = map_at(&blocks, &txn, "k")?;
+    let cols = map_at(&table, &txn, "cols")?;
+    let rows = map_at(&table, &txn, "rows")?;
+    let c2 = map_at(&cols, &txn, "c2")?;
+    let r2 = map_at(&rows, &txn, "r2")?;
+    be::eq!(c2.get(&txn, DELETED), Some(Out::Any(Any::Bool(true))), "added column is hidden")?;
+    be::eq!(r2.get(&txn, DELETED), Some(Out::Any(Any::Bool(true))), "added row is hidden")?;
+    let r2_cells = map_at(&r2, &txn, "cells")?;
+    be::eq!(text_at(&r2_cells, &txn, "c1")?, "typed", "added row keeps typing")?;
+    let r2_colors = map_at(&r2, &txn, "colors")?;
+    be::eq!(r2_colors.get(&txn, "c1"), Some(Out::Any(Any::from("red"))), "added row keeps cell color")?;
+    let r1 = map_at(&rows, &txn, "r1")?;
+    be::none!(r1.get(&txn, "color"), "added plain color is removed")?;
+    let r1_cells = map_at(&r1, &txn, "cells")?;
+    be::eq!(text_at(&r1_cells, &txn, "c2")?, "", "added cell exists empty")?;
+    be::eq!(text_at(&r1_cells, &txn, "c1")?, "one", "target cell survives")?;
+    Ok(())
+}
+
+/// Mutation this catches: leaving a row's deleted mark in place instead of restoring its version.
+#[test]
+fn a_row_deleted_since_comes_back_with_the_versions_cells() -> erris::Result<()> {
+    let current = Page::new(1);
+    let (_, _, row, cells) = current.insert_table("k");
+    let target = current.state();
+    {
+        let mut txn = current.doc.transact_mut();
+        row.insert(&mut txn, DELETED, true);
+        let text = match cells.get(&txn, "c1") {
+            Some(Out::YText(text)) => text,
+            _ => return Err(erris::report!("test cell is not text")),
+        };
+        let len = text.len(&txn);
+        text.remove_range(&mut txn, 0, len);
+        text.push(&mut txn, "two");
+    }
+    let after = revert_applied(&current, &target)?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+    let blocks = be::some!(txn.get_map(BLOCKS), "blocks exist")?;
+    let table = map_at(&blocks, &txn, "k")?;
+    let rows = map_at(&table, &txn, "rows")?;
+    let r1 = map_at(&rows, &txn, "r1")?;
+    be::none!(r1.get(&txn, DELETED), "the row is live again")?;
+    let cells = map_at(&r1, &txn, "cells")?;
+    be::eq!(text_at(&cells, &txn, "c1")?, "one", "the version's cell is restored")?;
+    Ok(())
 }

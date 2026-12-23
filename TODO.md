@@ -200,3 +200,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/Shell.svelte `onPointerMove`: offidia's `SP.block` (view-shell.js:123) is not ported — with the new slide, a pointer moving over the toggle right after a collapse peeks the sidebar while it is still sliding out.
 - frontend/src/lib/editor/keys-rows.browser.test.ts:1: the composition test mounts the whole Shell with no fetch stub, so its run logs ECONNREFUSED proxy errors.
 - frontend/src/lib/collab/LivePageView.svelte faviconHref: no test pins the tab icon the open page sets (an emoji at once, a named icon once drawn, none for an unknown name).
+- backend/crates/collab/src/revert.rs:231: creating a missing empty nested target map does not set `changed`, so a restore consisting only of that creation can answer no-op and discard it.
+- backend/crates/collab/src/revert_tests.rs:728: the table restore tests do not merge a concurrent cell edit in both update orders or exercise a newly created target cell colliding with a peer's creation.
+- backend/crates/search/src/text_tests.rs:69: the table tests do not pin equal-position id tie-breaks, malformed map entries, or non-text cells.
