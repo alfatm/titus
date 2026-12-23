@@ -7,7 +7,7 @@
 
 use erris::prelude::*;
 use yrs::updates::decoder::Decode;
-use yrs::{Any, Doc, GetString, Map, Out, ReadTxn, Transact, Update};
+use yrs::{Any, Doc, GetString, Map, MapRef, Out, ReadTxn, Transact, Update};
 
 /// The longest text of one block the index keeps, in characters.
 pub const BODY_MAX_CHARS: usize = 20_000;
@@ -25,9 +25,9 @@ pub struct BlockText {
 
 /// The block types the editor knows — `BLOCK_TYPES` of `schema.ts`. A type outside these reads as a
 /// paragraph, as the editor's `isRich` reads it.
-const KNOWN_TYPES: [&str; 15] = [
+const KNOWN_TYPES: [&str; 16] = [
     "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "image",
-    "file", "page",
+    "file", "page", "table",
 ];
 
 /// The types whose kept `html` shows text to a reader: the rich types of `TEXT_TYPES` and `code`, whose
@@ -269,10 +269,10 @@ pub fn document(updates: &[Vec<u8>]) -> erris::Result<Doc> {
 /// The text of every block a reader sees, sorted by `(pos, id)` — the page's own order.
 ///
 /// A block is what the editor's `view` shows: the plain text of its `html` for the types that show text —
-/// an `image`'s `html` is its caption (D-026) —, a `file`'s `name` and then its caption, nothing for a
-/// deleted block or a type that hides its text. Control characters read as spaces (a `<br>`'s line break
-/// among them), the result is trimmed, and a block longer than [`BODY_MAX_CHARS`] keeps its first that many
-/// characters; what is left empty is no text at all.
+/// an `image`'s `html` is its caption (D-026) —, a `file`'s `name` and then its caption, a table's live cells,
+/// row by row, as one text (D-0XX), nothing for a deleted block or a type that hides its text. Control
+/// characters read as spaces (a `<br>`'s line break among them), the result is trimmed, and a block longer
+/// than [`BODY_MAX_CHARS`] keeps its first that many characters; what is left empty is no text at all.
 pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of its
     // own and would deadlock beside a live one.
@@ -294,11 +294,14 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
         };
         let shows_html = TEXT_TYPES.contains(&kind.as_str());
         let shows_name = kind == "file";
+        let shows_table = kind == "table";
         // `divider` and `page`: their kept `html` is text out of sight (D-011).
-        if !shows_html && !shows_name {
+        if !shows_html && !shows_name && !shows_table {
             continue;
         }
-        let raw = if shows_name {
+        let raw = if shows_table {
+            table_text(&map, &txn)
+        } else if shows_name {
             // The card shows its name, then the caption (D-026); either alone when the other is empty.
             let name = match map.get(&txn, "name") {
                 Some(Out::Any(Any::String(name))) => name.to_string(),
@@ -337,4 +340,54 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     }
     found.sort_by(|a, b| (&a.pos, &a.id).cmp(&(&b.pos, &b.id)));
     found
+}
+
+/// A simple table's text as one block's (D-0XX): its live rows in `(pos, id)` order, in each its live columns'
+/// cells in `(pos, id)` order, each cell's `html` read through [`html_to_text`]; the cells that read non-empty,
+/// joined by one space. A missing cell, a cell that is not a text, and a `cols` or `rows` that is not a map read as
+/// nothing.
+fn table_text<T: ReadTxn>(table: &MapRef, txn: &T) -> String {
+    let cols = match table.get(txn, "cols") {
+        Some(Out::YMap(cols)) => live_in_order(&cols, txn),
+        _ => return String::new(),
+    };
+    let rows = match table.get(txn, "rows") {
+        Some(Out::YMap(rows)) => live_in_order(&rows, txn),
+        _ => return String::new(),
+    };
+    let mut parts = Vec::new();
+    for (_, row) in rows {
+        let cells = match row.get(txn, "cells") {
+            Some(Out::YMap(cells)) => cells,
+            _ => continue,
+        };
+        for (id, _) in &cols {
+            if let Some(Out::YText(text)) = cells.get(txn, id.as_str()) {
+                let plain = html_to_text(&text.get_string(txn));
+                if !plain.is_empty() {
+                    parts.push(plain);
+                }
+            }
+        }
+    }
+    parts.join(" ")
+}
+
+/// The live entries of a table's `cols` or `rows` map, as `(id, map)` in `(pos, id)` order: entries that are maps and
+/// whose `deleted` is not `true`; a `pos` that is not a string reads as `""`.
+fn live_in_order<T: ReadTxn>(entries: &MapRef, txn: &T) -> Vec<(String, MapRef)> {
+    let mut found = Vec::new();
+    for (id, value) in entries.iter(txn) {
+        let Out::YMap(map) = value else { continue };
+        if matches!(map.get(txn, "deleted"), Some(Out::Any(Any::Bool(true)))) {
+            continue;
+        }
+        let pos = match map.get(txn, "pos") {
+            Some(Out::Any(Any::String(pos))) => pos.to_string(),
+            _ => String::new(),
+        };
+        found.push((pos, id.to_string(), map));
+    }
+    found.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    found.into_iter().map(|(_, id, map)| (id, map)).collect()
 }
