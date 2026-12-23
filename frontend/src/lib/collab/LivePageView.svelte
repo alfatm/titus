@@ -10,7 +10,8 @@
 	tree shows the page again. A new id is a new page: the route
 	keys this view by id, and leaving the view destroys the provider. A jump asked for this page (from
 	the search dialog or a block link) reveals its block once the document shows. A page just made opens with its
-	title focused and selected. The page's history
+	title focused and selected. Under the title stands when the page was last edited and by whom, from the tree's
+	answer. The page's history
 	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
 	rows, while this view stands.
@@ -45,6 +46,7 @@
 	import { livePageOps } from './page-ops';
 	import { openTitle } from './open-title.svelte';
 	import { takeTitleSelect } from './title-select';
+	import { lastEditedLine, lastEditOf } from './last-edited';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
@@ -154,6 +156,10 @@
 		goneAt = Number.POSITIVE_INFINITY; // this stop rejoins once; the next gone stop starts afresh
 		live.reconnect();
 	});
+
+	// The line under the title: the tree's last edit of this page (D-032), null while the tree holds no such page.
+	const lastEdit = $derived(lastEditOf(tree.data, id));
+	const metaLine = $derived(lastEdit === null ? null : lastEditedLine(lastEdit, new Date(), getLocale()));
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes
@@ -383,7 +389,7 @@
 
 {#if live.ready}
 	<div class="page-entry" bind:this={entryEl}>
-		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} />
+		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} />
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">

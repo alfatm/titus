@@ -436,6 +436,7 @@
 
 	"page_status_connecting": "Подключение…",
 	"page_status_saved": "Сохранено",
+	"page_last_edited": "Изменено {time} · {name}",
 	"page_status_saving": "Сохранение…",
 	"page_status_offline": "Нет связи. Правки хранятся в этой вкладке, пока она открыта.",
 	"page_status_signed_out": "Сессия закончилась. Войдите в новой вкладке и переподключитесь.",

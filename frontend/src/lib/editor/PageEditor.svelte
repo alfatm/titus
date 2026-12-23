@@ -1,7 +1,8 @@
 <!--
-	The editor over one page model: the page's icon above its title, then the page's blocks in order,
-	as offidia's `renderRange` draws them (`view-page.js:109-138`) — the deeper blocks after a closed
-	toggle are not rendered (`hideBelow`), and the numbered-list counter runs per visual indent level.
+	The editor over one page model: the page's icon above its title and, on the live page, the line saying
+	when it was last edited and by whom, then the page's blocks in order, as offidia's `renderRange` draws them
+	(`view-page.js:109-138`) — the deeper blocks after a closed toggle are not rendered (`hideBelow`), and the
+	numbered-list counter runs per visual indent level.
 
 	The list is re-read whenever `model.observe` reports a change; the blocks keep their DOM (the `each` is
 	keyed by id), so the caret in an untouched block survives every re-render. The undo keys are routed
@@ -83,6 +84,7 @@
 		ops = null,
 		marks,
 		titleDiff,
+		meta,
 		before,
 		tables,
 	}: {
@@ -95,6 +97,8 @@
 		marks?: ReadonlyMap<string, DiffMark>;
 		/** What the title changed against the version before (the read-only preview). */
 		titleDiff?: TitleDiff;
+		/** The line under the title: when the page was last edited and by whom (the live page only). */
+		meta?: string | null;
 		/** Each changed block's text in the version before, by id (the read-only preview). */
 		before?: ReadonlyMap<string, string>;
 		/** What each changed table changed against the version before, by block id (the read-only preview). */
@@ -753,6 +757,7 @@
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} />
 		<Title {model} {undo} {readonly} diff={titleDiff} />
+		{#if meta}<p class="page-meta" data-page-meta>{meta}</p>{/if}
 	</div>
 	<div class="blocks" bind:this={blocksEl}>
 		{#if !readonly}
@@ -790,6 +795,13 @@
 		padding: 64px 72px 40vh;
 		font-family: var(--font);
 		color: var(--fg);
+	}
+
+	/* offidia's main.css:56 — the faint line under the title. */
+	.page-meta {
+		margin: 2px 2px 14px;
+		font-size: 12px;
+		color: var(--faint);
 	}
 
 	/* offidia's blocks.css:1 — the column the rows sit in, its own stacking context. */
