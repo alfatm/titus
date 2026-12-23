@@ -345,6 +345,7 @@
 	"table_row_n": "Row {n}",
 	"table_col_n": "Column {n}",
 	"table_cell": "Cell",
+	"table_cells_n": "{n} cells selected",
 	"table_insert_above": "Insert above",
 	"table_insert_below": "Insert below",
 	"table_insert_left": "Insert left",

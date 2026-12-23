@@ -4,6 +4,7 @@
 // and Ctrl/⌘+K opens the bar's address field, as in a text block, each stored in the cell; Ctrl/⌘+D and Ctrl/⌘+Enter
 // do nothing. An open keyboard menu (the emoji or mention menu) takes its keys before the cell's own, as in a text
 // block. A Backspace right after an auto-replace in the cell takes it back, and any other key ends that chance.
+// Shift+arrow at the text's edge starts a range of cells (`table-range.svelte.ts`).
 
 import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { caretRect, focusAtX, onEdgeLine, targetEditable } from './arrows';
@@ -15,6 +16,7 @@ import type { PageModel } from './model/page';
 import type { PageUndo } from './model/undo';
 import type { EditorNav } from './nav';
 import { cellCaret, cellKey } from './table-cell';
+import { rangeFromCell } from './table-range.svelte';
 
 /** What a cell's keys need: the page, the table, the cell, and its editable. */
 export interface CellCtx {
@@ -134,7 +136,10 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 		}
 		case 'ArrowUp':
 		case 'ArrowDown': {
-			if (event.shiftKey) return false;
+			if (event.shiftKey) {
+				const ranged = rangeFromCell(ctx, event);
+				return ranged;
+			}
 			const up = event.key === 'ArrowUp';
 			const dir = up ? -1 : 1;
 			if (!onEdgeLine(el, dir)) return false;
@@ -148,7 +153,10 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 		}
 		case 'ArrowLeft':
 		case 'ArrowRight': {
-			if (event.shiftKey) return false;
+			if (event.shiftKey) {
+				const ranged = rangeFromCell(ctx, event);
+				return ranged;
+			}
 			const sel = document.getSelection();
 			if (sel === null || !sel.isCollapsed) return false;
 			const left = event.key === 'ArrowLeft';

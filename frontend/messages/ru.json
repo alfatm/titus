@@ -345,6 +345,7 @@
 	"table_row_n": "Строка {n}",
 	"table_col_n": "Столбец {n}",
 	"table_cell": "Ячейка",
+	"table_cells_n": "Выбрано ячеек: {n}",
 	"table_insert_above": "Вставить выше",
 	"table_insert_below": "Вставить ниже",
 	"table_insert_left": "Вставить слева",
