@@ -814,3 +814,34 @@ fn a_row_deleted_since_comes_back_with_the_versions_cells() -> erris::Result<()>
     be::eq!(text_at(&cells, &txn, "c1")?, "one", "the version's cell is restored")?;
     Ok(())
 }
+
+/// Mutation this catches: a nested map the target lacks that is not a row or a column (a row's `colors` or
+/// `cells` made since) marked `deleted` instead of matched against nothing, keeping the colour set since.
+#[test]
+fn a_row_map_the_version_lacks_is_emptied_not_marked() -> erris::Result<()> {
+    let current = Page::new(1);
+    let (_, _, row, _) = current.insert_table("k");
+    {
+        let mut txn = current.doc.transact_mut();
+        row.remove(&mut txn, "colors");
+    }
+    let target = current.state();
+    {
+        let mut txn = current.doc.transact_mut();
+        let colors = row.insert(&mut txn, "colors", MapPrelim::default());
+        colors.insert(&mut txn, "c1", "red");
+    }
+    let after = revert_applied(&current, &target)?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+    let blocks = be::some!(txn.get_map(BLOCKS), "blocks exist")?;
+    let table = map_at(&blocks, &txn, "k")?;
+    let rows = map_at(&table, &txn, "rows")?;
+    let r1 = map_at(&rows, &txn, "r1")?;
+    be::none!(r1.get(&txn, DELETED), "the row the version has stays live")?;
+    let colors = map_at(&r1, &txn, "colors")?;
+    be::none!(colors.get(&txn, DELETED), "no deleted mark is written into a colours map")?;
+    be::none!(colors.get(&txn, "c1"), "the colour set since is gone")?;
+    Ok(())
+}

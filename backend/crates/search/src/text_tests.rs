@@ -66,44 +66,42 @@ fn entry(entries: &MapRef, txn: &mut TransactionMut<'_>, id: &str, pos: &str, de
     map
 }
 
-/// Mutation this catches: table skipped, map iteration order used, deleted entries indexed, HTML retained, or
-/// empty and missing cells joined with extra spaces.
+/// Mutation this catches: table skipped, map iteration order or id order used instead of `(pos, id)` (the ids
+/// here sort against their positions, and two columns share one position), deleted entries indexed, HTML
+/// retained, or an empty or missing cell joined with an extra space (one sits between two non-empty cells).
 #[test]
 fn a_tables_live_cells_read_row_by_row_as_one_text() -> erris::Result<()> {
     let doc = Doc::new();
     let root = doc.get_or_insert_map("blocks");
     let mut txn = doc.transact_mut();
     let (cols, rows) = table(&root, &mut txn, "table");
-    entry(&cols, &mut txn, "c2", "a1", false);
-    entry(&cols, &mut txn, "c1", "a0", false);
-    entry(&cols, &mut txn, "c3", "a2", true);
-    let r2 = entry(&rows, &mut txn, "r2", "a1", false);
-    let r1 = entry(&rows, &mut txn, "r1", "a0", false);
-    let r3 = entry(&rows, &mut txn, "r3", "a2", true);
-    let cells = r1.insert(&mut txn, "cells", MapPrelim::default());
-    cells.insert(&mut txn, "c1", TextPrelim::new("<b>one</b>"));
-    cells.insert(&mut txn, "c2", TextPrelim::new("two"));
-    cells.insert(&mut txn, "c3", TextPrelim::new("hidden"));
-    let r2_cells = r2.insert(&mut txn, "cells", MapPrelim::default());
-    r2_cells.insert(&mut txn, "c1", TextPrelim::new(""));
-    r2_cells.insert(&mut txn, "c3", TextPrelim::new("hidden"));
-    let cells = r3.insert(&mut txn, "cells", MapPrelim::default());
-    for id in ["c1", "c2", "c3"] {
+    entry(&cols, &mut txn, "cz", "a0", false);
+    entry(&cols, &mut txn, "cy", "a1", false);
+    entry(&cols, &mut txn, "cx", "a1", false);
+    entry(&cols, &mut txn, "cw", "a2", true);
+    let rz = entry(&rows, &mut txn, "rz", "a0", false);
+    let ry = entry(&rows, &mut txn, "ry", "a1", false);
+    let rx = entry(&rows, &mut txn, "rx", "a2", true);
+    let cells = rz.insert(&mut txn, "cells", MapPrelim::default());
+    cells.insert(&mut txn, "cz", TextPrelim::new("<b>one</b>"));
+    cells.insert(&mut txn, "cx", TextPrelim::new(""));
+    cells.insert(&mut txn, "cy", TextPrelim::new("two"));
+    cells.insert(&mut txn, "cw", TextPrelim::new("hidden"));
+    let cells = ry.insert(&mut txn, "cells", MapPrelim::default());
+    cells.insert(&mut txn, "cx", TextPrelim::new("three"));
+    cells.insert(&mut txn, "cy", TextPrelim::new("four"));
+    cells.insert(&mut txn, "cw", TextPrelim::new("hidden"));
+    let cells = rx.insert(&mut txn, "cells", MapPrelim::default());
+    for id in ["cz", "cy", "cx", "cw"] {
         cells.insert(&mut txn, id, TextPrelim::new("hidden"));
     }
     page(&root, &mut txn, "paragraph", "a1", Some("p"), "after");
     drop(txn);
     let wanted = vec![
-        BlockText { id: "table".to_owned(), pos: "a0".to_owned(), body: "one two".to_owned() },
+        BlockText { id: "table".to_owned(), pos: "a0".to_owned(), body: "one two three four".to_owned() },
         BlockText { id: "paragraph".to_owned(), pos: "a1".to_owned(), body: "after".to_owned() },
     ];
-    be::eq!(blocks(&doc), wanted, "the table is one block before the paragraph")?;
-    // Give the second live row text too, so reversing row order cannot pass.
-    let mut txn = doc.transact_mut();
-    r2_cells.insert(&mut txn, "c1", TextPrelim::new("three"));
-    drop(txn);
-    let found = blocks(&doc);
-    be::eq!(found.first().map(|block| block.body.as_str()), Some("one two three"), "rows follow position")?;
+    be::eq!(blocks(&doc), wanted, "the table is one block before the paragraph, its cells in (pos, id) order")?;
     Ok(())
 }
 

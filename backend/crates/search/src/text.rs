@@ -270,7 +270,7 @@ pub fn document(updates: &[Vec<u8>]) -> erris::Result<Doc> {
 ///
 /// A block is what the editor's `view` shows: the plain text of its `html` for the types that show text —
 /// an `image`'s `html` is its caption (D-026) —, a `file`'s `name` and then its caption, a table's live cells,
-/// row by row, as one text (D-0XX), nothing for a deleted block or a type that hides its text. Control
+/// row by row, as one text (D-031), nothing for a deleted block or a type that hides its text. Control
 /// characters read as spaces (a `<br>`'s line break among them), the result is trimmed, and a block longer
 /// than [`BODY_MAX_CHARS`] keeps its first that many characters; what is left empty is no text at all.
 pub fn blocks(doc: &Doc) -> Vec<BlockText> {
@@ -342,7 +342,7 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     found
 }
 
-/// A simple table's text as one block's (D-0XX): its live rows in `(pos, id)` order, in each its live columns'
+/// A simple table's text as one block's (D-031): its live rows in `(pos, id)` order, in each its live columns'
 /// cells in `(pos, id)` order, each cell's `html` read through [`html_to_text`]; the cells that read non-empty,
 /// joined by one space. A missing cell, a cell that is not a text, and a `cols` or `rows` that is not a map read as
 /// nothing.
