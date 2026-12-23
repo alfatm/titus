@@ -310,3 +310,44 @@ provider sends is visible to every member.
 
 **Rejected:** hiding e-mails (a colleague cannot be told apart from a namesake); an admin-only list (D-002 has
 no admin in the app).
+
+## D-030. Duplicate copies a page with the pages under it, all at once, each with a history of its own (2026-12-23)
+
+**Problem:** offidia's page menu has *Duplicate*. In Titus a page is a document written by its room (D-008, D-009),
+and a page with sub-pages is many documents; a copy that stopped half way would leave a half tree in plain sight,
+and tidying it away would be a deletion the server makes on doubt.
+
+**Decision:** Owner decision. The server makes the whole copy in one database transaction: the new pages and each
+copy's first edit stand together, or nothing does.
+
+| What | The copy |
+|---|---|
+| Where | right after the original, under the same parent; each page under it under its own copy, in the same order |
+| Which pages | the page and every page under it that stands; a page in the trash, and everything under it, stays out |
+| Title | the top copy takes the title the member's browser sends, "<title> (copy)" in their language; the pages under it keep theirs |
+| Content | each page as it read at its last stored edit: title, icon and every block not deleted, with its fields, text and order; new block ids |
+| Links | a sub-page block or a mention naming a page of the copied set names its copy; every other link stays as it was |
+| Pictures and files | the same assets, named again (D-025): nothing is stored twice |
+| History | its own, starting with one edit by the member who duplicated |
+| Creator | the member who duplicated, at that moment (D-012) |
+| Favorites and Recent | not copied: they are each member's marks of the original (D-015) |
+| A failure | no page and no edit is left; the member is told |
+| Limits | at most 200 pages and 64 MiB of documents at once; past either, refused whole as `copy_too_large` |
+| Who | any member (D-002) |
+
+**Why:** one transaction makes a half copy impossible, so there is never anything to clean up. Each copy's first
+edit is written in that transaction rather than through a room, which D-008 keeps as a page's writer, because no
+room can hold a page before its row commits: a connection to a page the tree does not hold is refused, so the
+transaction is the new page's only writer. A fresh history tells what happened — a member made a new page —
+where a copied one would list edits by people who never touched the copy. Links within the set are re-pointed so
+the copy stands on its own: a sub-page block of the copy opens the copy's sub-page. The cost: the documents are
+read one after another before the transaction, so a large subtree takes seconds while the member waits; typing
+stored after a page was read is not in its copy; a top title past 500 characters is cut to the tree's copy before
+"(copy)"; the copy's history does not say where it came from.
+
+**Rejected:** copying page by page, each through its own room (a failure half way leaves a half tree, and clearing
+it is a deletion on doubt); the browser building the copies (it holds only the page it has open, D-022); copying
+the history (the copy would list others' edits, and sealed objects cannot join a database transaction); copying
+the pages in the trash (pages nobody sees would come back, or fill the trash with entries nobody made); copying
+the page alone, as offidia's code does (the copy's sub-page blocks would open the original's sub-pages, so editing
+"the copy" edits the original); copying the assets' bytes (the same bytes are the same asset).

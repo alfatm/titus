@@ -21,7 +21,8 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
    `tree`, `trash`, `search`, `recent`, `favorites` (a member's list), `info`, `session`, `whoami`, `members` (the
    workspace's member list), `asset` (an uploaded file), a page's slot `place` (its parent and the sibling it
    stands behind), a page's `favorite` (its mark in the caller's list), a page's `version`, a page's `blocks`
-   (written at its end by `create`), and a version's slot `name` (the name a member gives a version).
+   (written at its end by `create`), a page's `copy` (made by `create`: the page with the pages under it), and a
+   version's slot `name` (the name a member gives a version).
 4. **Compound words are kebab-case** (`page-tree`): one case on the wire, since the router is case-sensitive.
 5. **A bare resource is a read; every write carries a verb** from the dictionary below.
 
