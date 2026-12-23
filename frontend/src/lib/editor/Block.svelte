@@ -81,6 +81,7 @@
 	import ImageBlock from './media/ImageBlock.svelte';
 	import { insertFiles } from './media/insert';
 	import type { FilePlace } from './media/insert';
+	import { reducedMotion } from './motion';
 	import { pastedFiles } from './media/paste';
 	import { pasteBlocksAt } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
@@ -554,8 +555,14 @@
 	}
 
 	function onCheck(event: Event): void {
-		const checked = (event.currentTarget as HTMLInputElement).checked;
+		const box = event.currentTarget as HTMLInputElement;
+		const checked = box.checked;
 		structural(() => model.set(id, { checked }));
+		// offidia's `moPop` (motion.js:225-237, 32): a box that was just checked springs; unchecking
+		// just unchecks, and reduced motion keeps the plain change.
+		if (checked && !reducedMotion()) {
+			box.animate([{ scale: 0.6 }, { scale: 1 }], { duration: 300, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+		}
 	}
 
 	function onToggleMarker(): void {
@@ -1100,6 +1107,15 @@
 	/* Toggle headings rotate their marker too (offidia's block-toggle-heading.css, in short). */
 	.blk[data-type^='h'][data-toggle].open .marker {
 		transform: rotate(90deg);
+	}
+
+	/* offidia's marker turn (block-toggle-heading.css:7-9): the triangle walks 0 ↔ 90° over .12s;
+	   with reduced motion the fold simply opens, as offidia's motion.css:124-129 leaves it. */
+	@media (prefers-reduced-motion: no-preference) {
+		.blk[data-type='toggle'] .marker,
+		.blk[data-type^='h'][data-toggle] .marker {
+			transition: transform 0.12s;
+		}
 	}
 
 	.blk[data-type='code'] {

@@ -32,6 +32,7 @@
 	import type { ComponentProps } from 'svelte';
 	import type { TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { api } from '#lib/api';
+	import { DRAWER, reducedMotion } from '#lib/editor/motion';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
 	import { openSearch } from '#lib/search/search-dialog.svelte';
@@ -151,6 +152,59 @@
 		wasPeeking = peeking;
 	});
 
+	// offidia's `moSide` (motion.js:516-538): the docked sidebar leaves and returns by its own left
+	// margin over 340ms `DRAWER`, and the page reflows with it. While it slides out it stays drawn
+	// under `side-leaving` and hides as today when the slide is through; a toggle mid-slide takes
+	// up the running animation's place and continues from there. The peek docks in place, the
+	// narrow overlay needs no room, and reduced motion takes the slide away.
+	let asideEl = $state<HTMLElement | null>(null);
+	let sideLeaving = $state(false);
+	let sideSlide: Animation | null = null;
+	/** What the pass before this one saw; null until the first, so the first render never slides. */
+	let sideWas: { hidden: boolean; peeking: boolean } | null = null;
+	/** The margin the slide on its way in starts from: the running one's place, or fully away. */
+	let sideFrom: string | null = null;
+	/** The margin the pending slide ends at; null stands for no slide in this update. */
+	let sideTo: string | null = null;
+
+	$effect.pre(() => {
+		const el = asideEl;
+		const was = sideWas;
+		sideWas = { hidden, peeking: sidebar.peeking };
+		if (el === null || was === null || was.hidden === hidden) return;
+		sideFrom = sideSlide === null ? null : getComputedStyle(el).marginLeft;
+		if (sideSlide !== null) {
+			sideSlide.cancel();
+			sideSlide = null;
+		}
+		if (sidebar.narrow || was.peeking || reducedMotion()) {
+			sideLeaving = false;
+			sideTo = null;
+			return;
+		}
+		sideLeaving = hidden;
+		sideTo = hidden ? `${-shownWidth}px` : '0px';
+	});
+	$effect(() => {
+		const el = asideEl;
+		const to = sideTo;
+		sideTo = null;
+		if (el === null || to === null) return;
+		const from = sideFrom ?? (hidden ? '0px' : `-${shownWidth}px`);
+		sideSlide = el.animate([{ marginLeft: from }, { marginLeft: to }], { duration: 340, easing: DRAWER });
+		const leaving = sideLeaving;
+		sideSlide.finished.then(
+			() => {
+				sideSlide = null;
+				// Out of the way at last: the aside hides the way it always did.
+				if (leaving) sideLeaving = false;
+			},
+			() => {
+				/* Superseded by a toggle mid-slide; that slide owns the state now. */
+			}
+		);
+	});
+
 	/** Detaches the window listeners of the press being tracked; null when no press stands. `onDestroy` uses it. */
 	let endRz: (() => void) | null = null;
 
@@ -230,16 +284,20 @@
 	onDestroy(() => {
 		if (endRz !== null) endRz();
 		clearTimeout(peekLeavingTimer);
+		sideSlide?.cancel();
+		sideSlide = null;
 	});
 </script>
 
 <aside
 	class="sidebar"
 	class:hidden
+	class:side-leaving={sideLeaving}
 	class:peeking={sidebar.peeking}
 	class:peek-leaving={peekLeaving}
 	aria-label={m.shell_sidebar_label()}
 	style={`--side-w: ${shownWidth}px`}
+	bind:this={asideEl}
 >
 	<div class="side-header"></div>
 	<button type="button" class="side-btn" onclick={() => openSearch()}>
@@ -351,6 +409,14 @@
 
 	.sidebar.hidden {
 		display: none;
+	}
+
+	/* offidia's `mo-side-leaving` (motion.css:46): while the closing slide plays the hidden sidebar
+	   stays drawn, past the pointer; the slide itself rides `margin-left`, so the page reflows with
+	   it. The script beside it adds and drops the class. */
+	.sidebar.hidden.side-leaving {
+		display: flex;
+		pointer-events: none;
 	}
 
 	.sidebar.hidden.peeking,
