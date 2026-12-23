@@ -116,6 +116,17 @@
 
 	"side_section_favorites": "Favorites",
 	"side_section_recent": "Recent",
+	"side_open_library": "Open in Library",
+	"side_section_menu": "Section menu",
+	"side_sort": "Sort",
+	"side_sort_manual": "Manual",
+	"side_sort_edited": "Recently edited",
+	"side_show": "Show",
+	"side_show_all": "All",
+	"side_hide": "Hide from sidebar",
+	"side_add": "Add to sidebar",
+	"side_hidden_toast": "“{name}” is hidden. Add it back from the Library.",
+	"side_more": "{n} more",
 
 	"tree_section_pages": "Pages",
 	"tree_new_page": "New page",

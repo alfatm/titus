@@ -1,8 +1,8 @@
 <!--
 	@component
-	The page tree in the sidebar's middle: offidia's section head (*Pages* and its hover `+`) over one row per
-	page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its `::after` stretched over
-	the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
+	The page tree in the sidebar's middle: offidia's section head (*Pages* and its hover ↗, `⋯` and `+`)
+	over one row per page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its
+	`::after` stretched over the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
 	menu a right-click opens at the pointer: add a page inside, move up or down one step among the siblings,
 	move to another page, add the page to or remove it from the member's favourites, copy the link, open in
 	a new tab, and move to trash. The order and nesting are the
@@ -26,6 +26,13 @@
 	nothing on screen; on success the tree query is invalidated and refetched. Trashing needs no confirm:
 	it ends in a toast naming the page and offering *Undo* — the trash keeps the whole subtree and restore
 	brings it back (D-012).
+
+	The head's ↗ opens the Library on Pages and its `⋯` the section menu (`side-sections.svelte.ts`). Its
+	*Show* and *Sort* reach the top-level rows only, as offidia's `renderTree` does: *Show* draws that many
+	top-level pages, the rest named by a last row, "N more", that opens the Library on Pages; *Recently
+	edited* orders them by their last edit, newest first, their children keeping the server's order. While
+	that sort stands the rows do not drag: a drop would land in the server's order, which the rows no longer
+	show.
 -->
 <script lang="ts">
 	import { page } from '$app/state';
@@ -61,7 +68,10 @@
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, moveTargets, siblingPlace, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage } from './page-tree';
+	import { openLibrary } from './library-dialog.svelte';
 	import { registerRowMenu } from './row-menu';
+	import { openSectionMenu, sideSections } from './side-sections.svelte';
+	import type { SectionKey } from './side-sections.svelte';
 	import {
 		CLICK_GUARD_MS,
 		DRAG_START_PX,
@@ -71,6 +81,11 @@
 		dropZone
 	} from './tree-drag';
 	import type { DropLine, DropTarget } from './tree-drag';
+
+	/** The sections the head menu's moves walk, as the sidebar shows them; mounted alone, the ones not hidden. */
+	let {
+		shownKeys = sideSections.order.filter((key) => !sideSections.hidden(key))
+	}: { shownKeys?: readonly SectionKey[] } = $props();
 
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
 	const favs = createQuery(() => favoritesQuery());
@@ -91,7 +106,23 @@
 		for (const one of pages) if (folds.isOpen(one.id)) ids.add(one.id);
 		return ids;
 	});
-	const rows = $derived(treeRows(pages, expanded));
+	/** Each page's last edit, for the *Recently edited* sort; a stamp that does not parse reads as the oldest. */
+	const editedAt = $derived(new Map((tree.data ?? []).map((one) => [one.id, Date.parse(one.edited_at) || 0])));
+	/** The top-level pages in the section's sort: the server's order, or the last edit first. */
+	const topLevel = $derived.by(() => {
+		const top = pages.filter((one) => (one.parentId ?? null) === null);
+		if (sideSections.pagesSort !== 'edited') return top;
+		return [...top].sort((a, b) => (editedAt.get(b.id) ?? 0) - (editedAt.get(a.id) ?? 0));
+	});
+	// The top-level pages *Show* leaves (0: all of them), and how many it hides.
+	const limit = $derived(sideSections.show('pages'));
+	const shownTop = $derived(limit === 0 ? topLevel : topLevel.slice(0, limit));
+	const more = $derived(topLevel.length - shownTop.length);
+	// `treeRows` walks each parent's children in the order it is handed them: the shown top-level pages in
+	// the section's sort, every page below in the server's.
+	const rows = $derived(
+		treeRows([...shownTop, ...pages.filter((one) => (one.parentId ?? null) !== null)], expanded)
+	);
 
 	/** The page open in the editor, from the route; null on every route that shows no page. */
 	const openId = $derived(page.params.id ?? null);
@@ -444,7 +475,7 @@
 	/** A left press on a row: the seed of a drag, which only a `DRAG_START_PX` move starts. The fold and
 	 * the actions keep their own clicks (offidia ds:5–19). */
 	function onTreePointerDown(event: PointerEvent): void {
-		if (event.button !== 0 || bodyMovePending) return;
+		if (event.button !== 0 || bodyMovePending || sideSections.pagesSort === 'edited') return;
 		if (!(event.target instanceof Element)) return;
 		if (event.target.closest('.tw, .ta') !== null) return;
 		const grip = rowUnder(event.target);
@@ -621,6 +652,23 @@
 	<span class="sl-a">
 		<button
 			type="button"
+			title={m.side_open_library()}
+			aria-label={m.side_open_library()}
+			onclick={() => openLibrary('pages')}
+		>
+			<ArrowUpRight size={16} />
+		</button>
+		<button
+			type="button"
+			title={m.side_section_menu()}
+			aria-label={m.side_section_menu()}
+			aria-haspopup="menu"
+			onclick={(event) => openSectionMenu(event.currentTarget, 'pages', shownKeys)}
+		>
+			<Ellipsis size={16} />
+		</button>
+		<button
+			type="button"
 			title={m.tree_new_page()}
 			aria-label={m.tree_new_page()}
 			disabled={createPage.isPending}
@@ -715,6 +763,13 @@
 			</div>
 		{/each}
 	</div>
+	{#if more > 0}
+		<button type="button" class="side-more" title={m.side_open_library()} onclick={() => openLibrary('pages')}>
+			<span class="tw" aria-hidden="true"></span>
+			<span class="ti" aria-hidden="true"><Ellipsis size={16} /></span>
+			<span class="tt">{m.side_more({ n: more })}</span>
+		</button>
+	{/if}
 {/if}
 {#if ghost !== null}
 	<!-- The ghost rides the pointer, a hand's width to its right; the line marks the edge the page
@@ -821,6 +876,51 @@
 
 	.retry:hover {
 		background: var(--press);
+	}
+
+	/* The last row past the limit, offidia's `.side-more`: a row's height in the faint tone, its icon where
+	   a top-level row's stands. */
+	.side-more {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		width: 100%;
+		height: 30px;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		cursor: pointer;
+		color: var(--faint);
+		padding: 0 4px 0 2px;
+		font: inherit;
+		font-size: 13px;
+		text-align: left;
+	}
+
+	.side-more:hover {
+		background: var(--hover);
+		color: var(--muted);
+	}
+
+	.side-more .tw {
+		width: 20px;
+		flex: none;
+	}
+
+	.side-more .ti {
+		width: 20px;
+		flex: none;
+		display: grid;
+		place-items: center;
+		margin-right: 6px;
+	}
+
+	.side-more .tt {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	/* One page: 30px tall, indented one step of 14px per depth, in the tree's muted text. The row is the

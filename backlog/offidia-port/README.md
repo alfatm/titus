@@ -45,7 +45,7 @@ hold the detail.
 | 13 | The icon and emoji picker | done for emoji and coloured Lucide page icons; image icons are left |
 | 14 | Page mentions (`[[`, `@`) and the sub-page block | done: `[[` and `@` with a live chip, the sub-page block and the page link block |
 | 15 | The page `⋯` menu, the theme menu, the shortcut help, export to Markdown | done: the menu, the export (Markdown, HTML, and print or save as PDF), the theme menu with "system" (from the workspace name) and the shortcut help (Ctrl+Shift+/) |
-| 16 | The sidebar's sections: Favorites and Recent (each member's own, on the server, D-015), the Library | done for the three; the section `⋯` menu, ↗ and "N more" wait for the owner's answer on where section settings live |
+| 16 | The sidebar's sections: Favorites and Recent (each member's own, on the server, D-015), the Library | done: the three sections, the Library, each head's ↗ and `⋯` menu and the "N more" row; section settings live in the browser |
 
 **C. Needs the server**
 

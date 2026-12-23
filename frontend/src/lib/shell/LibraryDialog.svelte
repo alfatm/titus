@@ -4,7 +4,8 @@
 	Favorites, Recent, Pages — in one dialog, while the sidebar shows only a few rows. The tabs carry
 	each section's count after the filter is ignored; one field filters the rows by title and a pick
 	orders them (the default, the last edit, the name); each row stars and unstars its page without
-	opening it, and Enter or a click opens it.
+	opening it, and Enter or a click opens it. Beside the sort, *Hide from sidebar* hides the tab's section
+	in the sidebar and *Add to sidebar* brings a hidden one back (offidia's `lib-pin`).
 
 	While a tab's query is on its way the dialog shows nothing for it; a failed one says so, an empty
 	one says so, and words that leave no row say *No pages match*. Paths read against the tree's
@@ -29,6 +30,7 @@
 	import { closeLibrary, libraryDialog } from './library-dialog.svelte';
 	import type { LibraryTab } from './library-dialog.svelte';
 	import { LIBRARY_MAX, libraryDay, libraryRows, pathOf, treeOrder } from './library';
+	import { RECENT_READ, sideSections } from './side-sections.svelte';
 	import type { LibrarySort } from './library';
 
 	let input: HTMLInputElement | undefined = $state();
@@ -49,7 +51,7 @@
 		enabled: libraryDialog.open
 	}));
 	const recent = createQuery(() => ({
-		...api.recentservice.list.queryOptions({ limit: 50 }),
+		...api.recentservice.list.queryOptions({ limit: RECENT_READ }),
 		enabled: libraryDialog.open
 	}));
 
@@ -96,6 +98,9 @@
 				? m.library_empty_recent()
 				: m.library_empty_pages()
 	);
+
+	/** Whether the tab's section stands hidden from the sidebar: the pin's word and its tone. */
+	const tabHidden = $derived(sideSections.hidden(libraryDialog.tab));
 
 	const terms = $derived(query.trim().toLowerCase().split(/\s+/).filter((word) => word !== ''));
 	const all = $derived(libraryRows(tabPages, query, sort, m.editor_ph_title(), getLocale()));
@@ -224,6 +229,14 @@
 				<option value="edited">{m.library_sort_edited()}</option>
 				<option value="name">{m.library_sort_name()}</option>
 			</select>
+			<button
+				class="lib-pin"
+				class:primary={tabHidden}
+				type="button"
+				onclick={() => sideSections.setHidden(libraryDialog.tab, !tabHidden)}
+			>
+				{tabHidden ? m.side_add() : m.side_hide()}
+			</button>
 		</div>
 		{#if all.length > LIBRARY_MAX}
 			<div class="lib-note">{m.library_more({ shown: shown.length, n: all.length })}</div>
@@ -379,6 +392,29 @@
 		background: var(--bg);
 		color: var(--fg);
 		cursor: pointer;
+	}
+
+	/* The sidebar pin (offidia's `lib-pin`): the sort's frame, and the accent while the section is hidden. */
+	:global(.library-dialog .lib-pin) {
+		flex: none;
+		font: inherit;
+		font-size: 13px;
+		padding: 6px 10px;
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		background: var(--bg);
+		color: var(--fg);
+		cursor: pointer;
+	}
+
+	:global(.library-dialog .lib-pin:hover) {
+		background: var(--hover);
+	}
+
+	:global(.library-dialog .lib-pin.primary) {
+		border-color: var(--accent);
+		background: var(--accent);
+		color: #fff;
 	}
 
 	/* The note under the limit (offidia's `lib-note`). */
