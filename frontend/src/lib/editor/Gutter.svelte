@@ -346,11 +346,24 @@
 	/** The block menu under the handle (drag-blocks.js:31-34), an ordinary menu over the one block: `restoreAt`
 	 * is taken here, at the release — the press was prevented, so the caret has not moved. While it is open the
 	 * row wears `data-picked` and the gutter stays pinned to it; a press on the handle closes it through the
-	 * kit's re-press rule. */
+	 * kit's re-press rule. Over a row the block selection covers, the menu acts on every head of the selection
+	 * with the selection kept at its undo point, and no `data-picked` is added — the covered rows wear the
+	 * selection's paint already; over a row it does not cover, the selection clears first. */
 	function openBlockMenu(id: string): void {
 		const node = handle;
 		if (node === null) return;
 		const ctx = { model, undo, nav };
+		const sel = nav.selection;
+		if (sel !== undefined && sel.active && sel.covered().has(id)) {
+			pinned = true;
+			openMenu(node, blockMenuEntries(ctx, sel.heads(), nav.pageId, { selection: [...sel.ids] }), {
+				onClose: () => {
+					pinned = false;
+				}
+			});
+			return;
+		}
+		sel?.clear();
 		const before = restoreAt(ctx, id);
 		const row = blocks?.querySelector<HTMLElement>(`:scope > .blk[data-id="${CSS.escape(id)}"]`) ?? null;
 		pinned = true;

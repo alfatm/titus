@@ -57,8 +57,9 @@ const LIST_TYPES: ReadonlySet<string> = new Set(['bullet', 'number', 'todo', 'to
 const CARET_MOVE_KEYS: readonly string[] = ['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'];
 
 /** Ctrl/Cmd+Alt+digit turns a block into this type (offidia's `TURN_KEYS`, edit-keys.js:3). Digit 9 and
- * the global Ctrl+Shift+digit variant are a later lane. */
-const TURN_KEYS: Readonly<Record<string, BlockType>> = {
+ * the global Ctrl+Shift+digit variant are a later lane. Exported for `PageEditor`'s selection keys, which
+ * turn every head of a standing selection. */
+export const TURN_KEYS: Readonly<Record<string, BlockType>> = {
 	'0': 'p',
 	'1': 'h1',
 	'2': 'h2',

@@ -42,14 +42,17 @@
 	import LinkCard from './LinkCard.svelte';
 	import PageIcon from './PageIcon.svelte';
 	import Title from './Title.svelte';
-	import { planDelete, runPlan } from './block-actions';
+	import { planDelete, planDuplicate, planIndent, planMoveRange, planTurn, runPlan } from './block-actions';
+	import { isCommandKey, openSelectionCommand } from './block-command';
 	import { BlockSelection } from './block-select.svelte';
 	import { setCaret } from './caret';
-	import { altGrText, isToggleAllKey, toggleAll } from './keys';
+	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
+	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
 	import { fileDrop } from './media/drop';
 	import type { PageModel } from './model/page';
 	import type { PageOps } from './page-ops';
+	import { CAPTIONED } from './model/schema';
 	import type { BlockView } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
@@ -268,15 +271,86 @@
 	/** The keys of a standing selection (offidia's `blockSelKeydown`, select-blocks.js:96-145): Escape
 	 * clears; Enter clears and puts the caret at the focus block's end; Backspace and Delete remove the
 	 * heads in one step that keeps the selection at its undo point; the arrows move the selection one
-	 * row, Shift+arrows stretch it from the anchor; Ctrl/⌘+A takes every row; a printable key is
-	 * swallowed. What the table leaves out is not the selection's (copy and cut are lane 8, Tab and the
-	 * moving chords lane BS2), and the undo keys fall through to the window route below. */
+	 * row, Shift+arrows stretch it from the anchor; Tab and Shift+Tab indent and outdent every head that
+	 * can shift; Ctrl/⌘+A takes every row, Ctrl/⌘+D duplicates the selection and selects the copies,
+	 * Ctrl/⌘+Shift+arrows move the run one row, Ctrl/⌘+Alt+digit turns every head, Ctrl/⌘+/ opens the
+	 * block command over the heads; a printable key is swallowed. Each changing chord is one undo step
+	 * that keeps the selection at its undo point, and the sink keeps the focus. What the table leaves out
+	 * is not the selection's (copy and cut are lane 8), and the undo keys fall through to the window
+	 * route below. */
 	function selectionKeydown(event: KeyboardEvent): boolean {
+		// offidia :100-104 — Ctrl/⌘+Alt+digit turns every head into the digit's type; an AltGr that
+		// types a character is no chord, and a captioned block never turns (as `onTurn` in keys.ts does).
+		if ((event.ctrlKey || event.metaKey) && event.altKey && /^Digit\d$/.test(event.code) && !altGrText(event)) {
+			event.preventDefault();
+			// every value TURN_KEYS holds is a SlashKind too (as `kindOf`'s own cast reads them)
+			const type = TURN_KEYS[event.code.slice(5)] as SlashKind | undefined;
+			if (type !== undefined) {
+				const ids = [...selection.ids];
+				const heads = selection
+					.heads()
+					.filter((id) => {
+						const v = model.block(id);
+						return v !== undefined && !CAPTIONED.has(v.type);
+					});
+				const plan = planTurn({ model, undo, nav }, heads, type);
+				if (plan !== null) runPlan({ model, undo, nav }, { selection: ids }, plan);
+				selection.select(ids);
+			}
+			return true;
+		}
 		const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
 		if (mod) {
 			if (event.key.toLowerCase() === 'a') {
 				event.preventDefault();
 				selection.all();
+				return true;
+			}
+			// offidia :109 — Ctrl/⌘+D duplicates the selection and selects the copies (:163-173): they
+			// stand right after each original run, with fresh ids.
+			if (event.key.toLowerCase() === 'd') {
+				event.preventDefault();
+				const ids = [...selection.ids];
+				const firsts = selection.heads();
+				const plan = planDuplicate({ model, undo, nav }, firsts);
+				if (plan === null) return true;
+				runPlan({ model, undo, nav }, { selection: ids }, plan);
+				const old = new Set(ids);
+				const order = model.blocks().map((b) => b.id);
+				const copies: string[] = [];
+				for (const head of firsts) {
+					const end = model.subtreeEnd(head);
+					for (let j = end; j < order.length; j++) {
+						if (!old.has(order[j])) {
+							copies.push(order[j]);
+							break;
+						}
+					}
+				}
+				selection.select(copies);
+				return true;
+			}
+			// offidia :111 — Ctrl/⌘+Shift+↑/↓ moves the selection's run one row; the selection stays on
+			// the moved blocks, which keep their ids.
+			if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+				event.preventDefault();
+				const dir: 1 | -1 = event.key === 'ArrowDown' ? 1 : -1;
+				const ids = [...selection.ids];
+				const plan = planMoveRange({ model, undo, nav }, selection.heads(), dir);
+				if (plan !== null) runPlan({ model, undo, nav }, { selection: ids }, plan);
+				selection.select(ids);
+				return true;
+			}
+			// offidia's shortcuts.js — Ctrl/⌘+/ over a selection opens the block command over its heads,
+			// under the focus row; on close the sink takes the focus back.
+			if (isCommandKey(event)) {
+				event.preventDefault();
+				const focus = selection.focus;
+				openSelectionCommand(
+					{ model, undo, nav },
+					selection,
+					focus === null ? null : (root?.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(focus)}"]`) ?? null)
+				);
 				return true;
 			}
 			return false;
@@ -305,6 +379,17 @@
 				selection.clear();
 				const plan = planDelete({ model, undo, nav }, firsts);
 				if (plan !== null) runPlan({ model, undo, nav }, before, plan);
+				return true;
+			}
+			case 'Tab': {
+				event.preventDefault();
+				// offidia :129 — Tab / Shift+Tab indent or outdent every head that can shift (:174-178),
+				// in one step; the selection stays.
+				const dir: 1 | -1 = event.shiftKey ? -1 : 1;
+				const ids = [...selection.ids];
+				const plan = planIndent({ model, undo, nav }, selection.heads(), dir);
+				if (plan !== null) runPlan({ model, undo, nav }, { selection: ids }, plan);
+				selection.select(ids);
 				return true;
 			}
 			case 'ArrowUp':
@@ -357,8 +442,10 @@
 	/** Shift+click on a block row (offidia's mousedown rule, select-blocks.js:238-243): the rows from the
 	 * caret's block — or, a selection standing, its anchor — to the clicked one are selected, and the
 	 * press is prevented so the sink keeps the focus. Inside the caret's own block the browser's stands
-	 * (it extends the text selection). A plain click needs no answer of its own: the sink's blur clears
-	 * the selection and the click does what it does today. */
+	 * (it extends the text selection). The toggle click (offidia's `blockToggleClickId`, :227-233 and
+	 * :295-300) is answered ahead of it: Alt+Shift — Mac: ⌘+Shift — toggles the row's block in the
+	 * selection. A plain click needs no answer of its own: the sink's blur clears the selection and the
+	 * click does what it does today. */
 	function onPageMousedown(event: MouseEvent): void {
 		if (readonly || !event.shiftKey || event.button !== 0) return;
 		const target = event.target;
@@ -367,6 +454,13 @@
 		if (row === null) return;
 		const id = row.getAttribute('data-id');
 		if (id === null) return;
+		// The toggle click: the row's block joins the selection or leaves it, with no selection standing
+		// it starts one; the press is prevented, so the sink keeps the focus.
+		if (isToggleClick(event) && !target.closest('input,button,select,textarea')) {
+			event.preventDefault();
+			selection.toggle(id);
+			return;
+		}
 		let from: string | null = null;
 		if (selection.active) {
 			from = selection.anchor;
@@ -379,6 +473,13 @@
 		selection.range(from, id);
 	}
 
+	/** offidia's `blockToggleClickId` (:295-300) rule for the toggle click: Shift+click without Ctrl —
+	 * Alt+Shift on Windows and Linux, ⌘+Shift on Mac (Ctrl+Shift and ⌥ are not it). */
+	function isToggleClick(event: MouseEvent): boolean {
+		const mac = /Mac/i.test(navigator.platform);
+		return event.shiftKey && !event.ctrlKey && (mac ? event.metaKey && !event.altKey : event.altKey && !event.metaKey);
+	}
+
 	/** The sink takes no input of its own: every `beforeinput` but a composition's is prevented (offidia's
 	 * `bindSink`, select-blocks.js:64). */
 	function onSinkBeforeInput(event: Event): void {
@@ -387,10 +488,15 @@
 	}
 
 	/** The sink losing the focus (offidia's blur, :66-68): once the dust settles, a document that still
-	 * holds the focus and an active element that is not the sink mean the selection is over. */
+	 * holds the focus and an active element that is not the sink mean the selection is over — unless the
+	 * block command's filter input holds it (offidia spares `blockCmd?.input`, :67): the command runs
+	 * over the selection, which must stand while its input is open. */
 	function onSinkBlur(): void {
 		setTimeout(() => {
-			if (document.hasFocus() && document.activeElement !== sinkEl) selection.clear();
+			const active = document.activeElement;
+			if (!document.hasFocus() || active === sinkEl) return;
+			if (active instanceof HTMLElement && active.classList.contains('menu-filter')) return;
+			selection.clear();
 		}, 0);
 	}
 
