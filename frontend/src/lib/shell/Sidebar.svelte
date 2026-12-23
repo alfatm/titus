@@ -44,6 +44,7 @@
 	import PageTree from './PageTree.svelte';
 	import RecentSection from './RecentSection.svelte';
 	import { openLibrary } from './library-dialog.svelte';
+	import { openMembers } from './members-dialog.svelte';
 	import { clampWidth, SIDE_MIN, SIDE_SHUT, sideMax, sidebar } from './sidebar.svelte';
 	import { openShortcutHelp } from './shortcut-help.svelte';
 	import { shortcutLabel as helpShortcutLabel } from './shortcuts';
@@ -84,7 +85,8 @@
 				{ label: m.shell_theme_light(), checked: theme.choice === 'light', action: () => theme.choose('light') },
 				{ label: m.shell_theme_dark(), checked: theme.choice === 'dark', action: () => theme.choose('dark') }
 			] },
-			{ label: m.shortcuts_title(), hint: helpShortcutLabel('Ctrl+Shift+/'), action: openShortcutHelp }
+			{ label: m.shortcuts_title(), hint: helpShortcutLabel('Ctrl+Shift+/'), action: openShortcutHelp },
+			{ label: m.shell_members(), action: openMembers }
 		]);
 	}
 

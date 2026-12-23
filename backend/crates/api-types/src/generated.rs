@@ -584,6 +584,13 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `MembersService.list` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    MembersServiceListCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `PagesService.create` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -735,6 +742,13 @@ pub mod operations {
             path: "/v1/api/instance/info",
             kind: Kind::Query,
             auth: Auth::Public,
+        },
+        Operation {
+            id: "membersservice_list",
+            method: "POST",
+            path: "/v1/api/members/list",
+            kind: Kind::Query,
+            auth: Auth::Session,
         },
         Operation {
             id: "favoritesservice_setplace",

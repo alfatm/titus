@@ -4,6 +4,10 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
+- backend/crates/svc/src/members_db_tests.rs › members_walk_the_wire_in_name_order: omit members, sort case-sensitively, or drop stored fields.
+- backend/crates/svc/src/members_db_tests.rs › members_refuse_a_browser_without_a_session: remove the session guard.
+- frontend/src/lib/shell/MembersDialog.browser.test.ts › opens from the workspace menu and shows the answered members: drop the menu action, reorder rows, hide email or misidentify the caller.
+- frontend/src/lib/shell/MembersDialog.browser.test.ts › shows a failed answer and closes with the button: treat a failed response as an empty successful list.
 - frontend/src/lib/editor/page-drop.browser.test.ts › inserts at the line as one undo step: insert at the end or omit structural undo.
 - frontend/src/lib/editor/page-drop.browser.test.ts › moves an existing page block with its subtree instead of duplicating it: insert a duplicate or leave the subtree behind.
 - frontend/src/lib/editor/page-drop.browser.test.ts › leaving the body hides the line and forgets the place: retain the old target outside the body.

@@ -39,6 +39,9 @@ mod history_db_tests;
 mod instance;
 #[cfg(test)]
 mod instance_tests;
+mod members;
+#[cfg(test)]
+mod members_db_tests;
 mod pages;
 #[cfg(test)]
 mod pages_db_tests;
@@ -63,6 +66,7 @@ use generated_api::generated::{
     favorites_service_router,
     history_service_router,
     instance_service_router,
+    members_service_router,
     pages_service_router,
     recent_service_router,
     session_service_router,
@@ -113,6 +117,7 @@ pub fn router(state: State) -> Router {
         .merge(pages_service_router(pages::Pages::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(history_service_router(history::History::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
+        .merge(members_service_router(members::Members::new(state.pool.clone())))
         .merge(favorites_service_router(favorites::Favorites::new(state.pool.clone())))
         .merge(session_service_router(session::Session))
         .merge(asset_service_router(assets::AssetsApi::new(

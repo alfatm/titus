@@ -185,6 +185,33 @@ async fn instance_service_info<S: InstanceServiceService>(::axum::extract::State
     Ok(Rt::respond(result))
 }
 
+/// The workspace's members (D-029): everyone who has signed in, as their last sign-in saw them. Read-only — Titus holds
+/// no permissions (D-002) and takes names from the sign-in provider (D-010).
+#[::async_trait::async_trait]
+pub trait MembersServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// Every member, ordered by name (case ignored), then by id.
+    async fn list(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<Member>>, ::treat::ApiError<MembersServiceListCodes>>;
+}
+
+/// Axum router for the `MembersService` service.
+pub fn members_service_router<S: MembersServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/members/list", ::axum::routing::post(members_service_list::<S>))
+        .with_state(service)
+}
+
+async fn members_service_list<S: MembersServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.list(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
 /// The page tree: create, nest, reorder, trash and restore. Every signed-in member does all of it —
 /// Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
 /// created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
