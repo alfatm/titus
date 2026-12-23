@@ -7,6 +7,7 @@
 
 import * as m from '#lib/paraglide/messages.js';
 import { afterSubtree, members } from './block-actions';
+import { blocksToHtml } from './model/html';
 import { blocksToMarkdown } from './model/markdown';
 import type { PageTitleOf } from './model/markdown';
 import type { BlockData, PageModel } from './model/page';
@@ -17,69 +18,8 @@ import type { BlockType, BlockView, NewBlock } from './model/schema';
 /** Titus's own clipboard type: `{ "titus": 1, "blocks": BlockData[] }`. */
 export const BLOCKS_MIME = 'application/x-titus-blocks+json';
 
-/** What `& < > "` become inside the written HTML. */
-function esc(s: string): string {
-	return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
-}
-
-/** The blocks as HTML for other apps: each block one element — the list kinds as `<li>` with one
- * `<ul>`/`<ol>` per run — the inline HTML as stored, only the code's text and the attributes escaped. */
-function blocksToHtml(blocks: readonly BlockView[]): string {
-	let out = '';
-	let list: 'ul' | 'ol' | null = null;
-	const close = (): void => {
-		if (list !== null) out += `</${list}>`;
-		list = null;
-	};
-	for (const b of blocks) {
-		const html = b.html ?? '';
-		const item: 'ul' | 'ol' | null =
-			b.type === 'number' ? 'ol' : b.type === 'bullet' || b.type === 'todo' ? 'ul' : null;
-		if (item !== null) {
-			// a run of items shares one list; the kind changing between them starts the other one
-			if (list !== item) {
-				close();
-				out += `<${item}>`;
-				list = item;
-			}
-			out += `<li>${html}</li>`;
-			continue;
-		}
-		close();
-		switch (b.type) {
-			case 'h1':
-			case 'h2':
-			case 'h3':
-				out += `<${b.type}>${html}</${b.type}>`;
-				break;
-			case 'quote':
-				out += `<blockquote>${html}</blockquote>`;
-				break;
-			case 'callout':
-				out += `<aside>${html}</aside>`;
-				break;
-			case 'code':
-				out += `<pre><code>${esc(b.text ?? '')}</code></pre>`;
-				break;
-			case 'divider':
-				out += '<hr>';
-				break;
-			case 'image':
-				out += `<img src="${esc(b.src ?? '')}" alt="${esc(b.name ?? '')}">`;
-				break;
-			case 'file':
-				out += `<a href="${esc(b.src ?? '')}">${esc(b.name ?? '')}</a>`;
-				break;
-			default:
-				out += `<p>${html}</p>`;
-		}
-	}
-	close();
-	return out;
-}
-
 /** Write the blocks `heads` stand for (each with its subtree) to `dt`: Titus's own JSON first, then
- * Markdown for other apps, then HTML; a page mention is named by `titleOf` in the Markdown. */
+ * Markdown for other apps, then HTML; a page mention is named by `titleOf` in both. */
 export function writeBlocks(
 	dt: DataTransfer,
 	model: PageModel,
@@ -91,7 +31,7 @@ export function writeBlocks(
 		.map((id) => model.block(id))
 		.filter((v): v is BlockView => v !== undefined);
 	dt.setData('text/plain', blocksToMarkdown(views, m.editor_ph_title(), titleOf));
-	dt.setData('text/html', blocksToHtml(views));
+	dt.setData('text/html', blocksToHtml(views, m.editor_ph_title(), titleOf));
 }
 
 /** One pasted entry as `BlockData`, or null when it is not one: it needs a known `type`, a finite

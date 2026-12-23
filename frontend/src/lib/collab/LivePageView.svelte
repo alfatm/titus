@@ -11,11 +11,12 @@
 	keys this view by id, and leaving the view destroys the provider. A jump asked for this page (from
 	the search dialog or a block link) reveals its block once the document shows. The page's history
 	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
-	the ⋯'s *Copy as Markdown* and *Download as Markdown* rows, while this view stands.
+	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
+	rows, while this view stands.
 -->
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
-	import { Copy, Download } from '@lucide/svelte';
+	import { Copy, Download, FileCode, Printer } from '@lucide/svelte';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 
@@ -23,8 +24,10 @@
 	import type { Page } from '#lib/api/generated';
 	import { queryClient } from '#lib/api/query-client';
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { blockIdOf } from '#lib/editor/block-link';
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
+	import { pageToHtml } from '#lib/editor/model/html';
 	import { markdownFileName, pageToMarkdown } from '#lib/editor/model/markdown';
 	import { PageUndo } from '#lib/editor/model/undo';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
@@ -177,30 +180,48 @@
 		void copyText(text, m.toast_markdown_copied());
 	}
 
-	/** *Download as Markdown*: the text in a one-file `Blob`, handed to a temporary anchor and revoked. */
-	function downloadMarkdown(): void {
-		const blob = new Blob([markdown()], { type: 'text/markdown;charset=utf-8' });
+	/** Hand `text` to a temporary anchor as a one-file `Blob` of `type`, named `name`, and revoke it. */
+	function download(text: string, type: string, name: string): void {
+		const blob = new Blob([text], { type });
 		const url = URL.createObjectURL(blob);
 		const link = document.createElement('a');
 		link.href = url;
-		link.download = markdownFileName(live.model.title(), m.editor_ph_title()) + '.md';
+		link.download = name;
 		document.body.append(link);
 		link.click();
 		link.remove();
 		URL.revokeObjectURL(url);
 	}
 
-	/** The ⋯ rows this view offers: the page as Markdown. Disabled until the document has arrived. */
-	function mdEntries(): MenuEntry[] {
+	/** *Download as Markdown*: the text in a one-file `Blob`, handed to a temporary anchor and revoked. */
+	function downloadMarkdown(): void {
+		download(markdown(), 'text/markdown;charset=utf-8', markdownFileName(live.model.title(), m.editor_ph_title()) + '.md');
+	}
+
+	/** *Download as HTML*: the page as a standalone document, in the current language, on the same anchor. */
+	function downloadHtml(): void {
+		const text = pageToHtml(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, getLocale());
+		download(text, 'text/html;charset=utf-8', markdownFileName(live.model.title(), m.editor_ph_title()) + '.html');
+	}
+
+	/** *Print or save as PDF…*: the browser's own dialog does the saving. */
+	function printPage(): void {
+		window.print();
+	}
+
+	/** The ⋯ rows this view offers: the page as Markdown, HTML, print. Disabled until the document has arrived. */
+	function exportEntries(): MenuEntry[] {
 		const waiting = !live.ready;
 		return [
 			{ label: m.page_copy_markdown(), icon: Copy, disabled: waiting, action: copyMarkdown },
-			{ label: m.page_download_markdown(), icon: Download, disabled: waiting, action: downloadMarkdown }
+			{ label: m.page_download_markdown(), icon: Download, disabled: waiting, action: downloadMarkdown },
+			{ label: m.page_download_html(), icon: FileCode, disabled: waiting, action: downloadHtml },
+			{ label: m.page_print(), icon: Printer, disabled: waiting, action: printPage }
 		];
 	}
 
 	// The offer stands while this view lives, at rank 10: the export rows come before history's.
-	const releaseMdMenu = offerPageMenu(mdEntries, 10);
+	const releaseMdMenu = offerPageMenu(exportEntries, 10);
 
 	// The tree's row for this page shows the title as typed here, before the server's copy catches up — but
 	// only once the document has arrived: until the first sync the live title is empty, and the row is

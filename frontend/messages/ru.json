@@ -389,6 +389,8 @@
 	"page_leave_confirm": "Часть правок ещё не сохранена. Всё равно уйти?",
 	"page_copy_markdown": "Копировать как Markdown",
 	"page_download_markdown": "Скачать как Markdown",
+	"page_download_html": "Скачать как HTML",
+	"page_print": "Печать или PDF…",
 
 	"history_title": "История версий — {title}",
 	"history_menu_open": "История версий",

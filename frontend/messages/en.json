@@ -389,6 +389,8 @@
 	"page_leave_confirm": "Some edits are not saved yet. Leave anyway?",
 	"page_copy_markdown": "Copy as Markdown",
 	"page_download_markdown": "Download as Markdown",
+	"page_download_html": "Download as HTML",
+	"page_print": "Print or save as PDF…",
 
 	"history_title": "Version history — {title}",
 	"history_menu_open": "Version history",
