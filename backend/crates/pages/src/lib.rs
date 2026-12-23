@@ -19,6 +19,9 @@
 pub mod assets;
 #[cfg(test)]
 mod assets_db_tests;
+pub mod copy;
+#[cfg(test)]
+mod copy_db_tests;
 #[cfg(test)]
 mod db_tests;
 pub mod favorites;

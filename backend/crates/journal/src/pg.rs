@@ -432,47 +432,63 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
     /// when the edit changed the document's title (D-014), the icon's copy when it changed the icon
     /// (D-021), and the edit a restore restores (D-020). A `restored_from` naming no earlier edit is
     /// refused by the table's check, and the whole edit rolls back with the refusal. A page with no
-    /// `pages` row is no error — the copies simply touch zero rows.
+    /// `pages` row is no error — the copies simply touch zero rows. The statements are [`append_in`]'s.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
-        // One transaction for the number, the row, the version and the copies: a failed append burns no
-        // number and leaves no half-written edit, because a rollback takes the bumped `page_heads` row
-        // with it. The upsert's row lock orders simultaneous appends of one page — each waits for the
-        // previous commit and takes the next number — while pages never touch one another's row.
         let mut tx = self.pool.begin().await?;
-        let seq: i64 = sqlx::query_scalar(NEXT_SEQ).bind(page.0).fetch_one(&mut *tx).await?;
-        sqlx::query(INSERT_EDIT).bind(page.0).bind(seq).bind(author.0).bind(update).execute(&mut *tx).await?;
-        let extended = sqlx::query(EXTEND_VERSION)
+        append_in(&mut tx, page, author, update, meta).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s
+/// statements: the next number, edit, version, and the tree's title and icon copies. Nothing is stored
+/// until the caller commits; rollback burns no number and leaves no row.
+/// On any error the caller must roll back the transaction; a refusal does not necessarily abort it.
+///
+/// Every edit of a page that exists goes through the page's room (D-008). This is for a page no room can
+/// hold: one whose `pages` row the same transaction inserts — a page's copy (D-0XX).
+pub async fn append_in(
+    conn: &mut PgConnection,
+    page: PageId,
+    author: UserId,
+    update: &[u8],
+    meta: EditMeta<'_>,
+) -> erris::Result<()> {
+    // One transaction for the number, the row, the version and the copies: a failed append burns no
+    // number and leaves no half-written edit, because a rollback takes the bumped `page_heads` row
+    // with it. The upsert's row lock orders simultaneous appends of one page — each waits for the
+    // previous commit and takes the next number — while pages never touch one another's row.
+    let seq: i64 = sqlx::query_scalar(NEXT_SEQ).bind(page.0).fetch_one(&mut *conn).await?;
+    sqlx::query(INSERT_EDIT).bind(page.0).bind(seq).bind(author.0).bind(update).execute(&mut *conn).await?;
+    let extended = sqlx::query(EXTEND_VERSION)
+        .bind(page.0)
+        .bind(seq)
+        .bind(author.0)
+        .bind(meta.restored_from)
+        .execute(&mut *conn)
+        .await?;
+    let opens = extended.rows_affected() == 0;
+    if opens {
+        let opened = sqlx::query(OPEN_VERSION)
             .bind(page.0)
             .bind(seq)
             .bind(author.0)
             .bind(meta.restored_from)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await?;
-        let opens = extended.rows_affected() == 0;
-        if opens {
-            let opened = sqlx::query(OPEN_VERSION)
-                .bind(page.0)
-                .bind(seq)
-                .bind(author.0)
-                .bind(meta.restored_from)
-                .execute(&mut *tx)
-                .await?;
-            let one = opened.rows_affected() == 1;
-            if !one {
-                return Err(erris::report!(
-                    "page {page}: edit {seq} opened no version; the transaction is rolled back"
-                ));
-            }
+        let one = opened.rows_affected() == 1;
+        if !one {
+            return Err(erris::report!("page {page}: edit {seq} opened no version; the caller must roll back"));
         }
-        if let Some(title) = meta.title {
-            sqlx::query(SET_TITLE).bind(page.0).bind(title).execute(&mut *tx).await?;
-        }
-        if let Some(icon) = meta.icon {
-            sqlx::query(SET_ICON).bind(page.0).bind(icon).execute(&mut *tx).await?;
-        }
-        tx.commit().await?;
-        Ok(())
     }
+    if let Some(title) = meta.title {
+        sqlx::query(SET_TITLE).bind(page.0).bind(title).execute(&mut *conn).await?;
+    }
+    if let Some(icon) = meta.icon {
+        sqlx::query(SET_ICON).bind(page.0).bind(icon).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 /// One `segments` row: what an object is and where its edits sit.
