@@ -34,7 +34,9 @@
 	paste whose clipboard carries files and no text
 	beside them (a copied picture) is the editor's — the files go into blocks after this one, or in its place when
 	it is an empty paragraph (`media/paste.ts`, `media/insert.ts`); a paste with text beside the files is left to
-	the browser. The block wears its colour as offidia does:
+	the browser. Plain text with a newline in it is read as Markdown — one block per line (`paste-markdown.ts`),
+	going in at the caret through `pasteBlocks.ts`; a one-line paste and an HTML-only clipboard stay the browser's.
+	The block wears its colour as offidia does:
 	`data-fg` and `--tc` paint its text, `data-bg` and `--bgc` a rounded ground behind the row.
 
 	An `image` block is offidia's figure — `media/ImageBlock.svelte`: the picture at its natural size or its
@@ -72,12 +74,14 @@
 	import { insertFiles } from './media/insert';
 	import type { FilePlace } from './media/insert';
 	import { pastedFiles } from './media/paste';
+	import { pasteBlocksAt } from './paste-blocks';
+	import { markdownToBlocks, mdSplits } from './paste-markdown';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
 	import type { BlockData, PageModel } from './model/page';
 	import { htmlToText, sanitizeInline } from './model/sanitize';
 	import { CAPTIONED, TEXT_TYPES } from './model/schema';
-	import type { BlockType, BlockView } from './model/schema';
+	import type { BlockType, BlockView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
 	import { markText } from './text-marks';
@@ -381,12 +385,56 @@
 		if (last !== '') nav.focus(last, 'end');
 	}
 
+	/** Hand the block's own-edit flag to `pasteBlocksAt`, whose writes run under the paste's one step
+	 * (`assist.ts`'s `AssistCtx.selfEdit`). */
+	function setSelfEdit(on: boolean): void {
+		selfEdit = on;
+	}
+
+	/**
+	 * A rich text block's paste of plain text (offidia's `onPaste`, import-html-blocks.js:359-371):
+	 * text without a newline is the browser's, as today; with one, `markdownToBlocks` reads it line by
+	 * line. A result of one plain paragraph goes in at the caret as text, the clipboard's own leading
+	 * and trailing whitespace kept around it; several blocks or one non-paragraph go in through
+	 * `pasteBlocksAt`. An HTML-only clipboard (no `text/plain`) stays the browser's — CP3 will read it.
+	 */
+	function pastePlainText(event: ClipboardEvent): void {
+		const node = txt;
+		if (node === null || isCode || captioned) return; // code and the captions keep the plain-text paste
+		const v = model.block(id);
+		if (v === undefined || !TEXT_TYPES.has(v.type)) return;
+		const plain = event.clipboardData?.getData('text/plain') ?? '';
+		if (plain === '' || !mdSplits(plain)) return; // one line, or HTML only: the browser's, as today
+		const blocks = markdownToBlocks(plain);
+		if (blocks.length === 0) {
+			event.preventDefault(); // all of it was markup that reads as nothing
+			return;
+		}
+		event.preventDefault();
+		const one = blocks[0] as NewBlock;
+		if (blocks.length === 1 && one.type === 'p' && one.color === undefined) {
+			// one plain paragraph: inline at the caret (offidia :363-370) — its HTML is the output of
+			// `mdInline`, which escapes everything but the marks it turns; the whitespace the line
+			// parser stepped over comes from the clipboard text itself
+			const inner = one.html ?? '';
+			const same = htmlToText(inner) === plain.trim();
+			const pad = (re: RegExp): string =>
+				same
+					? (plain.match(re)?.[0] ?? '').replace(/[\r\n]/g, '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c)
+					: '';
+			const out = pad(/^\s*/) + inner + pad(/\s*$/);
+			if (out !== '') document.execCommand('insertHTML', false, out);
+			return;
+		}
+		pasteBlocksAt({ model, undo, nav, id, el: node, selfEdit: setSelfEdit }, blocks);
+	}
+
 	/** A paste of Titus's own blocks goes in as blocks (`pasteOwnBlocks`). Else a paste carrying files
 	 * and no plain text beside them (offidia's paste of picture files, import-html-blocks.js:345-346):
 	 * they go in through `insertFiles` — in an empty paragraph's place, else as blocks right after this
 	 * one, at its indent — and the event is prevented. A paste that also carries text is left to the
-	 * browser: cells copied from a spreadsheet carry a rendered picture beside their text, and the text
-	 * is what was meant. */
+	 * plain-text rule below: cells copied from a spreadsheet carry a rendered picture beside their
+	 * text, and the text is what was meant. */
 	function onPaste(event: ClipboardEvent): void {
 		const own = readBlocks(event.clipboardData);
 		if (own !== null && own.length > 0) {
@@ -394,7 +442,10 @@
 			return;
 		}
 		const files = pastedFiles(event.clipboardData);
-		if (files.length === 0) return;
+		if (files.length === 0) {
+			pastePlainText(event);
+			return;
+		}
 		const node = txt;
 		if (node === null) return;
 		const offset = caretAt(node); // the caret before anything changes
