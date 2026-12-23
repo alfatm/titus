@@ -65,6 +65,7 @@ export function pasteBlocksAt(ctx: AssistCtx, blocks: readonly NewBlock[]): void
 			if (first.type === 'table') {
 				// the model turns nothing into a table (D-031): the pasted blocks stand after the empty block, which goes
 				const ids = model.insert({ after: id }, list);
+				if (ids.length === 0) return; // refused whole (past the limits): the empty block stays
 				model.remove([id]);
 				const lastBlock = list[list.length - 1] as NewBlock;
 				caret.to = shows(lastBlock) ? { id: ids[ids.length - 1] as string, offset: 'end' } : null;
