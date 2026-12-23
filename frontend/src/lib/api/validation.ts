@@ -28,7 +28,7 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -92,6 +92,14 @@ export const PageBlocksCreateInputSchema = z.object({
   title: z.string().nullish(),
   /** The blocks, in order. */
   blocks: z.array(z.lazy(() => PageBlockInputSchema)),
+})
+
+/** How to copy a page with the pages under it. */
+export const PageCopyCreateInputSchema = z.object({
+  /** The page to copy. */
+  id: UUIDSchema,
+  /** The top copy's title, as the member's language writes it (`Plan (copy)`); absent or empty keeps the original's. */
+  title: z.string().nullish(),
 })
 
 /** How to make a page. */
@@ -205,6 +213,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/version/name/set': PageVersionSetNameInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/blocks/create': PageBlocksCreateInputSchema,
+  '/v1/api/pages/page/copy/create': PageCopyCreateInputSchema,
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,

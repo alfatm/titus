@@ -3,7 +3,8 @@
 //! session arrives as the [`Caller`], and every operation runs as them — there are no permissions, everyone may
 //! do everything (D-002). The creator recorded at creation is the one thing an operation never takes from the
 //! caller's word: it is read off the session (D-012). The search reads the tree's titles and the search index,
-//! and answers pages in the same shape as the tree.
+//! and answers pages in the same shape as the tree. A page is copied with the pages under it in one transaction
+//! (`page_copy`).
 //!
 //! One wire shape for every `pages` failure: [`classify`] reads the typed [`pages::Error`] out of the report
 //! and names the registry code for it; anything underneath that no domain error explains is the server's own
@@ -22,6 +23,7 @@ use generated_api::generated::{
     PageBlockInput,
     PageBlocksCreateInput,
     PageBlocksCreated,
+    PageCopyCreateInput,
     PageCreateInput,
     PageDateField,
     PageDeleteInput,
@@ -34,6 +36,7 @@ use generated_api::generated::{
     PageSetPlaceInput,
     PagesServiceCreateBlocksCodes,
     PagesServiceCreateCodes,
+    PagesServiceCreateCopyCodes,
     PagesServiceDeleteCodes,
     PagesServiceGetCodes,
     PagesServiceRestoreCodes,
@@ -180,6 +183,20 @@ impl PagesServiceService for Pages {
                 .narrow()
             }
         }
+    }
+
+    async fn create_copy(
+        &self,
+        ctx: &Caller,
+        input: PageCopyCreateInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceCreateCopyCodes>> {
+        let journal = self.rooms.journal();
+        let title = input.title.as_deref();
+        let copied =
+            crate::page_copy::copy_page(&self.pool, journal.as_ref(), ctx.member.id, PageId(input.id), title).await;
+        let copy = answered(copied)?;
+        let page = answered(pages::get(&self.pool, copy).await)?;
+        Ok(success(answered(to_wire(page))?))
     }
 
     async fn trash(
@@ -364,6 +381,11 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
             ErrorCode::invalid_date,
             format!("{text:?} is not a moment written as 2026-12-17T08:00:00.123Z"),
         );
+    }
+    // A copy past its limits answers its own code.
+    let too_large = report.unwrap_ref::<crate::page_copy::CopyTooLarge>();
+    if too_large.is_some() {
+        return error_and_message(ErrorCode::copy_too_large, "a copy holds at most 200 pages and 64 MiB of documents");
     }
     let domain = report.unwrap_ref::<pages::Error>();
     match domain {

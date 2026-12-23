@@ -43,7 +43,7 @@ export interface BlockHit {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -147,6 +147,14 @@ export interface PageBlocksCreateInput {
 export interface PageBlocksCreated {
   /** How many blocks were written. */
   count: number
+}
+
+/** How to copy a page with the pages under it. */
+export interface PageCopyCreateInput {
+  /** The page to copy. */
+  id: string
+  /** The top copy's title, as the member's language writes it (`Plan (copy)`); absent or empty keeps the original's. */
+  title?: string | null
 }
 
 /** How to make a page. */
@@ -1118,6 +1126,9 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. */
     createBlocks: (input: PageBlocksCreateInput, options?: RpcCallOptions): globalThis.Promise<PageBlocksCreated> =>
       client.call<PageBlocksCreated>('/v1/api/pages/page/blocks/create', input, options),
+    /** Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block or a mention naming a page of the copied set names its copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. */
+    createCopy: (input: PageCopyCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/page/copy/create', input, options),
     /** Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes. */
     delete: (input: PageDeleteInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/delete', input, options),
@@ -1223,6 +1234,7 @@ export function createApi(client: RpcClient) {
     pagesservice: {
       create: (input: PageCreateInput) => queryKey('pagesservice', 'create', input),
       createBlocks: (input: PageBlocksCreateInput) => queryKey('pagesservice', 'createBlocks', input),
+      createCopy: (input: PageCopyCreateInput) => queryKey('pagesservice', 'createCopy', input),
       delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
@@ -1346,6 +1358,14 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: PageBlocksCreateInput) => ops.pagesservice.createBlocks(input),
         }),
       },
+      createCopy: {
+        call: ops.pagesservice.createCopy,
+        queryKey: keys.pagesservice.createCopy,
+        mutationOptions: (): MutationOptionsResult<PageCopyCreateInput, Page> => ({
+          mutationKey: ['pagesservice', 'createCopy'],
+          mutationFn: (input: PageCopyCreateInput) => ops.pagesservice.createCopy(input),
+        }),
+      },
       delete: {
         call: ops.pagesservice.delete,
         queryKey: keys.pagesservice.delete,
@@ -1453,6 +1473,7 @@ export const operationKeys = {
   pagesservice: {
     create: ['pagesservice', 'create'] as const,
     createBlocks: ['pagesservice', 'createBlocks'] as const,
+    createCopy: ['pagesservice', 'createCopy'] as const,
     delete: ['pagesservice', 'delete'] as const,
     get: ['pagesservice', 'get'] as const,
     restore: ['pagesservice', 'restore'] as const,

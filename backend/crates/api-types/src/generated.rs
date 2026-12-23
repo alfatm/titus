@@ -107,6 +107,9 @@ pub enum ErrorCode {
     /// Refused because the file is larger than the largest upload the install takes (`TITUS_UPLOAD_MAX_MB`).
     #[message("file too large")]
     asset_too_large,
+    /// Refused because a copy would hold more than 200 pages, or more than 64 MiB of documents.
+    #[message("too much to copy")]
+    copy_too_large,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -246,6 +249,16 @@ pub struct PageBlocksCreateInput {
 pub struct PageBlocksCreated {
     /// How many blocks were written.
     pub count: i32,
+}
+
+/// How to copy a page with the pages under it.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageCopyCreateInput {
+    /// The page to copy.
+    pub id: uuid::Uuid,
+    /// The top copy's title, as the member's language writes it (`Plan (copy)`); absent or empty keeps the original's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// How to make a page.
@@ -611,6 +624,16 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `PagesService.createCopy` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceCreateCopyCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("copy_too_large")] CopyTooLarge,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `PagesService.delete` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -768,6 +791,13 @@ pub mod operations {
             id: "pagesservice_createblocks",
             method: "POST",
             path: "/v1/api/pages/page/blocks/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_createcopy",
+            method: "POST",
+            path: "/v1/api/pages/page/copy/create",
             kind: Kind::Mutation,
             auth: Auth::Session,
         },

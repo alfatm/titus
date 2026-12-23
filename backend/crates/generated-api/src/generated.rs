@@ -233,6 +233,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first.
     async fn create_blocks(&self, ctx: &Self::Ctx, input: PageBlocksCreateInput) -> Result<::treat::ApiResponse<PageBlocksCreated>, ::treat::ApiError<PagesServiceCreateBlocksCodes>>;
 
+    /// Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block or a mention naming a page of the copied set names its copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once.
+    async fn create_copy(&self, ctx: &Self::Ctx, input: PageCopyCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateCopyCodes>>;
+
     /// Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes.
     async fn delete(&self, ctx: &Self::Ctx, input: PageDeleteInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceDeleteCodes>>;
 
@@ -260,6 +263,7 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
     ::axum::Router::new()
         .route("/v1/api/pages/page/create", ::axum::routing::post(pages_service_create::<S>))
         .route("/v1/api/pages/page/blocks/create", ::axum::routing::post(pages_service_create_blocks::<S>))
+        .route("/v1/api/pages/page/copy/create", ::axum::routing::post(pages_service_create_copy::<S>))
         .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
         .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
         .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
@@ -279,6 +283,12 @@ async fn pages_service_create<S: PagesServiceService>(::axum::extract::State(ser
 async fn pages_service_create_blocks<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.create_blocks(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_create_copy<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.create_copy(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

@@ -59,4 +59,7 @@ enum ErrorCode {
 
     "Refused because the file is larger than the largest upload the install takes (`TITUS_UPLOAD_MAX_MB`)."
     asset_too_large @message(text: "file too large")
+
+    "Refused because a copy would hold more than 200 pages, or more than 64 MiB of documents."
+    copy_too_large @message(text: "too much to copy")
 }

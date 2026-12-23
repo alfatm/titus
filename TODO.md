@@ -214,3 +214,6 @@ removed in the commit that fixes them.
 - backend/crates/collab/src/revert_tests.rs:728: the table restore tests do not merge a concurrent cell edit in both update orders or exercise a newly created target cell colliding with a peer's creation.
 - backend/crates/search/src/text_tests.rs:69: the table tests do not pin malformed map entries or non-text cells.
 - backend/crates/collab/src/copy.rs:165: a text is copied as its string: formatting attributes or embeds on a `Y.Text` (the editor writes none) would be flattened or lost, where `revert_update` replaces such a text whole.
+- backend/crates/svc/src/page_copy.rs:60: no test reaches the 64 MiB byte limit of a copy (`COPY_MAX_BYTES`); only the 200-page limit is pinned.
+- backend/crates/svc/src/page_copy.rs:32: the subtree is read before the transaction; a page under the original moved, trashed or added meanwhile is copied as it stood at the read (`place_copies` re-checks only the original).
+- backend/crates/pages/src/copy.rs:1, backend/crates/journal/src/pg.rs:450: still cite the copy's decision as `D-0XX`; it is D-030.
