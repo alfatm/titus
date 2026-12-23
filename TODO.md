@@ -263,3 +263,5 @@ removed in the commit that fixes them.
 - backend/crates/search/src/index.rs:115: swapping the `coalesce` order of the author (segment before `edits`) is caught by no test; it is equivalent while one edit never stands in both places (the seal deletes the rows in the transaction that records the segment), so only a planted impossible state could tell them apart.
 - backend/crates/svc/src/pages_db_tests.rs:577: `edited_by` on the wire is tested through `tree` only; `get`, `search`, `create`, `restore` and the rest reach it through the same `to_wire`, untested each.
 - frontend/src/lib/collab/title-select.ts:9: a request whose navigation is cancelled (the leave confirm declined) stands for up to 30 s; opening that page by hand within them selects its title.
+- frontend/src/lib/collab/LivePageView.svelte:162: the line's `now` is taken when the tree answers, not when it is read, so a page left open across New Year shows an edit of the old year without its year until the next answer.
+- frontend/src/lib/editor/PageEditor.svelte:801: the line's look (12px, `--faint`, its margins) has no test; a style rule dropped or changed passes every test.

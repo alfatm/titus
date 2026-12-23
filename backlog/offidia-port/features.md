@@ -130,7 +130,7 @@ shown.
 | title | view-page.js, edit-keys.js `titleKeydown` | ~20 | done (Title.svelte; co-edited, D-014) | done |
 | page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: emoji and coloured Lucide page icons; image icons and custom emoji missing | emoji: no; image icons: yes (upload) |
 | hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | partial: Add icon; cover, tags, comment and backlinks missing | no |
-| last edited time and who, under the title | view-page.js | ~5 | missing | yes (from the journal; the tree has only createdAt and createdBy) |
+| last edited time and who, under the title | view-page.js | ~5 | done: the moment and the name, from the tree's answer (D-032); no face (Titus has no person chip) | done (`editedBy`) |
 | backlinks bar | backlinks.js | 50 | missing | yes (a link index across pages) |
 | cover, fonts, small text, full width, lock, viewer zoom (page look) | view-page-look.js | 481 | missing | page look → **catalogue** |
 | browser tab title and favicon | view-shell.js, view-page-look.js | ~20 | done: the tab title and the tab icon follow the page (an emoji icon drawn as SVG) | no |

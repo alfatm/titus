@@ -16,6 +16,8 @@ import { RpcError } from '#lib/api/generated';
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
+import { versionStamp } from '#lib/history/history';
 import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
 import { anyUnsaved, onAskAgain, signedInAgain } from '#lib/session/unsaved';
 import { openDocument } from './open-document.svelte';
@@ -159,14 +161,14 @@ function mountView(
 	return view;
 }
 
-/** The page row as `get` and `restore` answer one. */
-function pageRow(title = 'Gone title') {
+/** The page row as `get`, `restore` and the tree answer one; last edited by `editor`, by its creator without one. */
+function pageRow(title = 'Gone title', editor?: string) {
 	return {
 		id: 'abc-123',
 		position: 'a0',
 		title,
 		created_by: { id: 'u-1', name: 'U' },
-		edited_by: { id: 'u-1', name: 'U' },
+		edited_by: editor === undefined ? { id: 'u-1', name: 'U' } : { id: `u-${editor}`, name: editor },
 		created_at: '2026-12-18T00:00:00.000Z',
 		edited_at: '2026-12-18T00:00:00.000Z'
 	};
@@ -651,5 +653,44 @@ describe('the open page', () => {
 		expect(v.sockets.length).toBe(1); // the stale answer is not a restore
 		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow()]); // a fresh answer: restored elsewhere
 		await expect.poll(() => v.sockets.length, { timeout: 5000 }).toBe(2);
+	});
+	it("the line under the title tells the tree's last edit, and follows a new answer", async () => {
+		// Mutations caught: the line read once and never again (a later edit by someone else never shows);
+		// the creator shown instead of the last editor.
+		const v = mountView({ roomText: 'x', roomTitle: 'Plan' });
+		const row = pageRow('Plan', 'Bea');
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [row]);
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.container.querySelector('[data-page-meta]'), { timeout: 5000 }).not.toBeNull();
+		const time = versionStamp(row.edited_at, new Date(), getLocale());
+		const line = v.container.querySelector('[data-page-meta]');
+		expect(line?.textContent).toBe(m.page_last_edited({ time, name: 'Bea' }));
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow('Plan', 'Cy')]); // a refetch: Cy edited since
+		await expect
+			.poll(() => v.container.querySelector('[data-page-meta]')?.textContent, { timeout: 5000 })
+			.toBe(m.page_last_edited({ time, name: 'Cy' }));
+	});
+
+	it('no line while the tree does not hold the page', async () => {
+		// Mutation caught: an empty line, or one reading `undefined`, drawn before the tree has answered.
+		const v = mountView({ roomText: 'x', roomTitle: 'Plan' });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		expect(v.container.querySelector('[data-page-meta]')).toBeNull();
+	});
+
+	it('a page opened in the trash shows no line', async () => {
+		// Mutation caught: the read-only editor of a page opened while gone given the line too.
+		const v = mountView({ check: async () => 'gone', trashed: trashedDeps() });
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [pageRow('Gone title', 'Bea')]); // a cache from before the trashing
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		v.last().serverClose(1006); // never opened: `check()` decides — and answers `gone`
+		await expect.poll(() => v.title()?.textContent, { timeout: 5000 }).toBe('Gone title');
+		expect(v.title()?.getAttribute('contenteditable')).toBe('false'); // the read-only version is what shows
+		expect(v.container.querySelector('[data-page-meta]')).toBeNull();
 	});
 });

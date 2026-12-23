@@ -436,6 +436,7 @@
 
 	"page_status_connecting": "Connecting…",
 	"page_status_saved": "Saved",
+	"page_last_edited": "Last edited {time} · {name}",
 	"page_status_saving": "Saving…",
 	"page_status_offline": "Offline. Edits are kept in this tab while it stays open.",
 	"page_status_signed_out": "Signed out. Sign in in a new tab, then reconnect.",
