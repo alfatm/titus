@@ -16,13 +16,17 @@
 //! one edit that makes a page's document read as it read after an earlier edit (D-020); the room calls it.
 //! [`state_at`] replays the journal's stored updates into the read-only page a version opens. A restore
 //! ([`Rooms::restore`]) is computed and stored by the page's room like an edit. The room also writes the blocks
-//! a member moves into its page ([`Rooms::append`]), as one edit by that member.
+//! a member moves into its page ([`Rooms::append`]), as one edit by that member. [`copy_update`] writes the
+//! document of a page's copy (D-0XX).
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 mod append;
 #[cfg(test)]
 mod append_tests;
+mod copy;
+#[cfg(test)]
+mod copy_tests;
 mod replay;
 #[cfg(test)]
 mod replay_tests;
@@ -41,6 +45,7 @@ mod wire;
 mod wire_tests;
 
 pub use append::{Append, Field, NewBlock, append_update};
+pub use copy::{Copied, CopySpec, copy_update};
 pub use replay::state_at;
 pub use revert::revert_update;
 pub use room::{Appended, ConnId, Event, Limits, Refusal, Restored, Rooms, Session, SyncReply};
