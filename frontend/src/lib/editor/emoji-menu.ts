@@ -1,8 +1,8 @@
 // The emoji menu while a `:name` is typed: offidia's `emojiSuggest` context (edit-autoreplace-emoji.js
 // :84-151) over Titus's menu kit. The closed `:fire:` becoming 🔥 is ES1's (`assist.ts`); this module
 // watches the half-typed name: a `:` at the line's start or after a space starts the listening, and the
-// menu shows only once the name has typed to what matches. While it shows, the menu takes the block's
-// inputs — a pick cuts `:name` out and puts the emoji in its place, one `structural` step, the caret
+// menu shows only once the name has typed to what matches. While it shows, the menu takes the block's or
+// cell's inputs — a pick cuts `:name` out and puts the emoji in its place, one `structural` step, the caret
 // right after the emoji. The listening stops on a second input that finds nothing (offidia's two
 // misses), on a space or a second `:`, and on any change from elsewhere to the block's or cell's text
 // (`closeEmojiIn`): the `:` offset it holds may no longer point at the `:`, and a pick must never

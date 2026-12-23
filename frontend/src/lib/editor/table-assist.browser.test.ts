@@ -166,6 +166,7 @@ describe('the typing assists in a table cell', () => {
 		await expect.poll(() => h.cellAt(t, 0, 0)).toBe('a→');
 		await h.user.keyboard('{Backspace}');
 		await expect.poll(() => h.cellAt(t, 0, 0)).toBe('a-&gt;'); // the stored HTML escapes the `>`
+		await expect.poll(caretState).toEqual([h.keyAt(t, 0, 0), 3]);
 		await focusAt(h.user, h.el(h.keyAt(t, 0, 1)), 0);
 		await h.user.keyboard('b->');
 		await expect.poll(() => h.cellAt(t, 0, 1)).toBe('b→');
