@@ -283,4 +283,25 @@ describe('table structure', () => {
 		both(a.doc, b.doc);
 		for (const peer of [a, b]) expect(cell(peer.doc, id, r0, c0).toString()).toBe('aZbX');
 	});
+
+	// Mutation: a revive that makes a fresh row (a new id, empty cells); true for a live row.
+	it('revive clears a deleted row\'s mark, its cells\' text intact, and refuses a live or absent one', () => {
+		const { a, id } = setup();
+		const v = grid(a.model, id);
+		const [r0, r1] = [v.rows[0].id, v.rows[1].id];
+		const [c0, c1] = [v.cols[0].id, v.cols[1].id];
+		a.model.setCell(id, r1, c0, 'kept');
+		a.model.setCell(id, r1, c1, '<b>too</b>');
+		a.model.editTable(id, (t) => { t.removeRow(r1); });
+		expect(grid(a.model, id).rows.map((r) => r.id)).toEqual([r0, v.rows[2].id]);
+		const answers: boolean[] = [];
+		a.model.editTable(id, (t) => {
+			answers.push(t.revive('rows', r1), t.revive('rows', r0), t.revive('rows', 'absent0000'), t.revive('cols', c0));
+		});
+		expect(answers).toEqual([true, false, false, false]);
+		const after = grid(a.model, id);
+		expect(after.rows.map((r) => r.id)).toEqual(v.rows.map((r) => r.id)); // back where it stood, under its id
+		expect(after.rows[1].cells.map((c) => c.html)).toEqual(['kept', '<b>too</b>']);
+		expect(entries(a.doc, id, 'rows').get(r1)!.has('deleted')).toBe(false);
+	});
 });

@@ -143,8 +143,9 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
 
 /**
  * The Svelte action of a cell editable. Makes `new TextSync(cellTarget(...), { readonly: host.readonly, pages: () =>
- * host.nav.ops?.pages() })` and `fill`s the node. Read-only: nothing more. Otherwise it registers in `host.cells` and
- * listens on the node as `Block.svelte` does on its `.txt`: `beforeinput` → `sync.beforeInput(node, event)`;
+ * host.nav.ops?.pages() })` and `fill`s the node. Read-only: the fill marks the characters changed since `params.before`
+ * (the cell's text in the version before, the history's preview), and nothing more. Otherwise `before` is ignored;
+ * it registers in `host.cells` and listens on the node as `Block.svelte` does on its `.txt`: `beforeinput` → `sync.beforeInput(node, event)`;
  * `input` → `dropZwsp()` unless `event.isComposing`, `sync.write(node, event.inputType ?? '')`, then `afterInput`
  * (`text-input.ts`) as a `cell` — the emoji and mention menus, inline Markdown, auto-replace, then `sync.verify`;
  * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`; `keydown` → `cellKeydown` (`table-keys.ts`);
@@ -153,13 +154,16 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
  * (`ops.watchPages(() => sync.paint(node))`). `destroy` undoes all of it and closes a menu listening in this cell
  * (`closeEmojiIn`, `closeMentionIn` with its key).
  */
-export function tableCell(node: HTMLElement, params: { host: CellHost; row: string; col: string }): { destroy(): void } {
+export function tableCell(
+	node: HTMLElement,
+	params: { host: CellHost; row: string; col: string; before?: string }
+): { destroy(): void } {
 	const { host, row, col } = params;
 	const sync = new TextSync(cellTarget(host.model, host.undo, host.id, row, col), {
 		readonly: host.readonly,
 		pages: () => host.nav.ops?.pages()
 	});
-	sync.fill(node);
+	sync.fill(node, host.readonly ? params.before : undefined);
 	if (host.readonly) return { destroy: () => {} };
 	host.cells.set(node, sync);
 	const onBeforeInput = (event: Event): void => sync.beforeInput(node, event as InputEvent);

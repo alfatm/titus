@@ -1,11 +1,14 @@
 // A version as the history panel shows its changes (Google Docs' and Notion's): the version's document with the
 // blocks it removed written back in where they stood, and the mark of every block it added, removed or changed
-// against the version before it, the base's text of each changed block for the character marks. Both documents
-// are the panel's own; nothing here reaches the page.
+// against the version before it, the base's text of each changed block for the character marks. A table it kept is
+// compared cell by cell, by its rows' and columns' ids, the rows and columns it removed written back in its own
+// document. Both documents are the panel's own; nothing here reaches the page.
 
-import { diffBlocks } from '#lib/editor/model/diff';
-import type { DiffMark, TitleDiff } from '#lib/editor/model/diff';
+import { diffBlocks, diffTable, tableSame } from '#lib/editor/model/diff';
+import type { DiffMark, TableDiff, TitleDiff } from '#lib/editor/model/diff';
 import type { PageModel } from '#lib/editor/model/page';
+import { htmlToText, sanitizeInline } from '#lib/editor/model/sanitize';
+import type { TableView } from '#lib/editor/model/schema';
 import { plainText } from '#lib/editor/text-marks';
 import { versionModel } from './version-doc';
 
@@ -18,6 +21,28 @@ export interface Compared {
 	title: TitleDiff;
 	/** For each `chg` block of `model` whose text differs from the base's: the base's text (`plainText`). */
 	before: Map<string, string>;
+	/** For each `chg` table of `model` whose rows, columns or cells differ from the base's: what changed, each
+	 * changed cell's value the base's text (`htmlToText(sanitizeInline(html))`) instead of its HTML. A removed row or
+	 * column is written back into `model`'s table (`revive`); one the table no longer holds is left out. */
+	tables: Map<string, TableDiff>;
+}
+
+/** Table `id` of `model` against its base self: the diff, its removed rows and columns revived in `model` (those
+ * that fail dropped), each changed cell's base HTML turned to text; null when nothing differs. */
+function compareTable(model: PageModel, id: string, after: TableView, before: TableView): TableDiff | null {
+	const diff = diffTable(after, before);
+	if (tableSame(diff)) return null;
+	model.editTable(id, (table) => {
+		for (const which of ['rows', 'cols'] as const) {
+			for (const [entry, mark] of diff[which]) {
+				if (mark !== 'del') continue;
+				const revived = table.revive(which, entry);
+				if (!revived) diff[which].delete(entry);
+			}
+		}
+	});
+	for (const [key, html] of diff.cells) diff.cells.set(key, htmlToText(sanitizeInline(html)));
+	return diff;
 }
 
 /** Compare `update` (a version, as `version/get` sends it) with `baseUpdate`, the version before it — null for
@@ -31,6 +56,7 @@ export function compareModel(update: string, baseUpdate: string | null): Compare
 	const first = model.blocks()[0]?.id; // read before any write: a block inserted at the top moves nothing of it
 	const marks = new Map<string, DiffMark>();
 	const before = new Map<string, string>();
+	const tables = new Map<string, TableDiff>();
 	const counts: Record<DiffMark, number> = { add: 0, del: 0, chg: 0 };
 	let prev: string | null = null;
 	for (const row of rows) {
@@ -54,6 +80,10 @@ export function compareModel(update: string, baseUpdate: string | null): Compare
 					const now = plainText(row.block);
 					if (was !== now) before.set(id, was);
 				}
+				const after = row.block.table;
+				const old = earlier?.table;
+				const diff = after !== undefined && old !== undefined ? compareTable(model, id, after, old) : null;
+				if (diff !== null) tables.set(id, diff);
 			}
 		}
 		prev = id;
@@ -63,5 +93,5 @@ export function compareModel(update: string, baseUpdate: string | null): Compare
 	const differs = model.title() !== title || model.icon() !== icon;
 	const titleDiff: TitleDiff = { mark: !differs ? null : base === null ? 'add' : 'chg', title, icon };
 	base?.doc.destroy();
-	return { model, marks, counts, title: titleDiff, before };
+	return { model, marks, counts, title: titleDiff, before, tables };
 }

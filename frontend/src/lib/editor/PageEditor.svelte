@@ -35,7 +35,7 @@
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
-	A read-only page can carry the history's marks of what a version changed (`marks`, `titleDiff`)
+	A read-only page can carry the history's marks of what a version changed (`marks`, `titleDiff`, `tables`)
 	and the characters changed inside a block.
 -->
 <script lang="ts">
@@ -73,7 +73,7 @@
 	import { cellKey } from './table-cell';
 	import { tableEntry } from './table-keys';
 	import { turnIntoPage } from './turn-page';
-	import type { DiffMark, TitleDiff } from './model/diff';
+	import type { DiffMark, TableDiff, TitleDiff } from './model/diff';
 
 	let {
 		model,
@@ -84,6 +84,7 @@
 		marks,
 		titleDiff,
 		before,
+		tables,
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -96,6 +97,8 @@
 		titleDiff?: TitleDiff;
 		/** Each changed block's text in the version before, by id (the read-only preview). */
 		before?: ReadonlyMap<string, string>;
+		/** What each changed table changed against the version before, by block id (the read-only preview). */
+		tables?: ReadonlyMap<string, TableDiff>;
 	} =
 		$props();
 
@@ -756,7 +759,7 @@
 			<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 		{/if}
 		{#each rows as row (row.view.id)}
-			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} />
+			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} />
 		{/each}
 	</div>
 	{#if !readonly}

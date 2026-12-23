@@ -10,7 +10,7 @@
 // | column map   | `pos`                    | its order key; ascending `(pos, id)` over the live columns             |
 // |              | `width`                  | a number, px; read clamped to 60..1200; absent: automatic              |
 // |              | `color`                  | a colour name (`validColor`)                                           |
-// |              | `deleted`                | `true` while deleted; never removed from `cols`                        |
+// |              | `deleted`                | `true` while deleted; never removed from `cols`; cleared only by the history's preview, on its own copy |
 // | row map      | `pos`, `color`, `deleted`| as a column's                                                          |
 // |              | `cells`                  | `Y.Map<Y.Text>`: column id → the cell's inline HTML; created with the row |
 // |              | `colors`                 | `Y.Map<string>`: column id → the cell's own colour; created with the row |
@@ -371,6 +371,15 @@ export class TableEdit {
 	removeRow(row: string): boolean { return this.remove('rows', row); }
 	/** Mark a column deleted unless it is the last live column. */
 	removeCol(col: string): boolean { return this.remove('cols', col); }
+
+	/** Clears the `deleted` mark of a row or a column (the history's preview writing back what a version removed, in
+	 * its own throwaway model); false when it is absent or live. Never called on a page's model. */
+	revive(which: 'rows' | 'cols', id: string): boolean {
+		const entry = maps(this.block)?.[which].get(id);
+		if (!(entry instanceof Y.Map) || entry.get('deleted') !== true) return false;
+		entry.delete('deleted');
+		return true;
+	}
 
 	private move(which: 'rows' | 'cols', id: string, at: Place): boolean {
 		const pair = maps(this.block);

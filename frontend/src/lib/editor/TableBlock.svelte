@@ -8,7 +8,9 @@
 	drag and fits it to its content on a double-click (the drags: `table-drag.ts`); a change from elsewhere keeps the
 	caret in its cell (`table-focus.ts`). A range of cells (`table-range.svelte.ts`) is painted here and its keys taken
 	by the table's sink, with its copy, cut and paste (`table-clip.ts`); a right-click inside a range of two cells or more
-	opens the range's menu. Read-only: no bars, no handles, no border line, no menus, no range.
+	opens the range's menu. Read-only: no bars, no handles, no border line, no menus, no range; with `diff` (the history's
+	preview) the rows and columns a version added (`r-add`, `c-add`) or removed (`r-del`, `c-del`) and the cells it changed
+	(`c-chg`) are marked.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -20,6 +22,7 @@
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
 	import { blockColor } from './color';
+	import type { TableDiff } from './model/diff';
 	import type { PageModel } from './model/page';
 	import type { TableView } from './model/schema';
 	import { cellColor } from './model/table';
@@ -49,6 +52,7 @@
 		id,
 		table,
 		readonly,
+		diff,
 		cell
 	}: {
 		model: PageModel;
@@ -56,6 +60,8 @@
 		id: string;
 		table: TableView;
 		readonly: boolean;
+		/** What a version changed in this table (the history's read-only preview); absent, nothing marked. */
+		diff?: TableDiff;
 		cell: Snippet<[CellHost, string, string]>;
 	} = $props();
 
@@ -332,7 +338,12 @@
 		>
 			<tbody>
 				{#each table.rows as row, r (row.id)}
-					<tr data-row={row.id} hidden={grow !== null && r >= grow.rows}>
+					<tr
+						data-row={row.id}
+						hidden={grow !== null && r >= grow.rows}
+						class:r-add={diff?.rows.get(row.id) === 'add'}
+						class:r-del={diff?.rows.get(row.id) === 'del'}
+					>
 						{#each row.cells as c, x (c.col)}
 							{@const color = cellColor(table, r, x)}
 							{@const paint = blockColor(color)}
@@ -341,6 +352,9 @@
 							<svelte:element
 								this={(table.hrow === true && r === 0) || (table.hcol === true && x === 0) ? 'th' : 'td'}
 								class:tsel={picked}
+								class:c-add={diff?.cols.get(c.col) === 'add'}
+								class:c-del={diff?.cols.get(c.col) === 'del'}
+								class:c-chg={diff?.cells.has(`${row.id}:${c.col}`) === true}
 								class:ct={picked && r === box?.r0}
 								class:cb={picked && r === box?.r1}
 								class:cl={picked && x === box?.c0}

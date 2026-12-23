@@ -76,7 +76,7 @@ panel reads it back as versions (D-019).
 | page link block | mention-page.js | part of 106 | done: the same row for a page picked from the slash's *Link to page* picker | no |
 | image (v1) | block-image.js, block-image-tools.js, drop-files.js | 119+179+50 | done: upload, align, download, replace, caption, drop from the desktop, paste, resize, full screen | yes: upload, S3 assets, serving |
 | file (v1) | block-media.js (file part) | ~100 | done: upload, card, download, replace, caption, drop from the desktop, paste | yes: upload and download |
-| simple table (v1) | block-table.js, block-table-sel.js | 433+270 | done — the block, typing and inline marks in its cells, keys, handles and menus with colours, header toggles, column widths, the `+` bars, cell ranges with their keys, menu and clipboard (D-031); export and history follow | no (needs a mergeable text per cell) |
+| simple table (v1) | block-table.js, block-table-sel.js | 433+270 | done — the block, typing and inline marks in its cells, keys, handles and menus with colours, header toggles, column widths, the `+` bars, cell ranges with their keys, menu and clipboard (D-031); export follows | no (needs a mergeable text per cell) |
 | toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | missing | no |
 | bookmark, video, audio, PDF, embed, Mermaid, equations, synced, button, columns, database | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
 
