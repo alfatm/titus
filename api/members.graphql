@@ -1,0 +1,11 @@
+"""
+The workspace's members (D-029): everyone who has signed in, as their last sign-in saw them. Read-only — Titus holds
+no permissions (D-002) and takes names from the sign-in provider (D-010).
+"""
+type MembersService @service @version(n: 1) @auth(require: session) {
+    "Every member, ordered by name (case ignored), then by id."
+    list: [Member!]!
+        @query
+        @rpc(path: "/api/members/list")
+        @throws(codes: [])
+}

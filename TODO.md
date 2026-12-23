@@ -3,6 +3,10 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- backend/crates/svc/src/members_db_tests.rs:15: the list test does not pin the id tie-break for members whose names fold equally.
+- frontend/src/lib/shell/MembersDialog.browser.test.ts:1: no test holds the members request open to pin the loading text or checks that no request is sent while the dialog is closed.
+- docs/API-STYLE.md:20: the resource vocabulary does not yet include `members`, though the member-list route uses it; the lane's file scope excludes this document.
+
 - frontend/src/lib/shell/PageTree.svelte:554: the body line and target remain until the asynchronous re-parent answers; clearing at drag end would forget the place before the required server-first drop.
 - frontend/src/lib/editor/Gutter.svelte:82: body hit-testing follows the requested `.blocks` rectangle, so the page padding below the last block is not a drop target.
 - frontend/src/lib/shell/PageTree.svelte:554: re-parenting and the editor's undo are separate stores: undoing the page block does not undo its tree move, and a vanished editor or anchor after server acceptance leaves only the tree move.

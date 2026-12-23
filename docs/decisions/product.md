@@ -296,3 +296,17 @@ disappears mid-edit would hide edits the tab still holds.
 
 **Rejected:** a blank "gone" line (no content, no way back); taking the editor away mid-edit (the edits
 vanish from sight though kept).
+
+## D-029. The member list shows every member's name, picture and e-mail (2026-12-23)
+
+**Problem:** colleagues need to know who belongs to the workspace and distinguish namesakes.
+
+**Decision:** Every signed-in member can read every member's name, picture and e-mail, as the provider last sent
+them. The list is read-only.
+
+**Why:** there are no permissions (D-002): everyone in the workspace is a colleague. Notion and AFFiNE show
+members' e-mails to the workspace, and mentions of people will pick from this list. The cost: an e-mail the
+provider sends is visible to every member.
+
+**Rejected:** hiding e-mails (a colleague cannot be told apart from a namesake); an admin-only list (D-002 has
+no admin in the app).

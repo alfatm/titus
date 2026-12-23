@@ -35,6 +35,7 @@
 	import ToastHost from '#lib/ui/ToastHost.svelte';
 	import Breadcrumbs from './Breadcrumbs.svelte';
 	import LibraryDialog from './LibraryDialog.svelte';
+	import MembersDialog from './MembersDialog.svelte';
 	import Sidebar from './Sidebar.svelte';
 	import ShortcutHelp from './ShortcutHelp.svelte';
 	import TrashDialog from './TrashDialog.svelte';
@@ -210,6 +211,7 @@
 <TrashDialog />
 <LibraryDialog />
 <ShortcutHelp />
+<MembersDialog />
 
 <style>
 	/* offidia's main.css: the main area takes the rest of the row and is never squeezed below its own content. */

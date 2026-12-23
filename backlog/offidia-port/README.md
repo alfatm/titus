@@ -53,7 +53,7 @@ hold the detail.
 |---|---|---|
 | 17 | Search: the index, then the Ctrl+P dialog | done (D-018) |
 | 18 | History: versions, the page at a point, restore; the version list, compare | done (D-019, D-024) |
-| 19 | The member list | left |
+| 19 | The member list | done (D-029) |
 | 20 | Uploads, then the image and file blocks | done (D-025, D-026) |
 | 21 | Simple tables | left; a design brief first (a mergeable text per cell) |
 | 22 | Code tools: language, highlighting, copy, wrap | done for the language menu, highlighting, copy and wrap; a caption is left |

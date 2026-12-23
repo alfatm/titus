@@ -1088,6 +1088,20 @@ export function createInstanceServiceOperations(client: RpcClient) {
 export type InstanceServiceOperations = globalThis.ReturnType<typeof createInstanceServiceOperations>
 
 /**
+ * The workspace's members (D-029): everyone who has signed in, as their last sign-in saw them. Read-only — Titus holds
+ * no permissions (D-002) and takes names from the sign-in provider (D-010).
+ */
+export function createMembersServiceOperations(client: RpcClient) {
+  return {
+    /** Every member, ordered by name (case ignored), then by id. */
+    list: (options?: RpcCallOptions): globalThis.Promise<Member[]> =>
+      client.call<Member[]>('/v1/api/members/list', {}, options),
+  }
+}
+
+export type MembersServiceOperations = globalThis.ReturnType<typeof createMembersServiceOperations>
+
+/**
  * The page tree: create, nest, reorder, trash and restore. Every signed-in member does all of it —
  * Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
  * created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
@@ -1180,6 +1194,7 @@ export function createApi(client: RpcClient) {
     favoritesservice: createFavoritesServiceOperations(client),
     historyservice: createHistoryServiceOperations(client),
     instanceservice: createInstanceServiceOperations(client),
+    membersservice: createMembersServiceOperations(client),
     pagesservice: createPagesServiceOperations(client),
     recentservice: createRecentServiceOperations(client),
     sessionservice: createSessionServiceOperations(client),
@@ -1201,6 +1216,9 @@ export function createApi(client: RpcClient) {
     },
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
+    },
+    membersservice: {
+      list: () => queryKey('membersservice', 'list', undefined),
     },
     pagesservice: {
       create: (input: PageCreateInput) => queryKey('pagesservice', 'create', input),
@@ -1298,6 +1316,16 @@ export function createApi(client: RpcClient) {
         queryOptions: (): QueryOptionsResult<InstanceInfo> => ({
           queryKey: keys.instanceservice.info(),
           queryFn: ({ signal }) => ops.instanceservice.info({ signal }),
+        }),
+      },
+    },
+    membersservice: {
+      list: {
+        call: ops.membersservice.list,
+        queryKey: keys.membersservice.list,
+        queryOptions: (): QueryOptionsResult<Member[]> => ({
+          queryKey: keys.membersservice.list(),
+          queryFn: ({ signal }) => ops.membersservice.list({ signal }),
         }),
       },
     },
@@ -1418,6 +1446,9 @@ export const operationKeys = {
   },
   instanceservice: {
     info: ['instanceservice', 'info'] as const,
+  },
+  membersservice: {
+    list: ['membersservice', 'list'] as const,
   },
   pagesservice: {
     create: ['pagesservice', 'create'] as const,
