@@ -3,6 +3,11 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/editor/model/page.ts:191: remembered crossing cells remain in memory for the lifetime of the model and are scanned on every non-local transaction, even after their creation has synced.
+- frontend/src/lib/editor/model/page.ts:207: a crossing cell's repair holds for two first typists only: with three (or a third typing into the losing text) the middle one's text is lost, since only this tab's own made texts are remembered; fix by remembering every crossing text this tab wrote into and re-adding only its own characters (D-031 records the limit).
+- frontend/src/lib/editor/model/page.ts:207: after a repair the losing typist's next Ctrl+Z takes back the step before their typing (usually the row or column they added): their typing step now changes nothing and yjs skips it; the repair could be tracked as their typing instead.
+- frontend/src/lib/editor/model/table.ts:284: duplicating a row or column copies raw width or colour fields, so malformed peer data containing a shared Yjs type there can attempt to integrate that type twice.
+- frontend/src/lib/editor/model/table-cells.svelte.test.ts:1: the cell suite does not cover duplication at row or column limits, copying deleted entries, or malformed peer cell maps.
 - frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
 - frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
 - frontend/src/lib/editor/model/table.ts:260: two peers each removing a different row of a two-row table (or column) leave no live row: nothing is lost, the marks undo, but the table view must draw an empty grid and offer a way back.

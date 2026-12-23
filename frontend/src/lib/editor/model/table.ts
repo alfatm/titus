@@ -125,6 +125,31 @@ export function readTable(block: Y.Map<unknown>): TableView {
 	return grid;
 }
 
+/** The grid a copy carries (D-022): `hrow`/`hcol` only when true, each live column's `width`/`color` when set,
+ * each live row's `color` and one cell per live column, `html` as stored (never sanitised here) and its own
+ * `color` when set. */
+export function tableData(view: TableView): TableData {
+	const data: TableData = { cols: [], rows: [] };
+	if (view.hrow) data.hrow = true;
+	if (view.hcol) data.hcol = true;
+	data.cols = view.cols.map((col) => {
+		const copy: TableData['cols'][number] = {};
+		if (col.width !== undefined) copy.width = col.width;
+		if (col.color !== undefined) copy.color = col.color;
+		return copy;
+	});
+	data.rows = view.rows.map((row) => {
+		const copy: TableData['rows'][number] = { cells: row.cells.map((cell) => {
+			const next: { html: string; color?: string } = { html: cell.html };
+			if (cell.color !== undefined) next.color = cell.color;
+			return next;
+		}) };
+		if (row.color !== undefined) copy.color = row.color;
+		return copy;
+	});
+	return data;
+}
+
 /** A cell's colour, preferring its own, then its row's, then its column's. */
 export function cellColor(table: TableView, row: number, col: number): string | undefined {
 	return table.rows[row]?.cells[col]?.color ?? table.rows[row]?.color ?? table.cols[col]?.color;
@@ -251,6 +276,72 @@ export class TableEdit {
 			if (cells instanceof Y.Map) cells.set(id, new Y.Text());
 		});
 		return id;
+	}
+
+	/** A copy of the row right below it (before the next live row), under a fresh id: a new `Y.Text` per column
+	 * entry, deleted ones included, holding the source cell's string (`''` when missing), the row's colour and its
+	 * `colors` entries. Its id, or `''` at `TABLE_MAX_ROWS` live rows. */
+	duplicateRow(row: string): string {
+		const pair = maps(this.block);
+		const source = this.live('rows', row);
+		if (pair === undefined || source === undefined) return '';
+		const id = this.addRow({ after: row });
+		if (id === '') return '';
+		const copy = pair.rows.get(id)!;
+		if (source.has('color')) copy.set('color', source.get('color'));
+		const fromCells = source.get('cells'), toCells = copy.get('cells');
+		if (fromCells instanceof Y.Map && toCells instanceof Y.Map) {
+			pair.cols.forEach((_col, colId) => {
+				const from = fromCells.get(colId), to = toCells.get(colId);
+				if (from instanceof Y.Text && to instanceof Y.Text) to.insert(0, from.toString());
+			});
+		}
+		const fromColors = source.get('colors'), toColors = copy.get('colors');
+		if (fromColors instanceof Y.Map && toColors instanceof Y.Map) {
+			fromColors.forEach((color, colId) => {
+				if (typeof color === 'string') toColors.set(colId, color);
+			});
+		}
+		return id;
+	}
+
+	/** A copy of the column right after it: its width and colour, and in every row entry, deleted ones included, a
+	 * new `Y.Text` holding the source cell's string and the source's `colors` entry. Its id, or `''` at
+	 * `TABLE_MAX_COLS` live columns. */
+	duplicateCol(col: string): string {
+		const pair = maps(this.block);
+		const source = this.live('cols', col);
+		if (pair === undefined || source === undefined) return '';
+		const id = this.addCol({ after: col });
+		if (id === '') return '';
+		const copy = pair.cols.get(id)!;
+		for (const key of ['width', 'color']) if (source.has(key)) copy.set(key, source.get(key));
+		pair.rows.forEach((row) => {
+			if (!(row instanceof Y.Map)) return;
+			const cells = row.get('cells'), colors = row.get('colors');
+			if (cells instanceof Y.Map) {
+				const from = cells.get(col), to = cells.get(id);
+				if (from instanceof Y.Text && to instanceof Y.Text) to.insert(0, from.toString());
+			}
+			if (colors instanceof Y.Map && colors.has(col)) {
+				const color = colors.get(col);
+				if (typeof color === 'string') colors.set(id, color);
+			}
+		});
+		return id;
+	}
+
+	/** Empties each named cell that exists by deleting its characters (one delete over its whole length), so text a
+	 * peer types at the same moment survives; a missing cell needs nothing. */
+	clearCells(cells: ReadonlyArray<readonly [row: string, col: string]>): void {
+		const pair = maps(this.block);
+		if (pair === undefined) return;
+		for (const [row, col] of cells) {
+			const entry = pair.rows.get(row);
+			const rowCells = entry instanceof Y.Map ? entry.get('cells') : undefined;
+			const text = rowCells instanceof Y.Map ? rowCells.get(col) : undefined;
+			if (text instanceof Y.Text && text.length > 0) text.delete(0, text.length);
+		}
 	}
 
 	private remove(which: 'rows' | 'cols', id: string): boolean {

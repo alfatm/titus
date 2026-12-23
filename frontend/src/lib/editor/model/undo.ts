@@ -10,8 +10,8 @@ import * as Y from 'yjs';
 import { LOCAL } from './page';
 import type { PageModel } from './page';
 
-/** What to restore after an undo or redo: a caret in a block's text, a block selection, or nothing. */
-export type Restore = { caret: { id: string; offset: number } } | { selection: string[] } | null;
+/** What to restore after an undo or redo: a caret in a block or cell, a selection, or nothing. */
+export type Restore = { caret: { id: string; offset: number; cell?: [row: string, col: string] } } | { selection: string[] } | null;
 
 const RESTORE_KEY = 'titus.restore';
 /** The typing-run key of the title; block ids are UUIDs, so it cannot clash. */
@@ -62,6 +62,13 @@ export class PageUndo {
 	 * `before` of the run's first keystroke (offidia's `beginRun`/`noteInput`, core-state.js:63-79). */
 	typing(id: string, next: string, before: Restore): void {
 		this.run(id, before, () => this.model.setText(id, next));
+	}
+
+	/** Type into a table's cell: a typing run of its own per cell (its run key is `${id}:${row}:${col}`; block ids
+	 * are UUIDs and the title's key is `title`, so it cannot clash). */
+	typingCell(id: string, row: string, col: string, next: string, before: Restore): void {
+		this.model.makeCell(id, row, col);
+		this.run(`${id}:${row}:${col}`, before, () => this.model.setCell(id, row, col, next));
 	}
 
 	/** Type into the page title, a typing run of its own like any block's. */
