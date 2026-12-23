@@ -344,3 +344,102 @@ async fn rebuild_rewrites_every_page_and_names_the_ones_it_cannot_read() -> erri
     be::none!(broken_mark, "the failure leaves no half a row")?;
     Ok(())
 }
+
+/// The page's mark as written: who it names, and whether its time is the time of edit `seq`, to the
+/// millisecond the SQL crosses.
+async fn mark_of(pool: &PgPool, page: PageId, seq: i64) -> erris::Result<(Option<UserId>, bool)> {
+    let (by, exact): (Option<uuid::Uuid>, bool) = sqlx::query_as(
+        "SELECT s.edited_by, coalesce(floor(extract(epoch FROM s.edited_at) * 1000) = \
+                (SELECT floor(extract(epoch FROM e.at) * 1000) FROM edits e \
+                 WHERE e.page_id = s.page_id AND e.seq = $2), \
+                false) \
+         FROM search_pages s WHERE s.page_id = $1",
+    )
+    .bind(page.0)
+    .bind(seq)
+    .fetch_one(pool)
+    .await?;
+    Ok((by.map(UserId), exact))
+}
+
+/// Mutation this catches: the first edit's author named; an author written for a page with no edit;
+/// `edited_by` left out of the upsert's `DO UPDATE` (a stale author after a later edit).
+#[tokio::test]
+#[ignore = "database"]
+async fn the_mark_names_the_author_of_the_edit_it_read() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = member(pool).await?;
+    let ben = member(pool).await?;
+    let journal = journal(pool);
+
+    let page = PageId::generate();
+    tree_page(pool, page, ana).await?;
+    let doc = page_doc(&[("A", "one block", false)]);
+    journal.append(page, ana, &full_state(&doc), EditMeta::default()).await?;
+    set_body(&doc, "A", "one block, by another hand")?;
+    journal.append(page, ben, &full_state(&doc), EditMeta::default()).await?;
+    index::reindex(pool, &journal, page).await?;
+    let (by, exact) = mark_of(pool, page, 2).await?;
+    be::eq!(by, Some(ben), "the mark names the author of edit 2, the head it read")?;
+    be::sure!(exact, "and `edited_at` is edit 2's time")?;
+
+    set_body(&doc, "A", "one block, back to the first hand")?;
+    journal.append(page, ana, &full_state(&doc), EditMeta::default()).await?;
+    index::reindex(pool, &journal, page).await?;
+    let (by, exact) = mark_of(pool, page, 3).await?;
+    be::eq!(by, Some(ana), "a later reading rewrites the author with the time")?;
+    be::sure!(exact, "and `edited_at` is edit 3's time")?;
+
+    let untouched = PageId::generate();
+    tree_page(pool, untouched, ana).await?;
+    index::reindex(pool, &journal, untouched).await?;
+    let (by, _exact) = mark_of(pool, untouched, 0).await?;
+    be::none!(by, "a page with no edit is named by nobody: the tree answers its creator")?;
+    Ok(())
+}
+
+/// Mutation this catches: the segment branch missing (a sealed head named by nobody); the `edits` branch
+/// missing (an unsealed head past the last run named by nobody). Reading the segment before the unsealed
+/// edit is not caught: one edit never stands in both places, so the two orders answer alike.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_sealed_head_is_named_from_its_segment() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let sealer = member(pool).await?;
+    let later = member(pool).await?;
+    let page = PageId::generate();
+
+    sqlx::query("INSERT INTO page_heads (page_id, last_seq) VALUES ($1, 3)").bind(page.0).execute(pool).await?;
+    sqlx::query(
+        "INSERT INTO segments (page_id, first_seq, last_seq, first_at, last_at, object_key, bytes, checksum, last_by) \
+         VALUES ($1, 1, 3, now(), now(), 'k', 0, 'x', $2)",
+    )
+    .bind(page.0)
+    .bind(sealer.0)
+    .execute(pool)
+    .await?;
+    let last_ms: i64 = sqlx::query_scalar(
+        "SELECT (floor(extract(epoch FROM last_at) * 1000))::bigint FROM segments WHERE page_id = $1",
+    )
+    .bind(page.0)
+    .fetch_one(pool)
+    .await?;
+    let head = index::head_of(pool, page).await?;
+    be::eq!(
+        head,
+        index::Head { seq: 3, edited_ms: Some(last_ms), edited_by: Some(sealer) },
+        "a sealed head is named, and timed, from its segment"
+    )?;
+
+    sqlx::query("INSERT INTO edits (page_id, seq, author_id, at, payload) VALUES ($1, 4, $2, now(), '\\x00')")
+        .bind(page.0)
+        .bind(later.0)
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE page_heads SET last_seq = 4 WHERE page_id = $1").bind(page.0).execute(pool).await?;
+    let head = index::head_of(pool, page).await?;
+    be::eq!((head.seq, head.edited_by), (4, Some(later)), "an unsealed head past the run is named from `edits`")?;
+    Ok(())
+}

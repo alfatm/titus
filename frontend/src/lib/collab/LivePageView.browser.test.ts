@@ -165,6 +165,7 @@ function pageRow(title = 'Gone title') {
 		position: 'a0',
 		title,
 		created_by: { id: 'u-1', name: 'U' },
+		edited_by: { id: 'u-1', name: 'U' },
 		created_at: '2026-12-18T00:00:00.000Z',
 		edited_at: '2026-12-18T00:00:00.000Z'
 	};

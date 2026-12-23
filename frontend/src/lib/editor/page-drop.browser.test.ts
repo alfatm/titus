@@ -68,6 +68,7 @@ function wire(id: string, parent: string | null = null): Page {
 	return {
 		id, parent_id: parent, position: `pos-${id}`, title: id, icon: null,
 		created_by: { id: 'm1', name: 'Ada' },
+		edited_by: { id: 'm1', name: 'Ada' },
 		created_at: '2026-12-17T08:00:00.000Z', edited_at: '2026-12-17T08:00:00.000Z'
 	};
 }

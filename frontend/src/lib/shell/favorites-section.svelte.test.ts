@@ -29,6 +29,7 @@ function favWire(id: string, opts: { title?: string; icon?: string; parent?: str
 		title: opts.title ?? id,
 		icon: opts.icon ?? null,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },
+		edited_by: { id: 'm1', name: 'Ada Lovelace' },
 		created_at: '2026-12-17T08:00:00.000Z',
 		edited_at: '2026-12-17T08:00:00.000Z'
 	};

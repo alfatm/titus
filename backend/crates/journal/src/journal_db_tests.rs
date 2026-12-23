@@ -346,6 +346,31 @@ async fn sealing_moves_the_rows_into_an_object_the_index_describes() -> erris::R
 
 #[tokio::test]
 #[ignore = "database"]
+async fn a_seal_keeps_the_author_of_its_last_edit() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let first = member(pool).await?;
+    let second = member(pool).await?;
+    let store = Arc::new(TestStore::new());
+    let journal = journal(pool, Arc::clone(&store), SealLimits::default());
+    let page = PageId::generate();
+
+    for (n, author) in [(1u8, first), (2, first), (3, second)] {
+        be::ok!(journal.append(page, author, &blob(n, 16), EditMeta::default()).await, "an append answers")?;
+    }
+    let answer = be::ok!(journal.seal(page).await, "the seal answers")?;
+    let sealed = be::some!(answer, "the page's three edits were sealed")?;
+    be::eq!(sealed.last_seq, 3, "the run takes every edit there was")?;
+
+    // Mutation: the seal keeping its first edit's author (the run's first author) names `first` here.
+    let last_by: uuid::Uuid =
+        sqlx::query_scalar("SELECT last_by FROM segments WHERE page_id = $1").bind(page.0).fetch_one(pool).await?;
+    be::eq!(UserId(last_by), second, "the segment keeps the author of the run's last edit")?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "database"]
 async fn several_seals_with_appends_between_keep_the_whole_history() -> erris::Result<()> {
     let database = Database::migrated().await?;
     let pool = database.pool();
