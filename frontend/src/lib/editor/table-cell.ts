@@ -1,15 +1,27 @@
 // One table cell's editable (D-031): the cell's `Y.Text` read and written through `TextSync` exactly as a block's
 // text is, its input running the same menus and typing assists as a block's through `afterInput` (`text-input.ts`),
-// one observer per table re-reading the cells a change from elsewhere touched, and the `+` bars.
+// one observer per table re-reading the cells a change from elsewhere touched, a cell's paste (a grid written from it,
+// the rest as one line at its caret), and the `+` bars.
 
+import * as m from '#lib/paraglide/messages.js';
+import { toast } from '#lib/ui/toast.svelte';
 import { dropZwsp } from './assist';
 import { caretOffset } from './caret';
 import { closeEmojiIn } from './emoji-menu';
+import { insertFiles } from './media/insert';
+import { pastedFiles } from './media/paste';
 import { closeMentionIn } from './mention';
+import { escHtml } from './model/html';
 import type { PageModel } from './model/page';
+import { htmlToText, sanitizeInline } from './model/sanitize';
+import type { NewBlock } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
 import type { EditorNav } from './nav';
+import { clipTooLarge, refusePaste } from './paste-blocks';
+import { readPaste } from './paste-html';
+import { clipGrid, putGrid } from './table-clip';
 import { cellKeydown } from './table-keys';
+import { sinkOf } from './table-range.svelte';
 import { afterInput } from './text-input';
 import type { TextTarget } from './text-sync';
 import { TextSync } from './text-sync';
@@ -55,15 +67,85 @@ export function cellTarget(model: PageModel, undo: PageUndo, id: string, row: st
 	};
 }
 
+/** A pasted block's inline HTML: a table's non-empty cells joined by a space, a code block's text escaped, else its
+ * `html`; a colour the whole block carried wraps it back as a coloured span. */
+function blockInline(b: NewBlock): string {
+	let html: string;
+	if (b.type === 'table') {
+		html = (b.table?.rows ?? [])
+			.flatMap((row) => row.cells.map((cell) => cell.html))
+			.filter((cell) => htmlToText(cell).trim() !== '')
+			.join(' ');
+	} else if (b.type === 'code') {
+		html = escHtml(b.text ?? '');
+	} else {
+		html = b.html ?? '';
+	}
+	return b.color === undefined || html === '' ? html : `<span data-color="${escHtml(b.color)}">${html}</span>`;
+}
+
+/** What a paste into a cell types at its caret, one line of inline HTML: the clipboard read by `paste-html.ts`'s
+ * `readPaste` (its HTML walk keeps the inline marks, drops scripts, reads a code editor's HTML as its text), each
+ * block's inline HTML joined to the next by one space and every line break one space, sanitised; else its plain text
+ * with each line break and the blanks around it one space, escaped. `''` for nothing. */
+function pastedInline(dt: DataTransfer): string {
+	const read = readPaste(dt);
+	if (read === null) return '';
+	if ('blocks' in read) {
+		const joined = read.blocks
+			.map(blockInline)
+			.filter((html) => html !== '')
+			.join(' ');
+		return sanitizeInline(joined.replace(/<br\s*\/?>/gi, ' ').replace(/\s*(?:\r\n?|\n)\s*/g, ' '));
+	}
+	return escHtml(read.text.replace(/\r\n?/g, '\n').replace(/\s*\n\s*/g, ' '));
+}
+
+/** A paste into cell (`row`, `col`) of `host`'s table (offidia's `tblPasteIntoCell`, import-html-blocks.js:336-351),
+ * in order: past one edit's bytes → refused; a grid of two cells or more (`clipGrid`, not loose) → written from this
+ * cell (`putGrid`), the range then over it, a refusal toasted; files with no text → blocks right after the table, at
+ * its indent; anything else → `pastedInline` typed at the caret by `insertHTML`, the cell's own input path writing it
+ * as one typing step. Every case but a cell no longer live is prevented. */
+function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, event: ClipboardEvent): void {
+	const dt = event.clipboardData;
+	const view = host.model.block(host.id);
+	const r = view?.table?.rows.findIndex((one) => one.id === row) ?? -1;
+	const c = view?.table?.cols.findIndex((one) => one.id === col) ?? -1;
+	if (dt === null || view === undefined || r < 0 || c < 0) return;
+	if (clipTooLarge(dt)) {
+		refusePaste(event);
+		return;
+	}
+	const before: Restore = { caret: { id: host.id, offset: caretOffset(node), cell: [row, col] } };
+	const grid = clipGrid(dt, false);
+	if (grid !== null && grid.reduce((n, line) => n + line.length, 0) >= 2) {
+		event.preventDefault();
+		const put = putGrid(host, sinkOf(node), [r, c], grid, null, before);
+		if (!put) toast(m.toast_paste_too_large());
+		return;
+	}
+	const files = pastedFiles(dt);
+	if (files.length > 0 && dt.getData('text/plain') === '') {
+		event.preventDefault();
+		void insertFiles({ model: host.model, undo: host.undo }, files, { at: { after: host.id }, indent: view.indent }, before);
+		return;
+	}
+	event.preventDefault();
+	const html = pastedInline(dt);
+	if (html !== '') document.execCommand('insertHTML', false, html);
+}
+
 /**
  * The Svelte action of a cell editable. Makes `new TextSync(cellTarget(...), { readonly: host.readonly, pages: () =>
  * host.nav.ops?.pages() })` and `fill`s the node. Read-only: nothing more. Otherwise it registers in `host.cells` and
  * listens on the node as `Block.svelte` does on its `.txt`: `beforeinput` → `sync.beforeInput(node, event)`;
  * `input` → `dropZwsp()` unless `event.isComposing`, `sync.write(node, event.inputType ?? '')`, then `afterInput`
  * (`text-input.ts`) as a `cell` — the emoji and mention menus, inline Markdown, auto-replace, then `sync.verify`;
- * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`; `keydown` → `cellKeydown` (`table-keys.ts`). With
- * `host.nav.ops` it repaints the chips on a fresh tree answer (`ops.watchPages(() => sync.paint(node))`). `destroy`
- * undoes all of it and closes a menu listening in this cell (`closeEmojiIn`, `closeMentionIn` with its key).
+ * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`; `keydown` → `cellKeydown` (`table-keys.ts`);
+ * `paste` → `cellPaste`: a grid of two cells or more writes from this cell, files go after the table, anything else
+ * goes in at the caret as one line of inline HTML. With `host.nav.ops` it repaints the chips on a fresh tree answer
+ * (`ops.watchPages(() => sync.paint(node))`). `destroy` undoes all of it and closes a menu listening in this cell
+ * (`closeEmojiIn`, `closeMentionIn` with its key).
  */
 export function tableCell(node: HTMLElement, params: { host: CellHost; row: string; col: string }): { destroy(): void } {
 	const { host, row, col } = params;
@@ -95,10 +177,12 @@ export function tableCell(node: HTMLElement, params: { host: CellHost; row: stri
 	const onKeydown = (event: KeyboardEvent): void => {
 		cellKeydown({ model: host.model, undo: host.undo, nav: host.nav, id: host.id, row, col, el: node }, event);
 	};
+	const onPaste = (event: ClipboardEvent): void => cellPaste(node, host, row, col, event);
 	node.addEventListener('beforeinput', onBeforeInput);
 	node.addEventListener('input', onInput);
 	node.addEventListener('compositionend', onCompositionEnd);
 	node.addEventListener('keydown', onKeydown);
+	node.addEventListener('paste', onPaste);
 	const ops = host.nav.ops;
 	const stopPages = ops === null ? undefined : ops.watchPages(() => sync.paint(node));
 	return {
@@ -108,6 +192,7 @@ export function tableCell(node: HTMLElement, params: { host: CellHost; row: stri
 			node.removeEventListener('input', onInput);
 			node.removeEventListener('compositionend', onCompositionEnd);
 			node.removeEventListener('keydown', onKeydown);
+			node.removeEventListener('paste', onPaste);
 			stopPages?.();
 			const key = cellKey(host.id, row, col);
 			closeEmojiIn(key);
