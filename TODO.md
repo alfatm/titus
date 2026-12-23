@@ -216,4 +216,3 @@ removed in the commit that fixes them.
 - backend/crates/collab/src/copy.rs:165: a text is copied as its string: formatting attributes or embeds on a `Y.Text` (the editor writes none) would be flattened or lost, where `revert_update` replaces such a text whole.
 - backend/crates/svc/src/page_copy.rs:60: no test reaches the 64 MiB byte limit of a copy (`COPY_MAX_BYTES`); only the 200-page limit is pinned.
 - backend/crates/svc/src/page_copy.rs:32: the subtree is read before the transaction; a page under the original moved, trashed or added meanwhile is copied as it stood at the read (`place_copies` re-checks only the original).
-- backend/crates/pages/src/copy.rs:1, backend/crates/journal/src/pg.rs:450: still cite the copy's decision as `D-0XX`; it is D-030.

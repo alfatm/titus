@@ -1,4 +1,4 @@
-//! The tree's half of a page's copy (D-0XX): the pages to copy, read without the lock, and the copies' rows,
+//! The tree's half of a page's copy (D-030): the pages to copy, read without the lock, and the copies' rows,
 //! inserted under it inside the caller's transaction.
 
 use crate::{Error, ensure_standing, lock_tree, parent_of, position_for};

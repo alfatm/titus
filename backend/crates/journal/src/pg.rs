@@ -447,7 +447,7 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 /// On any error the caller must roll back the transaction; a refusal does not necessarily abort it.
 ///
 /// Every edit of a page that exists goes through the page's room (D-008). This is for a page no room can
-/// hold: one whose `pages` row the same transaction inserts — a page's copy (D-0XX).
+/// hold: one whose `pages` row the same transaction inserts — a page's copy (D-030).
 pub async fn append_in(
     conn: &mut PgConnection,
     page: PageId,

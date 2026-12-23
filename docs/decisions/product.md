@@ -336,14 +336,16 @@ copy's first edit stand together, or nothing does.
 | Who | any member (D-002) |
 
 **Why:** one transaction makes a half copy impossible, so there is never anything to clean up. Each copy's first
-edit is written in that transaction rather than through a room, which D-008 keeps as a page's writer, because no
-room can hold a page before its row commits: a connection to a page the tree does not hold is refused, so the
+edit is written in that transaction rather than through a room, which D-008 keeps as a page's writer, because
+no room can hold a page before its row commits: a connection to a page the tree does not hold is refused, so the
 transaction is the new page's only writer. A fresh history tells what happened — a member made a new page —
-where a copied one would list edits by people who never touched the copy. Links within the set are re-pointed so
-the copy stands on its own: a sub-page block of the copy opens the copy's sub-page. The cost: the documents are
-read one after another before the transaction, so a large subtree takes seconds while the member waits; typing
-stored after a page was read is not in its copy; a top title past 500 characters is cut to the tree's copy before
-"(copy)"; the copy's history does not say where it came from.
+where a copied one would list edits by people who never touched the copy. Links within the set are re-pointed
+so the copy stands on its own: a sub-page block of the copy opens the copy's sub-page. The cost: the documents
+are read one after another before the transaction, so a large subtree takes seconds while the member waits; the
+tree is read then too, so a page moved or put in the trash in those seconds is copied as it stood at the read,
+and a page added then is left out; typing stored after a page was read is not in its copy; a top title past
+500 characters is cut to the tree's copy before "(copy)"; the tree stays locked while the copies are written,
+so other changes to the tree wait for it; the copy's history does not say where it came from.
 
 **Rejected:** copying page by page, each through its own room (a failure half way leaves a half tree, and clearing
 it is a deletion on doubt); the browser building the copies (it holds only the page it has open, D-022); copying
