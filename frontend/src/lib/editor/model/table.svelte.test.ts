@@ -68,6 +68,29 @@ describe('table structure', () => {
 		expect(x.cols).toHaveLength(4);
 		expect(x.rows.slice(1, 3).map((r) => r.id)).toEqual(expect.arrayContaining([ar, br]));
 		expect(x.cols.slice(1, 3).map((c) => c.id)).toEqual(expect.arrayContaining([ac, bc]));
+		const rows = entries(a.doc, id, 'rows'), cols = entries(a.doc, id, 'cols');
+		expect(rows.get(ar)!.get('pos')).not.toBe(rows.get(br)!.get('pos'));
+		expect(cols.get(ac)!.get('pos')).not.toBe(cols.get(bc)!.get('pos'));
+	});
+
+	// Mutation: addRow / addCol skip the cells or the colours map (a missing cell reads '', so only the raw maps show it).
+	it('a new row has a cell under every column, deleted ones too, and its colours map; a new column a cell in every row', () => {
+		const { a, id } = setup();
+		const v = grid(a.model, id);
+		let row = '', col = '';
+		a.model.editTable(id, (t) => {
+			t.removeCol(v.cols[0].id);
+			t.removeRow(v.rows[0].id);
+			row = t.addRow({});
+			col = t.addCol({});
+		});
+		const rows = entries(a.doc, id, 'rows');
+		const cells = rows.get(row)!.get('cells') as Y.Map<Y.Text>;
+		for (const c of v.cols) expect(cells.get(c.id)).toBeInstanceOf(Y.Text);
+		expect(rows.get(row)!.get('colors')).toBeInstanceOf(Y.Map);
+		for (const r of v.rows) expect((rows.get(r.id)!.get('cells') as Y.Map<Y.Text>).get(col)).toBeInstanceOf(Y.Text);
+		a.model.editTable(id, (t) => t.setCellColor(row, v.cols[1].id, 'green'));
+		expect(grid(a.model, id).rows.find((r) => r.id === row)!.cells.find((c) => c.col === v.cols[1].id)!.color).toBe('green');
 	});
 
 	// Mutation: missing crossing cell causes a row to disappear or is invented.
@@ -96,7 +119,7 @@ describe('table structure', () => {
 			}));
 			b.doc.transact(() => cell(b.doc, id, row, col).insert(0, 'zz'), LOCAL);
 			both(a.doc, b.doc);
-			expect(grid(a.model, id)[kind].some((e) => e.id === (kind === 'cols' ? col : row))).toBe(false);
+			for (const peer of [a, b]) expect(grid(peer.model, id)[kind].some((e) => e.id === (kind === 'cols' ? col : row))).toBe(false);
 			undo.undo();
 			both(a.doc, b.doc);
 			for (const peer of [a, b]) expect(grid(peer.model, id).rows.find((r) => r.id === row)!.cells.find((c) => c.col === col)!.html).toBe('zz');
@@ -164,6 +187,11 @@ describe('table structure', () => {
 		expect(cellColor(grid(a.model, id), 0, 0)).toBe('blue');
 		a.model.editTable(id, (t) => t.setRowColor(r, null));
 		expect(cellColor(grid(a.model, id), 0, 0)).toBe('red');
+		const col = entries(a.doc, id, 'cols').get(c)!;
+		for (const [stored, read] of [[5000, 1200], [10, 60], [250.5, 250.5], [NaN, undefined], ['200', undefined]] as const) {
+			col.set('width', stored);
+			expect(grid(a.model, id).cols[0].width).toBe(read);
+		}
 	});
 
 	// Mutation: write false instead of deleting the header key.
@@ -178,7 +206,7 @@ describe('table structure', () => {
 	it('duplicating a table copies its live grid with its ids, each cell a text of its own', () => {
 		const { a, id } = setup();
 		const v = grid(a.model, id);
-		a.model.editTable(id, (t) => { t.removeRow(v.rows[0].id); t.removeCol(v.cols[0].id); });
+		a.model.editTable(id, (t) => { t.removeRow(v.rows[0].id); t.removeCol(v.cols[0].id); t.setHeader({ hrow: true }); });
 		const copy = a.model.duplicate(id);
 		expect(grid(a.model, copy)).toEqual(grid(a.model, id));
 		const r = v.rows[1].id, c = v.cols[1].id;
@@ -208,6 +236,9 @@ describe('table structure', () => {
 		const first = grid(a.model, id).rows[0].id;
 		a.model.editTable(id, (t) => t.addRow({ after: first }));
 		b.model.editTable(id, (t) => t.addRow({ after: first }));
+		const twinPos = (doc: Y.Doc) => [v.rows[0].id, v.rows[1].id].map((r) => entries(doc, id, 'rows').get(r)!.get('pos'));
+		expect(twinPos(a.doc)).toEqual(twinPos(b.doc));
+		expect(new Set(twinPos(a.doc)).size).toBe(2);
 		both(a.doc, b.doc);
 		expect(grid(a.model, id)).toEqual(grid(b.model, id));
 		expect(grid(a.model, id).rows).toHaveLength(5);

@@ -1,7 +1,25 @@
-// A table block has `type: table`, optional true `hrow` and `hcol`, a hidden empty `html` Y.Text, and
-// `cols` and `rows` Y.Maps keyed by their own ids. Each column has `pos`, optional `width`, `color`,
-// and `deleted`; each row has `pos`, optional `color` and `deleted`, a `cells` Y.Map of column id to
-// Y.Text, and a `colors` Y.Map of column id to colour. Deletion marks entries instead of removing them.
+// The stored shape of a table block, the contract its readers and writers share:
+//
+// | Where        | Key                      | Holds                                                                  |
+// |--------------|--------------------------|------------------------------------------------------------------------|
+// | block map    | `type`                   | `'table'`                                                              |
+// |              | `hrow`, `hcol`           | `true`, or absent                                                      |
+// |              | `cols`                   | `Y.Map<Y.Map>`: column id → column map; created with the block, never later |
+// |              | `rows`                   | `Y.Map<Y.Map>`: row id → row map; created with the block, never later  |
+// |              | `html`                   | the hidden `Y.Text` every block carries (D-011), empty                 |
+// | column map   | `pos`                    | its order key; ascending `(pos, id)` over the live columns             |
+// |              | `width`                  | a number, px; read clamped to 60..1200; absent: automatic              |
+// |              | `color`                  | a colour name (`validColor`)                                           |
+// |              | `deleted`                | `true` while deleted; never removed from `cols`                        |
+// | row map      | `pos`, `color`, `deleted`| as a column's                                                          |
+// |              | `cells`                  | `Y.Map<Y.Text>`: column id → the cell's inline HTML; created with the row |
+// |              | `colors`                 | `Y.Map<string>`: column id → the cell's own colour; created with the row |
+//
+// Ids of rows and columns are 10 base62 characters, unique within their table only. A row is born with a cell for
+// every column entry, deleted ones included, and a column with a cell in every row entry, deleted ones included, so
+// an undo of a deletion finds its cells; the one cell neither creator saw (a row and a column added at once) is
+// missing until someone types in it and reads as `''`. A table whose block lacks `cols` or `rows` (only a peer's
+// broken data) reads as an empty grid, and every change of it does nothing.
 
 import { generateNKeysBetween } from 'fractional-indexing';
 import * as Y from 'yjs';

@@ -1,10 +1,8 @@
 # Holes found and not yet fixed
 
-- frontend/src/lib/editor/model/table.ts:199: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
+- frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
 - frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
-- frontend/src/lib/editor/model/table.svelte.test.ts:76: the tests do not pin fractional peer widths or non-finite peer widths; the read-width adjustment was made after the single green run.
-- frontend/src/lib/editor/model/table.svelte.test.ts:61: the concurrent-placement test checks both entries and convergence but not distinct position keys, so it cannot prove that random tails are present.
-- frontend/src/lib/editor/model/table.svelte.test.ts:195: the twin test checks convergence and length, not that the twins were re-keyed; sorting by id could pass it without re-keying.
+- frontend/src/lib/editor/model/table.ts:260: two peers each removing a different row of a two-row table (or column) leave no live row: nothing is lost, the marks undo, but the table view must draw an empty grid and offer a way back.
 
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
