@@ -281,7 +281,7 @@ const BLOCK_MAX_INDENT: u8 = 8;
 /// 0 to 8, its colour if it holds one, the grid a table carries — naming the block's place in the refusal. The
 /// first refusal stops the walk: nothing is written when one block is one the editor could not show. The fields
 /// the block holds ride in the order of the input type; the author is never one of them.
-fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock>, String> {
+pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock>, String> {
     let mut blocks: Vec<collab::NewBlock> = Vec::with_capacity(input.len());
     for (place, block) in input.iter().enumerate() {
         let position = place.saturating_add(1);

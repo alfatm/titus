@@ -634,3 +634,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/svc/src/pages_db_tests.rs › blocks_create_writes_a_table_and_refuses_a_grid_the_editor_cannot_hold: a check of `table_of` dropped (a missing grid, a grid on a paragraph, 61 columns, a ragged row, a 30 px column, an unknown cell colour landing in a page); `table` left out of `BLOCK_TYPES`.
 - backend/crates/svc/src/pages_db_tests.rs › blocks_create_refuses_a_block_the_editor_cannot_show: the type check dropped (an unknown `column` type written).
 - frontend/src/lib/collab/page-ops.svelte.test.ts › append sends a table block’s grid as the editor holds it: the generated schema stripping `table` (the SDL not regenerated).
+- backend/crates/svc/src/pages_tests.rs › a_table_converts_to_the_grid_the_room_writes: a cell's html emptied or a cell dropped; a column, row or cell colour dropped; a width dropped; `hrow` or `hcol` read wrong; a row dropped or reordered.
+- backend/crates/svc/src/pages_tests.rs › table_of_refuses_what_the_editor_cannot_hold: `MAX_ROWS`, `MIN_WIDTH` or `MAX_WIDTH` off by one or its check deleted; `>` turned into `>=` on the row count; the column or row colour check dropped.
+- backend/crates/collab/src/append_tests.rs › a_table_width_is_stored_rounded: the `.round()` on a column width dropped (200.5 stored as sent).

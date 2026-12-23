@@ -554,6 +554,49 @@ fn a_table_is_written_with_its_grid_and_fresh_ids() -> erris::Result<()> {
     Ok(())
 }
 
+/// A column's width lands rounded to a whole px, as the editor's `writeTable` stores `Math.round(width)`: a
+/// column sent 200.5 px wide reads back 201.
+///
+/// Mutation this catches: the rounding dropped (the width stored as sent, 200.5).
+#[test]
+fn a_table_width_is_stored_rounded() -> erris::Result<()> {
+    let state = page_state("", &[("x", "a0", "p", 0, "One", false)]);
+    let table = NewTable { cols: vec![NewColumn { width: Some(200.5), color: None }], ..NewTable::default() };
+    let grid =
+        NewBlock { kind: "table".to_string(), indent: 0, html: String::new(), fields: Vec::new(), table: Some(table) };
+    let append = Append { title: None, blocks: vec![grid] };
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "an append of a table writes an edit")?;
+
+    let doc = Doc::new();
+    let mut txn = doc.transact_mut();
+    for update in [state.as_slice(), edit.as_slice()] {
+        let decoded = Update::decode_v1(update).wrap_report(format_args!("a state does not decode"))?;
+        txn.apply_update(decoded).wrap_report(format_args!("a state does not apply"))?;
+    }
+    let blocks = be::some!(txn.get_map("blocks"), "the page holds its blocks")?;
+    let found: Vec<MapRef> = blocks
+        .iter(&txn)
+        .filter_map(|(_id, value)| {
+            match value {
+                Out::YMap(entry) => Some(entry),
+                _ => None,
+            }
+        })
+        .filter(|entry| string_of(entry, &txn, "type") == "table")
+        .collect();
+    be::sure!(found.len() == 1, "the page holds one table")?;
+    let block = be::some!(found.first(), "the table")?;
+    let cols = entries_in_order(&map_at(block, &txn, "cols")?, &txn);
+    let (_, column) = be::some!(cols.first(), "the one column")?;
+    let width = match column.get(&txn, "width") {
+        Some(Out::Any(Any::Number(Number::Float(value)))) => Some(value),
+        _ => None,
+    };
+    be::eq!(&width, &Some(201.0), "the column sent 200.5 px wide is stored 201, as the editor rounds it")?;
+    Ok(())
+}
+
 /// Nobody in the room: the append loads the page for this, files one edit — as a member's edit, not a
 /// restore's — and leaves no room open.
 ///
