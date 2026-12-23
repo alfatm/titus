@@ -20,6 +20,18 @@ pub(crate) const COPY_MAX_BYTES: usize = 67_108_864;
 #[error("a copy holds at most {COPY_MAX_PAGES} pages and {COPY_MAX_BYTES} bytes of documents")]
 pub(crate) struct CopyTooLarge;
 
+/// The limits one copy is held to (D-030).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CopyLimits {
+    /// The most pages one copy makes.
+    pub(crate) pages: usize,
+    /// The most bytes of documents one copy writes.
+    pub(crate) bytes: usize,
+}
+
+/// The limits D-030 names: 200 pages, 64 MiB.
+pub(crate) const COPY_LIMITS: CopyLimits = CopyLimits { pages: COPY_MAX_PAGES, bytes: COPY_MAX_BYTES };
+
 /// Copies `original` with the pages under it that stand, as pages `by` creates, and answers the top copy's id.
 pub(crate) async fn copy_page<J: Journal>(
     pool: &PgPool,
@@ -28,10 +40,22 @@ pub(crate) async fn copy_page<J: Journal>(
     original: PageId,
     title: Option<&str>,
 ) -> erris::Result<PageId> {
+    copy_page_within(pool, journal, by, original, title, COPY_LIMITS).await
+}
+
+/// `copy_page`, held to `limits` instead of D-030's: the tests' door to the byte limit.
+pub(crate) async fn copy_page_within<J: Journal>(
+    pool: &PgPool,
+    journal: &J,
+    by: UserId,
+    original: PageId,
+    title: Option<&str>,
+    limits: CopyLimits,
+) -> erris::Result<PageId> {
     // 1. The pages to copy, parents first; a missing or trashed page refuses here.
     let originals = pages::copy::standing_subtree(pool, original).await?;
     // 2. The page limit, before any document is read.
-    if originals.len() > COPY_MAX_PAGES {
+    if originals.len() > limits.pages {
         return Err(CopyTooLarge.into());
     }
     // 3. Every original's copy id.
@@ -57,7 +81,7 @@ pub(crate) async fn copy_page<J: Journal>(
         let copied = built?;
         let size = copied.update.as_ref().map_or(0, Vec::len);
         bytes = bytes.checked_add(size).ok_or_report("the copy's documents pass the bytes a count holds")?;
-        if bytes > COPY_MAX_BYTES {
+        if bytes > limits.bytes {
             return Err(CopyTooLarge.into());
         }
         let copy = *remap.get(&id.0).ok_or_report(format_args!("page {id}: the subtree lists it without a copy"))?;

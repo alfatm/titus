@@ -615,3 +615,5 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/paste-html.browser.test.ts › marks a header column when every row starts with a th, and drops a table with no text: `hcol` on a one-row or mixed table; an empty table emitted; inner rows read as outer rows.
 - frontend/src/lib/editor/paste-html.browser.test.ts › keeps a table past 60 columns as tab-joined paragraphs: a silent cut to 60; a refused table dropped.
 - frontend/src/lib/editor/paste-html.browser.test.ts › a table pasted into an empty paragraph replaces it in one Ctrl+Z step: the convert branch writing the table's text into a paragraph; the empty block kept beside the table; two undo steps.
+- backend/crates/svc/src/page_copy_db_tests.rs › a_failure_inside_the_write_leaves_no_copy: a commit right after `place_copies`; a copy's edit appended in a transaction of its own.
+- backend/crates/svc/src/page_copy_db_tests.rs › a_copy_past_the_byte_limit_is_refused_whole: the byte check deleted; `>` turned into `>=`; the check moved after the commit.
