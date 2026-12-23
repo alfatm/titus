@@ -135,6 +135,22 @@ function insertStep(ctx: KeyCtx, anchor: { before?: string; after?: string }, bl
 	if (newId !== '') ctx.nav.focus(newId, 0);
 }
 
+/** Whether the document's selection takes all of `el`'s text: not collapsed, both ends inside `el`,
+ * and spanning from its first character to its last (offidia's Ctrl+A check, edit-keys.js:62-67, read
+ * with plain-text ranges as `caret.ts` counts them). */
+function coversWholeText(el: HTMLElement): boolean {
+	const sel = document.getSelection();
+	if (sel === null || sel.rangeCount === 0 || sel.isCollapsed) return false;
+	const cur = sel.getRangeAt(0);
+	if (!el.contains(cur.startContainer) || !el.contains(cur.endContainer)) return false;
+	const pre = document.createRange();
+	pre.selectNodeContents(el);
+	pre.setEnd(cur.startContainer, cur.startOffset);
+	const from = pre.toString().length;
+	pre.setEnd(cur.endContainer, cur.endOffset);
+	return from === 0 && pre.toString().length === (el.textContent ?? '').length;
+}
+
 /** Handle a keydown in a block's editable; true when it was handled (and `preventDefault`ed). */
 export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	// offidia :26. Safari sends the composition-commit Enter after `compositionend`, with
@@ -179,6 +195,18 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 			event.preventDefault();
 			return true;
 		}
+		// offidia :62-67 — Ctrl/Cmd+A: the first press takes the block's own text (the browser's); an
+		// empty block, or one whose whole text is already taken, selects every row of the page.
+		if (event.key.toLowerCase() === 'a') {
+			const sel = ctx.nav.selection;
+			if (sel === undefined) return false;
+			const taken = (ctx.el.textContent ?? '').length === 0 || coversWholeText(ctx.el);
+			if (taken) {
+				event.preventDefault();
+				sel.all();
+			}
+			return taken;
+		}
 		if (event.key === 'Enter') return onCtrlEnter(ctx, event, v);
 		if (event.key.toLowerCase() === 'd' && !event.shiftKey) return onDuplicate(ctx, event);
 		if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
@@ -215,6 +243,15 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 		return false; // every other Ctrl/Meta chord belongs to a later lane
 	}
 	if (mod || event.altKey) return false; // every other Ctrl/Meta/Alt chord belongs to a later lane
+	// offidia :93 — Escape selects the block under the caret, as Notion does; the open menus took it
+	// first (`menuKeydown` above), and the title answers its own Escape (a blur) in `Title.svelte`.
+	if (event.key === 'Escape') {
+		const sel = ctx.nav.selection;
+		if (sel === undefined) return false;
+		event.preventDefault();
+		sel.select([ctx.id]);
+		return true;
+	}
 	// A caption (D-026): the picture's or card's own text answers only the keys below; the Ctrl chords
 	// above — the inline format, duplicate, move, block command — work here as they do in a paragraph.
 	if (CAPTIONED.has(v.type)) return captionKey(ctx, event, v);
@@ -285,7 +322,7 @@ function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
  * edit-keys.js:38-43): Enter leaves it for a fresh paragraph below at the block's indent, Shift+Enter
  * stays the browser's line break, Tab indents the block, the arrows cross into and out of the caption as
  * between paragraphs. Backspace, Delete and typing are the browser's — a caption is no paragraph to
- * merge with a picture. offidia's Escape, which selects the block, waits for block selection.
+ * merge with a picture. Escape is answered before this branch: it selects the block, as in a paragraph.
  */
 function captionKey(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	switch (event.key) {
