@@ -326,6 +326,48 @@ describe('PageTree', () => {
 		await testing.waitFor(() => expect(callsFor('/api/pages/tree').length).toBeGreaterThanOrEqual(2));
 	});
 
+	it('Ctrl+Alt+N\'s hand-off makes a top-level page after the last one and opens it', async () => {
+		// Mutation: the tree registering nothing (the key answers false); a maker other than the head's `+`
+		// (a page made inside something, or first instead of after the last top-level page).
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+
+		const { newPageFromKeys } = await import('./new-page');
+		expect(newPageFromKeys()).toBe(true);
+
+		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
+		const created = bodiesFor('/page/create');
+		expect(created).toHaveLength(1);
+		expect(created[0]).toEqual({ after_id: 't2' });
+	});
+
+	it('Ctrl+Alt+N held while a create is on its way makes one page, as the disabled `+` does', async () => {
+		// Mutation: the hand-off calling `newPage` past the pending create — a held key makes a page per repeat.
+		const createGate: { settle: ((value: Response) => void) | null } = { settle: null };
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/page/create')) {
+				return new Promise<Response>((resolve) => {
+					createGate.settle = resolve;
+				});
+			}
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const plus = testing.getByRole(view.container, 'button', { name: 'New page' }) as HTMLButtonElement;
+
+		const { newPageFromKeys } = await import('./new-page');
+		expect(newPageFromKeys()).toBe(true);
+		await testing.waitFor(() => expect(plus.disabled).toBe(true));
+		expect(newPageFromKeys()).toBe(true);
+		expect(callsFor('/page/create')).toHaveLength(1);
+
+		createGate.settle?.(envelope({ data: CREATED }));
+		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
+	});
+
 	it('keeps one create standing while the first is on its way', async () => {
 		// Mutation: the `+` buttons stay enabled while a create is pending — a double click makes two
 		// pages out of one thought, both after the same neighbour the not-yet-refetched tree still shows.

@@ -701,3 +701,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/history/compare.svelte.test.ts › a changed table is compared cell by cell, its removed row written back with its text: the removed row left out of the preview (no `revive`); the cell's HTML kept instead of its text.
 - frontend/src/lib/history/compare.svelte.test.ts › a table whose only change is its header toggle has no table diff, and an unchanged table none either: an empty diff stored (`tableSame` check dropped).
 - frontend/src/lib/history/VersionView.browser.test.ts › marks a table's added row, removed column and changed cell, and off switches them off: the prop not passed on at one of the hops (VersionView, PageEditor, Block, TableBlock, the cell's `before`); the marks kept with the toggle off.
+- frontend/src/lib/shell/new-page.test.ts › answers false with no maker, and runs the standing one: true with nothing registered (the key taken for nothing).
+- frontend/src/lib/shell/new-page.test.ts › a stale release leaves the newer maker standing: a release that clears whatever stands.
+- frontend/src/lib/shell/Shell.svelte.test.ts › Ctrl+Alt+N starts the tree's new page; an AltGr letter on the same key types: the key unhandled; the `altGrText` check dropped (the AltGr `ń` eaten as a chord).
+- frontend/src/lib/shell/Shell.svelte.test.ts › Ctrl+Alt+Shift+N opens this page in a new window the size of this one: a new page made instead of a window; `popup` dropped (a tab instead of a window); the window's width or height not this one's.
+- frontend/src/lib/shell/page-tree.svelte.test.ts › Ctrl+Alt+N's hand-off makes a top-level page after the last one and opens it: the tree registering nothing; a maker other than the head's `+`.
+- frontend/src/lib/shell/page-tree.svelte.test.ts › Ctrl+Alt+N held while a create is on its way makes one page, as the disabled `+` does: the `createPage.isPending` guard dropped from the registered maker.
+- frontend/src/lib/shell/ShortcutHelp.browser.test.ts › lists the new-page and new-window keys: the two rows left out of the dialog.

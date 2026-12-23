@@ -36,6 +36,8 @@
 	"shortcuts_sidebar": "Toggle sidebar",
 	"shortcuts_theme": "Toggle theme",
 	"shortcuts_toggles": "Open / close all toggles",
+	"shortcuts_new_page": "New page",
+	"shortcuts_new_window": "Open this page in a new window",
 	"shortcuts_help": "Keyboard shortcuts",
 	"shortcuts_history": "Version history",
 	"shortcuts_version": "Name current version",

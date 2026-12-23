@@ -84,6 +84,18 @@ describe('shortcut help', () => {
 		expect(dialog()?.querySelectorAll('table')).toHaveLength(4);
 	});
 
+	it('lists the new-page and new-window keys', async () => {
+		// Mutation caught: the two rows left out of the dialog.
+		pressHelp();
+		await expect.poll(() => dialog() !== null).toBe(true);
+		const keys = [...(dialog()?.querySelectorAll('kbd') ?? [])].map((item) => item.textContent);
+		expect(keys).toContain(shortcutLabel('Ctrl+Alt+N'));
+		expect(keys).toContain(shortcutLabel('Ctrl+Alt+Shift+N'));
+		const text = dialog()?.textContent ?? '';
+		expect(text).toContain(m.shortcuts_new_page());
+		expect(text).toContain(m.shortcuts_new_window());
+	});
+
 	it('opens the workspace menu and chooses a theme', async () => {
 		theme.choose('system');
 		const workspace = [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === m.shell_workspace_name());
