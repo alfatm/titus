@@ -26,6 +26,11 @@ export interface EditorNav {
 	 * undefined when nothing on screen carries it — an unrendered block, or a kind that shows no
 	 * editable (a divider, an image, a file, a page). */
 	el(key: string): HTMLElement | undefined;
+	/** The cell editable a caret entering the table `id` lands in: from above (`dir` 1) a cell of its first row,
+	 * from below (`dir` -1) one of its last, the one under `x` when one spans it (`table-keys.ts`'s
+	 * `tableEntry`); undefined when `id` shows no table. Optional, so a nav built by hand (a test's) needs
+	 * none. */
+	tableEntry?(id: string, dir: -1 | 1, x: number | null): HTMLElement | undefined;
 	/** Put the caret into the editable keyed `key` (`'title'` or a block id) at a plain-text offset, or at
 	 * its end, once the DOM has caught up with the model. Does nothing if there is no such editable. */
 	focus(key: string, at: number | 'end'): void;

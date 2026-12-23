@@ -5,6 +5,7 @@ import { caretOffset } from './caret';
 import type { PageModel } from './model/page';
 import type { PageUndo, Restore } from './model/undo';
 import type { EditorNav } from './nav';
+import { cellKeydown } from './table-keys';
 import type { TextTarget } from './text-sync';
 import { TextSync } from './text-sync';
 
@@ -54,8 +55,9 @@ export function cellTarget(model: PageModel, undo: PageUndo, id: string, row: st
  * host.nav.ops?.pages() })` and `fill`s the node. Read-only: nothing more. Otherwise it registers in `host.cells` and
  * listens on the node as `Block.svelte` does on its `.txt`: `beforeinput` → `sync.beforeInput(node, event)`;
  * `input` → `sync.write(node, event.inputType ?? '')`, then `sync.verify(node)` unless `event.isComposing`;
- * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`. With `host.nav.ops` it repaints the chips on a
- * fresh tree answer (`ops.watchPages(() => sync.paint(node))`). `destroy` undoes all of it.
+ * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`; `keydown` → `cellKeydown` (`table-keys.ts`). With
+ * `host.nav.ops` it repaints the chips on a fresh tree answer (`ops.watchPages(() => sync.paint(node))`). `destroy`
+ * undoes all of it.
  */
 export function tableCell(node: HTMLElement, params: { host: CellHost; row: string; col: string }): { destroy(): void } {
 	const { host, row, col } = params;
@@ -76,9 +78,13 @@ export function tableCell(node: HTMLElement, params: { host: CellHost; row: stri
 		sync.write(node, '');
 		sync.verify(node);
 	};
+	const onKeydown = (event: KeyboardEvent): void => {
+		cellKeydown({ model: host.model, undo: host.undo, nav: host.nav, id: host.id, row, col, el: node }, event);
+	};
 	node.addEventListener('beforeinput', onBeforeInput);
 	node.addEventListener('input', onInput);
 	node.addEventListener('compositionend', onCompositionEnd);
+	node.addEventListener('keydown', onKeydown);
 	const ops = host.nav.ops;
 	const stopPages = ops === null ? undefined : ops.watchPages(() => sync.paint(node));
 	return {
@@ -87,6 +93,7 @@ export function tableCell(node: HTMLElement, params: { host: CellHost; row: stri
 			node.removeEventListener('beforeinput', onBeforeInput);
 			node.removeEventListener('input', onInput);
 			node.removeEventListener('compositionend', onCompositionEnd);
+			node.removeEventListener('keydown', onKeydown);
 			stopPages?.();
 		}
 	};

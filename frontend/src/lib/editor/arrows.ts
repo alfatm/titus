@@ -31,7 +31,7 @@ function contentRects(el: HTMLElement): DOMRectList {
  * within half a line height of the edge. Unmeasurable (no caret rect, or no content rect) counts as on
  * the edge.
  */
-function onEdgeLine(el: HTMLElement, dir: -1 | 1): boolean {
+export function onEdgeLine(el: HTMLElement, dir: -1 | 1): boolean {
 	const c = caretRect();
 	if (c === null) return true;
 	const rects = contentRects(el);
@@ -40,12 +40,13 @@ function onEdgeLine(el: HTMLElement, dir: -1 | 1): boolean {
 	return dir < 0 ? c.top - rects[0].top < lh / 2 : rects[rects.length - 1].bottom - c.bottom < lh / 2;
 }
 
-/** The editable to land in: walk `nav.neighbor` in `dir` until an editable is rendered there; up past
- * the first block reaches the title. Undefined at the page's end. */
-function targetEditable(nav: EditorNav, key: string, dir: -1 | 1): HTMLElement | undefined {
+/** The editable to land in: walk `nav.neighbor` in `dir` until an editable is rendered there — a table's is
+ * the cell `nav.tableEntry` picks under the caret's `x`; up past the first block reaches the title.
+ * Undefined at the page's end. */
+export function targetEditable(nav: EditorNav, key: string, dir: -1 | 1, x: number | null = null): HTMLElement | undefined {
 	let next = nav.neighbor(key, dir);
 	while (next !== undefined) {
-		const node = nav.el(next);
+		const node = nav.el(next) ?? nav.tableEntry?.(next, dir, x);
 		if (node !== undefined) return node;
 		next = nav.neighbor(next, dir);
 	}
@@ -59,7 +60,7 @@ function targetEditable(nav: EditorNav, key: string, dir: -1 | 1): HTMLElement |
  * the fallback the same call offers). Without an `x`, or when the point lands outside `el`, the caret
  * goes to the end (from below) or to 0.
  */
-function focusAtX(el: HTMLElement, x: number | null, fromBelow: boolean): void {
+export function focusAtX(el: HTMLElement, x: number | null, fromBelow: boolean): void {
 	el.focus({ preventScroll: true });
 	const rects = contentRects(el);
 	if (x !== null && rects.length > 0) {
@@ -121,9 +122,9 @@ export function arrowVertical(
 	if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
 	const up = event.key === 'ArrowUp';
 	if (!onEdgeLine(el, up ? -1 : 1)) return false;
-	const target = targetEditable(nav, key, up ? -1 : 1);
-	if (target === undefined) return false;
 	const c = caretRect();
+	const target = targetEditable(nav, key, up ? -1 : 1, c !== null ? c.left : null);
+	if (target === undefined) return false;
 	event.preventDefault();
 	focusAtX(target, c !== null ? c.left : null, up);
 	return true;

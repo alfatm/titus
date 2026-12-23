@@ -576,6 +576,15 @@ function onBackspace(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	}
 	const pv = model.block(prev);
 	if (pv === undefined) return true;
+	if (pv.type === 'table') {
+		// offidia edit-keys.js:209-213 — a table above is selected, not deleted: a second Backspace deletes it. An
+		// empty row with no children goes first, in its own step.
+		if (empty && model.subtreeEnd(id) === model.index(id) + 1) {
+			ctx.undo.structural({ caret: { id, offset: 0 } }, () => model.remove([id]));
+		}
+		ctx.nav.selection?.select([prev]);
+		return true;
+	}
 	if (!TEXT_TYPES.has(pv.type) && pv.type !== 'code') {
 		// offidia :214 — a divider or a card above is what Backspace removes; the row and caret stay.
 		structural(ctx, () => model.remove([prev]), id, 0);
@@ -611,6 +620,11 @@ function onDelete(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	if (nv === undefined) return false;
 	if (nv.type === 'code') return false; // offidia :235 — code is not pulled into a text row by Delete
 	event.preventDefault();
+	if (nv.type === 'table') {
+		// offidia :235 — a table below is selected, not deleted; the text stays.
+		ctx.nav.selection?.select([next]);
+		return true;
+	}
 	const offset = caretOffset(el);
 	if (!TEXT_TYPES.has(nv.type)) {
 		// offidia :235 — the divider below is what goes; the caret stays.

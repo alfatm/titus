@@ -223,3 +223,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/TableBlock.svelte:63: a peer deleting the row or column under the caret takes the cell and the caret with it; D-031's design moves the caret to the neighbouring cell.
 - frontend/src/lib/editor/table-cell.ts:99: every mounted cell of a table is verified (its DOM serialised and compared) on each change of that table, a cost that grows with the table; a change could name the cells it touched.
 - frontend/src/lib/editor/table-cell.ts:128: the corner bar at the column limit still adds the row (or at the row limit the column) and places no caret; it could refuse both.
+- frontend/src/lib/editor/keys.ts:579: Backspace after a table removes an empty childless paragraph even when it is the page's last block (offidia keeps the last one), so the table becomes the last block; a click below the last block is then the way to a new line.
