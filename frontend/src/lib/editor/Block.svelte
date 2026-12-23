@@ -29,7 +29,9 @@
 	A `/` typed anywhere in a text block opens the slash menu (`slash.ts`), which then takes the block's input
 	and keys; a `:` typed at the line's start or after a space starts the emoji menu listening (`emoji-menu.ts`),
 	which shows once the half-typed name matches and takes the input and keys as the slash menu does; block
-	selection and the other menus come later. A paste whose clipboard carries files and no text
+	selection and the other menus come later. A paste whose clipboard carries Titus's own blocks goes in as
+	those blocks — after this one, or in its place when it is an empty paragraph (`block-clipboard.ts`); a
+	paste whose clipboard carries files and no text
 	beside them (a copied picture) is the editor's — the files go into blocks after this one, or in its place when
 	it is an empty paragraph (`media/paste.ts`, `media/insert.ts`); a paste with text beside the files is left to
 	the browser. The block wears its colour as offidia does:
@@ -57,6 +59,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
 	import { afterTextInput, dropZwsp } from './assist';
+	import { insertBlocks, readBlocks, rebaseIndents } from './block-clipboard';
 	import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 	import { openLangMenu } from './code-lang';
 	import { copyCode, toggleWrap } from './code-tools';
@@ -71,7 +74,7 @@
 	import { pastedFiles } from './media/paste';
 	import { closeSlashIn, slashTrigger, updateSlash } from './slash';
 	import { LOCAL } from './model/page';
-	import type { PageModel } from './model/page';
+	import type { BlockData, PageModel } from './model/page';
 	import { htmlToText, sanitizeInline } from './model/sanitize';
 	import { CAPTIONED, TEXT_TYPES } from './model/schema';
 	import type { BlockType, BlockView } from './model/schema';
@@ -349,12 +352,47 @@
 		verifyShown();
 	}
 
-	/** A paste carrying files and no plain text beside them (offidia's paste of picture files,
-	 * import-html-blocks.js:345-346): they go in through `insertFiles` — in an empty paragraph's place, else
-	 * as blocks right after this one, at its indent — and the event is prevented. A paste that also carries
-	 * text is left to the browser: cells copied from a spreadsheet carry a rendered picture beside their
-	 * text, and the text is what was meant. */
+	/** A paste carrying Titus's own blocks (lane CP1, `block-clipboard.ts`): they go in as blocks in one
+	 * `structural` step that restores the caret where it stood — in this empty paragraph's place (it is
+	 * removed in the same step), else right after this block and its subtree, at its indent — and the
+	 * caret ends at the end of the last pasted block that shows an editable. */
+	function pasteOwnBlocks(event: ClipboardEvent, blocks: readonly BlockData[]): void {
+		const node = txt;
+		if (node === null) return;
+		const offset = caretAt(node); // the caret before anything changes
+		const empty = view.type === 'p' && (node.textContent ?? '') === '';
+		event.preventDefault();
+		let placed: string[] = [];
+		undo.structural({ caret: { id, offset } }, () => {
+			if (empty) {
+				// Insert first, remove after — `insertFiles`' order for the same place: the anchor naming
+				// this paragraph still finds it, and the blocks take its very spot, before any children.
+				placed = model.insert({ after: id }, rebaseIndents(blocks, view.indent));
+				if (placed.length > 0) model.remove([id]);
+			} else {
+				placed = insertBlocks(model, id, view.indent, blocks);
+			}
+		});
+		let last = '';
+		for (const one of placed) {
+			const v = model.block(one);
+			if (v !== undefined && (TEXT_TYPES.has(v.type) || v.type === 'code')) last = one;
+		}
+		if (last !== '') nav.focus(last, 'end');
+	}
+
+	/** A paste of Titus's own blocks goes in as blocks (`pasteOwnBlocks`). Else a paste carrying files
+	 * and no plain text beside them (offidia's paste of picture files, import-html-blocks.js:345-346):
+	 * they go in through `insertFiles` — in an empty paragraph's place, else as blocks right after this
+	 * one, at its indent — and the event is prevented. A paste that also carries text is left to the
+	 * browser: cells copied from a spreadsheet carry a rendered picture beside their text, and the text
+	 * is what was meant. */
 	function onPaste(event: ClipboardEvent): void {
+		const own = readBlocks(event.clipboardData);
+		if (own !== null && own.length > 0) {
+			pasteOwnBlocks(event, own);
+			return;
+		}
 		const files = pastedFiles(event.clipboardData);
 		if (files.length === 0) return;
 		const node = txt;

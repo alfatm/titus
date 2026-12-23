@@ -1,0 +1,223 @@
+/**
+ * Copy, cut and paste of a block selection in real Chromium: the sink's `copy`, `cut` and `paste`
+ * events, and a paste of Titus's own blocks into a block's text. `DataTransfer`, `ClipboardEvent`,
+ * the sink and the caret exist only in a browser, which is why this file runs in the `browser`
+ * project (`*.browser.test.ts`). Each test names the mutation it would catch.
+ */
+
+import { userEvent } from 'vitest/browser';
+import { describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+
+import '../../app.css';
+import { BLOCKS_MIME, readBlocks } from './block-clipboard';
+import { caretState, focusAt, setup, shape, type Editor } from './editor-test-utils';
+
+/** The selection's sink. */
+function sink(): HTMLTextAreaElement {
+	const el = document.querySelector<HTMLTextAreaElement>('.sel-sink');
+	if (el === null) throw new Error('no sink');
+	return el;
+}
+
+/** The rows wearing `data-selected`, in page order. */
+function selected(ed: Editor): string[] {
+	return [...ed.container.querySelectorAll<HTMLElement>('.blk[data-selected]')].map(
+		(el) => el.getAttribute('data-id') ?? ''
+	);
+}
+
+/** The live block whose text is `html`, for reaching the ids a paste gave out. */
+function idOf(ed: Editor, html: string): string {
+	const b = ed.model.blocks().find((one) => (one.html ?? one.text ?? '') === html);
+	if (b === undefined) throw new Error(`no block ${html}`);
+	return b.id;
+}
+
+/** A clipboard holding Titus's own JSON of these blocks (lane CP2 will stand in foreign ones). */
+function ownDt(blocks: readonly unknown[]): DataTransfer {
+	const dt = new DataTransfer();
+	dt.setData(BLOCKS_MIME, JSON.stringify({ titus: 1, blocks }));
+	return dt;
+}
+
+/** A clipboard event dispatched on `el`, coming back so the test can read whether it was prevented. */
+function fire(el: HTMLElement, kind: 'copy' | 'cut' | 'paste', dt: DataTransfer): ClipboardEvent {
+	const event = new ClipboardEvent(kind, { bubbles: true, cancelable: true, clipboardData: dt });
+	el.dispatchEvent(event);
+	return event;
+}
+
+describe('the block clipboard', () => {
+	it('copy of a 2-block selection writes all three types, the JSON keeps the child at its relative indent and the Markdown starts with the first text', async () => {
+		// Mutation caught: one of the three `setData` calls dropped (its type missing), the JSON written
+		// from the views with absolute indents (the child reads 1 off), or the selection cleared by the
+		// copy (the rows stand unpainted afterwards).
+		let a = '';
+		let kid = '';
+		let c = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'one', indent: 0 }]);
+			[kid] = model.insert({ after: a }, [{ type: 'p', html: 'kid', indent: 1 }]);
+			[c] = model.insert({ after: kid }, [{ type: 'bullet', html: 'two', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('{Escape}');
+		await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+		await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+		expect(selected(ed)).toEqual([a, kid, c]);
+		const dt = new DataTransfer();
+		const event = fire(sink(), 'copy', dt);
+		expect(event.defaultPrevented).toBe(true);
+		expect([...dt.types].sort()).toEqual([BLOCKS_MIME, 'text/html', 'text/plain'].sort());
+		const clip = JSON.parse(dt.getData(BLOCKS_MIME)) as { titus: number; blocks: Array<{ type: string; indent: number }> };
+		expect(clip.titus).toBe(1);
+		expect(clip.blocks.map((b) => [b.type, b.indent])).toEqual([['p', 0], ['p', 1], ['bullet', 0]]);
+		expect(dt.getData('text/plain').startsWith('one')).toBe(true);
+		expect(dt.getData('text/html').startsWith('<p>one</p>')).toBe(true);
+		expect(selected(ed)).toEqual([a, kid, c]);
+	});
+
+	it('cut removes the blocks in one step and writes the clipboard; Ctrl+Z brings them back selected', async () => {
+		// Mutation caught: the cut deleting without writing (the JSON type missing), the delete not
+		// prevented from also eating the sink's space, the delete split into per-block steps (one Ctrl+Z
+		// brings back one row), or the step carrying no selection restore (Ctrl+Z would restore the row
+		// unselected).
+		const ids: string[] = [];
+		const ed = setup((model) => {
+			for (const text of ['one', 'two', 'three']) {
+				ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			}
+		});
+		const [a] = ids;
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('{Escape}');
+		const dt = new DataTransfer();
+		const event = fire(sink(), 'cut', dt);
+		expect(event.defaultPrevented).toBe(true);
+		expect(dt.getData(BLOCKS_MIME)).toContain('"one"');
+		expect(shape(ed.model)).toEqual([['p', 'two', 0], ['p', 'three', 0]]);
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(shape(ed.model)).toEqual([['p', 'one', 0], ['p', 'two', 0], ['p', 'three', 0]]));
+		expect(selected(ed)).toEqual([a]);
+		expect(document.activeElement).toBe(sink());
+	});
+
+	it('paste of own blocks with a selection lands after the last covered row at the heads’ indent and selects the pasted heads; Ctrl+Z removes them', async () => {
+		// Mutation caught: the paste anchoring after the head instead of after the last covered row (X
+		// lands before `two`), the restore naming the pasted ids instead of the old selection (Ctrl+Z
+		// could not reselect), or the pasted heads left unselected.
+		let a = '';
+		let b = '';
+		let c = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'one', indent: 0 }]);
+			[b] = model.insert({ after: a }, [{ type: 'p', html: 'two', indent: 0 }]);
+			[c] = model.insert({ after: b }, [{ type: 'p', html: 'three', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('{Escape}');
+		await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+		expect(selected(ed)).toEqual([a, b]);
+		const event = fire(sink(), 'paste', ownDt([
+			{ type: 'p', indent: 0, html: 'X' },
+			{ type: 'p', indent: 1, html: 'Y' }
+		]));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([
+			['p', 'one', 0],
+			['p', 'two', 0],
+			['p', 'X', 0],
+			['p', 'Y', 1],
+			['p', 'three', 0]
+		]);
+		expect(selected(ed)).toEqual([idOf(ed, 'X'), idOf(ed, 'Y')]);
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() =>
+			expect(shape(ed.model)).toEqual([['p', 'one', 0], ['p', 'two', 0], ['p', 'three', 0]])
+		);
+		expect(selected(ed)).toEqual([a, b]);
+	});
+
+	it('own blocks pasted into an empty paragraph take its place and into a paragraph with text land after it, the caret ending in the last pasted block', async () => {
+		// Mutation caught: the empty paragraph not removed with the blocks that replaced it (a stray
+		// empty row leads), the paste anchoring after its subtree instead of its very place, or the caret
+		// left in the removed block instead of the end of the last pasted editable.
+		{
+			const ed = setup((model) => {
+				const [x] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+				model.insert({ after: x }, [{ type: 'p', html: 'after', indent: 0 }]);
+			});
+			const user = userEvent.setup();
+			await tick();
+			const empty = ed.model.blocks()[0];
+			if (empty === undefined) throw new Error('no empty block');
+			await focusAt(user, ed.txt(empty.id), 0);
+			fire(ed.txt(empty.id), 'paste', ownDt([
+				{ type: 'p', indent: 0, html: 'X' },
+				{ type: 'p', indent: 1, html: 'Y' }
+			]));
+			await tick();
+			expect(shape(ed.model)).toEqual([['p', 'X', 0], ['p', 'Y', 1], ['p', 'after', 0]]);
+			expect(caretState()).toEqual([idOf(ed, 'Y'), 1]);
+		}
+		{
+			let a = '';
+			const ed = setup((model) => {
+				[a] = model.insert({}, [{ type: 'p', html: 'one', indent: 0 }]);
+				model.insert({ after: a }, [{ type: 'p', html: 'after', indent: 0 }]);
+			});
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 3);
+			fire(ed.txt(a), 'paste', ownDt([{ type: 'p', indent: 0, html: 'X' }]));
+			await tick();
+			expect(shape(ed.model)).toEqual([['p', 'one', 0], ['p', 'X', 0], ['p', 'after', 0]]);
+			expect(caretState()).toEqual([idOf(ed, 'X'), 1]);
+		}
+	});
+
+	it('readBlocks refuses a clipboard without the type, with bad JSON, with titus: 2, with an unknown type and with a negative indent', () => {
+		// Mutation caught: the `titus !== 1` check relaxed to `!= null` (2 reads), the block-shape checks
+		// dropped (a junk entry survives), or the refusal of one bad block letting the rest through
+		// (an array answers where null must).
+		const dtWith = (value: string): DataTransfer => {
+			const dt = new DataTransfer();
+			dt.setData(BLOCKS_MIME, value);
+			return dt;
+		};
+		expect(readBlocks(null)).toBeNull();
+		expect(readBlocks(new DataTransfer())).toBeNull();
+		expect(readBlocks(dtWith('not json'))).toBeNull();
+		expect(readBlocks(dtWith(JSON.stringify({ titus: 2, blocks: [{ type: 'p', indent: 0, html: '' }] })))).toBeNull();
+		expect(readBlocks(dtWith(JSON.stringify({ titus: 1, blocks: [{ type: 'nope', indent: 0, html: '' }] })))).toBeNull();
+		expect(readBlocks(dtWith(JSON.stringify({ titus: 1, blocks: [{ type: 'p', indent: -1, html: '' }] })))).toBeNull();
+		// the same gate lets a well-formed paste through, unknown fields stripped
+		const ok = dtWith(JSON.stringify({ titus: 1, blocks: [{ type: 'p', indent: 0, html: 'x', junk: 7 }] }));
+		expect(readBlocks(ok)).toEqual([{ type: 'p', indent: 0, html: 'x' }]);
+	});
+
+	it('a pasted block’s html carrying a script and an onclick is stored sanitised', async () => {
+		// Mutation caught: the insert writing the stored string past the model's sanitiser (the script
+		// and the handler survive into the page).
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'keep', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 4);
+		fire(ed.txt(a), 'paste', ownDt([
+			{ type: 'p', indent: 0, html: '<script>alert(1)</script>hi <b onclick="bad()">t</b>' }
+		]));
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'keep', 0], ['p', 'hi <b>t</b>', 0]]);
+	});
+});

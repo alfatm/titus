@@ -65,8 +65,9 @@ function exportable(src: string | undefined): boolean {
 	return /^(https?:\/\/|\/)/.test(src ?? '');
 }
 
-/** The block lines of offidia's `blocksToMarkdown`, for Titus's types. */
-function blocksToMarkdown(blocks: readonly BlockView[], untitled: string, titleOf: PageTitleOf): string {
+/** The block lines of offidia's `blocksToMarkdown`, for Titus's types. Exported for the clipboard
+ * (`block-clipboard.ts`), which writes a selection's blocks as Markdown beside its own JSON. */
+export function blocksToMarkdown(blocks: readonly BlockView[], untitled: string, titleOf: PageTitleOf): string {
 	// The shallowest block sets the margin: its pad is empty, a deeper one indents two spaces a level.
 	const base = blocks.length === 0 ? 0 : Math.min(...blocks.map((one) => one.indent));
 	const out: string[] = [];

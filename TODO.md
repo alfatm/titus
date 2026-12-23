@@ -140,3 +140,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/Shell.svelte:87: the global shortcuts fire mid-IME-composition — offidia commits the composition by blurring the editable first (shortcuts.js:16-21).
 - frontend/src/lib/shell/PageTree.svelte:122: a tree move sends `setPlace` and answers with no toast; offidia toasts "Moved under “title”." / "Moved to the top level." (ui-page-menu.js:138-147).
 - frontend/src/lib/editor/Gutter.svelte:394: the gutter appears at once on a row's hover; offidia fades it in .14s when it was hidden (motion.css:104).
+- frontend/src/lib/editor/PageEditor.svelte (`titleOf`): the copy's Markdown names page mentions untitled — the brief reads the titles "if `nav.ops` offers them", but `PageOps` (page-ops.ts:25) offers only `targets()`/`append()`/`createChild()` and no title to read synchronously, so `titleOf` answers null (the live view's cached-tree `titleOf` is not reachable from the editor).

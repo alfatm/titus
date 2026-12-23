@@ -252,7 +252,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | ↑ / ↓, Shift+↑ / Shift+↓ | Single block above/below; extend from the anchor (select-blocks.js:130-141) | **done** |
 | Ctrl+A | All blocks (select-blocks.js:108); from text: see §1 | **done** |
 | Ctrl+D, Ctrl+Shift+↑/↓, Ctrl+Alt+digit, Ctrl+Shift+digit, Ctrl+Shift+M | Duplicate (copies inserted after the last range and selected), move, turn into, comment (select-blocks.js:100-111,163-182) | **partial** — Ctrl+D (copies selected), Ctrl+Shift+↑/↓ (one contiguous run), Ctrl+Alt+digit done; Ctrl+Shift+digit and Ctrl+Shift+M (comments) missing |
-| Ctrl+C / Ctrl+X / Ctrl+V | Copy writes `application/x-offidia+json` (blocks + assets + page titles), `text/html`, `text/plain` Markdown; cut also deletes; paste inserts after the last range re-indented to the first range's depth, pasted blocks selected (select-blocks.js:56-63,184-212) | **missing** |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy writes `application/x-offidia+json` (blocks + assets + page titles), `text/html`, `text/plain` Markdown; cut also deletes; paste inserts after the last range re-indented to the first range's depth, pasted blocks selected (select-blocks.js:56-63,184-212) | **done** — writes `application/x-titus-blocks+json` + HTML + Markdown (page mentions stay untitled: the editor has no title source); cut deletes in one step, Ctrl+Z reselects; a paste of own JSON lands after the last covered row with the pasted heads selected; foreign formats do nothing until the Markdown/HTML lane |
 | Printable keys with a selection | Swallowed (select-blocks.js:143) | **done** |
 | Shift+click on another block (caret in a block, or a selection exists) | Range from the caret block / anchor to the clicked block (select-blocks.js:238-243) | **done** |
 | Shift+Ctrl/Alt+click (Mac: Shift+Cmd+click) on a block | Toggles that block in the selection (select-blocks.js:227-233,295-300) | **done** — Alt+Shift+click, ⌘+Shift+click on a Mac, as offidia reads it |
@@ -325,7 +325,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Rich HTML | Mapped: h1-6 → h1-3, ul/ol/li (todo by checkbox or `[ ]`), blockquote → quote, aside / `.callout` → callout (emoji icon), pre → code (+lang), hr, img/picture/figure (data: images → assets), details/summary → toggle (or toggle heading), table → table block, Notion colours → nearest palette colour, Google Docs style bold/italic/underline/strike (import-html-blocks.js:104-331) | **missing** |
 | Several blocks pasted | Into an empty block: it becomes the first pasted block; at offset 0: inserted above, caret stays; mid/end of text: first rich block merged into the current one, text after the caret appended to the last pasted rich block (or a new `p`), caret at the junction; remote images then embedded (import-html-blocks.js:374-427) | **missing** |
 | Copy / cut of text inside one block | Browser default | **done** |
-| Copy / cut / paste of selected blocks | See §8 | **missing** |
+| Copy / cut / paste of selected blocks | See §8 | **done** — see §8; own blocks pasted into a text block go in its place when it is empty, else after it (`block-clipboard.ts`) |
 
 ## 13. Undo and redo
 
