@@ -1,8 +1,10 @@
 /**
  * The block selection in real Chromium: Escape and Ctrl+A into a selection, Shift+click across rows,
- * the paint of the covered rows, and the keys the selection answers while the sink holds the focus.
- * The caret, the selection and the sink's focus exist only in a browser, which is why this file runs
- * in the `browser` project (`*.browser.test.ts`). Each test names the mutation it would catch.
+ * the paint of the covered rows, and the keys the selection answers while the sink holds the focus —
+ * and the mouse drags of it: the rubber band from the page's own area and from the gutter's `+`, the
+ * text drag that becomes a selection of the rows it spans, and the autoscroll that stops with the
+ * drag. The caret, the selection and the sink's focus exist only in a browser, which is why this file
+ * runs in the `browser` project (`*.browser.test.ts`). Each test names the mutation it would catch.
  */
 
 import { userEvent } from 'vitest/browser';
@@ -69,6 +71,36 @@ function moveTo(el: HTMLElement): void {
 		?.dispatchEvent(
 			new PointerEvent('pointermove', { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true })
 		);
+}
+
+/** The editor's gutter `+` button. */
+function addBtn(ed: Editor): HTMLElement {
+	const el = gutter(ed).querySelector<HTMLElement>('.add');
+	if (el === null) throw new Error('no + button');
+	return el;
+}
+
+/** A primary press at (`x`, `y`) on `el`, as the page's mousedown gate reads it; the event comes back
+ * so a test can read whether the press was prevented. */
+function pressAt(el: HTMLElement, x: number, y: number): MouseEvent {
+	const event = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+	el.dispatchEvent(event);
+	return event;
+}
+
+/** The pointer moves with the button held to (`x`, `y`), as the window's mousemove reads it. */
+function dragTo(x: number, y: number): void {
+	window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, buttons: 1, clientX: x, clientY: y }));
+}
+
+/** The button is released at (`x`, `y`), as the window's mouseup reads it. */
+function releaseAt(x: number, y: number): void {
+	window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x, clientY: y }));
+}
+
+/** One macrotask, as the swallowed click's removal timer runs on. */
+function settle(): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /** The open block menu's content, or null while none stands (the slash menu's own is `menuBox`). */
@@ -591,6 +623,194 @@ describe('the block selection', () => {
 				.toBe('Delete');
 			await user.keyboard('{Enter}');
 			await expect.poll(() => ed.model.blocks().map((v) => v.id)).toEqual([c]);
+		} finally {
+			await after();
+		}
+	});
+
+	it('a press on the empty page area dragged across three rows selects them, and the release keeps them with the sink focused', async () => {
+		// Mutation caught: the band starting under the 5px move (a plain click would select), the rows
+		// read from the horizontal span instead of the vertical one, the sink not taking the focus on
+		// the release, or the release clearing what the band selected.
+		before();
+		try {
+			const ids: string[] = [];
+			const ed = setup((model) => {
+				for (const text of ['one', 'two', 'three']) ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			});
+			const [a, , c] = ids;
+			await tick();
+			const page = ed.container.querySelector<HTMLElement>('.page');
+			if (page === null) throw new Error('no page');
+			const x = page.getBoundingClientRect().left + 10;
+			const yPress = blk(ed, c).getBoundingClientRect().bottom + 30; // the page's own empty area
+			const yEnd = blk(ed, a).getBoundingClientRect().top + 2;
+			expect(pressAt(page, x, yPress).defaultPrevented).toBe(true);
+			dragTo(x, yEnd); // across all three rows
+			await tick();
+			expect(document.querySelector('.rubber')).not.toBeNull();
+			expect(selected(ed)).toEqual(ids);
+			releaseAt(x, yEnd);
+			await tick();
+			expect(document.querySelector('.rubber')).toBeNull();
+			expect(selected(ed)).toEqual(ids);
+			expect(document.activeElement).toBe(sink());
+		} finally {
+			await after();
+		}
+	});
+
+	it('a press and release without movement selects nothing and clears a standing selection', async () => {
+		// Mutation caught: the band appearing without the move, or the release without a drag not
+		// clearing the selection standing at the press (offidia's `had` rule, select-blocks.js:429-433).
+		before();
+		try {
+			const ids: string[] = [];
+			const ed = setup((model) => {
+				for (const text of ['one', 'two']) ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			});
+			const [a, b] = ids;
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 0);
+			await user.keyboard('{Escape}');
+			expect(selected(ed)).toEqual([a]);
+			const page = ed.container.querySelector<HTMLElement>('.page');
+			if (page === null) throw new Error('no page');
+			const x = page.getBoundingClientRect().left + 10;
+			const y = blk(ed, b).getBoundingClientRect().bottom + 30;
+			expect(pressAt(page, x, y).defaultPrevented).toBe(true);
+			releaseAt(x, y);
+			await tick();
+			expect(document.querySelector('.rubber')).toBeNull();
+			expect(selected(ed)).toEqual([]);
+			expect(document.activeElement).not.toBe(sink());
+		} finally {
+			await after();
+		}
+	});
+
+	it('Escape during a band drag cancels it: the box goes and the selection clears', async () => {
+		// Mutation caught: the Escape listener missing (the box would stand over a selection nobody
+		// keeps), the selection left standing, or the `sel-dragging` class left on the body.
+		before();
+		try {
+			const ids: string[] = [];
+			const ed = setup((model) => {
+				for (const text of ['one', 'two', 'three']) ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			});
+			const [a, , c] = ids;
+			await tick();
+			const page = ed.container.querySelector<HTMLElement>('.page');
+			if (page === null) throw new Error('no page');
+			const x = page.getBoundingClientRect().left + 10;
+			pressAt(page, x, blk(ed, c).getBoundingClientRect().bottom + 30);
+			dragTo(x, blk(ed, a).getBoundingClientRect().top + 2);
+			await tick();
+			expect(selected(ed)).toEqual(ids);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await tick();
+			expect(document.querySelector('.rubber')).toBeNull();
+			expect(document.body.classList.contains('sel-dragging')).toBe(false);
+			expect(selected(ed)).toEqual([]);
+		} finally {
+			await after();
+		}
+	});
+
+	it('a text drag from block 1 into block 3 selects rows 1–3; back inside block 1 the block selection clears', async () => {
+		// Mutation caught: the drag picking the row the press stood on instead of the one under the
+		// pointer, the `sel-dragging` class missing, or the return to the press row leaving the
+		// selection standing.
+		before();
+		try {
+			const ids: string[] = [];
+			const ed = setup((model) => {
+				for (const text of ['one', 'two', 'three']) ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			});
+			const [a, , c] = ids;
+			await tick();
+			const aBox = blk(ed, a).getBoundingClientRect();
+			const cBox = blk(ed, c).getBoundingClientRect();
+			pressAt(ed.txt(a), aBox.left + 4, aBox.top + 4);
+			dragTo(aBox.left + 4, cBox.top + 4); // into the last row
+			await tick();
+			expect(selected(ed)).toEqual(ids);
+			expect(document.body.classList.contains('sel-dragging')).toBe(true);
+			dragTo(aBox.left + 4, aBox.top + 4); // back inside the first row
+			await tick();
+			expect(selected(ed)).toEqual([]);
+			releaseAt(aBox.left + 4, aBox.top + 4);
+			await tick();
+			expect(document.body.classList.contains('sel-dragging')).toBe(false);
+		} finally {
+			await after();
+		}
+	});
+
+	it('a drag from the gutter `+` selects the rows it crosses; a plain `+` click still adds and opens the menu', async () => {
+		// Mutation caught: the `+` press reaching the page's own rubber gate as well (two watches on one
+		// press), the click after a band drag not swallowed (the `+` would add a block), or the plain
+		// press losing its click.
+		before();
+		try {
+			const ids: string[] = [];
+			const ed = setup((model) => {
+				for (const text of ['one', 'two', 'three']) ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			});
+			const [a, , c] = ids;
+			await tick();
+			moveTo(blk(ed, a));
+			await expect.poll(() => !gutter(ed).hasAttribute('hidden')).toBe(true);
+			const add = addBtn(ed);
+			const addBox = add.getBoundingClientRect();
+			const x = addBox.left + addBox.width / 2;
+			const y = addBox.top + addBox.height / 2;
+			const yEnd = blk(ed, c).getBoundingClientRect().top + 4;
+			expect(pressAt(add, x, y).defaultPrevented).toBe(true);
+			dragTo(x, yEnd); // the 5px move, down across the rows
+			await tick();
+			expect(document.querySelector('.rubber')).not.toBeNull();
+			expect(selected(ed)).toEqual(ids);
+			releaseAt(x, yEnd);
+			await tick();
+			expect(selected(ed)).toEqual(ids);
+			await settle(); // the swallowed click's removal timer runs out
+			// The plain press: no move, so the click stands and `+` does what it does today.
+			expect(pressAt(add, x, y).defaultPrevented).toBe(true);
+			releaseAt(x, y);
+			add.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+			await tick();
+			expect(ed.model.blocks().length).toBe(4);
+			await expect.poll(() => menuBox() !== null).toBe(true);
+		} finally {
+			await after();
+		}
+	});
+
+	it('the autoscroll loop stops on release: no frame is scheduled after it', async () => {
+		// Mutation caught: `stopAutoScroll` not cancelling the pending frame (the loop would keep
+		// scrolling a page nobody drags any more), or the loop left running past the release.
+		before();
+		try {
+			const ed = setup((model) => {
+				model.insert({}, [{ type: 'p', html: 'one', indent: 0 }]);
+			});
+			await tick();
+			const page = ed.container.querySelector<HTMLElement>('.page');
+			if (page === null) throw new Error('no page');
+			const raf = vi.spyOn(window, 'requestAnimationFrame');
+			const x = page.getBoundingClientRect().left + 10;
+			const y = window.innerHeight - 10; // within the 48px of the scroller's bottom edge
+			pressAt(page, x, y);
+			dragTo(x + 40, y); // the 5px move, the pointer resting in the edge zone
+			expect(raf.mock.calls.length).toBeGreaterThan(0); // the loop runs while it rests there
+			releaseAt(x + 40, y);
+			await tick();
+			const scheduled = raf.mock.calls.length;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			expect(raf.mock.calls.length).toBe(scheduled);
+			raf.mockRestore();
 		} finally {
 			await after();
 		}
