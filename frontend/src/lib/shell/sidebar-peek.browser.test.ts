@@ -155,7 +155,7 @@ describe('sidebar peek and narrow window', () => {
 		expect(sidebar.open).toBe(true);
 		row.querySelector<HTMLButtonElement>('.ta button:last-child')!.click();
 		expect(sidebar.open).toBe(true);
-		for (const selector of ['.fav-rows a.tt', '.side-scroll > .tnode a.tt', '.tree a.tt']) {
+		for (const selector of ['.fav-rows a.tt', '.recent-rows a.tt', '.tree a.tt']) {
 			sidebar.setOpen(true);
 			await tick();
 			const link = container.querySelector(selector)!;

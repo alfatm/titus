@@ -152,7 +152,7 @@ shown.
 | **Recent** section: recently visited pages, per browser | nav.js, sidebar-sections.js | 73+~10 | done: each member's, from the server (D-015); five rows, the open page left out, the head folds per browser | no (kept in the browser) |
 | **Pages** tree: fold, icon, title, `.on` for the open page, ancestors unfold on arrival | view-sidebar.js | 102 | done (PageTree.svelte, page-tree.ts, page-tree-folds) | done |
 | tree row hover buttons: `+` (add sub-page) and `⋯` (page menu) | view-sidebar.js | ~5 | done | — |
-| right-click on any sidebar page row (Pages, Favorites, Recent) opens the same page menu | favorites.js `onSideContext` | ~10 | partial: the Pages rows answer, at the button and at the pointer; the Favorites' and Recent's rows do not yet | — |
+| right-click on any sidebar page row (Pages, Favorites, Recent) opens the same page menu | favorites.js `onSideContext` | ~10 | done: every row answers at the pointer — Pages through its own tree, Favorites and Recent through `row-menu`, which hands the click to the tree's `openPageMenu`; a page the tree does not hold keeps the browser's menu | — |
 | drag pages in the tree (before / after / inside; drop into the body = sub-page block) | drag-sidebar.js | 141 | done: tree zones and body drop | no (`setPlace` exists) |
 | sidebar resize; peek on hover while hidden; narrow-screen mode | view-shell.js | ~90 | done: resize, mouse peek and narrow floating drawer | no |
 
@@ -235,7 +235,7 @@ Outside edit mode, offidia shows only items 8–10.
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
 | theme | theme.js | 41 | done: system / light / dark menu and quick flip | no |
-| language | i18n.js | 200 | partial: en and ru through paraglide, chosen by paraglide's strategy; no switch in the UI | no |
+| language | i18n.js | 200 | done: en and ru through paraglide; the workspace menu's *Language* submenu switches, keeps the choice in this browser (`localStorage` above the browser's list) and names each language in its own tongue | no |
 | keyboard shortcut help (Ctrl+Shift+/) | shortcuts.js | ~40 | done: lists the shortcuts Titus handles | no |
 | date format | shortcuts.js, i18n.js | ~20 | missing | no |
 | members dialog | people.js | 292 | done: read-only list of signed-in members, their names, pictures and e-mails (D-029) | yes (member list) |

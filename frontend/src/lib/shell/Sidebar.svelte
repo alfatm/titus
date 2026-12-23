@@ -33,6 +33,7 @@
 	import type { TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
 	import { openSearch } from '#lib/search/search-dialog.svelte';
 	import { useMember } from '#lib/session/session.svelte';
 	import { anyUnsaved } from '#lib/session/unsaved';
@@ -76,6 +77,9 @@
 
 	const queryClient = useQueryClient();
 
+	/** The locales each name their own tongue with, offidia's `UI_LANGS`: these words never translate. */
+	const LANGUAGE_NAMES: Record<(typeof locales)[number], string> = { en: 'English', ru: 'Русский' };
+
 	function openWorkspaceMenu(event: MouseEvent): void {
 		const anchor = event.currentTarget;
 		if (!(anchor instanceof HTMLElement)) return;
@@ -85,6 +89,13 @@
 				{ label: m.shell_theme_light(), checked: theme.choice === 'light', action: () => theme.choose('light') },
 				{ label: m.shell_theme_dark(), checked: theme.choice === 'dark', action: () => theme.choose('dark') }
 			] },
+			// The choice the `localStorage` strategy keeps in this browser; `setLocale` reloads by default,
+			// which is what re-renders every string and re-runs the layout's `document.documentElement.lang`.
+			{ label: m.shell_language(), submenu: locales.map((one) => ({
+				label: LANGUAGE_NAMES[one],
+				checked: getLocale() === one,
+				action: () => setLocale(one)
+			})) },
 			{ label: m.shortcuts_title(), hint: helpShortcutLabel('Ctrl+Shift+/'), action: openShortcutHelp },
 			{ label: m.shell_members(), action: openMembers }
 		]);

@@ -18,6 +18,7 @@
 	"shell_theme_system": "System",
 	"shell_theme_light": "Light",
 	"shell_theme_dark": "Dark",
+	"shell_language": "Language",
 	"shell_members": "Members…",
 	"members_title": "Members ({n})",
 	"members_you": "you",

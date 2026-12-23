@@ -35,9 +35,10 @@ export default defineConfig(({ command }) => ({
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
-			// The browser's list alone: nothing here switches the language, so there is no cookie, link or variable
-			// to read above it. `baseLocale` catches every language that is not Russian.
-			strategy: ['preferredLanguage', 'baseLocale'],
+			// A choice made in the workspace menu stands above the browser's list, kept in this browser's
+			// `localStorage`; without one, the browser's language decides as before. `baseLocale` catches every
+			// language that is not Russian.
+			strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
 			outputStructure: command === 'build' ? 'message-modules' : 'locale-modules'
 		}),
 		tailwindcss(),

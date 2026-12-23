@@ -15,7 +15,9 @@
 	Nothing at all shows while the answer is on its way, when it failed, or when the list is empty, as
 	`RecentSection` hides an empty section with its head. The fold is this browser's:
 	`titus:side-fold-favorites` holds `'1'` when folded and nothing when open; a storage that refuses the
-	read takes the section open, one that refuses the write leaves the fold to this tab alone.
+	read takes the section open, one that refuses the write leaves the fold to this tab alone. A
+	right-click on a row asks the page tree for that page's menu (offidia's `onSideContext`), the same
+	menu the Pages rows open; a page the tree does not hold leaves the browser's own menu.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -24,6 +26,7 @@
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
 	import { dropAfter, favoritesQuery, placeFavorite } from './favorites.svelte';
+	import { openRowMenu } from './row-menu';
 	import { CLICK_GUARD_MS, DRAG_START_PX } from './tree-drag';
 
 	/** This browser's fold of the section: `'1'` when folded, absent when open. */
@@ -182,6 +185,17 @@
 		event.stopPropagation();
 	}
 
+	/** A right-click on a row asks the tree for that page's menu (offidia's `onSideContext`); when the
+	 * tree answers that it holds the page, the browser's own menu stays away. A page it does not hold
+	 * keeps the browser's menu, as it stands today. */
+	function onRowContextmenu(event: MouseEvent): void {
+		const row =
+			event.target instanceof Element ? event.target.closest<HTMLElement>('.tnode[data-fav]') : null;
+		const id = row?.dataset.id;
+		if (id === undefined) return;
+		if (openRowMenu({ x: event.clientX, y: event.clientY }, id)) event.preventDefault();
+	}
+
 	onDestroy(() => endDrag(false));
 </script>
 
@@ -207,6 +221,7 @@
 			bind:this={rowsEl}
 			onpointerdown={onFavPointerDown}
 			onclickcapture={swallowClickAfterDrag}
+			oncontextmenu={onRowContextmenu}
 		>
 			{#each rows as row (row.id)}
 				<div class="tnode" data-fav data-id={row.id}>

@@ -60,6 +60,7 @@
 	import { folds } from './page-tree-folds.svelte';
 	import { ancestorIds, lastChildId, moveTargets, siblingPlace, subtreeIds, treeRows } from './page-tree';
 	import type { TreePage } from './page-tree';
+	import { registerRowMenu } from './row-menu';
 	import {
 		CLICK_GUARD_MS,
 		DRAG_START_PX,
@@ -258,15 +259,25 @@
 		];
 	}
 
+	/** The box a menu anchor stands for: an element's own box, a box as is, a point as an empty box there. */
+	function anchorRect(anchor: MenuAnchor): DOMRectReadOnly {
+		if (anchor instanceof HTMLElement) return anchor.getBoundingClientRect();
+		if (anchor instanceof DOMRectReadOnly) return anchor;
+		return new DOMRect(anchor.x, anchor.y, 0, 0);
+	}
+
 	/**
 	 * *Move to…* (offidia's `openMovePop` as a filter menu, G3C's model): pages outside the row's own
 	 * subtree, the picked one taking the page as its last child; *Top level* stands after the last
-	 * top-level page. The row's own box anchors it; a page not drawn opens nothing.
+	 * top-level page. A menu opened in this tree anchors it under the row's own box; one opened from the
+	 * Favorites or Recent rows, or for a row a folded parent hides, under the point or box the menu stood at.
 	 */
 	function openMoveTo(target: TreePage): void {
-		const row = document.querySelector<HTMLElement>(`.tnode[data-id="${CSS.escape(target.id)}"]`);
-		if (row === null) return;
-		const under = row.getBoundingClientRect();
+		const held = menuFor !== null && menuFor.id === target.id ? menuFor : null;
+		const row = held !== null && !held.inTree ? null
+			: (treeEl?.querySelector<HTMLElement>(`.tnode[data-id="${CSS.escape(target.id)}"]`) ?? null);
+		const under = row !== null ? row.getBoundingClientRect() : held !== null ? anchorRect(held.anchor) : null;
+		if (under === null) return;
 		const allowed = moveTargets(pages, target.id);
 		openFilterMenu({
 			under,
@@ -311,15 +322,15 @@
 	}
 
 	/** Which page the menu was opened for, and at which anchor; null until a menu is opened here. */
-	let menuFor: { id: string; anchor: MenuAnchor } | null = $state.raw(null);
+	let menuFor: { id: string; anchor: MenuAnchor; inTree: boolean } | null = $state.raw(null);
 
 	/**
 	 * The row's `⋯` and the right-click both open the page's menu through here: the store gets the
 	 * menu, and this component remembers the page — its `⋯` stands lit while the menu is open, and
 	 * the menu closes when the page leaves the tree.
 	 */
-	function openPageMenu(anchor: MenuAnchor, target: TreePage): void {
-		menuFor = { id: target.id, anchor };
+	function openPageMenu(anchor: MenuAnchor, target: TreePage, inTree = true): void {
+		menuFor = { id: target.id, anchor, inTree };
 		openMenu(anchor, pageMenu(target));
 	}
 
@@ -345,6 +356,19 @@
 			closeMenu();
 			menuFor = null;
 		}
+	});
+
+	// While this tree stands, it is the row menu's opener: the Favorites and Recent sections ask it
+	// for the same menu a row's `⋯` opens — `openPageMenu` and its `menuFor` bookkeeping — and a page
+	// this tree does not hold answers false, leaving the browser's own menu in place.
+	$effect(() => {
+		const unregister = registerRowMenu((anchor, id) => {
+			const target = pages.find((one) => one.id === id);
+			if (target === undefined) return false;
+			openPageMenu(anchor, target, false);
+			return true;
+		});
+		return unregister;
 	});
 
 	/** A right-click anywhere in the tree opens that row's page menu at the pointer, keeping the
