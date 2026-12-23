@@ -106,7 +106,7 @@
 	import { blockTarget, TextSync } from './text-sync';
 	import { afterInput } from './text-input';
 	import type { InputPlace } from './text-input';
-	import type { DiffMark } from './model/diff';
+	import type { DiffMark, TableDiff } from './model/diff';
 
 	let {
 		model,
@@ -116,7 +116,8 @@
 		num,
 		readonly = false,
 		mark,
-		before
+		before,
+		tableDiff
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -128,6 +129,9 @@
 		mark?: DiffMark;
 		/** The block's text in the version before; read-only, the characters changed since are marked. */
 		before?: string;
+		/** A table's rows, columns and cells changed since the version before (the read-only preview); absent, none
+		 * marked. */
+		tableDiff?: TableDiff;
 	} = $props();
 
 	/** The tooltip of a marked block (offidia's `DIFF_LABEL`). */
@@ -590,7 +594,7 @@
 			aria-multiline={readonly ? undefined : 'true'}
 			tabindex={readonly ? undefined : 0}
 			contenteditable={readonly ? 'false' : 'true'}
-			use:tableCell={{ host, row, col }}
+			use:tableCell={{ host, row, col, before: tableDiff?.cells.get(`${row}:${col}`) }}
 		></div>
 	{/snippet}
 
@@ -671,7 +675,7 @@
 			/>
 		</div>
 	{:else if view.type === 'table' && view.table !== undefined}
-		<div class="body"><TableBlock {model} {undo} {id} table={view.table} {readonly} cell={cellText} /></div>
+		<div class="body"><TableBlock {model} {undo} {id} table={view.table} {readonly} diff={tableDiff} cell={cellText} /></div>
 	{:else if view.type === 'page'}
 		<div class="body"><PageLinkBlock pageId={view.page} {pages} /></div>
 	{:else}

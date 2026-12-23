@@ -363,6 +363,17 @@
 .hist-prev .blk.d-add::after { border-left-color: var(--diff-add); background: var(--diff-add-bg); }
 .hist-prev .blk.d-del::after { border-left-color: var(--diff-del); background: var(--diff-del-bg); }
 .hist-prev .blk.d-del .txt { text-decoration: line-through; text-decoration-color: var(--diff-del); }
+/* A table's rows and columns a version added or removed, and the cells it changed: the ground laid over a cell's own
+   colour as an inset shadow, so the colour still shows under it. */
+.hist-prev .tbl tr.r-add > *,
+.hist-prev .tbl .c-add { box-shadow: inset 0 0 0 100vmax var(--diff-add-bg); }
+.hist-prev .tbl tr.r-del > *,
+.hist-prev .tbl .c-del {
+	box-shadow: inset 0 0 0 100vmax var(--diff-del-bg);
+	text-decoration: line-through;
+	text-decoration-color: var(--diff-del);
+}
+.hist-prev .tbl .c-chg { box-shadow: inset 3px 0 0 var(--diff-chg); }
 .hist-prev .page-title.d-add,
 .hist-prev .page-title.d-chg { position: relative; }
 .hist-prev .page-title.d-add::after,

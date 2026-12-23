@@ -350,4 +350,48 @@ describe('the version view', () => {
 		delete document.documentElement.dataset.theme;
 		doc.destroy();
 	});
+
+	it("marks a table's added row, removed column and changed cell, and off switches them off", async () => {
+		// Catches: the prop not passed on at one of the three hops (VersionView → PageEditor → Block → TableBlock and
+		// the cell); the marks kept with the toggle off.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		const [id = ''] = model.insert({}, [{ type: 'table', indent: 0 }]); // 3 × 2
+		const grid = model.block(id)?.table;
+		const [r0 = ''] = grid?.rows.map((r) => r.id) ?? [];
+		const [c0 = '', c1 = ''] = grid?.cols.map((c) => c.id) ?? [];
+		model.setCell(id, r0, c0, 'ab');
+		model.setCell(id, r0, c1, 'gone');
+		const base = encodeDoc(doc);
+		model.editTable(id, (t) => {
+			t.addRow({});
+			t.removeCol(c1);
+		});
+		model.setCell(id, r0, c0, 'aXb');
+		const own = encodeDoc(doc);
+		doc.destroy();
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: input.seq === 7 ? own : base
+		}));
+		openView(get, 7, 6);
+		container?.classList.add('hist-prev');
+		await expect.poll(() => container?.querySelectorAll('.tbl tr.r-add')).toHaveLength(1);
+		const rows = [...(container?.querySelectorAll('.tbl tr[data-row]') ?? [])];
+		expect(rows).toHaveLength(4);
+		for (const row of rows) expect(row.querySelectorAll(`.c-del[data-col="${c1}"]`)).toHaveLength(1);
+		expect(container?.querySelector(`.c-del[data-col="${c1}"] .txt`)?.textContent).toBe('gone'); // written back
+		const changed = container?.querySelectorAll<HTMLElement>('.tbl .c-chg') ?? [];
+		expect(changed).toHaveLength(1);
+		expect(changed[0]?.querySelector('ins.d-ins')?.textContent).toBe('X');
+		// Off: the version alone, the removed column not drawn.
+		const check = container?.querySelector<HTMLInputElement>('[data-hist-diff]') ?? null;
+		expect(check).not.toBeNull();
+		await userEvent.click(check!);
+		await expect.poll(() => container?.querySelector('[data-hist-legend]')).toBeNull();
+		expect(container?.querySelectorAll('.r-add, .r-del, .c-add, .c-del, .c-chg, ins.d-ins')).toHaveLength(0);
+		expect(container?.querySelectorAll(`.tbl [data-col="${c1}"]`)).toHaveLength(0);
+		expect(container?.querySelectorAll('.tbl tr[data-row]')).toHaveLength(4);
+	});
 });

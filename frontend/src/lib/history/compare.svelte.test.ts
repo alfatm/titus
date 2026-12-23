@@ -115,4 +115,60 @@ describe('compareModel', () => {
 		expect(compared.before.size).toBe(1); // the added and removed blocks hold no entry
 		compared.model.doc.destroy();
 	});
+
+	it('a changed table is compared cell by cell, its removed row written back with its text', () => {
+		// Catches: the removed row left out of the preview; the cell's HTML kept instead of its text.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		const [id = ''] = model.insert({}, [{ type: 'table', indent: 0 }]); // 3 × 2
+		const grid = model.block(id)?.table;
+		const [r0 = '', r1 = '', r2 = ''] = grid?.rows.map((r) => r.id) ?? [];
+		const [c0 = '', c1 = ''] = grid?.cols.map((c) => c.id) ?? [];
+		model.setCell(id, r0, c0, '<b>ab</b>');
+		model.setCell(id, r1, c0, 'x');
+		model.setCell(id, r1, c1, 'y');
+		const baseUpdate = encodeDoc(doc);
+		let added = '';
+		model.editTable(id, (t) => {
+			t.removeRow(r1);
+			added = t.addCol({});
+		});
+		model.setCell(id, r0, c0, '<b>aXb</b>');
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+
+		const compared = compareModel(versionUpdate, baseUpdate);
+		expect(compared.marks.get(id)).toBe('chg');
+		const diff = compared.tables.get(id);
+		expect(diff === undefined ? null : [...diff.rows]).toEqual([[r1, 'del']]);
+		expect(diff === undefined ? null : [...diff.cols]).toEqual([[added, 'add']]);
+		expect(diff === undefined ? null : [...diff.cells]).toEqual([[`${r0}:${c0}`, 'ab']]);
+		const shown = compared.model.block(id)?.table;
+		expect(shown?.rows.map((r) => r.id)).toEqual([r0, r1, r2]);
+		expect(shown?.rows[1]?.cells.map((c) => c.html)).toEqual(['x', 'y', '']);
+		expect(compared.tables.size).toBe(1);
+		compared.model.doc.destroy();
+	});
+
+	it('a table whose only change is its header toggle has no table diff, and an unchanged table none either', () => {
+		// Catches: an empty diff stored (marks drawn for nothing).
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		const [toggled = '', still = ''] = model.insert({}, [
+			{ type: 'table', indent: 0 },
+			{ type: 'table', indent: 0 }
+		]);
+		const baseUpdate = encodeDoc(doc);
+		model.editTable(toggled, (t) => t.setHeader({ hrow: true }));
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+
+		const compared = compareModel(versionUpdate, baseUpdate);
+		expect(compared.marks.get(toggled)).toBe('chg'); // the block still reads as changed
+		expect(compared.marks.has(still)).toBe(false);
+		expect(compared.tables.size).toBe(0);
+		compared.model.doc.destroy();
+	});
 });

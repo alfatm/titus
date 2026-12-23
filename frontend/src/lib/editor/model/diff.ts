@@ -1,7 +1,8 @@
 // What a version of a page changed against the one before it, block by block, by id (offidia's compare,
 // version-history.js:170-188, read the other way round: offidia compares with the page as it stands).
+// A table kept by a version is compared by its rows' and columns' ids (D-031).
 
-import type { BlockView } from './schema';
+import type { BlockView, TableView } from './schema';
 
 /** `add`: only in the later page (it added the block); `del`: only in the earlier one (it removed the block);
  * `chg`: in both, with different content. */
@@ -56,6 +57,49 @@ export function diffBlocks(after: readonly BlockView[], before: readonly BlockVi
 	}
 	beforeOnly(before.length);
 	return out;
+}
+
+/** What a version changed in a table it kept, by row and column ids. */
+export interface TableDiff {
+	/** Row id → `add` (only in the later table) or `del` (live in the earlier one, not in the later). */
+	rows: Map<string, 'add' | 'del'>;
+	/** Column id → the same, for columns. */
+	cols: Map<string, 'add' | 'del'>;
+	/** `${row}:${col}` → the earlier cell's stored HTML, for each cell whose row and column are live in both tables
+	 * and whose stored HTML differs. */
+	cells: Map<string, string>;
+}
+
+/** Each id of `after` missing from `before` as `add`, each of `before` missing from `after` as `del`. */
+function idMarks(after: readonly { id: string }[], before: readonly { id: string }[]): Map<string, 'add' | 'del'> {
+	const out = new Map<string, 'add' | 'del'>();
+	const was = new Set(before.map((entry) => entry.id));
+	const now = new Set(after.map((entry) => entry.id));
+	for (const id of now) if (!was.has(id)) out.set(id, 'add');
+	for (const id of was) if (!now.has(id)) out.set(id, 'del');
+	return out;
+}
+
+/** Compare a table with its earlier self by ids (D-031). Pure: no DOM. */
+export function diffTable(after: TableView, before: TableView): TableDiff {
+	const rows = idMarks(after.rows, before.rows);
+	const cols = idMarks(after.cols, before.cols);
+	const cells = new Map<string, string>();
+	const earlier = new Map(before.rows.map((row) => [row.id, new Map(row.cells.map((c) => [c.col, c.html]))]));
+	for (const row of after.rows) {
+		const was = earlier.get(row.id);
+		if (was === undefined) continue;
+		for (const cell of row.cells) {
+			const html = was.get(cell.col);
+			if (html !== undefined && html !== cell.html) cells.set(`${row.id}:${cell.col}`, html);
+		}
+	}
+	return { rows, cols, cells };
+}
+
+/** Whether `diff` marks nothing. */
+export function tableSame(diff: TableDiff): boolean {
+	return diff.rows.size === 0 && diff.cols.size === 0 && diff.cells.size === 0;
 }
 
 /** One run of a text compared with an earlier one: kept, inserted, or deleted. */

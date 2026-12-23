@@ -5,8 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { blockSig, diffBlocks, diffText } from './diff';
-import type { BlockView } from './schema';
+import { blockSig, diffBlocks, diffTable, diffText, tableSame } from './diff';
+import type { BlockView, TableView } from './schema';
 
 /** A paragraph block: `html` defaults to the id's upper case, so two blocks share content unless told. */
 function block(id: string, pos: string, extra: Partial<BlockView> = {}): BlockView {
@@ -134,5 +134,45 @@ describe('diffText', () => {
 			{ kind: 'ins', text: 'XYZ' },
 			{ kind: 'same', text: tail }
 		]);
+	});
+});
+/** A table view by hand: `rows` row ids by `cols` column ids, each cell's html `${row}${col}` unless `html` says. */
+function grid(rows: string[], cols: string[], html: Record<string, string> = {}): TableView {
+	return {
+		cols: cols.map((id) => ({ id })),
+		rows: rows.map((row) => ({
+			id: row,
+			cells: cols.map((col) => ({ col, html: html[`${row}:${col}`] ?? `${row}${col}` }))
+		}))
+	};
+}
+
+describe('diffTable', () => {
+	it('diffTable marks rows and columns by id and a cell only where both its row and column stay', () => {
+		// Catches: rows compared by index (r3 in r2's place would read as a changed row); a cell of an added column
+		// reported as changed; an unchanged cell reported.
+		const before = grid(['r1', 'r2'], ['c1', 'c2']);
+		const after = grid(['r1', 'r3'], ['c1', 'c2', 'c3'], { 'r1:c1': '<b>new</b>' });
+		const diff = diffTable(after, before);
+		expect([...diff.rows]).toEqual([
+			['r3', 'add'],
+			['r2', 'del']
+		]);
+		expect([...diff.cols]).toEqual([['c3', 'add']]);
+		expect([...diff.cells]).toEqual([['r1:c1', 'r1c1']]);
+		expect(tableSame(diff)).toBe(false);
+	});
+
+	it('diffTable of equal tables is tableSame, and a colour or width change alone marks no cell', () => {
+		// Catches: colours compared as cell content.
+		const before = grid(['r1', 'r2'], ['c1', 'c2']);
+		expect(tableSame(diffTable(grid(['r1', 'r2'], ['c1', 'c2']), before))).toBe(true);
+		const after = grid(['r1', 'r2'], ['c1', 'c2']);
+		after.hrow = true;
+		after.cols[0].width = 240;
+		after.cols[1].color = 'blue';
+		after.rows[0].color = 'red';
+		after.rows[1].cells[0].color = 'green_bg';
+		expect(tableSame(diffTable(after, before))).toBe(true);
 	});
 });
