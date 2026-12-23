@@ -4,6 +4,15 @@ A test's claim that it catches a mutation, written down instead of proved by a r
 `- <test file> › <test name>: <the mutation it should catch>`; a mutation run, when the owner orders one, works
 through this list and removes the lines it proves (or moves a survivor to TODO.md).
 
+- frontend/src/lib/editor/page-drop.browser.test.ts › inserts at the line as one undo step: insert at the end or omit structural undo.
+- frontend/src/lib/editor/page-drop.browser.test.ts › moves an existing page block with its subtree instead of duplicating it: insert a duplicate or leave the subtree behind.
+- frontend/src/lib/editor/page-drop.browser.test.ts › leaving the body hides the line and forgets the place: retain the old target outside the body.
+- frontend/src/lib/editor/page-drop.browser.test.ts › unregisters when the editor is unmounted: leave the destroyed editor registered.
+- frontend/src/lib/editor/page-drop.browser.test.ts › reparents after the last child before dropping the block: omit or misorder setPlace and drop, or choose the wrong parent or sibling.
+- frontend/src/lib/editor/page-drop.browser.test.ts › a refused place never drops the block: drop after a server refusal.
+- frontend/src/lib/editor/page-drop.browser.test.ts › the open page and its ancestor cannot target the body: omit the self or ancestor cycle guard.
+- frontend/src/lib/editor/page-drop.browser.test.ts › Escape clears the body target: leave the target or drop on cancellation.
+
 - frontend/src/lib/editor/block-drag.browser.test.ts › moves non-adjacent selected blocks in order and undo restores their selection: carry only the handled block, reorder heads, or omit the undo selection.
 - frontend/src/lib/editor/block-drag.browser.test.ts › moves only an uncovered block and its subtree and clears the selection: carry the unrelated selection or retain its paint.
 - frontend/src/lib/editor/block-drag.browser.test.ts › records no undo step for a contiguous selection dropped in place: write new positions for an in-place drop.

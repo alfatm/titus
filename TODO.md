@@ -3,6 +3,14 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
+- frontend/src/lib/shell/PageTree.svelte:554: the body line and target remain until the asynchronous re-parent answers; clearing at drag end would forget the place before the required server-first drop.
+- frontend/src/lib/editor/Gutter.svelte:82: body hit-testing follows the requested `.blocks` rectangle, so the page padding below the last block is not a drop target.
+- frontend/src/lib/shell/page-tree-drag.browser.test.ts:361: the menu-order expectation omits the existing “Add to favorites” row, so the required regression run fails independently of body dragging.
+- frontend/src/lib/shell/PageTree.svelte:554: re-parenting and the editor's undo are separate stores: undoing the page block does not undo its tree move, and a vanished editor or anchor after server acceptance leaves only the tree move.
+- frontend/src/lib/editor/page-drop.browser.test.ts:1: body-drop tests do not cover already-parented pages, pointercancel, overlapping requests, changed or removed anchors, and closed-toggle opening.
+- frontend/src/lib/editor/Gutter.svelte:101: moving an existing subtree to a deeper target can clamp descendants at the maximum indent, as the existing block-drag path does.
+- frontend/src/lib/shell/PageTree.svelte:554: unlike offidia, body drops neither transfer the old parent's page block nor synchronize sidebar sibling order with body order; the contract requests a last-child tree placement.
+
 - frontend/src/lib/editor/Gutter.svelte:379: sidebar drops wait for `targets()` before claiming the carried blocks; an overlapping move or edit during that wait may change what is finally sent.
 - frontend/src/lib/editor/Gutter.svelte:181: destroying the editor during a handle press does not detach its window listeners or clean up an active drag until a later pointer or Escape event.
 - frontend/src/lib/editor/block-drag.browser.test.ts:1: sidebar target rejection, missing/open targets, pointercancel, leaving a row and actual PageTree highlight styling are not covered by these drag tests.

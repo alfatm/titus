@@ -50,6 +50,7 @@
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
+	import { bodyDrop } from '#lib/editor/page-drop';
 	import { copyText } from '#lib/ui/clipboard';
 	import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
 	import { openFilterMenu } from '#lib/ui/menu-filter';
@@ -373,7 +374,7 @@
 		started: boolean;
 		x: number;
 		y: number;
-		target: DropTarget | null;
+		target: DropTarget | { body: true } | null;
 		line: DropLine | null;
 	}
 
@@ -383,6 +384,8 @@
 	/** The last move the server refused, standing under the head until the next drag starts. */
 	let moveFailed = $state(false);
 	let treeEl: HTMLDivElement | undefined = $state(undefined);
+	/** A pending body placement owns the seam until its server answer arrives. */
+	let bodyMovePending = false;
 
 	/** The row a press or a point stands on, this tree's own rows only by the caller's leave. */
 	function rowUnder(node: EventTarget | null): HTMLElement | null {
@@ -410,13 +413,13 @@
 		const current = drag;
 		if (current === null || !current.started) return false;
 		const target = current.target;
-		return target !== null && target.id === id && target.zone === 'in';
+		return target !== null && !('body' in target) && target.id === id && target.zone === 'in';
 	}
 
 	/** A left press on a row: the seed of a drag, which only a `DRAG_START_PX` move starts. The fold and
 	 * the actions keep their own clicks (offidia ds:5–19). */
 	function onTreePointerDown(event: PointerEvent): void {
-		if (event.button !== 0) return;
+		if (event.button !== 0 || bodyMovePending) return;
 		if (!(event.target instanceof Element)) return;
 		if (event.target.closest('.tw, .ta') !== null) return;
 		const grip = rowUnder(event.target);
@@ -464,7 +467,14 @@
 		current.line = null;
 		const hit = document.elementFromPoint(x, y);
 		const rowEl = rowUnder(hit);
-		if (rowEl === null || treeEl === undefined || !treeEl.contains(rowEl)) return;
+		const body = bodyDrop();
+		if (rowEl === null || treeEl === undefined || !treeEl.contains(rowEl)) {
+			if (body !== null && !subtreeIds(pages, current.id).has(body.pageId) && body.over(x, y, current.id)) {
+				current.target = { body: true };
+			} else body?.clear();
+			return;
+		}
+		body?.clear();
 		const id = rowEl.dataset.id;
 		if (id === undefined) return;
 		const allowed = canDropOn(pages, current.id, id);
@@ -487,10 +497,18 @@
 		window.removeEventListener('keydown', onDragKey, true);
 		const current = drag;
 		drag = null;
-		if (current === null || !current.started) return;
+		if (current === null || !current.started) {
+			bodyDrop()?.clear();
+			return;
+		}
 		dragEndedAt = Date.now();
 		document.body.classList.remove('block-dragging');
-		if (drop && current.target !== null) void movePage(current.id, current.target);
+		if (drop && current.target !== null && 'body' in current.target) {
+			void movePageToBody(current.id);
+		} else {
+			bodyDrop()?.clear();
+			if (drop && current.target !== null) void movePage(current.id, current.target as DropTarget);
+		}
 	}
 
 	function onDragUp(): void {
@@ -518,7 +536,7 @@
 	async function sendPlace(
 		id: string,
 		place: { parentId: string | null; afterId: string | null }
-	): Promise<void> {
+	): Promise<boolean> {
 		const input: PageSetPlaceInput = { id };
 		if (place.parentId !== null) input.parent_id = place.parentId;
 		if (place.afterId !== null) input.after_id = place.afterId;
@@ -528,10 +546,30 @@
 			console.warn('could not move a page', error);
 			moveFailed = true;
 			refreshTree();
-			return;
+			return false;
 		}
 		if (place.parentId !== null) folds.openAll([place.parentId]);
 		refreshTree();
+		return true;
+	}
+
+	/** Keep the seam's remembered place until the server accepts the re-parenting. */
+	async function movePageToBody(id: string): Promise<void> {
+		const body = bodyDrop();
+		if (body === null) return;
+		bodyMovePending = true;
+		try {
+			const dragged = pages.find((one) => one.id === id);
+			if (dragged === undefined || subtreeIds(pages, id).has(body.pageId)) return;
+			if ((dragged.parentId ?? null) !== body.pageId) {
+				const ok = await sendPlace(id, { parentId: body.pageId, afterId: lastChildId(pages, body.pageId) });
+				if (!ok) return;
+			}
+			if (bodyDrop() === body) body.drop(id);
+		} finally {
+			body.clear();
+			bodyMovePending = false;
+		}
 	}
 
 	/** The drag's drop (offidia `movePageTo`): `dropPlace` reads where the pointer left it, and
