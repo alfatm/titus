@@ -207,10 +207,9 @@ impl PagesServiceService for Pages {
             }
             Standing::Open => {}
         }
-        // The editor's title is one line: each control character becomes a space. Past the 500 characters the
-        // tree's copy shows, it is refused rather than cut.
-        let title =
-            input.title.map(|raw| raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>());
+        // The editor's title is one line: each run of control characters becomes one space, as in the tree's copy
+        // (D-014). Past the 500 characters the tree's copy shows, it is refused rather than cut.
+        let title = input.title.map(|raw| one_line(&raw));
         let long = title.as_ref().is_some_and(|title| title.chars().count() > model::title::TITLE_MAX_CHARS);
         if long {
             return Err(error_and_message(ErrorCode::title_too_long, "a title holds at most 500 characters")).narrow();
@@ -337,6 +336,23 @@ const BLOCK_COLORS: [&str; 18] = [
 
 /// The deepest a block stands, of the depths 0 to 8 the editor keeps.
 const BLOCK_MAX_INDENT: u8 = 8;
+
+/// `raw` with each run of control characters (a line break, `\r\n`, a tab) one space, as the tree's copy folds them.
+fn one_line(raw: &str) -> String {
+    let mut line = String::with_capacity(raw.len());
+    let mut in_break = false;
+    for c in raw.chars() {
+        let control = c.is_control();
+        if control && !in_break {
+            line.push(' ');
+        }
+        if !control {
+            line.push(c);
+        }
+        in_break = control;
+    }
+    line
+}
 
 /// `raw` trimmed as the editor trims (JavaScript's `trim`), the way [`model::icon::icon_copy`] trims an icon:
 /// the byte-order mark goes, U+0085 stays.

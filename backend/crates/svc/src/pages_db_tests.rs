@@ -1104,12 +1104,12 @@ async fn last_author(pool: &PgPool, page: PageId) -> erris::Result<uuid::Uuid> {
     erris::Result::Ok(author)
 }
 
-/// Bob sets the title `Plan\nB` and the icon `📄` of Ann's page: the answer already carries the copies — the
-/// newline a space — and one edit, Bob's, stands. An empty icon then removes it and leaves the title, and the same
+/// Bob sets the title `Plan\r\nB` and the icon `📄` of Ann's page: the answer already carries the copies — the
+/// line break one space — and one edit, Bob's, stands. An empty icon then removes it and leaves the title, and the same
 /// call again writes nothing.
 ///
 /// Mutation this catches: the tree's copy answered from before the edit; a newline kept in the title; a write
-/// stored for a header already standing.
+/// stored for a header already standing; a line break of two control characters written as two spaces.
 #[tokio::test]
 #[ignore = "database"]
 async fn header_set_writes_one_edit_and_answers_the_new_copies() -> erris::Result<()> {
@@ -1125,7 +1125,7 @@ async fn header_set_writes_one_edit_and_answers_the_new_copies() -> erris::Resul
     let sign_in = Some(bob_token.as_str());
 
     let (_, answer) = be::ok!(
-        call(&state, path, sign_in, json!({"id": id, "title": "Plan\nB", "icon": "📄"})).await,
+        call(&state, path, sign_in, json!({"id": id, "title": "Plan\r\nB", "icon": "📄"})).await,
         "the header answers",
     )?;
     let set = be::ok!(data_of(&answer), "and the page")?;
@@ -1137,7 +1137,7 @@ async fn header_set_writes_one_edit_and_answers_the_new_copies() -> erris::Resul
     let updates = be::ok!(state.rooms.journal().load(page.id).await, "the journal holds the edit")?;
     let replayed = collab::state_at(page.id, &updates)?;
     let (held, _) = read_back(&replayed)?;
-    be::eq!(held.as_str(), "Plan B", "the document holds the newline as a space")?;
+    be::eq!(held.as_str(), "Plan B", "the document holds the line break as one space")?;
 
     let (_, answer) =
         be::ok!(call(&state, path, sign_in, json!({"id": id, "icon": ""})).await, "the icon's removal answers")?;

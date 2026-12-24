@@ -50,7 +50,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/blocks/create")
         @throws(codes: ["not_found", "page_trashed", "blocks_too_large", "block_invalid"])
 
-    "Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each control character of `title` becomes a space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones."
+    "Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones."
     setHeader(input: PageHeaderSetInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/header/set")
