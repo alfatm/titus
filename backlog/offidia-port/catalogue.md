@@ -345,7 +345,7 @@ all: uploads for images and files, and bulk creation of pages with their content
 | Theme | theme.js (whole, 41) | System / light / dark, Ctrl+Shift+L (Ctrl+Alt+L alternative), menu. | none | present: light/dark and the shortcut; system is the default until chosen, by design | yes (done) |
 | Keyboard shortcuts page | shortcuts.js:1-90 | Ctrl+Shift+/ dialog listing navigation, block, text, table, database and AI shortcuts, with IME/Edge alternatives. | none | missing [unlisted] | yes |
 | Document settings menu | ui-more-menu.js:127-166, shortcuts.js:95-105 | Rename, icon, members, theme, shortcuts, language, date format, AI provider, check for updates, privacy policy, Mermaid online renderer, new document, download a copy, split, export, import, connect. | yes for workspace-level items | missing | partly: new document, download a copy, split, connect, updates and the privacy-policy link are n/a (note 6; the policy is offidia's own) |
-| Start page | ui-page-menu.js ("Set as start page"), ai-agent-more.js:383+ | The page opened at start (`doc.home`). | yes: a workspace setting | missing (home asks to pick a page) | yes |
+| Start page | ui-page-menu.js ("Set as start page"), ai-agent-more.js:383+ | The page opened at start (`doc.home`). | none | not planned: `/` opens the member's latest Recent page (D-033) | no: a start page set by one member would change it for everyone in a shared workspace |
 | Trash retention setting | trash.js:1-11 | Days before trashed pages are purged. | — | — | n/a: D-002 |
 
 ## 19. App update (`app-update.js`, 400 lines)
