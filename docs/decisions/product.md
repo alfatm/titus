@@ -327,7 +327,7 @@ copy's first edit stand together, or nothing does.
 | Which pages | the page and every page under it that stands; a page in the trash, and everything under it, stays out |
 | Title | the top copy takes the title the member's browser sends, "<title> (copy)" in their language; the pages under it keep theirs |
 | Content | each page as it read at its last stored edit: title, icon and every block not deleted, with its fields, text and order; new block ids |
-| Links | a sub-page block or a mention naming a page of the copied set names its copy; every other link stays as it was |
+| Links | a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page — a block mention, or the address *Copy link to block* gives — names that block's copy; every other link stays as it was: one outside the set, one to a block the copy leaves behind |
 | Pictures and files | the same assets, named again (D-025): nothing is stored twice |
 | History | its own, starting with one edit by the member who duplicated |
 | Creator | the member who duplicated, at that moment (D-012) |
@@ -341,8 +341,10 @@ edit is written in that transaction rather than through a room, which D-008 keep
 no room can hold a page before its row commits: a connection to a page the tree does not hold is refused, so the
 transaction is the new page's only writer. A fresh history tells what happened — a member made a new page —
 where a copied one would list edits by people who never touched the copy. Links within the set are re-pointed
-so the copy stands on its own: a sub-page block of the copy opens the copy's sub-page. The cost: the documents
-are read one after another before the transaction, so a large subtree takes seconds while the member waits; the
+so the copy stands on its own: a sub-page block of the copy opens the copy's sub-page, and a link to one of its
+blocks jumps within the copy. The cost: the documents are read one after another before the transaction, so a large
+subtree takes seconds while the member waits; every document is read before any copy is built, so that each
+block's new id is known to the links that name it, and they are held in memory until the copies are written; the
 tree is read then too, so a page moved or put in the trash in those seconds is copied as it stood at the read,
 and a page added then is left out; typing stored after a page was read is not in its copy; a top title past
 500 characters is cut to the tree's copy before "(copy)"; the tree stays locked while the copies are written,
