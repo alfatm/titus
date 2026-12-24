@@ -133,7 +133,7 @@ const PAGE: Uuid = Uuid::from_u128(0x9a9e);
 
 /// `state`'s own block map as the service builds it: [`fresh_block_ids`] under [`PAGE`].
 fn own_ids(state: &[u8]) -> erris::Result<HashMap<Uuid, HashMap<String, String>>> {
-    Ok(HashMap::from([(PAGE, fresh_block_ids(state)?)]))
+    Ok(HashMap::from([(PAGE, fresh_block_ids(state)?.ids)]))
 }
 
 fn no_remap() -> HashMap<Uuid, Uuid> {
@@ -549,12 +549,14 @@ fn the_copy_takes_its_block_ids_from_the_map() -> erris::Result<()> {
 
 /// Every live block gets one fresh id of its own; a deleted block and a root entry that is no map get none.
 ///
-/// Catches: a deleted block given an id; an id shared between blocks or kept from the original.
+/// Catches: a deleted block given an id; an id shared between blocks or kept from the original; a deleted block's
+/// text counted (a copy within the limit refused early).
 #[test]
 fn fresh_block_ids_names_every_live_block_once() -> erris::Result<()> {
     let state = written(|txn, _page, blocks| {
         let para = blocks.insert(txn, "p", MapPrelim::default());
         para.insert(txn, "type", "p");
+        para.insert(txn, "html", TextPrelim::new("héllo"));
         let divider = blocks.insert(txn, "d", MapPrelim::default());
         divider.insert(txn, "type", "divider");
         let table = blocks.insert(txn, "t", MapPrelim::default());
@@ -563,10 +565,13 @@ fn fresh_block_ids_names_every_live_block_once() -> erris::Result<()> {
         rows.insert(txn, "r1", MapPrelim::default());
         let gone = blocks.insert(txn, "g", MapPrelim::default());
         gone.insert(txn, "deleted", true);
+        gone.insert(txn, "html", TextPrelim::new("left behind"));
         blocks.insert(txn, "s", "not a block");
     });
 
-    let ids = fresh_block_ids(&state)?;
+    let fresh = fresh_block_ids(&state)?;
+    be::eq!(fresh.text_bytes, "héllo".len(), "the live text in bytes, the deleted block's left out")?;
+    let ids = fresh.ids;
     let keys: HashSet<&str> = ids.keys().map(String::as_str).collect();
     be::eq!(&keys, &HashSet::from(["p", "d", "t"]), "the three live blocks, no other")?;
     let distinct: HashSet<&String> = ids.values().collect();

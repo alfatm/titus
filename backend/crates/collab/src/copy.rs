@@ -3,7 +3,7 @@
 //! blocks of the copied set re-pointed at their copies. Deleted blocks and the history stay behind.
 
 use erris::prelude::*;
-use model::link::{Target, anchors, attribute, target_of};
+use model::link::{Target, anchors, attribute, attribute_range, target_of};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use yrs::updates::decoder::Decode;
@@ -35,7 +35,7 @@ pub struct CopySpec<'a> {
     pub remap: &'a HashMap<Uuid, Uuid>,
     /// The original page this document is: its own live blocks take their ids from `blocks[page]`.
     pub page: Uuid,
-    /// Every page of the copied set: its original id → [`fresh_block_ids`] of its document.
+    /// Every page of the copied set: its original id → the ids [`fresh_block_ids`] drew for its document.
     pub blocks: &'a HashMap<Uuid, HashMap<String, String>>,
 }
 
@@ -66,14 +66,25 @@ const HTML: &str = "html";
 /// A sub-page block's field naming the page it opens.
 const SUB_PAGE: &str = "page";
 
-/// The ids a copy gives the live blocks of the document `source` (a whole state as one Yjs v1 update): each live
-/// block's key → a fresh `Uuid::new_v4` id. A block is live as `copy_update` reads it: a map not marked deleted.
-/// Refuses as `copy_update` does a state that does not decode, does not apply, or is left waiting for updates.
-pub fn fresh_block_ids(source: &[u8]) -> erris::Result<HashMap<String, String>> {
+/// What a copy needs to know of an original before any copy is built.
+#[derive(Debug)]
+pub struct FreshIds {
+    /// Each live block's key → the fresh `Uuid::new_v4` id its copy takes.
+    pub ids: HashMap<String, String>,
+    /// The bytes of the live blocks' text: the copy's update holds at least these, so a set whose sum passes the
+    /// limit can be refused before the rest of it is read.
+    pub text_bytes: usize,
+}
+
+/// The ids a copy gives the live blocks of the document `source` (a whole state as one Yjs v1 update), and the size
+/// of their text. A block is live as `copy_update` reads it: a map not marked deleted. Refuses as `copy_update` does
+/// a state that does not decode, does not apply, or is left waiting for updates.
+pub fn fresh_block_ids(source: &[u8]) -> erris::Result<FreshIds> {
     let original = load_original(source)?;
     let blocks = original.get_or_insert_map(BLOCKS);
     let read = original.transact();
     let mut ids = HashMap::new();
+    let mut text_bytes = 0usize;
     for (id, value) in blocks.iter(&read) {
         let block = match value {
             Out::YMap(block) => block,
@@ -82,9 +93,12 @@ pub fn fresh_block_ids(source: &[u8]) -> erris::Result<HashMap<String, String>> 
         if is_deleted(&block, &read) {
             continue;
         }
+        if let Some(Out::YText(text)) = block.get(&read, HTML) {
+            text_bytes = text_bytes.saturating_add(text.get_string(&read).len());
+        }
         ids.insert(id.to_owned(), Uuid::new_v4().to_string());
     }
-    Ok(ids)
+    Ok(FreshIds { ids, text_bytes })
 }
 
 /// The original document `source`, whole, or nothing: the same refusals as `append_update`.
@@ -350,14 +364,11 @@ fn remap_tag(tag: &str, spec: &CopySpec<'_>) -> Option<String> {
 /// `tag` with the value of its attribute `name` (as [`attribute`] reads it) replaced by `value`; `tag` as it is
 /// when it holds no such attribute.
 fn with_value(tag: &str, name: &str, value: &str) -> String {
-    let Some(held) = attribute(tag, name) else {
+    let Some(held) = attribute_range(tag, name) else {
         return tag.to_owned();
     };
-    // `attribute` answers a slice of `tag`: its offset is the distance between the two starts.
-    let start = held.as_ptr().addr().checked_sub(tag.as_ptr().addr());
-    let end = start.and_then(|start| start.checked_add(held.len()));
-    let head = start.and_then(|start| tag.get(..start));
-    let tail = end.and_then(|end| tag.get(end..));
+    let head = tag.get(..held.start);
+    let tail = tag.get(held.end..);
     match (head, tail) {
         (Some(head), Some(tail)) => format!("{head}{value}{tail}"),
         _ => tag.to_owned(),

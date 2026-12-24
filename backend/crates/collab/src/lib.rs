@@ -48,7 +48,7 @@ mod wire;
 mod wire_tests;
 
 pub use append::{Append, Field, NewBlock, NewCell, NewColumn, NewRow, NewTable, append_update};
-pub use copy::{Copied, CopySpec, copy_update, fresh_block_ids};
+pub use copy::{Copied, CopySpec, FreshIds, copy_update, fresh_block_ids};
 pub use header::{Header, header_update};
 pub use replay::state_at;
 pub use revert::revert_update;

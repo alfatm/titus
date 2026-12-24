@@ -64,21 +64,27 @@ pub(crate) async fn copy_page_within<J: Journal>(
     let top = PageId(*remap.get(&original.0).ok_or_report("the subtree does not list the page copied")?);
 
     // 4. Every original read, before anything is built: a page may link to a block of a page copied after it, so
-    // every block's new id is drawn before any copy is built.
+    // every block's new id is drawn before any copy is built. A set whose text alone passes the byte limit is
+    // refused as soon as it does, the rest of it unread.
     let mut states: Vec<(PageId, Vec<u8>)> = Vec::with_capacity(originals.len());
     let mut blocks: HashMap<Uuid, HashMap<String, String>> = HashMap::with_capacity(originals.len());
+    let mut text_bytes: usize = 0;
     for page in &originals {
         let id = page.id;
         let updates = journal.load(id).await?;
         let read = tokio::task::spawn_blocking(move || {
             let state = collab::state_at(id, &updates)?;
-            let ids = collab::fresh_block_ids(&state)?;
-            erris::Result::Ok((state, ids))
+            let fresh = collab::fresh_block_ids(&state)?;
+            erris::Result::Ok((state, fresh))
         })
         .await
         .wrap_report(format_args!("page {id}: the reading of its document did not finish"))?;
-        let (state, ids) = read?;
-        blocks.insert(id.0, ids);
+        let (state, fresh) = read?;
+        text_bytes = text_bytes.saturating_add(fresh.text_bytes);
+        if text_bytes > limits.bytes {
+            return Err(CopyTooLarge.into());
+        }
+        blocks.insert(id.0, fresh.ids);
         states.push((id, state));
     }
     let blocks = Arc::new(blocks);
