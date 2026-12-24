@@ -6,6 +6,7 @@
 import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 import { highlightCode } from './code-highlight';
 import { decorateMentions, decoratedMentionsHtml } from './mention-chip';
+import type { BlockLookup } from './mention-chip';
 import type { PageModel } from './model/page';
 import { sanitizeInline } from './model/sanitize';
 import { CAPTIONED, TEXT_TYPES } from './model/schema';
@@ -64,7 +65,12 @@ export class TextSync {
 
 	constructor(
 		private readonly target: TextTarget,
-		private readonly opts: { readonly: boolean; pages: () => MentionPage[] | undefined }
+		private readonly opts: {
+			readonly: boolean;
+			pages: () => MentionPage[] | undefined;
+			/** Where a block chip's block lands (`PageOps.block`); absent: every block chip keeps its stored label. */
+			blocks?: BlockLookup;
+		}
 	) {}
 
 	/** The caret as a model offset: code counts each newline as the character it is stored as. */
@@ -127,7 +133,8 @@ export class TextSync {
 		const stored = decoratedMentionsHtml(
 			sanitizeInline(v.kind === 'rich' ? v.html : ''),
 			this.opts.pages(),
-			!this.opts.readonly
+			!this.opts.readonly,
+			this.opts.blocks
 		);
 		if (shown === stored) return false;
 		this.sync(node);
@@ -172,9 +179,9 @@ export class TextSync {
 		}
 	}
 
-	/** The page mention chips in this editable, painted to their pages' current look (`mention-chip.ts`): display
-	 * only — the sanitiser strips everything it writes on store. */
+	/** The mention chips in this editable, painted to their pages' and blocks' current look (`mention-chip.ts`):
+	 * display only — the sanitiser strips everything it writes on store. */
 	paint(node: HTMLElement): void {
-		decorateMentions(node, this.opts.pages(), !this.opts.readonly);
+		decorateMentions(node, this.opts.pages(), !this.opts.readonly, this.opts.blocks);
 	}
 }

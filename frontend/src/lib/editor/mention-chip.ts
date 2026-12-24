@@ -9,12 +9,17 @@
 // `mentionPageIcon`, page-icons.js:122) — the document holds no drawn copy of either. The caret cannot
 // stand inside the chip: in an editable it is `contenteditable="false"`, one unit.
 //
-// A block mention (`<a href="#p/P/b/B" data-page="P" data-block="B">`, D-034) is a chip of its own: it keeps its
-// stored label, wears offidia's `↗` and reads as missing when the tree no longer holds its page.
+// A block mention (`<a href="#p/P/b/B" data-page="P" data-block="B">`, D-034) is a chip of its own: it wears
+// offidia's `↗`, shows its block's current text once the server's index has answered for it (its stored label until
+// then), and reads as missing when the block is gone or in the trash, or the tree no longer holds its page.
 
 import * as m from '#lib/paraglide/messages.js';
 import { iconSvg, parseIcon } from '#lib/ui/page-icon';
-import type { MentionPage } from './page-ops';
+import { labelOf } from './block-mention';
+import type { BlockLanding, MentionPage } from './page-ops';
+
+/** Where a block chip's block lands, as `PageOps.block` answers; undefined before an answer. */
+export type BlockLookup = (pageId: string, blockId: string) => BlockLanding | undefined;
 
 /** The icons already drawn, name → the `url(…)` the inline `--mention-icon` carries (stroke `#000`:
  * the mask takes the shape, CSS paints the colour). The cache keeps the decoration honest: once an
@@ -56,18 +61,30 @@ function undrawIcon(chip: HTMLElement): void {
 	chip.style.removeProperty('--mention-icon-color');
 }
 
-/** offidia's `decorateBlockMention` (ui-block-menu.js:89-97), as far as the tree tells: the classes `mention` and
- * `blockref`; `missing` when `pages` is known and lacks the chip's page (its stored text stays), its `title`
- * `m.block_mention_missing()`, else `m.block_mention_open({ title })` with the page's title; `contenteditable="false"`
- * when `edit`. The stored label stays as it is (LK2b shows the live one). `data-icon` is never set: the CSS draws
- * offidia's `↗`. */
-function decorateBlockMention(a: HTMLAnchorElement, pages: MentionPage[] | undefined, edit: boolean): void {
+/** offidia's `decorateBlockMention` (ui-block-menu.js:89-97): the classes `mention` and `blockref`; `missing` when
+ * `pages` is known and lacks the chip's page, or `blocks` answers `missing` (its text stays), its `title`
+ * `m.block_mention_missing()`, else `m.block_mention_open({ title })` with the page's title while the tree is known;
+ * `live` shows `labelOf` the block's current text (written only when it differs); `pending` or no answer keeps the
+ * text shown. `contenteditable="false"` when `edit`. `data-icon` is never set: the CSS draws offidia's `↗`. */
+function decorateBlockMention(
+	a: HTMLAnchorElement,
+	pages: MentionPage[] | undefined,
+	edit: boolean,
+	blocks: BlockLookup | undefined
+): void {
 	a.classList.add('mention', 'blockref');
-	if (pages !== undefined) {
-		const page = pages.find((one) => one.id === a.getAttribute('data-page')) ?? null;
-		a.classList.toggle('missing', page === null);
-		if (page === null) a.setAttribute('title', m.block_mention_missing());
-		else a.setAttribute('title', m.block_mention_open({ title: page.title === '' ? m.editor_ph_title() : page.title }));
+	const pageId = a.getAttribute('data-page') ?? '';
+	const landing = blocks?.(pageId, a.getAttribute('data-block') ?? '');
+	const page = pages === undefined ? undefined : (pages.find((one) => one.id === pageId) ?? null);
+	const missing = page === null || landing?.state === 'missing';
+	if (pages !== undefined || landing !== undefined) a.classList.toggle('missing', missing);
+	if (missing) a.setAttribute('title', m.block_mention_missing());
+	else if (page !== undefined && page !== null) {
+		a.setAttribute('title', m.block_mention_open({ title: page.title === '' ? m.editor_ph_title() : page.title }));
+	}
+	if (!missing && landing?.state === 'live') {
+		const label = labelOf(landing.text);
+		if (a.textContent !== label) a.textContent = label;
 	}
 	if (edit) a.setAttribute('contenteditable', 'false');
 }
@@ -76,17 +93,18 @@ function decorateBlockMention(a: HTMLAnchorElement, pages: MentionPage[] | undef
  * (`m.editor_ph_title()` while untitled), gets the class `mention`, the class `missing` when `pages` is
  * known and lacks the id (trashed or deleted; its stored text stays and its `title` attribute says
  * `m.mention_missing()`), and `contenteditable="false"` when `edit`. `pages` undefined: only the class
- * and contenteditable. A block mention (`data-block` set) gets `decorateBlockMention` instead, and nothing of
- * the page chip's look. */
+ * and contenteditable. A block mention (`data-block` set) gets `decorateBlockMention` instead, read through
+ * `blocks` (`PageOps.block`; absent: the stored label), and nothing of the page chip's look. */
 export function decorateMentions(
 	root: HTMLElement,
 	pages: MentionPage[] | undefined,
-	edit: boolean
+	edit: boolean,
+	blocks?: BlockLookup
 ): void {
 	const byId = pages === undefined ? null : new Map(pages.map((page) => [page.id, page] as const));
 	for (const a of root.querySelectorAll<HTMLAnchorElement>('a[data-page]')) {
 		if (a.hasAttribute('data-block')) {
-			decorateBlockMention(a, pages, edit);
+			decorateBlockMention(a, pages, edit, blocks);
 			continue;
 		}
 		a.classList.add('mention');
@@ -120,18 +138,20 @@ let inert: Document | undefined;
 /** What `decorateMentions` would make of the stored `html`: the exact form the DOM shows once
  * `decorateMentions` has run over it. `Block.svelte` compares against this, so a block holding a chip
  * does not look different from the model every keystroke and re-render under the caret (the decoration
- * adds attributes and, when the page was renamed, the current title in place of the stored one — all of
- * it display-only). `html` must already be the stored (sanitised) string. */
+ * adds attributes and, when the page was renamed, the current title in place of the stored one, or a block
+ * chip's current text read through the same `blocks` — all of it display-only). `html` must already be the stored
+ * (sanitised) string. */
 export function decoratedMentionsHtml(
 	html: string,
 	pages: MentionPage[] | undefined,
-	edit: boolean
+	edit: boolean,
+	blocks?: BlockLookup
 ): string {
 	if (!html.includes('data-page')) return html;
 	if (inert === undefined) inert = document.implementation.createHTMLDocument('');
 	const box = inert.createElement('div');
 	box.innerHTML = html;
-	decorateMentions(box, pages, edit);
+	decorateMentions(box, pages, edit, blocks);
 	// The same normalisation `verifyShown` runs over the DOM's own markup, so the two strings can be
 	// compared whole.
 	return box.innerHTML.replace(/\r\n?|\n/g, '<br>').replace(/\u200b/g, '');

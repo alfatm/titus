@@ -1,7 +1,8 @@
 /**
  * The Chromium project (see `vitest.config.ts`): block mentions over the real editor (D-034) — a pasted address of a
  * block becomes a chip in one undo step, in a block's text and in a table cell, never in code or a caption; the chip's
- * look; the plain click that opens its block and the middle click that opens a chip in a new tab. The harness is
+ * look, live from the block answers `PageOps.block` holds (a test fills them); the plain click that opens its block and
+ * the middle click that opens a chip in a new tab. The harness is
  * `mention.browser.test.ts`'s over `mentionOps`-backed editors; a clipboard event is a `ClipboardEvent` with its own
  * `DataTransfer`, dispatched on the focused editable as in `table-clip.browser.test.ts`. Each test names in a comment
  * the mutation it catches.
@@ -20,7 +21,7 @@ import { caretState, focusAt } from './editor-test-utils';
 import { PageModel } from './model/page';
 import type { NewBlock } from './model/schema';
 import { PageUndo } from './model/undo';
-import type { MentionPage, PageOps } from './page-ops';
+import type { BlockLanding, MentionPage, PageOps } from './page-ops';
 import { cellKey } from './table-cell';
 
 // A chip opens through `goto`; the spy stands in for the router.
@@ -39,14 +40,28 @@ const PAGES: MentionPage[] = [
 	{ id: P2, title: 'Elsewhere', icon: null, path: '' }
 ];
 
-/** A `PageOps` whose `pages()` answers `list`; the rest answers nothing. */
+/** The block answers `block` reads, keyed `<page>/<block>`; filled by a test, emptied after each. */
+const landings = new Map<string, BlockLanding>();
+/** The editor's `watchBlocks` subscribers. */
+const blockWatchers = new Set<() => void>();
+/** A changed block answer told to the editor, as the cache tells it after a call. */
+function fire(): void {
+	for (const cb of blockWatchers) cb();
+}
+
+/** A `PageOps` whose `pages()` answers `list` and `block` reads `landings`; the rest answers nothing. */
 function mentionOps(list: () => MentionPage[] | undefined): PageOps {
 	return {
 		targets: async () => [],
 		append: async () => ({ ok: true, count: 0 }),
 		createChild: async () => null,
 		pages: list,
-		watchPages: () => () => {}
+		watchPages: () => () => {},
+		block: (pageId, blockId) => landings.get(`${pageId}/${blockId}`),
+		watchBlocks: (cb) => {
+			blockWatchers.add(cb);
+			return () => blockWatchers.delete(cb);
+		}
 	};
 }
 
@@ -101,6 +116,7 @@ const chipHtml = (page: string, block: string, label: string): string =>
 afterEach(() => {
 	gotoStub.mockClear();
 	vi.restoreAllMocks();
+	landings.clear();
 	document.getSelection()?.removeAllRanges();
 	while (editors.length > 0) {
 		const e = editors.pop() as (typeof editors)[number];
@@ -267,5 +283,84 @@ describe('the block chip', () => {
 			[`/p/${PAGE}#b1`, '_blank', 'noopener']
 		]);
 		expect(gotoStub).not.toHaveBeenCalled();
+	});
+});
+
+describe('the chip as its block stands', () => {
+	it('a chip shows its block’s current text; rendering it stores nothing and re-renders nothing', async () => {
+		// Mutation caught: the label not live (the stored one kept, or not re-painted on a changed answer); the
+		// decoration compared raw — the stored label against the live one shown — so an editable re-renders under the
+		// caret whenever it is checked: a cell re-read when another cell of its table changes, the chip node replaced.
+		landings.set(`${P2}/c`, { state: 'live', text: '  New   text ' });
+		const h = await pageOf([
+			{ type: 'p', html: `Before ${chipHtml(P2, 'b1', 'Old')} after`, indent: 0 },
+			{
+				type: 'table',
+				indent: 0,
+				table: { cols: [{}, {}], rows: [{ cells: [{ html: chipHtml(P2, 'c', 'Old') }, { html: 'z' }] }] }
+			}
+		]);
+		const [a, t] = h.ids;
+		const chip = h.txt(a).querySelector<HTMLElement>('a[data-block]') as HTMLElement;
+		expect(chip.textContent).toBe('Old'); // no answer yet: the stored label
+		landings.set(`${P2}/b1`, { state: 'live', text: 'New text' });
+		fire();
+		await expect.poll(() => chip.textContent).toBe('New text');
+		expect(h.model.block(a)?.html).toBe(`Before ${chipHtml(P2, 'b1', 'Old')} after`);
+		// typing elsewhere in the block: the chip node stays, the caret after the typed character
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(a), 'Before '.length);
+		await user.keyboard('x');
+		await expect.poll(() => h.model.block(a)?.html).toBe(`Before x${chipHtml(P2, 'b1', 'New text')} after`);
+		expect(h.txt(a).contains(chip)).toBe(true);
+		expect(caretState()).toEqual([a, 'Before x'.length]);
+		// a cell: its chip live, the model untouched; typing in the other cell re-renders nothing in this one
+		const table = h.model.block(t)?.table;
+		if (table === undefined) throw new Error('no table');
+		const [row, c0, c1] = [table.rows[0].id, table.cols[0].id, table.cols[1].id];
+		const cellOf = (col: string): HTMLElement =>
+			h.container.querySelector<HTMLElement>(`[data-edit="${cellKey(t, row, col)}"]`) as HTMLElement;
+		const cellChip = cellOf(c0).querySelector<HTMLElement>('a[data-block]') as HTMLElement;
+		expect(cellChip.textContent).toBe('New text');
+		await focusAt(user, cellOf(c1), 1);
+		await user.keyboard('y');
+		await expect.poll(() => h.model.cell(t, row, c1)).toBe('zy');
+		expect(h.model.cell(t, row, c0)).toBe(chipHtml(P2, 'c', 'Old'));
+		expect(cellOf(c0).contains(cellChip)).toBe(true);
+	});
+
+	it('a gone block reads as missing, a pending one keeps its stored label', async () => {
+		// Mutation caught: pending drawn missing (or given an empty live label); a gone block drawn live; a missing
+		// chip's text replaced.
+		landings.set(`${P2}/g`, { state: 'missing', text: '' });
+		landings.set(`${P2}/p`, { state: 'pending', text: '' });
+		const h = await pageOf([
+			{ type: 'p', html: `${chipHtml(P2, 'g', 'Gone one')} ${chipHtml(P2, 'p', 'Stored')}`, indent: 0 }
+		]);
+		const [a] = h.ids;
+		const [gone, pending] = Array.from(h.txt(a).querySelectorAll<HTMLElement>('a[data-block]'));
+		await expect.poll(() => gone.classList.contains('missing')).toBe(true);
+		expect(gone.getAttribute('title')).toBe(m.block_mention_missing());
+		expect(gone.textContent).toBe('Gone one');
+		expect(pending.classList.contains('missing')).toBe(false);
+		expect(pending.getAttribute('title')).toBe(m.block_mention_open({ title: 'Elsewhere' }));
+		expect(pending.textContent).toBe('Stored');
+		// the block comes back: the chip is no longer missing
+		landings.set(`${P2}/g`, { state: 'live', text: 'Back' });
+		fire();
+		await expect.poll(() => gone.textContent).toBe('Back');
+		expect(gone.classList.contains('missing')).toBe(false);
+		expect(gone.getAttribute('title')).toBe(m.block_mention_open({ title: 'Elsewhere' }));
+	});
+
+	it('a paste labels another page’s block from a known answer', async () => {
+		// Mutation caught: the cache not read at paste (the fallback stored); its text stored unfolded.
+		landings.set(`${P2}/x`, { state: 'live', text: '  Far   away ' });
+		const h = await pageOf([{ type: 'p', html: '', indent: 0 }]);
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(a), 0);
+		expect(paste(h.txt(a), `#p/${P2}/b/x`).defaultPrevented).toBe(true);
+		await expect.poll(() => h.model.block(a)?.html).toBe(`${chipHtml(P2, 'x', 'Far away')} `);
 	});
 });

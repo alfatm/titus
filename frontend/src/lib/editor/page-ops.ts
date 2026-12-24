@@ -29,6 +29,15 @@ export interface MentionPage {
 	path: string;
 }
 
+/** Where a block reference lands, as a block chip draws it (D-034). */
+export interface BlockLanding {
+	/** `live`: the block stands (or a move took it, and it stands there); `missing`: gone, or in the trash; `pending`:
+	 * the index has not read it yet — drawn as live, with the stored label. */
+	state: 'live' | 'missing' | 'pending';
+	/** The block's text where it stands (a page block: its page's title), at most 200 characters; '' unless live. */
+	text: string;
+}
+
 /** What the editor asks of the pages around the open one (the live page answers; an editor without it offers no
  * move between pages). */
 export interface PageOps {
@@ -45,4 +54,10 @@ export interface PageOps {
 	pages(): MentionPage[] | undefined;
 	/** Call `cb` whenever the tree query's cached answer changes; answers the unsubscribe. */
 	watchPages(cb: () => void): () => void;
+	/** Where block `blockId` of page `pageId` lands, from this page's cache of `resolveBlocks` answers; undefined
+	 * before the first answer — asking queues it for the next call. Synchronous. An editor given none draws every
+	 * block chip with its stored label. */
+	block?(pageId: string, blockId: string): BlockLanding | undefined;
+	/** Call `cb` whenever an answer `block` reads changed; answers the unsubscribe. */
+	watchBlocks?(cb: () => void): () => void;
 }

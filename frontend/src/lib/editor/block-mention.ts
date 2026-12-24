@@ -3,7 +3,8 @@
 //
 // The address is the clipboard's whole plain text: *Copy link to block*'s `<origin>/p/P#B` of this very origin, or
 // the stored form `#p/P/b/B`; its page must stand in the tree. The label is the block's text when the block is on
-// the open page, else the fallback (the chip's live look comes with the server's answer, `mention-chip.ts`).
+// the open page, else its text as the server's index last answered (`PageOps.block`), else the fallback; the chip shows
+// the live text as soon as an answer comes (`mention-chip.ts`).
 
 import * as m from '#lib/paraglide/messages.js';
 import { editKey, rangeOf, textStep } from './assist';
@@ -49,8 +50,9 @@ function offsetIn(el: HTMLElement, node: Node, offset: number): number {
  * event, and one `textStep` anchored at the selection's start deletes the selection and puts the chip and one space
  * there; the caret after the space (`nav.focus(editKey(ctx), start + label.length + 1)`). The label: the open page's
  * own block (`ref.pageId === ctx.nav.pageId` and `ctx.model.block(ref.blockId)` stands) → `blockLabel`; else
- * `m.block_mention_fallback()` (LK2b: a cached answer first). True when it took the paste; false leaves the event
- * untouched. */
+ * another page's block whose cached answer (`ctx.nav.ops?.block`) is `live` → `labelOf` its text; else
+ * `m.block_mention_fallback()` — asking queues the answer, so the chip turns live soon after. True when it took the
+ * paste; false leaves the event untouched. */
 export function pasteBlockMention(ctx: AssistCtx, event: ClipboardEvent): boolean {
 	const { model, nav, el } = ctx;
 	const dt = event.clipboardData;
@@ -66,7 +68,13 @@ export function pasteBlockMention(ctx: AssistCtx, event: ClipboardEvent): boolea
 	const start = offsetIn(el, r.startContainer, r.startOffset);
 	const end = offsetIn(el, r.endContainer, r.endOffset);
 	const own = ref.pageId === nav.pageId ? model.block(ref.blockId) : undefined;
-	const label = own === undefined ? m.block_mention_fallback() : blockLabel(own, pages);
+	const known = own === undefined ? nav.ops?.block?.(ref.pageId, ref.blockId) : undefined;
+	const label =
+		own !== undefined
+			? blockLabel(own, pages)
+			: known?.state === 'live'
+				? labelOf(known.text)
+				: m.block_mention_fallback();
 	event.preventDefault();
 	const stepped = textStep(ctx, start, () => {
 		const cut = rangeOf(el, start, end);
