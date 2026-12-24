@@ -678,3 +678,41 @@ async fn an_indexed_page_is_found_by_its_words() -> erris::Result<()> {
     be::sure!(!block.snippet.is_empty(), "with a snippet to show")?;
     Ok(())
 }
+
+/// A block that shows no text stands in the index with an empty body (D-034), and is never a hit.
+///
+/// Mutation this catches: an empty body counted a hit (a page of blank rows answered for any word, or its total
+/// counted); an empty row listed among a page's best blocks.
+#[tokio::test]
+#[ignore = "database"]
+async fn rows_without_text_are_never_hits() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+
+    let plain = PageId::generate();
+    tree_page(pool, plain, "Plain", None, false, author).await?;
+    mark_indexed(pool, plain, None).await?;
+    block(pool, plain, "a0", "a0", "").await?;
+    block(pool, plain, "a1", "a1", "").await?;
+    block(pool, plain, "a2", "a2", "alpha").await?;
+    let nothing = PageId::generate();
+    tree_page(pool, nothing, "Nothing", None, false, author).await?;
+    mark_indexed(pool, nothing, None).await?;
+    block(pool, nothing, "b0", "b0", "").await?;
+    block(pool, nothing, "b1", "b1", "").await?;
+
+    let ask = Ask { query: "alpha", ..Ask::default() };
+    let found = query::search(pool, &ask).await?;
+    be::eq!(found.total, 1, "one page holds the word")?;
+    let hit = first_page(&found)?;
+    be::eq!(hit.page.id, plain, "and it is the page whose block holds it")?;
+    let ids: Vec<&str> = hit.blocks.iter().map(|block| block.block_id.as_str()).collect();
+    be::eq!(ids.as_slice(), ["a2"], "its empty rows are none of its best blocks")?;
+
+    let ask = Ask { query: "zzz", ..Ask::default() };
+    let (ids, total) = search_ids(pool, &ask).await?;
+    be::sure!(ids.is_empty(), "a word nothing holds answers no page")?;
+    be::eq!(total, 0, "and counts none")?;
+    Ok(())
+}

@@ -34,7 +34,7 @@ const KNOWN_TYPES: [&str; 16] = [
 /// tagless HTML with `<br>` is text too, and `image`, whose kept `html` is its caption (D-026). `divider`
 /// and `page` keep an `html` out of sight (D-011), and `file` shows its `name` before the caption its own
 /// `html` holds.
-const TEXT_TYPES: [&str; 12] =
+pub(crate) const TEXT_TYPES: [&str; 12] =
     ["p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "image"];
 
 /// The plain text of the editor's inline HTML: the editor's `htmlToText`, ported.
@@ -49,7 +49,7 @@ pub fn html_to_text(html: &str) -> String {
     while !rest.is_empty() {
         let opens_tag = rest.get(..1) == Some("<");
         if opens_tag {
-            let end = tag_end(rest);
+            let end = model::link::tag_end(rest);
             let parts = rest.split_at_checked(end);
             let (tag, tail) = match parts {
                 Some(pair) => pair,
@@ -75,37 +75,6 @@ pub fn html_to_text(html: &str) -> String {
         }
     }
     out
-}
-
-/// The index after the tag that opens at the start of `tagged`: quoted attribute values are skipped whole,
-/// so a `>` inside an `href` does not end the tag; an unclosed tag runs to the end. The editor's `tagEnd`
-/// (`caret-map.ts`), ported.
-fn tag_end(tagged: &str) -> usize {
-    let bytes = tagged.as_bytes();
-    let mut quote: Option<u8> = None;
-    let mut j = 1;
-    while j < bytes.len() {
-        let at = bytes.get(j).copied();
-        let in_quote = quote.is_some();
-        if in_quote {
-            // Only the quote that opened this attribute value closes it: a `'` inside `"it's"` opens
-            // nothing and switches nothing.
-            let closes = quote.is_some_and(|opened| at == Some(opened));
-            if closes {
-                quote = None;
-            }
-        } else {
-            let opens = at == Some(b'"') || at == Some(b'\'');
-            let ends_tag = at == Some(b'>');
-            if opens {
-                quote = at;
-            } else if ends_tag {
-                return j.saturating_add(1);
-            }
-        }
-        j = j.saturating_add(1);
-    }
-    tagged.len()
 }
 
 /// Whether `tag` is a `<br>`: the name `<br` compared ASCII-case-insensitively, then a fourth character
@@ -266,13 +235,15 @@ pub fn document(updates: &[Vec<u8>]) -> erris::Result<Doc> {
     Ok(doc)
 }
 
-/// The text of every block a reader sees, sorted by `(pos, id)` — the page's own order.
+/// The text of every live block, sorted by `(pos, id)` — the page's own order — with an empty body for one that
+/// shows no text: the index must tell a block that stands from one that is gone (D-034); an empty body is never a
+/// hit.
 ///
 /// A block is what the editor's `view` shows: the plain text of its `html` for the types that show text —
 /// an `image`'s `html` is its caption (D-026) —, a `file`'s `name` and then its caption, a table's live cells,
-/// row by row, as one text (D-031), nothing for a deleted block or a type that hides its text. Control
-/// characters read as spaces (a `<br>`'s line break among them), the result is trimmed, and a block longer
-/// than [`BODY_MAX_CHARS`] keeps its first that many characters; what is left empty is no text at all.
+/// row by row, as one text (D-031), nothing for a type that hides its text; a deleted block, and a root entry that
+/// is no map, are no block at all. Control characters read as spaces (a `<br>`'s line break among them), the
+/// result is trimmed, and a block longer than [`BODY_MAX_CHARS`] keeps its first that many characters.
 pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of its
     // own and would deadlock beside a live one.
@@ -283,22 +254,13 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
         let Out::YMap(map) = value else {
             continue;
         };
-        let deleted = map.get(&txn, "deleted");
-        let marked = matches!(deleted, Some(Out::Any(Any::Bool(true))));
-        if marked {
+        if !is_live(&map, &txn) {
             continue;
         }
-        let kind = match map.get(&txn, "type") {
-            Some(Out::Any(Any::String(name))) if KNOWN_TYPES.contains(&name.as_ref()) => name.to_string(),
-            _other => "p".to_owned(),
-        };
+        let kind = block_kind(&map, &txn);
         let shows_html = TEXT_TYPES.contains(&kind.as_str());
         let shows_name = kind == "file";
         let shows_table = kind == "table";
-        // `divider` and `page`: their kept `html` is text out of sight (D-011).
-        if !shows_html && !shows_name && !shows_table {
-            continue;
-        }
         let raw = if shows_table {
             table_text(&map, &txn)
         } else if shows_name {
@@ -318,20 +280,19 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
             } else {
                 format!("{name} {caption}")
             }
-        } else {
+        } else if shows_html {
             // A text block's, and an image's caption (D-026): read from the same kept `html`.
-            let html = match map.get(&txn, "html") {
-                Some(Out::YText(text)) => text,
-                _other => continue,
-            };
-            html_to_text(html.get_string(&txn).as_str())
+            match map.get(&txn, "html") {
+                Some(Out::YText(text)) => html_to_text(text.get_string(&txn).as_str()),
+                _other => String::new(),
+            }
+        } else {
+            // `divider` and `page`: their kept `html` is text out of sight (D-011).
+            String::new()
         };
         let cleaned: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
         let trimmed = cleaned.trim();
         let body: String = trimmed.chars().take(BODY_MAX_CHARS).collect();
-        if body.is_empty() {
-            continue;
-        }
         let pos = match map.get(&txn, "pos") {
             Some(Out::Any(Any::String(pos))) => pos.to_string(),
             _other => String::new(),
@@ -340,6 +301,20 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     }
     found.sort_by(|a, b| (&a.pos, &a.id).cmp(&(&b.pos, &b.id)));
     found
+}
+
+/// Whether the block, row or column `map` stands: its `deleted` is not `true`, as the editor's `remove` marks it.
+pub(crate) fn is_live<T: ReadTxn>(map: &MapRef, txn: &T) -> bool {
+    let deleted = map.get(txn, "deleted");
+    !matches!(deleted, Some(Out::Any(Any::Bool(true))))
+}
+
+/// The block's type as the editor reads it: one of [`KNOWN_TYPES`], and `p` for an unknown one or none.
+pub(crate) fn block_kind<T: ReadTxn>(map: &MapRef, txn: &T) -> String {
+    match map.get(txn, "type") {
+        Some(Out::Any(Any::String(name))) if KNOWN_TYPES.contains(&name.as_ref()) => name.to_string(),
+        _other => "p".to_owned(),
+    }
 }
 
 /// A simple table's text as one block's (D-031): its live rows in `(pos, id)` order, in each its live columns'
@@ -375,11 +350,11 @@ fn table_text<T: ReadTxn>(table: &MapRef, txn: &T) -> String {
 
 /// The live entries of a table's `cols` or `rows` map, as `(id, map)` in `(pos, id)` order: entries that are maps and
 /// whose `deleted` is not `true`; a `pos` that is not a string reads as `""`.
-fn live_in_order<T: ReadTxn>(entries: &MapRef, txn: &T) -> Vec<(String, MapRef)> {
+pub(crate) fn live_in_order<T: ReadTxn>(entries: &MapRef, txn: &T) -> Vec<(String, MapRef)> {
     let mut found = Vec::new();
     for (id, value) in entries.iter(txn) {
         let Out::YMap(map) = value else { continue };
-        if matches!(map.get(txn, "deleted"), Some(Out::Any(Any::Bool(true)))) {
+        if !is_live(&map, txn) {
             continue;
         }
         let pos = match map.get(txn, "pos") {

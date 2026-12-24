@@ -1,0 +1,185 @@
+//! What a page links to, as the index keeps it (D-034): read from the same document as its text ([`crate::text`]),
+//! from what a reader sees of each live block — never a deleted block, a deleted row or column of a table, or the
+//! hidden text of a type that shows none.
+
+use crate::text;
+use model::link::{self, Target};
+use std::collections::BTreeSet;
+use uuid::Uuid;
+use yrs::{Any, Doc, GetString, Map, MapRef, Out, ReadTxn, Transact};
+
+/// The kind of a link, as `links.kind` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Kind {
+    Mention,
+    BlockMention,
+    Url,
+    PageBlock,
+    Asset,
+}
+
+impl Kind {
+    /// `mention` | `block_mention` | `url` | `page_block` | `asset`.
+    pub fn as_sql(self) -> &'static str {
+        match self {
+            Kind::Mention => "mention",
+            Kind::BlockMention => "block_mention",
+            Kind::Url => "url",
+            Kind::PageBlock => "page_block",
+            Kind::Asset => "asset",
+        }
+    }
+}
+
+/// One link of a page: the block it stands in, and the page (with maybe one of its blocks) or the file it names.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Link {
+    /// The key of the block the link stands in.
+    pub block: String,
+    pub kind: Kind,
+    /// The page named; `None` for an asset.
+    pub page: Option<Uuid>,
+    /// The block named: a block mention's, an address's `#<block>`; `None` otherwise.
+    pub target_block: Option<String>,
+    /// The file named, its 64 hex digits; only for `Kind::Asset`.
+    pub asset: Option<String>,
+}
+
+/// The prefix of an uploaded file's `src`, as the editor's `src.ts` writes it.
+const ASSET_PREFIX: &str = "asset:";
+
+/// The digits of an uploaded file's id: `src.ts`'s `ASSET_ID`, 64 lower-case hex digits.
+const ASSET_DIGITS: usize = 64;
+
+/// Every link of the live blocks of `doc`, each once, sorted (the derived order).
+pub fn links(doc: &Doc) -> Vec<Link> {
+    // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of its
+    // own and would deadlock beside a live one.
+    let root = doc.get_or_insert_map("blocks");
+    let txn = doc.transact();
+    let mut found: BTreeSet<Link> = BTreeSet::new();
+    for (key, value) in root.iter(&txn) {
+        let Out::YMap(map) = value else {
+            continue;
+        };
+        if !text::is_live(&map, &txn) {
+            continue;
+        }
+        let kind = text::block_kind(&map, &txn);
+        let reads_html = text::TEXT_TYPES.contains(&kind.as_str()) || kind == "file";
+        if reads_html {
+            let html = html_of(&map, "html", &txn);
+            anchors_into(key, &html, &mut found);
+        }
+        if kind == "table" {
+            for html in cells(&map, &txn) {
+                anchors_into(key, &html, &mut found);
+            }
+        }
+        if kind == "page" {
+            let named = page_named(&map, &txn);
+            if let Some(page) = named {
+                found.insert(Link {
+                    block: key.to_owned(),
+                    kind: Kind::PageBlock,
+                    page: Some(page),
+                    target_block: None,
+                    asset: None,
+                });
+            }
+        }
+        if kind == "image" || kind == "file" {
+            let uploaded = asset_named(&map, &txn);
+            if let Some(asset) = uploaded {
+                found.insert(Link {
+                    block: key.to_owned(),
+                    kind: Kind::Asset,
+                    page: None,
+                    target_block: None,
+                    asset: Some(asset),
+                });
+            }
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// The text under `field` of `map`, as stored; empty when it holds none.
+fn html_of<T: ReadTxn>(map: &MapRef, field: &str, txn: &T) -> String {
+    match map.get(txn, field) {
+        Some(Out::YText(text)) => text.get_string(txn),
+        _other => String::new(),
+    }
+}
+
+/// The stored HTML of every cell a table shows: its live rows × its live columns, as its text reads them.
+fn cells<T: ReadTxn>(table: &MapRef, txn: &T) -> Vec<String> {
+    let cols = match table.get(txn, "cols") {
+        Some(Out::YMap(cols)) => text::live_in_order(&cols, txn),
+        _other => return Vec::new(),
+    };
+    let rows = match table.get(txn, "rows") {
+        Some(Out::YMap(rows)) => text::live_in_order(&rows, txn),
+        _other => return Vec::new(),
+    };
+    let mut found = Vec::new();
+    for (_row_id, row) in rows {
+        let Some(Out::YMap(cells)) = row.get(txn, "cells") else {
+            continue;
+        };
+        for (col_id, _col) in &cols {
+            let cell = cells.get(txn, col_id.as_str());
+            if let Some(Out::YText(text)) = cell {
+                found.push(text.get_string(txn));
+            }
+        }
+    }
+    found
+}
+
+/// Every link the `<a …>` tags of `html` name, inserted as links of the block `block`.
+fn anchors_into(block: &str, html: &str, found: &mut BTreeSet<Link>) {
+    for range in link::anchors(html) {
+        let Some(tag) = html.get(range) else {
+            continue;
+        };
+        let target = link::attribute(tag, "href").and_then(link::target_of);
+        let Some(target) = target else {
+            continue;
+        };
+        let kind = match &target {
+            Target::Mention { .. } => Kind::Mention,
+            Target::BlockMention { .. } => Kind::BlockMention,
+            Target::Url { .. } => Kind::Url,
+        };
+        found.insert(Link {
+            block: block.to_owned(),
+            kind,
+            page: Some(target.page()),
+            target_block: target.block().map(str::to_owned),
+            asset: None,
+        });
+    }
+}
+
+/// The page a page block opens: its `page` field when it is a string that is a page id (the 36 bytes of the
+/// hyphenated form).
+fn page_named<T: ReadTxn>(map: &MapRef, txn: &T) -> Option<Uuid> {
+    let Some(Out::Any(Any::String(held))) = map.get(txn, "page") else {
+        return None;
+    };
+    if held.len() != 36 {
+        return None;
+    }
+    Uuid::try_parse(&held).ok()
+}
+
+/// The uploaded file a picture or a file shows: its `src` when it is `asset:` and exactly 64 lower-case hex digits.
+fn asset_named<T: ReadTxn>(map: &MapRef, txn: &T) -> Option<String> {
+    let Some(Out::Any(Any::String(src))) = map.get(txn, "src") else {
+        return None;
+    };
+    let digits = src.strip_prefix(ASSET_PREFIX)?;
+    let hex = digits.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
+    (digits.len() == ASSET_DIGITS && hex).then(|| digits.to_owned())
+}

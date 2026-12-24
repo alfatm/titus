@@ -161,7 +161,8 @@ fn reader_doc() -> Doc {
 }
 
 /// Mutation this catches: a deleted block indexed; the hidden `html` of a divider or a page indexed; an
-/// unknown type skipped; a control character (NUL) kept; the cap gone.
+/// unknown type skipped; a control character (NUL) kept; the cap gone; a live block that shows no text left out (a
+/// link to it would read as gone).
 #[test]
 fn blocks_hold_what_a_reader_sees() -> erris::Result<()> {
     let doc = reader_doc();
@@ -174,6 +175,9 @@ fn blocks_hold_what_a_reader_sees() -> erris::Result<()> {
         BlockText { id: "b-file".to_owned(), pos: "p4".to_owned(), body: "report.pdf".to_owned() },
         BlockText { id: "b-ctl".to_owned(), pos: "p5".to_owned(), body: "a b".to_owned() },
         BlockText { id: "b-long".to_owned(), pos: "p6".to_owned(), body: "я".repeat(BODY_MAX_CHARS) },
+        BlockText { id: "b-div".to_owned(), pos: "p8".to_owned(), body: String::new() },
+        BlockText { id: "b-page".to_owned(), pos: "p9".to_owned(), body: String::new() },
+        BlockText { id: "b-blank".to_owned(), pos: "pA".to_owned(), body: String::new() },
     ];
     be::eq!(found, wanted, "the blocks a reader sees, in `(pos, id)` order")?;
     Ok(())
@@ -209,6 +213,7 @@ fn a_pictures_caption_and_a_files_name_and_caption_are_text() -> erris::Result<(
         BlockText { id: "b-img".to_owned(), pos: "p0".to_owned(), body: "sea view".to_owned() },
         BlockText { id: "b-file-both".to_owned(), pos: "p1".to_owned(), body: "plan.pdf draft".to_owned() },
         BlockText { id: "b-file-bare".to_owned(), pos: "p2".to_owned(), body: "plan.pdf".to_owned() },
+        BlockText { id: "b-div".to_owned(), pos: "p3".to_owned(), body: String::new() },
     ];
     be::eq!(found, wanted, "the text a reader sees under a picture or a card")?;
     Ok(())
