@@ -141,6 +141,11 @@ pub fn anchors(html: &str) -> Vec<Range<usize>> {
 /// A name is looked for only outside quoted values, so text inside another attribute's value is never read as an
 /// attribute.
 pub fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    tag.get(attribute_range(tag, name)?)
+}
+
+/// The byte range in `tag` of the value [`attribute`] reads: where a rewrite puts another.
+pub fn attribute_range(tag: &str, name: &str) -> Option<Range<usize>> {
     let needle = format!("{name}=\"");
     let bytes = tag.as_bytes();
     let mut quote: Option<u8> = None;
@@ -157,9 +162,9 @@ pub fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
             let rest = tag.get(j..);
             let named = rest.is_some_and(|rest| rest.starts_with(&needle));
             if spaced && named {
-                let value = tag.get(j.saturating_add(needle.len())..)?;
-                let (value, _closed) = value.split_once('"')?;
-                return Some(value);
+                let start = j.saturating_add(needle.len());
+                let length = tag.get(start..)?.find('"')?;
+                return Some(start..start.saturating_add(length));
             }
             if at == Some(b'"') || at == Some(b'\'') {
                 quote = at;

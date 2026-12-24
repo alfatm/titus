@@ -63,17 +63,41 @@ pub(crate) async fn copy_page_within<J: Journal>(
     let remap = Arc::new(remap);
     let top = PageId(*remap.get(&original.0).ok_or_report("the subtree does not list the page copied")?);
 
-    // 4. Every copy's document, read and built before anything is written; any failure leaves no copy.
-    let mut copies: Vec<(PageId, collab::Copied)> = Vec::with_capacity(originals.len());
-    let mut bytes: usize = 0;
+    // 4. Every original read, before anything is built: a page may link to a block of a page copied after it, so
+    // every block's new id is drawn before any copy is built. A set whose text alone passes the byte limit is
+    // refused as soon as it does, the rest of it unread.
+    let mut states: Vec<(PageId, Vec<u8>)> = Vec::with_capacity(originals.len());
+    let mut blocks: HashMap<Uuid, HashMap<String, String>> = HashMap::with_capacity(originals.len());
+    let mut text_bytes: usize = 0;
     for page in &originals {
         let id = page.id;
         let updates = journal.load(id).await?;
+        let read = tokio::task::spawn_blocking(move || {
+            let state = collab::state_at(id, &updates)?;
+            let fresh = collab::fresh_block_ids(&state)?;
+            erris::Result::Ok((state, fresh))
+        })
+        .await
+        .wrap_report(format_args!("page {id}: the reading of its document did not finish"))?;
+        let (state, fresh) = read?;
+        text_bytes = text_bytes.saturating_add(fresh.text_bytes);
+        if text_bytes > limits.bytes {
+            return Err(CopyTooLarge.into());
+        }
+        blocks.insert(id.0, fresh.ids);
+        states.push((id, state));
+    }
+    let blocks = Arc::new(blocks);
+
+    // 5. Every copy's document built from that map, before anything is written; any failure leaves no copy.
+    let mut copies: Vec<(PageId, collab::Copied)> = Vec::with_capacity(states.len());
+    let mut bytes: usize = 0;
+    for (id, state) in states {
         let map = Arc::clone(&remap);
+        let ids = Arc::clone(&blocks);
         let given = if id == original { title.map(str::to_owned) } else { None };
         let built = tokio::task::spawn_blocking(move || {
-            let state = collab::state_at(id, &updates)?;
-            let spec = collab::CopySpec { title: given.as_deref(), remap: &map };
+            let spec = collab::CopySpec { title: given.as_deref(), remap: &map, page: id.0, blocks: &ids };
             collab::copy_update(&state, &spec)
         })
         .await
@@ -88,7 +112,7 @@ pub(crate) async fn copy_page_within<J: Journal>(
         copies.push((PageId(copy), copied));
     }
 
-    // 5. The copies below the top one, each under its parent's copy, in the subtree's order.
+    // 6. The copies below the top one, each under its parent's copy, in the subtree's order.
     let mut below: Vec<CopyBelow> = Vec::with_capacity(originals.len().saturating_sub(1));
     for page in &originals {
         if page.id == original {
@@ -101,7 +125,7 @@ pub(crate) async fn copy_page_within<J: Journal>(
         below.push(CopyBelow { id: PageId(copy), parent: PageId(parent), position: page.position.clone() });
     }
 
-    // 6. The rows and the first edits in one transaction: any `?` before the commit drops `tx`, which rolls
+    // 7. The rows and the first edits in one transaction: any `?` before the commit drops `tx`, which rolls
     // back, and no copy stands.
     let mut tx = pool.begin().await?;
     pages::copy::place_copies(&mut tx, by, original, top, &below).await?;
@@ -116,6 +140,6 @@ pub(crate) async fn copy_page_within<J: Journal>(
     }
     tx.commit().await?;
 
-    // 7. The top copy.
+    // 8. The top copy.
     Ok(top)
 }

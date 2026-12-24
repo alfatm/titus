@@ -1,10 +1,10 @@
 //! Unit tests for the document of a page's copy ([`copy_update`]): plain, no runtime. Every test names the
 //! mutation it exists to catch. A source is built with `yrs` the way `append_tests.rs` builds one.
 
-use crate::copy::{CopySpec, copy_update};
+use crate::copy::{CopySpec, copy_update, fresh_block_ids};
 use erris::prelude::*;
 use erris::{WrapReport, be};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 use yrs::updates::decoder::Decode;
 use yrs::{
@@ -128,6 +128,14 @@ fn read_doc(update: &[u8]) -> erris::Result<ReadDoc> {
     Ok(ReadDoc { title, icon, blocks: blocks.into_iter().map(|(_, block)| block).collect() })
 }
 
+/// The page id the tests copy as.
+const PAGE: Uuid = Uuid::from_u128(0x9a9e);
+
+/// `state`'s own block map as the service builds it: [`fresh_block_ids`] under [`PAGE`].
+fn own_ids(state: &[u8]) -> erris::Result<HashMap<Uuid, HashMap<String, String>>> {
+    Ok(HashMap::from([(PAGE, fresh_block_ids(state)?.ids)]))
+}
+
 fn no_remap() -> HashMap<Uuid, Uuid> {
     HashMap::new()
 }
@@ -141,8 +149,9 @@ fn copies_the_title_the_icon_and_the_live_blocks_with_new_ids() -> erris::Result
     gone.fields.push(("deleted", Any::Bool(true)));
     let state = source("Notes", Some("📄"), &[src("x", "a0", "p", "<b>x</b>"), todo, gone]);
     let remap = no_remap();
+    let blocks = own_ids(&state)?;
 
-    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap })?;
+    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let copy = read_doc(&update)?;
     let original = read_doc(&state)?;
@@ -172,13 +181,15 @@ fn copies_the_title_the_icon_and_the_live_blocks_with_new_ids() -> erris::Result
 fn the_title_given_replaces_the_original_title() -> erris::Result<()> {
     let state = source("Notes", None, &[src("x", "a0", "p", "One")]);
     let remap = no_remap();
+    let blocks = own_ids(&state)?;
 
-    let copied = copy_update(&state, &CopySpec { title: Some("Notes (copy)"), remap: &remap })?;
+    let copied =
+        copy_update(&state, &CopySpec { title: Some("Notes (copy)"), remap: &remap, page: PAGE, blocks: &blocks })?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     be::eq!(&read_doc(&update)?.title, &"Notes (copy)".to_owned(), "the title given")?;
     be::eq!(&copied.title, &"Notes (copy)".to_owned(), "reported as written")?;
 
-    let copied = copy_update(&state, &CopySpec { title: Some(""), remap: &remap })?;
+    let copied = copy_update(&state, &CopySpec { title: Some(""), remap: &remap, page: PAGE, blocks: &blocks })?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     be::eq!(&read_doc(&update)?.title, &"Notes".to_owned(), "an empty title keeps the original's")?;
     Ok(())
@@ -201,8 +212,9 @@ fn a_sub_page_block_and_a_mention_name_the_copy() -> erris::Result<()> {
          <a href=\"https://t.example/p/{a}#x\">l</a>"
     );
     let state = source("", None, &[sub_a, sub_b, src("m", "a2", "p", &html)]);
+    let blocks = own_ids(&state)?;
 
-    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap })?;
+    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let copy = read_doc(&update)?;
     let pages: Vec<Option<&Any>> = copy.blocks.iter().take(2).map(|block| block.fields.get("page")).collect();
@@ -226,13 +238,15 @@ fn an_empty_page_copies_to_nothing() -> erris::Result<()> {
     let empty = Doc::new();
     let state = empty.transact().encode_state_as_update_v1(&StateVector::default());
     let remap = no_remap();
+    let blocks = own_ids(&state)?;
 
-    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap })?;
+    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
     be::sure!(copied.update.is_none(), "an empty page copies to no update")?;
     be::eq!(&copied.title, &String::new(), "and no title")?;
     be::eq!(&copied.icon, &None, "and no icon")?;
 
-    let copied = copy_update(&state, &CopySpec { title: Some("Untitled (copy)"), remap: &remap })?;
+    let copied =
+        copy_update(&state, &CopySpec { title: Some("Untitled (copy)"), remap: &remap, page: PAGE, blocks: &blocks })?;
     let update = be::some!(copied.update, "the title given is written")?;
     let copy = read_doc(&update)?;
     be::eq!(&copy.title, &"Untitled (copy)".to_owned(), "the copy reads the title given")?;
@@ -245,21 +259,25 @@ fn an_empty_page_copies_to_nothing() -> erris::Result<()> {
 #[test]
 fn a_value_the_copy_cannot_carry_refuses_it() -> erris::Result<()> {
     let remap = no_remap();
-    let spec = CopySpec { title: None, remap: &remap };
+    // Each state under its own block map, so each refuses for the reason it names, not for a missing id.
+    let refuses = |state: &[u8]| -> erris::Result<bool> {
+        let blocks = own_ids(state)?;
+        Ok(copy_update(state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks }).is_err())
+    };
 
     let with_array = written(|txn, _page, blocks| {
         let entry = blocks.insert(txn, "x", MapPrelim::default());
         entry.insert(txn, "pos", "a0");
         entry.insert(txn, "extra", ArrayPrelim::default());
     });
-    be::sure!(copy_update(&with_array, &spec).is_err(), "an array in a block refuses the copy")?;
+    be::sure!(refuses(&with_array)?, "an array in a block refuses the copy")?;
 
     let with_text = written(|txn, _page, blocks| {
         let entry = blocks.insert(txn, "x", MapPrelim::default());
         entry.insert(txn, "pos", "a0");
         entry.insert(txn, "note", TextPrelim::new("hidden"));
     });
-    be::sure!(copy_update(&with_text, &spec).is_err(), "a text under another key refuses the copy")?;
+    be::sure!(refuses(&with_text)?, "a text under another key refuses the copy")?;
 
     let with_nested_array = written(|txn, _page, blocks| {
         let entry = blocks.insert(txn, "x", MapPrelim::default());
@@ -268,12 +286,12 @@ fn a_value_the_copy_cannot_carry_refuses_it() -> erris::Result<()> {
         let row = rows.insert(txn, "r1", MapPrelim::default());
         row.insert(txn, "extra", ArrayPrelim::default());
     });
-    be::sure!(copy_update(&with_nested_array, &spec).is_err(), "an array inside a table row refuses the copy")?;
+    be::sure!(refuses(&with_nested_array)?, "an array inside a table row refuses the copy")?;
 
     let with_page_text = written(|txn, page, _blocks| {
         page.insert(txn, "note", TextPrelim::new("hidden"));
     });
-    be::sure!(copy_update(&with_page_text, &spec).is_err(), "a text among the page-wide fields refuses the copy")?;
+    be::sure!(refuses(&with_page_text)?, "a text among the page-wide fields refuses the copy")?;
     Ok(())
 }
 
@@ -293,7 +311,9 @@ fn written(write: impl FnOnce(&mut yrs::TransactionMut<'_>, &MapRef, &MapRef)) -
 #[test]
 fn a_state_that_does_not_decode_is_refused() -> erris::Result<()> {
     let remap = no_remap();
-    let refused = copy_update(&[0xff, 0x01, 0x02], &CopySpec { title: None, remap: &remap });
+    let blocks = HashMap::new();
+    let refused =
+        copy_update(&[0xff, 0x01, 0x02], &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks });
     be::sure!(refused.is_err(), "a state that does not decode is refused")?;
     Ok(())
 }
@@ -335,7 +355,8 @@ fn a_table_copies_its_live_rows_and_columns() -> erris::Result<()> {
         r2.insert(txn, "cells", MapPrelim::default());
     });
 
-    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap })?;
+    let blocks = own_ids(&state)?;
+    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
     let update = be::some!(copied.update, "the copy writes an update")?;
     let doc = load(&update)?;
     let txn = doc.transact();
@@ -382,4 +403,183 @@ fn map_at<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> Option<MapRef> {
         Some(Out::YMap(inner)) => Some(inner),
         _ => None,
     }
+}
+
+/// The text the cell `c1` of the row `r1` of the only table of the document `update` holds.
+fn cell_of(update: &[u8]) -> erris::Result<String> {
+    let doc = load(update)?;
+    let txn = doc.transact();
+    let blocks = be::some!(txn.get_map("blocks"), "the copy holds blocks")?;
+    let mut tables = blocks.iter(&txn).filter_map(|(_, value)| {
+        match value {
+            Out::YMap(block) if block.get(&txn, "type") == Some(Out::Any(Any::from("table"))) => Some(block),
+            _ => None,
+        }
+    });
+    let table = be::some!(tables.next(), "the table is copied")?;
+    let rows = be::some!(map_at(&table, &txn, "rows"), "its rows")?;
+    let row = be::some!(map_at(&rows, &txn, "r1"), "its live row")?;
+    let cells = be::some!(map_at(&row, &txn, "cells"), "its cells")?;
+    match cells.get(&txn, "c1") {
+        Some(Out::YText(text)) => Ok(text.get_string(&txn)),
+        _ => Err(erris::report!("the cell c1 holds no text")),
+    }
+}
+
+/// Inside the copied set a link to a block of a copied page names that block's copy; a page's address names the
+/// copy's page; every other link stays byte for byte.
+///
+/// Catches: block links left on the original; `data-page` re-pointed on a link whose block stays (the blind
+/// replace this replaced); a block outside the set re-pointed; the origin dropped; a table cell missed; the own
+/// page's block link missed; a page address left on the original; an address outside the set re-pointed.
+#[test]
+fn a_block_link_inside_the_set_names_the_blocks_copy() -> erris::Result<()> {
+    let p = PAGE;
+    let p2 = Uuid::from_u128(0x9a9f);
+    let q = Uuid::from_u128(0xb1);
+    let q2 = Uuid::from_u128(0xb2);
+    let r = Uuid::from_u128(0xc1);
+    let remap = HashMap::from([(p, p2), (q, q2)]);
+    let q1_copy = "0d1c6f0e-1111-4c2d-9a7e-3b8f2d1c4e5a";
+    let q_mention = format!(r##"<a href="#p/{q}/b/q1" data-page="{q}" data-block="q1">1</a>"##);
+    let stays = format!(
+        concat!(
+            r##"<a href="#p/{q}/b/q2" data-page="{q}" data-block="q2">4</a> "##,
+            r##"<a href="#p/{r}/b/r1" data-page="{r}" data-block="r1">5</a> "##,
+            r#"<a href="/p/{r}" data-page="{r}">6</a> "#,
+        ),
+        q = q,
+        r = r
+    );
+    let html = format!(
+        concat!(
+            "{q_mention} ",
+            r#"<a href="https://t.example/p/{q}#q1">2</a> "#,
+            r#"<a href="/p/{p}#p2">3</a> "#,
+            "{stays}",
+            r#"<a href="/p/{q}" data-page="{q}">7</a> "#,
+            r##"<a href="#p/{q}" data-page="{q}">8</a>"##,
+        ),
+        q_mention = q_mention,
+        q = q,
+        p = p,
+        stays = stays
+    );
+    let state = written(|txn, _page, blocks| {
+        let para = blocks.insert(txn, "p1", MapPrelim::default());
+        para.insert(txn, "pos", "a0");
+        para.insert(txn, "type", "p");
+        para.insert(txn, "html", TextPrelim::new(html.as_str()));
+        let second = blocks.insert(txn, "p2", MapPrelim::default());
+        second.insert(txn, "pos", "a1");
+        second.insert(txn, "type", "p");
+        second.insert(txn, "html", TextPrelim::new("two"));
+        let table = blocks.insert(txn, "t", MapPrelim::default());
+        table.insert(txn, "pos", "a2");
+        table.insert(txn, "type", "table");
+        table.insert(txn, "html", TextPrelim::new(""));
+        let cols = table.insert(txn, "cols", MapPrelim::default());
+        let c1 = cols.insert(txn, "c1", MapPrelim::default());
+        c1.insert(txn, "pos", "a0");
+        let rows = table.insert(txn, "rows", MapPrelim::default());
+        let r1 = rows.insert(txn, "r1", MapPrelim::default());
+        r1.insert(txn, "pos", "a0");
+        let cells = r1.insert(txn, "cells", MapPrelim::default());
+        cells.insert(txn, "c1", TextPrelim::new(q_mention.as_str()));
+    });
+    let mut blocks = own_ids(&state)?;
+    blocks.insert(q, HashMap::from([("q1".to_owned(), q1_copy.to_owned())]));
+    let own = be::some!(blocks.get(&p), "P's own block map")?;
+    let p2_copy = be::some!(own.get("p2").cloned(), "P's second block has an id in the map")?;
+
+    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: p, blocks: &blocks })?;
+    let update = be::some!(copied.update, "the copy writes an update")?;
+    let copy = read_doc(&update)?;
+    let para = be::some!(copy.blocks.first(), "the paragraph is copied")?;
+    let q_mention_copy = format!(r##"<a href="#p/{q2}/b/{q1_copy}" data-page="{q2}" data-block="{q1_copy}">1</a>"##);
+    let want = format!(
+        concat!(
+            "{q_mention_copy} ",
+            r#"<a href="https://t.example/p/{q2}#{q1_copy}">2</a> "#,
+            r#"<a href="/p/{p2}#{p2_copy}">3</a> "#,
+            "{stays}",
+            r#"<a href="/p/{q2}" data-page="{q2}">7</a> "#,
+            r##"<a href="#p/{q2}" data-page="{q2}">8</a>"##,
+        ),
+        q_mention_copy = q_mention_copy,
+        q2 = q2,
+        q1_copy = q1_copy,
+        p2 = p2,
+        p2_copy = p2_copy,
+        stays = stays
+    );
+    be::eq!(&para.html, &want, "links into the set name the copy, the rest stay byte for byte")?;
+    let second = be::some!(copy.blocks.get(1), "P's second block is copied")?;
+    be::eq!(&second.id, &p2_copy, "under the id the links name")?;
+    be::eq!(&cell_of(&update)?, &q_mention_copy, "the table cell's block mention names the block's copy")?;
+    Ok(())
+}
+
+/// The copy's blocks are exactly the ids of its block map; a live block the map does not name refuses the copy.
+///
+/// Catches: `copy_update` drawing ids of its own (another page's links would name ids the copy does not hold).
+#[test]
+fn the_copy_takes_its_block_ids_from_the_map() -> erris::Result<()> {
+    let mut gone = src("g", "a2", "p", "Gone");
+    gone.fields.push(("deleted", Any::Bool(true)));
+    let state = source("", None, &[src("x", "a0", "p", "One"), src("y", "a1", "p", "Two"), gone]);
+    let remap = no_remap();
+    let mut blocks = own_ids(&state)?;
+
+    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
+    let update = be::some!(copied.update, "the copy writes an update")?;
+    let doc = load(&update)?;
+    let txn = doc.transact();
+    let held = be::some!(txn.get_map("blocks"), "the copy holds blocks")?;
+    let keys: HashSet<String> = held.keys(&txn).map(str::to_owned).collect();
+    let own = be::some!(blocks.get_mut(&PAGE), "the page's own map")?;
+    let wanted: HashSet<String> = own.values().cloned().collect();
+    be::eq!(&keys, &wanted, "the copy's block keys are the map's ids, no other")?;
+
+    own.remove("y");
+    let refused = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks });
+    be::sure!(refused.is_err(), "a live block the map does not name refuses the copy")?;
+    Ok(())
+}
+
+/// Every live block gets one fresh id of its own; a deleted block and a root entry that is no map get none.
+///
+/// Catches: a deleted block given an id; an id shared between blocks or kept from the original; a deleted block's
+/// text counted (a copy within the limit refused early).
+#[test]
+fn fresh_block_ids_names_every_live_block_once() -> erris::Result<()> {
+    let state = written(|txn, _page, blocks| {
+        let para = blocks.insert(txn, "p", MapPrelim::default());
+        para.insert(txn, "type", "p");
+        para.insert(txn, "html", TextPrelim::new("héllo"));
+        let divider = blocks.insert(txn, "d", MapPrelim::default());
+        divider.insert(txn, "type", "divider");
+        let table = blocks.insert(txn, "t", MapPrelim::default());
+        table.insert(txn, "type", "table");
+        let rows = table.insert(txn, "rows", MapPrelim::default());
+        rows.insert(txn, "r1", MapPrelim::default());
+        let gone = blocks.insert(txn, "g", MapPrelim::default());
+        gone.insert(txn, "deleted", true);
+        gone.insert(txn, "html", TextPrelim::new("left behind"));
+        blocks.insert(txn, "s", "not a block");
+    });
+
+    let fresh = fresh_block_ids(&state)?;
+    be::eq!(fresh.text_bytes, "héllo".len(), "the live text in bytes, the deleted block's left out")?;
+    let ids = fresh.ids;
+    let keys: HashSet<&str> = ids.keys().map(String::as_str).collect();
+    be::eq!(&keys, &HashSet::from(["p", "d", "t"]), "the three live blocks, no other")?;
+    let distinct: HashSet<&String> = ids.values().collect();
+    be::eq!(distinct.len(), 3, "three distinct ids")?;
+    for (key, id) in &ids {
+        be::ok!(Uuid::parse_str(id), "block {key}'s id is a uuid")?;
+        be::ne!(key, id, "block {key} takes a new id")?;
+    }
+    be::sure!(fresh_block_ids(&[0xff, 0x01, 0x02]).is_err(), "a state that does not decode is refused")?;
+    Ok(())
 }
