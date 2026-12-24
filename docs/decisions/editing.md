@@ -511,3 +511,43 @@ bare); the history marking a changed table as a whole (one changed word in two h
 rejected for blocks); a large paste written as several edits (a failure between them leaves half a paste, as D-020
 rejected for restores); one search entry per row (the index and the jump would learn a row id; it can follow without
 changing the document); a short inline menu on `/` (a second menu for what the typed triggers already open).
+
+## D-034. Links name pages and blocks by id, and one index answers what links where (2026-12-24)
+
+**Problem:** a member links a page or a block of it — a mention, a block mention, the address *Copy link to block*
+gives, a page block — and the link must survive a rename, and a page must tell who links to it, down to the block.
+A page's links live only in its document, which nothing can query, and keeping a list of them must never cost an
+edit (D-018).
+
+**Decision:** Owner decision (links by id, one shared index, ids end to end). A link names its target's ids, never
+its title. The server reads every page's links into one index, in the same pass and transaction as the search
+index, and answers backlinks and where a block reference lands from it. Nothing writes a document because
+something it links to changed.
+
+| What | Behaviour |
+|---|---|
+| A link | a page mention, a block mention, an address of a page of this workspace (`/p/<page>`, with `#<block>` for a block, on any host: the server does not know its own), a page block, a picture's or file's uploaded file |
+| Read from | what a reader sees of each block: its text, a picture's or file's caption, a table's live cells; never a deleted block or the hidden text of a type that shows none |
+| When | a few seconds after typing pauses, as search (D-018); `titus-server search rebuild` reads every page again |
+| A target renamed | the link stands and shows the current title |
+| A target in the trash or gone | the link stays in the text, drawn as missing; nothing removes it |
+| Backlinks of a page | every block of another standing page linking to the page or to a block of it, one entry per block and block named, the most recently edited page first, with how many entries and how many pages there are in all; a page in the trash, or under one, links nowhere; the parent's own page block opening the page, and the page's links to itself, are no backlinks |
+| Where a block reference lands | live, gone, in the trash with its page, or pending: not read yet while its page has edits the index has not read; with the block's text to label it (a page block: the page's title); any standing block counts, a divider or a picture without a caption too |
+| Pictures and files | indexed; nothing reads them yet |
+| Limits | 500 backlinks per answer, with how many there are in all; 100 references at once; 200 characters of a block's text |
+
+**Why:** ids survive a rename, and the server already reads every page's document after typing pauses: reading its
+links in that pass costs no write on the edit's path, takes a page's text and its links from one reading, and is
+rebuilt with search. One table answers a page's backlinks and each block's count with one query. The cost: a link
+typed in the last seconds is not among backlinks yet, and a reference to a block made in those seconds answers
+pending until the index reads it (so does one to a block that never was, while its page has edits unread, and
+a block deleted in those seconds still answers live); an address `/p/<id>` copied from another Titus counts as a
+link here; a link left in a block's out-of-sight text does not count.
+
+**Rejected:** Anytype's objects and relations (every block an object, links as typed properties: the model its users
+find steep, for depth Titus gets from ids); ids written into the target's text, as Logseq's `id::` and Obsidian's
+`^block` (a link would write into the page it links to); rewriting the documents that link when a target moves or
+goes (writes into pages nobody touched, lost if they fail half way); a backlinks list stored on each target, as
+Anytype's (a second copy to keep in step, stale, rebuilt anyway); reading links in the edit's own transaction
+(D-018's reason: every keystroke would rewrite rows under the edit lock); answering a block the index has not read
+yet as gone (a link just typed to a block just made would draw as missing for a few seconds).
