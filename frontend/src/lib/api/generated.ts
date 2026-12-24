@@ -43,7 +43,7 @@ export interface BlockHit {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -182,6 +182,16 @@ export interface PageDeleteInput {
 export interface PageGetInput {
   /** The page's id. */
   id: string
+}
+
+/** What to set of a page's header. */
+export interface PageHeaderSetInput {
+  /** The page's id. */
+  id: string
+  /** The whole new title, at most 500 characters; absent leaves the title. */
+  title?: string | null
+  /** The new icon, as the editor stores one; empty removes it; absent leaves it. */
+  icon?: string | null
 }
 
 /** One page a search found. */
@@ -1154,9 +1164,9 @@ export type MembersServiceOperations = globalThis.ReturnType<typeof createMember
  * Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
  * created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
  * and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
- * API carries no counterpart of, ever removes one (D-002, D-012). No operation here renames a page: a page's
- * title lives in the page's document, typed there and co-edited like any text, and the tree only keeps the
- * copy the server makes of it (D-014).
+ * API carries no counterpart of, ever removes one (D-002, D-012). A page's title and icon live in the page's
+ * document, typed there and co-edited like any text; `setHeader` writes them there as one edit, and the tree
+ * only keeps the copy the server makes of them (D-014, D-021).
  */
 export function createPagesServiceOperations(client: RpcClient) {
   return {
@@ -1181,6 +1191,9 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Pages whose title or text holds every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit. */
     search: (input: PageSearchInput, options?: RpcCallOptions): globalThis.Promise<PageSearchResult> =>
       client.call<PageSearchResult>('/v1/api/pages/search', input, options),
+    /** Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones. */
+    setHeader: (input: PageHeaderSetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/page/header/set', input, options),
     /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. */
     setPlace: (input: PageSetPlaceInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/place/set', input, options),
@@ -1279,6 +1292,7 @@ export function createApi(client: RpcClient) {
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
       search: (input: PageSearchInput) => queryKey('pagesservice', 'search', input),
+      setHeader: (input: PageHeaderSetInput) => queryKey('pagesservice', 'setHeader', input),
       setPlace: (input: PageSetPlaceInput) => queryKey('pagesservice', 'setPlace', input),
       trash: () => queryKey('pagesservice', 'trash', undefined),
       tree: () => queryKey('pagesservice', 'tree', undefined),
@@ -1438,6 +1452,14 @@ export function createApi(client: RpcClient) {
           queryFn: ({ signal }) => ops.pagesservice.search(input, { signal }),
         }),
       },
+      setHeader: {
+        call: ops.pagesservice.setHeader,
+        queryKey: keys.pagesservice.setHeader,
+        mutationOptions: (): MutationOptionsResult<PageHeaderSetInput, Page> => ({
+          mutationKey: ['pagesservice', 'setHeader'],
+          mutationFn: (input: PageHeaderSetInput) => ops.pagesservice.setHeader(input),
+        }),
+      },
       setPlace: {
         call: ops.pagesservice.setPlace,
         queryKey: keys.pagesservice.setPlace,
@@ -1518,6 +1540,7 @@ export const operationKeys = {
     get: ['pagesservice', 'get'] as const,
     restore: ['pagesservice', 'restore'] as const,
     search: ['pagesservice', 'search'] as const,
+    setHeader: ['pagesservice', 'setHeader'] as const,
     setPlace: ['pagesservice', 'setPlace'] as const,
     trash: ['pagesservice', 'trash'] as const,
     tree: ['pagesservice', 'tree'] as const,

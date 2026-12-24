@@ -3,9 +3,9 @@ The page tree: create, nest, reorder, trash and restore. Every signed-in member 
 Titus holds no permissions (docs/decisions/product.md D-001, D-002) — and every page keeps the member who
 created it, for showing, never for deciding. The web never deletes a page for good: `delete` hides a page
 and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
-API carries no counterpart of, ever removes one (D-002, D-012). No operation here renames a page: a page's
-title lives in the page's document, typed there and co-edited like any text, and the tree only keeps the
-copy the server makes of it (D-014).
+API carries no counterpart of, ever removes one (D-002, D-012). A page's title and icon live in the page's
+document, typed there and co-edited like any text; `setHeader` writes them there as one edit, and the tree
+only keeps the copy the server makes of them (D-014, D-021).
 """
 type PagesService @service @version(n: 1) @auth(require: session) {
     "Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first."
@@ -49,6 +49,12 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @mutation
         @rpc(path: "/api/pages/page/blocks/create")
         @throws(codes: ["not_found", "page_trashed", "blocks_too_large", "block_invalid"])
+
+    "Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones."
+    setHeader(input: PageHeaderSetInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/page/header/set")
+        @throws(codes: ["not_found", "page_trashed", "title_too_long", "icon_invalid"])
 
     "Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block or a mention naming a page of the copied set names its copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once."
     createCopy(input: PageCopyCreateInput!): Page!
@@ -277,6 +283,16 @@ input PageTableCellInput {
 type PageBlocksCreated {
     "How many blocks were written."
     count: Int!
+}
+
+"What to set of a page's header."
+input PageHeaderSetInput {
+    "The page's id."
+    id: UUID!
+    "The whole new title, at most 500 characters; absent leaves the title."
+    title: String
+    "The new icon, as the editor stores one; empty removes it; absent leaves it."
+    icon: String
 }
 
 "How to copy a page with the pages under it."

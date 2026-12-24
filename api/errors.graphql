@@ -62,4 +62,8 @@ enum ErrorCode {
 
     "Refused because a copy would hold more than 200 pages, or more than 64 MiB of documents."
     copy_too_large @message(text: "too much to copy")
+    "Refused because a title holds more than 500 characters."
+    title_too_long @message(text: "title too long")
+    "Refused because an icon is not one the editor stores: more than 64 bytes, or a control character."
+    icon_invalid @message(text: "icon invalid")
 }

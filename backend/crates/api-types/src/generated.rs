@@ -110,6 +110,12 @@ pub enum ErrorCode {
     /// Refused because a copy would hold more than 200 pages, or more than 64 MiB of documents.
     #[message("too much to copy")]
     copy_too_large,
+    /// Refused because a title holds more than 500 characters.
+    #[message("title too long")]
+    title_too_long,
+    /// Refused because an icon is not one the editor stores: more than 64 bytes, or a control character.
+    #[message("icon invalid")]
+    icon_invalid,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -301,6 +307,19 @@ pub struct PageDeleteInput {
 pub struct PageGetInput {
     /// The page's id.
     pub id: uuid::Uuid,
+}
+
+/// What to set of a page's header.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageHeaderSetInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
+    /// The whole new title, at most 500 characters; absent leaves the title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The new icon, as the editor stores one; empty removes it; absent leaves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 /// One page a search found.
@@ -725,6 +744,17 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `PagesService.setHeader` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceSetHeaderCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("title_too_long")] TitleTooLong,
+        #[code("icon_invalid")] IconInvalid,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `PagesService.setPlace` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -882,6 +912,13 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/page/get",
             kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_setheader",
+            method: "POST",
+            path: "/v1/api/pages/page/header/set",
+            kind: Kind::Mutation,
             auth: Auth::Session,
         },
         Operation {

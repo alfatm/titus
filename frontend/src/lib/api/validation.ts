@@ -28,7 +28,7 @@ export const UUIDSchema = z.guid()
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -122,6 +122,16 @@ export const PageDeleteInputSchema = z.object({
 export const PageGetInputSchema = z.object({
   /** The page's id. */
   id: UUIDSchema,
+})
+
+/** What to set of a page's header. */
+export const PageHeaderSetInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
+  /** The whole new title, at most 500 characters; absent leaves the title. */
+  title: z.string().nullish(),
+  /** The new icon, as the editor stores one; empty removes it; absent leaves it. */
+  icon: z.string().nullish(),
 })
 
 /** How to bring one page out of the trash. */
@@ -256,6 +266,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/get': PageGetInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,
   '/v1/api/pages/search': PageSearchInputSchema,
+  '/v1/api/pages/page/header/set': PageHeaderSetInputSchema,
   '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
   '/v1/api/pages/recent': RecentListInputSchema,
 }

@@ -123,8 +123,9 @@ reached the tree.
 **Decision:** Owner decision. The document's title is the truth: it lives in the page, is co-edited and
 kept in history like any text. The server copies it into the tree with the edit that changed it, the copy
 written in the very transaction that stores the edit, so the tree never shows a title the journal does not
-hold, nor misses one it does. No API renames a page; a page is created untitled and its title is typed in
-the page.
+hold, nor misses one it does. A page is created untitled; its title is typed in the page, or set from the
+page tree's *Rename*, which the page's room writes into the document as one edit by the member, as it writes
+blocks moved into a page (D-022) — the document stays the only title.
 
 **Why:** one source of truth ends the drift: a rename typed while editing is co-edited, undoable, in the
 page's history, and stands in the tree the moment the edit is acknowledged — no second write for a client
@@ -142,9 +143,9 @@ The copy the tree keeps:
 | nothing | empty: the page is untitled |
 
 **Rejected:** the title in the tree's database alone — the page's title would have no live co-editing and
-no history, and a rename through an API would stand apart from the document every editor treats as the
-page; both titles kept, the client writing both to keep them in step — two writes drift apart when one is
-made offline, when a tab dies between them, or when two tabs race.
+no history, and a rename through an API that writes the tree's title would stand apart from the document
+every editor treats as the page; both titles kept, the client writing both to keep them in step — two
+writes drift apart when one is made offline, when a tab dies between them, or when two tabs race.
 
 ## D-015. The sidebar's sections, and a page always open for editing (2026-12-18)
 
