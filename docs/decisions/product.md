@@ -380,3 +380,27 @@ edit the index read.
 reading the journal's head for every page on every tree answer (a lookup per page per answer, and a sealed head
 would mean reading its object); naming everyone who edited the newest version (the history panel shows that; the
 line under the title is one person, as in offidia and Notion).
+
+## D-033. The app opens at the member's latest Recent page; no start page (2026-12-24)
+
+**Problem:** offidia opens its start page, a page any editor marks with *Set as start page*. Titus's `/` showed an
+empty column asking the member to pick a page from the sidebar.
+
+**Decision:** Owner decision.
+
+| When `/` opens | Behaviour |
+|---|---|
+| Recent holds a page | that page opens in place of `/`; Back goes to where the member was before |
+| Recent is empty, or could not be read | the column as before: *Pick a page*, *No pages yet*, or the tree's failure |
+| The open page was just trashed from the tree | the latest Recent page left opens: a trashed page is never in Recent |
+| *Set as start page* | not offered |
+
+**Why:** Notion and AFFiNE open where the member last was. Recent is already each member's own and kept on the
+server (D-015), so every device opens the same page, and it is the page the member most likely wants. A start page
+is one setting for the whole workspace in offidia's model; in a shared workspace one member setting it would change
+where everyone lands. The cost: one Recent read each time `/` opens, even when the sidebar holds an answer, because
+a cached answer may still name a page trashed a moment ago; a member who has never opened a page sees the column.
+
+**Rejected:** offidia's start page as a workspace setting (one member's choice moves everyone); a start page per
+member (a setting and a menu item for what Recent already gives); the tree's first page (a page the member may
+never have read); the last page remembered in the browser (each device its own, as D-015 rejected for Recent).
