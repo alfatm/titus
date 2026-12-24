@@ -176,7 +176,7 @@ Order in edit mode:
 | 9 | Open in new tab | `window.open` | | done | no |
 | 10 | Export… | `openExportDialog(id)` | Markdown / HTML / PDF of the page, optionally with sub-pages | done: one page to Markdown, HTML, or print (*Save as PDF* in the dialog); the dialog itself and sub-pages wait | one page: no |
 | 11 | Save as page template | trash-template-history-common.js `pageMenuTplX` | | later → catalogue | — |
-| 12 | Set as start page | `S.doc.home = id` | the page opened at start (hidden for the current start page) | missing | yes (a workspace setting) |
+| 12 | Set as start page | `S.doc.home = id` | the page opened at start (hidden for the current start page) | not planned — `/` opens the latest Recent page (owner's choice, D-033): a start page set by one member would change it for everyone in a shared workspace | — |
 | 13 | Delete (to the trash, danger) | `deletePage` | no confirmation; the trash keeps it | done | done |
 
 Outside edit mode, offidia shows only items 8–10.
@@ -204,7 +204,7 @@ Outside edit mode, offidia shows only items 8–10.
 | mark | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
 | favourite (★): the topbar star, the row menu item, the Favorites section, Library stars | favorites.js | 78 | partial: the star, the row menu item, the section and the Library stars are done (Shell.svelte, PageTree.svelte, FavoritesSection.svelte, LibraryDialog.svelte, favorites.svelte.ts — the one door to the service, the three reading one cache); sub-pages under a favourite left | yes — server done (D-015): the per-member `favorite_pages` table and the Favorites API, ordered by the member, the same on every device; the star, menu item and section are the web's |
-| start page (🏠) | ui-page-menu.js | ~2 | missing | yes (workspace setting) |
+| start page (🏠) | ui-page-menu.js | ~2 | not planned — `/` opens the latest Recent page (owner's choice, D-033): a start page set by one member would change it for everyone in a shared workspace | — |
 | tags (a row under the title; `#tag` in search) | page-tags.js | 144 | missing; not in PRODUCT v1 → catalogue | yes |
 | lock (🔒) | view-page-look.js | ~30 | missing → catalogue (page look) | no |
 | tree-row reminder dot (has-remind) | mention-date.js | ~10 | later (inbox) | yes |

@@ -1,18 +1,62 @@
 <script lang="ts">
-	import { createQuery } from '@tanstack/svelte-query';
+	import { goto } from '$app/navigation';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	import { onMount } from 'svelte';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
+	import { RECENT_READ } from '#lib/shell/side-sections.svelte';
+
+	const queryClient = useQueryClient();
 
 	// The same tree query the sidebar reads: this column only needs to know whether any page stands.
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
 	const hasPages = $derived((tree.data ?? []).length > 0);
+
+	/** True while `/` looks for the member's latest Recent page and while it opens it: the column shows nothing
+	 * then, so it never flashes before the page. False once Recent answered with no page, or failed. */
+	let opening = $state(true);
+
+	/** The member's latest Recent page (D-033), read from the server now — never the cached answer, which may
+	 * still hold a page trashed a moment ago — under the sidebar's key, so the sidebar's Recent is refreshed by
+	 * the same answer. Null when Recent is empty or the read failed. */
+	async function latestRecentPage(): Promise<string | null> {
+		try {
+			const recent = await queryClient.fetchQuery({
+				...api.recentservice.list.queryOptions({ limit: RECENT_READ }),
+				staleTime: 0
+			});
+			return recent[0]?.page.id ?? null;
+		} catch {
+			return null;
+		}
+	}
+
+	// D-033: `/` opens the member's latest Recent page in its own place — a replace, so Back never comes back here
+	// to be sent on again. A member who left before the answer is not pulled back by it.
+	onMount(() => {
+		let left = false;
+		void latestRecentPage().then((id) => {
+			if (left) return;
+			if (id === null) {
+				opening = false;
+				return;
+			}
+			void goto(`/p/${id}`, { replaceState: true });
+		});
+		return () => {
+			left = true;
+		};
+	});
 </script>
 
-<!-- offidia's reading column: it answers the tree query the same way the sidebar does — nothing while the
+<!-- `/` opens the member's latest Recent page (D-033); only with none — never opened one, or Recent failed — does
+     offidia's reading column stand, answering the tree query the way the sidebar does: nothing while the
      answer is on its way, the failure and a way back when it failed, and the point at the tree once pages
      stand; with none yet, it says so. -->
 <article class="page">
-	{#if tree.isPending}
+	{#if opening}
+		<!-- Finding the latest Recent page, or opening it: a column painted now would flash before the page. -->
+	{:else if tree.isPending}
 		<!-- The answer is still on its way: a column that promised pages it does not have yet is a lie. -->
 	{:else if tree.isError}
 		<p class="empty">{m.tree_load_failed()}</p>
