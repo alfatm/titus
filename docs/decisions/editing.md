@@ -294,10 +294,10 @@ doubles per restore).
 fails.
 
 **Decision:** Owner decision, question 1 a. The browser sends the blocks as it shows them to the server, which has
-the target page's room write them after its last block, under its edit lock, with ids of their own, as one edit by
-the member who moved them; a page holding only one empty paragraph gives it up. Only once the server answered that
-it stored them does the browser remove its own copy, as one step of its own undo. Ctrl+Z brings the blocks back to
-the page they left and leaves the target's copy (question 2 a).
+the target page's room write them after its last block, under its edit lock, with ids of their own, each recording
+where it came from (D-034), as one edit by the member who moved them; a page holding only one empty paragraph gives
+it up. Only once the server answered that it stored them does the browser remove its own copy, as one step of its
+own undo. Ctrl+Z brings the blocks back to the page they left and leaves the target's copy (question 2 a).
 
 | What happens | The result |
 |---|---|
@@ -306,6 +306,8 @@ the page they left and leaves the target's copy (question 2 a).
 | The block is edited while the move runs | it is copied and kept: only a block that did not change is removed |
 | Someone types in a moved block before the removal reaches them | the typing is kept in the removed block's history, out of sight (D-011) |
 | Ctrl+Z after a move | the blocks come back; the target keeps its copy |
+| A link to a moved block — a block chip, the address *Copy link to block* gave, a search hit | lands where the block went: the server records each move's new place in the move's own edit; the address is replaced on the way |
+| A move undone, or the copy kept because the block changed meanwhile | a link lands on the block where it stands again; once that block is deleted, on the copy the move left |
 | Turn into page: the new page is made, the write fails | an empty untitled page stays in the tree; the block is unchanged |
 | More than 1 MiB of blocks at once | refused whole: the limit on one edit from a browser applies |
 
@@ -319,7 +321,7 @@ offline queues, and the target's edits die with the tab); the server moving both
 would miss what the member typed a moment before, and Ctrl+Z could not take it back); a move across two pages as one
 journal transaction (two rooms and two edit locks taken in an order for one feature); keeping the block ids in the
 target (a block moved back would meet its own deleted entry, which cannot be revived without losing a peer's typing
-in it).
+in it; the recorded forward gives a link what the kept id would have).
 
 ## D-023. The block handle and the block menu are offidia's, with Notion's `+` on an empty line (2026-12-18)
 
@@ -534,7 +536,7 @@ something it links to changed.
 | A target renamed | the link stands and shows the current title |
 | A target in the trash or gone | the link stays in the text, drawn as missing; nothing removes it |
 | Backlinks of a page | every block of another standing page linking to the page or to a block of it, one entry per block and block named, the most recently edited page first, with how many entries and how many pages there are in all; a page in the trash, or under one, links nowhere; the parent's own page block opening the page, and the page's links to itself, are no backlinks |
-| Where a block reference lands | live, gone, in the trash with its page, or pending: not read yet while its page has edits the index has not read; with the block's text to label it (a page block: the page's title); any standing block counts, a divider or a picture without a caption too |
+| Where a block reference lands | live, moved (followed to where a move took it, at most 16 moves deep), gone, in the trash with its page, or pending: not read yet while its page has edits the index has not read; with the block's text to label it (a page block: the page's title); any standing block counts, a divider or a picture without a caption too |
 | Pictures and files | indexed; nothing reads them yet |
 | Limits | 500 backlinks per answer, with how many there are in all; 100 references at once; 200 characters of a block's text |
 
@@ -544,12 +546,15 @@ rebuilt with search. One table answers a page's backlinks and each block's count
 typed in the last seconds is not among backlinks yet, and a reference to a block made in those seconds answers
 pending until the index reads it (so does one to a block that never was, while its page has edits unread, and
 a block deleted in those seconds still answers live); an address `/p/<id>` copied from another Titus counts as a
-link here; a link left in a block's out-of-sight text does not count.
+link here; a link left in a block's out-of-sight text does not count. A move gives a block a new id (D-022); a
+forward from the old id, filed in the move's own edit, lets every link follow it without writing into the pages that
+link.
 
 **Rejected:** Anytype's objects and relations (every block an object, links as typed properties: the model its users
 find steep, for depth Titus gets from ids); ids written into the target's text, as Logseq's `id::` and Obsidian's
 `^block` (a link would write into the page it links to); rewriting the documents that link when a target moves or
-goes (writes into pages nobody touched, lost if they fail half way); a backlinks list stored on each target, as
-Anytype's (a second copy to keep in step, stale, rebuilt anyway); reading links in the edit's own transaction
-(D-018's reason: every keystroke would rewrite rows under the edit lock); answering a block the index has not read
-yet as gone (a link just typed to a block just made would draw as missing for a few seconds).
+goes, every link to a moved block among them (writes into pages nobody touched, lost if they fail half way); a
+backlinks list stored on each target, as Anytype's (a second copy to keep in step, stale, rebuilt anyway); reading
+links in the edit's own transaction (D-018's reason: every keystroke would rewrite rows under the edit lock);
+answering a block the index has not read yet as gone (a link just typed to a block just made would draw as missing
+for a few seconds).

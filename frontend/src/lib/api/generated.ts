@@ -47,14 +47,18 @@ export interface BlockResolved {
   page_id: string
   /** The block asked for. */
   block_id: string
+  /** Where the block stands now: the page asked, or the page a move took it to. The page asked when it is `gone`. */
+  current_page_id: string
+  /** The block's id where it stands now: the id asked, or the id a move gave it. The id asked when it is `gone`. */
+  current_block_id: string
   /** Whether the block stands. */
   state: BlockState
-  /** The block's text as the search index read it — for a page block, the title of the page it opens — at most 200 characters, `…` where it is cut; empty when the block is gone, not read yet, or shows no text. */
+  /** The text of the block where it stands now, as the search index read it — for a page block, the title of the page it opens — at most 200 characters, `…` where it is cut; empty when the block is gone, not read yet, or shows no text. */
   text: string
 }
 
 /** Whether a referenced block stands. */
-export type BlockState = 'live' | 'gone' | 'trashed' | 'pending'
+export type BlockState = 'live' | 'moved' | 'gone' | 'trashed' | 'pending'
 
 /**
  * The registry of every error code the Titus API can return.
@@ -1248,7 +1252,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** One page by id. A trashed page answers too — the trash links straight to what it holds. */
     get: (input: PageGetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/get', input, options),
-    /** Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. */
+    /** Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. */
     resolveBlocks: (input: BlockRefsInput, options?: RpcCallOptions): globalThis.Promise<BlockResolved[]> =>
       client.call<BlockResolved[]>('/v1/api/pages/blocks', input, options),
     /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. */

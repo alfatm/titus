@@ -128,6 +128,25 @@ fn refused_not_found(report: &erris::Report, id: PageId) -> bool {
     report.unwrap_ref::<pages::Error>().is_some_and(|err| matches!(err, pages::Error::NotFound(one) if *one == id))
 }
 
+/// A forward as a move files it: block `from_block` of `from` went to `to_block` of `to`.
+async fn forward(pool: &PgPool, from: PageId, from_block: &str, to: PageId, to_block: &str) -> erris::Result<()> {
+    sqlx::query("INSERT INTO block_forwards (from_page, from_block, to_page, to_block) VALUES ($1, $2, $3, $4)")
+        .bind(from.0)
+        .bind(from_block)
+        .bind(to.0)
+        .bind(to_block)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// What one resolve answers of `asked`: its state, where it stands now and its text.
+async fn landed(pool: &PgPool, asked: BlockRef) -> erris::Result<(State, BlockRef, String)> {
+    let answers = refs::resolve(pool, &[asked]).await?;
+    let answer = be::some!(answers.into_iter().next(), "one answer")?;
+    Ok((answer.state, answer.current, answer.text))
+}
+
 /// What a resolve answers, without the page and block it echoes.
 fn states(answers: &[Resolved]) -> Vec<(State, String)> {
     answers.iter().map(|answer| (answer.state, answer.text.clone())).collect()
@@ -304,6 +323,8 @@ async fn resolve_tells_live_gone_and_trashed_in_the_order_asked() -> erris::Resu
     let echoed: Vec<BlockRef> =
         answers.iter().map(|answer| BlockRef { page: answer.page, block: answer.block.clone() }).collect();
     be::eq!(echoed, asked, "each answer names the reference it answers")?;
+    let current: Vec<BlockRef> = answers.iter().map(|answer| answer.current.clone()).collect();
+    be::eq!(current, asked, "a block no move took stands where it was asked, gone ones too")?;
 
     let many: Vec<BlockRef> = (0..101).map(|_| named(a, "a1")).collect();
     let outcome = refs::resolve(pool, &many).await.into_std();
@@ -378,4 +399,94 @@ fn cut_keeps_200_characters_and_marks_the_cut() {
     assert_eq!(refs::cut(&whole), whole, "200 characters stay whole, unmarked");
     let long = "я".repeat(201);
     assert_eq!(refs::cut(&long), format!("{whole}…"), "201 keep the first 200 and the mark");
+}
+
+/// Mutation this catches: the walk stopping after one hop (`Gone` or the middle block answered); a forward followed
+/// from a block that stands (the undo that brought `a1` back answered as moved).
+#[tokio::test]
+#[ignore = "database"]
+async fn resolve_follows_a_moved_block_to_where_it_stands() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let a = tree_page(pool, author, None, "A").await?;
+    let b = tree_page(pool, author, None, "B").await?;
+    let c = tree_page(pool, author, None, "C").await?;
+    write(pool, a, author, &paragraphs(&[("a0", "stays")])).await?;
+    write(pool, b, author, &paragraphs(&[("b0", "stays too")])).await?;
+    write(pool, c, author, &paragraphs(&[("c1", "moved twice")])).await?;
+    forward(pool, a, "a1", b, "b1").await?;
+    forward(pool, b, "b1", c, "c1").await?;
+
+    let named = |page: PageId, block: &str| BlockRef { page, block: block.to_owned() };
+    let answer = landed(pool, named(a, "a1")).await?;
+    be::eq!(answer, (State::Moved, named(c, "c1"), "moved twice".to_owned()), "two moves are followed to the end")?;
+
+    // The undo: `a1` stands in A again, and its forward is still filed.
+    write(pool, a, author, &paragraphs(&[("a0", "stays"), ("a1", "back again")])).await?;
+    let answer = landed(pool, named(a, "a1")).await?;
+    be::eq!(answer, (State::Live, named(a, "a1"), "back again".to_owned()), "a block that stands is not followed")?;
+    Ok(())
+}
+
+/// Mutation this catches: `Gone` answered with the dead end as where the block stands; the trash not read at the
+/// walk's end (a moved block in a trashed page answered `Moved`).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_forward_to_nothing_ends_gone_and_a_trashed_end_is_trashed() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let a = tree_page(pool, author, None, "A").await?;
+    let b = tree_page(pool, author, None, "B").await?;
+    let s = tree_page(pool, author, None, "S").await?;
+    write(pool, a, author, &paragraphs(&[("a0", "stays")])).await?;
+    write(pool, b, author, &paragraphs(&[("b0", "stays too")])).await?;
+    write(pool, s, author, &paragraphs(&[("s1", "in the bin")])).await?;
+    trash(pool, s, author).await?;
+    forward(pool, a, "x", b, "gone").await?;
+    forward(pool, a, "y", s, "s1").await?;
+
+    let named = |page: PageId, block: &str| BlockRef { page, block: block.to_owned() };
+    let answer = landed(pool, named(a, "x")).await?;
+    be::eq!(answer, (State::Gone, named(a, "x"), String::new()), "a forward to nothing is gone, as asked")?;
+    let answer = landed(pool, named(a, "y")).await?;
+    be::eq!(answer, (State::Trashed, named(s, "s1"), "in the bin".to_owned()), "a trashed end is trashed")?;
+    Ok(())
+}
+
+/// Mutation this catches: an unbounded walk (the cycle's statement never ends); the bound off by one (16 moves
+/// refused, or 17 followed).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_cycle_and_a_chain_past_the_bound_answer_gone() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let a = tree_page(pool, author, None, "A").await?;
+    let b = tree_page(pool, author, None, "B").await?;
+    let long = tree_page(pool, author, None, "Seventeen").await?;
+    let deep = tree_page(pool, author, None, "Sixteen").await?;
+    write(pool, a, author, &paragraphs(&[("a0", "stays")])).await?;
+    write(pool, b, author, &paragraphs(&[("b0", "stays too")])).await?;
+    write(pool, long, author, &paragraphs(&[("k17", "seventeen moves away")])).await?;
+    write(pool, deep, author, &paragraphs(&[("k16", "sixteen moves away")])).await?;
+    forward(pool, a, "p", b, "q").await?;
+    forward(pool, b, "q", a, "p").await?;
+    for hop in 0..17 {
+        forward(pool, long, &format!("k{hop}"), long, &format!("k{}", hop + 1)).await?;
+    }
+    for hop in 0..16 {
+        forward(pool, deep, &format!("k{hop}"), deep, &format!("k{}", hop + 1)).await?;
+    }
+
+    let named = |page: PageId, block: &str| BlockRef { page, block: block.to_owned() };
+    let answer = landed(pool, named(a, "p")).await?;
+    be::eq!(answer, (State::Gone, named(a, "p"), String::new()), "a cycle ends gone")?;
+    let answer = landed(pool, named(long, "k0")).await?;
+    be::eq!(answer, (State::Gone, named(long, "k0"), String::new()), "seventeen moves are past the bound")?;
+    let answer = landed(pool, named(deep, "k0")).await?;
+    let wanted = (State::Moved, named(deep, "k16"), "sixteen moves away".to_owned());
+    be::eq!(answer, wanted, "sixteen moves are followed")?;
+    Ok(())
 }

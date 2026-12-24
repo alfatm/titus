@@ -13,7 +13,7 @@ export const JSONSchema = z.json()
 export const UUIDSchema = z.guid()
 
 /** Whether a referenced block stands. */
-export const BlockStateSchema = z.enum(['live', 'gone', 'trashed', 'pending'])
+export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pending'])
 
 /**
  * The registry of every error code the Titus API can return.

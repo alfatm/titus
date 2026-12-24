@@ -29,15 +29,24 @@ import type { TrashedDeps } from './trashed-page.svelte';
 
 /** The navigation guards the views registered, newest last: SvelteKit's router is not here to call them. */
 const guards = vi.hoisted(() => [] as ((navigation: unknown) => void)[]);
+/** The navigation a block that was moved asks for. */
+const gotoStub = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('$app/navigation', () => ({
 	beforeNavigate: (guard: (navigation: unknown) => void) => {
 		guards.push(guard);
-	}
+	},
+	goto: gotoStub
 }));
 
 /** The toast the view calls when the page holds no such block. */
 const toastStub = vi.hoisted(() => vi.fn());
 vi.mock('#lib/ui/toast.svelte', () => ({ toast: toastStub }));
+
+/** Where a block the page lacks went: the view asks it before telling the member the block is missing. */
+const movedToStub = vi.hoisted(() =>
+	vi.fn(async (_pageId: string, _blockId: string): Promise<{ pageId: string; blockId: string } | null> => null)
+);
+vi.mock('./block-forward', () => ({ movedTo: movedToStub }));
 
 /** A navigation as SvelteKit hands it to the guard, with `cancel` counted. */
 function navigation(type: string, to: string | null): { cancelled: number; nav: unknown } {
@@ -422,7 +431,8 @@ describe('the open page', () => {
 		await expect.poll(() => rowB()?.getAnimations().length ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
 		expect(blockJump.pending).toBeNull();
 
-		// A block the page lacks: the member is told, and the jump is spent all the same.
+		// A block the page lacks and no move took: the member is told, and the jump is spent all the same.
+		movedToStub.mockImplementation(async () => null);
 		const firstIndex = open.indexOf(v);
 		open.splice(firstIndex, 1);
 		await unmount(v.app);
@@ -436,6 +446,56 @@ describe('the open page', () => {
 		await expect
 			.poll(() => toastStub.mock.calls.map((call) => call[0]), { timeout: 5000 })
 			.toContain(m.search_block_missing());
+		expect(blockJump.pending).toBeNull();
+	});
+
+	it('a jump to a block that was moved goes where it went, replacing the address', async () => {
+		// Mutations caught: the forward asked but not followed (the member told the block is missing); the
+		// address pushed instead of replaced (Back returning to the dead link); the jump not handed to the page
+		// it went to.
+		toastStub.mockClear();
+		gotoStub.mockClear();
+		blockJump.pending = null;
+		movedToStub.mockImplementation(async () => ({ pageId: 'p-2', blockId: 'b-2' }));
+		const v = mountView({ roomBlocks: [{ id: 'a', text: 'first' }] });
+		requestBlockJump('abc-123', 'moved-away');
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => gotoStub.mock.calls.length, { timeout: 5000 }).toBe(1);
+		expect(movedToStub).toHaveBeenCalledWith('abc-123', 'moved-away');
+		expect(gotoStub).toHaveBeenCalledWith('/p/p-2#b-2', { replaceState: true });
+		expect(blockJump.pending).toMatchObject({ pageId: 'p-2', blockId: 'b-2' });
+		expect(toastStub).not.toHaveBeenCalled();
+		blockJump.pending = null;
+	});
+
+	it('a late answer about a moved block does nothing once the view has gone', async () => {
+		// Mutation caught: a late answer pulling the member back to where the block went, or toasting, after
+		// they left the page.
+		toastStub.mockClear();
+		gotoStub.mockClear();
+		blockJump.pending = null;
+		let answer: (went: { pageId: string; blockId: string } | null) => void = () => {};
+		movedToStub.mockImplementation(
+			() =>
+				new Promise<{ pageId: string; blockId: string } | null>((resolve) => {
+					answer = resolve;
+				})
+		);
+		const v = mountView({ roomBlocks: [{ id: 'a', text: 'first' }] });
+		requestBlockJump('abc-123', 'moved-away');
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => movedToStub.mock.calls.length, { timeout: 5000 }).toBeGreaterThan(0);
+		open.splice(open.indexOf(v), 1);
+		await unmount(v.app);
+		v.container.remove();
+		answer({ pageId: 'p-2', blockId: 'b-2' });
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(gotoStub).not.toHaveBeenCalled();
+		expect(toastStub).not.toHaveBeenCalled();
 		expect(blockJump.pending).toBeNull();
 	});
 

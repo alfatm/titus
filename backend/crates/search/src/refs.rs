@@ -1,6 +1,7 @@
 //! The two reads of the links index (D-034): who links to a page, and where a block reference lands. Both read the
 //! index as it last read each page — a few seconds behind typing — and answer a page in the trash, or under one, as
-//! search does: never as a source, and as `Trashed` for a block it holds.
+//! search does: never as a source, and as `Trashed` for a block it holds. A reference whose block the index does not
+//! hold follows the forwards a move filed (D-022), at most [`FORWARD_HOPS`] deep.
 
 use erris::prelude::*;
 use model::id::PageId;
@@ -14,6 +15,8 @@ pub const BACKLINKS_MAX: i64 = 500;
 pub const REFS_MAX: usize = 100;
 /// The most characters of a block's text an answer carries before `…`.
 pub const TEXT_MAX_CHARS: usize = 200;
+/// The most moves a reference is followed through; deeper, or round a cycle, it answers `Gone`.
+pub const FORWARD_HOPS: i64 = 16;
 
 /// Why a read refused.
 #[derive(Debug, thiserror::Error)]
@@ -48,6 +51,8 @@ pub struct Backlinks {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Live,
+    /// The block was moved and stands in the page it went to ([`Resolved::current`]).
+    Moved,
     Gone,
     Trashed,
     /// The block is not in the index yet, but its page has edits the index has not read: it may have just been
@@ -68,7 +73,9 @@ pub struct Resolved {
     pub page: PageId,
     pub block: String,
     pub state: State,
-    /// Cut by [`cut`]; empty when `Gone` or `Pending`.
+    /// Where the block stands now: the reference asked, or the walk's end.
+    pub current: BlockRef,
+    /// The text of the block where it stands now, cut by [`cut`]; empty when `Gone` or `Pending`.
     pub text: String,
 }
 
@@ -113,8 +120,8 @@ pub async fn resolve(pool: &PgPool, refs: &[BlockRef]) -> erris::Result<Vec<Reso
     }
     let page_ids: Vec<Uuid> = refs.iter().map(|asked| asked.page.0).collect();
     let block_ids: Vec<String> = refs.iter().map(|asked| asked.block.clone()).collect();
-    let rows: Vec<(i64, bool, bool, bool, String)> =
-        sqlx::query_as(RESOLVE).bind(&page_ids).bind(&block_ids).fetch_all(pool).await?;
+    let rows: Vec<ResolveRow> =
+        sqlx::query_as(RESOLVE).bind(&page_ids).bind(&block_ids).bind(FORWARD_HOPS).fetch_all(pool).await?;
     let one_each = rows.len() == refs.len();
     if !one_each {
         return Err(erris::report!("{} references answered {} rows", refs.len(), rows.len()));
@@ -123,19 +130,31 @@ pub async fn resolve(pool: &PgPool, refs: &[BlockRef]) -> erris::Result<Vec<Reso
     let answers = refs
         .iter()
         .zip(rows)
-        .map(|(asked, (_ord, indexed, standing, behind, text))| {
+        .map(|(asked, (_ord, end_page, end_block, hops, indexed, standing, behind, text))| {
+            let moved = hops > 0;
             let state = match (indexed, standing, behind) {
+                (true, true, _) if moved => State::Moved,
                 (true, true, _) => State::Live,
                 (true, false, _) => State::Trashed,
                 (false, _, true) => State::Pending,
                 (false, _, false) => State::Gone,
             };
+            let current = match state {
+                State::Gone => asked.clone(),
+                State::Live | State::Moved | State::Trashed | State::Pending => {
+                    BlockRef { page: PageId(end_page), block: end_block }
+                }
+            };
             let text = if indexed { cut(&text) } else { String::new() };
-            Resolved { page: asked.page, block: asked.block.clone(), state, text }
+            Resolved { page: asked.page, block: asked.block.clone(), state, current, text }
         })
         .collect();
     Ok(answers)
 }
+
+/// One row of [`RESOLVE`]: the ordinal, the walk's end (page, block, hops), then `indexed`, `standing`, `behind`
+/// and `text` read there.
+type ResolveRow = (i64, Uuid, String, i64, bool, bool, bool, String);
 
 /// `text` as an answer carries it: whole when it holds at most [`TEXT_MAX_CHARS`] characters, else its first
 /// [`TEXT_MAX_CHARS`] characters and `…`.
@@ -178,12 +197,15 @@ const BACKLINKS: &str = "
     LIMIT $3
 ";
 
-/// Where each reference lands, one row per reference in the order asked. `indexed`: the block has a row;
-/// `standing`: its page is visible; `behind`: the page is in the tree and its journal head is past the index's
-/// mark (or it has edits and no mark) — a block missing from the index may just not be read yet. `text` is the
-/// title of the page a page block opens, else the block's body.
+/// Where each reference lands, one row per reference in the order asked. The walk first: a reference the index
+/// holds stops where it is, one it does not follows the forward a move filed from it, one move a step, at most `$3`
+/// steps. The row names the walk's end and how many moves led there; the rest is read at the end. `indexed`: the
+/// block has a row; `standing`: its page is visible; `behind`: the page is in the tree and its journal head is past
+/// the index's mark (or it has edits and no mark) — a block missing from the index may just not be read yet.
+/// `text` is the title of the page a page block opens, else the block's body.
 const RESOLVE: &str = "
-    -- RESOLVE: $1 uuid[] the pages, $2 text[] the blocks, one pair per reference, in the order asked.
+    -- RESOLVE: $1 uuid[] the pages, $2 text[] the blocks, one pair per reference, in the order asked; $3 the most
+    -- hops.
     WITH RECURSIVE visible AS (
         SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
         UNION ALL
@@ -192,25 +214,39 @@ const RESOLVE: &str = "
     asked AS (
         SELECT u.ord, u.page_id, u.block_id
         FROM unnest($1::uuid[], $2::text[]) WITH ORDINALITY AS u(page_id, block_id, ord)
+    ),
+    -- A reference the index holds stops where it is; one it does not hold follows its forward, if any, one move a
+    -- step. The bound ends a cycle: only a forged `from` can make one, every target id being fresh.
+    walk AS (
+        SELECT a.ord, a.page_id, a.block_id, 0::int8 AS hops FROM asked a
+        UNION ALL
+        SELECT w.ord, f.to_page, f.to_block, w.hops + 1
+        FROM walk w
+        JOIN block_forwards f ON f.from_page = w.page_id AND f.from_block = w.block_id
+        WHERE w.hops < $3::int8
+          AND NOT EXISTS (SELECT 1 FROM search_blocks s WHERE s.page_id = w.page_id AND s.block_id = w.block_id)
+    ),
+    landed AS (
+        SELECT DISTINCT ON (ord) ord, page_id, block_id, hops FROM walk ORDER BY ord, hops DESC
     )
-    SELECT a.ord,
+    SELECT l.ord, l.page_id, l.block_id, l.hops,
            b.block_id IS NOT NULL AS indexed,
-           a.page_id IN (SELECT id FROM visible) AS standing,
+           l.page_id IN (SELECT id FROM visible) AS standing,
            EXISTS (
                SELECT 1
                FROM pages p
                JOIN page_heads h ON h.page_id = p.id
                LEFT JOIN search_pages sp ON sp.page_id = p.id
-               WHERE p.id = a.page_id AND h.last_seq > coalesce(sp.indexed_seq, 0)
+               WHERE p.id = l.page_id AND h.last_seq > coalesce(sp.indexed_seq, 0)
            ) AS behind,
            coalesce(
-               (SELECT t.title FROM links l JOIN pages t ON t.id = l.target_page
-                WHERE l.source_page = a.page_id AND l.source_block = a.block_id AND l.kind = 'page_block'
+               (SELECT t.title FROM links k JOIN pages t ON t.id = k.target_page
+                WHERE k.source_page = l.page_id AND k.source_block = l.block_id AND k.kind = 'page_block'
                 ORDER BY t.id LIMIT 1),
                b.body,
                ''
            ) AS text
-    FROM asked a
-    LEFT JOIN search_blocks b ON b.page_id = a.page_id AND b.block_id = a.block_id
-    ORDER BY a.ord
+    FROM landed l
+    LEFT JOIN search_blocks b ON b.page_id = l.page_id AND b.block_id = l.block_id
+    ORDER BY l.ord
 ";
