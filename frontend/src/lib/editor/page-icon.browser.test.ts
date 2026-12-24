@@ -7,7 +7,7 @@
  * mutation it catches.
  */
 import { userEvent } from 'vitest/browser';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { mount, tick, unmount } from 'svelte';
 
@@ -140,5 +140,102 @@ describe('the page icon above the title', () => {
 			withoutIcon.doc.destroy();
 			withoutIcon.container.remove();
 		}
+	});
+});
+
+describe('the icon\'s motion', () => {
+	const realMatchMedia = window.matchMedia;
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		window.matchMedia = realMatchMedia;
+		document.getAnimations().forEach((a) => a.cancel());
+		document.querySelectorAll('body > .page-icon').forEach((ghost) => ghost.remove());
+	});
+
+	/** `Element.animate`, watched and called through. */
+	const watchAnimate = () => vi.spyOn(Element.prototype, 'animate');
+
+	/** The first keyframe of each animation started on a `.page-icon` element, in order. */
+	function iconFrames(spy: ReturnType<typeof watchAnimate>): Keyframe[] {
+		return spy.mock.calls
+			.filter((_, i) => (spy.mock.contexts[i] as Element | undefined)?.classList?.contains('page-icon') === true)
+			.map((call) => (call[0] as Keyframe[])[0] as Keyframe);
+	}
+
+	/** The removed icon's copy standing in the body, or null. */
+	const ghost = (): HTMLElement | null =>
+		document.querySelector<HTMLElement>('body > .page-icon[aria-hidden="true"]');
+
+	it('a set icon pops from .4, a changed one from .7, and opening the page pops nothing', async () => {
+		// Mutation caught: the pop played on every page open (the observer firing for the icon already there); one
+		// scale for both cases (a set and a change alike); a change made outside the picker — a peer's, an undo's —
+		// not popping.
+		const spy = watchAnimate();
+		const ed = setup();
+		await tick();
+		expect(iconFrames(spy)).toHaveLength(0);
+		ed.model.setIcon('🔥');
+		await expect.poll(() => iconFrames(spy).length).toBe(1);
+		expect(iconFrames(spy)[0]).toEqual({ scale: 0.4 });
+		ed.model.setIcon('🌿');
+		await expect.poll(() => iconFrames(spy).length).toBe(2);
+		expect(iconFrames(spy)[1]).toEqual({ scale: 0.7 });
+
+		const opened = setup((model) => {
+			model.setIcon('🌿');
+		});
+		await tick();
+		await tick();
+		expect(opened.container.querySelector('button.page-icon')).not.toBeNull();
+		expect(iconFrames(spy)).toHaveLength(2);
+	});
+
+	it('a removed icon\'s copy shrinks out where it stood', async () => {
+		// Mutation caught: no ghost (the icon blinks away); a ghost left behind in the body; the real icon kept
+		// until the shrink ends.
+		const ed = setup((model) => {
+			model.setIcon('🌿');
+		});
+		await tick();
+		expect(ed.container.querySelector('.page-icon')).not.toBeNull();
+		ed.model.setIcon(null);
+		await tick();
+		expect(ed.container.querySelector('.page-icon')).toBeNull();
+		const copy = ghost();
+		expect(copy).not.toBeNull();
+		expect(getComputedStyle(copy as HTMLElement).position).toBe('fixed');
+		expect((copy as HTMLElement).getAnimations()).toHaveLength(1);
+		await expect.poll(() => ghost(), { timeout: 1000 }).toBeNull();
+	});
+
+	it('under reduced motion the icon changes without motion', async () => {
+		// Mutation caught: the reduced-motion check dropped from the pop or the shrink.
+		const spy = watchAnimate();
+		const ed = setup();
+		await tick();
+		window.matchMedia = ((query: string) => ({
+			matches: true,
+			media: query,
+			onchange: null,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			addListener: () => {},
+			removeListener: () => {},
+			dispatchEvent: () => false
+		})) as unknown as typeof window.matchMedia;
+		ed.model.setIcon('🔥');
+		await tick();
+		await tick();
+		expect(ed.container.querySelector('button.page-icon')?.textContent).toBe('🔥');
+		ed.model.setIcon('🌿');
+		await tick();
+		await tick();
+		expect(ed.container.querySelector('button.page-icon')?.textContent).toBe('🌿');
+		ed.model.setIcon(null);
+		await tick();
+		expect(ed.container.querySelector('.page-icon')).toBeNull();
+		expect(ghost()).toBeNull();
+		expect(iconFrames(spy)).toHaveLength(0);
 	});
 });

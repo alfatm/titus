@@ -56,6 +56,29 @@ body {
 }
 
 /*
+ * offidia's theme turn (motion.css:130-133): while `theme-turn` stands on <html>, the new appearance spreads as a
+ * circle from the press over .6s, the old one still beneath it. Other view transitions keep the browser's own.
+ */
+html.theme-turn::view-transition-old(root),
+html.theme-turn::view-transition-new(root) {
+	animation: none;
+	mix-blend-mode: normal;
+}
+
+html.theme-turn::view-transition-new(root) {
+	animation: theme-turn 0.6s var(--ease-in-out);
+}
+
+@keyframes theme-turn {
+	from {
+		clip-path: circle(0 at var(--turn-x, 50%) var(--turn-y, 0));
+	}
+	to {
+		clip-path: circle(var(--turn-r, 150vmax) at var(--turn-x, 50%) var(--turn-y, 0));
+	}
+}
+
+/*
  * While something is dragged — a tree row today, editor blocks when that lane lands — the whole page wears the
  * grabbing cursor, and no embedded frame may swallow the pointer stream (offidia's `css/gutter-select.css`).
  */

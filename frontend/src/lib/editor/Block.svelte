@@ -85,7 +85,7 @@
 	import ImageBlock from './media/ImageBlock.svelte';
 	import { insertFiles } from './media/insert';
 	import type { FilePlace } from './media/insert';
-	import { reducedMotion } from './motion';
+	import { popIn } from './motion';
 	import { pastedFiles } from './media/paste';
 	import { clipTooLarge, pasteBlocksAt, pasteCaret, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
@@ -445,10 +445,8 @@
 		const checked = box.checked;
 		structural(() => model.set(id, { checked }));
 		// offidia's `moPop` (motion.js:225-237, 32): a box that was just checked springs; unchecking
-		// just unchecks, and reduced motion keeps the plain change.
-		if (checked && !reducedMotion()) {
-			box.animate([{ scale: 0.6 }, { scale: 1 }], { duration: 300, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-		}
+		// just unchecks, and reduced motion keeps the plain change (`popIn`).
+		if (checked) popIn(box, 0.6);
 	}
 
 	function onToggleMarker(): void {

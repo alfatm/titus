@@ -9,7 +9,7 @@ import { tick } from 'svelte';
 
 import '../../app.css';
 import { focusAt, setup } from './editor-test-utils';
-import { EASE_OUT, playRows, ROW_ANIMATION_ID, snapshotRows } from './motion';
+import { EASE_OUT, playRows, popIn, ROW_ANIMATION_ID, snapshotRows } from './motion';
 
 let boxes: HTMLElement[] = [];
 
@@ -166,5 +166,29 @@ describe('the editor\'s own play', () => {
 		await tick();
 		await tick();
 		expect(document.getAnimations().filter((a2) => a2.id === ROW_ANIMATION_ID)).toHaveLength(0);
+	});
+});
+
+describe('the pop', () => {
+	it('popIn grows from the given scale, and not under reduced motion', () => {
+		// Mutation caught: the to-do's box losing its pop in the move to `popIn` (no animation, or one from full
+		// size); the pop run on another clock; the reduced-motion check dropped.
+		const el = document.createElement('div');
+		el.style.cssText = 'width:20px;height:20px';
+		document.body.append(el);
+		boxes.push(el);
+		const pop = popIn(el, 0.6);
+		expect(pop).toBeInstanceOf(Animation);
+		const effect = pop?.effect as KeyframeEffect;
+		expect(String(framesOf(pop as Animation)[0]?.scale)).toBe('0.6');
+		expect(effect.getTiming().duration).toBe(300);
+
+		const realMatchMedia = window.matchMedia;
+		window.matchMedia = ((query: string) => ({ matches: true, media: query })) as typeof window.matchMedia;
+		try {
+			expect(popIn(el, 0.6)).toBeNull();
+		} finally {
+			window.matchMedia = realMatchMedia;
+		}
 	});
 });
