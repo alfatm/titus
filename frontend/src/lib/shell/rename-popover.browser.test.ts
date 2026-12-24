@@ -20,9 +20,14 @@ import { folds } from './page-tree-folds.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
 const fetchStub = vi.hoisted(() => vi.fn());
+const toastStub = vi.hoisted(() => vi.fn());
 
 vi.mock('$app/navigation', () => ({ goto: gotoStub }));
 vi.mock('$app/state', () => ({ page: { params: {} } }));
+vi.mock('#lib/ui/toast.svelte', async (original) => ({
+	...(await original<typeof import('#lib/ui/toast.svelte')>()),
+	toast: toastStub
+}));
 vi.mock('#lib/api', async () => {
 	const generated = await import('#lib/api/generated');
 	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
@@ -59,6 +64,8 @@ const IDS = ['t1', 'k1', 'k2', 'g1', 't2'];
 
 /** The tree the stub currently answers; the header call edits it, the way the server would. */
 let pages: Page[];
+/** While true the header call fails, as a server that cannot be reached. */
+let headerFails = false;
 
 let app: ReturnType<typeof mount> | null = null;
 let host: ReturnType<typeof mount> | null = null;
@@ -134,12 +141,15 @@ describe('renaming a page from the row menu', () => {
 		folds.openAll(['t1']);
 		pages = TREE.map((one) => ({ ...one }));
 		fetchStub.mockReset();
+		toastStub.mockReset();
+		headerFails = false;
 		fetchStub.mockImplementation(async (url: unknown, init: unknown) => {
 			const path = String(url);
 			// A fresh array each call: react-query notices a new answer by value.
 			const fresh = (): Page[] => pages.map((one) => ({ ...one }));
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: fresh() });
 			if (path.endsWith('/page/header/set')) {
+				if (headerFails) throw new TypeError('Failed to fetch');
 				const body = JSON.parse(String((init as { body: string }).body)) as {
 					id: string;
 					title?: string;
@@ -247,5 +257,22 @@ describe('renaming a page from the row menu', () => {
 		]);
 		await expect.poll(() => removeButton()).toBeNull();
 		expect(popEl()).not.toBeNull();
+	});
+
+	it('a failed title write says so with the typed title, and Try again sends it again', async () => {
+		// Mutation caught: a failure only logged (the typed title lost with nothing on screen); a toast
+		// without the title; Try again sending nothing.
+		headerFails = true;
+		await openRename('t1');
+		await userEvent.keyboard('Plan');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => toastStub.mock.calls.length).toBe(1);
+		const [message, options] = toastStub.mock.calls[0] as [string, { action: { label: string; run: () => void } }];
+		expect(message).toBe(m.toast_rename_failed({ title: 'Plan' }));
+		expect(options.action.label).toBe(m.session_try_again());
+		headerFails = false;
+		options.action.run();
+		await expect.poll(() => rowEl('t1').querySelector('.tt')?.textContent?.trim()).toBe('Plan');
+		await expect.poll(() => fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/page/header/set')).length).toBe(2);
 	});
 });

@@ -9,7 +9,8 @@
 
 	Every write is one `setHeader`: the page's room writes the title or the icon into the page's document
 	as one edit by the member (D-014), so a tab holding the page sees it as a peer's typing, and the tree
-	refetches. A failure is a trace for whoever looks; the popover has already closed.
+	refetches. A failure says so in a toast — a title's toast names the typed title, so it is not lost, and
+	offers *Try again* — since the popover has already closed.
 -->
 <script lang="ts">
 	import { createMutation, useQueryClient } from '@tanstack/svelte-query';
@@ -21,6 +22,7 @@
 	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import type { SdkAnchor } from '#lib/ui/menu';
+	import { toast } from '#lib/ui/toast.svelte';
 
 	/** The page being renamed, where the popover stands, and the title the field starts from; null: closed. */
 	let {
@@ -57,16 +59,31 @@
 		el.select();
 	});
 
-	/** One `setHeader`, then the tree refetches; the answer, or null when the call failed. */
-	async function write(input: PageHeaderSetInput): Promise<Page | null> {
+	/** One `setHeader`, then the tree refetches; the answer, or null when the call failed — said by `failed`'s toast. */
+	async function write(input: PageHeaderSetInput, failed: () => void): Promise<Page | null> {
 		try {
 			const page = await setHeader.mutateAsync(input);
 			void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 			return page;
 		} catch (error) {
 			console.warn('could not rename a page', error);
+			failed();
 			return null;
 		}
+	}
+
+	/** An icon write that failed: the popover is still open on the old icon, so the toast only says so. */
+	function iconFailed(): void {
+		toast(m.toast_icon_failed());
+	}
+
+	/** The title write, after the popover closed: a failure's toast names the typed title and offers it again. */
+	function writeTitle(id: string, title: string): void {
+		const failed = (): void =>
+			toast(m.toast_rename_failed({ title }), {
+				action: { label: m.session_try_again(), run: () => writeTitle(id, title) }
+			});
+		void write({ id, title }, failed);
 	}
 
 	/** A picked icon: the picker closes and the icon is written at once; the popover stays. */
@@ -74,7 +91,7 @@
 		pickerOpen = false;
 		const held = target;
 		if (held === null) return;
-		const page = await write({ id: held.id, icon: emoji });
+		const page = await write({ id: held.id, icon: emoji }, iconFailed);
 		if (page !== null) written = { for: held, icon: page.icon ?? null };
 	}
 
@@ -82,7 +99,7 @@
 	async function removeIcon(): Promise<void> {
 		const held = target;
 		if (held === null) return;
-		const page = await write({ id: held.id, icon: '' });
+		const page = await write({ id: held.id, icon: '' }, iconFailed);
 		if (page !== null) written = { for: held, icon: page.icon ?? null };
 	}
 
@@ -93,7 +110,7 @@
 		// The host lets the target go at once, so the kit's own close that follows Enter's finds none.
 		if (held === null) return;
 		const title = (field?.value ?? held.title).replace(/\r\n|\r|\n/g, ' ');
-		if (apply && title !== held.title) void write({ id: held.id, title });
+		if (apply && title !== held.title) writeTitle(held.id, title);
 		onclose();
 	}
 

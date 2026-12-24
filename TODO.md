@@ -268,6 +268,6 @@ removed in the commit that fixes them.
 - backend/crates/collab/src/header_tests.rs:218: the room test proves the title copy and the fan-out but not the edit's author: the collab test journal drops the author (`test_journal.rs` is outside the lane); the svc test `header_set_writes_one_edit_and_answers_the_new_copies` checks the author through the database instead.
 - frontend/src/lib/shell/PageTree.svelte:374: *Rename* from a Favorites or Recent row (the popover at the menu's own anchor, not a tree row) has no test; the anchor fallback could break unseen.
 - frontend/src/lib/shell/PageTree.svelte:459: the rename popover closing when its page leaves the tree has no test.
-- frontend/src/lib/shell/RenamePopover.svelte:67: a failed title write is only a `console.warn`: the popover has closed and the typed title is lost with nothing on screen saying so.
 - frontend/src/lib/shell/RenamePopover.svelte:101: the IME guard on Enter (`isComposing` / `keyCode 229`) and the field starting from the live `openTitle` have no test.
 - frontend/src/lib/shell/RenamePopover.svelte:169: the popover's look (offidia's `.rn` sizes, the box's shadow and padding) has no test.
+- frontend/src/lib/shell/rename-popover.browser.test.ts: a failed icon write (`toast_icon_failed`) has no test; only the title's failure is checked.

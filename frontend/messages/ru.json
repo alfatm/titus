@@ -144,6 +144,8 @@
 	"tree_rename": "Переименовать",
 	"rename_title_label": "Название страницы",
 	"rename_icon_remove": "Убрать значок",
+	"toast_rename_failed": "Не удалось переименовать страницу в «{title}».",
+	"toast_icon_failed": "Не удалось сменить значок.",
 	"tree_move_to": "Переместить в…",
 	"tree_move_to_placeholder": "Переместить страницу в…",
 	"tree_move_to_label": "Переместить страницу в другую",
