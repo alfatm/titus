@@ -1,8 +1,9 @@
 //! The document of a page's copy (D-030): an original's document as one update for a new, empty document —
-//! its title, its page-wide fields and every block not deleted, with new block ids, and the links to pages of
-//! the copied set re-pointed at their copies. Deleted blocks and the history stay behind.
+//! its title, its page-wide fields and every block not deleted, with new block ids, and the links to pages and
+//! blocks of the copied set re-pointed at their copies. Deleted blocks and the history stay behind.
 
 use erris::prelude::*;
+use model::link::{Target, anchors, attribute, target_of};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 use yrs::updates::decoder::Decode;
@@ -30,9 +31,12 @@ use yrs::{
 pub struct CopySpec<'a> {
     /// The copy's title; `None`, or an empty string, keeps the original document's own.
     pub title: Option<&'a str>,
-    /// Every page of the copied set: its original id → its copy's id. A block's `page` field and a mention's
-    /// `#p/<id>` naming a key are written with its value; every other id is left as it is.
+    /// Every page of the copied set: its original id → its copy's id.
     pub remap: &'a HashMap<Uuid, Uuid>,
+    /// The original page this document is: its own live blocks take their ids from `blocks[page]`.
+    pub page: Uuid,
+    /// Every page of the copied set: its original id → [`fresh_block_ids`] of its document.
+    pub blocks: &'a HashMap<Uuid, HashMap<String, String>>,
 }
 
 /// One page's copy.
@@ -62,6 +66,39 @@ const HTML: &str = "html";
 /// A sub-page block's field naming the page it opens.
 const SUB_PAGE: &str = "page";
 
+/// The ids a copy gives the live blocks of the document `source` (a whole state as one Yjs v1 update): each live
+/// block's key → a fresh `Uuid::new_v4` id. A block is live as `copy_update` reads it: a map not marked deleted.
+/// Refuses as `copy_update` does a state that does not decode, does not apply, or is left waiting for updates.
+pub fn fresh_block_ids(source: &[u8]) -> erris::Result<HashMap<String, String>> {
+    let original = load_original(source)?;
+    let blocks = original.get_or_insert_map(BLOCKS);
+    let read = original.transact();
+    let mut ids = HashMap::new();
+    for (id, value) in blocks.iter(&read) {
+        let block = match value {
+            Out::YMap(block) => block,
+            _ => continue,
+        };
+        if is_deleted(&block, &read) {
+            continue;
+        }
+        ids.insert(id.to_owned(), Uuid::new_v4().to_string());
+    }
+    Ok(ids)
+}
+
+/// The original document `source`, whole, or nothing: the same refusals as `append_update`.
+fn load_original(source: &[u8]) -> erris::Result<Doc> {
+    let original = Doc::with_options(Options { offset_kind: OffsetKind::Bytes, ..Options::default() });
+    let state = Update::decode_v1(source).wrap_report(format_args!("the current state does not decode"))?;
+    original.transact_mut().apply_update(state).wrap_report(format_args!("the current state does not apply"))?;
+    let waiting = original.transact().has_missing_updates();
+    if waiting {
+        return Err(erris::report!("the current state is left waiting for updates it does not hold"));
+    }
+    Ok(original)
+}
+
 /// The copy of the document `source` (a whole state as one Yjs v1 update, as [`crate::state_at`] answers).
 ///
 /// Refuses, writing nothing, a state that does not decode, does not apply or is left waiting for updates, a
@@ -70,13 +107,7 @@ const SUB_PAGE: &str = "page";
 /// those marked deleted left behind (D-031).
 pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> {
     // 1. The original, whole, or nothing: the same refusals as `append_update`.
-    let original = Doc::with_options(Options { offset_kind: OffsetKind::Bytes, ..Options::default() });
-    let state = Update::decode_v1(source).wrap_report(format_args!("the current state does not decode"))?;
-    original.transact_mut().apply_update(state).wrap_report(format_args!("the current state does not apply"))?;
-    let waiting = original.transact().has_missing_updates();
-    if waiting {
-        return Err(erris::report!("the current state is left waiting for updates it does not hold"));
-    }
+    let original = load_original(source)?;
 
     // 2. A fresh document with a random client id. The roots of both before any transaction: `get_or_insert_*`
     // takes its own transaction and deadlocks beside one (`append.rs`).
@@ -115,7 +146,10 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
             }
         }
 
-        // 5. Every live block under a fresh id, its fields as they are, its text and its sub-page re-pointed.
+        // 5. Every live block under the id the block map gives it, its fields as they are, its text and its
+        // sub-page re-pointed. A live block the map does not name refuses the copy: the links of other copies
+        // name the ids of that map, and a copy holding others would leave them pointing at nothing.
+        let own = spec.blocks.get(&spec.page);
         for (id, value) in source_blocks.iter(&read) {
             let block = match value {
                 Out::YMap(block) => block,
@@ -124,9 +158,10 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
             if is_deleted(&block, &read) {
                 continue;
             }
-            let fresh = Uuid::new_v4().to_string();
+            let fresh = own.and_then(|ids| ids.get(id));
+            let fresh = fresh.ok_or_report(format_args!("block {id} has no id in the copy's block map"))?;
             let entry = copy_blocks.insert(&mut txn, fresh.as_str(), MapPrelim::default());
-            copy_block(&block, &read, &entry, &mut txn, spec.remap, id)?;
+            copy_block(&block, &read, &entry, &mut txn, spec, id)?;
             written = true;
         }
     }
@@ -147,7 +182,7 @@ fn is_deleted<T: ReadTxn>(map: &MapRef, txn: &T) -> bool {
     matches!(map.get(txn, DELETED), Some(Out::Any(Any::Bool(true))))
 }
 
-/// Writes every field of the block `source` into `entry`: its `html` text with its mentions re-pointed, its
+/// Writes every field of the block `source` into `entry`: its `html` text with its links re-pointed, its
 /// `page` re-pointed when the copied set holds it, a nested map (a table's `cols`, `rows`) copied whole, every
 /// other plain value as it is. A text under another key, or any other shared type, refuses the copy, naming the
 /// block `id` and the key.
@@ -156,7 +191,7 @@ fn copy_block<T: ReadTxn>(
     read: &T,
     entry: &MapRef,
     txn: &mut TransactionMut<'_>,
-    remap: &HashMap<Uuid, Uuid>,
+    spec: &CopySpec<'_>,
     id: &str,
 ) -> erris::Result<()> {
     // A table's deleted columns stay behind with their cells: a live row keeps no cell or colour under their ids.
@@ -164,11 +199,13 @@ fn copy_block<T: ReadTxn>(
     for (key, value) in source.iter(read) {
         match value {
             Out::YText(text) if key == HTML => {
-                let remapped = remap_mentions(&text.get_string(read), remap);
+                let remapped = remap_links(&text.get_string(read), spec);
                 entry.insert(txn, key, TextPrelim::new(remapped));
             }
             Out::Any(Any::String(held)) if key == SUB_PAGE => {
-                let named = Uuid::parse_str(&held).ok().and_then(|old| remap.get(&old));
+                // The page a sub-page block opens: a page of the copied set is written as its copy (`spec.remap`),
+                // every other id is left as it is.
+                let named = Uuid::parse_str(&held).ok().and_then(|old| spec.remap.get(&old));
                 let written = match named {
                     Some(new) => Any::from(new.to_string()),
                     None => Any::String(held),
@@ -180,7 +217,7 @@ fn copy_block<T: ReadTxn>(
             }
             Out::YMap(nested) => {
                 let inner = entry.insert(txn, key, MapPrelim::default());
-                copy_nested(&nested, read, &inner, txn, remap, &dead_cols, id, key)?;
+                copy_nested(&nested, read, &inner, txn, spec, &dead_cols, id, key)?;
             }
             _ => return Err(erris::report!("block {id} holds under {key:?} a value a copy cannot carry")),
         }
@@ -189,7 +226,7 @@ fn copy_block<T: ReadTxn>(
 }
 
 /// Copies a map nested in block `id` under `path` (a table's `cols` or `rows`, a row's `cells` or `colors`):
-/// plain values as they are, texts (a table's cells) with their mentions re-pointed, nested maps recursively —
+/// plain values as they are, texts (a table's cells) with their links re-pointed, nested maps recursively —
 /// a nested map marked deleted (a table's row or column) left behind, and in a row's `cells` and `colors` the
 /// entries under a column of `dead_cols` with it. Any other shared type refuses the copy.
 #[expect(clippy::too_many_arguments, reason = "the recursion carries the copy's whole context")]
@@ -198,7 +235,7 @@ fn copy_nested<T: ReadTxn>(
     read: &T,
     entry: &MapRef,
     txn: &mut TransactionMut<'_>,
-    remap: &HashMap<Uuid, Uuid>,
+    spec: &CopySpec<'_>,
     dead_cols: &HashSet<String>,
     id: &str,
     path: &str,
@@ -213,7 +250,7 @@ fn copy_nested<T: ReadTxn>(
                 entry.insert(txn, key, held);
             }
             Out::YText(text) => {
-                let remapped = remap_mentions(&text.get_string(read), remap);
+                let remapped = remap_links(&text.get_string(read), spec);
                 entry.insert(txn, key, TextPrelim::new(remapped));
             }
             Out::YMap(nested) => {
@@ -222,7 +259,7 @@ fn copy_nested<T: ReadTxn>(
                 }
                 let inner = entry.insert(txn, key, MapPrelim::default());
                 let deeper = format!("{path}.{key}");
-                copy_nested(&nested, read, &inner, txn, remap, dead_cols, id, &deeper)?;
+                copy_nested(&nested, read, &inner, txn, spec, dead_cols, id, &deeper)?;
             }
             _ => {
                 return Err(erris::report!("block {id} holds under \"{path}.{key}\" a value a copy cannot carry"));
@@ -247,19 +284,82 @@ fn deleted_columns<T: ReadTxn>(block: &MapRef, read: &T) -> HashSet<String> {
     dead
 }
 
-/// The mentions of `html` that name a page of `remap`, re-pointed: for each pair, every `"#p/<old>"` (with its
-/// quotes) becomes `"#p/<new>"` and every `data-page="<old>"` becomes `data-page="<new>"`. Ids are written as
-/// `Uuid`'s `Display` writes them (lower case, hyphens), as the editor writes them. Text without `#p/` is
-/// answered as it is. A link that names the page another way (`/p/<old>#<block>`) is left alone.
-fn remap_mentions(html: &str, remap: &HashMap<Uuid, Uuid>) -> String {
-    if !html.contains("#p/") {
+/// The links of `html` re-pointed into the copied set (D-030): each `<a …>` start tag (`model::link::anchors`)
+/// whose `href` names (`model::link::target_of`)
+/// - a page of `spec.remap`, as a page mention or as an address naming the page alone → its copy, an address
+///   keeping its origin;
+/// - a block mention, or an address with a block, naming a page of `spec.remap` and a key of that page's entry in
+///   `spec.blocks` → the copy's page and the block's new id, an address keeping its origin;
+///
+/// is written again with `href` (`Target::href`), `data-page` and `data-block` — those the tag holds — naming the
+/// copy. Every other tag, and everything outside tags, stays byte for byte: a link outside the set, a link to a
+/// block the copy leaves behind (deleted, or never there). Ids are written as `Uuid`'s `Display` writes them
+/// (lower case, hyphens), as the editor writes them. Text without `<a` is answered as it is.
+fn remap_links(html: &str, spec: &CopySpec<'_>) -> String {
+    let tags = anchors(html);
+    if tags.is_empty() {
         return html.to_owned();
     }
-    let mut out = html.to_owned();
-    for (old, new) in remap {
-        out = out
-            .replace(&format!("\"#p/{old}\""), &format!("\"#p/{new}\""))
-            .replace(&format!("data-page=\"{old}\""), &format!("data-page=\"{new}\""));
+    let mut out = String::with_capacity(html.len());
+    let mut at = 0usize;
+    for range in tags {
+        let before = html.get(at..range.start);
+        let tag = html.get(range.clone());
+        let (Some(before), Some(tag)) = (before, tag) else {
+            // Ranges `anchors` answers lie on char boundaries of `html`; were one not to, nothing is rewritten.
+            return html.to_owned();
+        };
+        out.push_str(before);
+        let remapped = remap_tag(tag, spec);
+        out.push_str(remapped.as_deref().unwrap_or(tag));
+        at = range.end;
     }
+    let rest = html.get(at..);
+    let Some(rest) = rest else {
+        return html.to_owned();
+    };
+    out.push_str(rest);
     out
+}
+
+/// The start tag `tag` naming the copy, or `None` when it stays as it is (see [`remap_links`]).
+fn remap_tag(tag: &str, spec: &CopySpec<'_>) -> Option<String> {
+    let target = target_of(attribute(tag, "href")?)?;
+    let page = *spec.remap.get(&target.page())?;
+    let block_copy = |old: Uuid, block: &str| spec.blocks.get(&old).and_then(|ids| ids.get(block)).cloned();
+    let (copy, block) = match target {
+        Target::Mention { .. } => (Target::Mention { page }, None),
+        Target::Url { origin, block: None, .. } => (Target::Url { origin, page, block: None }, None),
+        Target::BlockMention { page: old, block } => {
+            let fresh = block_copy(old, &block)?;
+            (Target::BlockMention { page, block: fresh.clone() }, Some(fresh))
+        }
+        Target::Url { origin, page: old, block: Some(block) } => {
+            let fresh = block_copy(old, &block)?;
+            (Target::Url { origin, page, block: Some(fresh.clone()) }, Some(fresh))
+        }
+    };
+    let mut written = with_value(tag, "href", &copy.href());
+    written = with_value(&written, "data-page", &page.to_string());
+    if let Some(block) = block {
+        written = with_value(&written, "data-block", &block);
+    }
+    Some(written)
+}
+
+/// `tag` with the value of its attribute `name` (as [`attribute`] reads it) replaced by `value`; `tag` as it is
+/// when it holds no such attribute.
+fn with_value(tag: &str, name: &str, value: &str) -> String {
+    let Some(held) = attribute(tag, name) else {
+        return tag.to_owned();
+    };
+    // `attribute` answers a slice of `tag`: its offset is the distance between the two starts.
+    let start = held.as_ptr().addr().checked_sub(tag.as_ptr().addr());
+    let end = start.and_then(|start| start.checked_add(held.len()));
+    let head = start.and_then(|start| tag.get(..start));
+    let tail = end.and_then(|end| tag.get(end..));
+    match (head, tail) {
+        (Some(head), Some(tail)) => format!("{head}{value}{tail}"),
+        _ => tag.to_owned(),
+    }
 }

@@ -216,6 +216,50 @@ async fn a_copy_mirrors_the_standing_subtree_right_after_the_original() -> erris
     Ok(())
 }
 
+/// A link in one copy to a block of another copy of the set names that block's copy, under the id the copy holds.
+///
+/// Mutation this catches: the service drawing each page's block ids as it builds it (A′'s links, built before
+/// B′, would name an id B′ does not hold).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_block_link_inside_the_copy_names_the_blocks_copy() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (_, ann) = signed_in(pool, "block-link-ann").await?;
+
+    let a = create(&state, &ann, None, None).await?;
+    let b = create(&state, &ann, Some(&a), None).await?;
+    write(&state, &ann, &b, "Child", json!([{"type": "p", "indent": 0, "html": "target"}])).await?;
+    let b_blocks = blocks_of(&state, page_id(&b)?).await?;
+    let bid = be::some!(b_blocks.first().map(|block| block.id.clone()), "B's block")?;
+    let links = format!(
+        "<a href=\"#p/{b}/b/{bid}\" data-page=\"{b}\" data-block=\"{bid}\">t</a> <a href=\"/p/{b}#{bid}\">u</a>"
+    );
+    write(&state, &ann, &a, "Plan", json!([{"type": "p", "indent": 0, "html": links}])).await?;
+    let a_blocks = blocks_of(&state, page_id(&a)?).await?;
+    let held = be::some!(a_blocks.first().map(|block| block.html.clone()), "A's paragraph")?;
+    be::eq!(held.as_str(), links.as_str(), "A holds both links as written")?;
+
+    let (status, answer) = call(&state, COPY, Some(&ann), json!({"id": a})).await?;
+    be::eq!(status, StatusCode::OK, "the copy answers: {answer}")?;
+    let a2 = id_of(&data_of(&answer)?)?;
+    let rows = tree(&state, &ann).await?;
+    let under_a2 = children(&rows, &a2);
+    let b2 = be::some!(under_a2.first().cloned(), "B's copy under A's copy")?;
+    let b2_blocks = blocks_of(&state, page_id(&b2)?).await?;
+    let bid2 = be::some!(b2_blocks.first().map(|block| block.id.clone()), "B′'s block")?;
+    be::ne!(bid2.as_str(), bid.as_str(), "B′'s block takes a new id")?;
+
+    let a2_blocks = blocks_of(&state, page_id(&a2)?).await?;
+    let para = be::some!(a2_blocks.first().map(|block| block.html.clone()), "A′'s paragraph")?;
+    let want = format!(
+        "<a href=\"#p/{b2}/b/{bid2}\" data-page=\"{b2}\" data-block=\"{bid2}\">t</a> <a href=\"/p/{b2}#{bid2}\">u</a>"
+    );
+    be::eq!(para.as_str(), want.as_str(), "both links name B′ and the id its block holds")?;
+    Ok(())
+}
+
 /// A copy's history is its own: one version, one edit, by the member who copied.
 ///
 /// Mutation this catches: the original's history carried over (two edits by Ann); the edit filed under the
