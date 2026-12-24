@@ -271,3 +271,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/theme/theme-turn.ts:53: `turnTheme`'s fallback when `startViewTransition` throws (the class taken off, `apply` run plainly) and the "newer turn keeps the class" rule are untested.
 - frontend/src/lib/editor/motion.ts:55: the ghost's look (the `.page-icon` copy's fixed rect at the icon's place, its .5 / fade end state) is checked only for `position: fixed` and a running animation, not for its rect or keyframes.
 - frontend/src/lib/theme/theme.svelte.ts:94: choosing *System* from the menu turns when the appearance changes; no test covers that branch through the turn.
+- frontend/src/lib/shell/PageTree.svelte:374: *Rename* from a Favorites or Recent row (the popover at the menu's own anchor, not a tree row) has no test; the anchor fallback could break unseen.
+- frontend/src/lib/shell/PageTree.svelte:459: the rename popover closing when its page leaves the tree has no test.
+- frontend/src/lib/shell/RenamePopover.svelte:101: the IME guard on Enter (`isComposing` / `keyCode 229`) and the field starting from the live `openTitle` have no test.
+- frontend/src/lib/shell/RenamePopover.svelte:169: the popover's look (offidia's `.rn` sizes, the box's shadow and padding) has no test.
+- frontend/src/lib/shell/rename-popover.browser.test.ts: a failed icon write (`toast_icon_failed`) has no test; only the title's failure is checked.
