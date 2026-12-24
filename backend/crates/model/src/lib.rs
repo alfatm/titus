@@ -3,5 +3,6 @@
 pub mod icon;
 pub mod id;
 pub mod journal;
+pub mod link;
 pub mod position;
 pub mod title;

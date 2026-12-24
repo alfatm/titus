@@ -760,3 +760,15 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/shell/rename-popover.browser.test.ts › a picked icon is written at once and the popover stays: the icon held until the close; the picker's pick closing the rename popover; the shown icon not taken from the answer; ✕ offered while no icon stands.
 - frontend/src/lib/shell/rename-popover.browser.test.ts › a failed title write says so with the typed title, and Try again sends it again: a failure only logged (the typed title lost with nothing on screen); a toast without the title; Try again sending nothing.
 - frontend/src/lib/shell/page-tree.svelte.test.ts › opens the page menu at the row’s ⋯: every entry in offidia’s order, with their actions: *Rename* dropped or moved from after *Move down*.
+- backend/crates/model/src/link.rs › target_of_reads_each_form: the block split lost; the origin dropped or required; the seed's block ids (`b-help028`) refused.
+- backend/crates/model/src/link.rs › target_of_refuses_anything_else: a prefix match (`starts_with` where the whole must match); a length unchecked (65-byte block id, 32-hex page id).
+- backend/crates/model/src/link.rs › href_writes_back_what_target_of_reads: the origin or the block lost on the way back; an upper-case page id written back as stored.
+- backend/crates/model/src/link.rs › anchors_and_attributes_read_stored_tags: `<abbr>` read as an anchor; a `>` in a quoted value ending the tag; a name matched inside a longer one (`href` out of `data-href`).
+- backend/crates/search/src/text_tests.rs › blocks_hold_what_a_reader_sees: a live block that shows no text (divider, page block, blank) left out of `blocks`.
+- backend/crates/search/src/text_tests.rs › a_pictures_caption_and_a_files_name_and_caption_are_text: a divider left out of `blocks`.
+- backend/crates/search/src/links_tests.rs › every_form_a_reader_sees_is_a_link: a place not read (caption, cell, page block, asset `src`); a duplicate kept.
+- backend/crates/search/src/links_tests.rs › hidden_text_and_dead_cells_link_nothing: a divider's or page block's hidden `html` read; a deleted block, row or column read; any type's `src` read; an upper-case or 63-digit asset taken; a page block's `page` taken unchecked.
+- backend/crates/search/src/links_tests.rs › every_link_stands_in_a_block_the_index_keeps: `links` and `text::blocks` disagreeing on what is live.
+- backend/crates/search/src/index_db_tests.rs › a_reindex_writes_the_links_whole: links added instead of replaced; a deleted block's links kept; a block without text missing from `search_blocks`; a deleted column's cell read.
+- backend/crates/search/src/index_db_tests.rs › a_rebuild_refills_the_links: `search rebuild` leaving links empty (`INSERT_LINKS` dropped from `reindex`).
+- backend/crates/search/src/query_db_tests.rs › rows_without_text_are_never_hits: an empty body counted a hit; an empty row listed among a page's best blocks (`terms > 0` dropped).

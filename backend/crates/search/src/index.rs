@@ -6,8 +6,11 @@
 //! maintainer's rebuild) may land in any order; the later head simply leaves the page stale for the next
 //! sweep. The mark names the head edit's time and author together, read in one statement, so the two
 //! always describe the same edit.
+//!
+//! A page's links (`links`) are read from the same document as its blocks and stand and fall with their rows in
+//! the same transaction.
 
-use crate::text;
+use crate::{links, text};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use model::journal::Journal;
@@ -21,6 +24,8 @@ pub struct Reindexed {
     pub seq: i64,
     /// How many block rows the page now has.
     pub blocks: usize,
+    /// How many link rows the page now has.
+    pub links: usize,
 }
 
 /// What a whole rebuild did.
@@ -50,6 +55,20 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         positions.push(block.pos);
         bodies.push(block.body);
     }
+    let links = links::links(&doc);
+    let link_count = links.len();
+    let mut sources: Vec<String> = Vec::with_capacity(link_count);
+    let mut kinds: Vec<&'static str> = Vec::with_capacity(link_count);
+    let mut targets: Vec<Option<Uuid>> = Vec::with_capacity(link_count);
+    let mut target_blocks: Vec<Option<String>> = Vec::with_capacity(link_count);
+    let mut assets: Vec<Option<String>> = Vec::with_capacity(link_count);
+    for link in links {
+        sources.push(link.block);
+        kinds.push(link.kind.as_sql());
+        targets.push(link.page);
+        target_blocks.push(link.target_block);
+        assets.push(link.asset);
+    }
     let mut tx = pool.begin().await?;
     sqlx::query(UPSERT_MARK)
         .bind(page.0)
@@ -60,8 +79,17 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         .await?;
     sqlx::query(DELETE_BLOCKS).bind(page.0).execute(&mut *tx).await?;
     sqlx::query(INSERT_BLOCKS).bind(page.0).bind(ids).bind(positions).bind(bodies).execute(&mut *tx).await?;
+    sqlx::query(INSERT_LINKS)
+        .bind(page.0)
+        .bind(sources)
+        .bind(kinds)
+        .bind(targets)
+        .bind(target_blocks)
+        .bind(assets)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
-    Ok(Reindexed { seq, blocks: count })
+    Ok(Reindexed { seq, blocks: count, links: link_count })
 }
 
 /// Where a page's history ends, as the index reads it before loading the page.
@@ -136,13 +164,21 @@ const UPSERT_MARK: &str = "
 ";
 
 /// The page's old block rows: the new ones are the whole of the page, so the old ones go, in the same
-/// transaction the new ones arrive.
+/// transaction the new ones arrive — and the page's old links with them, by the cascade from their block rows.
 const DELETE_BLOCKS: &str = "DELETE FROM search_blocks WHERE page_id = $1";
 
 /// Every block row of the page at once: three parallel arrays, one per block, bound as `text[]`.
 const INSERT_BLOCKS: &str = "
     INSERT INTO search_blocks (page_id, block_id, pos, body)
     SELECT $1, u.block_id, u.pos, u.body FROM unnest($2::text[], $3::text[], $4::text[]) AS u(block_id, pos, body)
+";
+
+/// Every link of the page at once: five parallel arrays, one per link. Its block's row was inserted just before,
+/// in the same transaction: the foreign key holds by construction.
+const INSERT_LINKS: &str = "
+    INSERT INTO links (source_page, source_block, kind, target_page, target_block, target_asset)
+    SELECT $1, u.block, u.kind, u.page, u.target_block, u.asset
+    FROM unnest($2::text[], $3::text[], $4::uuid[], $5::text[], $6::text[]) AS u(block, kind, page, target_block, asset)
 ";
 
 /// The pages the index has not caught up with: a `pages` row (a journal-only page is nothing to search),

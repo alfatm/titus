@@ -151,7 +151,7 @@ async fn reindex_writes_a_page_and_replaces_it_whole() -> erris::Result<()> {
     let update = full_state(&doc);
     journal.append(page, author, &update, EditMeta::default()).await?;
     let done = index::reindex(pool, &journal, page).await?;
-    be::eq!(done, Reindexed { seq: 1, blocks: 2 }, "the first reindex writes both blocks")?;
+    be::eq!(done, Reindexed { seq: 1, blocks: 2, links: 0 }, "the first reindex writes both blocks")?;
     let standing = rows(pool, page).await?;
     be::eq!(
         standing,
@@ -170,7 +170,7 @@ async fn reindex_writes_a_page_and_replaces_it_whole() -> erris::Result<()> {
     let update = full_state(&doc);
     journal.append(page, author, &update, EditMeta::default()).await?;
     let done = index::reindex(pool, &journal, page).await?;
-    be::eq!(done, Reindexed { seq: 2, blocks: 1 }, "the reindex replaces the page whole")?;
+    be::eq!(done, Reindexed { seq: 2, blocks: 1, links: 0 }, "the reindex replaces the page whole")?;
     let standing: Vec<(String, String, String)> =
         sqlx::query_as("SELECT block_id, body, folded FROM search_blocks WHERE page_id = $1 ORDER BY pos, block_id")
             .bind(page.0)
@@ -441,5 +441,138 @@ async fn a_sealed_head_is_named_from_its_segment() -> erris::Result<()> {
     sqlx::query("UPDATE page_heads SET last_seq = 4 WHERE page_id = $1").bind(page.0).execute(pool).await?;
     let head = index::head_of(pool, page).await?;
     be::eq!((head.seq, head.edited_by), (4, Some(later)), "an unsealed head past the run is named from `edits`")?;
+    Ok(())
+}
+
+/// A link row as read back: the block it stands in, its kind, and the page, block or file it names.
+type LinkRow = (String, String, Option<uuid::Uuid>, Option<String>, Option<String>);
+
+/// The page's link rows, in a fixed byte order.
+async fn link_rows(pool: &PgPool, page: PageId) -> erris::Result<Vec<LinkRow>> {
+    let read: Vec<LinkRow> = sqlx::query_as(
+        "SELECT source_block, kind, target_page, target_block, target_asset FROM links WHERE source_page = $1 \
+         ORDER BY source_block COLLATE \"C\", kind COLLATE \"C\", target_page, target_block COLLATE \"C\"",
+    )
+    .bind(page.0)
+    .fetch_all(pool)
+    .await?;
+    Ok(read)
+}
+
+/// Mutation this catches: links added instead of replaced; a deleted block's links kept; a block without text
+/// missing from `search_blocks` (the foreign key refuses its links and the whole reindex); a deleted column's
+/// cell read.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reindex_writes_the_links_whole() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let journal = journal(pool);
+    let (target, sub, hidden) = (PageId::generate().0, PageId::generate().0, PageId::generate().0);
+    let asset = "c".repeat(64);
+
+    let doc = Doc::new();
+    // The root before the transaction: `get_or_insert_map` takes a write transaction of its own.
+    let root = doc.get_or_insert_map("blocks");
+    {
+        let mut txn = doc.transact_mut();
+        let m = root.insert(&mut txn, "m", MapPrelim::default());
+        m.insert(&mut txn, "type", "p");
+        m.insert(&mut txn, "pos", "a0");
+        let html = format!(
+            concat!(
+                r##"<a href="#p/{target}">t</a> <a href="#p/{target}/b/tb">b</a> "##,
+                r##"<a href="https://x.test/p/{target}#tb">u</a>"##,
+            ),
+            target = target
+        );
+        m.insert(&mut txn, "html", TextPrelim::new(html));
+        let s = root.insert(&mut txn, "s", MapPrelim::default());
+        s.insert(&mut txn, "type", "page");
+        s.insert(&mut txn, "pos", "a1");
+        s.insert(&mut txn, "page", sub.to_string());
+        s.insert(&mut txn, "html", TextPrelim::new(""));
+        let i = root.insert(&mut txn, "i", MapPrelim::default());
+        i.insert(&mut txn, "type", "image");
+        i.insert(&mut txn, "pos", "a2");
+        i.insert(&mut txn, "src", format!("asset:{asset}"));
+        i.insert(&mut txn, "html", TextPrelim::new(""));
+        let d = root.insert(&mut txn, "d", MapPrelim::default());
+        d.insert(&mut txn, "type", "divider");
+        d.insert(&mut txn, "pos", "a3");
+        d.insert(&mut txn, "html", TextPrelim::new(""));
+        let t = root.insert(&mut txn, "t", MapPrelim::default());
+        t.insert(&mut txn, "type", "table");
+        t.insert(&mut txn, "pos", "a4");
+        t.insert(&mut txn, "html", TextPrelim::new(""));
+        let cols = t.insert(&mut txn, "cols", MapPrelim::default());
+        let live = cols.insert(&mut txn, "c1", MapPrelim::default());
+        live.insert(&mut txn, "pos", "a0");
+        let dead = cols.insert(&mut txn, "c2", MapPrelim::default());
+        dead.insert(&mut txn, "pos", "a1");
+        dead.insert(&mut txn, "deleted", true);
+        let rows = t.insert(&mut txn, "rows", MapPrelim::default());
+        let row = rows.insert(&mut txn, "r1", MapPrelim::default());
+        row.insert(&mut txn, "pos", "a0");
+        let cells = row.insert(&mut txn, "cells", MapPrelim::default());
+        cells.insert(&mut txn, "c1", TextPrelim::new(format!(r##"<a href="#p/{target}">c</a>"##)));
+        cells.insert(&mut txn, "c2", TextPrelim::new(format!(r##"<a href="#p/{hidden}">h</a>"##)));
+    }
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(done, Reindexed { seq: 1, blocks: 5, links: 6 }, "every live block, and each of its links")?;
+    let tb = Some("tb".to_owned());
+    let wanted: Vec<LinkRow> = vec![
+        ("i".to_owned(), "asset".to_owned(), None, None, Some(asset.clone())),
+        ("m".to_owned(), "block_mention".to_owned(), Some(target), tb.clone(), None),
+        ("m".to_owned(), "mention".to_owned(), Some(target), None, None),
+        ("m".to_owned(), "url".to_owned(), Some(target), tb, None),
+        ("s".to_owned(), "page_block".to_owned(), Some(sub), None, None),
+        ("t".to_owned(), "mention".to_owned(), Some(target), None, None),
+    ];
+    be::eq!(link_rows(pool, page).await?, wanted, "exactly the six links a reader sees, the deleted column's none")?;
+    let divider: Option<String> =
+        sqlx::query_scalar("SELECT body FROM search_blocks WHERE page_id = $1 AND block_id = 'd'")
+            .bind(page.0)
+            .fetch_optional(pool)
+            .await?;
+    be::eq!(divider, Some(String::new()), "the divider stands in the index with an empty body")?;
+
+    // The paragraph deleted: its row and its three links go, the others stay.
+    mark_deleted(&doc, "m")?;
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(done.links, 3, "the reindex replaces the links whole")?;
+    let left = link_rows(pool, page).await?;
+    be::eq!(left.len(), 3, "three link rows stand")?;
+    be::sure!(left.iter().all(|row| row.0 != "m"), "no link of the deleted block stays")?;
+    let blocks = rows(pool, page).await?;
+    be::sure!(blocks.iter().all(|(id, _body)| id != "m"), "and no row of it either")?;
+    Ok(())
+}
+
+/// Mutation this catches: `search rebuild` leaving the links empty.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_rebuild_refills_the_links() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let journal = journal(pool);
+    let target = PageId::generate().0;
+    let html = format!(r##"<a href="#p/{target}">t</a>"##);
+    journal.append(page, author, &page_update(&[("A", html.as_str(), false)]), EditMeta::default()).await?;
+    index::reindex(pool, &journal, page).await?;
+    sqlx::query("DELETE FROM links").execute(pool).await?;
+
+    let rebuilt = index::rebuild(pool, &journal).await?;
+    be::eq!(rebuilt.indexed, 1, "the page is read again")?;
+    let wanted: Vec<LinkRow> = vec![("A".to_owned(), "mention".to_owned(), Some(target), None, None)];
+    be::eq!(link_rows(pool, page).await?, wanted, "its link stands again")?;
     Ok(())
 }
