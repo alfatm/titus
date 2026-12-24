@@ -242,6 +242,8 @@
 	"callout_icon_change": "Сменить значок",
 	"page_icon_add": "Добавить иконку",
 	"page_icon_change": "Сменить иконку",
+	"backlinks_count": "Обратные ссылки: {count}",
+	"backlinks_title": "Страницы со ссылкой на эту",
 	"emoji_remove": "Убрать",
 
 	"emoji_search_placeholder": "Поиск (например, book, heart, rocket)",

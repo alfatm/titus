@@ -9,7 +9,7 @@
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { mount, tick, unmount } from 'svelte';
+import { createRawSnippet, mount, tick, unmount } from 'svelte';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
@@ -139,6 +139,49 @@ describe('the page icon above the title', () => {
 			withoutIcon.undo.destroy();
 			withoutIcon.doc.destroy();
 			withoutIcon.container.remove();
+		}
+	});
+
+	it('a page with an icon gains the row only when the live page hands it tools', async () => {
+		// Mutations caught: *Add icon* offered beside a standing icon; the row drawn on a read-only page (the history
+		// preview showing the live page's tools); the tools left out of the row.
+		const tools = createRawSnippet(() => ({ render: () => '<button type="button" class="probe-tool">tool</button>' }));
+		const mounts: Array<{ doc: Y.Doc; undo: PageUndo; container: HTMLElement; app: ReturnType<typeof mount> }> = [];
+		const mountWith = (props: { tools?: typeof tools; readonly?: boolean }): HTMLElement => {
+			const doc = new Y.Doc();
+			const model = new PageModel(doc);
+			model.setIcon('🌿');
+			const undo = new PageUndo(model);
+			const container = document.createElement('div');
+			document.body.append(container);
+			const app = mount(PageEditor, {
+				target: container,
+				props: { model, undo, pageId: 'page-1', readonly: props.readonly ?? false, headTools: props.tools }
+			});
+			mounts.push({ doc, undo, container, app });
+			return container;
+		};
+		try {
+			const bare = mountWith({});
+			const handed = mountWith({ tools });
+			const frozen = mountWith({ tools, readonly: true });
+			await tick();
+			expect(bare.querySelector('.page-icon')).not.toBeNull();
+			expect(bare.querySelector('.page-tools')).toBeNull();
+			const row = handed.querySelector<HTMLElement>('.page-tools');
+			expect(row).not.toBeNull();
+			expect(row?.previousElementSibling?.classList.contains('page-icon')).toBe(true);
+			expect(row?.querySelector('.probe-tool')).not.toBeNull();
+			expect(row?.querySelector(`[aria-label="${m.page_icon_add()}"]`)).toBeNull();
+			expect(row?.querySelectorAll('button').length).toBe(1);
+			expect(frozen.querySelector('.page-tools')).toBeNull();
+		} finally {
+			for (const one of mounts) {
+				void unmount(one.app);
+				one.undo.destroy();
+				one.doc.destroy();
+				one.container.remove();
+			}
 		}
 	});
 });

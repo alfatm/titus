@@ -242,6 +242,8 @@
 	"callout_icon_change": "Change icon",
 	"page_icon_add": "Add icon",
 	"page_icon_change": "Change icon",
+	"backlinks_count": "Backlinks {count}",
+	"backlinks_title": "Pages that link to this page",
 	"emoji_remove": "Remove",
 
 	"emoji_search_placeholder": "Search (e.g. book, heart, rocket)",

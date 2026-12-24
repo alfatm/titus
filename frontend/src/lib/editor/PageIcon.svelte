@@ -7,11 +7,12 @@
 	where it stands, as the callout's icon does. A read-only page shows the icon as plain text and
 	offers nothing. A set icon pops in, a changed one pops from a little smaller, and a removed one
 	shrinks out where it stood — a peer's change and an undo alike, never on opening the page, none under
-	reduced motion.
+	reduced motion. The row also carries the tools the live page hands it (*Backlinks N*); with an icon it
+	stands between the icon and the title, holding those tools only, as offidia's head (`view-page.js:86-99`).
 -->
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
-	import type { ComponentProps } from 'svelte';
+	import type { ComponentProps, Snippet } from 'svelte';
 
 	import { SmilePlus } from '@lucide/svelte';
 	import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/svelte/popover';
@@ -23,7 +24,18 @@
 	import type { PageModel } from './model/page';
 	import type { PageUndo } from './model/undo';
 
-	let { model, undo, readonly = false }: { model: PageModel; undo: PageUndo; readonly?: boolean } = $props();
+	let {
+		model,
+		undo,
+		readonly = false,
+		tools
+	}: {
+		model: PageModel;
+		undo: PageUndo;
+		readonly?: boolean;
+		/** Buttons the live page hands the hover row (*Backlinks N*); with them the row stands under an icon too. */
+		tools?: Snippet;
+	} = $props();
 
 	/** The icon shown: what the model holds, kept current by `observeIcon`, a peer's change included. */
 	// Deliberately bound to the initial `model` — one editor instance per page.
@@ -103,25 +115,29 @@
 			</PopoverContent>
 		</Popover>
 	{/if}
-{:else if !readonly}
-	<div class="page-tools" class:shown={open}>
-		<Popover bind:open={open}>
-			<PopoverTrigger>
-				{#snippet render({ props })}
-					<button
-						{...props}
-						aria-label={m.page_icon_add()}
-						onmousedown={(event) => triggerMousedown(props, event)}
-					>
-						<SmilePlus size={16} />
-						{m.page_icon_add()}
-					</button>
-				{/snippet}
-			</PopoverTrigger>
-			<PopoverContent side="bottom" align="start" sideOffset={4}>
-				<EmojiPicker onPick={pick} icons />
-			</PopoverContent>
-		</Popover>
+{/if}
+{#if !readonly && (icon === null || tools !== undefined)}
+	<div class="page-tools" class:shown={open && icon === null}>
+		{#if icon === null}
+			<Popover bind:open={open}>
+				<PopoverTrigger>
+					{#snippet render({ props })}
+						<button
+							{...props}
+							aria-label={m.page_icon_add()}
+							onmousedown={(event) => triggerMousedown(props, event)}
+						>
+							<SmilePlus size={16} />
+							{m.page_icon_add()}
+						</button>
+					{/snippet}
+				</PopoverTrigger>
+				<PopoverContent side="bottom" align="start" sideOffset={4}>
+					<EmojiPicker onPick={pick} icons />
+				</PopoverContent>
+			</Popover>
+		{/if}
+		{@render tools?.()}
 	</div>
 {/if}
 
@@ -156,7 +172,7 @@
 		margin-left: -6px;
 	}
 
-	.page-tools button {
+	.page-tools :global(button) {
 		border: 0;
 		background: none;
 		color: var(--faint);
@@ -171,19 +187,19 @@
 		opacity: 0;
 	}
 
-	.page-tools button:hover {
+	.page-tools :global(button:hover) {
 		background: var(--hover);
 		color: var(--muted);
 	}
 
-	:global(.page-head:hover) .page-tools button,
-	.page-tools:has(:focus-visible) button,
-	.page-tools.shown button {
+	:global(.page-head:hover) .page-tools :global(button),
+	.page-tools:has(:focus-visible) :global(button),
+	.page-tools.shown :global(button) {
 		opacity: 1;
 	}
 
 	@media (hover: none) {
-		.page-tools button {
+		.page-tools :global(button) {
 			opacity: 1;
 		}
 	}

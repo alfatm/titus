@@ -535,7 +535,7 @@ something it links to changed.
 | When | a few seconds after typing pauses, as search (D-018); `titus-server search rebuild` reads every page again |
 | A target renamed | the link stands and shows the current title |
 | A target in the trash or gone | the link stays in the text, drawn as missing; nothing removes it |
-| Backlinks of a page | every block of another standing page linking to the page or to a block of it, one entry per block and block named, the most recently edited page first, with how many entries and how many pages there are in all; a page in the trash, or under one, links nowhere; the parent's own page block opening the page, and the page's links to itself, are no backlinks |
+| Backlinks of a page | every block of another standing page linking to the page or to a block of it, one entry per block and block named, the most recently edited page first, with how many entries and how many pages there are in all; a page in the trash, or under one, links nowhere; the parent's own page block opening the page, and the page's links to itself, are no backlinks; shown as *Backlinks N* above the title, N the pages, opening a list under it of each linking block, which opens at the block |
 | Where a block reference lands | live, moved (followed to where a move took it, at most 16 moves deep), gone, in the trash with its page, or pending: not read yet while its page has edits the index has not read; with the block's text to label it (a page block: the page's title); any standing block counts, a divider or a picture without a caption too |
 | Pictures and files | indexed; nothing reads them yet |
 | Limits | 500 backlinks per answer, with how many there are in all; 100 references at once; 200 characters of a block's text |
