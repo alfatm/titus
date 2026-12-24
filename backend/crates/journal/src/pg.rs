@@ -574,11 +574,13 @@ const SET_ICON: &str = "UPDATE pages SET icon = $2 WHERE id = $1";
 
 /// Each forward of a move's edit (D-022): where a moved block stood → the id the edit gave it in this page, filed in
 /// the edit's transaction. A later move from the same place replaces the row: a block an undo brought back and moved
-/// again went there.
+/// again went there. Written in one order of rows: two moves of the same blocks at once wait for each other instead of
+/// deadlocking.
 const SET_FORWARDS: &str = "
     INSERT INTO block_forwards (from_page, from_block, to_page, to_block)
     SELECT u.from_page, u.from_block, $1, u.to_block
     FROM unnest($2::uuid[], $3::text[], $4::text[]) AS u(from_page, from_block, to_block)
+    ORDER BY u.from_page, u.from_block
     ON CONFLICT (from_page, from_block) DO UPDATE SET to_page = EXCLUDED.to_page, to_block = EXCLUDED.to_block
 ";
 

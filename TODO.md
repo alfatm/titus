@@ -285,3 +285,4 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/pages.rs (`resolve_blocks`): a block id holding a NUL reaches PostgreSQL, which refuses it, so the whole call answers `internal_error` instead of `gone` for that reference; no client sends one.
 - backend/crates/svc/src/pages.rs (`from_of`): `from` is trusted as the browser sends it; a member can file a forward from any page and block id, the forward of a block that was never moved included, so a link to a block deleted there would follow to the forged target once LK4b reads forwards.
 - frontend/src/lib/editor/move-to.ts (`moveBlocks`): when the ids `heads`/`members` read do not line up one for one with `blockData`'s blocks, the move sends no `from` at all and files no forward, silently.
+- backend/crates/journal/src/pg.rs (`SET_FORWARDS`): its `ORDER BY`, which keeps two moves of the same blocks at once from deadlocking, has no test.
