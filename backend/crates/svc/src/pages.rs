@@ -3,7 +3,8 @@
 //! session arrives as the [`Caller`], and every operation runs as them — there are no permissions, everyone may
 //! do everything (D-002). The creator recorded at creation is the one thing an operation never takes from the
 //! caller's word: it is read off the session (D-012). The search reads the tree's titles and the search index,
-//! and answers pages in the same shape as the tree. A page is copied with the pages under it in one transaction
+//! and answers pages in the same shape as the tree. A page's title and icon are set through its room
+//! (`setHeader`), as typing sets them (D-014). A page is copied with the pages under it in one transaction
 //! (`page_copy`).
 //!
 //! One wire shape for every `pages` failure: [`classify`] reads the typed [`pages::Error`] out of the report
@@ -28,6 +29,7 @@ use generated_api::generated::{
     PageDateField,
     PageDeleteInput,
     PageGetInput,
+    PageHeaderSetInput,
     PageHit,
     PageRestoreInput,
     PageSearchInput,
@@ -42,6 +44,7 @@ use generated_api::generated::{
     PagesServiceRestoreCodes,
     PagesServiceSearchCodes,
     PagesServiceService,
+    PagesServiceSetHeaderCodes,
     PagesServiceSetPlaceCodes,
     PagesServiceTrashCodes,
     PagesServiceTreeCodes,
@@ -185,6 +188,64 @@ impl PagesServiceService for Pages {
         }
     }
 
+    async fn set_header(
+        &self,
+        ctx: &Caller,
+        input: PageHeaderSetInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceSetHeaderCodes>> {
+        let id = PageId(input.id);
+        // A write into the page, refused as `createBlocks` refuses one: a page in the trash (restore it first),
+        // and a page the tree never knew.
+        let standing = answered(pages::standing(&self.pool, id).await)?;
+        match standing {
+            Standing::Missing => {
+                return Err(error_and_message(ErrorCode::not_found, format!("page {id} does not exist"))).narrow();
+            }
+            Standing::Trashed => {
+                let message = format!("page {id} is in the trash; restore it first");
+                return Err(error_and_message(ErrorCode::page_trashed, message)).narrow();
+            }
+            Standing::Open => {}
+        }
+        // The editor's title is one line: each control character becomes a space. Past the 500 characters the
+        // tree's copy shows, it is refused rather than cut.
+        let title =
+            input.title.map(|raw| raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>());
+        let long = title.as_ref().is_some_and(|title| title.chars().count() > model::title::TITLE_MAX_CHARS);
+        if long {
+            return Err(error_and_message(ErrorCode::title_too_long, "a title holds at most 500 characters")).narrow();
+        }
+        // The icon as the tree would keep it (trimmed as the editor trims); blank removes it, and one the tree could
+        // not keep — the editor would not store it either — is refused.
+        let icon = match input.icon {
+            None => None,
+            Some(raw) => {
+                let kept = model::icon::icon_copy(&raw);
+                match kept {
+                    Some(icon) => Some(Some(icon)),
+                    None => {
+                        let blank = editor_trim(&raw).is_empty();
+                        if !blank {
+                            let message = "an icon holds at most 64 bytes and no control character";
+                            return Err(error_and_message(ErrorCode::icon_invalid, message)).narrow();
+                        }
+                        Some(None)
+                    }
+                }
+            }
+        };
+        // The page's room writes them as one edit by the caller, as it writes blocks moved in (D-014, D-022).
+        let header = collab::Header { title, icon };
+        let set = answered(self.rooms.set_header(id, ctx.member.id, header).await)?;
+        if let collab::Appended::TooLarge { limit } = set {
+            let message = format!("the header passes the limit of {limit} bytes on one edit");
+            return Err(error_and_message(ErrorCode::title_too_long, message)).narrow();
+        }
+        // The tree's copies rode with the edit, in its own transaction: the page read now already holds them.
+        let page = answered(pages::get(&self.pool, id).await)?;
+        Ok(success(answered(to_wire(page))?))
+    }
+
     async fn create_copy(
         &self,
         ctx: &Caller,
@@ -276,6 +337,12 @@ const BLOCK_COLORS: [&str; 18] = [
 
 /// The deepest a block stands, of the depths 0 to 8 the editor keeps.
 const BLOCK_MAX_INDENT: u8 = 8;
+
+/// `raw` trimmed as the editor trims (JavaScript's `trim`), the way [`model::icon::icon_copy`] trims an icon:
+/// the byte-order mark goes, U+0085 stays.
+fn editor_trim(raw: &str) -> &str {
+    raw.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+}
 
 /// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
 /// 0 to 8, its colour if it holds one, the grid a table carries — naming the block's place in the refusal. The

@@ -1089,3 +1089,120 @@ async fn blocks_create_with_nothing_writes_nothing() -> erris::Result<()> {
     be::eq!(held, 0, "and no edit was stored")?;
     Ok(())
 }
+
+/// The icon field of a page the wire answered: `None` when absent or null.
+fn icon_of(page: &Value) -> Option<String> {
+    page.get("icon").and_then(Value::as_str).map(str::to_owned)
+}
+
+/// The author of the page's latest edit.
+async fn last_author(pool: &PgPool, page: PageId) -> erris::Result<uuid::Uuid> {
+    let author = sqlx::query_scalar("SELECT author_id FROM edits WHERE page_id = $1 ORDER BY seq DESC LIMIT 1")
+        .bind(page.0)
+        .fetch_one(pool)
+        .await?;
+    erris::Result::Ok(author)
+}
+
+/// Bob sets the title `Plan\nB` and the icon `📄` of Ann's page: the answer already carries the copies — the
+/// newline a space — and one edit, Bob's, stands. An empty icon then removes it and leaves the title, and the same
+/// call again writes nothing.
+///
+/// Mutation this catches: the tree's copy answered from before the edit; a newline kept in the title; a write
+/// stored for a header already standing.
+#[tokio::test]
+#[ignore = "database"]
+async fn header_set_writes_one_edit_and_answers_the_new_copies() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Header-Ann").await, "the page's author")?;
+    let bob = be::ok!(member(pool, "Header-Bob").await, "the member who renames")?;
+    let bob_token = be::ok!(auth::session::issue(pool, bob, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "Ann's page")?;
+    let id = page.id.0.to_string();
+    let path = "/v1/api/pages/page/header/set";
+    let sign_in = Some(bob_token.as_str());
+
+    let (_, answer) = be::ok!(
+        call(&state, path, sign_in, json!({"id": id, "title": "Plan\nB", "icon": "📄"})).await,
+        "the header answers",
+    )?;
+    let set = be::ok!(data_of(&answer), "and the page")?;
+    be::eq!(text(&set, "title").as_str(), "Plan B", "the answer carries the new title, the newline a space")?;
+    be::eq!(icon_of(&set).as_deref(), Some("📄"), "and the new icon")?;
+    be::eq!(edit_count(pool, page.id).await?, 1, "one edit stands")?;
+    be::eq!(last_author(pool, page.id).await?, bob.0, "and it is the caller's")?;
+    // The document's own title, not only the tree's copy, which turns a newline into a space by itself.
+    let updates = be::ok!(state.rooms.journal().load(page.id).await, "the journal holds the edit")?;
+    let replayed = collab::state_at(page.id, &updates)?;
+    let (held, _) = read_back(&replayed)?;
+    be::eq!(held.as_str(), "Plan B", "the document holds the newline as a space")?;
+
+    let (_, answer) =
+        be::ok!(call(&state, path, sign_in, json!({"id": id, "icon": ""})).await, "the icon's removal answers")?;
+    let cleared = be::ok!(data_of(&answer), "and the page")?;
+    be::eq!(icon_of(&cleared), None, "the empty icon removed the icon")?;
+    be::eq!(text(&cleared, "title").as_str(), "Plan B", "and left the title")?;
+    be::eq!(edit_count(pool, page.id).await?, 2, "one more edit stands")?;
+
+    let (_, answer) =
+        be::ok!(call(&state, path, sign_in, json!({"id": id, "icon": ""})).await, "the same call answers")?;
+    let again = be::ok!(data_of(&answer), "and the page")?;
+    be::eq!(text(&again, "title").as_str(), "Plan B", "the page is as it was")?;
+    be::eq!(edit_count(pool, page.id).await?, 2, "and nothing more was written")?;
+    Ok(())
+}
+
+/// Each refusal by name, and none of them writes: an unknown page `not_found`, a trashed one `page_trashed`, a
+/// 501-character title `title_too_long` while 500 stand, an icon of 65 bytes and one holding a bell
+/// `icon_invalid`.
+///
+/// Mutation this catches: the limit off by one; a refusal answered `internal_error`; a refused call that wrote.
+#[tokio::test]
+#[ignore = "database"]
+async fn header_set_refuses_by_name_and_writes_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Header-Refused-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let id = page.id.0.to_string();
+    let path = "/v1/api/pages/page/header/set";
+    let sign_in = Some(token.as_str());
+
+    let nowhere = PageId::generate().0.to_string();
+    let (_, envelope) =
+        be::ok!(call(&state, path, sign_in, json!({"id": nowhere, "title": "X"})).await, "a missing page answers")?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "a missing page names nothing")?;
+
+    let long = "a".repeat(501);
+    let (_, envelope) =
+        be::ok!(call(&state, path, sign_in, json!({"id": id, "title": long})).await, "the long title answers")?;
+    be::eq!(code_of(&envelope)?.as_str(), "title_too_long", "501 characters are refused by name")?;
+    be::eq!(edit_count(pool, page.id).await?, 0, "the refused title wrote nothing")?;
+
+    let wide = "a".repeat(65);
+    let bell = "a\u{7}b";
+    for icon in [wide.as_str(), bell] {
+        let (_, envelope) =
+            be::ok!(call(&state, path, sign_in, json!({"id": id, "icon": icon})).await, "the bad icon answers")?;
+        be::eq!(code_of(&envelope)?.as_str(), "icon_invalid", "an icon the editor would not store is refused")?;
+        be::eq!(edit_count(pool, page.id).await?, 0, "the refused icon wrote nothing")?;
+    }
+
+    let full = "é".repeat(500);
+    let (_, answer) =
+        be::ok!(call(&state, path, sign_in, json!({"id": id, "title": full})).await, "500 characters answer")?;
+    let set = be::ok!(data_of(&answer), "and the page")?;
+    be::eq!(text(&set, "title"), full, "500 characters stand, counted as characters")?;
+    be::eq!(edit_count(pool, page.id).await?, 1, "and wrote one edit")?;
+
+    be::ok!(pages::trash(pool, page.id, ann).await, "the page goes to the trash")?;
+    let (_, envelope) =
+        be::ok!(call(&state, path, sign_in, json!({"id": id, "title": "Y"})).await, "the trashed page answers")?;
+    be::eq!(code_of(&envelope)?.as_str(), "page_trashed", "a trashed page refuses the header")?;
+    be::eq!(edit_count(pool, page.id).await?, 1, "the refused header wrote nothing")?;
+    Ok(())
+}
