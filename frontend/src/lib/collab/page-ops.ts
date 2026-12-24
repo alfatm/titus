@@ -3,7 +3,9 @@
 // target page's room, each moved block naming its own page and id (`from`), `create` for the child page
 // *Turn into page* asks for, and the tree query's cache for the page mentions (`pages`/`watchPages`, which
 // never call the API themselves). A page the call made or renamed is a change to the tree, so the tree query
-// is invalidated after it. Bound to the open page's id; built once per open page.
+// is invalidated after it. The block chips' answers (`block`/`watchBlocks`, D-034) are this page's own
+// `BlockRefs` over `resolveBlocks`, asked again on each fresh tree answer. Bound to the open page's id; built
+// once per open page.
 
 import { api } from '#lib/api';
 import type { Page } from '#lib/api/generated';
@@ -13,6 +15,7 @@ import { hashKey } from '@tanstack/svelte-query';
 import type { AppendResult, MentionPage, PageOps, PageTarget } from '#lib/editor/page-ops';
 import { ancestorIds, lastChildId, treeRows } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
+import { BlockRefs } from './block-refs';
 
 /** The tree answer as `page-tree` reads it. */
 function toTreePages(pages: Page[]): TreePage[] {
@@ -52,9 +55,26 @@ function mentionPages(): MentionPage[] | undefined {
 	}));
 }
 
+/** Call `cb` on every change to the tree query's cache entry, or — `fresh` — only when a fetch answered. */
+function watchTree(cb: () => void, fresh: boolean): () => void {
+	const own = hashKey(api.pagesservice.tree.queryKey());
+	return queryClient.getQueryCache().subscribe((event) => {
+		if (event.query === undefined || hashKey(event.query.queryKey) !== own) return;
+		if (fresh && !(event.type === 'updated' && event.action.type === 'success')) return;
+		cb();
+	});
+}
+
 /** The live page's `PageOps` over the API: the tree for the targets, `createBlocks` for the write, `create`
- * for the child page. */
+ * for the child page, `resolveBlocks` for the block chips. */
 export function livePageOps(openId: string): PageOps {
+	const blocks = new BlockRefs(
+		(refs) =>
+			api.pagesservice.resolveBlocks.call({
+				refs: refs.map((r) => ({ page_id: r.pageId, block_id: r.blockId }))
+			}),
+		(cb) => watchTree(cb, true)
+	);
 	return {
 		targets: async (): Promise<PageTarget[]> => {
 			const pages = await api.pagesservice.tree.call();
@@ -106,11 +126,8 @@ export function livePageOps(openId: string): PageOps {
 			}
 		},
 		pages: mentionPages,
-		watchPages: (cb): (() => void) => {
-			const own = hashKey(api.pagesservice.tree.queryKey());
-			return queryClient.getQueryCache().subscribe((event) => {
-				if (event.query !== undefined && hashKey(event.query.queryKey) === own) cb();
-			});
-		}
+		watchPages: (cb): (() => void) => watchTree(cb, false),
+		block: (pageId, blockId) => blocks.get(pageId, blockId),
+		watchBlocks: (cb) => blocks.watch(cb)
 	};
 }

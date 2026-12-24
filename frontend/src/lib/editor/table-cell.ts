@@ -151,7 +151,7 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
 
 /**
  * The Svelte action of a cell editable. Makes `new TextSync(cellTarget(...), { readonly: host.readonly, pages: () =>
- * host.nav.ops?.pages() })` and `fill`s the node. Read-only: the fill marks the characters changed since `params.before`
+ * host.nav.ops?.pages(), blocks: … host.nav.ops?.block })` and `fill`s the node. Read-only: the fill marks the characters changed since `params.before`
  * (the cell's text in the version before, the history's preview), and nothing more. Otherwise `before` is ignored;
  * it registers in `host.cells` and listens on the node as `Block.svelte` does on its `.txt`: `beforeinput` → `sync.beforeInput(node, event)`;
  * `input` → `dropZwsp()` unless `event.isComposing`, `sync.write(node, event.inputType ?? '')`, then `afterInput`
@@ -159,7 +159,7 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
  * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`; `keydown` → `cellKeydown` (`table-keys.ts`);
  * `paste` → `cellPaste`: a grid of two cells or more writes from this cell, files go after the table, anything else
  * goes in at the caret as one line of inline HTML. With `host.nav.ops` it repaints the chips on a fresh tree answer
- * (`ops.watchPages(() => sync.paint(node))`). `destroy` undoes all of it and closes a menu listening in this cell
+ * (`ops.watchPages(() => sync.paint(node))`) and on a fresh block answer (`ops.watchBlocks`). `destroy` undoes all of it and closes a menu listening in this cell
  * (`closeEmojiIn`, `closeMentionIn` with its key).
  */
 export function tableCell(
@@ -169,7 +169,8 @@ export function tableCell(
 	const { host, row, col } = params;
 	const sync = new TextSync(cellTarget(host.model, host.undo, host.id, row, col), {
 		readonly: host.readonly,
-		pages: () => host.nav.ops?.pages()
+		pages: () => host.nav.ops?.pages(),
+		blocks: (p, b) => host.nav.ops?.block?.(p, b)
 	});
 	sync.fill(node, host.readonly ? params.before : undefined);
 	if (host.readonly) return { destroy: () => {} };
@@ -203,6 +204,7 @@ export function tableCell(
 	node.addEventListener('paste', onPaste);
 	const ops = host.nav.ops;
 	const stopPages = ops === null ? undefined : ops.watchPages(() => sync.paint(node));
+	const stopBlocks = ops?.watchBlocks?.(() => sync.paint(node));
 	return {
 		destroy: () => {
 			host.cells.delete(node);
@@ -212,6 +214,7 @@ export function tableCell(
 			node.removeEventListener('keydown', onKeydown);
 			node.removeEventListener('paste', onPaste);
 			stopPages?.();
+			stopBlocks?.();
 			const key = cellKey(host.id, row, col);
 			closeEmojiIn(key);
 			closeMentionIn(key);

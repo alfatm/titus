@@ -147,7 +147,11 @@
 	const nav = getEditorNav();
 	// One component per block: these props do not change while it is mounted.
 	// svelte-ignore state_referenced_locally
-	const sync = new TextSync(blockTarget(model, undo, id), { readonly, pages: () => nav.ops?.pages() });
+	const sync = new TextSync(blockTarget(model, undo, id), {
+		readonly,
+		pages: () => nav.ops?.pages(),
+		blocks: (p, b) => nav.ops?.block?.(p, b)
+	});
 
 	/** The block keys (`keys.ts`). A handled keydown arrives `preventDefault`ed; typing and the undo keys
 	 * are untouched. */
@@ -269,6 +273,11 @@
 				if (txt !== null) sync.paint(txt);
 			})
 		);
+		// A fresh answer of the server's index changes what the block chips show (D-034): re-paint them too.
+		const stopBlocks = ops.watchBlocks?.(() => {
+			if (txt !== null) sync.paint(txt);
+		});
+		if (stopBlocks !== undefined) onDestroy(stopBlocks);
 	}
 
 	function onBeforeInput(event: Event): void {
