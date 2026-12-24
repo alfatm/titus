@@ -433,6 +433,8 @@ block is copied; plain text (AFFiNE's): Notion and offidia format captions.
 | A Ctrl/⌘+click on a link | it opens at once |
 | A page mention | it opens in this tab; any other link opens in a new tab |
 | A plain click on a page mention chip | it opens at once: no caret goes inside a chip |
+| A block mention chip | it opens the block in this tab, the page scrolled to it and the block flashed (D-034) |
+| A middle click on a page mention or a block mention chip | the page, or the block, opens in a new tab; this tab stays where it is |
 | A Ctrl/⌘+K, or the bar's *Link* button | the address field |
 | An empty address | removes the link |
 | An address the sanitiser refuses | refused with a word |

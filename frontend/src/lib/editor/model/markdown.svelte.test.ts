@@ -92,6 +92,14 @@ describe('the page as Markdown', () => {
 		expect(inlineMarkdown(html)).toBe('a **b** *i* ~~s~~ `c*d` [l](https://x.y) 2\\*3 u  \ne');
 	});
 
+	it('writes a block chip as its stored link', () => {
+		// Catches: an export path dropping the chip, or writing its label without the block's address.
+		const P = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const html = `See <a href="#p/${P}/b/b1" data-page="${P}" data-block="b1">The block</a> here`;
+		const block: BlockView = { id: 'p', type: 'p', pos: 'a', indent: 0, html };
+		expect(blocksToMarkdown([block], 'Untitled', () => null)).toBe(`See [The block](#p/${P}/b/b1) here`);
+	});
+
 	it('guards a paragraph whose text starts as Markdown structure', () => {
 		// Catches: `mdLineEsc` dropped for `p` — the line reads as a heading in the exported file.
 		const block: BlockView = { id: 'p', type: 'p', pos: 'a', indent: 0, html: '# not a heading' };

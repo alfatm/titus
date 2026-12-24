@@ -1,8 +1,10 @@
 // The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72) minus math spans,
-// date and person chips, comment marks and block-link mentions (the last lives in offidia's ui-block-menu.js, not
-// in the files this lane ports). It is the only file of the model that touches the DOM, and it needs a browser or
-// jsdom at call time; `htmlToText` and `textToHtml` stay DOM-free on purpose.
+// date and person chips and comment marks. A block mention keeps its `data-page` and `data-block` as offidia keeps
+// them (`blockLinkAttrs`, ui-block-menu.js): only while both match its href. It is the only file of the model that
+// touches the DOM, and it needs a browser or jsdom at call time; `htmlToText` and `textToHtml` stay DOM-free on
+// purpose.
 
+import { blockMentionRef } from './block-ref';
 import { tagEnd } from './caret-map';
 import { validColor } from './schema';
 
@@ -77,6 +79,13 @@ function cleanTree(parent: Node): void {
 			href !== undefined && href.startsWith('#p/') && node.getAttribute('data-page') === href.slice(3)
 				? href.slice(3)
 				: undefined;
+		// A block mention (`#p/<page>/b/<block>`) keeps `data-page` and `data-block` only when both match the href
+		// (offidia's `blockLinkAttrs`, ui-block-menu.js:93-96; D-034).
+		const ref = href !== undefined && page === undefined ? blockMentionRef(href) : null;
+		const block =
+			ref !== null && node.getAttribute('data-page') === ref.pageId && node.getAttribute('data-block') === ref.blockId
+				? ref
+				: null;
 		if (!INLINE_OK.has(tag) || (tag === 'A' && href === undefined) || (tag === 'SPAN' && color === undefined)) {
 			node.replaceWith(...node.childNodes);
 			continue;
@@ -92,6 +101,10 @@ function cleanTree(parent: Node): void {
 		if (href !== undefined) fresh.setAttribute('href', href);
 		if (color !== undefined) fresh.setAttribute('data-color', color);
 		if (page !== undefined) fresh.setAttribute('data-page', page);
+		if (block !== null) {
+			fresh.setAttribute('data-page', block.pageId);
+			fresh.setAttribute('data-block', block.blockId);
+		}
 		fresh.append(...node.childNodes);
 		node.replaceWith(fresh);
 	}

@@ -8,6 +8,9 @@
 // an inline `--mention-icon` mask with its colour as `--mention-icon-color` (offidia's
 // `mentionPageIcon`, page-icons.js:122) — the document holds no drawn copy of either. The caret cannot
 // stand inside the chip: in an editable it is `contenteditable="false"`, one unit.
+//
+// A block mention (`<a href="#p/P/b/B" data-page="P" data-block="B">`, D-034) is a chip of its own: it keeps its
+// stored label, wears offidia's `↗` and reads as missing when the tree no longer holds its page.
 
 import * as m from '#lib/paraglide/messages.js';
 import { iconSvg, parseIcon } from '#lib/ui/page-icon';
@@ -53,11 +56,28 @@ function undrawIcon(chip: HTMLElement): void {
 	chip.style.removeProperty('--mention-icon-color');
 }
 
+/** offidia's `decorateBlockMention` (ui-block-menu.js:89-97), as far as the tree tells: the classes `mention` and
+ * `blockref`; `missing` when `pages` is known and lacks the chip's page (its stored text stays), its `title`
+ * `m.block_mention_missing()`, else `m.block_mention_open({ title })` with the page's title; `contenteditable="false"`
+ * when `edit`. The stored label stays as it is (LK2b shows the live one). `data-icon` is never set: the CSS draws
+ * offidia's `↗`. */
+function decorateBlockMention(a: HTMLAnchorElement, pages: MentionPage[] | undefined, edit: boolean): void {
+	a.classList.add('mention', 'blockref');
+	if (pages !== undefined) {
+		const page = pages.find((one) => one.id === a.getAttribute('data-page')) ?? null;
+		a.classList.toggle('missing', page === null);
+		if (page === null) a.setAttribute('title', m.block_mention_missing());
+		else a.setAttribute('title', m.block_mention_open({ title: page.title === '' ? m.editor_ph_title() : page.title }));
+	}
+	if (edit) a.setAttribute('contenteditable', 'false');
+}
+
 /** offidia's `decorateMentions`: every `a[data-page]` inside `root` shows the page's current title
  * (`m.editor_ph_title()` while untitled), gets the class `mention`, the class `missing` when `pages` is
  * known and lacks the id (trashed or deleted; its stored text stays and its `title` attribute says
  * `m.mention_missing()`), and `contenteditable="false"` when `edit`. `pages` undefined: only the class
- * and contenteditable. */
+ * and contenteditable. A block mention (`data-block` set) gets `decorateBlockMention` instead, and nothing of
+ * the page chip's look. */
 export function decorateMentions(
 	root: HTMLElement,
 	pages: MentionPage[] | undefined,
@@ -65,6 +85,10 @@ export function decorateMentions(
 ): void {
 	const byId = pages === undefined ? null : new Map(pages.map((page) => [page.id, page] as const));
 	for (const a of root.querySelectorAll<HTMLAnchorElement>('a[data-page]')) {
+		if (a.hasAttribute('data-block')) {
+			decorateBlockMention(a, pages, edit);
+			continue;
+		}
 		a.classList.add('mention');
 		if (byId !== null) {
 			const page = byId.get(a.getAttribute('data-page') ?? '') ?? null;

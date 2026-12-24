@@ -74,6 +74,28 @@ describe('sanitizeInline', () => {
 		expect(sanitizeInline('<a href="#p/pg7" data-page="other">T</a>')).toBe('<a href="#p/pg7">T</a>');
 	});
 
+	it("keeps a block mention's data-page and data-block only when both match the href", () => {
+		// Catches: `data-block` never kept (every chip dies on store); kept unmatched (a chip drawn for one block
+		// opening another); a page mention's `data-page` left beside a `data-block` it never had.
+		const P = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const chip = `<a href="#p/${P}/b/b1" data-page="${P}" data-block="b1">Label</a>`;
+		expect(sanitizeInline(chip)).toBe(chip);
+		expect(sanitizeInline(`<a href="#p/${P}/b/b1" data-page="${P}" data-block="b2">L</a>`)).toBe(
+			`<a href="#p/${P}/b/b1">L</a>`
+		);
+		expect(sanitizeInline(`<a href="#p/${P}" data-page="${P}" data-block="b1">L</a>`)).toBe(
+			`<a href="#p/${P}" data-page="${P}">L</a>`
+		);
+		const long = 'b'.repeat(65);
+		expect(sanitizeInline(`<a href="#p/${P}/b/${long}" data-page="${P}" data-block="${long}">L</a>`)).toBe(
+			`<a href="#p/${P}/b/${long}">L</a>`
+		);
+		for (const html of [chip, `<a href="#p/${P}/b/b1" data-page="${P}" data-block="b2">L</a>`]) {
+			const once = sanitizeInline(html);
+			expect(sanitizeInline(once)).toBe(once);
+		}
+	});
+
 	it('keeps SPAN only with a valid colour name, text or background', () => {
 		expect(sanitizeInline('<span data-color="red">r</span>')).toBe('<span data-color="red">r</span>');
 		expect(sanitizeInline('<span data-color="green_bg">g</span>')).toBe(
