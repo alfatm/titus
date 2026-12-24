@@ -246,7 +246,7 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// One page by id. A trashed page answers too — the trash links straight to what it holds.
     async fn get(&self, ctx: &Self::Ctx, input: PageGetInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceGetCodes>>;
 
-    /// Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once.
+    /// Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep.
     async fn resolve_blocks(&self, ctx: &Self::Ctx, input: BlockRefsInput) -> Result<::treat::ApiResponse<Vec<BlockResolved>>, ::treat::ApiError<PagesServiceResolveBlocksCodes>>;
 
     /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page.

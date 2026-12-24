@@ -9,7 +9,8 @@
 	opened while gone shows its newest version read-only, and one restored elsewhere rejoins once the
 	tree shows the page again. A new id is a new page: the route
 	keys this view by id, and leaving the view destroys the provider. A jump asked for this page (from
-	the search dialog or a block link) reveals its block once the document shows. A page just made opens with its
+	the search dialog or a block link) reveals its block once the document shows; a block that is not in the
+	document but was moved is followed to where it went, the address replaced (D-022). A page just made opens with its
 	title focused and selected. Under the title stands when the page was last edited and by whom, from the tree's
 	answer. The page's history
 	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
@@ -17,7 +18,7 @@
 	rows, while this view stands.
 -->
 <script lang="ts">
-	import { beforeNavigate } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { Copy, Download, FileCode, Printer } from '@lucide/svelte';
 	import { createQuery } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
@@ -42,6 +43,7 @@
 	import { parseIcon } from '#lib/ui/page-icon';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { toast } from '#lib/ui/toast.svelte';
+	import { movedTo } from './block-forward';
 	import { openDocument } from './open-document.svelte';
 	import { livePageOps } from './page-ops';
 	import { openTitle } from './open-title.svelte';
@@ -256,8 +258,11 @@
 		if (blockId !== null) untrack(() => requestBlockJump(id, blockId));
 	});
 
+	/** Set once the view is destroyed: a late answer to the jump's forward read then does nothing. */
+	let destroyed = false;
+
 	// A jump asked for this page (search; block links arrive as the hash above): once the document
-	// shows, reveal the block.
+	// shows, reveal the block; one the document lacks may have been moved, and is followed where it went.
 	$effect(() => {
 		const pending = blockJump.pending;
 		if (!live.ready || pending === null || pending.pageId !== id) return;
@@ -266,7 +271,18 @@
 			if (blockId === null) return;
 			void tick().then(() => {
 				const shown = revealBlock(document, live.model, live.undo, blockId);
-				if (!shown) toast(m.search_block_missing());
+				if (shown) return;
+				const asked = id;
+				void movedTo(asked, blockId).then((went) => {
+					// A late answer never pulls the member back: the view left, or showing another page, does nothing.
+					if (destroyed || id !== asked) return;
+					if (went === null) {
+						toast(m.search_block_missing());
+						return;
+					}
+					requestBlockJump(went.pageId, went.blockId);
+					void goto(`/p/${went.pageId}#${went.blockId}`, { replaceState: true });
+				});
 			});
 		});
 	});
@@ -291,6 +307,7 @@
 	});
 
 	onDestroy(() => {
+		destroyed = true;
 		live.destroy();
 		releaseUnsaved();
 		releaseSignedIn();

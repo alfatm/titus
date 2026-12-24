@@ -73,9 +73,13 @@ pub struct BlockResolved {
     pub page_id: uuid::Uuid,
     /// The block asked for.
     pub block_id: String,
+    /// Where the block stands now: the page asked, or the page a move took it to. The page asked when it is `gone`.
+    pub current_page_id: uuid::Uuid,
+    /// The block's id where it stands now: the id asked, or the id a move gave it. The id asked when it is `gone`.
+    pub current_block_id: String,
     /// Whether the block stands.
     pub state: BlockState,
-    /// The block's text as the search index read it — for a page block, the title of the page it opens — at most 200 characters, `…` where it is cut; empty when the block is gone, not read yet, or shows no text.
+    /// The text of the block where it stands now, as the search index read it — for a page block, the title of the page it opens — at most 200 characters, `…` where it is cut; empty when the block is gone, not read yet, or shows no text.
     pub text: String,
 }
 
@@ -85,7 +89,10 @@ pub enum BlockState {
     /// The block stands in its page, and the page stands.
     #[serde(rename = "live")]
     Live,
-    /// No such block stands: it was deleted, or never was, or its page is gone.
+    /// The block was moved and stands in the page it went to (`currentPageId`, `currentBlockId`).
+    #[serde(rename = "moved")]
+    Moved,
+    /// No such block stands: it was deleted, or never was, or its page is gone, and no move took it to a block that stands.
     #[serde(rename = "gone")]
     Gone,
     /// The block stands, but its page is in the trash or under a page that is.

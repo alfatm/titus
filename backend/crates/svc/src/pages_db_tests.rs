@@ -857,8 +857,10 @@ async fn blocks_resolve_walks_the_wire() -> erris::Result<()> {
     be::eq!(
         data,
         json!([
-            {"page_id": page_text, "block_id": "b-1", "state": "live", "text": "a planted block"},
-            {"page_id": page_text, "block_id": "b-none", "state": "gone", "text": ""},
+            {"page_id": page_text, "block_id": "b-1", "current_page_id": page_text, "current_block_id": "b-1",
+             "state": "live", "text": "a planted block"},
+            {"page_id": page_text, "block_id": "b-none", "current_page_id": page_text, "current_block_id": "b-none",
+             "state": "gone", "text": ""},
         ]),
         "each reference answers in the order asked, its state in the SDL's words"
     )?;
@@ -867,6 +869,41 @@ async fn blocks_resolve_walks_the_wire() -> erris::Result<()> {
     let (_, envelope) =
         be::ok!(call(&state, "/v1/api/pages/blocks", sign_in, json!({"refs": many})).await, "the long read answers",)?;
     be::eq!(code_of(&envelope)?.as_str(), "limit_out_of_range", "101 references are refused by name")?;
+    Ok(())
+}
+
+/// Mutation this catches: the enum value `moved` or the fields `current_page_id` / `current_block_id` named otherwise
+/// on the wire; `current` answered as the reference asked for a moved block.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_moved_block_resolves_where_it_went_on_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-moved").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (from_text, from) = made_page(&state, sign_in).await?;
+    let (to_text, to) = made_page(&state, sign_in).await?;
+    plant_block(pool, to, "b-2", "where it went").await?;
+    sqlx::query("INSERT INTO block_forwards (from_page, from_block, to_page, to_block) VALUES ($1, 'b-1', $2, 'b-2')")
+        .bind(from)
+        .bind(to)
+        .execute(pool)
+        .await?;
+    let refs = json!({"refs": [{"page_id": from_text, "block_id": "b-1"}]});
+    let (status, answer) = be::ok!(call(&state, "/v1/api/pages/blocks", sign_in, refs).await, "the reference answers")?;
+    be::eq!(status, StatusCode::OK, "a resolve answers 200")?;
+    let data = be::ok!(data_of(&answer), "its data")?;
+    be::eq!(
+        data,
+        json!([
+            {"page_id": from_text, "block_id": "b-1", "current_page_id": to_text, "current_block_id": "b-2",
+             "state": "moved", "text": "where it went"},
+        ]),
+        "a moved block answers where it stands now, in the SDL's words"
+    )?;
     Ok(())
 }
 

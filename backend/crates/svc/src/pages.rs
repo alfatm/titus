@@ -703,11 +703,19 @@ fn backlinks_to_wire(found: search::refs::Backlinks) -> erris::Result<PageBackli
 fn resolved_to_wire(resolved: search::refs::Resolved) -> BlockResolved {
     let state = match resolved.state {
         search::refs::State::Live => BlockState::Live,
+        search::refs::State::Moved => BlockState::Moved,
         search::refs::State::Gone => BlockState::Gone,
         search::refs::State::Trashed => BlockState::Trashed,
         search::refs::State::Pending => BlockState::Pending,
     };
-    BlockResolved { page_id: resolved.page.0, block_id: resolved.block, state, text: resolved.text }
+    BlockResolved {
+        page_id: resolved.page.0,
+        block_id: resolved.block,
+        current_page_id: resolved.current.page.0,
+        current_block_id: resolved.current.block,
+        state,
+        text: resolved.text,
+    }
 }
 
 /// One snippet part, from the snippet's own shape to the wire's.

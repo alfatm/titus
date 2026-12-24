@@ -286,3 +286,5 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/pages.rs (`from_of`): `from` is trusted as the browser sends it; a member can file a forward from any page and block id, the forward of a block that was never moved included, so a link to a block deleted there would follow to the forged target once LK4b reads forwards.
 - frontend/src/lib/editor/move-to.ts (`moveBlocks`): when the ids `heads`/`members` read do not line up one for one with `blockData`'s blocks, the move sends no `from` at all and files no forward, silently.
 - backend/crates/journal/src/pg.rs (`SET_FORWARDS`): its `ORDER BY`, which keeps two moves of the same blocks at once from deadlocking, has no test.
+- backend/crates/search/src/refs.rs:220 (the walk): for the seconds the index still holds a moved block at its old place, `resolveBlocks` answers `live` there, so a jump from its old address toasts missing until the index reads the source page again.
+- frontend/src/lib/collab/LivePageView.svelte:276: the late-answer guard's `id !== asked` half has no test (the route keys the view by id, so a mounted view never changes its `id`); only the unmounted half is tested.
