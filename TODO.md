@@ -266,3 +266,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte:162: the line's `now` is taken when the tree answers, not when it is read, so a page left open across New Year shows an edit of the old year without its year until the next answer.
 - frontend/src/lib/editor/PageEditor.svelte:801: the line's look (12px, `--faint`, its margins) has no test; a style rule dropped or changed passes every test.
 - backend/crates/collab/src/header_tests.rs:218: the room test proves the title copy and the fan-out but not the edit's author: the collab test journal drops the author (`test_journal.rs` is outside the lane); the svc test `header_set_writes_one_edit_and_answers_the_new_copies` checks the author through the database instead.
+- frontend/src/lib/editor/Block.svelte:449: the to-do box's pop has no test of its own through the editor (checking a box → one `scale: 0.6` animation, unchecking → none); only `popIn` itself is tested.
+- frontend/src/lib/theme/theme-turn.ts:53: `turnTheme`'s fallback when `startViewTransition` throws (the class taken off, `apply` run plainly) and the "newer turn keeps the class" rule are untested.
+- frontend/src/lib/editor/motion.ts:55: the ghost's look (the `.page-icon` copy's fixed rect at the icon's place, its .5 / fade end state) is checked only for `position: fixed` and a running animation, not for its rect or keyframes.
+- frontend/src/lib/theme/theme.svelte.ts:94: choosing *System* from the menu turns when the appearance changes; no test covers that branch through the turn.

@@ -734,3 +734,13 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/collab/src/header_tests.rs › rooms_set_header_tells_the_page_and_files_the_title_copy: `Rooms::set_header` storing without the fan-out; the title copy not filed with the edit; the edit filed as a restore.
 - backend/crates/svc/src/pages_db_tests.rs › header_set_writes_one_edit_and_answers_the_new_copies: the answer read from the tree before the edit; the newline kept in the document's title; a write stored for an icon already removed; the author taken from anywhere but the session.
 - backend/crates/svc/src/pages_db_tests.rs › header_set_refuses_by_name_and_writes_nothing: the title limit off by one or counted in bytes; a refusal answered `internal_error`; a refused call that wrote; the standing check dropped.
+- frontend/src/lib/theme/theme-turn.test.ts › a fresh press is the centre, and the radius reaches the farthest corner: the radius to the nearest corner; the window's centre used whatever was pressed.
+- frontend/src/lib/theme/theme-turn.test.ts › a press older than 1.5 s, or none, turns from the top middle: a stale press placing a keyboard switch; no press read as one at the origin.
+- frontend/src/lib/theme/theme-turn.browser.test.ts › a switch turns from the last press through a view transition: the turn not started; the centre not the press; the class left on `<html>` after the turn.
+- frontend/src/lib/theme/theme-turn.browser.test.ts › reduced motion, or no View Transitions, switches plainly: the reduced-motion check dropped; a call on a missing `startViewTransition`.
+- frontend/src/lib/theme/theme-turn.browser.test.ts › the store turns a real change and stamps a non-change plainly: the toggle bypassing the turn; a turn started for no change.
+- frontend/src/lib/theme/theme-turn.browser.test.ts › app.css carries the turn's rules: the turn's keyframes or its `::view-transition-new(root)` rule left out.
+- frontend/src/lib/editor/page-icon.browser.test.ts › a set icon pops from .4, a changed one from .7, and opening the page pops nothing: the pop on every page open; one scale for a set and a change; a model change outside the picker not popping.
+- frontend/src/lib/editor/page-icon.browser.test.ts › a removed icon's copy shrinks out where it stood: no ghost; a ghost left in the body; the real icon kept until the shrink ends.
+- frontend/src/lib/editor/page-icon.browser.test.ts › under reduced motion the icon changes without motion: the reduced-motion check dropped from `popIn` or `shrinkOut`.
+- frontend/src/lib/editor/motion.browser.test.ts › popIn grows from the given scale, and not under reduced motion: the to-do's box losing its pop in the move; the pop on another clock; the reduced-motion check dropped.

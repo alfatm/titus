@@ -7,7 +7,12 @@
  *
  * A `localStorage` that throws — private mode, a blocked origin, a full quota — is treated as an empty one that
  * refuses to write: the theme still opens, still flips, and lasts for this page.
+ *
+ * A switch the member makes spreads as a circle from their last press (`theme-turn.ts`); the state changes at once, the
+ * document's stamp inside the turn.
  */
+
+import { notePress, turnTheme } from './theme-turn';
 
 export type Theme = 'light' | 'dark';
 export type ThemeChoice = 'system' | Theme;
@@ -64,6 +69,9 @@ class ThemeStore {
 			this.#current = event.matches ? 'dark' : 'light';
 			applyTheme(this.#current);
 		});
+		// offidia's press listener (motion.js:41): where the theme turn spreads from.
+		if (typeof document !== 'undefined')
+			document.addEventListener('pointerdown', notePress, { capture: true, passive: true });
 	}
 
 	get current(): Theme {
@@ -79,23 +87,35 @@ class ThemeStore {
 			this.set(next);
 			return;
 		}
+		const was = this.#current;
 		this.#choice = next;
 		storeTheme(next);
 		this.#current = this.#media === null ? systemTheme() : this.#media.matches ? 'dark' : 'light';
-		applyTheme(this.#current);
+		this.#show(was);
 	}
 
 	/** Makes `next` the appearance, applies it to the document and keeps it for the next visit. */
 	set(next: Theme): void {
+		const was = this.#current;
 		this.#choice = next;
 		this.#current = next;
 		storeTheme(next);
-		applyTheme(next);
+		this.#show(was);
 	}
 
 	/** Flips to the other appearance, from whatever is on screen. */
 	toggle(): void {
 		this.set(this.#current === 'dark' ? 'light' : 'dark');
+	}
+
+	/** Stamp the appearance: through the turn (`theme-turn.ts`) when it changed from `was`, plainly when it did not. */
+	#show(was: Theme): void {
+		const next = this.#current;
+		if (next === was) {
+			applyTheme(next);
+			return;
+		}
+		turnTheme(() => applyTheme(next));
 	}
 }
 

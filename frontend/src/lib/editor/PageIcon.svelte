@@ -5,10 +5,12 @@
 	picker has no *Remove* — there is nothing to remove. A set and a removal are one `structural` step
 	each; picking the icon already shown writes nothing. The press on either trigger keeps the caret
 	where it stands, as the callout's icon does. A read-only page shows the icon as plain text and
-	offers nothing.
+	offers nothing. A set icon pops in, a changed one pops from a little smaller, and a removed one
+	shrinks out where it stood — a peer's change and an undo alike, never on opening the page, none under
+	reduced motion.
 -->
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import type { ComponentProps } from 'svelte';
 
 	import { SmilePlus } from '@lucide/svelte';
@@ -17,6 +19,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { popIn, shrinkOut } from './motion';
 	import type { PageModel } from './model/page';
 	import type { PageUndo } from './model/undo';
 
@@ -27,12 +30,25 @@
 	// svelte-ignore state_referenced_locally
 	let icon = $state(model.icon());
 
+	/** The icon's element — the button, or the read-only mark: what the pop and the shrink act on. */
+	let iconEl = $state<HTMLElement | null>(null);
+
 	// Observe from the moment this component comes into being, not from the first effect flush: a change
 	// that arrives before the first tick still reaches the head. Deliberately bound to the initial
 	// `model` — one editor instance per page.
 	// svelte-ignore state_referenced_locally
 	const stop = model.observeIcon(() => {
-		icon = model.icon();
+		const was = icon;
+		const next = model.icon();
+		if (next === was) return;
+		// offidia's `headIconAfter` (view-page.js:32-41): a removed icon's copy shrinks out where it stood, taken
+		// before the element leaves; a set icon pops from .4 and a changed one from .7, once it stands.
+		if (next === null && iconEl !== null) shrinkOut(iconEl);
+		icon = next;
+		if (next === null) return;
+		void tick().then(() => {
+			if (iconEl !== null) popIn(iconEl, was === null ? 0.4 : 0.7);
+		});
 	});
 	onDestroy(stop);
 
@@ -67,7 +83,7 @@
 
 {#if icon !== null}
 	{#if readonly}
-		<div class="page-icon"><IconMark value={icon} size={64} /></div>
+		<div class="page-icon" bind:this={iconEl}><IconMark value={icon} size={64} /></div>
 	{:else}
 		<Popover bind:open={open}>
 			<PopoverTrigger>
@@ -75,6 +91,7 @@
 					<button
 						{...props}
 						class="page-icon"
+						bind:this={iconEl}
 						aria-label={m.page_icon_change()}
 						title={m.page_icon_change()}
 						onmousedown={(event) => triggerMousedown(props, event)}
