@@ -291,3 +291,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageEditor.svelte (`onPageAuxClick`): not checked whether a middle click over a chip on Linux still pastes the primary selection into the editable around it; the handler prevents only the `auxclick`.
 - backend/crates/search/src/refs.rs:220 (the walk): for the seconds the index still holds a moved block at its old place, `resolveBlocks` answers `live` there, so a jump from its old address toasts missing until the index reads the source page again.
 - frontend/src/lib/collab/LivePageView.svelte:276: the late-answer guard's `id !== asked` half has no test (the route keys the view by id, so a mounted view never changes its `id`); only the unmounted half is tested.
+- frontend/src/lib/collab/BacklinksList.svelte:32: offidia's list motion (the `bl-in` stagger of the rows, the chevron's turn, the folded list's ghost) is not ported.
+- frontend/src/lib/collab/backlinks.svelte.ts:32: offidia's per-page *Customize page* backlinks setting (folded / open / hidden) is not ported; Titus has no customize menu, and the fold state lives in this tab only.
+- frontend/src/lib/collab/BacklinksTool.svelte:28: Titus's row buttons carry `gap: .45em`, offidia's none; with offidia's `.bl-ic` margin kept, the arrow stands .9em from the label and the chevron .45em + 2px from it (offidia: .45em and 2px).
+- frontend/src/lib/collab/BacklinksList.svelte:41: the block's text stands beside the title on the row's line (offidia's flex row, cut with an ellipsis), not under it.
+- frontend/src/lib/collab/backlinks.svelte.ts:27: every tree answer (a focus refetch, a rename anywhere) refetches the open page's backlinks; and a link typed elsewhere shows only once the index read it and some tree answer came after.
+- frontend/src/lib/collab/backlinks.browser.test.ts: `staleTime: 0` itself (asked again when a second view mounts the page) has no test of its own.

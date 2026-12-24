@@ -221,6 +221,15 @@ function trashedDeps(restore?: NonNullable<TrashedDeps['restore']>): Partial<Tra
 	};
 }
 
+/** A backlinks answer for the page: one block of another page links here. */
+function seedBacklinks(v: View): void {
+	v.client.setQueryData(api.pagesservice.backlinks.queryKey({ id: 'abc-123' }), {
+		links: [{ page: { ...pageRow('Elsewhere'), id: 'other-1' }, block_id: 'b-1', text: 'see abc' }],
+		total: 1,
+		pages: 1
+	});
+}
+
 /** The banner the view stands for a page in the trash. */
 function bannerOf(v: View): HTMLElement | null {
 	return v.container.querySelector<HTMLElement>('.trash-banner');
@@ -564,8 +573,9 @@ describe('the open page', () => {
 		// Mutations caught: the page shown with today's line only (no content, no way back); the
 		// banner's words not announced (a filled `role="status"` node arriving — screen readers often
 		// skip that); the version drawn editable (typing into a page the room refuses); the read run
-		// for a page that never went gone.
+		// for a page that never went gone; the backlinks bar given to the read-only version too.
 		const v = mountView({ check: async () => 'gone', trashed: trashedDeps() });
+		seedBacklinks(v); // other pages link here: still no bar over the trash's read-only version
 		v.last().serverClose(1006); // never opened: `check()` decides — and answers `gone`
 		await expect.poll(() => bannerOf(v), { timeout: 5000 }).not.toBeNull();
 		expect(bannerOf(v)?.querySelector('button')?.textContent).toBe(m.page_restore());
@@ -576,6 +586,19 @@ describe('the open page', () => {
 		const blk = v.container.querySelector<HTMLElement>('.blk[data-id="a0"]');
 		expect(blk?.textContent).toContain('from the version');
 		expect(v.status().textContent).not.toContain(m.page_status_gone()); // the banner took its place
+		expect(v.container.querySelector('.bl-tool')).toBeNull(); // the bar is the live editor's only
+		expect(v.container.querySelector('.backlinks')).toBeNull();
+	});
+
+	it('the live page shows Backlinks N above its title', async () => {
+		// Mutation caught: the bar never handed to the live editor (no `headTools`), or drawn outside the page head.
+		const v = mountView({ roomText: 'x', roomTitle: 'Plan' });
+		seedBacklinks(v);
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.container.querySelector('.page-head .page-tools .bl-tool'), { timeout: 5000 }).not.toBeNull();
+		expect(v.container.querySelector('.bl-tool')?.textContent?.trim()).toBe(m.backlinks_count({ count: 1 }));
 	});
 
 	it('Restore clicked: the id of the page goes, and the provider rejoins on a new socket', async () => {

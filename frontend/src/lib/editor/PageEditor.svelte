@@ -41,6 +41,7 @@
 -->
 <script lang="ts">
 	import { flushSync, onDestroy } from 'svelte';
+	import type { Snippet } from 'svelte';
 
 	import Block from './Block.svelte';
 	import FormatBar from './FormatBar.svelte';
@@ -87,6 +88,8 @@
 		meta,
 		before,
 		tables,
+		headTools,
+		headEnd,
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -103,6 +106,10 @@
 		before?: ReadonlyMap<string, string>;
 		/** What each changed table changed against the version before, by block id (the read-only preview). */
 		tables?: ReadonlyMap<string, TableDiff>;
+		/** Buttons for the hover row above the title (the live page's *Backlinks N*). */
+		headTools?: Snippet;
+		/** What stands at the end of the page head, under the title and the last-edited line (the backlinks list). */
+		headEnd?: Snippet;
 	} =
 		$props();
 
@@ -773,9 +780,10 @@
      its own keys. -->
 <div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
 	<div class="page-head">
-		<PageIcon {model} {undo} {readonly} />
+		<PageIcon {model} {undo} {readonly} tools={headTools} />
 		<Title {model} {undo} {readonly} diff={titleDiff} />
 		{#if meta}<p class="page-meta" data-page-meta>{meta}</p>{/if}
+		{@render headEnd?.()}
 	</div>
 	<div class="blocks" bind:this={blocksEl}>
 		{#if !readonly}

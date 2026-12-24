@@ -12,7 +12,8 @@
 	the search dialog or a block link) reveals its block once the document shows; a block that is not in the
 	document but was moved is followed to where it went, the address replaced (D-022). A page just made opens with its
 	title focused and selected. Under the title stands when the page was last edited and by whom, from the tree's
-	answer. The page's history
+	answer. Above the title, *Backlinks N* opens the list of blocks of other pages that link here, under the title
+	(D-034). The page's history
 	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
 	rows, while this view stands.
@@ -20,7 +21,7 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { Copy, Download, FileCode, Printer } from '@lucide/svelte';
-	import { createQuery } from '@tanstack/svelte-query';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 
 	import { api } from '#lib/api';
@@ -43,6 +44,9 @@
 	import { parseIcon } from '#lib/ui/page-icon';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { toast } from '#lib/ui/toast.svelte';
+	import BacklinksList from './BacklinksList.svelte';
+	import BacklinksTool from './BacklinksTool.svelte';
+	import { watchTreeForBacklinks } from './backlinks.svelte';
 	import { movedTo } from './block-forward';
 	import { openDocument } from './open-document.svelte';
 	import { livePageOps } from './page-ops';
@@ -162,6 +166,11 @@
 	// The line under the title: the tree's last edit of this page (D-032), null while the tree holds no such page.
 	const lastEdit = $derived(lastEditOf(tree.data, id));
 	const metaLine = $derived(lastEdit === null ? null : lastEditedLine(lastEdit, new Date(), getLocale()));
+
+	// The backlinks above and under the title (D-034) are asked again whenever the tree takes a fresh answer: a page
+	// renamed, linked or trashed elsewhere shows there. The context's client, the one the bar's queries read.
+	const client = useQueryClient();
+	$effect(() => watchTreeForBacklinks(client));
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes
@@ -404,9 +413,12 @@
 	</div>
 {/if}
 
+{#snippet backlinksTool()}<BacklinksTool {id} />{/snippet}
+{#snippet backlinksList()}<BacklinksList {id} />{/snippet}
+
 {#if live.ready}
 	<div class="page-entry" bind:this={entryEl}>
-		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} />
+		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} headTools={backlinksTool} headEnd={backlinksList} />
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">
