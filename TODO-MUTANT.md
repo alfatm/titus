@@ -793,3 +793,18 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/page-ops.svelte.test.ts › append sends each moved block’s own page and id: the open page's id not sent (the target's instead); ids crossed; `from` sent for blocks written fresh.
 - frontend/src/lib/editor/move-to.svelte.test.ts › a move names each block’s own id, a head’s children included: only the heads named; the ids in the named order instead of `blockData`'s.
 - frontend/src/lib/editor/turn-page.svelte.test.ts › the turned block’s children go with their own ids: the turned block's own id sent with its children.
+- frontend/src/lib/editor/model/block-ref.test.ts › names a uuid page and a block id, the page written lower case: the page id's case kept (the tree lookup misses); a uuid block id refused.
+- frontend/src/lib/editor/model/block-ref.test.ts › refuses anything but exactly `#p/<uuid>/b/<id>`: a prefix match (`#p/<u>/b/x/b/y` read as `x`); any page text taken; an empty, spaced or 65-byte block id taken.
+- frontend/src/lib/editor/model/block-ref.test.ts › writes back what it reads: the href written in another form than the one read back.
+- frontend/src/lib/editor/model/block-ref.test.ts › takes this origin's `/p/<page>#<block>`, trimmed, and the stored form: the clipboard's whitespace not trimmed; the stored form refused.
+- frontend/src/lib/editor/model/block-ref.test.ts › refuses another origin, a bare path, a page alone, a trailing slash and a query: another origin taken (a `startsWith(origin)` without the `/p/`); a bare path taken; the page alone read as a block.
+- frontend/src/lib/editor/model/sanitize.svelte.test.ts › keeps a block mention's data-page and data-block only when both match the href: `data-block` never kept; kept when it names another block; kept on a page mention's href.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › writes a block chip as its stored link: an export path dropping the chip's address.
+- frontend/src/lib/editor/model/html.svelte.test.ts › keeps a block chip as its stored anchor: one of the chip's attributes dropped on export.
+- frontend/src/lib/editor/block-mention.browser.test.ts › a pasted address of a block of this page becomes a chip labelled with its text, in one step: the label not folded; the space or the caret after it missing; two undo steps.
+- frontend/src/lib/editor/block-mention.browser.test.ts › a selection is replaced, and a 70-character block is cut at 60 with …: the selection kept; the cut missing.
+- frontend/src/lib/editor/block-mention.browser.test.ts › another page's block gets the fallback label; a page the tree lacks, another origin, a bare path paste plainly: a chip for a page the tree lacks; another origin's address taken.
+- frontend/src/lib/editor/block-mention.browser.test.ts › a code block and a caption take no chip; a code block as the target is labelled with its text: the chip in code or a caption; a code block's label read from `html`.
+- frontend/src/lib/editor/block-mention.browser.test.ts › a table cell takes the chip as a block does: the `cellPaste` branch dropped.
+- frontend/src/lib/editor/block-mention.browser.test.ts › the chip is one unit that opens the block on a plain click: the page chip's look painted over a block chip; the jump not asked again on a second click; `missing` not set for a page the tree lacks.
+- frontend/src/lib/editor/block-mention.browser.test.ts › a middle click opens a page mention and a block chip in a new tab, each once, and nothing in this one: the bare `#p/…` opened; the chip opened twice; `goto` called.

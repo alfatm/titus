@@ -10,6 +10,8 @@ import { goto } from '$app/navigation';
 
 import type { AssistCtx } from './assist';
 import { rangeOf, textStep } from './assist';
+import { requestBlockJump } from './block-jump.svelte';
+import { blockMentionRef } from './model/block-ref';
 import { safeHref } from './model/sanitize';
 
 /** The `<a href>` inside `el` that holds the selection's start (or the caret), or null. */
@@ -73,9 +75,18 @@ export function removeLink(ctx: AssistCtx, a: HTMLAnchorElement): void {
 	});
 }
 
-/** Open `href`: a page mention (`#p/<id>`) goes to `/p/<id>` in this tab, anything else opens in a
- * new tab, offidia's `location.hash` / `window.open` pair (import-html-blocks.js:438-440). */
+/** Open `href`: a block mention (`#p/<page>/b/<block>`) asks the jump to its block first — so the same address
+ * twice still jumps, the hash not changing — then goes to `/p/<page>#<block>` in this tab (D-034); a page mention
+ * (`#p/<id>`) goes to `/p/<id>` in this tab; anything else opens in a new tab, offidia's `location.hash` /
+ * `window.open` pair (import-html-blocks.js:438-440). */
 export function openHref(href: string): void {
+	const block = blockMentionRef(href);
+	if (block !== null) {
+		// A block mention: the jump is asked first, so the same address twice still jumps (the hash would not change).
+		requestBlockJump(block.pageId, block.blockId);
+		void goto(`/p/${block.pageId}#${block.blockId}`);
+		return;
+	}
 	if (href.startsWith('#p/')) {
 		void goto('/p/' + href.slice(3));
 		return;

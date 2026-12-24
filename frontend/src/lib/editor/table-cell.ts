@@ -6,6 +6,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { toast } from '#lib/ui/toast.svelte';
 import { dropZwsp } from './assist';
+import { pasteBlockMention } from './block-mention';
 import { caretOffset } from './caret';
 import { closeEmojiIn } from './emoji-menu';
 import { insertFiles } from './media/insert';
@@ -104,7 +105,8 @@ function pastedInline(dt: DataTransfer): string {
 /** A paste into cell (`row`, `col`) of `host`'s table (offidia's `tblPasteIntoCell`, import-html-blocks.js:336-351),
  * in order: past one edit's bytes → refused; a grid of two cells or more (`clipGrid`, not loose) → written from this
  * cell (`putGrid`), the range then over it, a refusal toasted; files with no text → blocks right after the table, at
- * its indent; anything else → `pastedInline` typed at the caret by `insertHTML`, the cell's own input path writing it
+ * its indent; a block's address of this workspace → its chip (`pasteBlockMention`, one step); anything else →
+ * `pastedInline` typed at the caret by `insertHTML`, the cell's own input path writing it
  * as one typing step. Every case but a cell no longer live is prevented. */
 function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, event: ClipboardEvent): void {
 	const dt = event.clipboardData;
@@ -130,6 +132,12 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
 		void insertFiles({ model: host.model, undo: host.undo }, files, { at: { after: host.id }, indent: view.indent }, before);
 		return;
 	}
+	// a block's address becomes its chip, as in a block's text (D-031, D-034)
+	const chip = pasteBlockMention(
+		{ model: host.model, undo: host.undo, nav: host.nav, id: host.id, el: node, cell: [row, col] },
+		event
+	);
+	if (chip) return;
 	event.preventDefault();
 	const html = pastedInline(dt);
 	// the plain-text check above does not see the marks and links kept here, nor a clipboard holding only HTML

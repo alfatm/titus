@@ -744,6 +744,24 @@
 		});
 		if (newId !== '') nav.focus(newId, 0);
 	}
+
+	/** A middle click on a chip (D-027): a page mention or a block mention inside a `.txt` of this editor opens its
+	 * target in a new tab — `/p/<page>`, or `/p/<page>#<block>` — and nothing in this one. The anchor's own href
+	 * (`#p/…`) is no route: left to the browser it would open the current page. Every other link and button is the
+	 * browser's. */
+	function onPageAuxClick(event: MouseEvent): void {
+		if (event.button !== 1) return;
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		const a = target.closest<HTMLAnchorElement>('a[data-page]');
+		if (a === null || a.closest('.txt') === null) return;
+		const page = a.getAttribute('data-page') ?? '';
+		if (page === '') return;
+		const block = a.getAttribute('data-block');
+		event.preventDefault();
+		const path = '/p/' + encodeURIComponent(page) + (block === null ? '' : '#' + encodeURIComponent(block));
+		window.open(path, '_blank', 'noopener');
+	}
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -753,7 +771,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions: the listeners over the page are how the link
      rule (D-027), the caret rule and the Shift+click block selection share one gate; every row keeps
      its own keys. -->
-<div class="page" bind:this={root} onclick={onPageClick} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
+<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} />
 		<Title {model} {undo} {readonly} diff={titleDiff} />

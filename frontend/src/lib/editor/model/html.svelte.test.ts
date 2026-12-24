@@ -58,6 +58,14 @@ describe('the page as HTML', () => {
 		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe('<p><a href="#p/sub-1">Untitled</a></p>');
 	});
 
+	it('keeps a block chip as its stored anchor', () => {
+		// Catches: an export path dropping the chip, or one of its two attributes.
+		const P = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const chip = `<a href="#p/${P}/b/b1" data-page="${P}" data-block="b1">The block</a>`;
+		const blocks: BlockView[] = [{ id: 'p', type: 'p', pos: 'a', indent: 0, html: `See ${chip}` }];
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe(`<p>See ${chip}</p>`);
+	});
+
 	it('puts `lang` and the document head on `<html>`', () => {
 		// Catches: the `lang` attribute dropped or taken from elsewhere than the argument; the
 		// doctype, the `<meta charset>` or the `<style>` missing from the standalone file.

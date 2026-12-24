@@ -299,6 +299,9 @@
 
 	"mention_section": "Ссылка на страницу",
 	"mention_missing": "Эта страница в корзине или удалена",
+	"block_mention_fallback": "Блок",
+	"block_mention_open": "Перейти к блоку на странице «{title}»",
+	"block_mention_missing": "Блок удалён или его страница в корзине",
 	"page_link_placeholder": "Найти страницу…",
 	"page_link_none": "Нет страниц",
 	"page_block_loading": "Загрузка…",

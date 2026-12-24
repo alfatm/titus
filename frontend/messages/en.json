@@ -299,6 +299,9 @@
 
 	"mention_section": "Link to page",
 	"mention_missing": "This page is in the trash or deleted",
+	"block_mention_fallback": "Block",
+	"block_mention_open": "Go to the block in “{title}”",
+	"block_mention_missing": "This block is deleted, or its page is in the trash",
 	"page_link_placeholder": "Find a page…",
 	"page_link_none": "No pages",
 	"page_block_loading": "Loading…",

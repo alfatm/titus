@@ -92,6 +92,7 @@
 	import { readPaste } from './paste-html';
 	import { closeSlashIn } from './slash';
 	import { closeMentionIn } from './mention';
+	import { pasteBlockMention } from './block-mention';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
 	import { cellKey, tableCell } from './table-cell';
@@ -392,7 +393,8 @@
 		pasteBlocksAt({ model, undo, nav, id, el: node, selfEdit: setSelfEdit }, blocks);
 	}
 
-	/** A paste of Titus's own blocks goes in as blocks (`pasteOwnBlocks`). Else a paste carrying files
+	/** A paste of Titus's own blocks goes in as blocks (`pasteOwnBlocks`). Then a block's address of this
+	 * workspace, pasted into the text of a rich block, becomes its chip (`pasteBlockMention`). Else a paste carrying files
 	 * and no plain text beside them (offidia's paste of picture files, import-html-blocks.js:345-346):
 	 * they go in through `insertFiles` — in an empty paragraph's place, else as blocks right after this
 	 * one, at its indent — and the event is prevented. A paste that also carries text is left to the
@@ -409,6 +411,12 @@
 		if (own !== null && own.length > 0) {
 			pasteOwnBlocks(event, own);
 			return;
+		}
+		// A block's address of this workspace becomes its chip (D-034); code and the captions keep the plain paste.
+		const editable = txt;
+		if (editable !== null && !isCode && !captioned && TEXT_TYPES.has(view.type) && !readonly) {
+			const chip = pasteBlockMention({ model, undo, nav, id, el: editable, selfEdit: setSelfEdit }, event);
+			if (chip) return;
 		}
 		const files = pastedFiles(event.clipboardData);
 		if (files.length === 0) {
@@ -813,6 +821,12 @@
 		mask: var(--mention-icon) center / contain no-repeat;
 		vertical-align: -0.125em;
 		margin-right: 3px;
+	}
+
+	/* The block mention chip (`mention-chip.ts`, D-034): offidia's `↗`, never a page's icon. */
+	.txt :global(a.mention.blockref::before) {
+		content: '↗ ';
+		color: var(--faint);
 	}
 
 	/* A page the tree no longer holds (trashed or deleted): its stored text stays, faded and struck. */
