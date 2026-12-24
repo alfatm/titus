@@ -872,6 +872,8 @@ async fn blocks_resolve_walks_the_wire() -> erris::Result<()> {
 
 /// One block of a replayed page state, as far as the tests read it.
 struct ReadBlock {
+    /// Its key in the page's `blocks` map.
+    id: String,
     kind: String,
     indent: Option<i64>,
     html: String,
@@ -893,7 +895,7 @@ fn read_back(state: &[u8]) -> erris::Result<(String, Vec<ReadBlock>)> {
     let mut read: Vec<(String, ReadBlock)> = Vec::new();
     let blocks = txn.get_map("blocks");
     if let Some(map) = blocks {
-        for (_id, value) in map.iter(&txn) {
+        for (id, value) in map.iter(&txn) {
             let held = match value {
                 Out::YMap(block) => block,
                 _ => continue,
@@ -918,7 +920,7 @@ fn read_back(state: &[u8]) -> erris::Result<(String, Vec<ReadBlock>)> {
                 Some(Out::Any(Any::String(color))) => Some(color.to_string()),
                 _ => None,
             };
-            read.push((pos, ReadBlock { kind, indent, html, color }));
+            read.push((pos, ReadBlock { id: id.to_string(), kind, indent, html, color }));
         }
     }
     read.sort_by(|one, other| one.0.cmp(&other.0));
@@ -1322,5 +1324,79 @@ async fn header_set_refuses_by_name_and_writes_nothing() -> erris::Result<()> {
         be::ok!(call(&state, path, sign_in, json!({"id": id, "title": "Y"})).await, "the trashed page answers")?;
     be::eq!(code_of(&envelope)?.as_str(), "page_trashed", "a trashed page refuses the header")?;
     be::eq!(edit_count(pool, page.id).await?, 1, "the refused header wrote nothing")?;
+    Ok(())
+}
+
+/// The `block_forwards` rows filed from `page`: (the block's id there, the page it went to, its id there).
+async fn forwards_from(pool: &PgPool, page: uuid::Uuid) -> erris::Result<Vec<(String, uuid::Uuid, String)>> {
+    let rows = sqlx::query_as(
+        "SELECT from_block, to_page, to_block FROM block_forwards WHERE from_page = $1 ORDER BY from_block",
+    )
+    .bind(page)
+    .fetch_all(pool)
+    .await?;
+    erris::Result::Ok(rows)
+}
+
+/// A block written with `from` files where it went: S's `b-1` forwards to block "one"'s key in T, and the block
+/// written fresh files nothing. A `from` whose id no address could name is ignored (the block is written, no row
+/// filed); two blocks naming the same `from` are refused `block_invalid`, nothing written.
+///
+/// Mutation this catches: `from` ignored on the way to the room; the wire name wrong; a duplicate let through (it
+/// would fail the whole edit in Postgres); a bad id refused instead of ignored, or forwarded.
+#[tokio::test]
+#[ignore = "database"]
+async fn blocks_create_files_where_each_moved_block_came_from() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Blocks-Forward-Ann").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+    let (source_text, source) = made_page(&state, sign_in).await?;
+    let (target_text, target) = made_page(&state, sign_in).await?;
+    let write = |blocks: Value| json!({"id": target_text, "blocks": blocks});
+
+    let blocks = json!([
+        {"type": "p", "indent": 0, "html": "one", "from": {"page_id": source_text, "block_id": "b-1"}},
+        {"type": "p", "indent": 0, "html": "two"},
+    ]);
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/blocks/create", sign_in, write(blocks)).await,
+        "the moved blocks are written",
+    )?;
+    be::ok!(data_of(&answer), "the write answers its data")?;
+    let updates = be::ok!(state.rooms.journal().load(PageId(target)).await, "the journal holds the edit")?;
+    let replayed = collab::state_at(PageId(target), &updates)?;
+    let (_title, written) = read_back(&replayed)?;
+    let one = be::some!(written.iter().find(|block| block.html == "one"), "block \"one\" is in T")?;
+    let filed = forwards_from(pool, source).await?;
+    be::eq!(&filed, &vec![("b-1".to_owned(), target, one.id.clone())], "S's b-1 forwards to block one in T, alone")?;
+
+    let unnamed =
+        json!([{"type": "p", "indent": 0, "html": "three", "from": {"page_id": source_text, "block_id": "a b"}}]);
+    let (_, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/blocks/create", sign_in, write(unnamed)).await,
+        "a `from` no address could name answers",
+    )?;
+    be::ok!(data_of(&answer), "the block is written all the same")?;
+    let held = edit_count(pool, PageId(target)).await?;
+    be::eq!(held, 2, "the block was written as one more edit")?;
+    let filed = forwards_from(pool, source).await?;
+    be::len!(filed, 1, "and no forward was filed for it")?;
+
+    let twice = json!([
+        {"type": "p", "indent": 0, "html": "four", "from": {"page_id": source_text, "block_id": "b-2"}},
+        {"type": "p", "indent": 0, "html": "five", "from": {"page_id": source_text, "block_id": "b-2"}},
+    ]);
+    let (_, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/page/blocks/create", sign_in, write(twice)).await,
+        "two blocks from one place answer",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "block_invalid", "two blocks naming one `from` are refused by name")?;
+    let held = edit_count(pool, PageId(target)).await?;
+    be::eq!(held, 2, "the refused write stored nothing")?;
+    let filed = forwards_from(pool, source).await?;
+    be::len!(filed, 1, "and filed nothing")?;
     Ok(())
 }

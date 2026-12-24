@@ -5,11 +5,13 @@
 //! only reaches when nothing else can run.
 
 use crate::append::{Append, Field, NewBlock, NewCell, NewColumn, NewRow, NewTable, append_update};
+use crate::header::Header;
 use crate::room::{Appended, Event, Limits, Refusal, Rooms, Session};
 use crate::test_journal::TestJournal;
 use erris::prelude::*;
 use erris::{WrapReport, be};
 use model::id::{PageId, UserId};
+use model::journal::Forward;
 use std::sync::Arc;
 use tokio::task::yield_now;
 use tokio::time::{Duration, timeout};
@@ -231,7 +233,7 @@ fn string_of<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> String {
 
 /// One block to append: type, depth, text, no fields.
 fn block(kind: &str, indent: u8, html: &str) -> NewBlock {
-    NewBlock { kind: kind.to_string(), indent, html: html.to_string(), fields: Vec::new(), table: None }
+    NewBlock { kind: kind.to_string(), indent, html: html.to_string(), fields: Vec::new(), table: None, from: None }
 }
 
 /// A page of "One" and "Two": the appended blocks land after them, in order, under fresh ids that differ; the
@@ -251,11 +253,19 @@ fn blocks_go_after_the_last_one_with_fresh_ids() -> erris::Result<()> {
                 html: "New".to_string(),
                 fields: vec![("color".to_string(), Field::Text("red".to_string()))],
                 table: None,
+                from: None,
             },
-            NewBlock { kind: "p".to_string(), indent: 1, html: "Kid".to_string(), fields: Vec::new(), table: None },
+            NewBlock {
+                kind: "p".to_string(),
+                indent: 1,
+                html: "Kid".to_string(),
+                fields: Vec::new(),
+                table: None,
+                from: None,
+            },
         ],
     };
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "an append with blocks writes an edit")?;
     let (title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
     be::eq!(&title, &"Page".to_owned(), "the title stands")?;
@@ -292,7 +302,7 @@ fn blocks_go_after_the_last_one_with_fresh_ids() -> erris::Result<()> {
 fn a_deleted_block_with_a_later_key_stays_behind_the_new_ones() -> erris::Result<()> {
     let state = page_state("", &[("x", "a0", "p", 0, "One", false), ("z", "a5", "p", 0, "Zed", true)]);
     let append = Append { title: None, blocks: vec![block("p", 0, "New")] };
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "the append writes an edit")?;
     let (_title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
     be::sure!(blocks.len() == 3, "the page holds both old blocks and the new one")?;
@@ -312,7 +322,7 @@ fn the_lone_empty_paragraph_gives_way() -> erris::Result<()> {
     let append = Append { title: None, blocks: vec![block("p", 0, "New")] };
 
     let state = page_state("", &[("p1", "a0", "p", 0, "", false)]);
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "the append writes an edit")?;
     let (_title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
     be::sure!(blocks.len() == 2, "the lone paragraph is still in the map beside the new block")?;
@@ -323,14 +333,14 @@ fn the_lone_empty_paragraph_gives_way() -> erris::Result<()> {
     be::sure!(live == 1, "the new block is the only live one")?;
 
     let state = page_state("", &[("p1", "a0", "p", 0, "x", false)]);
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "the append writes an edit")?;
     let (_title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
     let first = be::some!(blocks.first(), "the page has blocks")?;
     be::sure!(first.id == "p1" && !first.deleted, "a paragraph holding text is kept")?;
 
     let state = page_state("", &[("p1", "a0", "p", 0, "", false), ("p2", "a1", "p", 0, "", false)]);
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "the append writes an edit")?;
     let (_title, blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
     be::sure!(blocks.len() == 3, "both paragraphs stay in the map")?;
@@ -348,13 +358,13 @@ fn the_title_is_written_only_into_an_empty_one() -> erris::Result<()> {
     let append = Append { title: Some("Moved".to_string()), blocks: vec![block("p", 0, "New")] };
 
     let state = page_state("", &[("x", "a0", "p", 0, "One", false)]);
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "the append writes an edit")?;
     let (title, _blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
     be::eq!(&title, &"Moved".to_owned(), "an empty title takes the moved-in page's name")?;
 
     let state = page_state("Keep", &[("x", "a0", "p", 0, "One", false)]);
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "the append writes an edit")?;
     let (title, _blocks) = read_back(&[state.as_slice(), edit.as_slice()])?;
     be::eq!(&title, &"Keep".to_owned(), "a titled page keeps its title")?;
@@ -368,12 +378,12 @@ fn the_title_is_written_only_into_an_empty_one() -> erris::Result<()> {
 #[test]
 fn nothing_to_write_writes_nothing() -> erris::Result<()> {
     let state = page_state("Page", &[("x", "a0", "p", 0, "One", false), ("y", "a1", "p", 0, "Two", false)]);
-    let empty = append_update(&state, &Append::default())?;
+    let empty = append_update(&state, &Append::default())?.map(|edit| edit.update);
     be::sure!(empty.is_none(), "an empty append on a page with blocks writes nothing")?;
 
     let titled = page_state("Here", &[]);
     let append = Append { title: Some("T".to_string()), blocks: Vec::new() };
-    let written = append_update(&titled, &append)?;
+    let written = append_update(&titled, &append)?.map(|edit| edit.update);
     be::sure!(written.is_none(), "a title for a titled page with no blocks writes nothing")?;
     Ok(())
 }
@@ -386,9 +396,9 @@ fn nothing_to_write_writes_nothing() -> erris::Result<()> {
 fn two_appends_at_once_keep_both() -> erris::Result<()> {
     let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
     let append = Append { title: None, blocks: vec![block("p", 0, "First"), block("p", 0, "Second")] };
-    let one = append_update(&state, &append)?;
+    let one = append_update(&state, &append)?.map(|edit| edit.update);
     let one = be::some!(one, "the first append writes an edit")?;
-    let two = append_update(&state, &append)?;
+    let two = append_update(&state, &append)?.map(|edit| edit.update);
     let two = be::some!(two, "the second append writes an edit")?;
 
     let (_title, first_read) = read_back(&[state.as_slice(), one.as_slice()])?;
@@ -470,10 +480,16 @@ fn a_table_is_written_with_its_grid_and_fresh_ids() -> erris::Result<()> {
             },
         ],
     };
-    let grid =
-        NewBlock { kind: "table".to_string(), indent: 0, html: String::new(), fields: Vec::new(), table: Some(table) };
+    let grid = NewBlock {
+        kind: "table".to_string(),
+        indent: 0,
+        html: String::new(),
+        fields: Vec::new(),
+        table: Some(table),
+        from: None,
+    };
     let append = Append { title: None, blocks: vec![grid] };
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "an append of a table writes an edit")?;
 
     let doc = Doc::new();
@@ -562,10 +578,16 @@ fn a_table_is_written_with_its_grid_and_fresh_ids() -> erris::Result<()> {
 fn a_table_width_is_stored_rounded() -> erris::Result<()> {
     let state = page_state("", &[("x", "a0", "p", 0, "One", false)]);
     let table = NewTable { cols: vec![NewColumn { width: Some(200.5), color: None }], ..NewTable::default() };
-    let grid =
-        NewBlock { kind: "table".to_string(), indent: 0, html: String::new(), fields: Vec::new(), table: Some(table) };
+    let grid = NewBlock {
+        kind: "table".to_string(),
+        indent: 0,
+        html: String::new(),
+        fields: Vec::new(),
+        table: Some(table),
+        from: None,
+    };
     let append = Append { title: None, blocks: vec![grid] };
-    let written = append_update(&state, &append)?;
+    let written = append_update(&state, &append)?.map(|edit| edit.update);
     let edit = be::some!(written, "an append of a table writes an edit")?;
 
     let doc = Doc::new();
@@ -775,5 +797,75 @@ async fn an_append_the_journal_did_not_store_closes_the_room() -> erris::Result<
     let late = a.edit(block_edit("m", "aZ", "Later")).await.err();
     let closed = matches!(late, Some(Refusal::Closed));
     be::sure!(closed, "a later call to the closed room answers Closed")?;
+    Ok(())
+}
+
+/// Three blocks appended: the ids answered are the three new blocks' keys, in page order.
+///
+/// Mutation this catches: an id drawn twice (the answer naming a block the edit does not hold); the order lost.
+#[test]
+fn the_ids_answered_are_the_blocks_written() -> erris::Result<()> {
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    let append =
+        Append { title: None, blocks: vec![block("p", 0, "First"), block("p", 0, "Second"), block("p", 0, "Third")] };
+    let written = append_update(&state, &append)?;
+    let edit = be::some!(written, "an append with blocks writes an edit")?;
+    be::eq!(edit.ids.len(), 3, "one id per block")?;
+    let (_title, blocks) = read_back(&[state.as_slice(), edit.update.as_slice()])?;
+    let fresh: Vec<String> = blocks.iter().skip(1).map(|held| held.id.clone()).collect();
+    be::eq!(&fresh, &edit.ids, "the ids answered are the new blocks' keys, in page order")?;
+    let texts: Vec<&str> = blocks.iter().skip(1).map(|held| held.html.as_str()).collect();
+    be::eq!(&texts, &vec!["First", "Second", "Third"], "in the order the blocks were given")?;
+    Ok(())
+}
+
+/// A block that names where it stood files one forward with the edit, to the id the edit gave it; a block that
+/// names nothing files none.
+///
+/// Mutation this catches: the forward lost; filed with another id than the block's; a block without `from`
+/// forwarded.
+#[tokio::test(start_paused = true)]
+async fn a_moved_block_files_its_forward_with_the_edit() -> erris::Result<()> {
+    let f = fixture();
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    f.journal.set_page(f.page, vec![state.clone()]);
+    let source = PageId::generate();
+
+    let mut moved = block("p", 0, "Moved");
+    moved.from = Some((source, "b-1".to_owned()));
+    let append = Append { title: None, blocks: vec![moved, block("p", 0, "Fresh")] };
+    let appended = f.rooms.append(f.page, user(), append).await?;
+    be::sure!(appended == Appended::Written, "the append is stored")?;
+
+    let stored = f.journal.appends(f.page);
+    let update = be::some!(stored.first(), "one edit was stored")?;
+    let (_title, blocks) = read_back(&[state.as_slice(), update.as_slice()])?;
+    let first = be::some!(blocks.get(1), "the first new block")?;
+    be::eq!(&first.html, &"Moved".to_owned(), "the moved block lands first")?;
+    let wanted = vec![vec![Forward { from_page: source, from_block: "b-1".to_owned(), to_block: first.id.clone() }]];
+    be::eq!(&f.journal.forwards(f.page), &wanted, "the edit files one forward, to the moved block's new id")?;
+    Ok(())
+}
+
+/// A header write and a member's own edit through the room file no forward.
+///
+/// Mutation this catches: forwards leaking into other writes.
+#[tokio::test(start_paused = true)]
+async fn a_header_and_an_edit_file_no_forward() -> erris::Result<()> {
+    let f = fixture();
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    f.journal.set_page(f.page, vec![state]);
+
+    let header = Header { title: Some("Plan B".to_owned()), icon: None };
+    let set = f.rooms.set_header(f.page, user(), header).await?;
+    be::sure!(set == Appended::Written, "the header is stored")?;
+    let a = join(&f).await;
+    let a = be::ok!(a, "A joins")?;
+    let took = within(a.edit(block_edit("m", "aZ", "Later"))).await?;
+    be::sure!(took.is_ok(), "the member's edit is stored")?;
+    drop(a);
+
+    let none: Vec<Vec<Forward>> = vec![Vec::new(), Vec::new()];
+    be::eq!(&f.journal.forwards(f.page), &none, "neither write files a forward")?;
     Ok(())
 }

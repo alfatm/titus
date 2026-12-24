@@ -10,7 +10,7 @@ use crate::{PgJournal, SealLimits};
 use erris::be;
 use erris::prelude::*;
 use model::id::{PageId, UserId};
-use model::journal::{EditMeta, Journal};
+use model::journal::{EditMeta, Forward, Journal};
 use sqlx::PgPool;
 use std::sync::Arc;
 use testkit::Database;
@@ -849,5 +849,57 @@ async fn a_seal_that_does_not_continue_the_sealed_history_is_refused() -> erris:
     be::none!(store.object(&key), "no object was written")?;
     let index = be::ok!(segment_rows(pool, page).await, "asking the index after the refusal")?;
     be::len!(index, 1, "only the first run is indexed")?;
+    Ok(())
+}
+
+/// The page's `block_forwards` rows from `from_page`, by the id the block had there.
+async fn forward_rows(pool: &PgPool, from_page: PageId) -> erris::Result<Vec<(String, uuid::Uuid, String)>> {
+    let rows = sqlx::query_as(
+        "SELECT from_block, to_page, to_block FROM block_forwards WHERE from_page = $1 ORDER BY from_block",
+    )
+    .bind(from_page.0)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// An append carrying two forwards files both, to the edit's page; a second from the same place replaces the
+/// first; an append the journal refuses (a `restored_from` naming no earlier edit) files none of its own.
+///
+/// Mutation this catches: forwards written outside the edit's transaction (the refused append's row stays); a
+/// second row instead of the replacement (the primary key refuses it, the append with it); the page bound wrong.
+#[tokio::test]
+#[ignore = "database"]
+async fn an_append_files_its_forwards_in_its_transaction() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
+    let page = PageId::generate();
+    let source = PageId::generate();
+    let forward =
+        |from: &str, to: &str| Forward { from_page: source, from_block: from.to_owned(), to_block: to.to_owned() };
+
+    let two = [forward("a", "n1"), forward("b", "n2")];
+    let meta = EditMeta { forwards: &two, ..EditMeta::default() };
+    be::ok!(journal.append(page, author, &blob(1, 8), meta).await, "an append with two forwards answers")?;
+    let rows = forward_rows(pool, source).await?;
+    let wanted = vec![("a".to_owned(), page.0, "n1".to_owned()), ("b".to_owned(), page.0, "n2".to_owned())];
+    be::eq!(&rows, &wanted, "both forwards filed, each to the edit's page")?;
+
+    let again = [forward("a", "n3")];
+    let meta = EditMeta { forwards: &again, ..EditMeta::default() };
+    be::ok!(journal.append(page, author, &blob(2, 8), meta).await, "a second move from the same place answers")?;
+    let rows = forward_rows(pool, source).await?;
+    let wanted = vec![("a".to_owned(), page.0, "n3".to_owned()), ("b".to_owned(), page.0, "n2".to_owned())];
+    be::eq!(&rows, &wanted, "the later move replaced the forward, one row still")?;
+
+    let refused = [forward("c", "n4")];
+    let meta = EditMeta { restored_from: Some(9), forwards: &refused, ..EditMeta::default() };
+    let refusal =
+        be::err!(journal.append(page, author, &blob(3, 8), meta).await, "a restore of no earlier edit is refused")?;
+    drop(refusal);
+    let rows = forward_rows(pool, source).await?;
+    be::len!(rows, 2, "the refused append's forward rolled back with it")?;
     Ok(())
 }

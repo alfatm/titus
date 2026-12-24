@@ -75,12 +75,12 @@ const texts = (model: PageModel): string[] => model.blocks().map((b) => b.html ?
 function appendOps(
 	p: { model: PageModel; ctx: ActionCtx },
 	result: AppendResult
-): { calls: Array<{ id: string; blocks: BlockData[]; live: string[] }> } {
-	const calls: Array<{ id: string; blocks: BlockData[]; live: string[] }> = [];
+): { calls: Array<{ id: string; blocks: BlockData[]; live: string[]; from?: readonly string[] }> } {
+	const calls: Array<{ id: string; blocks: BlockData[]; live: string[]; from?: readonly string[] }> = [];
 	p.ctx.nav.ops = {
 		targets: async () => [],
-		append: async (id, blocks) => {
-			calls.push({ id, blocks, live: texts(p.model) });
+		append: async (id, blocks, _title, from) => {
+			calls.push({ id, blocks, live: texts(p.model), from });
 			return result;
 		},
 		createChild: async () => null,
@@ -248,6 +248,17 @@ describe('the move', () => {
 		expect(calls.length).toBe(1);
 		expect(calls[0]?.blocks.map((d) => d.html)).toEqual(['B', 'C']); // the one write carried the pair
 		expect(texts(p.model)).toEqual(['A', 'D']); // removed as one move — `c` never lands twice
+	});
+
+	it('a move names each block’s own id, a head’s children included', async () => {
+		// Mutations caught: only the heads named (`b` without its child `c`); the order not `blockData`’s.
+		const p = page();
+		const { calls } = appendOps(p, { ok: true, count: 3 });
+		const [, b, c, d] = p.ids;
+		await moveBlocks(p.ctx, [d, b], target('T', 'Target'), null);
+		expect(calls.length).toBe(1);
+		expect(calls[0]?.blocks.map((data) => data.html)).toEqual(['B', 'C', 'D']);
+		expect(calls[0]?.from).toEqual([b, c, d]); // the same length and order as the blocks sent
 	});
 
 	it('keeps the source and names the failure when the answer says failed', async () => {

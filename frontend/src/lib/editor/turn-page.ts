@@ -54,7 +54,7 @@ export async function turnIntoPage(ctx: ActionCtx, id: string, before: Restore):
 			toast(m.toast_turn_page_failed());
 			return;
 		}
-		const written = await ops.append(pageId, kids, pageTitleOf(view));
+		const written = await ops.append(pageId, kids, pageTitleOf(view), kidIds);
 		const stillAlive = ctx.nav.alive();
 		if (!stillAlive) return;
 		if (!written.ok) {

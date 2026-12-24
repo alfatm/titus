@@ -135,7 +135,7 @@ pub(crate) async fn copy_page_within<J: Journal>(
         };
         let title = model::title::title_copy(&copied.title);
         let icon = copied.icon.as_deref().and_then(model::icon::icon_copy);
-        let meta = EditMeta { title: Some(&title), icon: Some(icon.as_deref()), restored_from: None };
+        let meta = EditMeta { title: Some(&title), icon: Some(icon.as_deref()), restored_from: None, forwards: &[] };
         journal::append_in(&mut tx, *copy, by, update, meta).await?;
     }
     tx.commit().await?;

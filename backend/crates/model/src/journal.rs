@@ -14,6 +14,22 @@ pub struct EditMeta<'a> {
     /// The edit whose page this edit restores, when the page's room made this edit as a restore (D-020); `None`
     /// for every edit a client sent. It must name an earlier edit: the journal refuses any other number.
     pub restored_from: Option<i64>,
+    /// The blocks this edit wrote that a move took from where they stood (D-022): the journal files each in the
+    /// edit's own transaction, a later one from the same place replacing the earlier. Empty for every edit but a
+    /// move's.
+    pub forwards: &'a [Forward],
+}
+
+/// A block a move wrote into the edit's page, and where it stood before (D-022): a link naming it there follows it
+/// here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Forward {
+    /// The page the block stood in.
+    pub from_page: PageId,
+    /// Its id there.
+    pub from_block: String,
+    /// The id the edit gave it in the edit's page.
+    pub to_block: String,
 }
 
 /// The store of every page's edits. An edit is one Yjs update in its v1 encoding.
@@ -39,11 +55,11 @@ pub trait Journal: Send + Sync + 'static {
     /// is an `Err`, never an edit left out.
     fn load_through(&self, page: PageId, seq: i64) -> impl Future<Output = erris::Result<Option<Vec<Vec<u8>>>>> + Send;
 
-    /// Stores one edit of `author` after every edit stored before it. The three things the room knows about
-    /// the edit in `meta` — the title's copy, the icon's copy and the edit a restore restores — are written
-    /// in the edit's own transaction, so the tree never shows a copy the journal does not hold, nor misses
-    /// one it does; a `restored_from` naming no earlier edit refuses the append, and the whole edit rolls
-    /// back with the refusal.
+    /// Stores one edit of `author` after every edit stored before it. What the room knows about the edit in
+    /// `meta` — the title's copy, the icon's copy, the edit a restore restores and the forwards of the blocks a
+    /// move wrote — is written in the edit's own transaction, so the tree never shows a copy the journal does not
+    /// hold, nor misses one it does; a `restored_from` naming no earlier edit refuses the append, and the whole
+    /// edit rolls back with the refusal.
     fn append(
         &self,
         page: PageId,

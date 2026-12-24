@@ -34,8 +34,10 @@ export interface MentionPage {
 export interface PageOps {
 	/** Every standing page but the open one, in the tree's order. Rejects when the tree cannot be read. */
 	targets(): Promise<PageTarget[]>;
-	/** Write `blocks` at the end of page `id` (D-022), naming it `title` while untitled. */
-	append(id: string, blocks: BlockData[], title?: string): Promise<AppendResult>;
+	/** Write `blocks` at the end of page `id` (D-022), naming it `title` while untitled. `from`: for a move, the open
+	 * page's id of each block, in the order of `blocks` — the server records where each went, so links to it follow;
+	 * absent for blocks written fresh. */
+	append(id: string, blocks: BlockData[], title?: string, from?: readonly string[]): Promise<AppendResult>;
 	/** A new untitled page under the open one, after its last child: its id, or null when it could not be made. */
 	createChild(): Promise<string | null>;
 	/** Every standing page (the open one included), in the tree's order, from the tree query's cache; undefined while

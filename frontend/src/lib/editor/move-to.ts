@@ -10,7 +10,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { toast } from '#lib/ui/toast.svelte';
 import type { MenuEntry } from '#lib/ui/menu';
 import { openFilterMenu } from '#lib/ui/menu-filter';
-import { planDelete, runPlan } from './block-actions';
+import { heads, members, planDelete, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import { sameBlocks } from './model/block-data';
 import type { PageModel } from './model/page';
@@ -118,7 +118,8 @@ export function openMoveTo(ctx: ActionCtx, ids: readonly string[], before: Resto
 /** Move `ids` to `target` (exported for tests): the write, then the removal as one step, then the toast.
  * The answer does nothing at all when the editor was destroyed before it came back, and the source is
  * removed only while it still holds exactly the blocks that were sent — a block edited, or grown a child,
- * while the call ran is copied and kept (D-022). One move per block at a time. */
+ * while the call ran is copied and kept (D-022). Each block names its own id here, so links to it follow it
+ * (D-022). One move per block at a time. */
 export async function moveBlocks(
 	ctx: ActionCtx,
 	ids: readonly string[],
@@ -128,13 +129,15 @@ export async function moveBlocks(
 	const ops = ctx.nav.ops;
 	if (ops === null) return;
 	const blocks = ctx.model.blockData(ids);
+	const ownIds = members(ctx.model, heads(ctx.model, ids));
+	const from = ownIds.length === blocks.length ? ownIds : undefined;
 	if (blocks.length === 0) return;
 	// the whole subtrees are claimed, not just the named ids: a move of a block covers its children, so
 	// a move or a turn of one of them started while this one runs does nothing instead of landing twice
 	const release = claimBlocks(ctx.model, ids);
 	if (release === null) return;
 	try {
-		const result = await ops.append(target.id, blocks);
+		const result = await ops.append(target.id, blocks, undefined, from);
 		const alive = ctx.nav.alive();
 		if (!alive) return; // the editor is gone: no removal, no undo step, no toast
 		if (!result.ok) {

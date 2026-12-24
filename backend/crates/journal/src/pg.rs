@@ -430,9 +430,10 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
     /// says it is stored (D-008). Everything the room knows about the edit rides in the very transaction
     /// that stores it: the version row the edit extends or opens (D-019), the title's copy for the tree
     /// when the edit changed the document's title (D-014), the icon's copy when it changed the icon
-    /// (D-021), and the edit a restore restores (D-020). A `restored_from` naming no earlier edit is
-    /// refused by the table's check, and the whole edit rolls back with the refusal. A page with no
-    /// `pages` row is no error — the copies simply touch zero rows. The statements are [`append_in`]'s.
+    /// (D-021), the edit a restore restores (D-020), and the forwards of the blocks a move wrote (D-022). A
+    /// `restored_from` naming no earlier edit is refused by the table's check, and the whole edit rolls back with
+    /// the refusal. A page with no `pages` row is no error — the copies simply touch zero rows. The statements are
+    /// [`append_in`]'s.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         let mut tx = self.pool.begin().await?;
         append_in(&mut tx, page, author, update, meta).await?;
@@ -442,8 +443,8 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 }
 
 /// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s
-/// statements: the next number, edit, version, and the tree's title and icon copies. Nothing is stored
-/// until the caller commits; rollback burns no number and leaves no row.
+/// statements: the next number, edit, version, the tree's title and icon copies, and the forwards of the blocks a
+/// move wrote. Nothing is stored until the caller commits; rollback burns no number and leaves no row.
 /// On any error the caller must roll back the transaction; a refusal does not necessarily abort it.
 ///
 /// Every edit of a page that exists goes through the page's room (D-008). This is for a page no room can
@@ -487,6 +488,19 @@ pub async fn append_in(
     }
     if let Some(icon) = meta.icon {
         sqlx::query(SET_ICON).bind(page.0).bind(icon).execute(&mut *conn).await?;
+    }
+    if !meta.forwards.is_empty() {
+        // Three parallel arrays: where each moved block stood (page, id) and the id this edit gave it here.
+        let from_pages: Vec<Uuid> = meta.forwards.iter().map(|forward| forward.from_page.0).collect();
+        let from_blocks: Vec<&str> = meta.forwards.iter().map(|forward| forward.from_block.as_str()).collect();
+        let to_blocks: Vec<&str> = meta.forwards.iter().map(|forward| forward.to_block.as_str()).collect();
+        sqlx::query(SET_FORWARDS)
+            .bind(page.0)
+            .bind(from_pages)
+            .bind(from_blocks)
+            .bind(to_blocks)
+            .execute(&mut *conn)
+            .await?;
     }
     Ok(())
 }
@@ -557,6 +571,18 @@ const SET_TITLE: &str = "UPDATE pages SET title = $2 WHERE id = $1";
 /// The tree's copy of the page's icon, written beside the edit that changed it (D-021), as the title's copy
 /// rides beside the edit that changed it (D-014): zero rows touched is no error.
 const SET_ICON: &str = "UPDATE pages SET icon = $2 WHERE id = $1";
+
+/// Each forward of a move's edit (D-022): where a moved block stood → the id the edit gave it in this page, filed in
+/// the edit's transaction. A later move from the same place replaces the row: a block an undo brought back and moved
+/// again went there. Written in one order of rows: two moves of the same blocks at once wait for each other instead of
+/// deadlocking.
+const SET_FORWARDS: &str = "
+    INSERT INTO block_forwards (from_page, from_block, to_page, to_block)
+    SELECT u.from_page, u.from_block, $1, u.to_block
+    FROM unnest($2::uuid[], $3::text[], $4::text[]) AS u(from_page, from_block, to_block)
+    ORDER BY u.from_page, u.from_block
+    ON CONFLICT (from_page, from_block) DO UPDATE SET to_page = EXCLUDED.to_page, to_block = EXCLUDED.to_block
+";
 
 /// Extends the page's newest version with edit `$2` of member `$3` when the edit continues it (D-019): the
 /// newest version ends at the edit before, is not closed and is no restore; the edit is no restore either

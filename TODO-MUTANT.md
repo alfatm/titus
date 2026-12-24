@@ -784,3 +784,12 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/svc/src/pages_db_tests.rs › backlinks_walk_the_wire: a wire name wrong (`block_id`, `target_block_id`, `total`, `pages`); the source page not run through `to_wire`; an unknown id not `not_found`.
 - backend/crates/svc/src/pages_db_tests.rs › blocks_resolve_walks_the_wire: the state in another case than the SDL's; `TooManyRefs` answered `internal_error` (the `classify` branch dropped).
 - backend/crates/svc/src/pages_db_tests.rs › every_operation_refuses_a_browser_without_a_session: `backlinks` or `blocks` mounted outside the session guard.
+- backend/crates/model/src/link.rs › is_block_id_takes_what_an_address_takes: the length unchecked (the empty id or 65 bytes taken); the alphabet unchecked (a space, a `/`, `é` taken).
+- backend/crates/collab/src/append_tests.rs › the_ids_answered_are_the_blocks_written: an id drawn twice or pushed for a block not written; the ids out of the blocks' order.
+- backend/crates/collab/src/append_tests.rs › a_moved_block_files_its_forward_with_the_edit: the forward lost on the way to the journal; filed with another id than the block's; a block without `from` forwarded (`forwards_of` zipping without the filter).
+- backend/crates/collab/src/append_tests.rs › a_header_and_an_edit_file_no_forward: `store_edit` or the header branch passing anything but an empty forward list.
+- backend/crates/journal/src/journal_db_tests.rs › an_append_files_its_forwards_in_its_transaction: forwards written outside the edit's transaction (the refused append's row stays); `DO NOTHING` or a plain insert instead of the replacement; `to_page` bound to anything but the edit's page.
+- backend/crates/svc/src/pages_db_tests.rs › blocks_create_files_where_each_moved_block_came_from: `from` dropped in `blocks_of`; the wire name wrong; a duplicate `from` let through; a `from` with no block id refused or forwarded instead of ignored.
+- frontend/src/lib/collab/page-ops.svelte.test.ts › append sends each moved block’s own page and id: the open page's id not sent (the target's instead); ids crossed; `from` sent for blocks written fresh.
+- frontend/src/lib/editor/move-to.svelte.test.ts › a move names each block’s own id, a head’s children included: only the heads named; the ids in the named order instead of `blockData`'s.
+- frontend/src/lib/editor/turn-page.svelte.test.ts › the turned block’s children go with their own ids: the turned block's own id sent with its children.

@@ -283,3 +283,6 @@ removed in the commit that fixes them.
 - backend/crates/search/src/refs.rs: `pending` reads only head > mark; a page the indexer can never read (a broken update) keeps its head past its mark for good, so a reference to a block missing from it answers `pending` forever instead of `gone`.
 - backend/crates/search/src/refs.rs: a backlinks entry whose source page is purged between the two reads is skipped, but `total` and `pages` still count it (as search's `total` does).
 - backend/crates/svc/src/pages.rs (`resolve_blocks`): a block id holding a NUL reaches PostgreSQL, which refuses it, so the whole call answers `internal_error` instead of `gone` for that reference; no client sends one.
+- backend/crates/svc/src/pages.rs (`from_of`): `from` is trusted as the browser sends it; a member can file a forward from any page and block id, the forward of a block that was never moved included, so a link to a block deleted there would follow to the forged target once LK4b reads forwards.
+- frontend/src/lib/editor/move-to.ts (`moveBlocks`): when the ids `heads`/`members` read do not line up one for one with `blockData`'s blocks, the move sends no `from` at all and files no forward, silently.
+- backend/crates/journal/src/pg.rs (`SET_FORWARDS`): its `ORDER BY`, which keeps two moves of the same blocks at once from deadlocking, has no test.
