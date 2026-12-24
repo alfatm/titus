@@ -138,6 +138,8 @@ async fn every_operation_refuses_a_browser_without_a_session() -> erris::Result<
         ("/v1/api/pages/page/blocks/create", json!({"id": no_page, "blocks": []})),
         ("/v1/api/pages/trash", json!({})),
         ("/v1/api/pages/search", json!({"query": "x"})),
+        ("/v1/api/pages/page/backlinks", json!({"id": no_page})),
+        ("/v1/api/pages/blocks", json!({"refs": []})),
     ] {
         let (status, envelope) = be::ok!(call(&state, path, None, body).await, "the guard answers")?;
         be::eq!(status, StatusCode::UNAUTHORIZED, "`{path}` refuses the anonymous")?;
@@ -749,6 +751,122 @@ async fn search_refusals_answer_by_name() -> erris::Result<()> {
     be::eq!(data.get("total"), Some(&json!(standing)), "and its total is every page that stands")?;
     let pages = data.get("pages").and_then(Value::as_array);
     be::eq!(pages.map(Vec::len), Some(standing as usize), "and they all answer")?;
+    Ok(())
+}
+
+/// Plants a block the index has read: the page's mark and one block row.
+async fn plant_block(pool: &PgPool, page: uuid::Uuid, block: &str, body: &str) -> erris::Result<()> {
+    sqlx::query(
+        "INSERT INTO search_pages (page_id, indexed_seq, edited_at) VALUES ($1, 1, NULL) \
+         ON CONFLICT (page_id) DO NOTHING",
+    )
+    .bind(page)
+    .execute(pool)
+    .await?;
+    sqlx::query("INSERT INTO search_blocks (page_id, block_id, pos, body) VALUES ($1, $2, 'p1', $3)")
+        .bind(page)
+        .bind(block)
+        .bind(body)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// A page made through the wire, as its id.
+async fn made_page(state: &crate::State, sign_in: Option<&str>) -> erris::Result<(String, uuid::Uuid)> {
+    let (_, made) = be::ok!(call(state, "/v1/api/pages/page/create", sign_in, json!({})).await, "a page")?;
+    let fresh = be::ok!(data_of(&made), "its data")?;
+    let id_text = be::ok!(id_of(&fresh), "its id")?;
+    let id = be::ok!(uuid::Uuid::parse_str(&id_text), "and the id is a uuid")?;
+    Ok((id_text, id))
+}
+
+/// Mutation this catches: a wire name wrong (`block_id`, `target_block_id`, `total`, `pages`); the source page not
+/// run through `to_wire`; an unknown id answering an empty list instead of `not_found`.
+#[tokio::test]
+#[ignore = "database"]
+async fn backlinks_walk_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-backlinks").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (target_text, target) = made_page(&state, sign_in).await?;
+    let (source_text, source) = made_page(&state, sign_in).await?;
+    plant_block(pool, source, "b-1", "see the target").await?;
+    sqlx::query(
+        "INSERT INTO links (source_page, source_block, kind, target_page, target_block) \
+         VALUES ($1, 'b-1', 'block_mention', $2, 'tb')",
+    )
+    .bind(source)
+    .bind(target)
+    .execute(pool)
+    .await?;
+
+    let (status, answer) = be::ok!(
+        call(&state, "/v1/api/pages/page/backlinks", sign_in, json!({"id": target_text})).await,
+        "the backlinks answer",
+    )?;
+    be::eq!(status, StatusCode::OK, "backlinks answer 200")?;
+    let data = be::ok!(data_of(&answer), "its data")?;
+    be::eq!(data.get("total"), Some(&json!(1)), "one entry in all")?;
+    be::eq!(data.get("pages"), Some(&json!(1)), "standing in one page")?;
+    let link = be::some!(
+        data.get("links").and_then(Value::as_array).and_then(|rows| rows.first()).cloned(),
+        "an entry answers: {data}"
+    )?;
+    let page = be::some!(link.get("page"), "the entry carries its page")?;
+    be::eq!(text(page, "id").as_str(), source_text.as_str(), "the page the link stands in")?;
+    be::sure!(text(page, "created_at").ends_with('Z'), "told as the tree tells a page: {page}")?;
+    be::eq!(text(&link, "block_id").as_str(), "b-1", "the block to jump to")?;
+    be::eq!(text(&link, "text").as_str(), "see the target", "its text")?;
+    be::eq!(text(&link, "target_block_id").as_str(), "tb", "and the block of the target it names")?;
+
+    let no_page = PageId::generate().0.to_string();
+    let (_, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/page/backlinks", sign_in, json!({"id": no_page})).await,
+        "the unknown page answers",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "not_found", "an id that is no page is `not_found`")?;
+    Ok(())
+}
+
+/// Mutation this catches: the state written in another case than the SDL's; the refusal of too many references
+/// answered `internal_error` instead of `limit_out_of_range`.
+#[tokio::test]
+#[ignore = "database"]
+async fn blocks_resolve_walks_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-blocks").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (page_text, page) = made_page(&state, sign_in).await?;
+    plant_block(pool, page, "b-1", "a planted block").await?;
+    let refs = json!({"refs": [
+        {"page_id": page_text, "block_id": "b-1"},
+        {"page_id": page_text, "block_id": "b-none"},
+    ]});
+    let (status, answer) = be::ok!(call(&state, "/v1/api/pages/blocks", sign_in, refs).await, "the references answer")?;
+    be::eq!(status, StatusCode::OK, "a resolve answers 200")?;
+    let data = be::ok!(data_of(&answer), "its data")?;
+    be::eq!(
+        data,
+        json!([
+            {"page_id": page_text, "block_id": "b-1", "state": "live", "text": "a planted block"},
+            {"page_id": page_text, "block_id": "b-none", "state": "gone", "text": ""},
+        ]),
+        "each reference answers in the order asked, its state in the SDL's words"
+    )?;
+
+    let many: Vec<Value> = (0..101).map(|_| json!({"page_id": page_text, "block_id": "b-1"})).collect();
+    let (_, envelope) =
+        be::ok!(call(&state, "/v1/api/pages/blocks", sign_in, json!({"refs": many})).await, "the long read answers",)?;
+    be::eq!(code_of(&envelope)?.as_str(), "limit_out_of_range", "101 references are refused by name")?;
     Ok(())
 }
 

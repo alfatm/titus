@@ -218,7 +218,8 @@ async fn members_service_list<S: MembersServiceService>(::axum::extract::State(s
 /// and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
 /// API carries no counterpart of, ever removes one (D-002, D-012). A page's title and icon live in the page's
 /// document, typed there and co-edited like any text; `setHeader` writes them there as one edit, and the tree
-/// only keeps the copy the server makes of them (D-014, D-021).
+/// only keeps the copy the server makes of them (D-014, D-021). What links where is read from the search index
+/// (D-034): `backlinks` and `resolveBlocks` answer what it last read, a few seconds behind typing.
 #[::async_trait::async_trait]
 pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// The caller, resolved from the request before a guarded operation runs.
@@ -226,6 +227,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// An associated type rather than a name from this crate: resolving a session
     /// is the implementation's, and it lives above this one.
     type Ctx: FromRequestContext;
+
+    /// Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in.
+    async fn backlinks(&self, ctx: &Self::Ctx, input: PageBacklinksInput) -> Result<::treat::ApiResponse<PageBacklinks>, ::treat::ApiError<PagesServiceBacklinksCodes>>;
 
     /// A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator.
     async fn create(&self, ctx: &Self::Ctx, input: PageCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateCodes>>;
@@ -241,6 +245,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
 
     /// One page by id. A trashed page answers too — the trash links straight to what it holds.
     async fn get(&self, ctx: &Self::Ctx, input: PageGetInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceGetCodes>>;
+
+    /// Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once.
+    async fn resolve_blocks(&self, ctx: &Self::Ctx, input: BlockRefsInput) -> Result<::treat::ApiResponse<Vec<BlockResolved>>, ::treat::ApiError<PagesServiceResolveBlocksCodes>>;
 
     /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page.
     async fn restore(&self, ctx: &Self::Ctx, input: PageRestoreInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceRestoreCodes>>;
@@ -264,11 +271,13 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
 /// Axum router for the `PagesService` service.
 pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Router {
     ::axum::Router::new()
+        .route("/v1/api/pages/page/backlinks", ::axum::routing::post(pages_service_backlinks::<S>))
         .route("/v1/api/pages/page/create", ::axum::routing::post(pages_service_create::<S>))
         .route("/v1/api/pages/page/blocks/create", ::axum::routing::post(pages_service_create_blocks::<S>))
         .route("/v1/api/pages/page/copy/create", ::axum::routing::post(pages_service_create_copy::<S>))
         .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
         .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
+        .route("/v1/api/pages/blocks", ::axum::routing::post(pages_service_resolve_blocks::<S>))
         .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
         .route("/v1/api/pages/search", ::axum::routing::post(pages_service_search::<S>))
         .route("/v1/api/pages/page/header/set", ::axum::routing::post(pages_service_set_header::<S>))
@@ -276,6 +285,12 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/trash", ::axum::routing::post(pages_service_trash::<S>))
         .route("/v1/api/pages/tree", ::axum::routing::post(pages_service_tree::<S>))
         .with_state(service)
+}
+
+async fn pages_service_backlinks<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.backlinks(&ctx, input).await;
+    Ok(Rt::respond(result))
 }
 
 async fn pages_service_create<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
@@ -305,6 +320,12 @@ async fn pages_service_delete<S: PagesServiceService>(::axum::extract::State(ser
 async fn pages_service_get<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.get(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_resolve_blocks<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.resolve_blocks(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

@@ -5,7 +5,8 @@ created it, for showing, never for deciding. The web never deletes a page for go
 and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
 API carries no counterpart of, ever removes one (D-002, D-012). A page's title and icon live in the page's
 document, typed there and co-edited like any text; `setHeader` writes them there as one edit, and the tree
-only keeps the copy the server makes of them (D-014, D-021).
+only keeps the copy the server makes of them (D-014, D-021). What links where is read from the search index
+(D-034): `backlinks` and `resolveBlocks` answer what it last read, a few seconds behind typing.
 """
 type PagesService @service @version(n: 1) @auth(require: session) {
     "Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first."
@@ -73,6 +74,18 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @query
         @rpc(path: "/api/pages/search")
         @throws(codes: ["not_found", "query_too_long", "limit_out_of_range", "invalid_date"])
+
+    "Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in."
+    backlinks(input: PageBacklinksInput!): PageBacklinks!
+        @query
+        @rpc(path: "/api/pages/page/backlinks")
+        @throws(codes: ["not_found"])
+
+    "Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once."
+    resolveBlocks(input: BlockRefsInput!): [BlockResolved!]!
+        @query
+        @rpc(path: "/api/pages/blocks")
+        @throws(codes: ["limit_out_of_range"])
 }
 
 """A page: one node of the workspace tree."""
@@ -166,6 +179,63 @@ type SnippetPart {
 
     "Whether this part is a word the query found."
     hit: Boolean!
+}
+
+"""The blocks that link to a page."""
+type PageBacklinks {
+    "The entries, the most recently edited page first, then in page order: at most 500."
+    links: [PageBacklink!]!
+
+    "How many entries there are in all; more than `links` holds when the limit cut the list."
+    total: Int!
+
+    "How many pages link here in all, each counted once; what *Backlinks N* shows."
+    pages: Int!
+}
+
+"""One block that links to a page."""
+type PageBacklink {
+    "The page the link stands in, as the tree shows it."
+    page: Page!
+
+    "The block the link stands in: where to jump."
+    blockId: String!
+
+    "The block's text as the search index read it: at most 200 characters, `…` where it is cut; empty for a block that shows no text."
+    text: String!
+
+    "The block of the linked page the link names; absent for a link to the page itself."
+    targetBlockId: String
+}
+
+"""Where one block reference lands."""
+type BlockResolved {
+    "The page asked for."
+    pageId: UUID!
+
+    "The block asked for."
+    blockId: String!
+
+    "Whether the block stands."
+    state: BlockState!
+
+    "The block's text as the search index read it — for a page block, the title of the page it opens — at most 200 characters, `…` where it is cut; empty when the block is gone, not read yet, or shows no text."
+    text: String!
+}
+
+"""Whether a referenced block stands."""
+enum BlockState {
+    "The block stands in its page, and the page stands."
+    live
+
+    "No such block stands: it was deleted, or never was, or its page is gone."
+    gone
+
+    "The block stands, but its page is in the trash or under a page that is."
+    trashed
+
+    "The block is not in the index yet, but its page has edits the index has not read: it may have just been made."
+    pending
 }
 
 "How to name one page."
@@ -334,6 +404,26 @@ input PageSearchInput {
 
     "Run the sort the other way: oldest first, or the title Z to A (untitled pages still last); absent or false means the sort's own way. `relevance` ignores it."
     reverse: Boolean
+}
+
+"Which page's backlinks to read."
+input PageBacklinksInput {
+    "The page's id."
+    id: UUID!
+}
+
+"The block references to resolve."
+input BlockRefsInput {
+    "At most 100, in the order to answer them; the same reference may come twice."
+    refs: [BlockRefInput!]!
+}
+
+"One block, named by its page and its id."
+input BlockRefInput {
+    "The page's id."
+    pageId: UUID!
+    "The block's id in the page's document."
+    blockId: String!
 }
 
 """A moment of a page that a search can read."""

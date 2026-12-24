@@ -279,3 +279,5 @@ removed in the commit that fixes them.
 - backend/crates/model/src/link.rs: `attribute` reads double-quoted values only; an `href` in single quotes or unquoted (never written by the editor's serializer, possible in a peer's or an import's HTML) is no link.
 - migrations/00011_links.sql: pages indexed before this migration keep their old rows (no empty-body rows, no links) until edited again or `titus-server search rebuild` runs; no mark reset by decision (no install yet).
 - backend/crates/search/src/links.rs: a block id is any `blocks` key, while an address's block id is at most 64 bytes of `[A-Za-z0-9_-]`; a link to a block whose key falls outside that is never read as a link.
+- backend/crates/search/src/refs.rs: `pending` reads only head > mark; a page the indexer can never read (a broken update) keeps its head past its mark for good, so a reference to a block missing from it answers `pending` forever instead of `gone`.
+- backend/crates/search/src/refs.rs: a backlinks entry whose source page is purged between the two reads is skipped, but `total` and `pages` still count it (as search's `total` does).

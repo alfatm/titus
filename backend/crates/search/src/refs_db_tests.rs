@@ -1,0 +1,381 @@
+//! The two reads of the links index over a real PostgreSQL: pages written through a `PgJournal` with a store that
+//! refuses everything and read into the index by `index::reindex`, as the server's indexer reads them. Every
+//! database test takes a database of its own from `testkit` and carries `#[ignore = "database"]`; they run under
+//! `just test-db -p search`.
+
+use crate::index;
+use crate::refs::{self, BlockRef, Resolved, State};
+use erris::be;
+use erris::prelude::*;
+use journal::{ObjectStore, PgJournal, SealLimits};
+use model::id::{PageId, UserId};
+use model::journal::{EditMeta, Journal};
+use sqlx::PgPool;
+use std::sync::Arc;
+use testkit::Database;
+use yrs::{Doc, Map, MapPrelim, MapRef, ReadTxn, StateVector, TextPrelim, Transact, TransactionMut};
+
+/// The store that keeps nothing: pages here are small and unsealed, and the journal never asks it for anything.
+#[derive(Debug)]
+struct RefusingStore;
+
+impl ObjectStore for RefusingStore {
+    async fn put(&self, _key: &str, _bytes: Vec<u8>) -> erris::Result<()> {
+        Err(erris::report!("the test store refuses to keep anything"))
+    }
+
+    async fn get(&self, _key: &str) -> erris::Result<Option<Vec<u8>>> {
+        Err(erris::report!("the test store keeps nothing to read"))
+    }
+}
+
+/// A journal on this pool: sealed runs would need the store, and nothing here ever seals.
+fn journal(pool: &PgPool) -> PgJournal<RefusingStore> {
+    PgJournal::new(pool.clone(), Arc::new(RefusingStore), SealLimits::default())
+}
+
+/// A member to author edits and pages: `edits` and `pages` demand a `users` row.
+async fn member(pool: &PgPool) -> erris::Result<UserId> {
+    let author = UserId::generate();
+    sqlx::query("INSERT INTO users (id, oidc_issuer, oidc_subject, name) VALUES ($1, $2, $3, $4)")
+        .bind(author.0)
+        .bind("http://issuer.test")
+        .bind(format!("subject-{author}"))
+        .bind("A member")
+        .execute(pool)
+        .await?;
+    Ok(author)
+}
+
+/// A page of the tree under `parent`, or at the top, titled `title`.
+async fn tree_page(pool: &PgPool, author: UserId, parent: Option<PageId>, title: &str) -> erris::Result<PageId> {
+    let page = PageId::generate();
+    sqlx::query("INSERT INTO pages (id, parent_id, position, title, created_by) VALUES ($1, $2, $3, $4, $5)")
+        .bind(page.0)
+        .bind(parent.map(|parent| parent.0))
+        .bind(page.to_string())
+        .bind(title)
+        .bind(author.0)
+        .execute(pool)
+        .await?;
+    Ok(page)
+}
+
+/// Sends the page to the trash, as `delete` marks it.
+async fn trash(pool: &PgPool, page: PageId, author: UserId) -> erris::Result<()> {
+    sqlx::query("UPDATE pages SET trashed_at = now(), trashed_by = $2 WHERE id = $1")
+        .bind(page.0)
+        .bind(author.0)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// The page's last edit as the index read it, set by hand `hours` back: the order backlinks answer in.
+async fn edited_hours_ago(pool: &PgPool, page: PageId, hours: i32) -> erris::Result<()> {
+    sqlx::query("UPDATE search_pages SET edited_at = now() - make_interval(hours => $2) WHERE page_id = $1")
+        .bind(page.0)
+        .bind(hours)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// One block as the editor writes it: `pos`, `type` and the shared `html`.
+fn block(root: &MapRef, txn: &mut TransactionMut<'_>, id: &str, pos: &str, kind: &str, html: &str) -> MapRef {
+    let entry = root.insert(txn, id, MapPrelim::default());
+    entry.insert(txn, "pos", pos);
+    entry.insert(txn, "type", kind);
+    entry.insert(txn, "html", TextPrelim::new(html));
+    entry
+}
+
+/// A page document of paragraphs `(id, html)`, each at the position of its id.
+fn paragraphs(blocks: &[(&str, &str)]) -> Doc {
+    let doc = Doc::new();
+    // The root before the transaction: `get_or_insert_map` takes a write transaction of its own.
+    let root = doc.get_or_insert_map("blocks");
+    {
+        let mut txn = doc.transact_mut();
+        for (id, html) in blocks {
+            block(&root, &mut txn, id, id, "p", html);
+        }
+    }
+    doc
+}
+
+/// Appends the whole state of `doc` as one edit of `page` and reads the page into the index.
+async fn write(pool: &PgPool, page: PageId, author: UserId, doc: &Doc) -> erris::Result<()> {
+    let journal = journal(pool);
+    let update = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    journal.append(page, author, &update, EditMeta::default()).await?;
+    index::reindex(pool, &journal, page).await?;
+    Ok(())
+}
+
+/// A mention of `page`, as the editor stores one.
+fn mention(page: PageId) -> String {
+    format!(r##"<a href="#p/{page}" data-page="{page}">@</a>"##)
+}
+
+/// What a backlinks answer says of each entry: the page, the block, the block named.
+fn entries(found: &refs::Backlinks) -> Vec<(PageId, String, Option<String>)> {
+    found.links.iter().map(|link| (link.page.id, link.block_id.clone(), link.target_block.clone())).collect()
+}
+
+/// A report is [`pages::Error::NotFound`] for `id`.
+fn refused_not_found(report: &erris::Report, id: PageId) -> bool {
+    report.unwrap_ref::<pages::Error>().is_some_and(|err| matches!(err, pages::Error::NotFound(one) if *one == id))
+}
+
+/// What a resolve answers, without the page and block it echoes.
+fn states(answers: &[Resolved]) -> Vec<(State, String)> {
+    answers.iter().map(|answer| (answer.state, answer.text.clone())).collect()
+}
+
+/// Mutation this catches: the parent's page block counted; the parent's mention dropped with it (the filter on the
+/// parent reading every kind); a trashed or hidden source answered; a self link answered; one entry per kind instead
+/// of one per block named (the block mention and the address of `tb` are one entry).
+#[tokio::test]
+#[ignore = "database"]
+async fn backlinks_answer_every_block_linking_here() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let x = tree_page(pool, author, None, "X").await?;
+    let t = tree_page(pool, author, Some(x), "Target").await?;
+    let a = tree_page(pool, author, None, "A").await?;
+    let s = tree_page(pool, author, None, "S").await?;
+    let bin = tree_page(pool, author, None, "Bin").await?;
+    let h = tree_page(pool, author, Some(bin), "H").await?;
+
+    // X: the parent, its page block opening T and a paragraph mentioning it.
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    {
+        let mut txn = doc.transact_mut();
+        let opens = block(&root, &mut txn, "xs", "a0", "page", "");
+        opens.insert(&mut txn, "page", t.to_string());
+        block(&root, &mut txn, "xp", "a1", "p", &format!("see {}", mention(t)));
+    }
+    write(pool, x, author, &doc).await?;
+
+    // A: one paragraph with a mention, a block mention and the address of the same block; a table whose cell
+    // mentions T.
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    {
+        let mut txn = doc.transact_mut();
+        let html = format!(r##"{} <a href="#p/{t}/b/tb">b</a> <a href="/p/{t}#tb">u</a>"##, mention(t));
+        block(&root, &mut txn, "a1", "a0", "p", &html);
+        let table = block(&root, &mut txn, "at", "a1", "table", "");
+        let cols = table.insert(&mut txn, "cols", MapPrelim::default());
+        let col = cols.insert(&mut txn, "c1", MapPrelim::default());
+        col.insert(&mut txn, "pos", "a0");
+        let rows = table.insert(&mut txn, "rows", MapPrelim::default());
+        let row = rows.insert(&mut txn, "r1", MapPrelim::default());
+        row.insert(&mut txn, "pos", "a0");
+        let cells = row.insert(&mut txn, "cells", MapPrelim::default());
+        cells.insert(&mut txn, "c1", TextPrelim::new(mention(t)));
+    }
+    write(pool, a, author, &doc).await?;
+
+    write(pool, s, author, &paragraphs(&[("s1", &mention(t))])).await?;
+    write(pool, h, author, &paragraphs(&[("h1", &mention(t))])).await?;
+    write(pool, t, author, &paragraphs(&[("t1", &mention(t))])).await?;
+    trash(pool, s, author).await?;
+    trash(pool, bin, author).await?;
+    edited_hours_ago(pool, x, 1).await?;
+    edited_hours_ago(pool, a, 2).await?;
+
+    let found = refs::backlinks(pool, t).await?;
+    let tb = Some("tb".to_owned());
+    let wanted = vec![
+        (x, "xp".to_owned(), None),
+        (a, "a1".to_owned(), None),
+        (a, "a1".to_owned(), tb),
+        (a, "at".to_owned(), None),
+    ];
+    be::eq!(entries(&found), wanted, "the parent's mention, A's block per block named and its cell; nothing else")?;
+    be::eq!((found.total, found.pages), (4, 2), "four entries in all, standing in two pages")?;
+    let body: String = sqlx::query_scalar("SELECT body FROM search_blocks WHERE page_id = $1 AND block_id = 'xp'")
+        .bind(x.0)
+        .fetch_one(pool)
+        .await?;
+    let first = be::some!(found.links.first(), "an entry answers")?;
+    be::eq!(first.text.as_str(), body.as_str(), "an entry carries its block's text as the index read it")?;
+    Ok(())
+}
+
+/// Mutation this catches: the order reversed or by id; `total` or `pages` counted after the limit; `pages`
+/// counting entries instead of distinct pages; an unknown id answering an empty list instead of `NotFound`.
+#[tokio::test]
+#[ignore = "database"]
+async fn backlinks_cut_at_the_limit_newest_page_first() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let t = tree_page(pool, author, None, "Target").await?;
+    let old = tree_page(pool, author, None, "Old").await?;
+    let newest = tree_page(pool, author, None, "Newest").await?;
+    let middle = tree_page(pool, author, None, "Middle").await?;
+    write(pool, old, author, &paragraphs(&[("o1", &mention(t))])).await?;
+    write(pool, newest, author, &paragraphs(&[("n1", &mention(t)), ("n2", &mention(t))])).await?;
+    write(pool, middle, author, &paragraphs(&[("m1", &mention(t))])).await?;
+    edited_hours_ago(pool, old, 3).await?;
+    edited_hours_ago(pool, newest, 1).await?;
+    edited_hours_ago(pool, middle, 2).await?;
+
+    let found = refs::backlinks_up_to(pool, t, 3).await?;
+    let wanted =
+        vec![(newest, "n1".to_owned(), None), (newest, "n2".to_owned(), None), (middle, "m1".to_owned(), None)];
+    be::eq!(entries(&found), wanted, "the newest page first, in page order, cut at the limit")?;
+    be::eq!((found.total, found.pages), (4, 3), "the counts are of everything, before the cut")?;
+
+    let gone = PageId::generate();
+    let outcome = refs::backlinks(pool, gone).await.into_std();
+    let report = be::err!(outcome, "an id that is no page is refused")?;
+    be::sure!(refused_not_found(&report, gone), "as NotFound, naming the id")?;
+    Ok(())
+}
+
+/// Mutation this catches: the order lost or duplicates collapsed; a page under a trashed one read as live; a page
+/// block labelled by its empty body instead of the title of the page it opens; a block without text read as gone;
+/// a deleted block of an up-to-date page answered `Pending`; the limit off by one.
+#[tokio::test]
+#[ignore = "database"]
+async fn resolve_tells_live_gone_and_trashed_in_the_order_asked() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let a = tree_page(pool, author, None, "A").await?;
+    let s = tree_page(pool, author, None, "S").await?;
+    let bin = tree_page(pool, author, None, "Bin").await?;
+    let h = tree_page(pool, author, Some(bin), "H").await?;
+    let x = tree_page(pool, author, None, "X").await?;
+    let t = tree_page(pool, author, Some(x), "Target title").await?;
+
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    {
+        let mut txn = doc.transact_mut();
+        block(&root, &mut txn, "a1", "a0", "p", "hello there");
+        let deleted = block(&root, &mut txn, "ad", "a1", "p", "gone text");
+        deleted.insert(&mut txn, "deleted", true);
+        block(&root, &mut txn, "adiv", "a2", "divider", "");
+    }
+    write(pool, a, author, &doc).await?;
+    write(pool, s, author, &paragraphs(&[("s1", "in the bin")])).await?;
+    write(pool, h, author, &paragraphs(&[("h1", "under the bin")])).await?;
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    {
+        let mut txn = doc.transact_mut();
+        let opens = block(&root, &mut txn, "xs", "a0", "page", "");
+        opens.insert(&mut txn, "page", t.to_string());
+    }
+    write(pool, x, author, &doc).await?;
+    trash(pool, s, author).await?;
+    trash(pool, bin, author).await?;
+
+    let named = |page: PageId, block: &str| BlockRef { page, block: block.to_owned() };
+    let asked = vec![
+        named(a, "a1"),
+        named(a, "ad"),
+        named(PageId::generate(), "b1"),
+        named(s, "s1"),
+        named(h, "h1"),
+        named(x, "xs"),
+        named(a, "a1"),
+        named(a, "adiv"),
+    ];
+    let answers = refs::resolve(pool, &asked).await?;
+    let wanted = vec![
+        (State::Live, "hello there".to_owned()),
+        (State::Gone, String::new()),
+        (State::Gone, String::new()),
+        (State::Trashed, "in the bin".to_owned()),
+        (State::Trashed, "under the bin".to_owned()),
+        (State::Live, "Target title".to_owned()),
+        (State::Live, "hello there".to_owned()),
+        (State::Live, String::new()),
+    ];
+    be::eq!(states(&answers), wanted, "each reference lands where it stands, in the order asked")?;
+    let echoed: Vec<BlockRef> =
+        answers.iter().map(|answer| BlockRef { page: answer.page, block: answer.block.clone() }).collect();
+    be::eq!(echoed, asked, "each answer names the reference it answers")?;
+
+    let many: Vec<BlockRef> = (0..101).map(|_| named(a, "a1")).collect();
+    let outcome = refs::resolve(pool, &many).await.into_std();
+    let report = be::err!(outcome, "101 references are refused")?;
+    let refused = report.unwrap_ref::<refs::Error>();
+    be::sure!(matches!(refused, Some(refs::Error::TooManyRefs(101))), "as TooManyRefs naming the count")?;
+    let hundred = many.get(..100).unwrap_or_default();
+    let answered = refs::resolve(pool, hundred).await?;
+    be::eq!(answered.len(), 100, "a hundred are answered")?;
+    Ok(())
+}
+
+/// Mutation this catches: `Pending` answered for an up-to-date page (a deleted block read as maybe new); `Gone`
+/// answered for a page whose journal head is ahead of the index, or that has edits and no mark yet; `Pending`
+/// answered for a page with no edit at all.
+#[tokio::test]
+#[ignore = "database"]
+async fn resolve_answers_pending_while_the_index_has_not_read_the_page() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let a = tree_page(pool, author, None, "A").await?;
+    let unread = tree_page(pool, author, None, "Unread").await?;
+    let blank = tree_page(pool, author, None, "Blank").await?;
+    let journal = journal(pool);
+
+    // A read once with `a1`; then `a2` is made and only the journal holds it: the head stands past the mark.
+    let doc = paragraphs(&[("a1", "first")]);
+    write(pool, a, author, &doc).await?;
+    {
+        let root = doc.get_or_insert_map("blocks");
+        let mut txn = doc.transact_mut();
+        block(&root, &mut txn, "a2", "a2", "p", "second");
+    }
+    let update = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    journal.append(a, author, &update, EditMeta::default()).await?;
+    // Unread: edits, and no mark at all.
+    let first = paragraphs(&[("u1", "never read")]);
+    let update = first.transact().encode_state_as_update_v1(&StateVector::default());
+    journal.append(unread, author, &update, EditMeta::default()).await?;
+
+    let named = |page: PageId, block: &str| BlockRef { page, block: block.to_owned() };
+    let asked = vec![named(a, "a1"), named(a, "a2"), named(a, "never"), named(unread, "u1"), named(blank, "k1")];
+    let answers = refs::resolve(pool, &asked).await?;
+    let wanted = vec![
+        (State::Live, "first".to_owned()),
+        (State::Pending, String::new()),
+        (State::Pending, String::new()),
+        (State::Pending, String::new()),
+        (State::Gone, String::new()),
+    ];
+    be::eq!(states(&answers), wanted, "a block the index has not read yet is pending, never gone")?;
+
+    index::reindex(pool, &journal, a).await?;
+    let answers = refs::resolve(pool, &asked).await?;
+    let wanted = vec![
+        (State::Live, "first".to_owned()),
+        (State::Live, "second".to_owned()),
+        (State::Gone, String::new()),
+        (State::Pending, String::new()),
+        (State::Gone, String::new()),
+    ];
+    be::eq!(states(&answers), wanted, "once read, the new block is live and a block never made is gone")?;
+    Ok(())
+}
+
+/// Mutation this catches: bytes counted for characters (Cyrillic is two bytes each); the mark put on a text that
+/// was not cut.
+#[test]
+fn cut_keeps_200_characters_and_marks_the_cut() {
+    let whole = "я".repeat(200);
+    assert_eq!(refs::cut(&whole), whole, "200 characters stay whole, unmarked");
+    let long = "я".repeat(201);
+    assert_eq!(refs::cut(&long), format!("{whole}…"), "201 keep the first 200 and the mark");
+}

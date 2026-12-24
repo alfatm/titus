@@ -49,6 +49,53 @@ pub struct BlockHit {
     pub snippet: Vec<SnippetPart>,
 }
 
+/// One block, named by its page and its id.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct BlockRefInput {
+    /// The page's id.
+    pub page_id: uuid::Uuid,
+    /// The block's id in the page's document.
+    pub block_id: String,
+}
+
+/// The block references to resolve.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct BlockRefsInput {
+    /// At most 100, in the order to answer them; the same reference may come twice.
+    #[validate(nested)]
+    pub refs: Vec<BlockRefInput>,
+}
+
+/// Where one block reference lands.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct BlockResolved {
+    /// The page asked for.
+    pub page_id: uuid::Uuid,
+    /// The block asked for.
+    pub block_id: String,
+    /// Whether the block stands.
+    pub state: BlockState,
+    /// The block's text as the search index read it — for a page block, the title of the page it opens — at most 200 characters, `…` where it is cut; empty when the block is gone, not read yet, or shows no text.
+    pub text: String,
+}
+
+/// Whether a referenced block stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::rpc::WireEnum)]
+pub enum BlockState {
+    /// The block stands in its page, and the page stands.
+    #[serde(rename = "live")]
+    Live,
+    /// No such block stands: it was deleted, or never was, or its page is gone.
+    #[serde(rename = "gone")]
+    Gone,
+    /// The block stands, but its page is in the trash or under a page that is.
+    #[serde(rename = "trashed")]
+    Trashed,
+    /// The block is not in the index yet, but its page has edits the index has not read: it may have just been made.
+    #[serde(rename = "pending")]
+    Pending,
+}
+
 /// The registry of every error code the Titus API can return.
 /// 
 /// `@throws(codes: ...)` may only name a value listed here, so codes cannot be invented per operation. Values go on the
@@ -92,7 +139,7 @@ pub enum ErrorCode {
     /// Refused because a search holds more than two hundred characters or more than ten words.
     #[message("search too long")]
     query_too_long,
-    /// Refused because a search asked for fewer than one page or more than fifty.
+    /// Refused because a search asked for fewer than one page or more than fifty, or a read named more than a hundred blocks.
     #[message("limit out of range")]
     limit_out_of_range,
     /// Refused because the blocks, written as one edit, would pass the limit on one edit (1 MiB).
@@ -198,6 +245,38 @@ pub struct PageAuthor {
     pub id: uuid::Uuid,
     /// The display name the member's last sign-in carried.
     pub name: String,
+}
+
+/// One block that links to a page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageBacklink {
+    /// The page the link stands in, as the tree shows it.
+    pub page: Page,
+    /// The block the link stands in: where to jump.
+    pub block_id: String,
+    /// The block's text as the search index read it: at most 200 characters, `…` where it is cut; empty for a block that shows no text.
+    pub text: String,
+    /// The block of the linked page the link names; absent for a link to the page itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_block_id: Option<String>,
+}
+
+/// The blocks that link to a page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageBacklinks {
+    /// The entries, the most recently edited page first, then in page order: at most 500.
+    pub links: Vec<PageBacklink>,
+    /// How many entries there are in all; more than `links` holds when the limit cut the list.
+    pub total: i32,
+    /// How many pages link here in all, each counted once; what *Backlinks N* shows.
+    pub pages: i32,
+}
+
+/// Which page's backlinks to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageBacklinksInput {
+    /// The page's id.
+    pub id: uuid::Uuid,
 }
 
 /// One block as the editor stores it.
@@ -678,6 +757,14 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `PagesService.backlinks` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceBacklinksCodes := {
+        #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `PagesService.create` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -722,6 +809,14 @@ pub struct TrashedPage {
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     PagesServiceGetCodes := {
         #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.resolveBlocks` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceResolveBlocksCodes := {
+        #[code("limit_out_of_range")] LimitOutOfRange,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -859,6 +954,13 @@ pub mod operations {
             auth: Auth::Session,
         },
         Operation {
+            id: "pagesservice_resolveblocks",
+            method: "POST",
+            path: "/v1/api/pages/blocks",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
             id: "favoritesservice_setplace",
             method: "POST",
             path: "/v1/api/pages/favorite/place/set",
@@ -869,6 +971,13 @@ pub mod operations {
             id: "favoritesservice_list",
             method: "POST",
             path: "/v1/api/pages/favorites",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_backlinks",
+            method: "POST",
+            path: "/v1/api/pages/page/backlinks",
             kind: Kind::Query,
             auth: Auth::Session,
         },

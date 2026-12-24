@@ -12,6 +12,9 @@ export const JSONSchema = z.json()
 
 export const UUIDSchema = z.guid()
 
+/** Whether a referenced block stands. */
+export const BlockStateSchema = z.enum(['live', 'gone', 'trashed', 'pending'])
+
 /**
  * The registry of every error code the Titus API can return.
  * 
@@ -44,6 +47,20 @@ export const AssetCreateInputSchema = z.object({
   body: BinarySchema,
 })
 
+/** One block, named by its page and its id. */
+export const BlockRefInputSchema = z.object({
+  /** The page's id. */
+  page_id: UUIDSchema,
+  /** The block's id in the page's document. */
+  block_id: z.string(),
+})
+
+/** The block references to resolve. */
+export const BlockRefsInputSchema = z.object({
+  /** At most 100, in the order to answer them; the same reference may come twice. */
+  refs: z.array(z.lazy(() => BlockRefInputSchema)),
+})
+
 /** How to mark or unmark a favourite. */
 export const FavoriteSetInputSchema = z.object({
   /** The page. */
@@ -58,6 +75,12 @@ export const FavoriteSetPlaceInputSchema = z.object({
   page_id: UUIDSchema,
   /** The favourite to stand behind; absent means first. */
   after_id: UUIDSchema.nullish(),
+})
+
+/** Which page's backlinks to read. */
+export const PageBacklinksInputSchema = z.object({
+  /** The page's id. */
+  id: UUIDSchema,
 })
 
 /** One block as the editor stores it. */
@@ -259,11 +282,13 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/version/list': PageVersionListInputSchema,
   '/v1/api/pages/page/version/restore': PageVersionRestoreInputSchema,
   '/v1/api/pages/page/version/name/set': PageVersionSetNameInputSchema,
+  '/v1/api/pages/page/backlinks': PageBacklinksInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/blocks/create': PageBlocksCreateInputSchema,
   '/v1/api/pages/page/copy/create': PageCopyCreateInputSchema,
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
+  '/v1/api/pages/blocks': BlockRefsInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,
   '/v1/api/pages/search': PageSearchInputSchema,
   '/v1/api/pages/page/header/set': PageHeaderSetInputSchema,
