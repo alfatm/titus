@@ -192,6 +192,8 @@ export interface PageBlockInput {
   width?: number | null
   /** A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type. */
   table?: PageTableInput | null
+  /** Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it. Absent for a block written fresh. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused. */
+  from?: BlockRefInput | null
 }
 
 /** Blocks to write at the end of a page. */
@@ -1234,7 +1236,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator. */
     create: (input: PageCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/create', input, options),
-    /** Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. */
+    /** Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there: a link to it there follows it (D-022). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. */
     createBlocks: (input: PageBlocksCreateInput, options?: RpcCallOptions): globalThis.Promise<PageBlocksCreated> =>
       client.call<PageBlocksCreated>('/v1/api/pages/page/blocks/create', input, options),
     /** Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. */

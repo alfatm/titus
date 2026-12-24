@@ -55,7 +55,7 @@ use crate::header::Header;
 use erris::tracked::TrackedResult;
 use erris::{Report, WrapReport};
 use model::id::{PageId, UserId};
-use model::journal::{EditMeta, Journal};
+use model::journal::{EditMeta, Forward, Journal};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -268,7 +268,8 @@ impl<J: Journal> Rooms<J> {
     /// Writes `append` at the end of `page`, as one edit authored by `user`: the page's room — loaded for this
     /// when nobody has the page open — computes it under its edit lock against the document it holds at that
     /// instant, stores it through [`Journal::append`] and sends it to everyone on the page. The client's limit on
-    /// one edit applies. A failure to store closes the room, as for an edit.
+    /// one edit applies. A failure to store closes the room, as for an edit. A block that names where it stood
+    /// (`NewBlock::from`) is filed by the journal as a forward to the id the edit gives it, in the edit's transaction.
     pub async fn append(&self, page: PageId, user: UserId, append: Append) -> erris::Result<Appended> {
         let session = self.join(page, user).await?;
         let appended = session.write(ServerWrite::Blocks(append)).await;
@@ -639,7 +640,7 @@ impl<J: Journal> Room<J> {
         // panic under it) closes the room while the lock is still held, before any waiter can read a document
         // that may be ahead of the journal.
         let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
-        self.apply_and_store(conn, user, update, None, &mut unfinished).await
+        self.apply_and_store(conn, user, update, None, &[], &mut unfinished).await
     }
 
     /// The whole life of one restore, in its own task, as [`store_edit`] runs an edit: the revert is computed
@@ -683,7 +684,7 @@ impl<J: Journal> Room<J> {
                 Ok(Restored::Unchanged)
             }
             TrackedResult::Ok(Some(edit)) => {
-                self.apply_and_store(conn, user, edit, Some(restored_from), &mut unfinished).await?;
+                self.apply_and_store(conn, user, edit, Some(restored_from), &[], &mut unfinished).await?;
                 Ok(Restored::Changed)
             }
         }
@@ -714,9 +715,19 @@ impl<J: Journal> Room<J> {
             let txn = doc.transact();
             txn.encode_state_as_update_v1(&StateVector::default())
         };
-        let written = match &write {
-            ServerWrite::Blocks(append) => crate::append::append_update(&current, append),
-            ServerWrite::Header(header) => crate::header::header_update(&current, header),
+        // The edit, and the forwards of the blocks it wrote that a move took: a header files none.
+        let written: erris::Result<Option<(Vec<u8>, Vec<Forward>)>> = match &write {
+            ServerWrite::Blocks(append) => {
+                crate::append::append_update(&current, append).map(|edit| {
+                    edit.map(|edit| {
+                        let forwards = forwards_of(append, &edit.ids);
+                        (edit.update, forwards)
+                    })
+                })
+            }
+            ServerWrite::Header(header) => {
+                crate::header::header_update(&current, header).map(|update| update.map(|update| (update, Vec::new())))
+            }
         };
         match written {
             TrackedResult::Err(report) => {
@@ -732,7 +743,7 @@ impl<J: Journal> Room<J> {
                 unfinished.armed = false;
                 Ok(Appended::Unchanged)
             }
-            TrackedResult::Ok(Some(edit)) => {
+            TrackedResult::Ok(Some((edit, forwards))) => {
                 // The client's bytes, the client's limit; the comparison bound to a local, as the crate's rule.
                 let limit = self.limits.max_update_bytes;
                 let past = edit.len() > limit;
@@ -740,20 +751,21 @@ impl<J: Journal> Room<J> {
                     unfinished.armed = false;
                     return Err(Refusal::TooLarge { limit });
                 }
-                self.apply_and_store(conn, user, edit, None, &mut unfinished).await?;
+                self.apply_and_store(conn, user, edit, None, &forwards, &mut unfinished).await?;
                 Ok(Appended::Written)
             }
         }
     }
 
     /// Apply, store, tell — the one path a client's edit and a restore both ride, under the edit lock its
-    /// caller holds: the difference is only what the edit's [`EditMeta`] files as `restored_from`.
+    /// caller holds: the difference is only what the edit's [`EditMeta`] files as `restored_from` and `forwards`.
     async fn apply_and_store(
         &self,
         conn: ConnId,
         user: UserId,
         update: Vec<u8>,
         restored_from: Option<i64>,
+        forwards: &[Forward],
         unfinished: &mut CloseUnlessFinished<'_, J>,
     ) -> Result<(), Refusal> {
         // Apply first: an update the document cannot take cleanly was never stored, so the room answers
@@ -799,7 +811,12 @@ impl<J: Journal> Room<J> {
         }
         // The bytes travel to the journal, and to the others, exactly as the client sent them; the title and
         // icon copies travel with them in the one transaction the journal opens for this edit.
-        let meta = EditMeta { title: title.as_deref(), icon: icon.as_ref().map(|icon| icon.as_deref()), restored_from };
+        let meta = EditMeta {
+            title: title.as_deref(),
+            icon: icon.as_ref().map(|icon| icon.as_deref()),
+            restored_from,
+            forwards,
+        };
         let appended = self.journal.append(self.page, user, &update, meta).await;
         let unknown = appended.err();
         if let Some(report) = unknown {
@@ -1050,6 +1067,20 @@ impl<J: Journal> Room<J> {
         }
         Ok(())
     }
+}
+
+/// The forwards of an append (D-022): each block that names where it stood, paired with the id the edit gave it,
+/// in the blocks' order.
+fn forwards_of(append: &Append, ids: &[String]) -> Vec<Forward> {
+    append
+        .blocks
+        .iter()
+        .zip(ids)
+        .filter_map(|(block, id)| {
+            let (from_page, from_block) = block.from.clone()?;
+            Some(Forward { from_page, from_block, to_block: id.clone() })
+        })
+        .collect()
 }
 
 /// What the server writes into a page as one edit by a member, through [`Room::store_write`]: blocks moved in

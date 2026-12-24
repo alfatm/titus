@@ -66,6 +66,7 @@ use generated_api::generated::{
 use model::id::{PageId, UserId};
 use pages::Standing;
 use sqlx::PgPool;
+use std::collections::HashSet;
 use std::sync::Arc;
 use treat::ApiErrorCode;
 use treat::rpc::{Narrow, Undeclared, WireEnum};
@@ -393,11 +394,14 @@ fn editor_trim(raw: &str) -> &str {
 }
 
 /// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
-/// 0 to 8, its colour if it holds one, the grid a table carries — naming the block's place in the refusal. The
-/// first refusal stops the walk: nothing is written when one block is one the editor could not show. The fields
-/// the block holds ride in the order of the input type; the author is never one of them.
+/// 0 to 8, its colour if it holds one, the grid a table carries, the place it stood before a move (never one
+/// another block names) — naming the block's place in the refusal. The first refusal stops the walk: nothing is
+/// written when one block is one the editor could not show. The fields the block holds ride in the order of the
+/// input type; the author is never one of them.
 pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock>, String> {
     let mut blocks: Vec<collab::NewBlock> = Vec::with_capacity(input.len());
+    // The places the blocks name in `from`: two blocks cannot both have stood in one place.
+    let mut moved_from: HashSet<(PageId, &str)> = HashSet::new();
     for (place, block) in input.iter().enumerate() {
         let position = place.saturating_add(1);
         let known_type = BLOCK_TYPES.contains(&block.r#type.as_str());
@@ -424,6 +428,7 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             return Err(format!("block {position}: the editor knows no colour `{colour}`"));
         }
         let table = table_of(position, block)?;
+        let from = from_of(position, block, &mut moved_from)?;
         let mut fields: Vec<(String, collab::Field)> = Vec::new();
         for (key, value) in
             [("checked", block.checked), ("open", block.open), ("toggle", block.toggle), ("wrap", block.wrap)]
@@ -458,9 +463,34 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             html: block.html.clone(),
             fields,
             table,
+            from,
         });
     }
     Ok(blocks)
+}
+
+/// Where a moved block stood (D-022), for the room to file a forward from: the page and id it names in `from`.
+/// `None` for a block written fresh, and for a `from` whose block id no address could name (no link can name that
+/// block, so there is nothing to forward, and a move refused for it would only get in the member's way). Two blocks
+/// naming the same place are refused, naming the second block's place: one place forwards to one block.
+fn from_of<'a>(
+    position: usize,
+    block: &'a PageBlockInput,
+    seen: &mut HashSet<(PageId, &'a str)>,
+) -> Result<Option<(PageId, String)>, String> {
+    let Some(from) = &block.from else {
+        return Ok(None);
+    };
+    let named = model::link::is_block_id(&from.block_id);
+    if !named {
+        return Ok(None);
+    }
+    let place = (PageId(from.page_id), from.block_id.as_str());
+    let fresh = seen.insert(place);
+    if !fresh {
+        return Err(format!("block {position}: another block names the same `from`"));
+    }
+    Ok(Some((PageId(from.page_id), from.block_id.clone())))
 }
 
 /// The table a block carries, checked against what the editor keeps (D-031): required for a `table` and refused for

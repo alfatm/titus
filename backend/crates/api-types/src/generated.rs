@@ -320,6 +320,10 @@ pub struct PageBlockInput {
     #[validate(nested)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<PageTableInput>,
+    /// Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it. Absent for a block written fresh. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<BlockRefInput>,
 }
 
 /// Blocks to write at the end of a page.

@@ -102,11 +102,17 @@ fn page_id(text: &str) -> Option<Uuid> {
     Uuid::try_parse(text).ok()
 }
 
-/// A block id: 1 to [`BLOCK_ID_MAX`] bytes, each an ASCII letter, digit, `-` or `_`.
+/// A block id, as [`is_block_id`] takes one.
 fn block_id(text: &str) -> Option<&str> {
-    let sized = (1..=BLOCK_ID_MAX).contains(&text.len());
-    let plain = text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
-    (sized && plain).then_some(text)
+    is_block_id(text).then_some(text)
+}
+
+/// Whether `id` is a block id an address may name: 1 to [`BLOCK_ID_MAX`] bytes, each an ASCII letter, digit, `-`
+/// or `_`.
+pub fn is_block_id(id: &str) -> bool {
+    let sized = (1..=BLOCK_ID_MAX).contains(&id.len());
+    let plain = id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
+    sized && plain
 }
 
 /// The byte range of every `<a …>` start tag in `html`, in order: `<a` (ASCII case-insensitive) followed by ASCII
@@ -208,7 +214,7 @@ pub fn tag_end(tagged: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{BLOCK_ID_MAX, Target, anchors, attribute, target_of};
+    use super::{BLOCK_ID_MAX, Target, anchors, attribute, is_block_id, target_of};
     use erris::be;
     use erris::prelude::*;
     use uuid::Uuid;
@@ -297,6 +303,23 @@ mod tests {
         be::eq!(upper.href(), format!("#p/{PAGE}"), "and writes back lower case")?;
         be::eq!(upper.page(), page()?, "the page named")?;
         be::none!(upper.block(), "a page mention names no block")?;
+        Ok(())
+    }
+
+    /// A block id is what an address takes: the seed's ids, a uuid, up to [`BLOCK_ID_MAX`] bytes of the alphabet.
+    ///
+    /// Mutation this catches: the length unchecked (the empty id, 65 bytes taken); the alphabet unchecked (a space,
+    /// a `/`, a non-ASCII letter taken).
+    #[test]
+    fn is_block_id_takes_what_an_address_takes() -> erris::Result<()> {
+        let longest = "b".repeat(BLOCK_ID_MAX);
+        for id in ["b-help028", BLOCK, longest.as_str()] {
+            be::sure!(is_block_id(id), "`{id}` is a block id")?;
+        }
+        let long = "b".repeat(BLOCK_ID_MAX + 1);
+        for id in ["", long.as_str(), "a b", "a/b", "é"] {
+            be::sure!(!is_block_id(id), "`{id}` is no block id")?;
+        }
         Ok(())
     }
 

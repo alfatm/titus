@@ -5,9 +5,11 @@
 //! writers appending at once draw different keys; fresh ids, and `pos`, `type`, `indent` and `html` as the
 //! editor and the seed write them; a table's grid with fresh row and column ids (D-031). The lone empty
 //! paragraph gives way (offidia's `moveBlocksToPage`), the title is written only into an empty one, nothing to
-//! write writes nothing, and the client's limit on one edit binds, since these are the client's bytes.
+//! write writes nothing, and the client's limit on one edit binds, since these are the client's bytes. The id
+//! drawn for each block is answered with the edit: the room files a moved block's forward from it.
 
 use erris::prelude::*;
+use model::id::PageId;
 use model::position::key_between;
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -44,6 +46,9 @@ pub struct NewBlock {
     pub fields: Vec<(String, Field)>,
     /// A `table` block's grid; `None` for every other type: the caller has checked both.
     pub table: Option<NewTable>,
+    /// Where the block stood before a move took it (D-022): its page and its id there; `None` for a block written
+    /// fresh. The room files a forward from there to the id this edit gives the block.
+    pub from: Option<(PageId, String)>,
 }
 
 /// A simple table's grid to write (D-031): its columns and rows in order, as the editor shows them.
@@ -128,10 +133,20 @@ const COLOR: &str = "color";
 const CELLS: &str = "cells";
 const COLORS: &str = "colors";
 
+/// What an append wrote: the edit, and the id it gave each block.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppendEdit {
+    /// The edit, one Yjs v1 update.
+    pub update: Vec<u8>,
+    /// The id given to each of [`Append::blocks`], in their order.
+    pub ids: Vec<String>,
+}
+
 /// The edit that writes `append` into a document holding `current` (a whole state as a Yjs v1 update), as one
-/// Yjs v1 update — `None` when it writes nothing. Refuses a state that does not decode, does not apply, or is left
-/// waiting for updates, as `revert_update` does, and a page whose order keys are spent.
-pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Vec<u8>>> {
+/// Yjs v1 update with the id drawn for each block — `None` when it writes nothing. Refuses a state that does not
+/// decode, does not apply, or is left waiting for updates, as `revert_update` does, and a page whose order keys are
+/// spent.
+pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<AppendEdit>> {
     // A fresh random client id: the edit is new content of its own. Byte offsets, as `revert_update` uses.
     let scratch = Doc::with_options(Options { offset_kind: OffsetKind::Bytes, ..Options::default() });
     let state = Update::decode_v1(current).wrap_report(format_args!("the current state does not decode"))?;
@@ -177,6 +192,7 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ve
         }
     }
     let mut written = false;
+    let mut ids: Vec<String> = Vec::with_capacity(append.blocks.len());
 
     // 2. The title, written only while the page's title is empty: *Turn into page* names the new page, and
     // a titled page keeps its title.
@@ -237,6 +253,7 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ve
         if let Some(table) = &block.table {
             write_table(&mut txn, &entry, table)?;
         }
+        ids.push(id);
         written = true;
     }
 
@@ -244,7 +261,7 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ve
     if !written {
         return Ok(None);
     }
-    Ok(Some(txn.encode_update_v1()))
+    Ok(Some(AppendEdit { update: txn.encode_update_v1(), ids }))
 }
 
 /// Writes a table's grid into its fresh block map, in the shape the editor's `writeTable` writes (`table.ts`):

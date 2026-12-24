@@ -45,7 +45,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/restore")
         @throws(codes: ["not_found"])
 
-    "Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first."
+    "Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there: a link to it there follows it (D-022). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first."
     createBlocks(input: PageBlocksCreateInput!): PageBlocksCreated!
         @mutation
         @rpc(path: "/api/pages/page/blocks/create")
@@ -311,6 +311,8 @@ input PageBlockInput {
     width: Float
     "A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type."
     table: PageTableInput
+    "Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it. Absent for a block written fresh. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused."
+    from: BlockRefInput
 }
 
 "A simple table's grid, as the editor shows it."

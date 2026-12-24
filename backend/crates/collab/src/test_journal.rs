@@ -9,7 +9,7 @@
 use erris::WrapReport;
 use erris::tracked::TrackedResult;
 use model::id::{PageId, UserId};
-use model::journal::{EditMeta, Journal};
+use model::journal::{EditMeta, Forward, Journal};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,6 +23,7 @@ struct Appended {
     title: Option<String>,
     icon: Option<Option<String>>,
     restored_from: Option<i64>,
+    forwards: Vec<Forward>,
 }
 
 /// What the journal holds: the page contents by page, the log of `append` calls, and per-page counts of the
@@ -87,6 +88,13 @@ impl TestJournal {
     pub(crate) fn restores(&self, page: PageId) -> Vec<Option<i64>> {
         let store = self.store.lock();
         store.appends.iter().filter(|at| at.page == page).map(|at| at.restored_from).collect()
+    }
+
+    /// The forwards the page's appends filed, one entry per append, oldest first: empty for an edit that moved
+    /// no block in.
+    pub(crate) fn forwards(&self, page: PageId) -> Vec<Vec<Forward>> {
+        let store = self.store.lock();
+        store.appends.iter().filter(|at| at.page == page).map(|at| at.forwards.clone()).collect()
     }
 
     /// How many appends stored, on any page.
@@ -191,6 +199,7 @@ impl Journal for TestJournal {
             title: meta.title.map(str::to_owned),
             icon: meta.icon.map(|icon| icon.map(str::to_owned)),
             restored_from: meta.restored_from,
+            forwards: meta.forwards.to_vec(),
         });
         TrackedResult::Ok(())
     }

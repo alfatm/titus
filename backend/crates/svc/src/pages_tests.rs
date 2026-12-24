@@ -194,6 +194,7 @@ fn table_block(grid: PageTableInput) -> PageBlockInput {
         size: None,
         width: None,
         table: Some(grid),
+        from: None,
     }
 }
 

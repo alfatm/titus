@@ -83,12 +83,18 @@ function turnOps(
 	p: { ctx: ActionCtx },
 	child: string | null = 'N',
 	result: AppendResult = { ok: true, count: 2 }
-): { creates: number; appends: Array<{ id: string; blocks: BlockData[]; title?: string }> } {
-	const calls = { creates: 0, appends: [] as Array<{ id: string; blocks: BlockData[]; title?: string }> };
+): {
+	creates: number;
+	appends: Array<{ id: string; blocks: BlockData[]; title?: string; from?: readonly string[] }>;
+} {
+	const calls = {
+		creates: 0,
+		appends: [] as Array<{ id: string; blocks: BlockData[]; title?: string; from?: readonly string[] }>
+	};
 	p.ctx.nav.ops = {
 		targets: async () => [],
-		append: async (id, blocks, title) => {
-			calls.appends.push({ id, blocks, title });
+		append: async (id, blocks, title, from) => {
+			calls.appends.push({ id, blocks, title, from });
 			return result;
 		},
 		createChild: async () => {
@@ -210,6 +216,15 @@ describe('the turn', () => {
 		expect(p.model.block(b)?.html).toBe('B');
 		expect(p.model.block(c)?.html).toBe('C');
 		expect(p.model.block(e)?.html).toBe('E');
+	});
+
+	it('the turned block’s children go with their own ids', async () => {
+		// Mutation caught: the turned block itself forwarded (it stays here as the page block).
+		const p = page();
+		const calls = turnOps(p);
+		const [, b, c, e] = p.ids;
+		await turnIntoPage(p.ctx, b, null);
+		expect(calls.appends[0]?.from).toEqual([c, e]);
 	});
 
 	it('changes nothing when the page cannot be made or the write fails, and calls nothing further', async () => {

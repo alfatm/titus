@@ -116,6 +116,29 @@ describe('livePageOps', () => {
 		expect(sent.blocks[0]?.table).toEqual(table);
 	});
 
+	it('append sends each moved block’s own page and id', async () => {
+		// Mutations caught: the open page's id not sent; ids crossed; `from` sent for blocks written fresh.
+		const O = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a0f';
+		const bodies: string[] = [];
+		const ops = await opsOver(async (_input, init) => {
+			bodies.push(String(init?.body));
+			return jsonResponse({ data: { count: 2 } });
+		}, O);
+		const blocks: BlockData[] = [
+			{ type: 'p', indent: 0, html: 'one' },
+			{ type: 'p', indent: 0, html: 'two' }
+		];
+		expect(await ops.append(T, blocks, undefined, ['x1', 'x2'])).toEqual({ ok: true, count: 2 });
+		expect(await ops.append(T, blocks)).toEqual({ ok: true, count: 2 });
+		const moved = JSON.parse(bodies[0] ?? '') as { blocks: Array<Record<string, unknown>> };
+		expect(moved.blocks.map((block) => block.from)).toEqual([
+			{ page_id: O, block_id: 'x1' },
+			{ page_id: O, block_id: 'x2' }
+		]);
+		const fresh = JSON.parse(bodies[1] ?? '') as { blocks: Array<Record<string, unknown>> };
+		expect(fresh.blocks.every((block) => !('from' in block))).toBe(true);
+	});
+
 	it('createChild: a new page under the open one, after its last child; a refused create answers null', async () => {
 		// Mutations caught: the page made at the top level or first among its siblings.
 		const O = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a01';

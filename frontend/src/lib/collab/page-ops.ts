@@ -1,9 +1,9 @@
 // The live page's answers to the editor's `PageOps` (D-022): the plain `tree()` call for the pages to move
 // between — never through the query cache, as in `pageCheck` — `createBlocks` for the write into the
-// target page's room, `create` for the child page *Turn into page* asks for, and the tree query's cache
-// for the page mentions (`pages`/`watchPages`, which never call the API themselves). A page the call made
-// or renamed is a change to the tree, so the tree query is invalidated after it. Bound to the open page's
-// id; built once per open page.
+// target page's room, each moved block naming its own page and id (`from`), `create` for the child page
+// *Turn into page* asks for, and the tree query's cache for the page mentions (`pages`/`watchPages`, which
+// never call the API themselves). A page the call made or renamed is a change to the tree, so the tree query
+// is invalidated after it. Bound to the open page's id; built once per open page.
 
 import { api } from '#lib/api';
 import type { Page } from '#lib/api/generated';
@@ -70,9 +70,15 @@ export function livePageOps(openId: string): PageOps {
 			}
 			return out;
 		},
-		append: async (id, blocks, title): Promise<AppendResult> => {
+		append: async (id, blocks, title, from): Promise<AppendResult> => {
+			// a moved block names where it stood: the open page and its own id there
+			const sent = blocks.map((block, i) => {
+				const blockId = from?.[i];
+				if (typeof blockId !== 'string') return block;
+				return { ...block, from: { page_id: openId, block_id: blockId } };
+			});
 			try {
-				const created = await api.pagesservice.createBlocks.call({ id, title, blocks });
+				const created = await api.pagesservice.createBlocks.call({ id, title, blocks: sent });
 				// A success that carried a title renamed the page: the tree's title copy changed.
 				if (title !== undefined && title !== '') refreshTree();
 				return { ok: true, count: created.count };
