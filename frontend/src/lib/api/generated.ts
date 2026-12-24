@@ -27,6 +27,35 @@ export interface BlockHit {
   snippet: SnippetPart[]
 }
 
+/** One block, named by its page and its id. */
+export interface BlockRefInput {
+  /** The page's id. */
+  page_id: string
+  /** The block's id in the page's document. */
+  block_id: string
+}
+
+/** The block references to resolve. */
+export interface BlockRefsInput {
+  /** At most 100, in the order to answer them; the same reference may come twice. */
+  refs: BlockRefInput[]
+}
+
+/** Where one block reference lands. */
+export interface BlockResolved {
+  /** The page asked for. */
+  page_id: string
+  /** The block asked for. */
+  block_id: string
+  /** Whether the block stands. */
+  state: BlockState
+  /** The block's text as the search index read it — for a page block, the title of the page it opens — at most 200 characters, `…` where it is cut; empty when the block is gone, not read yet, or shows no text. */
+  text: string
+}
+
+/** Whether a referenced block stands. */
+export type BlockState = 'live' | 'gone' | 'trashed' | 'pending'
+
 /**
  * The registry of every error code the Titus API can return.
  * 
@@ -109,6 +138,34 @@ export interface PageAuthor {
   id: string
   /** The display name the member's last sign-in carried. */
   name: string
+}
+
+/** One block that links to a page. */
+export interface PageBacklink {
+  /** The page the link stands in, as the tree shows it. */
+  page: Page
+  /** The block the link stands in: where to jump. */
+  block_id: string
+  /** The block's text as the search index read it: at most 200 characters, `…` where it is cut; empty for a block that shows no text. */
+  text: string
+  /** The block of the linked page the link names; absent for a link to the page itself. */
+  target_block_id?: string | null
+}
+
+/** The blocks that link to a page. */
+export interface PageBacklinks {
+  /** The entries, the most recently edited page first, then in page order: at most 500. */
+  links: PageBacklink[]
+  /** How many entries there are in all; more than `links` holds when the limit cut the list. */
+  total: number
+  /** How many pages link here in all, each counted once; what *Backlinks N* shows. */
+  pages: number
+}
+
+/** Which page's backlinks to read. */
+export interface PageBacklinksInput {
+  /** The page's id. */
+  id: string
 }
 
 /** One block as the editor stores it. */
@@ -1166,10 +1223,14 @@ export type MembersServiceOperations = globalThis.ReturnType<typeof createMember
  * and its whole subtree until someone `restore`s it, and only the maintainer's command-line tool, which this
  * API carries no counterpart of, ever removes one (D-002, D-012). A page's title and icon live in the page's
  * document, typed there and co-edited like any text; `setHeader` writes them there as one edit, and the tree
- * only keeps the copy the server makes of them (D-014, D-021).
+ * only keeps the copy the server makes of them (D-014, D-021). What links where is read from the search index
+ * (D-034): `backlinks` and `resolveBlocks` answer what it last read, a few seconds behind typing.
  */
 export function createPagesServiceOperations(client: RpcClient) {
   return {
+    /** Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in. */
+    backlinks: (input: PageBacklinksInput, options?: RpcCallOptions): globalThis.Promise<PageBacklinks> =>
+      client.call<PageBacklinks>('/v1/api/pages/page/backlinks', input, options),
     /** A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator. */
     create: (input: PageCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/create', input, options),
@@ -1185,6 +1246,9 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** One page by id. A trashed page answers too — the trash links straight to what it holds. */
     get: (input: PageGetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/get', input, options),
+    /** Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. */
+    resolveBlocks: (input: BlockRefsInput, options?: RpcCallOptions): globalThis.Promise<BlockResolved[]> =>
+      client.call<BlockResolved[]>('/v1/api/pages/blocks', input, options),
     /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/restore', input, options),
@@ -1285,11 +1349,13 @@ export function createApi(client: RpcClient) {
       list: () => queryKey('membersservice', 'list', undefined),
     },
     pagesservice: {
+      backlinks: (input: PageBacklinksInput) => queryKey('pagesservice', 'backlinks', input),
       create: (input: PageCreateInput) => queryKey('pagesservice', 'create', input),
       createBlocks: (input: PageBlocksCreateInput) => queryKey('pagesservice', 'createBlocks', input),
       createCopy: (input: PageCopyCreateInput) => queryKey('pagesservice', 'createCopy', input),
       delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
+      resolveBlocks: (input: BlockRefsInput) => queryKey('pagesservice', 'resolveBlocks', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
       search: (input: PageSearchInput) => queryKey('pagesservice', 'search', input),
       setHeader: (input: PageHeaderSetInput) => queryKey('pagesservice', 'setHeader', input),
@@ -1396,6 +1462,14 @@ export function createApi(client: RpcClient) {
       },
     },
     pagesservice: {
+      backlinks: {
+        call: ops.pagesservice.backlinks,
+        queryKey: keys.pagesservice.backlinks,
+        queryOptions: (input: PageBacklinksInput): QueryOptionsResult<PageBacklinks> => ({
+          queryKey: keys.pagesservice.backlinks(input),
+          queryFn: ({ signal }) => ops.pagesservice.backlinks(input, { signal }),
+        }),
+      },
       create: {
         call: ops.pagesservice.create,
         queryKey: keys.pagesservice.create,
@@ -1434,6 +1508,14 @@ export function createApi(client: RpcClient) {
         queryOptions: (input: PageGetInput): QueryOptionsResult<Page> => ({
           queryKey: keys.pagesservice.get(input),
           queryFn: ({ signal }) => ops.pagesservice.get(input, { signal }),
+        }),
+      },
+      resolveBlocks: {
+        call: ops.pagesservice.resolveBlocks,
+        queryKey: keys.pagesservice.resolveBlocks,
+        queryOptions: (input: BlockRefsInput): QueryOptionsResult<BlockResolved[]> => ({
+          queryKey: keys.pagesservice.resolveBlocks(input),
+          queryFn: ({ signal }) => ops.pagesservice.resolveBlocks(input, { signal }),
         }),
       },
       restore: {
@@ -1533,11 +1615,13 @@ export const operationKeys = {
     list: ['membersservice', 'list'] as const,
   },
   pagesservice: {
+    backlinks: ['pagesservice', 'backlinks'] as const,
     create: ['pagesservice', 'create'] as const,
     createBlocks: ['pagesservice', 'createBlocks'] as const,
     createCopy: ['pagesservice', 'createCopy'] as const,
     delete: ['pagesservice', 'delete'] as const,
     get: ['pagesservice', 'get'] as const,
+    resolveBlocks: ['pagesservice', 'resolveBlocks'] as const,
     restore: ['pagesservice', 'restore'] as const,
     search: ['pagesservice', 'search'] as const,
     setHeader: ['pagesservice', 'setHeader'] as const,

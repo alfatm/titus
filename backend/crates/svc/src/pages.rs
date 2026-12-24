@@ -5,7 +5,8 @@
 //! caller's word: it is read off the session (D-012). The search reads the tree's titles and the search index,
 //! and answers pages in the same shape as the tree. A page's title and icon are set through its room
 //! (`setHeader`), as typing sets them (D-014). A page is copied with the pages under it in one transaction
-//! (`page_copy`).
+//! (`page_copy`). Backlinks and where a block reference lands are read from the links index the search indexer
+//! keeps (D-034).
 //!
 //! One wire shape for every `pages` failure: [`classify`] reads the typed [`pages::Error`] out of the report
 //! and names the registry code for it; anything underneath that no domain error explains is the server's own
@@ -18,9 +19,15 @@ use generated_api::generated::{
     ApiError,
     ApiResponse,
     BlockHit,
+    BlockRefsInput,
+    BlockResolved,
+    BlockState,
     ErrorCode,
     Page as WirePage,
     PageAuthor,
+    PageBacklink,
+    PageBacklinks,
+    PageBacklinksInput,
     PageBlockInput,
     PageBlocksCreateInput,
     PageBlocksCreated,
@@ -36,11 +43,13 @@ use generated_api::generated::{
     PageSearchResult,
     PageSearchSort,
     PageSetPlaceInput,
+    PagesServiceBacklinksCodes,
     PagesServiceCreateBlocksCodes,
     PagesServiceCreateCodes,
     PagesServiceCreateCopyCodes,
     PagesServiceDeleteCodes,
     PagesServiceGetCodes,
+    PagesServiceResolveBlocksCodes,
     PagesServiceRestoreCodes,
     PagesServiceSearchCodes,
     PagesServiceService,
@@ -304,6 +313,29 @@ impl PagesServiceService for Pages {
         let found = answered(search::query::search(&self.pool, &ask).await)?;
         Ok(success(answered(found_to_wire(found))?))
     }
+
+    async fn backlinks(
+        &self,
+        _ctx: &Caller,
+        input: PageBacklinksInput,
+    ) -> Result<ApiResponse<PageBacklinks>, ApiError<PagesServiceBacklinksCodes>> {
+        let found = answered(search::refs::backlinks(&self.pool, PageId(input.id)).await)?;
+        Ok(success(answered(backlinks_to_wire(found))?))
+    }
+
+    async fn resolve_blocks(
+        &self,
+        _ctx: &Caller,
+        input: BlockRefsInput,
+    ) -> Result<ApiResponse<Vec<BlockResolved>>, ApiError<PagesServiceResolveBlocksCodes>> {
+        let refs: Vec<search::refs::BlockRef> = input
+            .refs
+            .into_iter()
+            .map(|asked| search::refs::BlockRef { page: PageId(asked.page_id), block: asked.block_id })
+            .collect();
+        let resolved = answered(search::refs::resolve(&self.pool, &refs).await)?;
+        Ok(success(resolved.into_iter().map(resolved_to_wire).collect()))
+    }
 }
 
 /// The editor's sixteen block types.
@@ -530,6 +562,14 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         }
         None => {}
     }
+    // A read of the links index naming too many blocks answers the same limit code.
+    let too_many = report.unwrap_ref::<search::refs::Error>();
+    if let Some(search::refs::Error::TooManyRefs(count)) = too_many {
+        return error_and_message(
+            ErrorCode::limit_out_of_range,
+            format!("a read names at most {} blocks, not {count}", search::refs::REFS_MAX),
+        );
+    }
     // A moment from the wire that was not written as the API writes moments answers its own code.
     let invalid = report.unwrap_ref::<InvalidDate>();
     if let Some(InvalidDate(text)) = invalid {
@@ -610,6 +650,34 @@ fn found_to_wire(found: search::query::Found) -> erris::Result<PageSearchResult>
     }
     let total = i32::try_from(found.total).wrap_report("the total does not fit the wire's Int")?;
     erris::Result::Ok(PageSearchResult { pages, total })
+}
+
+/// A page's backlinks, from the index's own shape to the wire's: every source page through [`to_wire`], the
+/// counts told as the wire's `Int`.
+fn backlinks_to_wire(found: search::refs::Backlinks) -> erris::Result<PageBacklinks> {
+    let mut links = Vec::with_capacity(found.links.len());
+    for link in found.links {
+        links.push(PageBacklink {
+            page: to_wire(link.page)?,
+            block_id: link.block_id,
+            text: link.text,
+            target_block_id: link.target_block,
+        });
+    }
+    let total = i32::try_from(found.total).wrap_report("the total does not fit the wire's Int")?;
+    let pages = i32::try_from(found.pages).wrap_report("the page count does not fit the wire's Int")?;
+    erris::Result::Ok(PageBacklinks { links, total, pages })
+}
+
+/// Where one block reference lands, from the index's own shape to the wire's.
+fn resolved_to_wire(resolved: search::refs::Resolved) -> BlockResolved {
+    let state = match resolved.state {
+        search::refs::State::Live => BlockState::Live,
+        search::refs::State::Gone => BlockState::Gone,
+        search::refs::State::Trashed => BlockState::Trashed,
+        search::refs::State::Pending => BlockState::Pending,
+    };
+    BlockResolved { page_id: resolved.page.0, block_id: resolved.block, state, text: resolved.text }
 }
 
 /// One snippet part, from the snippet's own shape to the wire's.

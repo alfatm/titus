@@ -25,6 +25,9 @@ pub mod query;
 mod query_db_tests;
 #[cfg(test)]
 mod query_tests;
+pub mod refs;
+#[cfg(test)]
+mod refs_db_tests;
 pub mod snippet;
 #[cfg(test)]
 mod snippet_tests;
