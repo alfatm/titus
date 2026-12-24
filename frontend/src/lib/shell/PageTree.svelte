@@ -4,8 +4,9 @@
 	over one row per page, as `.tnode`s — the fold toggle, the icon, the title (the page's link, its
 	`::after` stretched over the whole row), and the hover actions: `+` adds a page inside, and `⋯` opens the page menu — the same
 	menu a right-click opens at the pointer: add a page inside, duplicate it with the pages under it, move up
-	or down one step among the siblings, move to another page, add the page to or remove it from the
-	member's favourites, copy the link, open in a new tab, and move to trash. The order and nesting are the
+	or down one step among the siblings, rename it (title and icon, in a popover at the row), move to another
+	page, add the page to or remove it from the member's favourites, copy the link, open in a new tab, and
+	move to trash. The order and nesting are the
 	server's `tree` answer; a page whose parent is absent from it is not drawn. While that answer is on its
 	way the head stands alone; one that failed names itself and offers *Try again*, and only an answered empty tree says *No pages yet*.
 
@@ -51,6 +52,7 @@
 		Ellipsis,
 		FileText,
 		Link,
+		Pencil,
 		Plus,
 		Star,
 		StarOff,
@@ -65,7 +67,8 @@
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { copyText } from '#lib/ui/clipboard';
 	import IconMark from '#lib/ui/IconMark.svelte';
-	import type { MenuAnchor, MenuEntry } from '#lib/ui/menu';
+	import { sdkAnchor } from '#lib/ui/menu';
+	import type { MenuAnchor, MenuEntry, SdkAnchor } from '#lib/ui/menu';
 	import { openFilterMenu } from '#lib/ui/menu-filter';
 	import { closeMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
@@ -75,6 +78,7 @@
 	import type { TreePage } from './page-tree';
 	import { openLibrary } from './library-dialog.svelte';
 	import { registerNewPage } from './new-page';
+	import RenamePopover from './RenamePopover.svelte';
 	import { registerRowMenu } from './row-menu';
 	import { openSectionMenu, sideSections } from './side-sections.svelte';
 	import type { SectionKey } from './side-sections.svelte';
@@ -297,6 +301,11 @@
 				}
 			},
 			{
+				label: m.tree_rename(),
+				icon: Pencil,
+				action: () => openRename(target)
+			},
+			{
 				label: m.tree_move_to(),
 				icon: CornerDownRight,
 				action: () => openMoveTo(target)
@@ -352,6 +361,28 @@
 			label: m.tree_move_to_label(),
 			entries: (query) => moveToMenuEntries(target, allowed, query)
 		});
+	}
+
+	/** The page the rename popover stands for, where it stands and the title its field starts from; null: closed. */
+	let renaming: { id: string; title: string; icon: string | null; anchor: SdkAnchor } | null = $state.raw(null);
+
+	/**
+	 * *Rename* (offidia's `openRenamePop` at its `pageAnchor`): the popover stands at the row itself when
+	 * this tree shows it, else where the menu stood — the Favorites and Recent rows, or a row a folded
+	 * parent hides. The field starts from the live title while this tab holds the page open.
+	 */
+	function openRename(target: TreePage): void {
+		const held = menuFor !== null && menuFor.id === target.id ? menuFor : null;
+		const row = held !== null && !held.inTree ? null
+			: (treeEl?.querySelector<HTMLElement>(`.tnode[data-id="${CSS.escape(target.id)}"]`) ?? null);
+		const anchor = row !== null ? row : held !== null ? sdkAnchor(held.anchor) : null;
+		if (anchor === null) return;
+		renaming = {
+			id: target.id,
+			title: openTitle.id === target.id ? openTitle.title : target.title,
+			icon: target.icon ?? null,
+			anchor
+		};
 	}
 
 	/** The *Move to…* rows for `query`: a section head, then *Top level* — on an empty query, for a page
@@ -423,6 +454,12 @@
 			closeMenu();
 			menuFor = null;
 		}
+	});
+
+	// The rename popover goes with its page as well: a title written to a page that is gone is lost.
+	$effect(() => {
+		const held = renaming;
+		if (held !== null && !pages.some((one) => one.id === held.id)) renaming = null;
 	});
 
 	// While this tree stands, it is the row menu's opener: the Favorites and Recent sections ask it
@@ -815,6 +852,7 @@
 		</button>
 	{/if}
 {/if}
+<RenamePopover target={renaming} onclose={() => (renaming = null)} />
 {#if ghost !== null}
 	<!-- The ghost rides the pointer, a hand's width to its right; the line marks the edge the page
 	     would land at, and the row stands lit while the drop would land inside it. -->

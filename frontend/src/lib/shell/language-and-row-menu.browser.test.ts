@@ -184,6 +184,7 @@ describe('the language switch and the row menu', () => {
 			m.tree_duplicate(),
 			m.tree_move_up(),
 			m.tree_move_down(),
+			m.tree_rename(),
 			m.tree_move_to(),
 			m.tree_favorite_remove(),
 			m.tree_copy_link(),

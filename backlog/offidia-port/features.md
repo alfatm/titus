@@ -169,7 +169,7 @@ Order in edit mode:
 | 2 | Duplicate | `duplicatePage` | copies the page with its sub-pages, right after it | done: second in the row menu; the copy opens (D-030) | done (`createCopy`) |
 | 3 | Move up | `movePage(id,-1)` | swaps with the previous sibling | done | no (`setPlace`) |
 | 4 | Move down | `movePage(id,1)` | swaps with the next sibling | done | no (`setPlace`) |
-| 5 | Rename | `openRenamePop` | popover at the row: icon button + title input; Enter or a click outside applies, Esc cancels | missing | no (D-014: the title is typed in the page; the popover would write the document's title, or focus the page's title) |
+| 5 | Rename | `openRenamePop` | popover at the row: icon button + title input; Enter or a click outside applies, Esc cancels | done: after *Move down*, offidia's popover at the row; the title and icon written into the page's document by its room (D-014) | done (`setHeader`) |
 | 6 | Move to | `openMovePop` | popover: search for a page; the page goes under it (last), or to the top level; not under itself or its descendants | done | no (`setPlace`, `page_cycle`) |
 | 7 | Add to / Remove from favorites | `toggleFav` | ☆/★ | done: the row after *Move to…*, *Add* or *Remove* by the favourites list, disabled while it has not answered (PageTree.svelte) | yes (favourites) |
 | 8 | Copy link | `pageUrl` | copies `…#p/<id>` | done | no |

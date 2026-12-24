@@ -456,6 +456,7 @@ describe('PageTree', () => {
 			'Duplicate',
 			'Move up',
 			'Move down',
+			'Rename',
 			'Move to…',
 			'Add to favorites',
 			'Copy link',
@@ -471,8 +472,8 @@ describe('PageTree', () => {
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
 		expect(bodiesFor('/page/create')).toEqual([{ parent_id: 't1', after_id: 'k2' }]);
 
-		const openTab = menuState.entries[7];
-		if (openTab === undefined || isSection(openTab)) throw new Error('the eighth entry is no row');
+		const openTab = menuState.entries[8];
+		if (openTab === undefined || isSection(openTab)) throw new Error('the ninth entry is no row');
 		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		openTab.action?.();
 		expect(openSpy).toHaveBeenCalledWith('/p/t1', '_blank', 'noopener');
@@ -499,6 +500,7 @@ describe('PageTree', () => {
 			'Duplicate',
 			'Move up',
 			'Move down',
+			'Rename',
 			'Move to…',
 			'Add to favorites',
 			'Copy link',
@@ -516,6 +518,7 @@ describe('PageTree', () => {
 			'Duplicate',
 			'Move up',
 			'Move down',
+			'Rename',
 			'Move to…',
 			'Add to favorites',
 			'Copy link',
@@ -546,6 +549,7 @@ describe('PageTree', () => {
 			'Duplicate',
 			'Move up',
 			'Move down',
+			'Rename',
 			'Move to…',
 			'Add to favorites',
 			'Copy link',
@@ -553,8 +557,8 @@ describe('PageTree', () => {
 			'Move to trash'
 		]);
 
-		const copy = menuState.entries[6];
-		if (copy === undefined || isSection(copy)) throw new Error('the seventh entry is no row');
+		const copy = menuState.entries[7];
+		if (copy === undefined || isSection(copy)) throw new Error('the eighth entry is no row');
 		copy.action?.();
 		expect(copyTextStub).toHaveBeenCalledTimes(1);
 		expect(copyTextStub).toHaveBeenCalledWith(`${location.origin}/p/t1`, 'Copied link to page.');

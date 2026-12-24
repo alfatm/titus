@@ -364,6 +364,7 @@ describe('dragging a page in the tree', () => {
 			m.tree_duplicate(),
 			m.tree_move_up(),
 			m.tree_move_down(),
+			m.tree_rename(),
 			m.tree_move_to(),
 			m.tree_favorite_add(),
 			m.tree_copy_link(),
