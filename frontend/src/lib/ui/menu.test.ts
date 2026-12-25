@@ -3,7 +3,7 @@
  * the mutation it catches.
  */
 import { describe, expect, it } from 'vitest';
-import { isSection, menuBlocks, sdkAnchor, shortcutLabel } from './menu';
+import { isSection, menuBlocks, sdkAnchor, shortcutLabel, tileRuns } from './menu';
 import type { MenuEntry } from './menu';
 
 describe('menuBlocks', () => {
@@ -56,6 +56,21 @@ describe('menuBlocks', () => {
 		// Mutation: a heading read as a row (or the other way round).
 		expect(isSection({ section: 'Heading' })).toBe(true);
 		expect(isSection({ label: 'Row' })).toBe(false);
+	});
+});
+
+describe('tileRuns', () => {
+	it('gathers each run of consecutive tile rows, every other row alone and in order', () => {
+		// Mutation: tiles split by a plain row joined into one run, a lone tile left out of an array, or the order lost.
+		const [block] = menuBlocks([
+			{ label: 'A', tile: {} },
+			{ label: 'B', tile: { style: 'font-family: serif' } },
+			{ label: 'Plain' },
+			{ label: 'C', tile: {} }
+		]);
+		const runs = tileRuns(block?.rows ?? []);
+		const labels = runs.map((run) => (Array.isArray(run) ? run.map((row) => row.item.label) : run.item.label));
+		expect(labels).toEqual([['A', 'B'], 'Plain', ['C']]);
 	});
 });
 

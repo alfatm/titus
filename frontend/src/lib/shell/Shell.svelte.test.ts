@@ -10,6 +10,7 @@ import { menuState } from '#lib/ui/menu-state.svelte';
 import Shell from './Shell.svelte';
 import { registerNewPage } from './new-page';
 import { offerPageMenu } from './page-menu.svelte';
+import { showLockBadge } from './page-lock.svelte';
 import { sidebar } from './sidebar.svelte';
 import { theme } from '#lib/theme/theme.svelte';
 
@@ -520,6 +521,41 @@ describe('Shell topbar star', () => {
 		answer?.();
 		await waitFor(() => expect(star.disabled).toBe(false));
 		expect(star.getAttribute('aria-pressed')).toBe('true');
+	});
+
+	it('the lock badge stands left of the star while a page puts it up, its words and click the page\'s', async () => {
+		// Mutation: the badge never drawn, drawn right of the star, its click not handed to the page, or "Lock again" not
+		// worded once the page was unlocked from it.
+		const state = await appPage();
+		state.params = { id: 'p1' };
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/favorites')) return envelope({ data: [] });
+			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		expect(container.querySelector('[data-lock-badge]')).toBeNull();
+		const click = vi.fn();
+		let release = showLockBadge({ relock: false, click });
+		try {
+			await tick();
+			const badge = container.querySelector<HTMLButtonElement>('[data-lock-badge]') as HTMLButtonElement;
+			expect(badge.textContent?.trim()).toBe('Locked');
+			expect(badge.title).toBe('Click to unlock');
+			const star = container.querySelector('[data-page-favorite]') as Element;
+			expect(badge.compareDocumentPosition(star) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+			await fireEvent.click(badge);
+			expect(click).toHaveBeenCalledTimes(1);
+			release();
+			release = showLockBadge({ relock: true, click });
+			await tick();
+			expect(container.querySelector('[data-lock-badge]')?.textContent?.trim()).toBe('Lock again');
+		} finally {
+			release();
+			await tick();
+		}
+		expect(container.querySelector('[data-lock-badge]')).toBeNull();
 	});
 
 	it('with no page open there is no star', async () => {

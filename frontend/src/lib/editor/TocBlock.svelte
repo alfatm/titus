@@ -9,7 +9,8 @@
 	undo step (`revealBlock`), and the caret goes to the heading's start. That caret is a departure from
 	offidia, which only scrolls: the keyboard and a screen reader land on the heading the member asked for.
 	Read-only (the trash, a version) the click only scrolls to the row and flashes it: no fold opens, nothing
-	is written, the focus stays on the link. A chord or a middle click is the browser's: the address opens the
+	is written, the focus stays on the link; on a locked page the folds above it open for this reader alone (D-039).
+	A chord or a middle click is the browser's: the address opens the
 	page at the block.
 -->
 <script lang="ts">
@@ -52,7 +53,8 @@
 		const root = list?.closest('.page');
 		if (root === null || root === undefined) return;
 		if (readonly) {
-			showRow(root, id);
+			if (nav.reveal !== undefined) nav.reveal(id);
+			else showRow(root, id);
 			return;
 		}
 		const shown = revealBlock(root, model, undo, id);

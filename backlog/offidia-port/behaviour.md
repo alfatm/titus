@@ -8,11 +8,11 @@ Line numbers are offidia's own per-file numbers. UI strings are quoted in Englis
 Status words: **done** = same behaviour; **partial** = present but differs (the difference is named);
 **missing** = not in Titus; **n/a** = depends on a block kind or feature Titus does not have at all.
 
-Titus today: one always-editable page with the slash, block and Ctrl+/ menus, the gutter `+` and `⋮⋮` with the
+Titus today: one page, editable unless someone locked it, with the slash, block and Ctrl+/ menus, the gutter `+` and `⋮⋮` with the
 block drag, the format bar over a selection with links and inline colours, the emoji and code-language menus,
 image and file blocks with captions, uploads, paste and desktop drops, block and inline colour, file pastes and
 a file-drop handler, per-person undo, and in the shell the breadcrumbs, favourites, Recent, the Library, search,
-history and the trash; still no view mode and no block selection.
+history and the trash, and a page lock against accidental edits; still no view mode and no block selection.
 
 ## Files read
 
@@ -39,7 +39,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Any keydown while composing (`isComposing` or `keyCode 229`), view mode, or locked page | Ignored by the editor (edit-keys.js:26-27) | **done** — keys.ts:131 (no view mode / lock in Titus) |
+| Any keydown while composing (`isComposing` or `keyCode 229`), view mode, or locked page | Ignored by the editor (edit-keys.js:26-27) | **done** — keys.ts:131; a locked page takes no key at all (D-039; no view mode in Titus) |
 | Any key without Ctrl/Meta | Hides the block gutter (edit-keys.js:30); mouse move shows it again | **done** |
 | Key while a keyboard menu is open (slash, link, emoji, colour…) | Menu takes ↑ ↓ Enter Tab Esc first (edit-keys.js:31, ui-menu.js:135-149) | **done** — the open menu takes the keys first (D-016): ↑↓ move, Enter and Tab pick, Esc closes; a composition's keys stand aside |
 | Enter, caret inside a rich block (p, h1-3, bullet, number, todo, toggle, quote, callout) | Selection deleted first; tail (formatting kept) extracted into a new block after this one, same indent; new type = same for bullet/number/todo/toggle, else `p`; caret at new block offset 0; one undo step (edit-keys.js:156-173) | **done** — keys.ts:333-374 |
@@ -455,7 +455,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 | Topbar buttons (`.tb-btn`) | Radius 5, padding 4×8, hover bg `--hover` (main.css:6-7) | **done** for the sidebar button (Shell.svelte:59-67) |
 | Breadcrumbs | Ancestors / current, "/" separators `--faint`; each link hover bg, max 220px ellipsis (view-sidebar.js:93-101, main.css:8-11) | **done** |
 | Save status | Dot + text: ok green, busy accent, warn/bad orange, bad text red; click → status action (main.css:12-21) | **partial** — status line above the editor (LivePageView.svelte:98-105), other look |
-| ☆ favourite, `…` More | More menu: zoom control · Small text · Full width · Lock page ("Prevent accidental edits") · ⚙ Customize page ("Backlinks · Page comments") · section "Pages" · Add/Remove favorites · 🔍 Search pages (Ctrl+P) · 💬 View comments · M Copy page as Markdown · page extras · Document settings (only when the sidebar is hidden) (ui-more-menu.js:108-127, view-page-look.js:392-404) | **partial** — the ☆ stands before the ⋯ (filled while the page is a favourite), the ⋯ carries *Comments* (D-035), *Version history*, *Name current version* and the two Markdown rows; the zoom, text, width, lock, customize and settings rows, the footer stats and the theme menu are left |
+| ☆ favourite, `…` More | More menu: zoom control · Small text · Full width · Lock page ("Prevent accidental edits") · ⚙ Customize page ("Backlinks · Page comments") · section "Pages" · Add/Remove favorites · 🔍 Search pages (Ctrl+P) · 💬 View comments · M Copy page as Markdown · page extras · Document settings (only when the sidebar is hidden) (ui-more-menu.js:108-127, view-page-look.js:392-404) | **partial** — the ☆ stands before the ⋯ (filled while the page is a favourite), the ⋯ carries the font tiles, *Small text*, *Full width* and *Lock page* at its top (D-039), *Comments* (D-035), *Version history*, *Name current version* and the two Markdown rows; the zoom, customize and settings rows, the footer stats and the theme menu are left |
 | Page header hover | `.page-tools` buttons (Add icon, Add cover, Add tag, Add comment, backlinks) hidden, appear on head hover: opacity .22s + rise 4px .36s, staggered 0/35/70/105ms; leave together .14s; always visible on touch; height reserved so the title never moves (view-page.js:88-101, main.css:47-53, motion.css:105-110) | **partial** — *Add icon* over the head on hover, the picker opening on its click, *Add comment* opening the page's discussion under the title (D-035), and *Backlinks N* while other pages link here; cover and tags missing |
 | Page icon | 64px; edit: cursor pointer, hover bg, click → emoji picker with Remove (view-page.js:54-55, main.css:42-44) | **done** — the icon stands above the title in large; the click opens the emoji picker, *Remove* beside the search |
 | "Last edited …" line | 12px `--faint` under the title (view-page.js:67, main.css:56) | **done** — under the title, 12px faint: the time of the edit the search index last read and its author's name (D-032); the live page only |

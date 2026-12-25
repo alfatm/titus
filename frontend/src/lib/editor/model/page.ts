@@ -1,5 +1,6 @@
 // The page model: one page is one `Y.Doc`. `doc.getText('title')` is the title; `doc.getMap('blocks')` maps a
-// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021).
+// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021) and its look
+// and lock (D-039).
 // Blocks are flat with an `indent`, as in offidia (no children arrays); a block's subtree is the
 // following blocks with a larger indent. The page order is ascending `(pos, id)`, where
 // `pos` is a fractional-indexing key — a move rewrites `pos` only, so text typed concurrently in a moved block
@@ -18,8 +19,8 @@
 // applied as one delete plus one insert (text-diff.ts), so concurrent typing merges by character. `insert` and
 // `setText` run rich HTML through the sanitiser; every mutation runs in a transaction whose origin is the
 // exported `LOCAL` symbol, and updates from the server carry any other origin. A finished upload filling
-// the block it was inserted for is the one exception: it writes with the exported `UPLOADED` origin, which
-// no undo tracks — the insert was the step.
+// the block it was inserted for is one exception: it writes with the exported `UPLOADED` origin, which
+// no undo tracks — the insert was the step. Locking and unlocking the page is another: the `LOCK` origin, no step.
 //
 // Stored strings are not trusted by renders: `blocks()` hands back what is stored, and the editor sanitises
 // before inserting anything into the DOM — the HTML, and the plain fields a peer can set too (`src`, `page`,
@@ -62,6 +63,21 @@ export const UPLOADED: unique symbol = Symbol('titus.uploaded');
  * by no undo manager as a step (as `UPLOADED`): no Ctrl+Z ever takes a cell away, only the characters typed into it,
  * and a re-added copy goes with the typing step of the characters it replaces (`onReadded`). */
 export const CROSSING: unique symbol = Symbol('titus.crossing');
+
+/** The origin of locking and unlocking a page (D-039): sent to the server like every change made here, but tracked by
+ * no undo manager — Ctrl+Z never locks or unlocks. */
+export const LOCK: unique symbol = Symbol('titus.lock');
+
+/** How the page is drawn, for everybody (D-039). Absent fields mean the default. */
+export interface PageLook {
+	font?: 'serif' | 'mono';
+	smallText?: true;
+	fullWidth?: true;
+	locked?: true;
+}
+
+/** The page-wide fields of the look and the lock, under offidia's names. */
+const LOOK_KEYS = ['font', 'smallText', 'fullWidth', 'locked'] as const;
 
 /** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-021). */
 export const ICON_MAX_BYTES = 64;
@@ -305,6 +321,61 @@ export class PageModel {
 		// `observe` (not deep): one event for the `page` map itself per transaction
 		const handler = (event: Y.YEvent<Y.Map<unknown>>): void => {
 			if ((event as Y.YMapEvent<Y.Map<unknown>>).changes.keys.has('icon')) fn();
+		};
+		this.pageMap.observe(handler);
+		return () => this.pageMap.unobserve(handler);
+	}
+
+	/** The page's look (D-039): a field reads as set only when it holds one of offidia's values — `font` the string
+	 * `serif` or `mono`, the others `true`; anything else a peer stored reads as absent, the default. */
+	look(): PageLook {
+		const out: PageLook = {};
+		const font = this.pageMap.get('font');
+		if (font === 'serif' || font === 'mono') out.font = font;
+		if (this.pageMap.get('smallText') === true) out.smallText = true;
+		if (this.pageMap.get('fullWidth') === true) out.fullWidth = true;
+		if (this.pageMap.get('locked') === true) out.locked = true;
+		return out;
+	}
+
+	/** Change the look's fields `change` names, in one transaction with the `LOCAL` origin: one undo step. The default
+	 * (`null`, `false`) is stored as an absent field; a field that already reads as asked is left as it is, and a change
+	 * asking for nothing new writes nothing. */
+	setLook(change: { font?: 'serif' | 'mono' | null; smallText?: boolean; fullWidth?: boolean }): void {
+		const now = this.look();
+		const writes: Array<[key: 'font' | 'smallText' | 'fullWidth', value: 'serif' | 'mono' | true | null]> = [];
+		if (change.font !== undefined && (now.font ?? null) !== change.font) writes.push(['font', change.font]);
+		if (change.smallText !== undefined && (now.smallText === true) !== change.smallText) {
+			writes.push(['smallText', change.smallText ? true : null]);
+		}
+		if (change.fullWidth !== undefined && (now.fullWidth === true) !== change.fullWidth) {
+			writes.push(['fullWidth', change.fullWidth ? true : null]);
+		}
+		if (writes.length === 0) return;
+		this.doc.transact(() => {
+			for (const [key, value] of writes) {
+				if (value === null) this.pageMap.delete(key);
+				else this.pageMap.set(key, value);
+			}
+		}, LOCAL);
+	}
+
+	/** Lock or unlock the page (D-039), under the `LOCK` origin, which no undo manager tracks; unlocked is stored as an
+	 * absent field. Asking for the state it already reads as writes nothing. */
+	setLocked(locked: boolean): void {
+		if ((this.look().locked === true) === locked) return;
+		this.doc.transact(() => {
+			if (locked) this.pageMap.set('locked', true);
+			else this.pageMap.delete('locked');
+		}, LOCK);
+	}
+
+	/** Call `fn` after every transaction that changed a field of the look or the lock, a peer's included. Returns the
+	 * unsubscribe. */
+	observeLook(fn: () => void): () => void {
+		const handler = (event: Y.YEvent<Y.Map<unknown>>): void => {
+			const keys = (event as Y.YMapEvent<Y.Map<unknown>>).changes.keys;
+			if (LOOK_KEYS.some((key) => keys.has(key))) fn();
 		};
 		this.pageMap.observe(handler);
 		return () => this.pageMap.unobserve(handler);

@@ -24,6 +24,8 @@ import { isSection } from '#lib/ui/menu';
 import type { MenuItemData } from '#lib/ui/menu';
 import { closeExport, exportDialog } from '#lib/export/export-dialog.svelte';
 import { pageMenu } from '#lib/shell/page-menu.svelte';
+import { pageLock } from '#lib/shell/page-lock.svelte';
+import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
@@ -1198,6 +1200,12 @@ describe('the open page', () => {
 		v.handshake(socket);
 		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
 		expect(rows().map((row) => row.label)).toEqual([
+			m.page_font_default(),
+			m.page_font_serif(),
+			m.page_font_mono(),
+			m.page_small_text(),
+			m.page_full_width(),
+			m.page_lock(),
 			m.comments_title(),
 			m.page_copy_markdown(),
 			m.tree_export(),
@@ -1210,5 +1218,95 @@ describe('the open page', () => {
 		expect(exportDialog.open).toBe(true);
 		expect(exportDialog.pageId).toBe('abc-123');
 		closeExport();
+	});
+
+	it('the ⋯ opens with the page’s look: a pick writes it, the page shows it, and the menu stands again with its tick', async () => {
+		// Mutation caught: the look rows offered below the others or before the document has arrived; a pick that writes
+		// nothing, or closes the menu instead of standing it again with the new tick.
+		const v = mountView({ roomTitle: 'Room title' });
+		await tick();
+		const rows = (): MenuItemData[] => (pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one));
+		expect(rows()[0]?.disabled).toBe(true);
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		const serif = rows().find((row) => row.label === m.page_font_serif()) as MenuItemData;
+		expect(serif.tile).toBeDefined();
+		expect(serif.disabled).toBe(false);
+		expect(rows().find((row) => row.label === m.page_font_default())?.checked).toBe(true);
+		openMenu({ x: 10, y: 10 }, pageMenu.entries?.() ?? []);
+		serif.action?.();
+		await tick();
+		expect(v.container.querySelector('.page')?.getAttribute('data-font')).toBe('serif');
+		const shown = menuState.entries.filter((one): one is MenuItemData => !isSection(one));
+		expect(shown.find((row) => row.label === m.page_font_serif())?.checked).toBe(true);
+		expect(shown.find((row) => row.label === m.page_font_default())?.checked).toBe(false);
+		rows().find((row) => row.label === m.page_full_width())?.action?.();
+		await tick();
+		expect(v.container.querySelector('.page')?.hasAttribute('data-wide')).toBe(true);
+		expect(v.status().classList.contains('wide')).toBe(true);
+	});
+
+	it('a lock from a peer while someone types: the text kept, the editor drawn locked, the ⋯ down to Lock page', async () => {
+		// Mutation caught: the editor not made afresh on the lock (still taking keys), the typed words lost with the old
+		// editor, or the look rows still offered on a locked page.
+		const v = mountView({ roomTitle: 'Room title' });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		const title = v.title() as HTMLElement;
+		title.focus();
+		const range = document.createRange();
+		range.selectNodeContents(title);
+		range.collapse(false);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(range);
+		document.execCommand('insertText', false, ' typed');
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(v.room));
+		peer.getMap('page').set('locked', true);
+		socket.serverSend(editFrame(Y.encodeStateAsUpdate(peer, Y.encodeStateVector(v.room))));
+		await expect.poll(() => v.title()?.getAttribute('contenteditable')).toBe('false');
+		expect(v.title()?.textContent).toBe('Room title typed');
+		const rows = (pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one));
+		expect(rows[0]?.label).toBe(m.page_lock());
+		expect(rows[0]?.checked).toBe(true);
+		expect(rows.some((row) => row.label === m.page_small_text() || row.tile !== undefined)).toBe(false);
+	});
+
+	it('the badge stands while the page is locked; its click unlocks and offers to lock again, until clicked', async () => {
+		// Mutation caught: no badge on a locked page; the badge gone after its own unlock (no way back in one click), or
+		// still offering to lock again once it has; the badge left behind by a closed page.
+		const v = mountView({ roomTitle: 'Room title' });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		expect(pageLock.badge).toBeNull();
+		const lockRowNow = (): MenuItemData | undefined =>
+			(pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one)).find((one) => one.label === m.page_lock());
+		const lockRow = lockRowNow() as MenuItemData;
+		openMenu({ x: 10, y: 10 }, pageMenu.entries?.() ?? []);
+		lockRow.action?.();
+		await expect.poll(() => pageLock.badge?.relock).toBe(false);
+		await expect.poll(() => v.title()?.getAttribute('contenteditable')).toBe('false');
+		pageLock.badge?.click();
+		await expect.poll(() => pageLock.badge?.relock).toBe(true);
+		await expect.poll(() => v.title()?.getAttribute('contenteditable')).toBe('plaintext-only');
+		pageLock.badge?.click();
+		await expect.poll(() => pageLock.badge?.relock).toBe(false);
+		await expect.poll(() => v.title()?.getAttribute('contenteditable')).toBe('false');
+		// unlocked from the ⋯, not the badge: no offer to lock again
+		lockRowNow()?.action?.();
+		await expect.poll(() => pageLock.badge).toBeNull();
+		const index = open.indexOf(v);
+		open.splice(index, 1);
+		lockRowNow()?.action?.();
+		await expect.poll(() => pageLock.badge?.relock).toBe(false);
+		await unmount(v.app);
+		v.container.remove();
+		expect(pageLock.badge).toBeNull();
 	});
 });

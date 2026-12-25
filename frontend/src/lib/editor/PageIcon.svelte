@@ -5,7 +5,7 @@
 	picker has no *Remove* — there is nothing to remove. A set and a removal are one `structural` step
 	each; picking the icon already shown writes nothing. The press on either trigger keeps the caret
 	where it stands, as the callout's icon does. A read-only page shows the icon as plain text and
-	offers nothing. A set icon pops in, a changed one pops from a little smaller, and a removed one
+	offers nothing; a locked one (D-039) shows it so too, and its row keeps the live page's tools. A set icon pops in, a changed one pops from a little smaller, and a removed one
 	shrinks out where it stood — a peer's change and an undo alike, never on opening the page, none under
 	reduced motion. The row also carries the tools the live page hands it (*Backlinks N*); with an icon it
 	stands between the icon and the title, holding those tools only, as offidia's head (`view-page.js:86-99`).
@@ -28,11 +28,14 @@
 		model,
 		undo,
 		readonly = false,
+		locked = false,
 		tools
 	}: {
 		model: PageModel;
 		undo: PageUndo;
 		readonly?: boolean;
+		/** A locked page (D-039): the icon cannot change, the tools stand. */
+		locked?: boolean;
 		/** Buttons the live page hands the hover row (*Backlinks N*); with them the row stands under an icon too. */
 		tools?: Snippet;
 	} = $props();
@@ -104,7 +107,7 @@
 </script>
 
 {#if icon !== null}
-	{#if readonly}
+	{#if readonly || locked}
 		<div class="page-icon" bind:this={iconEl}><IconMark value={icon} size={64} /></div>
 	{:else}
 		<Popover bind:open={changeOpen}>
@@ -126,9 +129,9 @@
 		</Popover>
 	{/if}
 {/if}
-{#if !readonly && (icon === null || tools !== undefined)}
+{#if !readonly && ((icon === null && !locked) || tools !== undefined)}
 	<div class="page-tools" class:shown={addOpen && icon === null}>
-		{#if icon === null}
+		{#if icon === null && !locked}
 			<Popover bind:open={addOpen}>
 				<PopoverTrigger>
 					{#snippet render({ props })}

@@ -13,13 +13,14 @@
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
 	The shell also holds the app's one menu, its one toast, and its one search, trash and Library dialogs,
 	whose hosts stand outside the frame they open over. The topbar's right end holds the open page's ☆ star —
-	filled while the page is a favourite — and its ⋯ menu, and only while a page offers one. Between the
+	filled while the page is a favourite — and its ⋯ menu, and only while a page offers one; left of the star, the
+	open page's lock badge while its view puts one up (D-039). Between the
 	toggle and the star the breadcrumbs show the open page's ancestors and itself. Opening another page puts the
 	scroll box back at its top.
 -->
 <script lang="ts">
 	import { page } from '$app/state';
-	import { Ellipsis, PanelLeft, Star } from '@lucide/svelte';
+	import { Ellipsis, Lock, PanelLeft, Star } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { onDestroy, untrack } from 'svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -48,6 +49,7 @@
 	import { inboxPanel } from './inbox.svelte';
 	import { newPageFromKeys } from './new-page';
 	import { pageMenu } from './page-menu.svelte';
+	import { pageLock } from './page-lock.svelte';
 	import { PEEK_EDGE, PEEK_IN_MS, PEEK_OUT_MS, sidebar } from './sidebar.svelte';
 	import { closeShortcutHelp, openShortcutHelp, shortcutHelp } from './shortcut-help.svelte';
 
@@ -73,8 +75,9 @@
 		if (el !== null) el.scrollTop = 0;
 	});
 
-	/** The topbar button's look, the ⋯ and the star's alike; `ml-auto` rides the star while it stands, and
-	 * the ⋯ alone when it does not, so the right-hand pair keeps together at the end of the bar. */
+	/** The topbar button's look, the ⋯ and the star's alike; `ml-auto` rides the lock badge while it stands, else the
+	 * star while it stands, and the ⋯ alone when neither does, so the right-hand group keeps together at the end of
+	 * the bar. */
 	const topbarButton =
 		'grid h-[28px] w-[30px] cursor-pointer place-items-center rounded-[5px] p-0 text-[color:var(--fg)] hover:bg-[color:var(--hover)]';
 
@@ -333,11 +336,25 @@
 				<PanelLeft size={18} />
 			</Button>
 			<Breadcrumbs />
+			{#if pageLock.badge !== null}
+				{@const badge = pageLock.badge}
+				<!-- The lock badge (offidia's `lock-badge`): the page is locked, a click unlocks; just unlocked from here, a
+				     click locks it again. -->
+				<button
+					type="button"
+					class="lock-badge ml-auto"
+					title={badge.relock ? m.page_lock_again_hint() : m.page_unlock_hint()}
+					onclick={badge.click}
+					data-lock-badge
+				>
+					<Lock size={13} aria-hidden="true" />{badge.relock ? m.page_lock_again() : m.page_locked()}
+				</button>
+			{/if}
 			{#if openId !== null}
 				<!-- The open page's favourite star (offidia's `favBtn`): filled while the page is one of the
 				     member's favourites, disabled until the favourites list answers. -->
 				<Button
-					class={`ml-auto ${topbarButton}`}
+					class={pageLock.badge === null ? `ml-auto ${topbarButton}` : topbarButton}
 					onclick={() => void setFavorite(openId, !isFav)}
 					title={isFav ? m.shell_favorite_remove() : m.shell_favorite_add()}
 					aria-label={isFav ? m.shell_favorite_remove() : m.shell_favorite_add()}
@@ -350,7 +367,7 @@
 			{/if}
 			{#if pageMenu.entries !== null}
 				<Button
-					class={openId === null ? `ml-auto ${topbarButton}` : topbarButton}
+					class={openId === null && pageLock.badge === null ? `ml-auto ${topbarButton}` : topbarButton}
 					onclick={openPageMenu}
 					title={m.shell_page_more()}
 					aria-label={m.shell_page_more()}
@@ -395,6 +412,26 @@
 		padding: 0 10px;
 		font-size: 14px;
 		user-select: none;
+	}
+
+	/* offidia's `.lock-badge` (page-look.css): a quiet word with its padlock, a ground only under the pointer. */
+	.lock-badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex: none;
+		padding: 3px 8px;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		color: var(--muted);
+		font-size: 13px;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+
+	.lock-badge:hover {
+		background: var(--hover);
 	}
 
 	/* With the sidebar gone, the head row keeps its left 46px clear of the button that floats there. */

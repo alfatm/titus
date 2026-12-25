@@ -37,6 +37,9 @@ export interface EditorNav {
 	/** Put the caret into the editable keyed `key` (`'title'` or a block id) at a plain-text offset, or at
 	 * its end, once the DOM has caught up with the model. Does nothing if there is no such editable. */
 	focus(key: string, at: number | 'end'): void;
+	/** Show block `id`: scrolled to and flashed, the folds hiding it opened as the editor may (`PageEditor.reveal`).
+	 * Optional, so a nav built by hand (a test's) needs none. */
+	reveal?(id: string): boolean;
 	/** The comments of this page's blocks (D-035); absent in an editor that shows none. */
 	comments?: {
 		/** Whether a comment can be written now. */

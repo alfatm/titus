@@ -18,6 +18,9 @@ export interface MenuItemData {
 	disabled?: boolean;
 	/** Shows the ✓ at the right. */
 	checked?: boolean;
+	/** Drawn as a tile: `Ag` in `style` over the label, beside the tile rows next to it (a page's fonts, D-039). For
+	 * keys and screen readers it is an ordinary row. */
+	tile?: { style?: string };
 	/** Choosing the row shows these entries as a fresh menu at the same anchor, instead of running `action`. */
 	submenu?: MenuEntry[];
 	action?: () => void;
@@ -88,6 +91,19 @@ export function menuBlocks(entries: MenuEntry[]): MenuBlock[] {
 		rowIndex += 1;
 	});
 	return blocks;
+}
+
+/** A block's rows with each run of consecutive tile rows gathered into one array, drawn side by side; every other row
+ * stands alone, in order. */
+export function tileRuns(rows: readonly MenuRow[]): Array<MenuRow | MenuRow[]> {
+	const out: Array<MenuRow | MenuRow[]> = [];
+	for (const row of rows) {
+		const last = out[out.length - 1];
+		if (row.item.tile === undefined) out.push(row);
+		else if (Array.isArray(last)) last.push(row);
+		else out.push([row]);
+	}
+	return out;
 }
 
 /**
