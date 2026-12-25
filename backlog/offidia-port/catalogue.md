@@ -244,7 +244,7 @@ sections 1.1 to 1.11 unless noted.
 
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
-| Task collection | tasks.js (whole, 199) | Sidebar "Tasks": every to-do block of every page, grouped by page, open/completed tabs, search; check, edit, delete and add to-dos in place; locked pages read-only; synced copies counted once. | cross-page: index of to-do blocks, and edits written into each page's document | missing [unlisted] | yes |
+| Task collection | tasks.js (whole, 199) | Sidebar "Tasks": every to-do block of every page, grouped by page, open/completed tabs, search; check, edit, delete and add to-dos in place; locked pages read-only; synced copies counted once. | cross-page: index of to-do blocks, and edits written into each page's document | partial (D-046): a page of every to-do, by day or ticked, *Mine* or *All*, ticked in place; not grouped by page, no search, no edit, delete or add | yes |
 
 ## 11. Page templates (`page-templates.js` 347 + shared 290 + CSS 58)
 

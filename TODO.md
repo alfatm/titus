@@ -158,3 +158,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/ui/Calendar.svelte:107: no key moves the calendar by a year (offidia and the grid pattern use Shift+PageUp/PageDown); a far date is reached month by month or typed after `@`.
 - frontend/src/lib/editor/date-chip.ts:109: the minute ticker redraws every date of the open pages each minute, a tab in the background included; it stops only when no date is left.
 - frontend/src/lib/editor/date-words.ts (`parseDate`): a relative day word is read from two letters, so `@з` or `@t` alone lists no date (only the three of an empty query vanish); the brief said "from the start of the word".
+- frontend/src/lib/tasks/TasksPage.svelte (`LIMIT_MAX`): past the 500 a list answers, *Show more* goes and the rest cannot be reached from the page; it says "500 of N".
+- frontend/src/lib/tasks/tasks.ts (`rowText`): the day is found in the text by its stored form, so a day-only date typed as text right before a time (`2026-12-26` then ` 15:00` typed) cannot be told from a date with its time.

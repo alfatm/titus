@@ -17,6 +17,8 @@ import QueryClientWrapper, {
 import type { Member } from '#lib/api/generated';
 import { closeSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 import { holdUnsaved } from '#lib/session/unsaved';
+import { tasksView } from '#lib/tasks/tasks.svelte';
+import { tick } from 'svelte';
 import Sidebar from './Sidebar.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
@@ -212,5 +214,21 @@ describe('Sidebar member row', () => {
 		await fireEvent.click(item as HTMLButtonElement);
 		expect(searchDialog.open).toBe(true);
 		closeSearch();
+	});
+
+	it('leads to the Tasks page from the item under Library, marked while that page stands', async () => {
+		// Mutation: the item missing, out of its place under Library, a button a middle click cannot open in a new tab,
+		// or not marked as the page that stands.
+		const view = renderSidebar();
+		const items = [...view.container.querySelectorAll<HTMLElement>('.side-btn')];
+		expect(items.map((one) => one.querySelector('.sl')?.textContent)).toEqual(['Search', 'Library', 'Tasks']);
+		const tasks = items[2];
+		expect(tasks?.tagName).toBe('A');
+		expect(tasks?.getAttribute('href')).toBe('/tasks');
+		expect(tasks?.hasAttribute('aria-current')).toBe(false);
+		tasksView.shown = true;
+		await tick();
+		expect(tasks?.getAttribute('aria-current')).toBe('page');
+		tasksView.shown = false;
 	});
 });
