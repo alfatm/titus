@@ -393,7 +393,7 @@ async fn a_copy_past_the_limit_in_table_cells_is_refused_before_the_rest_is_read
         .await?;
 
     let before = counts(pool).await?;
-    let limits = CopyLimits { pages: 200, bytes: 1000 };
+    let limits = CopyLimits { pages: 200, bytes: 1000, rows: pages::databases::ROWS_MAX };
     let copied =
         copy_page_within(pool, state.rooms.journal().as_ref(), ann_id, page_id(&a)?, CopyAs::duplicate(None), limits)
             .await;
@@ -477,7 +477,7 @@ async fn copy_within(
     bytes: usize,
 ) -> erris::Result<Option<usize>> {
     let before = counts(pool).await?;
-    let limits = CopyLimits { pages: 200, bytes };
+    let limits = CopyLimits { pages: 200, bytes, rows: pages::databases::ROWS_MAX };
     let copied =
         copy_page_within(pool, state.rooms.journal().as_ref(), by, original, CopyAs::duplicate(None), limits).await;
     match copied {

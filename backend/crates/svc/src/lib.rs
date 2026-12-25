@@ -33,6 +33,9 @@ mod comments;
 #[cfg(test)]
 mod comments_db_tests;
 mod cookies;
+mod databases;
+#[cfg(test)]
+mod databases_db_tests;
 mod favorites;
 #[cfg(test)]
 mod favorites_db_tests;
@@ -85,6 +88,7 @@ pub use cookies::Cookies;
 use generated_api::generated::{
     asset_service_router,
     comments_service_router,
+    databases_service_router,
     favorites_service_router,
     history_service_router,
     inbox_service_router,
@@ -142,6 +146,7 @@ pub fn router(state: State) -> Router {
     Router::new()
         .merge(instance_service_router(instance::Instance::new(state.assets.max_bytes)))
         .merge(pages_service_router(pages::Pages::new(state.pool.clone(), Arc::clone(&state.rooms))))
+        .merge(databases_service_router(databases::Databases::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(history_service_router(history::History::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
         .merge(members_service_router(members::Members::new(state.pool.clone())))

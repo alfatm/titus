@@ -8,7 +8,7 @@
 //! unlocked. When the room refuses, the copies just made go to the trash: never deleted, never left standing. When it
 //! cannot tell whether the edit was stored, they stay, since they may be what the stored edit's sub-page blocks open.
 
-use crate::page_copy::{COPY_LIMITS, CopyAs, prepare, store_first_edits};
+use crate::page_copy::{COPY_LIMITS, CopyAs, Made, prepare, store_first_edits};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use model::journal::{EditMeta, Journal};
@@ -101,6 +101,13 @@ pub(crate) async fn fill_from_template(
         pages::Standing::Trashed => return Err(pages::Error::Trashed(page).into()),
     }
     ensure_template(pool, template).await?;
+    // A database's page shows no blocks (D-052): nothing is written into one, and a database's template brings
+    // properties and rows no ordinary page can hold.
+    let databases = pages::databases::databases_among(pool, &[page, template]).await?;
+    let database = [page, template].into_iter().find(|id| databases.contains(id));
+    if let Some(database) = database {
+        return Err(pages::Error::IsDatabase(database).into());
+    }
     let journal = rooms.journal();
     let updates = journal.load(page).await?;
     let read = tokio::task::spawn_blocking(move || {
@@ -120,12 +127,12 @@ pub(crate) async fn fill_from_template(
     // re-pointed; those below stand under the page, with their first edits, in one transaction.
     let prepared = prepare(pool, journal.as_ref(), template, page, None, false, COPY_LIMITS).await?;
     let mut content: Option<Vec<u8>> = None;
-    let mut below_copies: Vec<(PageId, collab::Copied)> = Vec::with_capacity(prepared.copies.len());
-    for (id, copied) in prepared.copies {
-        if id == page {
-            content = copied.update;
+    let mut below_copies: Vec<Made> = Vec::with_capacity(prepared.copies.len());
+    for made in prepared.copies {
+        if made.id == page {
+            content = made.copied.update;
         } else {
-            below_copies.push((id, copied));
+            below_copies.push(made);
         }
     }
     let made: Vec<PageId> = prepared.below.iter().filter(|copy| copy.parent == page).map(|copy| copy.id).collect();

@@ -25,6 +25,7 @@ mod comments_db_tests;
 pub mod copy;
 #[cfg(test)]
 mod copy_db_tests;
+pub mod databases;
 #[cfg(test)]
 mod databases_db_tests;
 #[cfg(test)]
@@ -93,6 +94,22 @@ pub enum Error {
     /// A read that names more pages than it answers at once.
     #[error("a read names at most {PLACES_MAX} pages, not {0}")]
     TooMany(usize),
+    /// A read of a database's rows that names more of them than it answers at once.
+    #[error("a read names at most {max} rows, not {0}", max = databases::ROWS_READ_MAX)]
+    TooManyRows(usize),
+    /// A page drawn under an id that one of the caller's own pages already holds, but as another kind of page or in
+    /// another place than the request makes: a database where a page is asked, a row of another database.
+    #[error("page {0} already stands as another page")]
+    Elsewhere(PageId),
+    /// A database that holds as many rows outside the trash as it may (D-052): no page comes to stand under it.
+    #[error("database {0} holds as many rows as a database may")]
+    Full(PageId),
+    /// A page that is no database where a database is asked.
+    #[error("page {0} is no database")]
+    NotADatabase(PageId),
+    /// A database's page where blocks would be written: it shows none, so they would vanish (D-052).
+    #[error("page {0} is a database: it shows no blocks")]
+    IsDatabase(PageId),
 }
 
 /// A page, with the name of the member who created it.
@@ -290,14 +307,27 @@ pub async fn places(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Place>> 
 /// first among the siblings when `after` is none. The parent must exist and stand clear of the trash with
 /// its whole ancestry; the `after` sibling must be a child of that parent and must stand too. The page
 /// starts untitled: its title is typed in the page's document, and the journal copies it here with the edit
-/// that first brings one (D-014).
+/// that first brings one (D-014). A parent that is a database holding [`databases::ROWS_MAX`] rows is
+/// [`Error::Full`].
 pub async fn create(pool: &PgPool, by: UserId, parent: Option<PageId>, after: Option<PageId>) -> erris::Result<Page> {
+    create_within(pool, by, parent, after, databases::ROWS_MAX).await
+}
+
+/// [`create`], a database's rows held to `rows_max` instead of [`databases::ROWS_MAX`]: the tests' door to the limit.
+pub async fn create_within(
+    pool: &PgPool,
+    by: UserId,
+    parent: Option<PageId>,
+    after: Option<PageId>,
+    rows_max: usize,
+) -> erris::Result<Page> {
     let id = PageId::generate();
     let mut tx = pool.begin().await?;
     lock_tree(&mut tx).await?;
     if let Some(parent_id) = parent {
         ensure_standing(&mut tx, parent_id).await?;
     }
+    databases::ensure_room(&mut tx, parent, 1, rows_max).await?;
     let position = position_for(&mut tx, parent, after, id).await?;
     sqlx::query("INSERT INTO pages (id, parent_id, position, title, created_by) VALUES ($1, $2, $3, '', $4)")
         .bind(id.0)
@@ -321,8 +351,22 @@ pub async fn create(pool: &PgPool, by: UserId, parent: Option<PageId>, after: Op
 /// itself or one of its own descendants: the tree stays a tree. An `after` that is not a child of the named
 /// parent is refused as [`Error::NotASibling`] — the page to stand behind must stand in the row being
 /// joined; standing after itself, where it already stands, asks nothing of the tree and answers the calm
-/// success of a no-op. A template moved under a page loses its mark there: a template stands at no parent.
+/// success of a no-op. A template moved under a page loses its mark there: a template stands at no parent. A page moved
+/// under a database it is not already in, which holds [`databases::ROWS_MAX`] rows, is [`Error::Full`].
 pub async fn move_to(pool: &PgPool, id: PageId, parent: Option<PageId>, after: Option<PageId>) -> erris::Result<()> {
+    move_within(pool, id, parent, after, databases::ROWS_MAX).await?;
+    Ok(())
+}
+
+/// [`move_to`], a database's rows held to `rows_max` instead of [`databases::ROWS_MAX`], answering the parent the page
+/// stood under before the move: the rows of a database it left change as well as those of the one it entered.
+pub async fn move_within(
+    pool: &PgPool,
+    id: PageId,
+    parent: Option<PageId>,
+    after: Option<PageId>,
+    rows_max: usize,
+) -> erris::Result<Option<PageId>> {
     let mut tx = pool.begin().await?;
     lock_tree(&mut tx).await?;
     ensure_standing(&mut tx, id).await?;
@@ -333,14 +377,18 @@ pub async fn move_to(pool: &PgPool, id: PageId, parent: Option<PageId>, after: O
             return Err(Error::Cycle.into());
         }
     }
+    let stands_under = parent_of(&mut tx, id).await?;
     if after == Some(id) {
-        let stands_under = parent_of(&mut tx, id).await?;
         if stands_under != parent {
             return Err(Error::NotASibling(id).into());
         }
         // Asked to stand after itself, where it already stands: the row it is in does not change.
         tx.commit().await?;
-        return Ok(());
+        return Ok(stands_under);
+    }
+    // A row moved within its own database takes no place it did not hold.
+    if stands_under != parent {
+        databases::ensure_room(&mut tx, parent, 1, rows_max).await?;
     }
     let position = position_for(&mut tx, parent, after, id).await?;
     // A template moved under a page becomes an ordinary page there; at the top level it stays what it was.
@@ -353,7 +401,7 @@ pub async fn move_to(pool: &PgPool, id: PageId, parent: Option<PageId>, after: O
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(stands_under)
 }
 
 /// Send the page to the trash: only the page itself is marked, and its whole subtree hides with it — every
@@ -541,6 +589,18 @@ async fn position_for(
     after: Option<PageId>,
     own_place: PageId,
 ) -> erris::Result<String> {
+    let (before, next) = neighbours(conn, parent, after, own_place).await?;
+    key_between(before.as_deref(), next.as_deref())
+}
+
+/// The keys a page joining `parent`'s row after `after` stands between, as [`position_for`] reads them: the sibling's
+/// and the one that follows it, or none and the first one when `after` is none. The refusals are [`position_for`]'s.
+pub(crate) async fn neighbours(
+    conn: &mut PgConnection,
+    parent: Option<PageId>,
+    after: Option<PageId>,
+    own_place: PageId,
+) -> erris::Result<(Option<String>, Option<String>)> {
     if let Some(after_id) = after {
         let row = sqlx::query("SELECT parent_id, position FROM pages WHERE id = $1")
             .bind(after_id.0)
@@ -572,10 +632,10 @@ async fn position_for(
         .fetch_optional(&mut *conn)
         .await?;
         let next_position: Option<String> = next.map(|row| row.get("position"));
-        return key_between(Some(&after_position), next_position.as_deref());
+        return Ok((Some(after_position), next_position));
     }
     let first = first_position(conn, parent, own_place).await?;
-    key_between(None, first.as_deref())
+    Ok((None, first))
 }
 
 /// The position of the first child of `parent` — the trashed counted, for they keep their seats — the page

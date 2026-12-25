@@ -1,0 +1,499 @@
+//! `DatabasesService` over a real PostgreSQL, through the same router a browser hits (D-052): a database and its rows
+//! made once however often they are asked for, every kind of value read back as it was written, the refusals by name,
+//! nothing written into a database's page, the limit at a copy, and the word a database's open page hears when its rows
+//! come, go or move. They carry `#[ignore = "database"]` and run under `just test-db -p svc databases`.
+
+use crate::pages_db_tests::{call, code_of, data_of, member, state_on};
+use axum::http::StatusCode;
+use erris::prelude::*;
+use erris::{WrapReport, be};
+use model::id::{PageId, UserId};
+use model::journal::{EditMeta, Journal};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use testkit::Database;
+use yrs::{Doc, Map, Out, ReadTxn, StateVector, Transact};
+
+const CREATE: &str = "/v1/api/databases/database/create";
+const ROWS: &str = "/v1/api/databases/rows";
+const CREATE_ROWS: &str = "/v1/api/databases/rows/create";
+const SET_VALUES: &str = "/v1/api/databases/row/values/set";
+
+/// A member signed in on the router riding the test database.
+struct Signed {
+    state: crate::State,
+    token: String,
+    user: UserId,
+}
+
+impl Signed {
+    async fn new(pool: &PgPool, name: &str) -> erris::Result<Self> {
+        let user = member(pool, name).await?;
+        let token = auth::session::issue(pool, user, 1).await?;
+        let state = state_on(pool)?;
+        Ok(Self { state, token: token.as_str().to_owned(), user })
+    }
+
+    /// The `data` of a call that must answer 200.
+    async fn ok(&self, path: &str, body: Value) -> erris::Result<Value> {
+        let (status, envelope) = call(&self.state, path, Some(&self.token), body).await?;
+        be::eq!(status, StatusCode::OK, "{path} answers 200: {envelope}")?;
+        data_of(&envelope)
+    }
+
+    /// The code of a call that must be refused.
+    async fn refused(&self, path: &str, body: Value) -> erris::Result<String> {
+        let (_, envelope) = call(&self.state, path, Some(&self.token), body).await?;
+        be::sure!(envelope.get("data").is_none(), "{path} refuses: {envelope}")?;
+        code_of(&envelope)
+    }
+
+    /// A new database under `parent`, with one status property `st` and one view.
+    async fn database(&self, parent: Option<PageId>) -> erris::Result<PageId> {
+        let id = PageId::generate();
+        self.ok(
+            CREATE,
+            json!({
+                "id": id.0, "parent_id": parent.map(|parent| parent.0), "title": "Tasks",
+                "properties": [{
+                    "id": "st", "name": "Status", "type": "status", "options": [{ "id": "s1", "name": "Todo" }],
+                }],
+                "views": [{ "id": "v1", "name": "", "kind": "board", "group": "st" }],
+            }),
+        )
+        .await?;
+        Ok(id)
+    }
+
+    /// New rows of `database`, given only their ids.
+    async fn rows(&self, database: PageId, count: usize) -> erris::Result<Vec<PageId>> {
+        let ids: Vec<PageId> = (0..count).map(|_| PageId::generate()).collect();
+        let rows: Vec<Value> = ids.iter().map(|id| json!({ "id": id.0 })).collect();
+        self.ok(CREATE_ROWS, json!({ "database_id": database.0, "rows": rows })).await?;
+        Ok(ids)
+    }
+}
+
+async fn edit_count(pool: &PgPool, page: PageId) -> erris::Result<i64> {
+    let held = sqlx::query_scalar("SELECT count(*) FROM edits WHERE page_id = $1").bind(page.0).fetch_one(pool).await?;
+    erris::Result::Ok(held)
+}
+
+async fn children(pool: &PgPool, parent: PageId) -> erris::Result<i64> {
+    let held =
+        sqlx::query_scalar("SELECT count(*) FROM pages WHERE parent_id = $1").bind(parent.0).fetch_one(pool).await?;
+    erris::Result::Ok(held)
+}
+
+async fn exists(pool: &PgPool, page: PageId) -> erris::Result<bool> {
+    let held: Option<bool> =
+        sqlx::query_scalar("SELECT true FROM pages WHERE id = $1").bind(page.0).fetch_optional(pool).await?;
+    erris::Result::Ok(held.is_some())
+}
+
+/// The values of every kind, as the wire writes them, by property id in order.
+fn every_kind(member: UserId) -> Vec<Value> {
+    vec![
+        json!({ "property_id": "a-text", "text": "line\nand\ttab" }),
+        json!({ "property_id": "b-whole", "number": 5.0 }),
+        json!({ "property_id": "c-part", "number": -2.5 }),
+        json!({ "property_id": "d-check", "checked": true }),
+        json!({ "property_id": "e-options", "options": ["o1", "o-2"] }),
+        json!({ "property_id": "f-date", "date": "2026-12-25", "date_end": "2026-12-31T18:00" }),
+        json!({ "property_id": "g-people", "people": [member.0] }),
+    ]
+}
+
+/// A database is made once however often it is asked for, marked and holding its properties and views; rows are made
+/// once too, and `rows`, `createRows` and `setValues` answer every kind of value exactly as it was written.
+///
+/// Mutations: the mark not set, a request sent twice making two pages or two first edits, the properties written
+/// outside `props`, a value written in a shape the copy cannot read (the row answers without it), a whole number
+/// written as another, a date's end or a member dropped, rows sent twice made twice, values answered out of their
+/// order, the copy of a row made by `createRows` not filed with its first edit.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_database_and_its_rows_are_made_once_and_read_back_as_written() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-made").await?;
+    let id = PageId::generate();
+    let body = json!({
+        "id": id.0, "title": "Tasks", "icon": "🧭",
+        "properties": [
+            {
+                "id": "st", "name": "Status", "type": "status",
+                "options": [{ "id": "s1", "name": "Todo", "color": "gray" }],
+            },
+            { "id": "n", "name": "Cost", "type": "number", "format": "comma" },
+        ],
+        "views": [{ "id": "v1", "name": "", "kind": "board", "group": "st" }],
+    });
+    let made = ann.ok(CREATE, body.clone()).await?;
+    be::eq!(made.get("database"), Some(&json!(true)), "the page is marked a database")?;
+    be::eq!(made.get("title"), Some(&json!("Tasks")), "its title copied for the tree at once")?;
+    let again = ann.ok(CREATE, body).await?;
+    be::eq!(again.get("id"), made.get("id"), "sent again, the same database answers")?;
+    be::eq!(edit_count(pool, id).await?, 1, "with one first edit")?;
+    let updates = ann.state.rooms.journal().load(id).await?;
+    let state = collab::state_at(id, &updates)?;
+    let doc = Doc::new();
+    {
+        let decoded = <yrs::Update as yrs::updates::decoder::Decode>::decode_v1(&state).wrap_report("decodes")?;
+        doc.transact_mut().apply_update(decoded).wrap_report("applies")?;
+    }
+    let props = doc.get_or_insert_map("props");
+    let views = doc.get_or_insert_map("views");
+    let txn = doc.transact();
+    be::sure!(matches!(props.get(&txn, "st"), Some(Out::YMap(_))), "the property stands in `props`")?;
+    be::sure!(matches!(views.get(&txn, "v1"), Some(Out::YMap(_))), "the view in `views`")?;
+    drop(txn);
+
+    let first = PageId::generate();
+    let second = PageId::generate();
+    let rows = json!({ "database_id": id.0, "rows": [
+        { "id": first.0, "title": "One", "icon": "🌱", "values": every_kind(ann.user) },
+        { "id": second.0 },
+    ]});
+    let made = ann.ok(CREATE_ROWS, rows.clone()).await?;
+    let want_values: Vec<Value> = every_kind(ann.user);
+    let answered = be::some!(made.as_array(), "the rows answer as a list")?;
+    let ids: Vec<Value> = answered.iter().map(|row| row.get("id").cloned().unwrap_or_default()).collect();
+    be::eq!(ids, vec![json!(first.0), json!(second.0)], "in the order asked")?;
+    let one = be::some!(answered.first(), "the first row")?;
+    be::eq!(one.get("title"), Some(&json!("One")), "with its title")?;
+    be::eq!(one.get("icon"), Some(&json!("🌱")), "its icon")?;
+    be::eq!(one.get("values"), Some(&json!(want_values)), "and every value as it was written")?;
+    be::eq!(answered.get(1).and_then(|row| row.get("values")), Some(&json!([])), "a row with none holds none")?;
+    let read = ann.ok(ROWS, json!({ "database_id": id.0 })).await?;
+    be::eq!(read, made.clone(), "`rows` answers what `createRows` wrote")?;
+
+    let again = ann.ok(CREATE_ROWS, rows).await?;
+    be::eq!(again, made, "sent again, the same rows answer as they are")?;
+    be::eq!(children(pool, id).await?, 2, "and no row is made twice")?;
+    be::eq!(edit_count(pool, first).await?, 1, "nor a first edit")?;
+
+    let set = ann.ok(SET_VALUES, json!({ "id": second.0, "values": every_kind(ann.user) })).await?;
+    be::eq!(set.get("values"), Some(&json!(want_values)), "`setValues` answers every value as it was written")?;
+    let read = ann.ok(ROWS, json!({ "database_id": id.0, "ids": [second.0] })).await?;
+    be::eq!(read.as_array().and_then(|rows| rows.first()), Some(&set), "and `rows` reads it back so")?;
+    Ok(())
+}
+
+/// An id already used elsewhere, or named twice, is `page_exists`, and a refusal of any row leaves none of the request
+/// standing; a request of no row or of 201 is `limit_out_of_range`.
+///
+/// Mutations: one of the caller's pages that is no database answered as the database asked for, a row of the caller's
+/// elsewhere taken as theirs to answer, an id named twice reaching the insert (`internal_error`), the rows before a bad
+/// one left standing, the count of rows unchecked.
+#[tokio::test]
+#[ignore = "database"]
+async fn ids_used_elsewhere_are_refused_and_a_refusal_leaves_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-ids-ann").await?;
+    let bob = Signed::new(pool, "db-ids-bob").await?;
+    let base = ann.database(None).await?;
+    let plain = be::ok!(pages::create(pool, ann.user, None, None).await, "a page of Ann's")?.id;
+    let theirs = be::ok!(pages::create(pool, bob.user, None, None).await, "a page of Bob's")?.id;
+    let other_base = ann.database(None).await?;
+    let elsewhere = be::some!(ann.rows(other_base, 1).await?.first().copied(), "a row of another database")?;
+
+    for (id, what) in [(plain, "a page of the caller's that is no database"), (theirs, "another member's page")] {
+        let body = json!({ "id": id.0, "title": "", "properties": [], "views": [] });
+        be::eq!(ann.refused(CREATE, body).await?, "page_exists", "{what} is no database to answer")?;
+    }
+    let cases = [(plain, "a page elsewhere"), (theirs, "another member's page"), (elsewhere, "a row of another")];
+    for (id, what) in cases {
+        let fresh = PageId::generate();
+        let body = json!({ "database_id": base.0, "rows": [{ "id": fresh.0 }, { "id": id.0 }] });
+        be::eq!(ann.refused(CREATE_ROWS, body).await?, "page_exists", "{what} is refused")?;
+        be::sure!(!exists(pool, fresh).await?, "and the row before it was not made: {what}")?;
+    }
+    let twice = PageId::generate();
+    let body = json!({ "database_id": base.0, "rows": [{ "id": twice.0 }, { "id": twice.0 }] });
+    be::eq!(ann.refused(CREATE_ROWS, body).await?, "page_exists", "an id named twice is refused")?;
+    let fresh = PageId::generate();
+    let body = json!({ "database_id": base.0, "rows": [
+        { "id": fresh.0, "title": "fine" },
+        { "id": PageId::generate().0, "values": [{ "property_id": "p", "text": "a", "number": 1.0 }] },
+    ]});
+    be::eq!(ann.refused(CREATE_ROWS, body).await?, "value_invalid", "a bad value in the second row refuses all")?;
+    be::sure!(!exists(pool, fresh).await?, "and the first was not made")?;
+    be::eq!(children(pool, base).await?, 0, "the database holds no row")?;
+
+    let none = json!({ "database_id": base.0, "rows": [] });
+    be::eq!(ann.refused(CREATE_ROWS, none).await?, "limit_out_of_range", "no row is refused")?;
+    let many: Vec<Value> = (0..201).map(|_| json!({ "id": PageId::generate().0 })).collect();
+    let many = json!({ "database_id": base.0, "rows": many });
+    be::eq!(ann.refused(CREATE_ROWS, many).await?, "limit_out_of_range", "201 rows are refused")?;
+    let lost = json!({ "database_id": plain.0, "rows": [{ "id": PageId::generate().0 }] });
+    be::eq!(ann.refused(CREATE_ROWS, lost).await?, "not_found", "a page that is no database is not found")?;
+    Ok(())
+}
+
+/// Properties and views that do not fit the stored shape are `database_invalid`, and nothing is made.
+///
+/// Mutations: an id's form, the title's id, an id given twice, a format beside another type than a number, options
+/// beside a type that keeps none, a group on an option that is no status's, a colour the editor lacks, a view grouped
+/// by no property given, a name past its limit, each admitted.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_database_that_does_not_fit_the_shape_is_refused_by_name() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-shape").await?;
+    let text = |id: &str| json!({ "id": id, "name": "", "type": "text" });
+    let long = "x".repeat(201);
+    let cases: Vec<(Value, Value, &str)> = vec![
+        (json!([text("a b")]), json!([]), "an id that is no id"),
+        (json!([text("title")]), json!([]), "the title's id"),
+        (json!([text("p"), text("p")]), json!([]), "an id given twice"),
+        (json!([{ "id": "p", "name": "", "type": "text", "format": "comma" }]), json!([]), "a text's format"),
+        (
+            json!([{ "id": "p", "name": "", "type": "text", "options": [{ "id": "o", "name": "" }] }]),
+            json!([]),
+            "a text's options",
+        ),
+        (
+            json!([{
+                "id": "p", "name": "", "type": "select", "options": [{ "id": "o", "name": "", "group": "done" }],
+            }]),
+            json!([]),
+            "a select option's group",
+        ),
+        (
+            json!([{
+                "id": "p", "name": "", "type": "select", "options": [{ "id": "o", "name": "", "color": "teal" }],
+            }]),
+            json!([]),
+            "a colour the editor lacks",
+        ),
+        (json!([text("p")]), json!([{ "id": "v", "name": "", "kind": "board", "group": "q" }]), "a group of nothing"),
+        (json!([{ "id": "p", "name": long, "type": "text" }]), json!([]), "a name too long"),
+    ];
+    for (properties, views, what) in cases {
+        let id = PageId::generate();
+        let body = json!({ "id": id.0, "title": "", "properties": properties, "views": views });
+        be::eq!(ann.refused(CREATE, body).await?, "database_invalid", "{what} is refused")?;
+        be::sure!(!exists(pool, id).await?, "and nothing is made: {what}")?;
+    }
+    Ok(())
+}
+
+/// `setValues` writes only what changes, clears, and refuses by name: a value that does not fit the shape, a page that
+/// is no row, a locked row.
+///
+/// Mutations: an unchanged value written again, an empty text written instead of cleared, any check of a value left
+/// out (two kinds, a control character, an option twice, a day that does not exist, an end with no date, the title's
+/// id, a property twice), a page that is no row written into, the lock unread.
+#[tokio::test]
+#[ignore = "database"]
+async fn set_values_writes_what_changed_and_refuses_by_name() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-set").await?;
+    let base = ann.database(None).await?;
+    let row = PageId::generate();
+    let body =
+        json!({ "database_id": base.0, "rows": [{ "id": row.0, "values": [{ "property_id": "p", "text": "a" }] }] });
+    ann.ok(CREATE_ROWS, body).await?;
+
+    let same = ann.ok(SET_VALUES, json!({ "id": row.0, "values": [{ "property_id": "p", "text": "a" }] })).await?;
+    be::eq!(same.get("values"), Some(&json!([{ "property_id": "p", "text": "a" }])), "the row answers as it is")?;
+    be::eq!(edit_count(pool, row).await?, 1, "and a value already so writes nothing")?;
+    let cleared = ann.ok(SET_VALUES, json!({ "id": row.0, "values": [{ "property_id": "p", "text": "" }] })).await?;
+    be::eq!(cleared.get("values"), Some(&json!([])), "an empty text clears the value")?;
+    be::eq!(edit_count(pool, row).await?, 2, "as one edit")?;
+    let nothing = ann.ok(SET_VALUES, json!({ "id": row.0, "values": [{ "property_id": "p" }] })).await?;
+    be::eq!(nothing.get("values"), Some(&json!([])), "a value with no field clears too")?;
+    be::eq!(edit_count(pool, row).await?, 2, "and clearing what is not there writes nothing")?;
+
+    let bad = [
+        (json!([{ "property_id": "p", "text": "a", "number": 1.0 }]), "fields of two kinds"),
+        (json!([{ "property_id": "p", "text": "a\u{7}" }]), "a control character"),
+        (json!([{ "property_id": "p", "options": ["o", "o"] }]), "an option twice"),
+        (json!([{ "property_id": "p", "options": ["o p"] }]), "an option that is no id"),
+        (json!([{ "property_id": "p", "date": "2026-02-30" }]), "a day that does not exist"),
+        (json!([{ "property_id": "p", "date_end": "2026-02-28" }]), "an end with no date"),
+        (json!([{ "property_id": "title", "text": "a" }]), "the title's id"),
+        (json!([{ "property_id": "p", "text": "a" }, { "property_id": "p", "text": "b" }]), "a property twice"),
+    ];
+    for (values, what) in bad {
+        let code = ann.refused(SET_VALUES, json!({ "id": row.0, "values": values })).await?;
+        be::eq!(code, "value_invalid", "{what} is refused")?;
+    }
+    be::eq!(edit_count(pool, row).await?, 2, "and none of them wrote anything")?;
+
+    let plain = be::ok!(pages::create(pool, ann.user, None, None).await, "a page that is no row")?.id;
+    let values = json!([{ "property_id": "p", "text": "a" }]);
+    let code = ann.refused(SET_VALUES, json!({ "id": plain.0, "values": values })).await?;
+    be::eq!(code, "not_found", "a page that is no row is not found")?;
+    let code = ann.refused(SET_VALUES, json!({ "id": PageId::generate().0, "values": values })).await?;
+    be::eq!(code, "not_found", "nor is a page that never was")?;
+
+    // The row locked in its document, as a member locks it in the page.
+    let lock = Doc::new();
+    let page_map = lock.get_or_insert_map("page");
+    {
+        let mut txn = lock.transact_mut();
+        page_map.insert(&mut txn, "locked", true);
+    }
+    let update = lock.transact().encode_state_as_update_v1(&StateVector::default());
+    ann.state.rooms.journal().append(row, ann.user, &update, EditMeta::default()).await?;
+    let code = ann.refused(SET_VALUES, json!({ "id": row.0, "values": [{ "property_id": "p", "text": "b" }] })).await?;
+    be::eq!(code, "page_locked", "a locked row refuses a change")?;
+    be::eq!(edit_count(pool, row).await?, 3, "and writes nothing")?;
+    Ok(())
+}
+
+/// A database in the trash still answers its rows, as it opens read-only, and refuses every write: rows made in it,
+/// values set in one of them. A row in the trash is not among its rows.
+///
+/// Mutations: `rows` asking that the database stand, a trashed row answered, a write into a trashed database admitted.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_trashed_database_answers_its_rows_and_refuses_writes() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-trash").await?;
+    let base = ann.database(None).await?;
+    let rows = ann.rows(base, 2).await?;
+    let (kept, binned) = (be::some!(rows.first().copied(), "a row")?, be::some!(rows.get(1).copied(), "another")?);
+    ann.ok("/v1/api/pages/page/delete", json!({ "id": binned.0 })).await?;
+    ann.ok("/v1/api/pages/page/delete", json!({ "id": base.0 })).await?;
+
+    let read = ann.ok(ROWS, json!({ "database_id": base.0 })).await?;
+    let ids: Vec<Value> =
+        be::some!(read.as_array(), "a list")?.iter().filter_map(|row| row.get("id").cloned()).collect();
+    be::eq!(ids, vec![json!(kept.0)], "the rows outside the trash answer, the database in it or not")?;
+    let body = json!({ "database_id": base.0, "rows": [{ "id": PageId::generate().0 }] });
+    be::eq!(ann.refused(CREATE_ROWS, body).await?, "page_trashed", "no row is made in it")?;
+    let body = json!({ "id": kept.0, "values": [{ "property_id": "p", "checked": true }] });
+    be::eq!(ann.refused(SET_VALUES, body).await?, "page_trashed", "no value is set in its rows")?;
+    Ok(())
+}
+
+/// Nothing is written into a database's page: blocks, a template; and a template that is a database fills no page.
+///
+/// Mutations: the mark unread before blocks are written (they vanish from a page that shows none), the page's mark or
+/// the template's unread before a template is written, a template made from a database losing the mark.
+#[tokio::test]
+#[ignore = "database"]
+async fn nothing_is_written_into_a_databases_page() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-blocks").await?;
+    let base = ann.database(None).await?;
+    let blocks = json!({ "id": base.0, "blocks": [{ "type": "p", "indent": 0, "html": "lost" }] });
+    be::eq!(ann.refused("/v1/api/pages/page/blocks/create", blocks).await?, "page_is_database", "blocks are refused")?;
+    be::eq!(edit_count(pool, base).await?, 1, "and nothing is written")?;
+
+    let template = ann.ok("/v1/api/pages/template/create", json!({ "title": "Plain" })).await?;
+    let template = be::some!(template.get("id").cloned(), "a template")?;
+    let into = json!({ "id": base.0, "template_id": template });
+    be::eq!(ann.refused("/v1/api/pages/page/content/create", into).await?, "page_is_database", "a template too")?;
+
+    let kept = ann.ok("/v1/api/pages/template/create", json!({ "from": base.0 })).await?;
+    be::eq!(kept.get("database"), Some(&json!(true)), "a template made from a database is one")?;
+    let page = be::ok!(pages::create(pool, ann.user, None, None).await, "an empty page")?.id;
+    let from = json!({ "id": page.0, "template_id": kept.get("id").cloned() });
+    be::eq!(ann.refused("/v1/api/pages/page/content/create", from).await?, "page_is_database", "it fills no page")?;
+    Ok(())
+}
+
+/// A copy of a database is one, its rows copied with it keep their values and the copy of them, and a copy that would
+/// stand in a full database is refused.
+///
+/// Mutations: the mark dropped from a copy or from its rows, a copy's first edit filed without its values' copy (the
+/// copied row answering none), the limit unchecked for a copy.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_copy_keeps_the_mark_and_the_values_and_meets_the_limit() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-copy").await?;
+    let base = ann.database(None).await?;
+    let row = PageId::generate();
+    let values = json!([{ "property_id": "n", "number": 3.0 }, { "property_id": "st", "options": ["s1"] }]);
+    let body = json!({ "database_id": base.0, "rows": [{ "id": row.0, "title": "One", "values": values }] });
+    ann.ok(CREATE_ROWS, body).await?;
+
+    let copy = ann.ok("/v1/api/pages/page/copy/create", json!({ "id": base.0 })).await?;
+    be::eq!(copy.get("database"), Some(&json!(true)), "the copy of a database is one")?;
+    let copy_id = be::some!(copy.get("id").cloned(), "its id")?;
+    let read = ann.ok(ROWS, json!({ "database_id": copy_id })).await?;
+    let copied = be::some!(read.as_array().and_then(|rows| rows.first()), "its row: {read}")?;
+    be::eq!(copied.get("title"), Some(&json!("One")), "the row copied with it")?;
+    be::eq!(copied.get("values"), Some(&values), "with its values, read from the copy kept beside it: {copied}")?;
+
+    let limits = crate::page_copy::CopyLimits { pages: 200, bytes: 67_108_864, rows: 1 };
+    let journal = ann.state.rooms.journal();
+    let duplicate = crate::page_copy::CopyAs::duplicate(None);
+    let refused =
+        crate::page_copy::copy_page_within(pool, journal.as_ref(), ann.user, row, duplicate, limits).await.into_std();
+    let report = be::some!(refused.err(), "a row's copy in a database already full is refused")?;
+    let full = matches!(report.unwrap_ref::<pages::Error>(), Some(pages::Error::Full(id)) if *id == base);
+    be::sure!(full, "as full: {report}")?;
+    be::eq!(children(pool, base).await?, 1, "and nothing is copied")?;
+    Ok(())
+}
+
+/// The rows a session on a database's page hears of next; none when it stays quiet for five seconds.
+async fn next_rows(session: &mut collab::Session<journal::PgJournal<s3store::S3Store>>) -> Option<Vec<PageId>> {
+    let deadline = std::time::Duration::from_secs(5);
+    while let std::result::Result::Ok(Some(event)) = tokio::time::timeout(deadline, session.next()).await {
+        if let collab::Event::Rows(rows) = event {
+            return Some(rows.to_vec());
+        }
+    }
+    None
+}
+
+/// Those who have a database open hear of the rows that come, go or move, whatever brought them: a page made under it,
+/// rows made, a database made in it, a row moved to another database (both hear), trashed, restored, copied, its values
+/// set.
+///
+/// Mutations: an operation that tells nobody, the database a row left not told, the database told of a page made
+/// elsewhere, the word sent to the row's page instead of the database's.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_database_hears_of_the_rows_that_come_go_and_move() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-told").await?;
+    let first = ann.database(None).await?;
+    let second = ann.database(None).await?;
+    let mut one = ann.state.rooms.join(first, ann.user).await?;
+    let mut two = ann.state.rooms.join(second, ann.user).await?;
+    let id_of = |page: &Value| -> erris::Result<PageId> {
+        let text = be::some!(page.get("id").and_then(Value::as_str), "an id: {page}")?;
+        Ok(PageId(uuid::Uuid::parse_str(text)?))
+    };
+
+    let made = ann.ok("/v1/api/pages/page/create", json!({ "parent_id": first.0 })).await?;
+    let made = id_of(&made)?;
+    be::eq!(next_rows(&mut one).await, Some(vec![made]), "a page made in it")?;
+    let rows = ann.rows(first, 2).await?;
+    be::eq!(next_rows(&mut one).await, Some(rows.clone()), "rows made in it")?;
+    let inner = ann.database(Some(first)).await?;
+    be::eq!(next_rows(&mut one).await, Some(vec![inner]), "a database made in it")?;
+
+    let row = be::some!(rows.first().copied(), "a row")?;
+    ann.ok("/v1/api/pages/page/place/set", json!({ "id": row.0, "parent_id": second.0 })).await?;
+    be::eq!(next_rows(&mut one).await, Some(vec![row]), "the database a row left")?;
+    be::eq!(next_rows(&mut two).await, Some(vec![row]), "and the one it entered")?;
+    ann.ok(SET_VALUES, json!({ "id": row.0, "values": [{ "property_id": "p", "checked": true }] })).await?;
+    be::eq!(next_rows(&mut two).await, Some(vec![row]), "its values set")?;
+    let copy = ann.ok("/v1/api/pages/page/copy/create", json!({ "id": row.0 })).await?;
+    be::eq!(next_rows(&mut two).await, Some(vec![id_of(&copy)?]), "its copy made beside it")?;
+
+    ann.ok("/v1/api/pages/page/delete", json!({ "id": made.0 })).await?;
+    be::eq!(next_rows(&mut one).await, Some(vec![made]), "a row trashed")?;
+    ann.ok("/v1/api/pages/page/restore", json!({ "id": made.0 })).await?;
+    be::eq!(next_rows(&mut one).await, Some(vec![made]), "and restored")?;
+
+    ann.ok("/v1/api/pages/page/create", json!({})).await?;
+    be::eq!(next_rows(&mut one).await, None, "a page made elsewhere tells it nothing")?;
+    Ok(())
+}

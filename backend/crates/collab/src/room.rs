@@ -19,7 +19,8 @@
 //! - a comment on selected text takes the same edit lock and store path: its mark is computed under the lock, and
 //!   its thread rides to the journal with the edit ([`Rooms::comment_text`]);
 //! - a to-do ticked from the list of tasks takes the same edit lock and store path: whether its block stands, is a
-//!   to-do and its page is unlocked is read from the document under the lock ([`Rooms::set_checked`]);
+//!   to-do and its page is unlocked is read from the document under the lock ([`Rooms::set_checked`]); so do a row's
+//!   values set from a database's view ([`Rooms::set_values`]);
 //! - an update this room cannot apply cleanly (it errors, or leaves the document waiting for updates the journal
 //!   does not hold) was never stored, and an append that fails leaves storage unknown: both close the room for
 //!   everyone ([`Room::close`]), so the next join reloads the page from the journal — the one thing still trusted;
@@ -62,6 +63,7 @@ use crate::check::Check;
 use crate::header::Header;
 use crate::mark::{Marked, TextComment};
 use crate::template::Fill;
+use crate::values::SetValues;
 use erris::tracked::TrackedResult;
 use erris::{Report, WrapReport};
 use model::id::{PageId, ThreadId, UserId};
@@ -220,6 +222,20 @@ pub enum Checked {
     Gone,
     /// The page is locked (D-039): nothing stored, nobody told.
     Locked,
+}
+
+/// How [`Rooms::set_values`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum ValuesSet {
+    /// The values were stored as one edit and sent to everyone on the page.
+    Written,
+    /// Every one already read so: nothing stored, nobody told.
+    Unchanged,
+    /// The page is locked (D-039): nothing stored, nobody told.
+    Locked,
+    /// The edit would pass the limit on one edit: nothing stored, nobody told.
+    TooLarge { limit: usize },
 }
 
 /// How [`Rooms::fill_template`] ended.
@@ -382,6 +398,31 @@ impl<J: Journal> Rooms<J> {
             // Storage unknown: as for an edit, the room closed and the report names why.
             Err(Refusal::NotStored(report)) => TrackedResult::Err(report),
             Err(refusal) => TrackedResult::Err(erris::report!("page {page}: the tick was refused: {refusal}")),
+        }
+    }
+
+    /// Sets the values of the row `page` (D-052), each property to its value or cleared (`None`), as one edit
+    /// authored by `user`, exactly as [`Rooms::set_checked`] writes a tick: the page's room — loaded for this when
+    /// nobody has the page open — reads, under its edit lock and from the document it holds at that instant, which
+    /// values already read so and whether the page is locked, stores the edit through [`Journal::append`] with the copy
+    /// of the values, and sends it to everyone on the page; those who have its database open hear of the row. The
+    /// client's limit on one edit applies. A failure to store closes the room, as for an edit.
+    pub async fn set_values(
+        &self,
+        page: PageId,
+        user: UserId,
+        values: Vec<(String, Option<model::values::Value>)>,
+    ) -> erris::Result<ValuesSet> {
+        let session = self.join(page, user).await?;
+        let set = session.set_values(values).await;
+        drop(session);
+        match set {
+            Ok(outcome) => TrackedResult::Ok(outcome),
+            // Storage unknown: as for an edit, the room closed and the report names why.
+            Err(Refusal::NotStored(report)) => TrackedResult::Err(report),
+            // The bytes are the client's, so the client's limit refused them: nothing stored, the room goes on.
+            Err(Refusal::TooLarge { limit }) => TrackedResult::Ok(ValuesSet::TooLarge { limit }),
+            Err(refusal) => TrackedResult::Err(erris::report!("page {page}: the values were refused: {refusal}")),
         }
     }
 
@@ -1062,6 +1103,61 @@ impl<J: Journal> Room<J> {
                 }
                 self.apply_and_store(conn, user, update, Filed::default(), &mut unfinished).await?;
                 Ok(Checked::Written)
+            }
+        }
+    }
+
+    /// The whole life of one setting of a row's values, in its own task, as [`Room::store_check`] runs a tick: which
+    /// values already read so and the page's lock are read from the document under the same edit lock, and the edit
+    /// rides the one store path under the client's limit, its copy of the values with it. Values already standing, a
+    /// page that is locked and an edit that cannot be computed store nothing, tell nobody, and leave the document
+    /// untouched and the room open.
+    async fn store_values(
+        self: Arc<Self>,
+        conn: ConnId,
+        user: UserId,
+        mine: Arc<AtomicBool>,
+        values: Vec<(String, Option<model::values::Value>)>,
+    ) -> Result<ValuesSet, Refusal> {
+        let _edit = self.edit_lock.lock().await;
+        // Enough may have happened while the lock was waited for: this session closed, or the room with it.
+        let live = self.live(&mine);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
+        // The page as the room holds it at this instant — the very document the edit will apply to.
+        let current = {
+            let doc = self.doc.lock();
+            let txn = doc.transact();
+            txn.encode_state_as_update_v1(&StateVector::default())
+        };
+        let set = crate::values::values_update(&current, &values);
+        match set {
+            TrackedResult::Err(report) => {
+                unfinished.armed = false;
+                tracing::error!(page = %self.page, error = %report, "values could not be computed; nothing was stored");
+                Err(Refusal::Malformed)
+            }
+            TrackedResult::Ok(SetValues::Unchanged) => {
+                unfinished.armed = false;
+                Ok(ValuesSet::Unchanged)
+            }
+            TrackedResult::Ok(SetValues::Locked) => {
+                unfinished.armed = false;
+                Ok(ValuesSet::Locked)
+            }
+            TrackedResult::Ok(SetValues::Edit(update)) => {
+                // The client's limit, as for every write the server makes for a member; bound to a local, as the
+                // crate's rule.
+                let limit = self.limits.max_update_bytes;
+                let past = update.len() > limit;
+                if past {
+                    unfinished.armed = false;
+                    return Err(Refusal::TooLarge { limit });
+                }
+                self.apply_and_store(conn, user, update, Filed::default(), &mut unfinished).await?;
+                Ok(ValuesSet::Written)
             }
         }
     }
@@ -1876,6 +1972,31 @@ impl<J: Journal> Session<J> {
         let task = tokio::spawn(async move {
             let _inflight = inflight;
             task_room.store_check(conn, user, mine, block, done).await
+        });
+        let done = task.await;
+        match done {
+            Ok(answer) => answer,
+            // The task died mid-write and closed the room on its way, under the edit lock; or the runtime is
+            // going down and it never ran. Either way there is no answer to give but that nothing is known.
+            Err(_) => Err(Refusal::Closed),
+        }
+    }
+
+    /// Runs a setting of values in a task of its own, as [`Session::set_checked`] runs a tick: dropping this future
+    /// stops none of it.
+    async fn set_values(&self, values: Vec<(String, Option<model::values::Value>)>) -> Result<ValuesSet, Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let inflight = EditGuard::new(Arc::clone(&self.room));
+        let task_room = Arc::clone(&self.room);
+        let mine = Arc::clone(&self.closed);
+        let conn = self.conn;
+        let user = self.user;
+        let task = tokio::spawn(async move {
+            let _inflight = inflight;
+            task_room.store_values(conn, user, mine, values).await
         });
         let done = task.await;
         match done {

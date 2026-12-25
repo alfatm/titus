@@ -1,0 +1,266 @@
+"""
+Databases (D-052): a database is a page whose document holds its properties and views, and its rows are the pages
+right under it, each holding its values in its own document. The server keeps a copy of each row's values beside the
+page, written with the edit that changed them, so a database's rows are read in one request; filtering, sorting and
+grouping are the browser's (D-052). A row is a page like any other: it is moved, trashed, restored, copied and
+searched through `PagesService`, and opened as `/p/<id>`. A database holds at most 10 000 rows outside the trash; a
+page that would stand under one past that is refused as `database_full`, wherever it comes from, but a restore never is.
+"""
+type DatabasesService @service @version(n: 1) @auth(require: session) {
+    "A new database under `parentId` — at the top level when it is absent — after the sibling `afterId`, or first among the siblings when it is absent, as `PagesService.create` places a page: its title, icon, properties and views written as one first edit by the caller in the transaction that makes the page. Under a database it is a row of it. `id` is drawn by the caller, so that a request sent again after a lost answer makes nothing: a database of the caller's that already stands under that id is answered as it is. An id another member's page holds, or one of the caller's pages that is no database, is refused as `page_exists`, one of the caller's in the trash as `page_trashed`. Properties and views are checked against the stored shape: an id of 1 to 64 letters, digits, `_` or `-`, each once among its kind (`title` names the title column and is no property's), names of at most 200 characters (each run of control characters becomes one space), at most 100 properties, 500 options a property and 50 views; a format only on a number, options only on a select, a multi-select or a status, a group only on a status's option, a colour one of the editor's; a view's `group` naming a property given. Anything else is `database_invalid`. No view stands for a table over every property. All or nothing: a refusal leaves no page."
+    create(input: DatabaseCreateInput!): Page!
+        @mutation
+        @rpc(path: "/api/databases/database/create")
+        @throws(codes: ["not_found", "page_trashed", "page_exists", "title_too_long", "icon_invalid", "database_invalid", "database_full"])
+
+    "The rows of the database `databaseId` outside the trash, in their own order (their order among the database's pages), with the copies of their title, icon and values, read in one step. With `ids`, at most 500, only those of them that are such rows, in the same order. The rows of a database in the trash are answered too: it opens read-only. A page that is no database is `not_found`. A value is answered as the row's document holds it, whatever its property's type now reads; a value the stored shape does not allow is left out here and kept in the document."
+    rows(input: DatabaseRowsInput!): [DatabaseRow!]!
+        @query
+        @rpc(path: "/api/databases/rows")
+        @throws(codes: ["not_found", "limit_out_of_range"])
+
+    "1 to 200 new rows of the database `databaseId`, standing after its row `afterId`, or first when it is absent, in the order given, each with its title, icon and values written as its first edit by the caller; all in one transaction, or none. Ids are drawn by the caller: a row of the caller's already standing under its id in this database is answered as it is, so a request sent again makes nothing; an id another member's page holds, one of the caller's pages anywhere else, or an id named twice, is `page_exists`, one of the caller's rows in the trash `page_trashed`. Each title and icon is checked as `PagesService.createFilled` checks them, each value as `setValues` checks it. Rows that would bring the database past 10 000 outside the trash are refused whole as `database_full`. A database in the trash is `page_trashed`, a page that is no database `not_found`. Answers the rows asked, in order."
+    createRows(input: DatabaseRowsCreateInput!): [DatabaseRow!]!
+        @mutation
+        @rpc(path: "/api/databases/rows/create")
+        @throws(codes: ["not_found", "page_trashed", "page_exists", "title_too_long", "icon_invalid", "value_invalid", "database_full", "limit_out_of_range"])
+
+    "Set or clear values of the row `id`, as one edit by the caller that everyone on the row's page receives and that its history holds, as typing them in the row would. A value already so is not written; a call that changes nothing writes nothing and answers the row. A value with no field set, an empty text or list, or `checked: false` clears it. Each value is checked against the stored shape, and anything it does not allow is refused whole as `value_invalid`, naming the property and what is wrong: fields of two kinds, an `id` that is no property's id or is `title`, a property named twice, a text past 20 000 characters or holding a control character other than a line break or a tab, a number that is not finite, more than 100 options or people, an option or a member named twice, an option id that is no id, a date that is no wall clock (`2026-12-25` or `2026-12-25T09:30`) or a `dateEnd` without a `date`, more than 200 values, or an edit past the limit on one edit. Which properties the database holds is not checked: a value its property cannot read shows as empty and is kept (D-052). A page that is no row of a database is `not_found`; a row in the trash, or of a database there, `page_trashed`; a locked row `page_locked`."
+    setValues(input: RowValuesSetInput!): DatabaseRow!
+        @mutation
+        @rpc(path: "/api/databases/row/values/set")
+        @throws(codes: ["not_found", "page_trashed", "page_locked", "value_invalid"])
+}
+
+"""A row of a database, with the copies of what its document holds."""
+type DatabaseRow {
+    "The row's page id."
+    id: UUID!
+
+    "The tree's copy of its title; empty: untitled."
+    title: String!
+
+    "The tree's copy of its icon; absent: none."
+    icon: String
+
+    "Its key among the database's rows: the rows' own order, as `Page.position`."
+    position: String!
+
+    "The member who made it, by id."
+    createdBy: UUID!
+
+    "When it was made, `2026-12-17T08:00:00.123Z`."
+    createdAt: String!
+
+    "The member whose edit of it the search index last read, by id; its maker when none was."
+    editedBy: UUID!
+
+    "When that edit was made; when it was made, when none was."
+    editedAt: String!
+
+    "Its values by property, in the order of their ids."
+    values: [RowValue!]!
+}
+
+"""One value of a row: the fields of its kind set, every other absent."""
+type RowValue {
+    "The property it belongs to."
+    propertyId: String!
+
+    "A text, an address, an e-mail, a phone number."
+    text: String
+
+    "A number."
+    number: Float
+
+    "A ticked checkbox: always true; unticked is no value."
+    checked: Boolean
+
+    "The ids of the options chosen: one for a select or a status, any for a multi-select."
+    options: [String!]
+
+    "A date, `2026-12-25` or `2026-12-25T09:30`: a wall clock's words (D-044)."
+    date: String
+
+    "Where a range of dates ends, in the same form."
+    dateEnd: String
+
+    "The members named, by id."
+    people: [UUID!]
+}
+
+"How to make a database."
+input DatabaseCreateInput {
+    "The new database's id, drawn by the caller."
+    id: UUID!
+    "The parent to hang it under; absent means the top level."
+    parentId: UUID
+    "The sibling to stand behind, a child of `parentId`; absent means first among the siblings."
+    afterId: UUID
+    "The title, at most 500 characters; each run of control characters becomes one space. Empty leaves it untitled."
+    title: String!
+    "The icon, as the editor stores one; absent or empty, none."
+    icon: String
+    "The properties, in order."
+    properties: [DatabasePropertyInput!]!
+    "The views, in order; none shows a table over every property."
+    views: [DatabaseViewInput!]!
+}
+
+"A property of a new database."
+input DatabasePropertyInput {
+    "Its id, drawn by the caller."
+    id: String!
+    "Its name; empty shows the type's."
+    name: String!
+    "Its type."
+    type: PropertyType!
+    "A number's format; absent: plain."
+    format: NumberFormat
+    "Its options, in order: a select's, a multi-select's or a status's."
+    options: [PropertyOptionInput!]
+}
+
+"An option of a new property."
+input PropertyOptionInput {
+    "Its id, drawn by the caller."
+    id: String!
+    "Its name."
+    name: String!
+    "A name of the editor's colours, without `_bg`; absent: the default."
+    color: String
+    "A status's group; absent: `todo`."
+    group: StatusGroup
+}
+
+"A view of a new database."
+input DatabaseViewInput {
+    "Its id, drawn by the caller."
+    id: String!
+    "Its name; empty shows the kind's."
+    name: String!
+    "How it shows the rows."
+    kind: ViewKind!
+    "The id of the property its rows are grouped by; absent: none, and a board groups by the first status, then select."
+    group: String
+}
+
+"Which rows to read."
+input DatabaseRowsInput {
+    "The database."
+    databaseId: UUID!
+    "Only these rows, at most 500; absent: every row."
+    ids: [UUID!]
+}
+
+"Rows to make."
+input DatabaseRowsCreateInput {
+    "The database."
+    databaseId: UUID!
+    "The row to stand behind; absent means first."
+    afterId: UUID
+    "The rows, 1 to 200, in order."
+    rows: [DatabaseRowInput!]!
+}
+
+"A row to make."
+input DatabaseRowInput {
+    "The row's id, drawn by the caller."
+    id: UUID!
+    "The title, at most 500 characters; each run of control characters becomes one space. Absent or empty leaves it untitled."
+    title: String
+    "The icon, as the editor stores one; absent or empty, none."
+    icon: String
+    "Its values; absent: none. A value that clears is no value."
+    values: [RowValueInput!]
+}
+
+"What to set of a row's values."
+input RowValuesSetInput {
+    "The row."
+    id: UUID!
+    "The values to set or clear, at most 200; a property not named stays as it is."
+    values: [RowValueInput!]!
+}
+
+"One value to set: the fields of one kind; none set clears it."
+input RowValueInput {
+    "The property, by id."
+    propertyId: String!
+    "A text, at most 20 000 characters; empty clears."
+    text: String
+    "A finite number."
+    number: Float
+    "True ticks the checkbox; false clears it."
+    checked: Boolean
+    "The ids of the options chosen, at most 100, each once; none clears."
+    options: [String!]
+    "A date, `2026-12-25` or `2026-12-25T09:30`."
+    date: String
+    "Where the range ends, in the same form; only with `date`."
+    dateEnd: String
+    "The members named, at most 100, each once; none clears."
+    people: [UUID!]
+}
+
+"""The type of a property."""
+enum PropertyType {
+    "A text."
+    text
+    "A number."
+    number
+    "A checkbox."
+    checkbox
+    "One option."
+    select
+    "Any options."
+    multi_select
+    "One option, each in a group: to do, doing, done."
+    status
+    "A date, or a range of dates."
+    date
+    "Members."
+    person
+    "An address."
+    url
+    "An e-mail."
+    email
+    "A phone number."
+    phone
+    "When the row was made: its own fact, never written."
+    created_at
+    "Who made the row: its own fact, never written."
+    created_by
+    "When the row was last edited: its own fact, never written."
+    edited_at
+    "Who edited the row last: its own fact, never written."
+    edited_by
+}
+
+"""How a number is shown."""
+enum NumberFormat {
+    "Thousands apart: `1,234.5`."
+    comma
+    "As a percent: `0.5` is `50%`."
+    percent
+}
+
+"""The group of a status's option."""
+enum StatusGroup {
+    "Not started."
+    todo
+    "In progress."
+    doing
+    "Finished."
+    done
+}
+
+"""How a view shows the rows."""
+enum ViewKind {
+    "A table."
+    table
+    "A board of columns, one a group."
+    board
+    "A list."
+    list
+}

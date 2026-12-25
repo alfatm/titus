@@ -121,3 +121,158 @@ async fn places_answers_where_each_page_stands() -> erris::Result<()> {
     be::sure!(matches!(report.unwrap_ref::<Error>(), Some(Error::TooMany(101))), "as too many")?;
     Ok(())
 }
+
+/// Whether `outcome` failed with the pages error `want` names.
+fn refused_as<T>(outcome: erris::Result<T>, want: impl Fn(&Error) -> bool) -> bool {
+    match outcome.into_std() {
+        std::result::Result::Ok(_) => false,
+        std::result::Result::Err(report) => report.unwrap_ref::<Error>().is_some_and(want),
+    }
+}
+
+/// The ids of the pages right under `parent`, the trashed among them, by position.
+async fn children(pool: &PgPool, parent: PageId) -> erris::Result<Vec<PageId>> {
+    let ids: Vec<uuid::Uuid> = sqlx::query_scalar("SELECT id FROM pages WHERE parent_id = $1 ORDER BY position")
+        .bind(parent.0)
+        .fetch_all(pool)
+        .await?;
+    Ok(ids.into_iter().map(PageId).collect())
+}
+
+/// A database holds as many rows outside the trash as it may, and no page comes to stand under it past that: made,
+/// moved in, made with its content, copied beside a row, made as rows; a row in the trash does not count, a row moved
+/// within it takes no new place, rows already standing ask no room, and a restore brings a row back past the limit.
+///
+/// Mutations: the trashed counted, the limit off by one, the count left out of one of the ways in, a move within the
+/// database refused, a request sent again refused for the rows it already made, a restore refused.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_limit_holds_where_a_page_comes_to_stand_and_never_at_a_restore() -> erris::Result<()> {
+    use crate::copy::{TopAt, place_copies};
+    use crate::databases::place_rows;
+    use crate::filled::{Drawn, place_drawn};
+
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let base = pages::create(pool, ann, None, None).await?.id;
+    make_database(pool, base).await?;
+    let limit = 2;
+    let full = |id: PageId| move |error: &Error| matches!(error, Error::Full(full) if *full == id);
+
+    let first = pages::create_within(pool, ann, Some(base), None, limit).await?.id;
+    let second = pages::create_within(pool, ann, Some(base), Some(first), limit).await?.id;
+    let third = pages::create_within(pool, ann, Some(base), None, limit).await;
+    be::sure!(refused_as(third, full(base)), "a third row is refused")?;
+
+    pages::trash(pool, second, ann).await?;
+    let again = pages::create_within(pool, ann, Some(base), None, limit).await?.id;
+    pages::restore(pool, second).await?;
+    be::eq!(children(pool, base).await?.len(), 3, "a restore brings a row back past the limit")?;
+
+    let moved = pages::move_within(pool, first, Some(base), Some(again), limit).await?;
+    be::eq!(moved, Some(base), "a row moves within its full database, and says where it stood")?;
+    let outside = pages::create(pool, ann, None, None).await?.id;
+    let moved_in = pages::move_within(pool, outside, Some(base), None, limit).await;
+    be::sure!(refused_as(moved_in, full(base)), "a page moved in is refused")?;
+
+    let mut tx = pool.begin().await?;
+    let drawn =
+        place_drawn(&mut tx, ann, PageId::generate(), Some(base), None, Drawn { database: false, rows_max: limit });
+    be::sure!(refused_as(drawn.await, full(base)), "a page made with its content is refused")?;
+    drop(tx);
+    let mut tx = pool.begin().await?;
+    let copied = place_copies(&mut tx, ann, first, PageId::generate(), TopAt::Beside, &[], limit);
+    be::sure!(refused_as(copied.await, full(base)), "a row's copy beside it is refused")?;
+    drop(tx);
+    let mut tx = pool.begin().await?;
+    let fresh = [PageId::generate()];
+    let rows = place_rows(&mut tx, ann, base, None, &fresh, limit);
+    be::sure!(refused_as(rows.await, full(base)), "a row made as a row is refused")?;
+    drop(tx);
+    let mut tx = pool.begin().await?;
+    let standing = place_rows(&mut tx, ann, base, None, &[first, again], limit).await?;
+    be::eq!(standing, Vec::<PageId>::new(), "rows already standing ask no room")?;
+    drop(tx);
+    be::eq!(children(pool, base).await?.len(), 3, "and nothing refused was written")?;
+    Ok(())
+}
+
+/// Rows are placed under their database once, in the order given, between the row named and the one after it; a
+/// request sent again places nothing; an id another member holds, one of the caller's elsewhere or in the trash, a page
+/// that is no database each refuse by name. `rows` answers the rows outside the trash in their order, those asked by
+/// id, and refuses more than 500 ids.
+///
+/// Mutations: the keys drawn all between the same two rows (the order lost), the next row ignored, a row standing
+/// placed again, the maker or the parent of a standing id unread, a trashed row answered by `rows` or the order of
+/// `rows` lost, the ids unread, the limit of ids off by one.
+#[tokio::test]
+#[ignore = "database"]
+async fn rows_are_placed_once_in_order_and_read_back_in_theirs() -> erris::Result<()> {
+    use crate::databases::{ROWS_MAX, place_rows, rows};
+
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let bob = member(pool, "Bob").await?;
+    let base = pages::create(pool, ann, None, None).await?.id;
+    make_database(pool, base).await?;
+    let x = pages::create(pool, ann, Some(base), None).await?.id;
+    let y = pages::create(pool, ann, Some(base), Some(x)).await?.id;
+
+    let made: Vec<PageId> = (0..3).map(|_| PageId::generate()).collect();
+    let mut tx = pool.begin().await?;
+    let placed = place_rows(&mut tx, ann, base, Some(x), &made, ROWS_MAX).await?;
+    tx.commit().await?;
+    be::eq!(placed, made.clone(), "every fresh row is placed")?;
+    let mut want = vec![x];
+    want.extend(made.iter().copied());
+    want.push(y);
+    be::eq!(children(pool, base).await?, want.clone(), "in the order given, between the row named and the next")?;
+
+    let mut tx = pool.begin().await?;
+    let again = place_rows(&mut tx, ann, base, Some(x), &made, ROWS_MAX).await?;
+    tx.commit().await?;
+    be::eq!(again, Vec::<PageId>::new(), "sent again, nothing is placed")?;
+    be::eq!(children(pool, base).await?, want.clone(), "and the rows stand as they stood")?;
+
+    let theirs = pages::create(pool, bob, None, None).await?.id;
+    let elsewhere = pages::create(pool, ann, None, None).await?.id;
+    let binned = pages::create(pool, ann, Some(base), None).await?.id;
+    pages::trash(pool, binned, ann).await?;
+    let cases: [(PageId, PageId, &str); 4] = [
+        (base, theirs, "an id another member holds"),
+        (base, elsewhere, "an id of the caller's elsewhere"),
+        (base, binned, "a row of the caller's in the trash"),
+        (x, PageId::generate(), "a parent that is no database"),
+    ];
+    for (parent, id, what) in cases {
+        let mut tx = pool.begin().await?;
+        let fresh = PageId::generate();
+        let refused = place_rows(&mut tx, ann, parent, None, &[fresh, id], ROWS_MAX).await;
+        let named = refused_as(refused, |error| {
+            matches!(
+                (error, what),
+                (Error::Taken(_), "an id another member holds")
+                    | (Error::Elsewhere(_), "an id of the caller's elsewhere")
+                    | (Error::Trashed(_), "a row of the caller's in the trash")
+                    | (Error::NotADatabase(_), "a parent that is no database")
+            )
+        });
+        be::sure!(named, "{what} is refused by name")?;
+    }
+
+    let read: Vec<PageId> = rows(pool, base, None).await?.iter().map(|row| row.id).collect();
+    be::eq!(read, want, "`rows` answers the rows outside the trash, in their order")?;
+    let asked = [y, binned, PageId::generate(), x];
+    let read: Vec<PageId> = rows(pool, base, Some(&asked)).await?.iter().map(|row| row.id).collect();
+    be::eq!(read, vec![x, y], "only the rows asked that are such rows, in their order")?;
+    let five_hundred: Vec<PageId> = std::iter::repeat_n(x, 500).collect();
+    be::eq!(rows(pool, base, Some(&five_hundred)).await?.len(), 1, "500 ids are read")?;
+    let more: Vec<PageId> = std::iter::repeat_n(x, 501).collect();
+    let refused = rows(pool, base, Some(&more)).await;
+    be::sure!(refused_as(refused, |error| matches!(error, Error::TooManyRows(501))), "501 are refused")?;
+    let refused = rows(pool, x, None).await;
+    be::sure!(refused_as(refused, |error| matches!(error, Error::NotADatabase(_))), "a page that is no database")?;
+    Ok(())
+}

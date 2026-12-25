@@ -59,7 +59,8 @@ pub(crate) async fn fill_page(pool: &PgPool, by: UserId, fill: &Fill<'_>, max_ed
 
     // The row and the first edit in one transaction: any `?` before the commit drops `tx`, which rolls back.
     let mut tx = pool.begin().await?;
-    let placed = pages::filled::place_drawn(&mut tx, by, fill.id, fill.parent, fill.after).await?;
+    let drawn = pages::filled::Drawn::PAGE;
+    let placed = pages::filled::place_drawn(&mut tx, by, fill.id, fill.parent, fill.after, drawn).await?;
     if placed == Placed::Standing {
         return Ok(fill.id);
     }
