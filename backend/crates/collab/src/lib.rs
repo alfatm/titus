@@ -16,8 +16,9 @@
 //! one edit that makes a page's document read as it read after an earlier edit (D-020); the room calls it.
 //! [`state_at`] replays the journal's stored updates into the read-only page a version opens. A restore
 //! ([`Rooms::restore`]) is computed and stored by the page's room like an edit. The room also writes the blocks
-//! a member moves into its page ([`Rooms::append`]), as one edit by that member. [`copy_update`] writes the
-//! document of a page's copy (D-030).
+//! a member moves into its page ([`Rooms::append`]), as one edit by that member, and marks the text a comment on
+//! selected text hangs on, storing its thread with that edit ([`Rooms::comment_text`], D-035). [`copy_update`]
+//! writes the document of a page's copy (D-030).
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
@@ -30,6 +31,9 @@ mod copy_tests;
 mod header;
 #[cfg(test)]
 mod header_tests;
+mod mark;
+#[cfg(test)]
+mod mark_tests;
 mod replay;
 #[cfg(test)]
 mod replay_tests;
@@ -50,7 +54,8 @@ mod wire_tests;
 pub use append::{Append, AppendEdit, Field, NewBlock, NewCell, NewColumn, NewRow, NewTable, append_update};
 pub use copy::{Copied, CopySpec, FreshIds, copy_update, fresh_block_ids};
 pub use header::{Header, header_update};
+pub use mark::TextComment;
 pub use replay::state_at;
 pub use revert::revert_update;
-pub use room::{Appended, ConnId, Event, Limits, Refusal, Restored, Rooms, Session, SyncReply};
+pub use room::{Appended, Commented, ConnId, Event, Limits, Refusal, Restored, Rooms, Session, SyncReply};
 pub use wire::{ClientFrame, ServerFrame, WireError};

@@ -9,7 +9,7 @@
 use erris::WrapReport;
 use erris::tracked::TrackedResult;
 use model::id::{PageId, UserId};
-use model::journal::{EditMeta, Forward, Journal};
+use model::journal::{EditMeta, Forward, Journal, NewThread};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -19,11 +19,13 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 /// One stored append, as the room gave it.
 struct Appended {
     page: PageId,
+    author: UserId,
     update: Vec<u8>,
     title: Option<String>,
     icon: Option<Option<String>>,
     restored_from: Option<i64>,
     forwards: Vec<Forward>,
+    comment: Option<NewThread>,
 }
 
 /// What the journal holds: the page contents by page, the log of `append` calls, and per-page counts of the
@@ -95,6 +97,19 @@ impl TestJournal {
     pub(crate) fn forwards(&self, page: PageId) -> Vec<Vec<Forward>> {
         let store = self.store.lock();
         store.appends.iter().filter(|at| at.page == page).map(|at| at.forwards.clone()).collect()
+    }
+
+    /// The threads the page's appends opened, one entry per append, oldest first: `None` for an edit that marks no
+    /// comment's text.
+    pub(crate) fn comments(&self, page: PageId) -> Vec<Option<NewThread>> {
+        let store = self.store.lock();
+        store.appends.iter().filter(|at| at.page == page).map(|at| at.comment.clone()).collect()
+    }
+
+    /// The authors of the page's appends, oldest first.
+    pub(crate) fn authors(&self, page: PageId) -> Vec<UserId> {
+        let store = self.store.lock();
+        store.appends.iter().filter(|at| at.page == page).map(|at| at.author).collect()
     }
 
     /// How many appends stored, on any page.
@@ -178,7 +193,7 @@ impl Journal for TestJournal {
         TrackedResult::Ok(through)
     }
 
-    async fn append(&self, page: PageId, _author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
+    async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         {
             let mut store = self.store.lock();
             let count = store.arrived.entry(page).or_default();
@@ -195,11 +210,13 @@ impl Journal for TestJournal {
         store.pages.entry(page).or_default().push(update.to_vec());
         store.appends.push(Appended {
             page,
+            author,
             update: update.to_vec(),
             title: meta.title.map(str::to_owned),
             icon: meta.icon.map(|icon| icon.map(str::to_owned)),
             restored_from: meta.restored_from,
             forwards: meta.forwards.to_vec(),
+            comment: meta.comment.cloned(),
         });
         TrackedResult::Ok(())
     }

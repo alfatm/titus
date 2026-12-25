@@ -882,3 +882,11 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/comment-marks.browser.test.ts › Enter in the middle of a mark leaves both halves marked, and Backspace joins them: drop the mark from either half of a split.
 - frontend/src/lib/editor/comment-marks.browser.test.ts › formatting across a mark's edge keeps it: make the colour's removal unwrap every span the range touches, or rebuild a `code` or link without its children's spans.
 - frontend/src/lib/editor/comment-marks.browser.test.ts › one Ctrl+Z after a comment takes back the typing, not the mark: track a remote origin in the page's undo.
+- backend/crates/collab/src/mark_tests.rs › the_selected_text_is_wrapped_run_by_run: count offsets in bytes or `char`s; apply the insertions first to last; wrap a chip inside; cut an entity.
+- backend/crates/collab/src/mark_tests.rs › a_quote_is_folded_and_cut: keep a control character (U+0000) in the quote; drop the cut at 120 characters; fold no whitespace run.
+- backend/crates/collab/src/mark_tests.rs › the_mark_only_inserts: write the mark as a cut and an insert of the whole text.
+- backend/crates/collab/src/mark_tests.rs › a_cell_is_marked_and_what_is_gone_is_told_apart: skip the `deleted` read on a block, row or column; mark a code block or a caption; mark a text holding an embed.
+- backend/crates/collab/src/mark_tests.rs › the_room_stores_the_mark_with_its_thread: leave `comment` out of `EditMeta`; fan the edit out to nobody but the server's session.
+- backend/crates/collab/src/mark_tests.rs › a_refused_comment_leaves_the_room_open: leave `CloseUnlessFinished` armed on `Gone`, `TextChanged` or past the limit; drop the limit.
+- backend/crates/collab/src/mark_tests.rs › a_comment_waits_for_the_edit_ahead_of_it: read the document's state before taking the edit lock.
+- backend/crates/collab/src/mark_tests.rs › a_comment_the_journal_did_not_store_closes_the_room: keep the room open after a failed append.
