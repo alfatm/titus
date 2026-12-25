@@ -15,7 +15,7 @@ import type { Group } from '../../group';
 import { observeDatabase, readDatabase } from '../../read';
 import type { Database, Field, Row, Value, View } from '../../types';
 import DatabaseList from '../DatabaseList.svelte';
-import { dragTo, frames, makeDatabase, makeRow, placed, pointer, words } from '../table/table-harness';
+import { dragTo, frames, makeDatabase, makeRow, placed, plainClick, pointer, words } from '../table/table-harness';
 
 interface Options {
 	rows?: (ids: ReturnType<typeof makeDatabase>['ids'] & { due: string; site: string }) => Row[];
@@ -193,6 +193,13 @@ describe('the lines', () => {
 		more.click();
 		expect(t.seen.menus).toEqual(['r1']);
 		expect(t.seen.opened).toEqual(['r1']);
+	});
+
+	it('open their row once by a screen reader’s click, which no pointer made', () => {
+		// Mutation caught: a line opened by the pointer's press alone, or twice by a pointer's press and its click.
+		const t = mountList();
+		plainClick(lineOf(t.box, 'r2'));
+		expect(t.seen.opened).toEqual(['r2']);
 	});
 
 	it('say *No rows yet* apart from *No rows match*, with *New* at the end; in the trash no *New*, a press still opens', async () => {

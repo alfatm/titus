@@ -275,8 +275,9 @@
 	}
 
 	function cardClick(event: MouseEvent, row: Row, from: string): void {
-		// Without a drag (in the trash) a press opens the card; a value's link answers its own.
-		if (!readonly || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
+		// Without a drag (in the trash), or by a screen reader's own click, which no pointer made (`detail` 0), it opens
+		// the card; a value's link answers its own.
+		if ((!readonly && event.detail !== 0) || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
 		active = cardKey(from, row.id);
 		onopen(row.id);
 	}

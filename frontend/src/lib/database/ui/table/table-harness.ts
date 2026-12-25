@@ -230,6 +230,11 @@ export function cellInput(): HTMLInputElement | HTMLTextAreaElement | null {
 	return document.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-cell-input] :is(input, textarea)');
 }
 
+/** A click no pointer made, as a screen reader sends it: no press before it, `detail` 0. */
+export function plainClick(el: HTMLElement): void {
+	el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }));
+}
+
 /** Wait `n` frames of the browser. */
 export async function frames(n = 2): Promise<void> {
 	for (let i = 0; i < n; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 
 import '../../../../app.css';
-import { dragTo, dropTables, frames, makeRow, mountTable, pointer } from './table-harness';
+import { dragTo, dropTables, frames, makeRow, mountTable, plainClick, pointer } from './table-harness';
 
 vi.mock('#lib/ui/toast.svelte', () => ({ toast: vi.fn() }));
 
@@ -218,6 +218,14 @@ describe('a column', () => {
 		await dragTo(header(t.box, 'title'), cost.right - 5, cost.top + 10)();
 		expect(props(t.box).slice(0, 2)).toEqual([t.base.ids.cost, 'title']);
 		await userEvent.click(header(t.box, t.base.ids.done));
+		await expect.poll(() => document.querySelector('[data-property-menu]')).not.toBeNull();
+	});
+
+	it('opens the property’s menu by a screen reader’s click, which no pointer made', async () => {
+		// Mutation caught: the menu opened by the pointer's press alone.
+		const t = mountTable({ rows: three() });
+		await tick();
+		plainClick(header(t.box, t.base.ids.done));
 		await expect.poll(() => document.querySelector('[data-property-menu]')).not.toBeNull();
 	});
 

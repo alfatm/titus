@@ -835,8 +835,9 @@
 		const pos = posOf(cell);
 		if (pos === null) return;
 		if (pos.line < 0) {
-			// A header that moves opens its menu on its press without a drag (`headerDown`).
-			if (columnsMove && columns[pos.col] !== undefined) return;
+			// A header that moves opens its menu on its press without a drag (`headerDown`); a screen reader's own click,
+			// which no pointer made (`detail` 0), opens it here.
+			if (columnsMove && event.detail !== 0 && columns[pos.col] !== undefined) return;
 			if (Date.now() - resizedAt > 300) openHeader(pos.col, cell);
 			return;
 		}

@@ -16,6 +16,7 @@ import { applySorts, byPosition } from '../../sort';
 import type { Database, Property, Row, Value, View } from '../../types';
 import DatabaseBoard, { focusCard } from '../DatabaseBoard.svelte';
 import { wordsOf } from '../labels';
+import { plainClick } from '../table/table-harness';
 
 const words = wordsOf([], new Date(2026, 11, 25, 12), 'en');
 
@@ -290,6 +291,13 @@ describe('the board', () => {
 		expect(calls.open).toEqual(['a']);
 		expect(document.querySelector('[data-drag-ghost]')).toBeNull();
 		dragTo(card(root, 'o1', 'b'), ...spot(root, 'o3', null, 'top'))();
+		expect(calls.open).toEqual(['a']);
+	});
+
+	// Mutation: a card opened by the pointer's press alone.
+	it('opens a card once by a screen reader’s click, which no pointer made', () => {
+		const { root, calls } = makeBoard();
+		plainClick(card(root, 'o1', 'a'));
 		expect(calls.open).toEqual(['a']);
 	});
 

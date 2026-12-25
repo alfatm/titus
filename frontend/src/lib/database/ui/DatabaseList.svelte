@@ -262,10 +262,10 @@
 		if (own === null) item.focus({ preventScroll: true });
 	}
 
-	/** A click on row line `line`: it opens where nothing drags it (a drag's own press opens it otherwise); a value's
-	 * link and a button answer their own. */
+	/** A click on row line `line`: it opens where nothing drags it (a drag's own press opens it otherwise), and by a
+	 * screen reader's own click, which no pointer made (`detail` 0); a value's link and a button answer their own. */
 	function lineClick(event: MouseEvent, line: Line & { kind: 'row' }): void {
-		if (movable || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
+		if ((movable && event.detail !== 0) || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
 		onopen(line.row.id);
 	}
 
