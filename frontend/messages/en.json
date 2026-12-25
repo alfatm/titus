@@ -51,6 +51,7 @@
 	"shortcuts_duplicate": "Duplicate block",
 	"shortcuts_comment": "Comment on a block or the selected text",
 	"shortcuts_check": "Check to-do / toggle",
+	"shortcuts_table_menu": "Row and column menu of a table cell",
 	"shortcuts_inline_code": "Inline code",
 	"shortcuts_strike": "Strikethrough",
 	"shortcuts_highlight": "Highlight",

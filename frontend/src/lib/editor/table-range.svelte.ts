@@ -8,6 +8,7 @@
 import { Eraser, Palette } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
+import { isSection } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 import { menuKeydown, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 import { colorEntries } from './color';
@@ -16,7 +17,7 @@ import type { Restore } from './model/undo';
 import { cellKey } from './table-cell';
 import type { CellHost } from './table-cell';
 import type { CellCtx } from './table-keys';
-import { optionEntries, paintCells } from './table-menu';
+import { cellMenu, optionEntries, paintCells } from './table-menu';
 
 /** A cell by its row's and column's ids. */
 export type CellId = readonly [row: string, col: string];
@@ -115,8 +116,29 @@ function cellNear(grid: TableView, r: number, c: number, dr: number, dc: number)
 	return [grid.rows[row].id, grid.cols[col].id];
 }
 
+/** Whether `event` asks for a menu from the keyboard: the ContextMenu key, or Shift+F10. */
+export function isMenuKey(event: KeyboardEvent): boolean {
+	if (event.ctrlKey || event.metaKey || event.altKey) return false;
+	return (event.key === 'ContextMenu' && !event.shiftKey) || (event.key === 'F10' && event.shiftKey);
+}
+
+/** `entries` made fit for a keyboard menu, whose keys run a row's `action` only: a row with a submenu opens it as a
+ * keyboard menu of its own at the same place, as the range menu's Cell colour does. */
+export function keyboardEntries(entries: MenuEntry[]): MenuEntry[] {
+	return entries.map((entry) => {
+		if (isSection(entry) || entry.submenu === undefined) return entry;
+		const { submenu, ...row } = entry;
+		return {
+			...row,
+			action: () => openMenu(menuState.anchor ?? { x: 0, y: 0 }, keyboardEntries(submenu), { keyboard: true })
+		};
+	});
+}
+
 /** The keys on the table's sink while its range stands (offidia's `tselKeydown`); true when handled (and
- * prevented). An open keyboard menu (`menuKeydown`) takes its keys first. */
+ * prevented). An open keyboard menu (`menuKeydown`) takes its keys first. The ContextMenu key and Shift+F10 open, as
+ * a keyboard menu under the focus cell, the menu a right-click on the range opens: the range's over two cells or
+ * more, the cell's over one; the focus stays on the sink, so Escape gives the range back. */
 export function rangeKeydown(host: RangeHost, sink: HTMLElement, event: KeyboardEvent): boolean {
 	if (event.isComposing || event.keyCode === 229) return false;
 	const menuKey = menuKeydown(event);
@@ -132,6 +154,16 @@ export function rangeKeydown(host: RangeHost, sink: HTMLElement, event: Keyboard
 	const mod = event.ctrlKey || event.metaKey;
 	const k = event.key.toLowerCase();
 	if (mod && !event.altKey && (k === 'c' || k === 'x' || k === 'v')) return false; // the clipboard events
+	if (isMenuKey(event)) {
+		event.preventDefault();
+		const at = nav.el(cellKey(id, focus[0], focus[1]))?.closest<HTMLElement>('th,td') ?? sink;
+		const many = (box.r1 - box.r0 + 1) * (box.c1 - box.c0 + 1) >= 2;
+		const entries = many
+			? rangeMenu(host, grid, box)
+			: cellMenu({ host, before: focusCaret(id, focus) }, focus[0], focus[1]);
+		openMenu(at, keyboardEntries(entries), { keyboard: true });
+		return true;
+	}
 	if (mod && !event.altKey && k === 'a') {
 		event.preventDefault();
 		const last = grid.rows.length - 1;

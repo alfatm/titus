@@ -4,11 +4,14 @@
 	editable is the snippet `Block.svelte` hands in, so a cell's text wears the block text's styles. The `+` bars
 	right, below and in the corner add a column, a row, or both on a click, and add or remove several on a drag. The
 	row and column handles beside the hovered or focused cell open their menus on a click and move their row or column
-	on a drag, a right-click opens a cell's menu (`table-menu.ts`); the line on a column's right border resizes it on a
-	drag and fits it to its content on a double-click (the drags: `table-drag.ts`); a change from elsewhere keeps the
-	caret in its cell (`table-focus.ts`). A range of cells (`table-range.svelte.ts`) is painted here and its keys taken
-	by the table's sink, with its copy, cut and paste (`table-clip.ts`); a right-click inside a range of two cells or more
-	opens the range's menu. Read-only: no bars, no handles, no border line, no menus, no range; with `diff` (the history's
+	on a drag, a right-click opens a cell's menu (`table-menu.ts`), and so do the ContextMenu key and Shift+F10 in a
+	cell, as a keyboard menu; the line on a column's right border resizes it on a drag and fits it to its content on a
+	double-click (the drags: `table-drag.ts`). The handles and the line follow their cell when the table scrolls
+	sideways, grows or changes, and stand only over the table's visible part. A change from elsewhere keeps the caret in
+	its cell (`table-focus.ts`); one that puts a range down leaves the caret in the range's focus cell, or its
+	neighbour. A range of cells (`table-range.svelte.ts`) is painted here and its keys taken by the table's sink, with
+	its copy, cut and paste (`table-clip.ts`); a right-click inside a range of two cells or more opens the range's
+	menu. Read-only: no bars, no handles, no border line, no menus, no range; with `diff` (the history's
 	preview) the rows and columns a version added (`r-add`, `c-add`) or removed (`r-del`, `c-del`) and the cells it changed
 	(`c-chg`) are marked.
 -->
@@ -34,10 +37,13 @@
 	import { clipGrid, putGrid, writeRange } from './table-clip';
 	import { barDown, drag, fitCol, handleDown, resizeDown } from './table-drag';
 	import { holdCaret, restoreCaret } from './table-focus';
+	import type { HeldCaret } from './table-focus';
 	import { cellMenu, colMenu, rowMenu } from './table-menu';
 	import {
 		clearBox,
 		clearRange,
+		isMenuKey,
+		keyboardEntries,
 		range as cellRange,
 		rangeBox,
 		rangeKeydown,
@@ -80,9 +86,18 @@
 		const held = holdCaret(id);
 		syncCells(host);
 		if (held !== null) void tick().then(() => restoreCaret(nav, model, id, held));
-		// a range whose anchor's or focus's row or column is gone goes with it
+		// a range whose anchor's or focus's row or column is gone goes with it; when it held the focus, the caret
+		// goes to its focus cell, or the neighbour standing in its place, so the next key acts in a cell
 		const fresh = model.block(id)?.table;
-		if (cellRange.id === id && (fresh === undefined || rangeBox(id, fresh) === null)) clearRange();
+		if (cellRange.id === id && (fresh === undefined || rangeBox(id, fresh) === null)) {
+			const back = document.activeElement === sinkEl ? heldFocus() : null;
+			clearRange();
+			if (back !== null) {
+				sinkEl?.blur();
+				void tick().then(() => restoreCaret(nav, model, id, back));
+			}
+		}
+		void tick().then(follow);
 	});
 	onDestroy(() => {
 		stopObserve();
@@ -92,6 +107,23 @@
 	/** The range standing on this table, over the grid drawn. */
 	const box = $derived(rangeBox(id, table));
 	let sinkEl: HTMLTextAreaElement | undefined = $state();
+
+	/** The range's focus cell as the DOM still draws it (read before the view re-renders), as `holdCaret` holds a
+	 * caret: its ids, its row and column index, and the end of its text. Null when it is not drawn. */
+	function heldFocus(): HeldCaret | null {
+		const focus = cellRange.focus;
+		const td = focus === null ? null : cellOf(focus[0], focus[1]);
+		const tr = td?.parentElement;
+		const body = tr?.parentElement;
+		if (focus === null || td == null || tr == null || body == null) return null;
+		return {
+			row: focus[0],
+			col: focus[1],
+			r: Array.prototype.indexOf.call(body.children, tr),
+			c: Array.prototype.indexOf.call(tr.children, td),
+			offset: (td.querySelector('[data-edit]')?.textContent ?? '').length
+		};
+	}
 
 	/** The sink takes no input of its own: every `beforeinput` but a composition's is prevented (as `PageEditor`'s). */
 	function onSinkBeforeInput(event: Event): void {
@@ -109,6 +141,12 @@
 
 	function onSinkKeydown(event: KeyboardEvent): void {
 		if (sinkEl !== undefined) rangeKeydown(host, sinkEl, event);
+	}
+
+	/** The off-screen sink is never under the pointer: a menu asked of it comes from the keyboard, whose keydown
+	 * (`rangeKeydown`) opened the range's menu already; the browser's own menu stays shut. */
+	function onSinkContextMenu(event: MouseEvent): void {
+		event.preventDefault();
 	}
 
 	/** The live grid and the range standing on it, or null when none stands on this table. */
@@ -168,12 +206,30 @@
 	}
 
 	let wrap: HTMLDivElement | undefined = $state();
+	let scrollEl: HTMLDivElement | undefined = $state();
 	let tableEl: HTMLTableElement | undefined = $state();
-	/** The cell the handles stand by — its row and column ids — and where they stand in the wrap, px. */
-	let hover = $state<{ row: string; col: string; rowTop: number; colLeft: number; top: number } | null>(null);
+	/** The cell the handles stand by — its row and column ids —, where they stand in the wrap, px, and whether each
+	 * stands over the table's visible part. */
+	let hover = $state<{
+		row: string;
+		col: string;
+		rowTop: number;
+		colLeft: number;
+		top: number;
+		rowShown: boolean;
+		colShown: boolean;
+	} | null>(null);
+
+	/** Whether `x`, `y` (viewport px) lie in the table's visible part: inside `.tbl-scroll`'s box, a pixel of slack. */
+	function inView(x: number | null, y: number | null): boolean {
+		if (scrollEl === undefined) return false;
+		const s = scrollEl.getBoundingClientRect();
+		return (x === null || (x >= s.left - 1 && x <= s.right + 1)) && (y === null || (y >= s.top - 1 && y <= s.bottom + 1));
+	}
 
 	/** offidia's `place` (block-table.js:72-78): the row handle at the left of the cell's row, centred on it, the
-	 * column handle above the table, centred on the cell's column and kept inside the wrap. */
+	 * column handle above the table, centred on the cell's column and kept inside the wrap; a handle whose centre the
+	 * table's scroll hides is not drawn. */
 	function place(td: HTMLTableCellElement): void {
 		const row = td.parentElement?.dataset.row;
 		const col = td.dataset.col;
@@ -186,9 +242,48 @@
 			col,
 			rowTop: q.top - w.top + q.height / 2 - 11,
 			colLeft: Math.max(0, Math.min(q.left - w.left + q.width / 2 - 14, w.width - 28)),
-			top: t.top - w.top - 7
+			top: t.top - w.top - 7,
+			rowShown: inView(null, q.top + q.height / 2),
+			colShown: inView(q.left + q.width / 2, null)
 		};
 	}
+
+	/** The drawn cell of row `row` and column `col`, or null. */
+	function cellOf(row: string, col: string): HTMLTableCellElement | null {
+		return (
+			tableEl?.querySelector<HTMLTableCellElement>(
+				`:scope > tbody > tr[data-row="${CSS.escape(row)}"] > [data-col="${CSS.escape(col)}"]`
+			) ?? null
+		);
+	}
+
+	/** The handles and the border line back beside their cell and column once the cells moved under them (a sideways
+	 * scroll, a row grown by typing, a change from elsewhere); gone with their row or column. Nothing during a drag,
+	 * which places them itself. */
+	function follow(): void {
+		if (drag.active || tableEl === undefined) return;
+		const at = hover;
+		if (at !== null) {
+			const td = cellOf(at.row, at.col);
+			if (td === null) hover = null;
+			else place(td);
+		}
+		const line = border;
+		if (line !== null) {
+			const q = firstCells().find((cell) => cell.dataset.col === line.col);
+			if (q === undefined) border = null;
+			else borderAt(line.col, q);
+		}
+	}
+
+	// A row growing as one types, or the table changing width, moves the cells without a pointer move.
+	$effect(() => {
+		const el = tableEl;
+		if (readonly || el === undefined) return;
+		const watch = new ResizeObserver(() => follow());
+		watch.observe(el);
+		return () => watch.disconnect();
+	});
 
 	/** The cell of this table `target` sits in, or null. */
 	function cellAt(target: EventTarget | null): HTMLTableCellElement | null {
@@ -221,13 +316,13 @@
 	/** The bar being dragged. */
 	let growing = $state<'row' | 'col' | 'both' | null>(null);
 
-	/** The border line on the right border of first-row cell `q`. */
+	/** The border line on the right border of first-row cell `q`; none while the table's scroll hides that border. */
 	function borderAt(col: string, q: HTMLElement): void {
 		if (wrap === undefined || tableEl === undefined) return;
 		const w = wrap.getBoundingClientRect();
 		const r = q.getBoundingClientRect();
 		const t = tableEl.getBoundingClientRect();
-		border = { col, left: r.right - w.left - 4, top: t.top - w.top, height: t.height };
+		border = inView(r.right, null) ? { col, left: r.right - w.left - 4, top: t.top - w.top, height: t.height } : null;
 	}
 
 	/** The first row's drawn cells. */
@@ -306,6 +401,19 @@
 		openMenu(at, cellMenu({ host, before: cellCaret(id) }, row, col));
 	}
 
+	/** The ContextMenu key or Shift+F10 in a cell: the cell's menu — its colour, then its row's and its column's
+	 * entries under their headings, as the handles' menus build them — as a keyboard menu under the cell. The caret
+	 * stays in the cell, so Escape gives it back. A range's sink takes the same keys itself (`rangeKeydown`). */
+	function onTableKeydown(event: KeyboardEvent): void {
+		if (event.defaultPrevented || event.isComposing || !isMenuKey(event)) return;
+		const td = cellAt(event.target);
+		const row = td?.parentElement?.dataset.row;
+		const col = td?.dataset.col;
+		if (td === null || row === undefined || col === undefined) return;
+		event.preventDefault();
+		openMenu(td, keyboardEntries(cellMenu({ host, before: cellCaret(id) }, row, col)), { keyboard: true });
+	}
+
 	/** A press on a handle: a click opens its menu, a drag moves its row or column (`handleDown`). */
 	function onHandleDown(event: PointerEvent & { currentTarget: HTMLButtonElement }, kind: 'row' | 'col'): void {
 		const at = hover;
@@ -326,13 +434,16 @@
 	onmousemove={readonly ? undefined : onMouseMove}
 	onmouseleave={readonly ? undefined : onMouseLeave}
 >
-	<div class="tbl-scroll">
+	<div class="tbl-scroll" bind:this={scrollEl} onscroll={readonly ? undefined : follow}>
+		<!-- svelte-ignore a11y_no_noninteractive_element_interactions: the keys come from the cells' editables inside
+		     it, which bubble here; the table itself takes no focus. -->
 		<table
 			class="tbl"
 			class:has-tsel={box !== null}
 			bind:this={tableEl}
 			use:rangeWhileEditing={host}
 			onfocusin={readonly ? undefined : onFocusIn}
+			onkeydown={readonly ? undefined : onTableKeydown}
 			oncontextmenu={readonly ? undefined : onContextMenu}
 			onmousemove={readonly ? undefined : onTableMove}
 		>
@@ -405,13 +516,14 @@
 			bind:this={sinkEl}
 			onbeforeinput={onSinkBeforeInput}
 			onkeydown={onSinkKeydown}
+			oncontextmenu={onSinkContextMenu}
 			oncopy={onSinkCopy}
 			oncut={onSinkCut}
 			onpaste={onSinkPaste}
 			onblur={onSinkBlur}
 		></textarea>
 	{/if}
-	{#if hover !== null && !readonly}
+	{#if hover !== null && hover.rowShown && !readonly}
 		<button
 			type="button"
 			tabindex="-1"
@@ -422,6 +534,8 @@
 			onmousedown={keepCaret}
 			onpointerdown={(e) => onHandleDown(e, 'row')}
 		><GripVertical size={12} /></button>
+	{/if}
+	{#if hover !== null && hover.colShown && !readonly}
 		<button
 			type="button"
 			tabindex="-1"

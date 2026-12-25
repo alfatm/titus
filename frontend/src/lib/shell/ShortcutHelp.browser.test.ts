@@ -105,6 +105,15 @@ describe('shortcut help', () => {
 		expect([...(row?.querySelectorAll('kbd') ?? [])].map((item) => item.textContent)).toEqual([shortcutLabel('Ctrl+Shift+M')]);
 	});
 
+	it("lists the keys of a table cell's menu", async () => {
+		// Mutation caught: the row left out, or its keys other than the ones the cell takes.
+		pressHelp();
+		await expect.poll(() => dialog() !== null).toBe(true);
+		const row = [...(dialog()?.querySelectorAll('tr') ?? [])].find((one) => one.textContent?.includes(m.shortcuts_table_menu()));
+		expect(row).toBeDefined();
+		expect([...(row?.querySelectorAll('kbd') ?? [])].map((item) => item.textContent)).toEqual([shortcutLabel('Shift+F10'), 'Menu']);
+	});
+
 	it('opens the workspace menu and chooses a theme', async () => {
 		theme.choose('system');
 		const workspace = [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === m.shell_workspace_name());

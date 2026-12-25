@@ -47,11 +47,14 @@ export interface CellHost {
 	cells: Map<HTMLElement, TextSync>;
 }
 
+/** Whether the input now running is a cell's one-line paste (`cellPaste`): written as a step of its own. */
+let pasting = false;
+
 /** The text of cell (`row`, `col`) of table `id`: shown as `{ kind: 'rich', html: model.cell(...) }`, undefined when
  * `model.cell` is; the caret `{ caret: { id, offset, cell: [row, col] } }`; a keystroke through
- * `undo.typingCell(id, row, col, next, before)`; a format input as `model.makeCell(id, row, col)` first — outside the
- * step, so the making stays `CROSSING` and no undo takes the cell away — then
- * `undo.structural(before, () => model.setCell(id, row, col, next))`. */
+ * `undo.typingCell(id, row, col, next, before)`; a format input, or a one-line paste (`pasting`), as
+ * `model.makeCell(id, row, col)` first — outside the step, so the making stays `CROSSING` and no undo takes the cell
+ * away — then `undo.structural(before, () => model.setCell(id, row, col, next))`, so one Ctrl+Z takes it back alone. */
 export function cellTarget(model: PageModel, undo: PageUndo, id: string, row: string, col: string): TextTarget {
 	return {
 		shown: () => {
@@ -60,7 +63,7 @@ export function cellTarget(model: PageModel, undo: PageUndo, id: string, row: st
 		},
 		caretAt: (offset) => ({ caret: { id, offset, cell: [row, col] } }),
 		write: (next, before, format) => {
-			if (!format) {
+			if (!format && !pasting) {
 				undo.typingCell(id, row, col, next, before);
 				return;
 			}
@@ -118,8 +121,8 @@ function oneLine(html: string): string {
  * in order: past one edit's bytes → refused; a grid of two cells or more (`clipGrid`, not loose) → written from this
  * cell (`putGrid`), the range then over it, a refusal toasted; files with no text → blocks right after the table, at
  * its indent; a block's address of this workspace → its chip (`pasteBlockMention`, one step); anything else →
- * `pastedInline` typed at the caret by `insertHTML`, the cell's own input path writing it
- * as one typing step. Every case but a cell no longer live is prevented. */
+ * `pastedInline` typed at the caret by `insertHTML`, the cell's own input path writing it as a step of its own, which
+ * joins neither the typing before it nor the typing after. Every case but a cell no longer live is prevented. */
 function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, event: ClipboardEvent): void {
 	const dt = event.clipboardData;
 	const view = host.model.block(host.id);
@@ -160,7 +163,14 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
 		refusePaste(event);
 		return;
 	}
-	if (html !== '') document.execCommand('insertHTML', false, html);
+	if (html === '') return;
+	// the browser's `input` runs inside the command, so the flag is up exactly while the cell writes the paste
+	pasting = true;
+	try {
+		document.execCommand('insertHTML', false, html);
+	} finally {
+		pasting = false;
+	}
 }
 
 /**
