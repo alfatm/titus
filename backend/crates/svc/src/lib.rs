@@ -45,6 +45,9 @@ mod inbox_db_tests;
 mod instance;
 #[cfg(test)]
 mod instance_tests;
+mod links;
+#[cfg(test)]
+mod links_db_tests;
 mod members;
 #[cfg(test)]
 mod members_db_tests;
@@ -77,6 +80,7 @@ use generated_api::generated::{
     history_service_router,
     inbox_service_router,
     instance_service_router,
+    links_service_router,
     members_service_router,
     pages_service_router,
     recent_service_router,
@@ -112,6 +116,8 @@ pub struct State {
     pub rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>,
     /// The uploaded files' store and the upload bound (D-025).
     pub assets: Assets,
+    /// The reader of the pages members bookmark (D-042); `None` when the install turned previews off.
+    pub links: Option<Arc<linkpreview::Reader>>,
     /// How the co-editing socket keeps time — pings, deafness, re-checks, and the join and close budgets.
     pub sockets: SocketTimings,
     /// Flips to `true` once the server is stopping: every co-editing socket then closes `1001`.
@@ -136,6 +142,12 @@ pub fn router(state: State) -> Router {
         .merge(asset_service_router(assets::AssetsApi::new(
             state.pool.clone(),
             Arc::clone(&state.assets.store),
+            state.assets.max_bytes,
+        )))
+        .merge(links_service_router(links::Links::new(
+            state.pool.clone(),
+            Arc::clone(&state.assets.store),
+            state.links.clone(),
             state.assets.max_bytes,
         )))
         .merge(assets_route::router(state.clone(), Arc::clone(&state.assets.store)))

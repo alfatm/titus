@@ -31,7 +31,7 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -167,6 +167,12 @@ export const InboxTellInputSchema = z.object({
 export const InboxThreadReadSetInputSchema = z.object({
   /** The thread. */
   thread_id: UUIDSchema,
+})
+
+/** Which page to read. */
+export const LinkPreviewInputSchema = z.object({
+  /** The page's address: `http` or `https`, port 80 or 443, no user or password. */
+  url: z.string(),
 })
 
 /** Which page's backlinks to read. */
@@ -392,6 +398,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/inbox/read/set': InboxReadSetInputSchema,
   '/v1/api/pages/thread/read/set': InboxThreadReadSetInputSchema,
   '/v1/api/pages/block/mention/create': InboxTellInputSchema,
+  '/v1/api/links/preview': LinkPreviewInputSchema,
   '/v1/api/pages/page/backlinks': PageBacklinksInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/blocks/create': PageBlocksCreateInputSchema,

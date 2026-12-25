@@ -1568,3 +1568,33 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/slash.svelte.test.ts › the inline equation is found by its words in either language: drop `EQUATION_ITEM`'s keywords.
 - frontend/src/lib/editor/table-keys.browser.test.ts › Ctrl+Shift+E over a cell's words makes them an equation of the cell, and Enter on it opens its editor: drop the Ctrl+Shift+E and `selectedChip` branches in `table-keys.ts`.
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts › lists the equation key and the `$$…$$` typed: drop either equation row from `shortcuts.ts`.
+- backend/crates/linkpreview/src/rule_tests.rs › each_class_is_refused_and_its_neighbour_admitted: drop a block from `public_v4`'s list; widen or narrow a prefix by one bit; read a mapped, NAT64 or 6to4 address from the wrong bits; drop the `2000::/3` test or `2001::/23`.
+- backend/crates/linkpreview/src/rule_tests.rs › only_the_web_ports_are_admitted: `is_web_port` answering `true`, or dropping 80 or 443.
+- backend/crates/linkpreview/src/html_tests.rs › og_then_twitter_then_the_page_s_own: put `<title>` before `og:title` in `Sink::found`; keep the last `og:title`; read `twitter:` before `og:`; take a second `<title>`.
+- backend/crates/linkpreview/src/html_tests.rs › the_icon_the_base_and_what_is_no_markup: match `rel` as a substring; keep a blank `content`; drop the `script` raw-data state.
+- backend/crates/linkpreview/src/html_tests.rs › a_title_cut_at_the_bound_is_kept: drop the open title in `Sink::found`.
+- backend/crates/linkpreview/src/html_tests.rs › the_charset_from_the_header_a_bom_then_a_meta: ignore the header's charset; drop either `<meta>` form from the prescan; take the header over a BOM.
+- backend/crates/linkpreview/src/oembed_tests.rs › youtube_and_vimeo_addresses: drop a YouTube host; accept an id outside 6 to 20 characters; take `vimeo.com/<name>` for a video.
+- backend/crates/linkpreview/src/oembed_tests.rs › the_oembed_address_carries_the_page: append the page to the query unencoded.
+- backend/crates/linkpreview/src/oembed_tests.rs › what_an_answer_says: take a number as a title; fail on a body that is no JSON.
+- backend/crates/linkpreview/src/read_tests.rs › a_page_gives_its_texts_and_pictures: drop `line` (keep the white space); resolve the picture against the page and not `<base>`; keep the claim's parameters.
+- backend/crates/linkpreview/src/read_tests.rs › nothing_of_the_install_or_the_member_is_sent: drop `.referer(false)`; turn a cookie store on; another user agent.
+- backend/crates/linkpreview/src/read_tests.rs › five_redirects_are_followed_and_no_more: `<` for `<=` in the hop loop, or `MAX_REDIRECTS` of 6; resolve the last page's addresses against the first address.
+- backend/crates/linkpreview/src/read_tests.rs › a_redirect_is_checked_as_the_first_address: check only the first address (move `check` out of the hop loop); let the client follow redirects itself.
+- backend/crates/linkpreview/src/read_tests.rs › the_address_itself_is_checked: drop the literal-host arm of `check`; answer the resolver's `Refused` as unreadable; drop the port or the credentials test.
+- backend/crates/linkpreview/src/read_tests.rs › bounds_cut_the_page_and_drop_the_pictures: read the page whole; `Past::Cut` for pictures; let a picture's timeout fail the read.
+- backend/crates/linkpreview/src/read_tests.rs › a_late_answer_is_unreadable: drop the `answer_by` timeout.
+- backend/crates/linkpreview/src/read_tests.rs › what_gives_no_preview_is_unreadable: accept any content type as a page; read a 404's body; answer a preview with no title, description or picture.
+- backend/crates/linkpreview/src/read_tests.rs › the_favicon_and_the_charset: drop the `/favicon.ico` fallback; decode without the header's charset.
+- backend/crates/linkpreview/src/read_tests.rs › a_video_is_read_through_its_oembed_address: skip the oEmbed address; take the title, not the author, as the description.
+- backend/crates/linkpreview/src/read_tests.rs › reads_take_turns: drop the member's semaphore or the server's; key the members' turns by nothing; drop `Seat`'s removal.
+- backend/crates/svc/src/asset_store_tests.rs › an_icon_is_told_by_its_header: drop the image count check of the ICO arm; leave `image/x-icon` out of `IMAGE_TYPES`.
+- backend/crates/svc/src/links_db_tests.rs › a_preview_keeps_the_page_s_picture: keep a picture whatever `media_type` says; answer `asset:<id>` without `keep`.
+- backend/crates/svc/src/links_db_tests.rs › each_refusal_answers_its_code: read with `reader` `None` ignored; swap `link_refused` and `link_unreadable`.
+- backend/crates/server/src/config_tests.rs › link_previews_are_on_unless_turned_off: default `false`; `other => true` in the switch.
+- backend/crates/linkpreview/src/html.rs (`run`): drop the look at the clock between chunks → `a_tag_of_very_many_attributes_does_not_hold_the_reader`.
+- backend/crates/svc/src/links.rs (`keep`): answer the store's failure instead of leaving the picture out → `a_picture_that_cannot_be_kept_leaves_the_texts`.
+- backend/crates/svc/src/links_db_tests.rs › no_picture_past_the_upload_bound_is_kept: drop `fits`.
+- backend/crates/svc/src/asset_store_tests.rs › an_icon_is_told_by_its_header: take any count but 0 (an MP4 of a 256-byte `ftyp` box).
+- backend/crates/linkpreview/src/read_tests.rs › a_picture_at_a_refused_address_is_never_asked: drop `check` from the pictures' reads.
+- backend/crates/linkpreview/src/read_tests.rs › a_title_holds_no_control_characters: keep the control characters or the direction marks in `line`.

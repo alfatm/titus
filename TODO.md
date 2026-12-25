@@ -126,3 +126,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageEditor.svelte:1198: a copy the browser writes itself (no mark, no equation in a part it sees) of a selection spanning an equation in a way `markedEditable`/`markedAcross` miss writes the drawing's text, not the TeX.
 - frontend/src/lib/editor/TexPopover.svelte:1: a press outside saves but leaves the focus where the press put it; the caret does not return after the equation (Enter, Escape and Done return it).
 - frontend/src/lib/export/archive.svelte.ts:547: a failed load of the library writes each equation's source; no test pins the failed load (the library cannot be made to fail in the test projects without a module mock).
+- backend/crates/linkpreview/src/fetch.rs (`client`): "no proxy from the environment" rests on `no_proxy()` alone; no test pins it, since a test cannot set `HTTPS_PROXY` without `set_var`.
+- backend/crates/linkpreview/src/fetch.rs (`get`): the client asks for no compression, but a site that compresses anyway gives bytes the tokenizer cannot read, and the page reads as unreadable.
+- backend/crates/linkpreview/src/lib.rs (`read`): the wait for a turn counts in the 10 s, so a read that waited long has less of its 5 s for the page; and the tokenizer, off the runtime, runs to its end after a read timed out (at most 1 MiB).

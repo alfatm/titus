@@ -114,6 +114,9 @@ pub enum Error {
         max = UPLOAD_MAX_MB_RANGE.end()
     )]
     BadUploadMax { mb: u32 },
+    /// `TITUS_LINK_PREVIEWS` is neither `true` nor `false`.
+    #[error("`TITUS_LINK_PREVIEWS` must be `true` or `false`, got {value:?}")]
+    BadLinkPreviews { value: String },
 }
 
 /// The log line shape: `text` for a person at a terminal, `json` for a log collector.
@@ -147,6 +150,8 @@ pub struct Config {
     pub seal_interval: std::time::Duration,
     /// The largest file a member can upload, in bytes.
     pub upload_max_bytes: u64,
+    /// Whether the server reads the pages members bookmark (D-042).
+    pub link_previews: bool,
 }
 
 /// The `TITUS_*` shape; a field without a default is required.
@@ -201,6 +206,9 @@ struct Env {
     /// The largest upload in mebibytes; bounds checked by [`Config::resolve`], not by the parse.
     #[env(default = DEFAULT_UPLOAD_MAX_MB)]
     upload_max_mb: u32,
+    /// `true` or `false`; checked by [`Config::resolve`], not by the parse.
+    #[env(default = "true")]
+    link_previews: String,
 }
 
 impl Config {
@@ -294,6 +302,11 @@ impl Config {
         let Some(upload_max_bytes) = upload_max_bytes else {
             return Err(Error::BadUploadMax { mb: env.upload_max_mb }.into());
         };
+        let link_previews = match env.link_previews.as_str() {
+            "true" => true,
+            "false" => false,
+            other => return Err(Error::BadLinkPreviews { value: other.to_string() }.into()),
+        };
         Ok(Self {
             listen: env.listen,
             database: DatabaseConfig { url: env.database_url, max_connections: env.database_max_connections },
@@ -319,6 +332,7 @@ impl Config {
             },
             seal_interval: std::time::Duration::from_secs(u64::from(env.seal_interval_seconds)),
             upload_max_bytes,
+            link_previews,
         })
     }
 }
