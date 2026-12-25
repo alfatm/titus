@@ -1,8 +1,8 @@
-// The arithmetic of a long table's window: its lines are cut into chunks of `CHUNK` lines, only the chunks near the
+// The arithmetic of a long view's window: its lines are cut into chunks of `CHUNK` lines, only the chunks near the
 // scroller's window are drawn, and each chunk not drawn stands as a gap of its height. A chunk drawn once keeps the
 // height it was measured at; one never drawn is estimated from what its lines are, scaled by how the drawn ones came
 // out. A chunk above the window that changes its height moves the scroller by as much, so what is read stays put.
-// No DOM: the table measures and scrolls, these functions say what and by how much.
+// No DOM: `LinesWindow` measures and scrolls, these functions say what and by how much.
 
 /** Lines a chunk holds: small enough that drawing one more is cheap, large enough that a window holds few. */
 export const CHUNK = 50;

@@ -1,11 +1,10 @@
-// The lines of a table under its header, in the order they stand: its rows, and when grouped each group's heading, its
-// rows unless folded, its calculations and its *New*; then *New* when not grouped, the note of an empty table and the
-// calculations of all. A row standing in two groups is a line in each. A line keeps its identity while its row does,
-// so a change of one row redraws that row alone.
+// The lines of a table or a list, in the order they stand: its rows, and when grouped each group's heading, its rows
+// unless folded, its calculations and its *New*; then *New* when not grouped, the note of an empty view and the
+// calculations of all. A list has no calculations. A row standing in two groups is a line in each. A line keeps its
+// identity while its row does, so a change of one row redraws that row alone.
 
-import type { Group } from '../../group';
-import { fieldMap } from '../../types';
-import type { Calc, Database, Field, Row, View } from '../../types';
+import type { Group } from '../group';
+import type { Row } from '../types';
 
 export type Line =
 	| { kind: 'row'; key: string; row: Row; group: string | null }
@@ -14,7 +13,7 @@ export type Line =
 	| { kind: 'foot'; key: string; group: Group | null; rows: readonly Row[] }
 	| { kind: 'empty'; key: string };
 
-/** What the table shows beside its rows. */
+/** What the view shows beside its rows. */
 export interface LineParts {
 	/** *New* lines: none in the trash. */
 	add: boolean;
@@ -37,10 +36,10 @@ function rowLine(row: Row, group: string | null, cache: LineCache, next: LineCac
 }
 
 /**
- * The lines of a table of `rows`, grouped as `groups` (empty: not grouped), the groups of `folded` showing their
+ * The lines of a view of `rows`, grouped as `groups` (empty: not grouped), the groups of `folded` showing their
  * heading alone. `cache` holds the row lines of the last call and is replaced by this call's.
  */
-export function tableLines(
+export function viewLines(
 	rows: readonly Row[],
 	groups: readonly Group[],
 	folded: ReadonlySet<string>,
@@ -78,25 +77,3 @@ export const LINE_HEIGHT: Readonly<Record<Line['kind'], number>> = {
 	foot: 32,
 	empty: 48
 };
-
-/** A column the table draws: its field, its width, whether it wraps, its calculation. */
-export interface TableColumn {
-	field: Field;
-	width: number;
-	wrap: boolean;
-	calc?: Calc;
-}
-
-/** offidia's widths of a column the view gives none: the title wider. */
-export const TITLE_WIDTH = 260;
-export const COLUMN_WIDTH = 170;
-
-/** The columns `view` shows, in its order: every live property and the title not hidden. */
-export function columnsOf(database: Database, view: View): TableColumn[] {
-	const fields = fieldMap(database);
-	return view.columns.flatMap((c) => {
-		const field = fields.get(c.prop);
-		if (field === undefined || c.hidden) return [];
-		return [{ field, width: c.width ?? (field.type === 'title' ? TITLE_WIDTH : COLUMN_WIDTH), wrap: c.wrap, calc: c.calc }];
-	});
-}

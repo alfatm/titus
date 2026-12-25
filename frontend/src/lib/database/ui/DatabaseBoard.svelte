@@ -34,12 +34,13 @@
 	import { TITLE, fieldOf } from '../types';
 	import type { Database, Field, Row, Value, View, Words } from '../types';
 	import BoardCard from './board/BoardCard.svelte';
-	import { PAGE, cardFields, placeAfter, refusal } from './board/board';
-	import { dragItem } from './drag-items';
+	import { PAGE, cardFields } from './board/board';
+	import { dragItem, onDragEnd } from './drag-items';
 	import { groupLabel } from './group-label';
-	import { fieldName, kindLabel } from './labels';
+	import { kindLabel } from './labels';
 	import OptionPill from './OptionPill.svelte';
 	import { scrollerOf } from './scroller';
+	import { faultsOf, placeAfter, refusal } from './view-rows';
 
 	interface Props {
 		database: Database;
@@ -95,6 +96,8 @@
 	const field = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
 	const titleField = $derived(fieldOf(database, TITLE) as Field);
 	const fields = $derived(cardFields(database, view));
+	/** The rows the board shows: where a card lands is told among them. */
+	const allRows = $derived(groups.flatMap((g) => g.rows));
 
 	/** How many cards each column draws, by its key; absent: `PAGE`. */
 	const limits = new SvelteMap<string, number>();
@@ -204,7 +207,7 @@
 		const others = column.cards.filter((r) => r.id !== row.id);
 		if (from === to) {
 			if (sorted || column.cards.findIndex((r) => r.id === row.id) === index) return false;
-			const after = placeAfter(groups, row.id, others, index);
+			const after = placeAfter(allRows, row.id, others, index);
 			if (after === undefined) return false;
 			onplace(row.id, after);
 			return true;
@@ -214,21 +217,10 @@
 		pinned.add(row.id);
 		onset([{ row: row.id, field: f, value }]);
 		if (!sorted) {
-			const after = placeAfter(groups, row.id, others, Math.min(index, others.length));
+			const after = placeAfter(allRows, row.id, others, Math.min(index, others.length));
 			if (after !== undefined) onplace(row.id, after);
 		}
 		return true;
-	}
-
-	/** Forget the drag at its end, however it ends: let go, cancelled, Escape. */
-	function untilEnd(): void {
-		const done = (event: Event): void => {
-			if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
-			dragging = null;
-			endDrag = null;
-			for (const type of ['pointerup', 'pointercancel', 'keydown']) window.removeEventListener(type, done, true);
-		};
-		for (const type of ['pointerup', 'pointercancel', 'keydown']) window.addEventListener(type, done, true);
 	}
 
 	function cardDown(event: PointerEvent, row: Row, from: string): void {
@@ -272,7 +264,10 @@
 				onopen(row.id);
 			}
 		});
-		untilEnd();
+		onDragEnd(() => {
+			dragging = null;
+			endDrag = null;
+		});
 		active = cardKey(from, row.id);
 		pending = null;
 		const own = event.target instanceof Element ? event.target.closest('a, button') : null;
@@ -280,8 +275,9 @@
 	}
 
 	function cardClick(event: MouseEvent, row: Row, from: string): void {
-		// Without a drag (in the trash) a press opens the card; a value's link answers its own.
-		if (!readonly || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
+		// Without a drag (in the trash), or by a screen reader's own click, which no pointer made (`detail` 0), it opens
+		// the card; a value's link answers its own.
+		if ((!readonly && event.detail !== 0) || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
 		active = cardKey(from, row.id);
 		onopen(row.id);
 	}
@@ -335,7 +331,7 @@
 		const next = columns[key === 'ArrowLeft' ? ci - 1 : ci + 1];
 		if (next === undefined) return;
 		if (!takes(row, from, next.group.key)) {
-			say(refusal(field));
+			say(refusal(field, 'card'));
 			return;
 		}
 		if (!moveCard(row, from, next.group.key, Math.max(0, at))) return;
@@ -395,19 +391,6 @@
 		event.preventDefault();
 		if (to !== undefined) focusItem(to);
 	}
-
-	/** The cells of `row` not stored, with their property's name and fault in words. */
-	function faultsOf(row: string): Array<{ prop: string; name: string; fault: string }> {
-		const cells = unstored?.get(row);
-		if (cells === undefined) return [];
-		const out: Array<{ prop: string; name: string; fault: string }> = [];
-		for (const [prop, cell] of cells) {
-			if (cell.fault === null) continue;
-			const f = fieldOf(database, prop);
-			out.push({ prop, name: f === undefined ? prop : fieldName(f), fault: cell.fault });
-		}
-		return out;
-	}
 </script>
 
 {#if field === undefined}
@@ -439,7 +422,7 @@
 				class="col"
 				data-col={key}
 				data-refuses={refuses ? '' : undefined}
-				title={refuses ? refusal(field) : undefined}
+				title={refuses ? refusal(field, 'card') : undefined}
 				aria-label={m.db_board_column({ name: column.name, n: column.group.rows.length })}
 			>
 				<div class="ch">
@@ -462,7 +445,7 @@
 						{fields}
 						{titleField}
 						{words}
-						faults={faultsOf(row.id)}
+						faults={faultsOf(unstored, database, row.id)}
 						tabbable={stop === item}
 						{readonly}
 						onpointerdown={(event) => cardDown(event, row, key)}
