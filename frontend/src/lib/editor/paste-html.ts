@@ -5,7 +5,7 @@
 // (`block-clipboard.ts`, `media/paste.ts`). What Titus's model has no place for lands as plain blocks, its text kept: a
 // table past the limits (each row one paragraph of tab-joined cells), a column list (its columns' blocks one after
 // another), a code block's caption (a paragraph below it). A formula lands as an equation holding its TeX (D-040,
-// `formulasAsEquations`); a displayed one as a paragraph holding one, until block equations come.
+// `formulasAsEquations`); a displayed one as an equation block.
 
 import { CODE_LANGS } from './code-lang';
 import { texOf, texSpanHtml } from './math-chip';
@@ -233,7 +233,8 @@ function mathPart(el: Element): string {
  * Every `<math>` and `<svg>` of `doc` turned before the walk. A formula is an equation of its `mathSource`
  * (`<span data-tex="">`, D-040), once: KaTeX, MathJax and Wikipedia draw it a second time beside a hidden MathML, and
  * that drawn copy (an `aria-hidden` sibling of the `<math>`, or of the wrapper that holds nothing else) goes; a
- * displayed one (`display="block"`) is a paragraph of its own holding the equation; one with no source goes. A picture
+ * displayed one (`display="block"`) is a `<div data-tex-block>` of its TeX, which the walk makes an equation block; one
+ * with no source goes. A picture
  * keeps its `<title>` or `aria-label` as its text, unless it stands in a link or a button that has text of its own;
  * else it goes, as do both elements' subtrees.
  */
@@ -253,16 +254,11 @@ function formulasAsEquations(doc: Document): void {
 			m.remove();
 			continue;
 		}
-		const span = doc.createElement('span');
-		span.setAttribute('data-tex', '');
+		const display = m.getAttribute('display') === 'block';
+		const span = doc.createElement(display ? 'div' : 'span');
+		span.setAttribute(display ? 'data-tex-block' : 'data-tex', '');
 		span.textContent = source;
-		if (m.getAttribute('display') !== 'block') {
-			m.replaceWith(span);
-			continue;
-		}
-		const p = doc.createElement('p');
-		p.append(span);
-		m.replaceWith(p);
+		m.replaceWith(span);
 	}
 	for (const svg of Array.from(doc.querySelectorAll('svg'))) {
 		if (!svg.isConnected) continue; // inside an `<svg>` already replaced
@@ -501,6 +497,12 @@ export function htmlToBlocks(html: string): NewBlock[] {
 				break;
 			}
 			case 'DIV': {
+				if (el.hasAttribute('data-tex-block')) {
+					// a displayed formula (`formulasAsEquations`): an equation block of its TeX
+					const tex = (el.textContent ?? '').trim();
+					if (tex !== '') emit({ type: 'equation', indent: 0, text: tex }, c);
+					return;
+				}
 				const cls = classOf(el);
 				if (/\bcallout\b/.test(cls)) return callout(el, c); // offidia's exported callout
 				// offidia's export: a `.kids` box right after a block holds its children (a toggle's are already one

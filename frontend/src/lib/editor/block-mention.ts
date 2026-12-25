@@ -12,6 +12,7 @@ import type { AssistCtx } from './assist';
 import { unnestLink } from './link';
 import { blockMentionHref, pastedBlockRef } from './model/block-ref';
 import { htmlToText } from './model/sanitize';
+import { PLAIN_TYPES } from './model/schema';
 import type { BlockView } from './model/schema';
 import type { MentionPage } from './page-ops';
 
@@ -27,14 +28,14 @@ export function labelOf(text: string): string {
 }
 
 /** offidia's `blockLabel`: a page block's page title (`m.editor_ph_title()` while untitled, `pages` the tree's
- * answer), else the block's plain text (a code block's own text); whitespace runs folded to one space, trimmed; past
- * 60 characters its first 60 and `…`; empty → `m.block_mention_fallback()`. */
+ * answer), else the block's plain text (a code block's or an equation block's own text); whitespace runs folded to one
+ * space, trimmed; past 60 characters its first 60 and `…`; empty → `m.block_mention_fallback()`. */
 export function blockLabel(view: BlockView, pages: MentionPage[] | undefined): string {
 	if (view.type === 'page') {
 		const page = pages?.find((one) => one.id === view.page);
 		if (page !== undefined) return labelOf(page.title === '' ? m.editor_ph_title() : page.title);
 	}
-	return labelOf(view.type === 'code' ? (view.text ?? '') : htmlToText(view.html ?? ''));
+	return labelOf(PLAIN_TYPES.has(view.type) ? (view.text ?? '') : htmlToText(view.html ?? ''));
 }
 
 /** The plain-text offset of the point (`node`, `offset`) inside `el`, measured as `link.ts`'s `startOffset` does:

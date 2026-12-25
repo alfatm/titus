@@ -189,6 +189,11 @@ describe('the title', () => {
 		expect(pageTitleOf(view({ type: 'p', html: '  Plan <b>A</b> now ' }))).toBe('Plan A now');
 		expect(pageTitleOf(view({ type: 'code', text: 'first line\nsecond' }))).toBe('first line');
 	});
+
+	it('takes an equation block’s first line of TeX', () => {
+		// Mutation caught: an equation block read from its `html`, which it does not keep (an empty title).
+		expect(pageTitleOf(view({ type: 'equation', text: 'e^{i\\pi}\n+ 1' }))).toBe('e^{i\\pi}');
+	});
 });
 
 describe('the turn', () => {

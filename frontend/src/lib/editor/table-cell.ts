@@ -10,6 +10,7 @@ import { pasteBlockMention } from './block-mention';
 import { caretOffset } from './caret';
 import { closeEmojiIn } from './emoji-menu';
 import { markedPaste } from './mark-clip';
+import { texSpanHtml } from './math-chip';
 import { insertFiles } from './media/insert';
 import { pastedFiles } from './media/paste';
 import { closeMentionIn } from './mention';
@@ -74,8 +75,9 @@ export function cellTarget(model: PageModel, undo: PageUndo, id: string, row: st
 	};
 }
 
-/** A pasted block's inline HTML: a table's non-empty cells joined by a space, a code block's text escaped, else its
- * `html`; a colour the whole block carried wraps it back as a coloured span. */
+/** A pasted block's inline HTML: a table's non-empty cells joined by a space, a code block's text escaped, an
+ * equation block's TeX an equation inside the text (D-040), else its `html`; a colour the whole block carried wraps it
+ * back as a coloured span. */
 function blockInline(b: NewBlock): string {
 	let html: string;
 	if (b.type === 'table') {
@@ -85,6 +87,9 @@ function blockInline(b: NewBlock): string {
 			.join(' ');
 	} else if (b.type === 'code') {
 		html = escHtml(b.text ?? '');
+	} else if (b.type === 'equation') {
+		const tex = (b.text ?? '').trim();
+		html = tex === '' ? '' : texSpanHtml(tex);
 	} else {
 		html = b.html ?? '';
 	}

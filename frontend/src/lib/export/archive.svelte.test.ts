@@ -510,6 +510,16 @@ describe('the run', () => {
 		expect(text).not.toContain('data-tex');
 	});
 
+	it('an HTML export writes an equation block as its displayed MathML', async () => {
+		// Catches: an equation block exported as its bare TeX, or as an inline formula.
+		const blocks: BlockView[] = [{ id: 'e', type: 'equation', pos: 'a', indent: 0, text: 'z_2' }];
+		const run = deps(tree, { R: { id: 'R', title: 'Root', blocks } });
+		await runExport({ ...opts('R', false, false), format: 'html' }, run);
+		const text = await run.downloads[0]![0].text();
+		expect(text).toContain('<annotation encoding="application/x-tex">z_2</annotation>');
+		expect(text).toMatch(/<math[^>]*display="block"/);
+	});
+
 	it('an uploaded cover the archive holds is drawn from there; one not read is named as the cover', async () => {
 		// Catches: the HTML pointing at the workspace's address (no session outside the app) when the archive holds the
 		// cover; a failed cover named by its hash, which the member cannot tell from any other file. (The zip itself

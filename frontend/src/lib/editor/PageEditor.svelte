@@ -26,8 +26,8 @@
 
 	The block selection (`block-select.svelte.ts`, offidia's select-blocks.js) stands over the rows:
 	Escape or Ctrl+A in a block and Shift+click on a row select it and its neighbours; the covered
-	rows wear `data-selected`, the keys of the selection — Escape, Enter, Backspace, Delete, the arrows,
-	Ctrl+A — and its copy, cut and paste are answered while the off-screen sink holds the focus, and a
+	rows wear `data-selected`, the keys of the selection — Escape, Enter (over an equation block, its editor),
+	Backspace, Delete, the arrows, Ctrl+A — and its copy, cut and paste are answered while the off-screen sink holds the focus, and a
 	plain click clears it through the sink's blur. The mouse drags it too (`rubber.ts`): a press on the
 	page's own area draws the rubber band over the rows it crosses, and a text drag that leaves its
 	block selects the spanned rows — both autoscroll near the scroller's edge. A plain click on the
@@ -96,7 +96,7 @@
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
-	import { openChip } from './math-chip';
+	import { openChip, openTexBlock } from './math-chip';
 	import { fileDrop } from './media/drop';
 	import { playRows, snapshotRows } from './motion';
 	import { SERIF_STACK } from './model/html';
@@ -108,7 +108,7 @@
 	import { clipTooLarge, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { readPaste } from './paste-html';
 	import { htmlToText, textToHtml } from './model/sanitize';
-	import { CAPTIONED } from './model/schema';
+	import { CAPTIONED, PLAIN_TYPES } from './model/schema';
 	import type { BlockView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
@@ -901,6 +901,11 @@
 						openHref('#p/' + v.page);
 						return true;
 					}
+					// a selected equation block opens its editor (D-040), which selects it again when closed by a key
+					if (v !== undefined && v.type === 'equation') {
+						if (!still) void openTexBlock(at);
+						return true;
+					}
 					nav.focus(at, 'end');
 				}
 				return true;
@@ -1125,7 +1130,7 @@
 			data = made.map(
 				(nb): BlockData => ({
 					...nb,
-					html: nb.type === 'code' ? textToHtml(nb.text ?? '') : (nb.html ?? '')
+					html: PLAIN_TYPES.has(nb.type) ? textToHtml(nb.text ?? '') : (nb.html ?? '')
 				})
 			);
 		}

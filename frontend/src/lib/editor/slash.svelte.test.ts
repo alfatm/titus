@@ -26,10 +26,10 @@ function rowOf(entries: MenuEntry[], label: string): MenuItemData {
 const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3'];
 
 describe('the block rows', () => {
-	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, the table, the table of contents, the breadcrumb and the inline equation, then Color with the nineteen colour rows', () => {
-		// Mutation caught: a section missing; the rows' order changed; the table of contents, the breadcrumb or the
-		// inline equation left out of Advanced blocks, or out of offidia's order (the table, the table of contents, the
-		// breadcrumb, the equation).
+	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, the table, the table of contents, the breadcrumb, the block equation and the inline equation, then Color with the nineteen colour rows', () => {
+		// Mutation caught: a section missing; the rows' order changed; the table of contents, the breadcrumb or either
+		// equation left out of Advanced blocks, or out of offidia's order (the table, the table of contents, the
+		// breadcrumb, the block equation, the inline one).
 		expect(shown(slashEntries('', () => {}, () => {}, () => {}))).toEqual([
 			'Basic blocks',
 			'Text',
@@ -51,6 +51,7 @@ describe('the block rows', () => {
 			'Table',
 			'Table of contents',
 			'Breadcrumb',
+			'Block equation',
 			'Inline equation',
 			'Color',
 			'Default',
@@ -97,10 +98,11 @@ describe('the block rows', () => {
 		expect(labels(slashEntries('zzz', () => {}, () => {}, () => {}))).toEqual([]);
 	});
 
-	it('the inline equation is found by its words in either language', () => {
-		// Mutation caught: the equation's keywords left out of the haystack (`latex` or `формула` finding nothing).
+	it('both equations are found by their words in either language', () => {
+		// Mutation caught: an equation's keywords left out of the haystack (`latex` or `формула` finding nothing).
 		for (const query of ['latex', 'формула', 'уравнение', 'math']) {
 			expect(labels(slashEntries(query, () => {}, () => {}, () => {})), query).toContain('Inline equation');
+			expect(labels(slashEntries(query, () => {}, () => {}, () => {})), query).toContain('Block equation');
 		}
 	});
 

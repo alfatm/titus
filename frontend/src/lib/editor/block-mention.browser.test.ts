@@ -17,6 +17,7 @@ import * as m from '#lib/paraglide/messages.js';
 import PageEditor from './PageEditor.svelte';
 import { rangeOf } from './assist';
 import { blockJump } from './block-jump.svelte';
+import { blockLabel } from './block-mention';
 import { caretState, focusAt } from './editor-test-utils';
 import { PageModel } from './model/page';
 import type { NewBlock } from './model/schema';
@@ -204,6 +205,12 @@ describe('a pasted block address', () => {
 		await focusAt(user, h.txt(target), 6);
 		paste(h.txt(target), `#p/${PAGE}/b/${code}`);
 		await expect.poll(() => h.model.block(target)?.html).toBe(`target${chipHtml(PAGE, code, 'let x')} `);
+	});
+
+	it('an equation block as the target is labelled with its TeX', () => {
+		// Mutation caught: an equation block's label read from its `html`, which it does not keep (the fallback shows).
+		const view = { id: 'e', type: 'equation', pos: 'a', indent: 0, text: 'e^{i\\pi}  + 1' } as const;
+		expect(blockLabel(view, undefined)).toBe('e^{i\\pi} + 1');
 	});
 
 	it('a paste with the caret inside a link splits the link around the chip, in one step', async () => {

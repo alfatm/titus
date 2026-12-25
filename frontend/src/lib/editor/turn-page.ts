@@ -12,16 +12,17 @@ import { runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import { sameBlocks } from './model/block-data';
 import { claimBlocks } from './move-to';
-import { TEXT_TYPES } from './model/schema';
+import { PLAIN_TYPES, TEXT_TYPES } from './model/schema';
 import type { BlockView } from './model/schema';
 import { htmlToText } from './model/sanitize';
 import type { Restore } from './model/undo';
 
 /** The title a block gives the page it becomes (offidia's `blockTitleText`, ui-block-menu.js:202): a code
- * block's first line, else the block's plain text; whitespace runs folded to one space, trimmed. */
+ * block's or an equation block's first line, else the block's plain text; whitespace runs folded to one space,
+ * trimmed. */
 export function pageTitleOf(view: BlockView): string {
 	const raw =
-		view.type === 'code' ? ((view.text ?? '').split('\n')[0] ?? '') : htmlToText(view.html ?? '');
+		PLAIN_TYPES.has(view.type) ? ((view.text ?? '').split('\n')[0] ?? '') : htmlToText(view.html ?? '');
 	return raw.replace(/\s+/g, ' ').trim();
 }
 
@@ -35,7 +36,7 @@ export async function turnIntoPage(ctx: ActionCtx, id: string, before: Restore):
 	if (ops === null) return;
 	const view = ctx.model.block(id);
 	if (view === undefined) return;
-	const canTurn = TEXT_TYPES.has(view.type) || view.type === 'code';
+	const canTurn = TEXT_TYPES.has(view.type) || PLAIN_TYPES.has(view.type);
 	if (!canTurn) {
 		toast(m.toast_turn_page_text_only());
 		return;

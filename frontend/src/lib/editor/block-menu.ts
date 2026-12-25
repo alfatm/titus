@@ -116,7 +116,7 @@ export function currentKind(ctx: ActionCtx, ids: readonly string[]): SlashKind |
 	return view === undefined ? undefined : kindOf(view);
 }
 
-/** The *Turn into* rows (ui-block-menu.js:7-9): the fourteen kinds of `TURN_ITEMS`, `current` checked, each
+/** The *Turn into* rows (ui-block-menu.js:7-9): the fifteen kinds of `TURN_ITEMS`, `current` checked, each
  * running `apply(kind)`; each row's words are its kind's keywords, the kind and `ACTION_WORDS.turn`. */
 export function turnRows(current: SlashKind | undefined, apply: (kind: SlashKind) => void): ActionRow[] {
 	return TURN_ITEMS.map((item) => ({

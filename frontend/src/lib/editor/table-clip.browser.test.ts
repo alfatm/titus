@@ -390,4 +390,18 @@ describe("a comment's mark pasted into a table", () => {
 		expect(putGrid(host, null, [1, 1], kept ?? [], null, null)).toBe(true);
 		expect(texts(ed, t)).toEqual([['ab', 'ab'], ['ab', value]]);
 	});
+
+	it('an equation block on the clipboard is an equation in its cell, and so is one pasted at a cell\'s caret', async () => {
+		// Catches: an equation block's TeX dropped from the grid or the line (it is plain text, read under `text`, not
+		// `html`), or written as escaped text instead of an equation.
+		const clip = new DataTransfer();
+		clip.setData(BLOCKS_MIME, JSON.stringify({ titus: 1, blocks: [{ type: 'equation', indent: 0, html: 'x^2' }] }));
+		expect(clipGrid(clip, true)).toEqual([['<span data-tex="">x^2</span>']]);
+
+		const { ed, user, t } = await tablePage(cellsOf([['', '']]));
+		await focusAt(user, cellEl(ed, t, 0, 0), 0);
+		const math = '<math display="block"><semantics><mi>y</mi><annotation encoding="application/x-tex">y_1</annotation></semantics></math>';
+		fire(cellEl(ed, t, 0, 0), 'paste', { 'text/html': `<p>a</p>${math}`, 'text/plain': 'a\ny1' });
+		await vi.waitFor(() => expect(texts(ed, t)[0][0]).toBe('a <span data-tex="">y_1</span>'));
+	});
 });

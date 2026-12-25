@@ -116,7 +116,6 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/asset_store.rs (`read_range`): a range read keeps its bytes in memory, as a whole read does: a player asking for a range of a long video holds that range in the server whole, and an open-ended `bytes=0-` the whole file; streaming the store's body to the answer is not done.
 - backend/crates/svc/src/assets_route.rs (`part`): a range past the end answers `416` in the API's envelope under the registry's `not_found`, as the registry has no code of its own for it; no player reads the body.
 - backend/crates/search/src/text.rs (`card_text`): a bookmark's `src` and an embed's `src` are indexed as stored, whatever their scheme; the view reads them the same, so search and the in-page search agree, but an address no reader will be shown can still be found.
-- frontend/src/lib/editor/text-marks.ts, block-mention.ts, table-clip.ts, turn-page.ts, PageEditor.svelte:1042: these read a code block's `text` by asking for `code` alone; an equation's TeX, plain too, reads as empty there until the lanes that draw equations take it up.
 - frontend/src/lib/shell/page-menu.svelte.ts (`reopenPageMenu`): the menu stands again after a look pick with the focus on its first row; a keyboard user loses the row they picked.
 - frontend/src/lib/history/HistoryPanel.svelte: a lock arriving while the restore confirmation is open only refuses at its confirm (with the toast); the open dialog does not close.
 - frontend/src/lib/shell/PageTree.svelte: offidia's tree *Delete* asks first on a locked page; Titus trashes a locked page without asking.
@@ -141,3 +140,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte (`pressed`): a block selection is kept for the ⋯ only through a press on `[data-page-more]`; Tab to the ⋯ and Enter ends the selection first, and the menu then tells no selection.
 - frontend/src/lib/collab/LivePageView.svelte (`selectedNow`): words selected across the title and the first block are not counted (their common ancestor is the page, outside both scopes).
 - frontend/src/lib/editor/stats.ts (`blockText`): a link to a page counts none of the title it shows; a bookmark's title and description are not counted until bookmarks are drawn.
+- frontend/src/lib/editor/block-menu.ts: offidia's block menu carries *Edit equation* over an equation block (its registered extra); Titus's has no such row (a click, Enter or Enter over the selection open the editor).
+- frontend/src/lib/editor/EquationBlock.svelte: the block keeps its drawing while its editor is open; offidia redraws the block as the TeX is typed, Titus shows it only in the popover's preview.
+- frontend/src/lib/export/archive.svelte.ts (`holdsTex`): the wait for the library over a page holding only an equation block is not pinned: an earlier test of the same file has loaded the library already.

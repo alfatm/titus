@@ -19,7 +19,7 @@ import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
 import { arrowHorizontal, arrowVertical, caretRect } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
-import { openChip, selectedChip, texCommand } from './math-chip';
+import { openChip, openTexBlock, selectedChip, texCommand } from './math-chip';
 import { afterSubtree, planDuplicate, planMove, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import { isCommandKey, openBlockCommand } from './block-command';
@@ -508,6 +508,16 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	if (event.shiftKey) return false; // the browser's line break stands; the ZWSP trick is not ported
 	event.preventDefault();
 	const text = el.textContent ?? '';
+	// offidia's `$$` line: a paragraph holding `$$` alone becomes an empty equation block, one step, and its editor
+	// opens (D-040).
+	if (v.type === 'p' && text.trim() === '$$') {
+		ctx.undo.structural({ caret: { id, offset: caretOffset(el) } }, () => {
+			model.setText(id, '');
+			model.convert(id, 'equation');
+		});
+		void openTexBlock(id);
+		return true;
+	}
 	// offidia :142-145 — Enter in an empty list item outdents it; at the left margin it becomes a `p`. A row
 	// holding a line break is not empty (offidia's "no `<br>`" guard): it splits as a row with text does. The
 	// break stands as a `\n` (Chrome under `pre-wrap`) or as a `<br>` beside the lone one an emptied row keeps.

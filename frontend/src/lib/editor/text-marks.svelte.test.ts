@@ -50,6 +50,12 @@ describe('plainText', () => {
 		expect(plainText(divider)).toBe('');
 	});
 
+	it("reads an equation block as its TeX, its `text`", () => {
+		// Catches: an equation block read as nothing (a changed one would show no mark), or read from its `html`.
+		const eq: BlockView = { id: 'e', type: 'equation', pos: '0', indent: 0, html: '<b>no</b>', text: 'x^2\n+1' };
+		expect(plainText(eq)).toBe('x^2\n+1');
+	});
+
 	it("reads a picture's and a file's caption as a rich block's text", () => {
 		// Catches: a caption read as no text — *Show changes* would mark a captioned picture changed with nothing
 		// marked inside its caption.

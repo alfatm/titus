@@ -3,7 +3,7 @@
 // Rich HTML from other apps is a later lane (CP3); this reads plain text only — and reads back what
 // `model/markdown.ts` writes, so an exported page pastes home with the same types and the same text.
 // A formula is an equation (D-040): `$…$` by pandoc's rule and `$$…$$` within a line, inside the text; a `$$` line
-// down to the line closing it, a paragraph holding one, until block equations come. A GFM pipe table is a table block
+// down to the line closing it, or a `\[` line down to its `\]`, an equation block. A GFM pipe table is a table block
 // (D-031), one past the limits lands as its lines.
 
 import { htmlToText, safeHref, textToHtml } from './model/sanitize';
@@ -98,20 +98,40 @@ function mdInline(s: string): string {
 	return out.replace(/\u0001(\d+)\u0001/g, (m0, n: string) => keep[Number(n)] ?? m0);
 }
 
+/** The marks a displayed formula opens and closes with: `$$` (offidia's), and LaTeX's `\[` and `\]`. */
+const DISPLAY_MARKS: ReadonlyArray<readonly [string, string]> = [
+	['$$', '$$'],
+	['\\[', '\\]']
+];
+
 /** A displayed formula (offidia's block-table.js:409-416): a line that opens with `$$` and holds no other `$$` takes
- * every line down to the one ending in `$$`; a paragraph holding one equation of what stands between, its lines kept.
- * Null when no line closes it, or the TeX is blank. */
+ * every line down to the one ending in `$$` (a `$$…$$` within one line is an equation inside the text), and a line
+ * opening with `\[` down to the one ending in `\]`, itself or a later one; an equation block of what stands between,
+ * its lines kept. Null when no line closes it, or the TeX is blank. */
 function displayMath(lines: string[], i: number): Matched | null {
 	const line = (lines[i] ?? '').trim();
-	if (!line.startsWith('$$') || line.includes('$$', 2)) return null;
-	const body = [line.slice(2)];
-	let j = i + 1;
-	while (j < lines.length && !(lines[j] ?? '').trim().endsWith('$$')) body.push(lines[j++] ?? '');
-	if (j >= lines.length) return null;
-	body.push((lines[j] ?? '').trim().slice(0, -2));
-	const tex = body.join('\n').trim();
-	if (tex === '') return null;
-	return { line: j, block: { type: 'p', indent: 0, html: texSpanHtml(tex) } };
+	for (const [open, close] of DISPLAY_MARKS) {
+		if (!line.startsWith(open)) continue;
+		const rest = line.slice(open.length);
+		const shut = rest.indexOf(close);
+		let body: string[];
+		let j = i;
+		if (shut >= 0) {
+			// closed on its own line: `\[…\]` by the line's very end; `$$…$$` is the text's
+			if (open === '$$' || shut !== rest.length - close.length) return null;
+			body = [rest.slice(0, shut)];
+		} else {
+			body = [rest];
+			j = i + 1;
+			while (j < lines.length && !(lines[j] ?? '').trim().endsWith(close)) body.push(lines[j++] ?? '');
+			if (j >= lines.length) return null;
+			body.push((lines[j] ?? '').trim().slice(0, -close.length));
+		}
+		const tex = body.join('\n').trim();
+		if (tex === '') return null;
+		return { line: j, block: { type: 'equation', indent: 0, text: tex } };
+	}
+	return null;
 }
 
 /** The block a line's start names (offidia's `mdToBlocks` chain, edit-paste.js:104-123), by line
