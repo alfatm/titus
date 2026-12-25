@@ -400,6 +400,29 @@ describe('the chip as its block stands', () => {
 		expect(gone.getAttribute('title')).toBe(m.block_mention_open({ title: 'Elsewhere' }));
 	});
 
+	it('a chip that showed a live label shows its stored one again once missing or pending', async () => {
+		// Mutation caught: the last live label kept on screen once the block reads as missing or pending (the live DOM
+		// no longer knowing the stored text); the stored label written into the model.
+		landings.set(`${P2}/b`, { state: 'live', text: 'Live text' });
+		const h = await pageOf([{ type: 'p', html: chipHtml(P2, 'b', 'Stored'), indent: 0 }]);
+		const [a] = h.ids;
+		const chip = h.txt(a).querySelector<HTMLElement>('a[data-block]') as HTMLElement;
+		await expect.poll(() => chip.textContent).toBe('Live text');
+		landings.set(`${P2}/b`, { state: 'missing', text: '' });
+		fire();
+		await expect.poll(() => chip.classList.contains('missing')).toBe(true);
+		expect(chip.textContent).toBe('Stored');
+		landings.set(`${P2}/b`, { state: 'live', text: 'Live text' });
+		fire();
+		await expect.poll(() => chip.textContent).toBe('Live text');
+		landings.set(`${P2}/b`, { state: 'pending', text: '' });
+		fire();
+		await expect.poll(() => chip.textContent).toBe('Stored');
+		expect(chip.classList.contains('missing')).toBe(false);
+		expect(h.model.block(a)?.html).toBe(chipHtml(P2, 'b', 'Stored'));
+		expect(h.txt(a).contains(chip)).toBe(true); // painted in place, not re-rendered
+	});
+
 	it('a paste labels another page’s block from a known answer', async () => {
 		// Mutation caught: the cache not read at paste (the fallback stored); its text stored unfolded.
 		landings.set(`${P2}/x`, { state: 'live', text: '  Far   away ' });

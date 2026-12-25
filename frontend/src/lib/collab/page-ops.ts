@@ -6,7 +6,7 @@
 // an empty or old cache). A page the
 // call made or renamed is a change to the tree, so the tree query
 // is invalidated after it. The block chips' answers (`block`/`watchBlocks`, D-034) are this page's own
-// `BlockRefs` over `resolveBlocks`, asked again on each fresh tree answer. A member picked in the text is handed to
+// `BlockRefs` over `resolveBlocks`, asked again on each fresh tree answer for the chips that still stand. A member picked in the text is handed to
 // the page's `MentionTells` (`tellNamed`, D-036), there only when the page gives one. Bound to the open page's id;
 // built once per open page.
 
@@ -16,6 +16,7 @@ import { RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
 import { hashKey } from '@tanstack/svelte-query';
 import { trailOf } from '#lib/editor/breadcrumb';
+import type { BlockRef } from '#lib/editor/model/block-ref';
 import type { AppendResult, MentionPage, MentionPerson, PageOps, PageTarget } from '#lib/editor/page-ops';
 import { ancestorIds, lastChildId, treeRows } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
@@ -37,9 +38,8 @@ function refreshTree(): void {
 	void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 }
 
-/** How long after a failed read of the tree or the member list a mention's read starts no other. A read's start and
- * its failure are themselves changes `watchPages` tells, and its reader asks here again, so without the wait a failing
- * server would be asked without end. */
+/** How long after a failed read of the tree or the member list a mention's read starts no other: a reader woken by
+ * any other change would otherwise ask a failing server again at once. */
 const TREE_RETRY_MS = 10_000;
 
 /** How old a cached member list may grow before `people()` asks for it again; the old answer is shown meanwhile. */
@@ -92,14 +92,35 @@ function mentionTrail(pageId: string): MentionPage[] | undefined {
 	return cached === undefined ? undefined : trailOf(toTreePages(cached), pageId);
 }
 
-/** Call `cb` on every change to the cache entry of one of `keys`, or — `fresh` — only when a fetch answered. */
+/** Call `cb` when the cached answer of one of `keys` changed — taken in, replaced by another, or gone from the cache —
+ * never for an observer joining, a read starting or failing, or a staleness flip; or — `fresh` — whenever a fetch
+ * answered, the same answer again included. */
 function watchQueries(keys: readonly (readonly unknown[])[], cb: () => void, fresh: boolean): () => void {
 	const own = new Set(keys.map((key) => hashKey(key)));
+	/** The answer last told of, by key: the cache shares an answer equal to the last one, so a refetch that brings the
+	 * same answer keeps it. */
+	const told = new Map<string, unknown>(keys.map((key) => [hashKey(key), queryClient.getQueryData(key)]));
 	return queryClient.getQueryCache().subscribe((event) => {
-		if (event.query === undefined || !own.has(hashKey(event.query.queryKey))) return;
-		if (fresh && !(event.type === 'updated' && event.action.type === 'success')) return;
+		if (event.query === undefined) return;
+		const hash = hashKey(event.query.queryKey);
+		if (!own.has(hash)) return;
+		if (fresh) {
+			if (event.type === 'updated' && event.action.type === 'success') cb();
+			return;
+		}
+		const answer = event.type === 'removed' ? undefined : event.query.state.data;
+		if (told.get(hash) === answer) return;
+		told.set(hash, answer);
 		cb();
 	});
+}
+
+/** Whether a block chip naming `ref` stands in this document: in the page's text, a table cell or a caption. */
+function chipShown(ref: BlockRef): boolean {
+	for (const a of document.querySelectorAll('a[data-block]')) {
+		if (a.getAttribute('data-block') === ref.blockId && a.getAttribute('data-page') === ref.pageId) return true;
+	}
+	return false;
 }
 
 /** The live page's `PageOps` over the API: the tree for the targets, `createBlocks` for the write, `create`
@@ -110,7 +131,8 @@ export function livePageOps(openId: string, tells?: Pick<MentionTells, 'tell'>):
 			api.pagesservice.resolveBlocks.call({
 				refs: refs.map((r) => ({ page_id: r.pageId, block_id: r.blockId }))
 			}),
-		(cb) => watchQueries([api.pagesservice.tree.queryKey()], cb, true)
+		(cb) => watchQueries([api.pagesservice.tree.queryKey()], cb, true),
+		chipShown
 	);
 	return {
 		targets: async (): Promise<PageTarget[]> => {

@@ -520,14 +520,17 @@ it); "seen" kept in the browser, as offidia does (each device counts again).
 | The excerpt | the block's text as it reads now, from the index |
 | The block moved | the entry goes with it |
 | Read | once the block shows after the entry was opened; *Mark all as read* |
-| The call failed | tried again until it is answered or the page is closed; then the writer is told who was not |
+| The call failed | tried again while the page is open; a refusal is said to the writer by name, refusals close together in one toast |
+| The page closed, the tab reloaded or crashed first | the pick is kept in this browser under the member who picked, and sent by the next page that member opens there, for 7 days; a pick of another member stays for them; a refusal of such a late call is said to nobody, as the name may be gone by then |
 
 **Why the pick and not the text:** the server could look for new names each time it reads a page after a pause. It
 would then have to tell a new name from one an undo, a restore, a copy or a move brought back, forever, and it knows who
 last edited the page, not who wrote the name: with two members typing, it would name the wrong one. The pick is the only
 moment that has an author and an intent; AFFiNE does the same. What the text is good for is the other half: whether the
 name still stands. So the row is written at the pick and shown through the index. The cost: a chip that reaches a page
-by any other way tells nobody, and the call can be lost if the tab dies within the second after the pick.
+by any other way tells nobody, and a pick is lost if the tab is killed while its call is under way, or if its writer opens
+no page in that browser within 7 days. Kept in the browser rather than sent at the close, since a call at the close
+dies with the tab and one made later in the name of whoever is signed in could name the wrong writer.
 
 **Rejected:** new names found in the text after the typing pauses (an undo, a restore, a copy or a move would call
 again, and the author would be guessed); telling once per member, page and block, ever (a table is one block, so a

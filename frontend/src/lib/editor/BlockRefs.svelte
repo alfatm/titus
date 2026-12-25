@@ -5,6 +5,8 @@
 	one row per source, the page's icon and title and the block's text in small type, each a real link to the block — a
 	plain click opens it in this tab and jumps to the block, a modified or middle click is the browser's own. The
 	press keeps the caret where it stands and starts no band; the list opening and closing leave the focus there too.
+	The badge is reached by Tab too: opened by the keyboard, the list takes the focus on its first row, the arrows,
+	Home and End walk its rows, and closing gives the focus back to the badge.
 	Drawn from the page's backlinks, on the live page only.
 -->
 <script lang="ts">
@@ -24,6 +26,8 @@
 
 	/** Whether the list stands open. */
 	let open = $state(false);
+	/** The list was last opened by the keyboard (Enter or Space on the badge): it takes the focus. */
+	let byKeys = $state(false);
 
 	const label = $derived(m.block_refs_title({ count: refs.length }));
 
@@ -39,8 +43,24 @@
 		event.stopPropagation();
 	}
 
-	/** The trigger's own click, then `stopPropagation`: the page under it never reads the click as its own. */
+	/** A press of a pointer opens the list for the mouse, then the trigger's own pointerdown. */
+	function badgePointerdown(props: TriggerProps, event: PointerEvent): void {
+		byKeys = false;
+		const original = props.onpointerdown;
+		if (typeof original === 'function') (original as (event: PointerEvent) => void)(event);
+	}
+
+	/** Enter or Space opens the list for the keyboard, then the trigger's own keydown, which opens it. */
+	function badgeKeydown(props: TriggerProps, event: KeyboardEvent): void {
+		if (event.key === 'Enter' || event.key === ' ') byKeys = true;
+		const original = props.onkeydown;
+		if (typeof original === 'function') (original as (event: KeyboardEvent) => void)(event);
+	}
+
+	/** The trigger's own click, then `stopPropagation`: the page under it never reads the click as its own. A click
+	 * no key and no pointer made (a screen reader's) opens the list for the keyboard too. */
 	function badgeClick(props: TriggerProps, event: MouseEvent): void {
+		if (!open && event.detail === 0) byKeys = true;
 		const original = props.onclick;
 		if (typeof original === 'function') (original as (event: MouseEvent) => void)(event);
 		event.stopPropagation();
@@ -54,6 +74,22 @@
 		open = false;
 		requestBlockJump(ref.pageId, ref.blockId);
 		void goto(`/p/${ref.pageId}#${ref.blockId}`);
+	}
+
+	/** The arrows, Home and End move the focus along the rows, the last row's next being the first. */
+	function walk(event: KeyboardEvent): void {
+		const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+		if (!keys.includes(event.key)) return;
+		const box = event.currentTarget as HTMLElement;
+		const rows = [...box.querySelectorAll<HTMLElement>('a.ref')];
+		if (rows.length === 0) return;
+		event.preventDefault();
+		const at = rows.indexOf(document.activeElement as HTMLElement);
+		let next = 0;
+		if (event.key === 'End') next = rows.length - 1;
+		else if (event.key === 'ArrowDown') next = (at + 1) % rows.length;
+		else if (event.key === 'ArrowUp') next = at <= 0 ? rows.length - 1 : at - 1;
+		rows[next]?.focus();
 	}
 
 	/** Escape closes the open list and goes no further: the caret is still in a block, which would take the key too
@@ -75,10 +111,11 @@
 				{...props}
 				type="button"
 				class="refs-badge"
-				tabindex="-1"
 				contenteditable="false"
 				title={label}
 				aria-label={label}
+				onpointerdown={(event) => badgePointerdown(props, event)}
+				onkeydown={(event) => badgeKeydown(props, event)}
 				onmousedown={(event) => badgeMousedown(props, event)}
 				onclick={(event) => badgeClick(props, event)}
 			>↩<span>{refs.length}</span></button>
@@ -88,10 +125,11 @@
 		side="bottom"
 		align="end"
 		sideOffset={4}
-		initialFocus="none"
-		finalFocus="none"
+		initialFocus={byKeys ? 'auto' : 'none'}
+		finalFocus={byKeys ? 'trigger' : 'none'}
 		class="refs-pop"
 		aria-label={m.block_refs_list()}
+		onkeydown={walk}
 	>
 		{#each refs as ref (`${ref.pageId}#${ref.blockId}`)}
 			<a class="ref" href="/p/{ref.pageId}#{ref.blockId}" onclick={(event) => follow(event, ref)}>
