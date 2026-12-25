@@ -524,6 +524,14 @@ pub async fn append_in(
             .bind(&to_blocks)
             .execute(&mut *conn)
             .await?;
+        // The Inbox entries of the blocks' text go with them too (D-036), after the threads, from the same arrays.
+        sqlx::query(MOVE_BLOCK_INBOX)
+            .bind(page.0)
+            .bind(&from_pages)
+            .bind(&from_blocks)
+            .bind(&to_blocks)
+            .execute(&mut *conn)
+            .await?;
         // One element per mark, in three parallel arrays: the thread, the page its block left, its block here.
         let marked = meta.forwards.iter().flat_map(|forward| forward.marks.iter().map(move |mark| (mark, forward)));
         let (threads, (mark_pages, mark_blocks)): (Vec<Uuid>, (Vec<Uuid>, Vec<&str>)) =
@@ -665,6 +673,30 @@ const MOVE_BLOCK_THREADS: &str = "
         FOR UPDATE OF t
     )
     UPDATE comment_threads t SET page_id = $1, block_id = m.to_block FROM moved m WHERE t.id = m.id
+";
+
+/// The Inbox entries about the text of the blocks a move took (D-036), from where each block stood to the id the edit
+/// gave it in page `$1`: `$2`, `$3`, `$4` are `SET_FORWARDS`' arrays.
+///
+/// - Only an entry still on the page its block left (`page_id = from_page`) goes, as for the threads.
+/// - An entry's id, author, time and whether it was read stay as they are: a move is nobody naming anyone.
+/// - The rows are taken in the order of their ids under `FOR UPDATE`, after the threads: every move takes them in one
+///   order, and a pick in the same block at the same moment is waited for.
+///
+/// It cannot fail on what an edit carries. The key `(page_id, block_id, user_id)` cannot be hit: every `to_block` is an
+/// id the room drew for this edit, a fresh uuid no pick could have named before, and two blocks of one edit never share
+/// one. Two forwards from one place never reach it: `SET_FORWARDS` refuses such an edit whole, and the API refuses it
+/// at the door; were they to, each row would still be updated once, by one of them.
+const MOVE_BLOCK_INBOX: &str = "
+    WITH moved AS (
+        SELECT i.id, f.to_block
+        FROM inbox i
+        JOIN unnest($2::uuid[], $3::text[], $4::text[]) AS f(from_page, from_block, to_block)
+            ON i.page_id = f.from_page AND i.block_id = f.from_block
+        ORDER BY i.id
+        FOR UPDATE OF i
+    )
+    UPDATE inbox i SET page_id = $1, block_id = m.to_block FROM moved m WHERE i.id = m.id
 ";
 
 /// The threads about a text a move brought into page `$1` (D-035), each to the block whose text holds its mark: `$2`

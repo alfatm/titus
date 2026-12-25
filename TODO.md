@@ -365,3 +365,8 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/comments.rs:122: a delete, and a page trashed elsewhere, tell no Inbox: the number stays too high in an open tab until it next asks.
 - backend/crates/svc/src/comments.rs:118: an edit that takes a name out tells only those still in the thread; the member no longer named keeps the old excerpt in an open tab until it next asks.
 - backend/crates/svc/src/comments.rs:229: a comment on text whose thread cannot be read back after the room stored it is answered as a failure and tells no Inbox, though its entries stand.
+- backend/crates/pages/src/inbox.rs:202: a member who does not exist is refused as `NotFound` naming the page, so the message says the page does not exist; a variant of its own needs `pages::Error` and the API's classifier.
+- backend/crates/journal/src/pg.rs:643: an edit carrying two forwards from one place is refused whole by `SET_FORWARDS` (`ON CONFLICT` cannot touch a row twice); the API refuses such an append at the door, so only a caller of the journal can meet it.
+- backend/crates/pages/src/inbox.rs:202: a pick whose call is lost (the tab dies within the second after it) tells nobody, and the writer is not told who was not; the client's retry is not built here.
+- backend/crates/pages/src/inbox.rs:77: an entry of a block shows while the index holds the name anywhere in the block, so a second chip of the same member in that block, kept after the first is taken out, keeps it shown.
+- backend/crates/svc/src/inbox.rs:80: `tell` tells only the member picked; the index's read tells them again a few seconds later, so an open tab asks for its Inbox twice per pick.

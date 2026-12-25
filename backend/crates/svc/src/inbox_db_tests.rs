@@ -1,6 +1,7 @@
 //! `InboxService` over a real PostgreSQL, through the same router a browser hits: the session guard, the JSON
-//! envelope with its field names, and whose Inbox each operation reads and marks; and the members a comment names,
-//! as `CommentsService` answers them. They carry `#[ignore = "database"]` and run under `just test-db`.
+//! envelope with its field names, and whose Inbox each operation reads and marks; a member picked in a page's text,
+//! told and read; and the members a comment names, as `CommentsService` answers them. They carry
+//! `#[ignore = "database"]` and run under `just test-db`.
 
 use crate::pages_db_tests::{call, code_of, data_of, member, state_on};
 use axum::http::StatusCode;
@@ -172,5 +173,105 @@ async fn a_comment_answers_whom_it_names() -> erris::Result<()> {
     be::eq!(text_at(&listed, "/0/comments/0/mentions/0/id")?, ben.0.to_string(), "list answers Ben: {listed}")?;
     be::eq!(text_at(&listed, "/0/comments/1/mentions/0/id")?, ann.0.to_string(), "and Ann")?;
     be::eq!(len_at(&listed, "/0/comments/2/mentions")?, 0, "and nobody for a text naming nobody")?;
+    Ok(())
+}
+
+/// The paths of a name picked in a page's text.
+const TELL: &str = "/v1/api/pages/block/mention/create";
+const SET_BLOCK_READ: &str = "/v1/api/pages/block/read/set";
+
+/// The next event `session` hears, within 5 s: the signal is sent as the write answers.
+async fn heard<J: model::journal::Journal>(session: &mut collab::Session<J>) -> erris::Result<collab::Event> {
+    let next = tokio::time::timeout(std::time::Duration::from_secs(5), session.next()).await;
+    let next = be::ok!(next, "an event within 5 s")?;
+    be::some!(next, "the session still stands")
+}
+
+/// The index's reading of `block` of `page` as the search indexer leaves it: `body`, naming `member`.
+async fn indexed(
+    pool: &sqlx::PgPool,
+    page: uuid::Uuid,
+    block: &str,
+    body: &str,
+    member: uuid::Uuid,
+) -> erris::Result<()> {
+    sqlx::query("INSERT INTO search_pages (page_id, indexed_seq) VALUES ($1, 0) ON CONFLICT (page_id) DO NOTHING")
+        .bind(page)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO search_blocks (page_id, block_id, pos, body) VALUES ($1, $2, $2, $3)")
+        .bind(page)
+        .bind(block)
+        .bind(body)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO block_people (page_id, block_id, member_id) VALUES ($1, $2, $3)")
+        .bind(page)
+        .bind(block)
+        .bind(member)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Ben picks Ann in a block of page P while Ann's session sits on page Q: the answer names Ann, and her session hears
+/// that her Inbox changed. Once the index holds her name there, her Inbox answers the entry with no comment and no
+/// thread; her `setBlockRead` reads it, answers her Inbox after it and tells her session again. A pick on a page in the
+/// trash answers `page_trashed`; an anonymous browser is refused both paths with `401`.
+///
+/// Mutation this catches: the service's new operations not mounted or not guarded; the signal sent to the caller
+/// instead of the member picked (Ann's session would hear nothing), or not at all; the read not answering the Inbox
+/// after it; a page's entry answered with a comment's ids; the trash's refusal swallowed or answered as another code.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_name_in_a_page_walks_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Pick-Ann").await, "Ann signs in")?;
+    let ben = be::ok!(member(pool, "Pick-Ben").await, "Ben signs in")?;
+    let ann_token = be::ok!(auth::session::issue(pool, ann, 1).await, "Ann's session")?;
+    let ben_token = be::ok!(auth::session::issue(pool, ben, 1).await, "Ben's session")?;
+    let ann_token = Some(ann_token.as_str());
+    let ben_token = Some(ben_token.as_str());
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let picked = be::ok!(pages::create(pool, ben, None, None).await, "P, where Ann is picked")?;
+    let elsewhere = be::ok!(pages::create(pool, ann, None, None).await, "Q, where Ann is")?;
+    let mut session = be::ok!(state.rooms.join(elsewhere.id, ann).await, "Ann's session on Q")?;
+
+    for (path, body) in [(TELL, json!({})), (SET_BLOCK_READ, json!({}))] {
+        let (status, envelope) = be::ok!(call(&state, path, None, body).await, "the guard answers")?;
+        be::eq!(status, StatusCode::UNAUTHORIZED, "{path} refuses the anonymous: {envelope}")?;
+    }
+
+    let body = json!({"page_id": picked.id.0, "block_id": "blk-1", "member_id": ann.0});
+    let told = answered(&state, TELL, ben_token, body).await?;
+    be::eq!(text_at(&told, "/member_id")?, ann.0.to_string(), "the answer names Ann: {told}")?;
+    let event = heard(&mut session).await?;
+    be::sure!(matches!(event, collab::Event::Inbox), "Ann's session on Q hears her Inbox changed: {event:?}")?;
+
+    indexed(pool, picked.id.0, "blk-1", "ask Ann", ann.0).await?;
+    let inbox = answered(&state, LIST, ann_token, json!({})).await?;
+    be::eq!(number_at(&inbox, "/unread")?, 1, "Ann has one unread entry: {inbox}")?;
+    be::sure!(inbox.pointer("/entries/0/comment_id").and_then(Value::as_str).is_none(), "no comment: {inbox}")?;
+    be::sure!(inbox.pointer("/entries/0/thread_id").and_then(Value::as_str).is_none(), "no thread: {inbox}")?;
+    be::eq!(text_at(&inbox, "/entries/0/page_id")?, picked.id.0.to_string(), "on P")?;
+    be::eq!(text_at(&inbox, "/entries/0/block_id")?.as_str(), "blk-1", "on its block")?;
+    be::eq!(text_at(&inbox, "/entries/0/author/id")?, ben.0.to_string(), "by Ben")?;
+    be::eq!(text_at(&inbox, "/entries/0/excerpt")?.as_str(), "ask Ann", "the block's text")?;
+    be::eq!(len_at(&inbox, "/entries/0/mentions")?, 0, "naming none")?;
+    be::eq!(flag_at(&inbox, "/entries/0/mention")?, true, "a mention")?;
+
+    let body = json!({"page_id": picked.id.0, "block_id": "blk-1"});
+    let inbox = answered(&state, SET_BLOCK_READ, ann_token, body).await?;
+    be::eq!(number_at(&inbox, "/unread")?, 0, "her read answers her Inbox after it: {inbox}")?;
+    be::eq!(flag_at(&inbox, "/entries/0/read")?, true, "the entry read")?;
+    let event = heard(&mut session).await?;
+    be::sure!(matches!(event, collab::Event::Inbox), "and her session hears it: {event:?}")?;
+
+    be::ok!(pages::trash(pool, picked.id, ben).await, "P goes to the trash")?;
+    let body = json!({"page_id": picked.id.0, "block_id": "blk-1", "member_id": ann.0});
+    let (status, envelope) = be::ok!(call(&state, TELL, ben_token, body).await, "the pick answers")?;
+    be::eq!(status, StatusCode::OK, "a refusal answers 200: {envelope}")?;
+    be::eq!(code_of(&envelope)?.as_str(), "page_trashed", "a page in the trash")?;
     Ok(())
 }

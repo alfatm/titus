@@ -256,25 +256,39 @@ pub trait InboxServiceService: Clone + Send + Sync + 'static {
     /// The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted.
     async fn list(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceListCodes>>;
 
+    /// Read the caller's entry about the text of the block. A block they have no entry of changes nothing.
+    async fn set_block_read(&self, ctx: &Self::Ctx, input: InboxBlockReadSetInput) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceSetBlockReadCodes>>;
+
     /// Read every entry of the caller's told no later than the entry `through`: *Mark all as read*. An entry the caller was told of after the list they saw stays unread.
     async fn set_read(&self, ctx: &Self::Ctx, input: InboxReadSetInput) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceSetReadCodes>>;
 
     /// Read every entry of the caller's about the thread. A thread they have no entry of, or none at all, changes nothing.
     async fn set_thread_read(&self, ctx: &Self::Ctx, input: InboxThreadReadSetInput) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceSetThreadReadCodes>>;
+
+    /// Tell a member that the caller named them in the text of a block of a page. Called when a member is picked from the page's `@` list, and by nothing else: a name brought by an undo, a restore, a copy, a move or a paste tells nobody. The latest pick wins: an entry already standing for that member and block is unread again, by the caller, at this moment. Naming oneself tells nobody. The block need not be stored yet: the entry is shown while the page's text, as the search index last read it, holds the member's name in that block, a few seconds after the typing pauses. A page that is gone, or a member who does not exist: `not_found`; a page in the trash: `page_trashed`; a `blockId` no block can have: `comment_invalid`.
+    async fn tell(&self, ctx: &Self::Ctx, input: InboxTellInput) -> Result<::treat::ApiResponse<InboxTold>, ::treat::ApiError<InboxServiceTellCodes>>;
 }
 
 /// Axum router for the `InboxService` service.
 pub fn inbox_service_router<S: InboxServiceService>(service: S) -> ::axum::Router {
     ::axum::Router::new()
         .route("/v1/api/pages/inbox", ::axum::routing::post(inbox_service_list::<S>))
+        .route("/v1/api/pages/block/read/set", ::axum::routing::post(inbox_service_set_block_read::<S>))
         .route("/v1/api/pages/inbox/read/set", ::axum::routing::post(inbox_service_set_read::<S>))
         .route("/v1/api/pages/thread/read/set", ::axum::routing::post(inbox_service_set_thread_read::<S>))
+        .route("/v1/api/pages/block/mention/create", ::axum::routing::post(inbox_service_tell::<S>))
         .with_state(service)
 }
 
 async fn inbox_service_list<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     Rt::no_input(request).await?;
     let result = service.list(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
+async fn inbox_service_set_block_read<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_block_read(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 
@@ -287,6 +301,12 @@ async fn inbox_service_set_read<S: InboxServiceService>(::axum::extract::State(s
 async fn inbox_service_set_thread_read<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.set_thread_read(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn inbox_service_tell<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.tell(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

@@ -1,18 +1,26 @@
 //! Each member's Inbox (D-036): the comments they were told of, as a reply in a thread they wrote in or by their name
-//! in the text. [`tell`] writes the entries inside the comment's own transaction, so they stand or fall with it;
-//! [`list`] reads them, and [`read_thread`] and [`read_through`] mark them read.
+//! in the text, and the blocks of pages whose text a member picked them in. [`tell`] writes the entries of a comment
+//! inside the comment's own transaction, so they stand or fall with it; [`tell_on_block`] writes the entry of a block
+//! at the pick; [`list`] reads both kinds, and [`read_thread`], [`read_block`] and [`read_through`] mark them read.
 //!
 //! An entry only points at its comment: the text, the author, the thread's page and the names are read through it
 //! at each read, so an edit, a delete and a move need no repair here. A deleted comment and a page in the trash are
 //! neither shown nor counted; their entries stay, and a restore brings them back as they were.
 //!
+//! An entry of a block is written at the pick, the only moment that has an author and an intent, and shown through the
+//! search index: while the block's text, as the index last read it, still names the member. It therefore appears a few
+//! seconds after the typing pauses, and a name taken out hides it until it is back. A move of the block takes it along,
+//! in the move's own edit.
+//!
 //! Both reads lock the member's rows in the order of their ids, so two tabs of one member reading at once wait for
 //! each other instead of deadlocking, and a reply writing in the same moment is never lost to it.
 
 use crate::comments::{Author, members_named};
+use crate::{Error, ensure_standing};
 use erris::prelude::*;
 use model::comment::{excerpt, mentions_of};
 use model::id::{CommentId, PageId, ThreadId, UserId};
+use model::link::is_block_id;
 use sqlx::{PgConnection, PgPool, Row as _};
 use uuid::Uuid;
 
@@ -26,12 +34,14 @@ pub struct Entry {
     pub page: PageId,
     pub page_title: String,
     pub page_icon: Option<String>,
-    /// As `comments::Thread`'s.
+    /// As `comments::Thread`'s; for an entry of a block, that block, always.
     pub block: Option<String>,
+    /// Who wrote the comment, or who picked the member in the block's text.
     pub author: Author,
-    /// The start of the text as it reads now, at most [`EXCERPT_CHARS`] characters.
+    /// The start of the text as it reads now, at most [`EXCERPT_CHARS`] characters: the comment's, or the block's as
+    /// the index last read it.
     pub excerpt: String,
-    /// The members the comment names.
+    /// The members the comment names; none for an entry of a block.
     pub mentions: Vec<Author>,
     /// It names the member; false: a reply in a thread they wrote in.
     pub mention: bool,
@@ -61,34 +71,44 @@ pub const SHOWN: i64 = 50;
 /// The longest excerpt of an entry's text, in characters.
 pub const EXCERPT_CHARS: usize = 300;
 
-/// `member`'s Inbox: its number and its rows are of one moment, read by one statement. Only the entries of comments
-/// are read here.
+/// `member`'s Inbox: its number and its rows are of one moment, read by one statement, both kinds of entry together.
+/// An entry of a comment stands while its comment does; one of a block while the search index holds the member's name
+/// in that block, so it follows the page's text by the few seconds the index takes to read it.
 pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
     let mut conn = pool.acquire().await?;
+    let excerpt_chars = i32::try_from(EXCERPT_CHARS).unwrap_or(i32::MAX);
     let rows = sqlx::query(
         "WITH RECURSIVE visible AS (
              SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
              UNION ALL
              SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
          ),
-         unread_arm AS (
-             SELECT i.id, i.comment_id, i.mention, i.created_at, false AS is_read, count(*) OVER () AS unread
+         standing AS NOT MATERIALIZED (
+             SELECT i.id, i.mention, i.created_at, i.read_at
              FROM inbox i
              JOIN comments c ON c.id = i.comment_id AND c.deleted_at IS NULL
              JOIN comment_threads t ON t.id = c.thread_id
              JOIN visible v ON v.id = t.page_id
-             WHERE i.user_id = $1 AND i.read_at IS NULL AND i.comment_id IS NOT NULL
-             ORDER BY i.created_at DESC, i.id
+             WHERE i.user_id = $1 AND i.comment_id IS NOT NULL
+             UNION ALL
+             SELECT i.id, i.mention, i.created_at, i.read_at
+             FROM inbox i
+             JOIN block_people b ON b.page_id = i.page_id AND b.block_id = i.block_id AND b.member_id = i.user_id
+             JOIN visible v ON v.id = i.page_id
+             WHERE i.user_id = $1 AND i.page_id IS NOT NULL
+         ),
+         unread_arm AS (
+             SELECT id, mention, created_at, false AS is_read, count(*) OVER () AS unread
+             FROM standing
+             WHERE read_at IS NULL
+             ORDER BY created_at DESC, id
              LIMIT $2
          ),
          read_arm AS (
-             SELECT i.id, i.comment_id, i.mention, i.created_at, true AS is_read, 0::bigint AS unread
-             FROM inbox i
-             JOIN comments c ON c.id = i.comment_id AND c.deleted_at IS NULL
-             JOIN comment_threads t ON t.id = c.thread_id
-             JOIN visible v ON v.id = t.page_id
-             WHERE i.user_id = $1 AND i.read_at IS NOT NULL AND i.comment_id IS NOT NULL
-             ORDER BY i.created_at DESC, i.id
+             SELECT id, mention, created_at, true AS is_read, 0::bigint AS unread
+             FROM standing
+             WHERE read_at IS NOT NULL
+             ORDER BY created_at DESC, id
              LIMIT $2
          ),
          shown AS (
@@ -98,40 +118,54 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
          )
          SELECT s.id, s.mention, s.is_read, s.unread,
                 (floor(extract(epoch FROM s.created_at) * 1000))::bigint AS told_at_ms,
-                c.id AS comment_id, c.body, t.id AS thread_id, t.block_id, t.quote,
+                c.id AS comment_id, c.body, t.id AS thread_id, coalesce(t.block_id, i.block_id) AS block_id, t.quote,
+                left(sb.body, $3) AS block_text,
                 p.id AS page_id, p.title, p.icon,
                 a.id AS author_id, a.name AS author_name, a.picture_url AS author_picture
          FROM shown s
-         JOIN comments c ON c.id = s.comment_id
-         JOIN comment_threads t ON t.id = c.thread_id
-         JOIN pages p ON p.id = t.page_id
-         JOIN users a ON a.id = c.author
+         JOIN inbox i ON i.id = s.id
+         LEFT JOIN comments c ON c.id = i.comment_id
+         LEFT JOIN comment_threads t ON t.id = c.thread_id
+         LEFT JOIN search_blocks sb ON sb.page_id = i.page_id AND sb.block_id = i.block_id
+         JOIN pages p ON p.id = coalesce(t.page_id, i.page_id)
+         JOIN users a ON a.id = coalesce(c.author, i.author)
          ORDER BY s.is_read, s.created_at DESC, s.id",
     )
     .bind(member.0)
     .bind(SHOWN)
+    .bind(excerpt_chars)
     .fetch_all(&mut *conn)
     .await?;
-    let mut ids: Vec<UserId> = rows.iter().flat_map(|row| mentions_of(row.get("body"))).collect();
+    let mut ids: Vec<UserId> =
+        rows.iter().filter_map(|row| row.get::<Option<&str>, _>("body")).flat_map(mentions_of).collect();
     ids.sort_unstable_by_key(|id| id.0);
     ids.dedup();
     let named = members_named(&mut conn, &ids).await?;
     let mut unread = 0;
     let mut entries = Vec::with_capacity(rows.len());
     for row in &rows {
-        let body: &str = row.get("body");
         let read: bool = row.get("is_read");
         if !read {
             unread = row.get("unread");
         }
-        let mentions = mentions_of(body).into_iter().filter_map(|id| named.get(&id).cloned());
+        let body: Option<&str> = row.get("body");
+        let comment_id: Option<Uuid> = row.get("comment_id");
+        let thread_id: Option<Uuid> = row.get("thread_id");
+        // The comment's columns stand all together or not at all: the block's own entry has none of them.
+        let (comment, excerpt, mentions) = match (comment_id, thread_id, body) {
+            (Some(comment), Some(thread), Some(body)) => {
+                let of = OfComment { id: CommentId(comment), thread: ThreadId(thread), quote: row.get("quote") };
+                let mentions = mentions_of(body).into_iter().filter_map(|id| named.get(&id).cloned()).collect();
+                (Some(of), excerpt(body, EXCERPT_CHARS), mentions)
+            }
+            _ => {
+                let text: Option<String> = row.get("block_text");
+                (None, text.unwrap_or_default(), Vec::new())
+            }
+        };
         entries.push(Entry {
             id: row.get("id"),
-            comment: Some(OfComment {
-                id: CommentId(row.get("comment_id")),
-                thread: ThreadId(row.get("thread_id")),
-                quote: row.get("quote"),
-            }),
+            comment,
             page: PageId(row.get("page_id")),
             page_title: row.get("title"),
             page_icon: row.get("icon"),
@@ -141,8 +175,8 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
                 name: row.get("author_name"),
                 picture_url: row.get("author_picture"),
             },
-            excerpt: excerpt(body, EXCERPT_CHARS),
-            mentions: mentions.collect(),
+            excerpt,
+            mentions,
             mention: row.get("mention"),
             told_at_ms: row.get("told_at_ms"),
             read,
@@ -156,6 +190,59 @@ pub async fn read_thread(pool: &PgPool, member: UserId, thread: ThreadId) -> err
     let mut tx = pool.begin().await?;
     mark_thread(&mut tx, member, thread).await?;
     tx.commit().await?;
+    list(pool, member).await
+}
+
+/// Tell `member` that `by` named them in the text of `block` of `page`. The latest pick wins: an entry already standing
+/// for that member and block is unread again, by `by`, at this moment, under a new id, as [`tell`]'s. Naming oneself
+/// writes nothing. The block is not looked for: the pick may come before the edit that holds it, and [`list`] shows the
+/// entry once the index has read the name there. A page that is gone, a member that does not exist:
+/// [`Error::NotFound`], naming the page; a page in the trash: [`Error::Trashed`]. A `block` that is no block's id is
+/// refused as a comment's is.
+pub async fn tell_on_block(pool: &PgPool, by: UserId, page: PageId, block: &str, member: UserId) -> erris::Result<()> {
+    let named = is_block_id(block);
+    if !named {
+        return Err(Error::CommentInvalid("that is no block id").into());
+    }
+    let mut tx = pool.begin().await?;
+    ensure_standing(&mut tx, page).await?;
+    if by == member {
+        return Ok(());
+    }
+    let told = sqlx::query(
+        "INSERT INTO inbox (page_id, block_id, user_id, author, mention, created_at)
+         SELECT $1, $2, u.id, $4, true, clock_timestamp()
+         FROM users u
+         WHERE u.id = $3
+         ON CONFLICT (page_id, block_id, user_id) DO UPDATE
+             SET id = EXCLUDED.id, author = EXCLUDED.author, created_at = EXCLUDED.created_at, read_at = NULL",
+    )
+    .bind(page.0)
+    .bind(block)
+    .bind(member.0)
+    .bind(by.0)
+    .execute(&mut *tx)
+    .await?;
+    let nobody = told.rows_affected() == 0;
+    if nobody {
+        return Err(Error::NotFound(page).into());
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Read `member`'s entry about the text of `block` of `page`; answers the Inbox after it. No such entry: nothing
+/// changes.
+pub async fn read_block(pool: &PgPool, member: UserId, page: PageId, block: &str) -> erris::Result<Inbox> {
+    sqlx::query(
+        "UPDATE inbox SET read_at = clock_timestamp()
+         WHERE user_id = $1 AND page_id = $2 AND block_id = $3 AND read_at IS NULL",
+    )
+    .bind(member.0)
+    .bind(page.0)
+    .bind(block)
+    .execute(pool)
+    .await?;
     list(pool, member).await
 }
 

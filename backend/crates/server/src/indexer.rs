@@ -8,8 +8,13 @@
 //! and a failed read of a page is a log line and a longer wait, never anything else. One page at a time —
 //! a reindex loads the page's whole history, and a reader that raced ahead would take the pool from the
 //! pages being edited. A failure costs freshness, never an edit (D-018).
+//!
+//! The index's read is also the moment an Inbox entry about a page's text appears or goes (D-036): the entry is
+//! shown while the index holds the member's name in its block, so after a read that brought a name or took one
+//! away, those members are told their Inbox changed. A failed read tells nobody; the next one does.
 
 use erris::tracked::TrackedResult;
+use model::id::UserId;
 use model::journal::Journal;
 use search::debounce::Debounce;
 use sqlx::PgPool;
@@ -46,7 +51,16 @@ impl Default for Timing {
 /// a failed read is a log line, not an end: the next tick sweeps again, and the failed page waits out its
 /// retry. Once `stop` is set the read in progress finishes — one page's work is one transaction, whole or
 /// not at all — and the task returns; pages still stale wait for whoever runs the index next.
-pub(crate) async fn run<J: Journal>(pool: PgPool, journal: Arc<J>, timing: Timing, mut stop: watch::Receiver<bool>) {
+///
+/// `told` hears, after a page's read, the members whose name came to one of its blocks or left one: never
+/// for a read that changed no name, and never for a failed one.
+pub(crate) async fn run<J: Journal>(
+    pool: PgPool,
+    journal: Arc<J>,
+    timing: Timing,
+    mut stop: watch::Receiver<bool>,
+    told: impl Fn(&[UserId]) + Send + Sync,
+) {
     let mut ticks = tokio::time::interval(timing.every);
     // A sweep that outruns `every` (many stale pages, a slow read) must not stack up missed ticks and
     // hammer the pool: the next tick waits a full `every` after this one ends.
@@ -65,15 +79,22 @@ pub(crate) async fn run<J: Journal>(pool: PgPool, journal: Arc<J>, timing: Timin
             tracing::info!("the search indexer stopped");
             return;
         }
-        index_due(&pool, journal.as_ref(), &mut debounce, &stop).await;
+        index_due(&pool, journal.as_ref(), &mut debounce, &stop, &told).await;
     }
     tracing::info!("the search indexer stopped");
 }
 
 /// One tick's work: sweep the stale pages, let the debounce pick the due ones, and read each of those,
 /// in order, until the list ends or a stop arrives between two reads (a read already under way always
-/// finishes first — its transaction is the page's whole index, or nothing).
-async fn index_due<J: Journal>(pool: &PgPool, journal: &J, debounce: &mut Debounce, stop: &watch::Receiver<bool>) {
+/// finishes first — its transaction is the page's whole index, or nothing). `told` hears whose name each read
+/// changed, once the read is committed.
+async fn index_due<J: Journal>(
+    pool: &PgPool,
+    journal: &J,
+    debounce: &mut Debounce,
+    stop: &watch::Receiver<bool>,
+    told: &(impl Fn(&[UserId]) + Send + Sync),
+) {
     let swept = search::index::stale(pool).await;
     let stale = match swept {
         TrackedResult::Ok(stale) => stale,
@@ -90,7 +111,12 @@ async fn index_due<J: Journal>(pool: &PgPool, journal: &J, debounce: &mut Deboun
         }
         let reindexed = search::index::reindex(pool, journal, page).await;
         match reindexed {
-            TrackedResult::Ok(_done) => debounce.done(page),
+            TrackedResult::Ok(done) => {
+                debounce.done(page);
+                if !done.people.is_empty() {
+                    told(&done.people);
+                }
+            }
             TrackedResult::Err(report) => {
                 tracing::warn!(
                     page = %page,

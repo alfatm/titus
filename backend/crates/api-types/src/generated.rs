@@ -339,6 +339,15 @@ pub struct Inbox {
     pub entries: Vec<InboxEntry>,
 }
 
+/// How to name the block whose entry to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct InboxBlockReadSetInput {
+    /// The page the block is on.
+    pub page_id: uuid::Uuid,
+    /// The block, by its id in the page.
+    pub block_id: String,
+}
+
 /// One thing the caller was told of.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct InboxEntry {
@@ -384,11 +393,29 @@ pub struct InboxReadSetInput {
     pub through: uuid::Uuid,
 }
 
+/// Whom the caller named, and where.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct InboxTellInput {
+    /// The page the block is on.
+    pub page_id: uuid::Uuid,
+    /// The block whose text names the member, by its id in the page.
+    pub block_id: String,
+    /// The member picked.
+    pub member_id: uuid::Uuid,
+}
+
 /// How to name the thread whose entries to read.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct InboxThreadReadSetInput {
     /// The thread.
     pub thread_id: uuid::Uuid,
+}
+
+/// Who was told.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct InboxTold {
+    /// The member told.
+    pub member_id: uuid::Uuid,
 }
 
 /// What the install answers about itself.
@@ -1015,6 +1042,13 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `InboxService.setBlockRead` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    InboxServiceSetBlockReadCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `InboxService.setRead` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -1026,6 +1060,16 @@ pub struct TrashedPage {
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     InboxServiceSetThreadReadCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `InboxService.tell` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    InboxServiceTellCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("comment_invalid")] CommentInvalid,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1237,6 +1281,20 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/members/list",
             kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "inboxservice_tell",
+            method: "POST",
+            path: "/v1/api/pages/block/mention/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "inboxservice_setblockread",
+            method: "POST",
+            path: "/v1/api/pages/block/read/set",
+            kind: Kind::Mutation,
             auth: Auth::Session,
         },
         Operation {

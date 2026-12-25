@@ -139,10 +139,28 @@ export const FavoriteSetPlaceInputSchema = z.object({
   after_id: UUIDSchema.nullish(),
 })
 
+/** How to name the block whose entry to read. */
+export const InboxBlockReadSetInputSchema = z.object({
+  /** The page the block is on. */
+  page_id: UUIDSchema,
+  /** The block, by its id in the page. */
+  block_id: z.string(),
+})
+
 /** How far to read the Inbox. */
 export const InboxReadSetInputSchema = z.object({
   /** The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing. */
   through: UUIDSchema,
+})
+
+/** Whom the caller named, and where. */
+export const InboxTellInputSchema = z.object({
+  /** The page the block is on. */
+  page_id: UUIDSchema,
+  /** The block whose text names the member, by its id in the page. */
+  block_id: z.string(),
+  /** The member picked. */
+  member_id: UUIDSchema,
 })
 
 /** How to name the thread whose entries to read. */
@@ -364,8 +382,10 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/version/list': PageVersionListInputSchema,
   '/v1/api/pages/page/version/restore': PageVersionRestoreInputSchema,
   '/v1/api/pages/page/version/name/set': PageVersionSetNameInputSchema,
+  '/v1/api/pages/block/read/set': InboxBlockReadSetInputSchema,
   '/v1/api/pages/inbox/read/set': InboxReadSetInputSchema,
   '/v1/api/pages/thread/read/set': InboxThreadReadSetInputSchema,
+  '/v1/api/pages/block/mention/create': InboxTellInputSchema,
   '/v1/api/pages/page/backlinks': PageBacklinksInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/blocks/create': PageBlocksCreateInputSchema,
