@@ -33,7 +33,9 @@
 	With the Pages section hidden the tree stays mounted with `headless`, drawing nothing: it is still the
 	page menu the Favorites and Recent rows open, its *Rename* and *Move to…* included.
 
-	The head's ↗ opens the Library on Pages and its `⋯` the section menu (`side-sections.svelte.ts`). Its
+	The head's ↗ opens the Library on Pages and its `⋯` the section menu (`side-sections.svelte.ts`). The section
+	menu and a row's menu offer *New database* (D-053): a database there, its first three rows, opened with its title
+	selected; a database's row without an icon wears a database's mark, named to a screen reader. Its
 	*Show* and *Sort* reach the top-level rows only, as offidia's `renderTree` does: *Show* draws that many
 	top-level pages, the rest named by a last row, "N more", that opens the Library on Pages; *Recently
 	edited* orders them by their last edit, newest first, their children keeping the server's order. While
@@ -53,6 +55,7 @@
 		ArrowUpRight,
 		ChevronRight,
 		Copy,
+		Database,
 		CornerDownRight,
 		Ellipsis,
 		FileText,
@@ -79,6 +82,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import { openWithTitleSelect } from '#lib/collab/title-select';
+	import { faultOf } from '#lib/database/rows-api';
+	import { faultText } from '#lib/database/ui/DatabaseView.svelte';
 	import { noSession } from '#lib/session/session.svelte';
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { openExport } from '#lib/export/export-dialog.svelte';
@@ -101,7 +106,7 @@
 	import { registerNewPage } from './new-page';
 	import RenamePopover from './RenamePopover.svelte';
 	import { registerRowMenu } from './row-menu';
-	import { openSectionMenu, sectionMenuOpenAt, sideSections } from './side-sections.svelte';
+	import { sectionMenu, sectionMenuOpenAt, sideSections } from './side-sections.svelte';
 	import type { SectionKey } from './side-sections.svelte';
 	import {
 		CLICK_GUARD_MS,
@@ -123,16 +128,19 @@
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
 	const favs = createQuery(() => favoritesQuery());
 	const createPage = createMutation(() => api.pagesservice.create.mutationOptions());
+	const createDatabase = createMutation(() => api.databasesservice.create.mutationOptions());
 	const copyPage = createMutation(() => api.pagesservice.createCopy.mutationOptions());
 	const trashPage = createMutation(() => api.pagesservice.delete.mutationOptions());
 	const restorePage = createMutation(() => api.pagesservice.restore.mutationOptions());
 	const placePage = createMutation(() => api.pagesservice.setPlace.mutationOptions());
 	const queryClient = useQueryClient();
+	/** The empty rows a new database starts with, as offidia's. */
+	const START_ROWS = 3;
 
 	/** The tree's pages, in the server's order; no answer yet is no pages to draw. */
 	const pages: TreePage[] = $derived(
 		(tree.data ?? []).map((one: Page): TreePage => {
-			return { id: one.id, parentId: one.parent_id ?? null, title: one.title, icon: one.icon ?? null };
+			return { id: one.id, parentId: one.parent_id ?? null, title: one.title, icon: one.icon ?? null, database: one.database };
 		})
 	);
 	const expanded = $derived.by(() => {
@@ -257,6 +265,52 @@
 	}
 
 	/**
+	 * *New database* (offidia's `addRootDatabase`, D-053): a database at the top level or under `parent`, after the last
+	 * page there, its title empty and no view (a table over every property is what stands), then three empty rows, as
+	 * offidia starts one; it opens with its title selected. Rows that cannot be made leave the database standing, and
+	 * say so; a database that cannot be made says so as a page does.
+	 */
+	async function newDatabase(parent: TreePage | null): Promise<void> {
+		const parentId = parent?.id ?? null;
+		const after = lastChildId(pages, parentId);
+		let created: Page;
+		try {
+			created = await createDatabase.mutateAsync({
+				id: crypto.randomUUID(),
+				parent_id: parentId ?? undefined,
+				after_id: after ?? undefined,
+				title: '',
+				properties: [],
+				views: []
+			});
+		} catch (error) {
+			sayRefused(error, m.tree_create_failed());
+			return;
+		}
+		refreshTree();
+		try {
+			await api.databasesservice.createRows.call({
+				database_id: created.id,
+				rows: Array.from({ length: START_ROWS }, () => ({ id: crypto.randomUUID(), title: '' }))
+			});
+		} catch (error) {
+			if (noSession(error) === null) toast(m.db_rows_start_failed({ fault: faultText(faultOf(error)) }));
+		}
+		if (parent !== null) folds.openAll([parent.id]);
+		void openWithTitleSelect(created.id);
+	}
+
+	/** The menu row of *New database*, under `parent` or at the top level. */
+	function newDatabaseEntry(parent: TreePage | null): MenuEntry {
+		return {
+			label: m.db_new_database(),
+			icon: Database,
+			disabled: createDatabase.isPending,
+			action: () => void newDatabase(parent)
+		};
+	}
+
+	/**
 	 * *Duplicate* (offidia's `duplicatePage`): the server copies the page with the pages under it, right
 	 * after it, titled "<title> (copy)" in the member's language (D-030); the tree refetches and the copy
 	 * opens. A copy past the server's limits says so in a toast, as any other refusal does in its own words.
@@ -341,6 +395,8 @@
 				disabled: createPage.isPending,
 				action: () => void addInside(target)
 			},
+			// a database inside a database would be one of its rows
+			...(target.database === true ? [] : [newDatabaseEntry(target)]),
 			{
 				label: m.tpl_new_page(),
 				icon: LayoutTemplate,
@@ -831,7 +887,7 @@
 			aria-haspopup="menu"
 			aria-expanded={sectionMenuOpenAt(menuButton)}
 			bind:this={menuButton}
-			onclick={(event) => openSectionMenu(event.currentTarget, 'pages', shownKeys)}
+			onclick={(event) => openMenu(event.currentTarget, [newDatabaseEntry(null), ...sectionMenu('pages', shownKeys)])}
 		>
 			<Ellipsis size={16} />
 		</button>
@@ -888,6 +944,8 @@
 				{/if}
 				{#if drawableIcon(row.page.icon) !== null}
 					<span class="ti"><IconMark value={row.page.icon} /></span>
+				{:else if row.page.database === true}
+					<span class="ti default-icon" role="img" aria-label={m.db_mark()} title={m.db_mark()}><Database size={16} aria-hidden="true" /></span>
 				{:else}
 					<span class="ti default-icon"><FileText size={16} /></span>
 				{/if}

@@ -12,6 +12,8 @@ export interface TreePage {
 	parentId?: string | null;
 	title: string;
 	icon?: string | null;
+	/** A database (D-052): its rows stand under it outside the tree. */
+	database?: boolean;
 }
 
 export interface TreeRow {

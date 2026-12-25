@@ -173,6 +173,7 @@ describe('the sidebar sections’ menu', () => {
 		mountShell();
 		await openSectionMenuOf(m.tree_section_pages());
 		expect(menuLabels()).toEqual([
+			m.db_new_database(),
 			m.tpl_new_page(),
 			m.side_sort(),
 			m.side_show(),

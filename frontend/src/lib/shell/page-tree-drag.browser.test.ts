@@ -410,6 +410,7 @@ describe('dragging a page in the tree', () => {
 		await rightClick('t1');
 		await expect.poll(menuLabels).toEqual([
 			m.tree_add_inside(),
+			m.db_new_database(),
 			m.tpl_new_page(),
 			m.tree_duplicate(),
 			m.tpl_save_as(),
