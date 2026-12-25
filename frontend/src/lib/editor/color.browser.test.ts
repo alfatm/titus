@@ -4,6 +4,7 @@
  * offidia's blocks.css:3-7). Colours are compared against a probe element styled with the same token,
  * so every comparison is between resolved values. Each test names in a comment the mutation it catches.
  */
+import { userEvent } from 'vitest/browser';
 import { describe, expect, it } from 'vitest';
 import { tick } from 'svelte';
 import * as Y from 'yjs';
@@ -71,5 +72,23 @@ describe('a block wears its colour', () => {
 		syncInto(peer, ed.doc);
 		await expect.poll(() => blk(a).hasAttribute('data-fg')).toBe(false);
 		peer.destroy();
+	});
+});
+
+describe('a link in a painted row', () => {
+	it("takes the text's own colour for its underline under the pointer", async () => {
+		// Mutation caught: the hover rule dropped (the underline staying faint), or tied to the page's foreground (a red
+		// row's link underlined in the page's ink).
+		let a = '';
+		setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'a<a href="https://example.com">bc</a>d', indent: 0, color: 'red' }]);
+		});
+		await tick();
+		const link = blk(a).querySelector('.txt a') as HTMLElement;
+		const red = tokenValue('color', 't-red');
+		expect(getComputedStyle(link).color).toBe(red);
+		expect(getComputedStyle(link).textDecorationColor).not.toBe(red);
+		await userEvent.setup().hover(link);
+		await expect.poll(() => getComputedStyle(link).textDecorationColor).toBe(red);
 	});
 });

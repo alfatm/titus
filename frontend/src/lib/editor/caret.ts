@@ -26,16 +26,25 @@ export function caretInside(el: HTMLElement): boolean {
 
 /** The text node and offset the plain-text `offset` points at (offidia's `pointAt`, core-caret.js:25-29):
  * walk the text nodes subtracting their lengths, and at a run boundary or past the end rest at the end of
- * the element itself. */
+ * the element itself. An offset between the two halves of a surrogate pair (an emoji counts two) goes after
+ * the pair: the browser's own caret never rests inside one. */
 function pointAt(el: HTMLElement, offset: number): [Node, number] {
 	let left = offset;
 	const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-		const len = node.textContent?.length ?? 0;
-		if (left <= len) return [node, left];
-		left -= len;
+		const text = node.textContent ?? '';
+		if (left <= text.length) return [node, splitsPair(text, left) ? left + 1 : left];
+		left -= text.length;
 	}
 	return [el, el.childNodes.length];
+}
+
+/** Whether `at` falls between a high and a low surrogate of `text`. */
+function splitsPair(text: string, at: number): boolean {
+	if (at <= 0 || at >= text.length) return false;
+	const high = text.charCodeAt(at - 1);
+	const low = text.charCodeAt(at);
+	return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
 }
 
 /**

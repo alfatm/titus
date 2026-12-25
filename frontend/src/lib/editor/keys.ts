@@ -597,8 +597,9 @@ function onBackspace(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	if (SELECTED_FIRST.has(pv.type)) {
 		// offidia edit-keys.js:209-213 — one of offidia's registered kinds above (a table, a table of contents) is
 		// selected, not deleted: a second Backspace deletes it. An empty row with no children goes first, in its
-		// own step.
-		if (empty && model.subtreeEnd(id) === model.index(id) + 1) {
+		// own step — unless it is the page's last row: that one stays, so a line to write on stays under the block.
+		const end = model.subtreeEnd(id);
+		if (empty && end === model.index(id) + 1 && end < model.blocks().length) {
 			ctx.undo.structural({ caret: { id, offset: 0 } }, () => model.remove([id]));
 		}
 		ctx.nav.selection?.select([prev]);

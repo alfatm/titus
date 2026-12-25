@@ -878,9 +878,10 @@
 		cursor: text;
 	}
 
-	/* offidia's `.txt a:hover` (gutter-select.css:21): the underline takes the text's own colour. */
+	/* offidia's `.txt a:hover` (gutter-select.css:21): the underline takes the text's own colour — a painted
+	   row's too, where offidia's `--fg` would not. */
 	.txt :global(a:hover) {
-		text-decoration-color: var(--fg);
+		text-decoration-color: currentColor;
 	}
 
 	/* The page mention chip (`mention-chip.ts`): a plain unit the click opens (D-027), its text the

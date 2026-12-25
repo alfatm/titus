@@ -89,6 +89,7 @@
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 	import { findScroller, startRubberBand, watchTextDrag } from './rubber';
+	import type { DragHooks } from './rubber';
 	import { cellCaret, cellKey } from './table-cell';
 	import { tableEntry } from './table-keys';
 	import { turnIntoPage } from './turn-page';
@@ -138,6 +139,8 @@
 
 	let root = $state<HTMLDivElement | null>(null);
 	let blocksEl = $state<HTMLDivElement | null>(null);
+	/** The gutter, asked to hide when a band or a text drag begins. */
+	let gutter = $state<Gutter | null>(null);
 	/** The block selection's sink: the off-screen textarea that holds its focus and keys. */
 	let sinkEl = $state<HTMLTextAreaElement | null>(null);
 	/** Bumped by every block change; it makes `rows` re-read the model. */
@@ -877,6 +880,9 @@
 	 * (`+` and `⋮⋮`), so it is out of the page's own area too. */
 	const NO_RUBBER = 'input,button,a,select,textarea,summary,[contenteditable],figure,img,.c-icon,.page-icon';
 
+	/** What the band and the text drag read from the editor, and the gutter they hide as they begin. */
+	const dragHooks: DragHooks = { selection, blocks: () => blocksEl, hideGutter: () => gutter?.hide() };
+
 	/** A primary press on the page (offidia's `onScrollerMouseDown`, :200-244). Shift+click on a block
 	 * row selects the rows from the caret's block — or, a selection standing, its anchor — to the
 	 * clicked one, the press prevented so the sink keeps the focus; inside the caret's own block the
@@ -897,11 +903,11 @@
 			const editable = target.closest<HTMLElement>('[contenteditable="true"], [contenteditable="plaintext-only"]');
 			if (editable !== null) {
 				// The text drag: the title has no row — there the browser's selection stands.
-				if (id !== null) watchTextDrag(id, { selection, blocks: () => blocksEl }, findScroller(target));
+				if (id !== null) watchTextDrag(id, dragHooks, findScroller(target));
 				return;
 			}
 			if (target.closest(NO_RUBBER) === null) {
-				startRubberBand(event, { selection, blocks: () => blocksEl }, findScroller(target));
+				startRubberBand(event, dragHooks, findScroller(target));
 			}
 			return;
 		}
@@ -1072,7 +1078,8 @@
 			const href = a.getAttribute('href') ?? '';
 			if (readonly || event.ctrlKey || event.metaKey) {
 				event.preventDefault();
-				if (href !== '') openHref(href);
+				// Ctrl/⌘ opens a web address of this workspace in a new tab, as any link; a plain read-only click in this one
+				if (href !== '') openHref(href, { newTab: event.ctrlKey || event.metaKey });
 				return;
 			}
 			if (event.shiftKey) return; // extending a selection, not asking for the card
@@ -1200,7 +1207,7 @@
 	</div>
 	<div class="blocks" bind:this={blocksEl}>
 		{#if !readonly}
-			<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
+			<Gutter bind:this={gutter} {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 		{/if}
 		{#each rows as row (row.view.id)}
 			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} commentCount={openCount(comments?.threads.get(row.view.id))} />
@@ -1296,7 +1303,7 @@
 	}
 
 	/* offidia's body rules (gutter-select.css:12-14): no text selection while a band or a text drag is
-	   in flight — and the gutter hides with it (offidia's `hideGutter`). */
+	   in flight — and the gutter stays out of sight with it (the drag's start hid it, offidia's `hideGutter`). */
 	:global(body.sel-dragging .page),
 	:global(body.sel-dragging .page *) {
 		user-select: none;

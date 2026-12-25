@@ -13,6 +13,7 @@ import * as Y from 'yjs';
 import * as m from '#lib/paraglide/messages.js';
 
 import PageEditor from './PageEditor.svelte';
+import { takeBlockJump } from './block-jump.svelte';
 import { focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
@@ -325,5 +326,43 @@ describe('links', () => {
 		await user.click(txt.querySelector('a') as HTMLElement);
 		expect(openSpy).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer');
 		expect(card()).toBeNull();
+	});
+
+	it("a web address of this workspace's page or block opens in this tab; Ctrl+click puts it in a new one", async () => {
+		// Mutation caught: the own-origin rule left out (the page would open in a new tab, as before), the block's
+		// jump not asked (the same address twice would not scroll), the Ctrl+click not asking for a new tab, or another
+		// path or another origin taken for a page of this workspace.
+		openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+		const page = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const pageUrl = `${location.origin}/p/${page}`;
+		const plain = mountReadonly(`a<a href="${pageUrl}">bc</a>d`);
+		const user = userEvent.setup();
+		await tick();
+		await user.click(plain.querySelector('a') as HTMLElement);
+		expect(gotoStub).toHaveBeenCalledWith(`/p/${page}`);
+		expect(openSpy).not.toHaveBeenCalled();
+
+		const block = mountReadonly(`a<a href="${pageUrl}#b-1">bc</a>d`);
+		await tick();
+		await user.click(block.querySelector('a') as HTMLElement);
+		expect(gotoStub).toHaveBeenCalledWith(`/p/${page}#b-1`);
+		expect(takeBlockJump(page)?.blockId).toBe('b-1');
+		expect(openSpy).not.toHaveBeenCalled();
+
+		const { ed, a } = linkPage(pageUrl);
+		await tick();
+		gotoStub.mockClear();
+		clickOn(ed.txt(a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
+		expect(openSpy).toHaveBeenCalledWith(pageUrl, '_blank', 'noopener,noreferrer');
+		expect(gotoStub).not.toHaveBeenCalled();
+
+		openSpy.mockClear();
+		for (const other of [`${location.origin}/s/${page}`, `${location.origin}/p/${page}/x`, `https://example.com/p/${page}`]) {
+			const elsewhere = mountReadonly(`a<a href="${other}">bc</a>d`);
+			await tick();
+			await user.click(elsewhere.querySelector('a') as HTMLElement);
+			expect(openSpy).toHaveBeenLastCalledWith(other, '_blank', 'noopener,noreferrer');
+		}
+		expect(gotoStub).not.toHaveBeenCalled();
 	});
 });

@@ -155,18 +155,18 @@ describe('the breadcrumb block', () => {
 		// Mutation caught: the breadcrumb deleted at once on one key, as a divider is; the empty paragraph left standing.
 		const { ops } = stubOps(() => undefined);
 		const { model, ids, container } = await pageWith(
-			[{ type: 'p', html: 'top', indent: 0 }, ...CRUMB],
+			[{ type: 'p', html: 'top', indent: 0 }, ...CRUMB, { type: 'p', html: 'end', indent: 0 }],
 			'Me',
 			ops
 		);
-		const [top, crumb, p] = ids;
+		const [top, crumb, p, end] = ids;
 		const txt = container.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(p)}"] .txt`);
 		if (txt === null) throw new Error('no editable');
 		const user = userEvent.setup();
 		await focusAt(user, txt, 0);
 		await user.keyboard('{Backspace}');
 		await tick();
-		expect(model.blocks().map((b) => b.id)).toEqual([top, crumb]);
+		expect(model.blocks().map((b) => b.id)).toEqual([top, crumb, end]);
 		const selected = [...container.querySelectorAll<HTMLElement>('.blk[data-selected]')].map((el) =>
 			el.getAttribute('data-id')
 		);
