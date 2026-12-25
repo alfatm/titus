@@ -1141,13 +1141,10 @@ impl<J: Journal> Room<J> {
             let mut txn = doc.transact_mut();
             let title_before = document_title(&txn);
             let icon_before = document_icon(&txn);
-            // A plain value nested past what yrs can decode without overflowing its stack is refused before yrs
-            // recurses into it, as bytes yrs cannot decode are.
-            let deep = crate::depth::too_deep(&update);
-            let decoded = if deep { None } else { Update::decode_v1(&update).ok() };
+            let decoded = Update::decode_v1(&update);
             let applied = match decoded {
-                None => Apply::Rejected,
-                Some(decoded) => {
+                Err(_) => Apply::Rejected,
+                Ok(decoded) => {
                     let integrated = txn.apply_update(decoded);
                     let failed = integrated.is_err();
                     if failed {
