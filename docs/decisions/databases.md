@@ -1,8 +1,11 @@
 # Decisions: databases
 
-Settled before the code: **nothing here is built yet**. The owner left these choices to the lead, who took them by
-offidia's behaviour, the principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against
-freely.
+Settled before the code; the owner left these choices to the lead, who took them by offidia's behaviour, the
+principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against freely.
+
+Built so far: the database's page with its table, board and list, the bar over them, filters and sorts of one's own,
+rows made, opened, duplicated, dragged and trashed, Ctrl+Z, and *New database* from the sidebar. Not built yet: a row's
+properties above its text, the side panel, CSV, and everything of the second wave (D-053).
 
 ## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
 
@@ -83,6 +86,22 @@ the import turns Notion's relations into text.
 
 **Rejected:** relations in the first wave (paired writes into another database's rows are the hardest part to get
 right, and the rest is useful without them); a table alone (a board by status is what most teams open a database for).
+
+Where the database's page differs from offidia, as a member meets it:
+
+| What | Titus | Why |
+|---|---|---|
+| Making one | *New database* in the ⋯ of *Pages* and of a page in the tree; no `/table` in the text | a database shown inside another page is the second wave |
+| The page while the server has not said whether it is a database | the title alone, nothing under it to type into; a failed read says so and is tried again | blocks typed and then swapped for a view would be lost |
+| Width | always full; the ⋯ offers neither *Full width* nor *Small text* | a table needs the width, and its cells their size |
+| The ⋯ | counts the rows; no *Copy as Markdown* | the rows are pages of their own, not text of this one |
+| Ctrl+Z in the view | this member's own cell, property and view changes (D-006); in the title, the title's | one undo for both would take back a cell from the title, unseen |
+| A property, an option or a view deleted | a toast with *Undo* that brings back exactly that | Ctrl+Z may already have moved past it |
+| A row opened | as a page; with Ctrl or a middle press, in a new tab | the side panel is not built |
+| A row made under a filter it does not meet | shows until the focus leaves it | it would vanish as it is made |
+| The row being edited | stays where it stood though a sort would move it, until the focus leaves it | rows jumping under the caret lose the place |
+| The view shown | the one last opened in this browser, unless the address names one (`?v=`) | a link to a view opens that view |
+| A cell refused or not sent | keeps what was typed, marked in words, with *Try again*; leaving the page or the session ending asks first | nothing typed is lost (D-052) |
 
 ## D-054. A filter is the member's own until saved for everyone (2026-12-25)
 
