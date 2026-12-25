@@ -134,6 +134,7 @@ describe('the page as Markdown', () => {
 		expect(exportName('a  \t b', 'Untitled')).toBe('a b');
 		expect(exportName('a\\b:c*d?e"f<g>h|i\u0001j', 'X')).toBe('a-b-c-d-e-f-g-h-i-j');
 		expect(exportName('x'.repeat(120), 'X')).toBe('x'.repeat(80));
+		expect(exportName('x'.repeat(79) + '📄📄', 'X')).toBe('x'.repeat(79) + '📄'); // never half an emoji
 		expect(exportName('', 'a/b.')).toBe('a-b');
 	});
 });

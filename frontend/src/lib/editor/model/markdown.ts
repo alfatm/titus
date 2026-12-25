@@ -203,10 +203,11 @@ const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
  * characters at most; spaces and dots trimmed at both ends, so `..` names nothing; a Windows device name gets `_` in
  * front. Nothing left: `untitled`, made safe the same way. The caller hangs the extension on it. */
 export function exportName(title: string, untitled: string): string {
-	const cleaned = title
-		.replace(/\s+/g, ' ')
-		.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '-')
+	const safe = title.replace(/\s+/g, ' ').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '-');
+	// Cut between characters, never inside an emoji's two halves.
+	const cleaned = Array.from(safe)
 		.slice(0, 80)
+		.join('')
 		.replace(/^[ .]+|[ .]+$/g, '');
 	if (cleaned === '') return untitled === '' ? '' : exportName(untitled, '');
 	return DEVICE.test(cleaned) ? '_' + cleaned : cleaned;
