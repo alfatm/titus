@@ -22,7 +22,7 @@
 
 import * as Y from 'yjs';
 
-import { caretOffset, setCaret } from './caret';
+import { caretOffset, pointAt, setCaret } from './caret';
 import { lastCodeLang } from './code-lang';
 import { emojiByName } from '#lib/ui/emoji';
 import type { PageModel } from './model/page';
@@ -163,18 +163,9 @@ const AUTO_TEXT: ReadonlyArray<readonly [string, string]> = [
  * takes it back. */
 let lastAuto: { id: string; offset: number; after: Y.Snapshot } | null = null;
 
-/** The text node and offset the plain-text `offset` points at inside `el` (offidia's `pointAt`,
- * core-caret.js:25-29), rest at the element's end past the last character. */
-export function pointAt(el: HTMLElement, offset: number): [Node, number] {
-	let left = offset;
-	const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-		const len = node.textContent?.length ?? 0;
-		if (left <= len) return [node, left];
-		left -= len;
-	}
-	return [el, el.childNodes.length];
-}
+/** The text node and offset the plain-text `offset` points at inside `el`: the caret's own (`caret.ts`), which
+ * never lands between the two halves of a surrogate pair. */
+export { pointAt };
 
 /** The range over `el`'s plain-text characters `from..to` (offidia's `rangeOf`). */
 export function rangeOf(el: HTMLElement, from: number, to: number): Range {

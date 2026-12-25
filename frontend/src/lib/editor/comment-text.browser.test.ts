@@ -2,7 +2,8 @@
  * The Chromium project (see `vitest.config.ts`): a comment on selected text over the real editor (D-035) — its words
  * lit while the thread is open, a click on them opening that thread at the words with the caret left in the text,
  * the block's popover leading to a resolved one, the trash and a version, the marks a cut takes along and a copy
- * leaves behind, a copy without the yellow, and a new thread on selected words: the keys, the pending light, the
+ * leaves behind (inside one editable or across several, before the page's threads are read, by a drop), a copy
+ * without the yellow, and a new thread on selected words: the keys, the pending light, the
  * send, its refusal and the words followed through a peer's edits. The writes are stubs; the threads a `SvelteMap`
  * the stubs write to, as the page's query would. Each test names in a comment the mutation it catches.
  */
@@ -19,6 +20,7 @@ import type { CommentOps, CommentResult, ThreadView } from './comments';
 import { caretState, focusAt, syncInto } from './editor-test-utils';
 import { marksOf } from './model/comment-marks';
 import { PageModel } from './model/page';
+import { htmlToText } from './model/sanitize';
 import type { NewBlock } from './model/schema';
 import { PageUndo } from './model/undo';
 import type { EditorNav } from './nav';
@@ -89,7 +91,7 @@ interface Page {
 async function pageWith(
 	blocks: NewBlock[],
 	seed: (ids: string[]) => Array<[string, ThreadView[]]>,
-	options: { ops?: CommentOps | null; readonly?: boolean; comments?: boolean } = {}
+	options: { ops?: CommentOps | null; readonly?: boolean; comments?: boolean; pageId?: string } = {}
 ): Promise<Page> {
 	const doc = new Y.Doc();
 	const model = new PageModel(doc);
@@ -105,7 +107,7 @@ async function pageWith(
 		props: {
 			model,
 			undo,
-			pageId: 'page-1',
+			pageId: options.pageId ?? 'page-1',
 			readonly: options.readonly ?? false,
 			comments: options.comments === false ? undefined : { threads, me: ME, ops, drafts: new SvelteMap<string, string>() }
 		}
@@ -173,6 +175,54 @@ function selectChars(el: HTMLElement, from: number, to: number): void {
 	const selection = document.getSelection();
 	selection?.removeAllRanges();
 	selection?.addRange(range);
+}
+
+/** The document's selection from the character `from` of `el`'s text to the character `to` of `other`'s. */
+function selectAcross(el: HTMLElement, from: number, other: HTMLElement, to: number): void {
+	const point = (root: HTMLElement, at: number): [Node, number] => {
+		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		let seen = 0;
+		for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+			const length = node.textContent?.length ?? 0;
+			if (at <= seen + length) return [node, at - seen];
+			seen += length;
+		}
+		throw new Error(`no character ${at}`);
+	};
+	const range = document.createRange();
+	range.setStart(...point(el, from));
+	range.setEnd(...point(other, to));
+	const selection = document.getSelection();
+	selection?.removeAllRanges();
+	selection?.addRange(range);
+}
+
+/** What the clipboard holds, read by a paste into a field of its own. */
+async function clipboardNow(user: ReturnType<typeof userEvent.setup>): Promise<{ html: string; text: string }> {
+	const field = document.createElement('textarea');
+	document.body.append(field);
+	const held = { html: '', text: '' };
+	field.addEventListener('paste', (event) => {
+		held.html = event.clipboardData?.getData('text/html') ?? '';
+		held.text = event.clipboardData?.getData('text/plain') ?? '';
+		event.preventDefault();
+	});
+	try {
+		field.focus();
+		await user.paste();
+		await expect.poll(() => held.text).not.toBe('');
+	} finally {
+		field.remove();
+	}
+	return held;
+}
+
+/** The threads of every mark on the page, blocks' and cells', in page order, one entry a mark. */
+function marksOn(model: PageModel): string[] {
+	return model.blocks().flatMap((one) => [
+		...marksOf(one.html ?? ''),
+		...(one.table?.rows.flatMap((row) => row.cells.flatMap((cell) => marksOf(cell.html))) ?? [])
+	]);
 }
 
 const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -464,6 +514,134 @@ describe('commented words on the clipboard', () => {
 		await focusAt(user, h.edit(last), 4);
 		pasteHtml(h.edit(last), `<p>${mk('nobody', W)}</p>`, 'nobody');
 		await expect.poll(() => h.model.block(last)?.html).toBe('lastnobody');
+	});
+
+	it('words cut across blocks keep their thread; copied, the copy goes without it', async () => {
+		// Mutations caught: a copy across editables left to the browser (its HTML read as plain text on a paste, the
+		// mark lost); a part left out, or the parts joined in one paragraph; the bold dropped from a part; the cut
+		// deleting other than what the browser's own deletes (the part in the editable the selection began in).
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: `a${mk('bc')}d` },
+				{ type: 'p', indent: 0, html: '<b>x</b>y' },
+				{ type: 'p', indent: 0, html: 'last' }
+			],
+			([a]) => [[a, [thread(U, a, 'bc')]]]
+		);
+		const [a, b, last] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectAcross(h.edit(a), 0, h.edit(b), 1);
+		await user.copy();
+		expect(await clipboardNow(user)).toEqual({ html: `<p>a${mk('bc')}d</p><p><b>x</b></p>`, text: 'abcd\nx' });
+		await focusAt(user, h.edit(last), 4);
+		await user.paste();
+		await expect.poll(() => h.model.blocks().length).toBe(4);
+		expect(marksOn(h.model)).toEqual([U]); // the copy without the mark
+
+		await focusAt(user, h.edit(a), 1);
+		selectAcross(h.edit(a), 0, h.edit(b), 1);
+		await user.cut();
+		await expect.poll(() => h.model.block(a)?.html).toBe('');
+		expect(h.model.block(b)?.html).toBe('<b>x</b>y');
+		const pasted = h.model.blocks().length;
+		await focusAt(user, h.edit(last), 0);
+		await user.paste();
+		await expect.poll(() => h.model.blocks().length).toBe(pasted + 2);
+		expect(marksOn(h.model)).toEqual([U]); // the mark went along, once
+		expect(h.model.blocks().some((one) => (one.html ?? '').includes(`a${mk('bc')}d`))).toBe(true);
+	});
+
+	it("words cut before the page's comments are read keep their thread; a mark still standing or not cut does not", async () => {
+		// Mutations caught: the threads the cut took not counted before the read (the pasted words losing their
+		// thread); counted on another page (a mark entering a page it does not belong to); a cut thread whose mark
+		// still stands let go (one thread in two places); a mark nobody cut kept.
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: `a${mk('bc')}d ${mk('efg', V)}` },
+				{ type: 'p', indent: 0, html: 'xy' }
+			],
+			() => [] // the page's threads are not read
+		);
+		const [a, b] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 0, 4);
+		await user.cut();
+		await expect.poll(() => h.model.block(a)?.html).toBe(` ${mk('efg', V)}`);
+
+		const other = await pageWith([{ type: 'p', indent: 0, html: 'mn' }], () => [], { pageId: 'page-2' });
+		const [o] = other.ids;
+		await focusAt(user, other.edit(o), 1);
+		await user.paste();
+		await expect.poll(() => other.model.block(o)?.html).toBe('mabcdn');
+
+		await focusAt(user, h.edit(b), 1);
+		await user.paste();
+		await expect.poll(() => h.model.block(b)?.html).toBe(`xa${mk('bc')}dy`);
+
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 2, 3); // `f`, inside the mark: `e` and `g` keep it
+		await user.cut();
+		await expect.poll(() => h.model.block(a)?.html).toBe(` ${mk('eg', V)}`);
+		await focusAt(user, h.edit(b), 0);
+		await user.paste();
+		await expect.poll(() => h.model.block(b)?.html).toBe(`fxa${mk('bc')}dy`);
+
+		await focusAt(user, h.edit(b), 0);
+		pasteHtml(h.edit(b), `<p>${mk('nobody', W)}</p>`, 'nobody');
+		await expect.poll(() => h.model.block(b)?.html).toBe(`nobodyfxa${mk('bc')}dy`);
+	});
+
+	it('commented words dragged with Ctrl go in without their mark; moved, they take it along', async () => {
+		// Mutations caught: a copy by drop left to the browser (the mark put a second time); a move taken for a copy (the
+		// words copied, or their mark dropped); the copy's text or bold lost with the mark.
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: `a${mk('b<b>c</b>')}d words` },
+				{ type: 'p', indent: 0, html: 'other words' }
+			],
+			([a]) => [[a, [thread(U, a, 'bc')]]]
+		);
+		const [a, b] = h.ids;
+		const user = userEvent.setup();
+		/** Drag the selection of block `from`, which holds the mark, to the end of block `to`'s line. */
+		const drag = async (from: string, to: string): Promise<void> => {
+			const box = h.edit(to).getBoundingClientRect();
+			const options = { targetPosition: { x: box.width - 4, y: box.height / 2 }, steps: 8, force: true };
+			await user.dragAndDrop(markIn(h.edit(from), U), h.edit(to), options as never);
+		};
+		/** Select the words `abcd` of block `key`. */
+		const selectWords = (key: string): void => {
+			const at = (h.edit(key).textContent ?? '').indexOf('abcd');
+			selectChars(h.edit(key), at, at + 4);
+		};
+		const textOf = (key: string): string => htmlToText(h.model.block(key)?.html ?? '');
+
+		// copied into another block
+		await focusAt(user, h.edit(a), 1);
+		selectWords(a);
+		await user.keyboard('{Control>}');
+		await drag(a, b);
+		await user.keyboard('{/Control}');
+		await expect.poll(() => h.model.block(b)?.html).toBe('other wordsab<b>c</b>d');
+		expect(h.model.block(a)?.html).toBe(`a${mk('b<b>c</b>')}d words`);
+		expect(marksOn(h.model)).toEqual([U]);
+
+		// moved within its block
+		selectWords(a);
+		await drag(a, a);
+		await expect.poll(() => textOf(a).trim().endsWith('abcd')).toBe(true);
+		expect(marksOn(h.model)).toEqual([U]);
+		expect(markIn(h.edit(a), U).textContent).toBe('bc');
+
+		// moved into another block
+		selectWords(a);
+		await drag(a, b);
+		await expect.poll(() => h.model.block(a)?.html).not.toContain('data-comment');
+		expect(marksOn(h.model)).toEqual([U]);
+		expect(markIn(h.edit(b), U).textContent).toBe('bc');
+		expect(textOf(b).replace(/\s/g, '')).toBe('otherwordsabcdabcd');
 	});
 
 	it('the selection being exactly the marked words, in a block and in a cell', async () => {

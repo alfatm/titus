@@ -69,7 +69,8 @@ export function cellTarget(model: PageModel, undo: PageUndo, id: string, row: st
 			}
 			const exists = model.makeCell(id, row, col);
 			if (exists) undo.structural(before, () => model.setCell(id, row, col, next));
-		}
+		},
+		delta: () => model.textDelta(id, [row, col])
 	};
 }
 
@@ -180,7 +181,8 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
  * it registers in `host.cells` and listens on the node as `Block.svelte` does on its `.txt`: `beforeinput` → `sync.beforeInput(node, event)`;
  * `input` → `dropZwsp()` unless `event.isComposing`, `sync.write(node, event.inputType ?? '')`, then `afterInput`
  * (`text-input.ts`) as a `cell` — the emoji and mention menus, inline Markdown, auto-replace, then `sync.verify`;
- * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`; `keydown` → `cellKeydown` (`table-keys.ts`);
+ * `compositionstart` → `sync.compositionStart()`; `compositionend` → `sync.compositionEnd(node)`, and `focusout` →
+ * `sync.blur(node)` for a composition the browser ended without one; `keydown` → `cellKeydown` (`table-keys.ts`);
  * `paste` → `cellPaste`: a grid of two cells or more writes from this cell, files go after the table, anything else
  * goes in at the caret as one line of inline HTML. With `host.nav.ops` it repaints the chips on a fresh tree answer
  * (`ops.watchPages(() => sync.paint(node))`) and on a fresh block answer (`ops.watchBlocks`), and with `host.nav.comments`
@@ -227,17 +229,18 @@ export function tableCell(
 			'cell'
 		);
 	};
-	const onCompositionEnd = (): void => {
-		sync.write(node, '');
-		sync.verify(node);
-	};
+	const onCompositionStart = (): void => sync.compositionStart();
+	const onCompositionEnd = (): void => sync.compositionEnd(node);
+	const onFocusOut = (): void => sync.blur(node);
 	const onKeydown = (event: KeyboardEvent): void => {
 		cellKeydown({ model: host.model, undo: host.undo, nav: host.nav, id: host.id, row, col, el: node }, event);
 	};
 	const onPaste = (event: ClipboardEvent): void => cellPaste(node, host, row, col, event);
 	node.addEventListener('beforeinput', onBeforeInput);
 	node.addEventListener('input', onInput);
+	node.addEventListener('compositionstart', onCompositionStart);
 	node.addEventListener('compositionend', onCompositionEnd);
+	node.addEventListener('focusout', onFocusOut);
 	node.addEventListener('keydown', onKeydown);
 	node.addEventListener('paste', onPaste);
 	return {
@@ -245,7 +248,9 @@ export function tableCell(
 			host.cells.delete(node);
 			node.removeEventListener('beforeinput', onBeforeInput);
 			node.removeEventListener('input', onInput);
+			node.removeEventListener('compositionstart', onCompositionStart);
 			node.removeEventListener('compositionend', onCompositionEnd);
+			node.removeEventListener('focusout', onFocusOut);
 			node.removeEventListener('keydown', onKeydown);
 			node.removeEventListener('paste', onPaste);
 			stopPaint();
@@ -257,7 +262,8 @@ export function tableCell(
 }
 
 /** After any change to the table: each mounted cell runs `sync.verify(node)` — it re-reads its text, the caret kept
- * after the same character, only when its DOM shows other than what is stored. A cell whose own write is running
+ * after the same character, only when its DOM shows other than what is stored; a cell with a composition open holds
+ * a change to its own text back until the composition ends, and is otherwise left alone. A cell whose own write is running
  * (`sync.selfEdit`) is skipped whatever the origin: its first keystroke into a crossing cell runs a `CROSSING` making
  * before its `LOCAL` write, and a re-read between the two would drop the keystroke from the DOM and the caret to 0.
  * A cell it re-read closes the emoji or mention menu listening in it (`closeEmojiIn`, `closeMentionIn` with the
