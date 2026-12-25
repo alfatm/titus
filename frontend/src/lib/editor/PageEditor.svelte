@@ -81,7 +81,7 @@
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
 	import { crumbsOf } from './breadcrumb';
 	import { BlockSelection } from './block-select.svelte';
-	import { caretOffset, codeOffsetAt, holdSelection, offsetOf, putSelection, setCaret } from './caret';
+	import { caretOffset, codeOffsetAt, holdSelection, offsetOf, putSelection, readCodeText, setCaret } from './caret';
 	import type { HeldSelection } from './caret';
 	import { domRange, followRange, lightPending, storedText } from './comment-range';
 	import type { SelectedText, StoredRange } from './comment-range';
@@ -96,7 +96,7 @@
 		replacedWords,
 		threadOf
 	} from './comments';
-	import { acrossClip, markedAcross, markedEditable, rangeHtml, wholeChips } from './mark-clip';
+	import { acrossClip, editablesAcross, markedAcross, markedEditable, partIn, rangeHtml, wholeChips } from './mark-clip';
 	import type { CommentRange, PageComments, TextCommentResult } from './comments';
 	import { bar } from './format-bar.svelte';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
@@ -557,6 +557,7 @@
 	let commentAt = $state<{
 		blockId: string;
 		before: Restore;
+		back?: HTMLElement;
 		thread?: string;
 		focus?: boolean;
 		text?: { cell?: SelectedText['cell']; at: StoredRange | null; shown: string };
@@ -755,8 +756,8 @@
 	/** What the nav answers while this editor shows comments. */
 	const commentsNav: NonNullable<EditorNav['comments']> = {
 		writable: () => !readonly && (comments?.ops ?? null) !== null,
-		open: (id: string, before: Restore): void => {
-			commentAt = { blockId: id, before };
+		open: (id: string, before: Restore, back?: HTMLElement): void => {
+			commentAt = { blockId: id, before, back };
 			commentBlock = id;
 			commentThread = null;
 		},
@@ -820,7 +821,8 @@
 		commentThread = thread;
 	}
 
-	/** The popover closed: by a key, the caret or the selection goes back to where it stood; by a press elsewhere or
+	/** The popover closed: by a key, the caret or the selection goes back to where it stood, or, opened from its badge
+	 * by the keyboard with neither standing, the focus to the badge; by a press elsewhere or
 	 * the focus leaving, the focus stays where the member put it and a selection it stood over ends. */
 	function closeComments(how: 'key' | 'away'): void {
 		const held = commentAt;
@@ -834,6 +836,7 @@
 		}
 		if (how === 'key') {
 			applyRestore(held.before);
+			if (held.before === null && held.back?.isConnected === true) held.back.focus();
 			return;
 		}
 		if (held.before !== null && 'selection' in held.before) selection.clear();
@@ -1491,15 +1494,17 @@
 
 	/** A copy or a cut of commented words, of an equation or of a date (`mark-clip.ts`): the clipboard gets their HTML
 	 * with the mark, the equation's or the date's stored span and their formatting, and the selection's text, an
-	 * equation's its TeX and a date's its stored text; a cut
-	 * then deletes the selection through the editable's own input path, one undo step of its own. Words selected
-	 * across several editables go as a paragraph per editable, a line each in the text; their cut deletes what the
-	 * browser's own cut deletes, the part in the editable the selection began in. False: no commented words, no
-	 * equation and no date, or the page's editables do not hold the selection: the browser's. */
+	 * equation's its TeX and a date's its stored text; a cut then deletes the selection through the editable's own
+	 * input path, one undo step of its own. Words selected across several editables go as a paragraph per editable, a
+	 * line each in the text; a cut of them is always written here, marked or not (`cutAcross`): the browser's own cut
+	 * would delete only the part in the editable the selection began in while its clipboard holds every part. False:
+	 * no commented words, no equation and no date inside one editable, or the page's editables do not hold the
+	 * selection: the browser's. */
 	function writeMarked(event: ClipboardEvent): boolean {
 		const dt = event.clipboardData;
 		const sel = document.getSelection();
 		if (dt === null || sel === null || sel.rangeCount !== 1 || root === null) return false;
+		const cut = event.type === 'cut';
 		// an equation or a date goes whole or not at all: the selection takes in one an end stands inside (D-040, D-044)
 		const asked = sel.getRangeAt(0);
 		const range = wholeChips(asked);
@@ -1510,26 +1515,24 @@
 		};
 		const el = markedEditable(range);
 		if (el !== null) {
-			if (!root.contains(el) || (event.type === 'cut' && !el.isContentEditable)) return false;
+			if (!root.contains(el) || (cut && !el.isContentEditable)) return false;
 			const html = rangeHtml(el, range);
 			take();
 			// an equation's TeX and a date's stored text are its text, which the screen shows otherwise
 			dt.setData('text/html', html);
 			dt.setData('text/plain', /data-(tex|date)/.test(html) ? htmlToText(html) : sel.toString());
 			event.preventDefault();
-			if (event.type === 'cut') cutSelection(el);
+			if (cut) cutSelection(el);
 			return true;
 		}
-		const across = markedAcross(root, range);
-		const anchor = sel.anchorNode;
-		const from = across?.find((one) => anchor !== null && one.contains(anchor)) ?? across?.[0];
-		if (across === null || from === undefined) return false;
+		const across = cut ? editablesAcross(root, range) : markedAcross(root, range);
+		if (across === null) return false;
 		take();
 		const clip = acrossClip(across, range);
 		dt.setData('text/html', clip.html);
 		dt.setData('text/plain', clip.text);
 		event.preventDefault();
-		if (event.type === 'cut') cutSelection(from);
+		if (cut) cutAcross(across, range, sel.anchorNode);
 		return true;
 	}
 
@@ -1543,6 +1546,63 @@
 		undo.structural(null, () => {});
 		document.execCommand('delete');
 		undo.structural(null, () => {});
+	}
+
+	/** The cut of `range` across the editables `els` (page order): each one loses exactly its part, the words
+	 * `acrossClip` put on the clipboard, in one undo step. A block between the first and the last whose text went
+	 * whole leaves the page with it, as the paragraph the clipboard holds of it, unless something of its subtree
+	 * stays (a child not in the selection, one hidden under a closed toggle, a picture): then it stays, empty. A
+	 * caption or a table cell is emptied and its block stays; the first and the last editables keep what lies
+	 * outside the selection, nothing is joined. The caret goes where the selection began (`anchor`): where the cut
+	 * part stood. */
+	function cutAcross(els: readonly HTMLElement[], range: Range, anchor: Node | null): void {
+		const first = els[0];
+		const last = els[els.length - 1];
+		if (first === undefined || last === undefined) return;
+		const from = els.find((one) => anchor !== null && one.contains(anchor)) ?? first;
+		const at = from === first ? offsetOf(first, range.startContainer, range.startOffset) : 0;
+		const caretOf = (el: HTMLElement, offset: number): Restore => {
+			const table = el.dataset.table;
+			const row = el.dataset.row;
+			const col = el.dataset.col;
+			if (table !== undefined && row !== undefined && col !== undefined) return { caret: { id: table, offset, cell: [row, col] } };
+			return { caret: { id: el.dataset.edit ?? '', offset } };
+		};
+		const before = caretOf(from, from === first ? at : offsetOf(last, range.endContainer, range.endOffset));
+		const middle = new Set(
+			els.slice(1, -1).flatMap((el) => {
+				const id = el.dataset.edit ?? '';
+				const v = el.dataset.table === undefined ? model.block(id) : undefined;
+				return v === undefined || CAPTIONED.has(v.type) ? [] : [id];
+			})
+		);
+		const blocks = model.blocks();
+		const gone = new Set(
+			[...middle].filter((id) => {
+				const i = model.index(id);
+				return i >= 0 && blocks.slice(i + 1, model.subtreeEnd(id)).every((child) => middle.has(child.id));
+			})
+		);
+		// every part measured before any is deleted: a deletion moves the selection's own ends
+		const parts = els.map((el) => ({ el, part: partIn(el, range) }));
+		undo.structural(before, () => {
+			for (const { el, part } of parts) {
+				const id = el.dataset.edit ?? '';
+				if (gone.has(id)) continue;
+				part.deleteContents();
+				const table = el.dataset.table;
+				const row = el.dataset.row;
+				const col = el.dataset.col;
+				if (table !== undefined && row !== undefined && col !== undefined) {
+					model.setCell(table, row, col, el.innerHTML);
+				} else {
+					model.setText(id, model.block(id)?.type === 'code' ? readCodeText(el) : el.innerHTML);
+				}
+			}
+			if (gone.size > 0) model.remove([...gone]);
+		});
+		const after = caretOf(from, at);
+		applyRestore(after);
 	}
 
 	/** A middle click on a chip (D-027): a page mention or a block mention inside a `.txt` of this editor opens its

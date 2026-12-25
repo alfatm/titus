@@ -13,6 +13,14 @@ good-looking nor as ergonomic. The cost: Titus maintains its own `contenteditabl
 **Rejected:** ProseMirror with Yjs (co-editing for free, but another editor's behaviour); BlockSuite (the same
 loss, and it is not Svelte).
 
+**Departures:** where offidia leaves an edit to the browser and the browser would lose or double what a member typed,
+Titus does it itself.
+
+| What the member does | What happens | What the browser does |
+|---|---|---|
+| Cuts words selected across several blocks | each block loses exactly the words the clipboard got, in one undo step; a block between the first and the last goes with its words unless something of its own stays (a child not selected, one under a closed toggle); a caption or a cell is emptied; nothing is joined; a read-only block keeps its words and the clipboard leaves them out; the caret stays where the selection began | deletes only the part in the block the selection began in, while the clipboard holds every block's: a paste puts the rest in twice |
+| Drags selected words to another place in the page | they leave their place and go in as a paste of them would, their formatting, equations, dates and comments' marks with them | Chromium writes them back as computed styles: the bold is lost |
+
 ## D-005. Two people in one block merge by character (2026-12-17)
 
 **Problem:** with a block's text as one string, the later of two concurrent writers erases the other's typing.
@@ -427,6 +435,8 @@ an image or a file kept out of sight until now. It is inline rich text, as a par
 | A caption on a block that shows no picture or card (none added yet, or an address no browser opens) | it shows under *Add an image* / *Add a file* or the note, read and edited there; no Caption button asks for a new one |
 | A picture duplicated, moved to another page, or brought back by undo or a restored version | its caption with it |
 | A picture turned into text by the block menu | its caption becomes the paragraph's text |
+| Typing in a caption | `->`, `:fire:` and the other replacements of a paragraph, and the `@` / `[[` menu; no Markdown line start, as `# ` would turn the picture into a heading |
+| A caption a version emptied, in *Show changes* | its words show struck |
 
 **Why:** the shared text already merges by character, is sanitised, travels with duplicate and *Move to*, and is
 undone like typing; a second text field would need all of that built again.
@@ -699,7 +709,7 @@ a displayed formula and edited in the same editor.
 | In the editor: Enter or a press outside / Shift+Enter / Escape | saves / a new line / puts it back; saving it empty removes it; each is one undo step |
 | A peer deletes the equation while it is open | the editor stays open and says so; saving puts it back at the end of the text; when the whole text is gone, the editor stays open to copy from |
 | TeX that does not parse | shown as its source in the danger colour, the reason as its title |
-| Arrows, Backspace, Delete, Home, End, a double click beside it | as beside a person's chip: the equation moves and goes whole |
+| Arrows, Backspace, Delete, Home, End, a double click beside it | as beside a person's chip: the equation moves and goes whole; a caret the editor puts back stands beside it, never inside |
 | Copies or cuts it | the equation whole or not at all; the HTML holds the stored span, the plain text the TeX; a paste inside Titus gives it back |
 | Pastes a page holding KaTeX, MathJax or Wikipedia formulas | equations, from their TeX; a displayed formula becomes an equation block |
 | Pastes or exports Markdown | `$TeX$`, read and written by pandoc's rule (`$…$` with no blank just inside and no digit after, or `$$…$$` within one line); a text `$` is escaped only where it would read back as a formula, so "from $5 to $10" stays text |
@@ -712,7 +722,7 @@ The equation block:
 |---|---|
 | *Block equation* in the slash menu, or `$$` alone in a paragraph and Enter | an empty equation block, its editor open at once; after the slash row a paragraph waits under it |
 | *Turn into* | a text becomes an equation block of its plain text (an equation alone in it gives its TeX), and back, the TeX kept as text |
-| Clicks the block, presses Enter or Space on it, or Enter with it selected | the editor opens over it; a save is one undo step, saving it empty leaves an empty block; closed by a key, the block stands selected |
+| Clicks the block, presses Enter or Space on it, Enter with it selected, or *Edit the equation* in its block menu | the editor opens over it and the block is drawn from the field as it is typed, nothing stored until the save; a save is one undo step, saving it empty leaves an empty block; Escape draws it as stored again; closed by a key, the block stands selected |
 | A peer deletes or turns the block while it is open | the editor stays open, says so, and saves nothing until Escape |
 | Pastes Markdown `$$` lines, `\[…\]`, or a page's displayed formula | an equation block |
 | Arrows, Backspace, Delete, copy, cut, move, duplicate, colour, comments, the block link, the drag | as for a divider or a file: the arrows pass it, Backspace and Delete beside it select it first |
@@ -869,7 +879,7 @@ that date in one fixed form, `2026-12-26` or `2026-12-26 15:00`; the editor draw
 | Picks a date | the date and one space at the caret, one undo step |
 | Reads a date | `@` and the day in their words: *Today*, *Tomorrow*, *Yesterday*, else the day and month, the year only when not this one; the time as their language writes it; the whole date with its weekday as the title; the words follow a day that changes, writing nothing |
 | A date with a reminder still to come / gone by in a to-do not ticked | the accent colour and a bell / the danger colour |
-| Clicks a date, or presses Enter with it selected | a popover: the date in words, a month calendar (keys: arrows, Home, End, PageUp, PageDown, Enter), *Include time* and the time, *Today*, *Remove*; each change is one undo step and the popover stays; Escape or a press outside closes it, the caret after the date |
+| Clicks a date, or presses Enter with it selected | a popover: the date in words, a month calendar (keys: arrows, Home, End, PageUp, PageDown, with Shift a year, Enter), *Include time* and the time, *Today*, *Remove*; each change is one undo step and the popover stays; Escape or a press outside closes it, the caret after the date |
 | Changes a date that holds a reminder | the reminder stays, its moment counted again; a reminder the new form has not (an hour before, on a day with no time) becomes "at the time itself" |
 | A peer changes or removes the date while its popover is open | the popover shows the change / closes |
 | Copies, pastes, exports | copied whole with its reminder; pasted from offidia (`<time data-date>`) or a page's `<time datetime>` as a date, without a reminder; Markdown: the stored text, which reads back as text; HTML and print: `<time>` with the whole date in the exporter's language |

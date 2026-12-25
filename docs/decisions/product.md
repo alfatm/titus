@@ -430,7 +430,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | What | Behaviour |
 |---|---|
 | A thread | stands on a block, or on the page as a whole; one level of replies |
-| Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block; a discussion of the whole page stands under its title, begun by *Add comment* above it |
+| Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block, and so does Enter on it, reached by Tab as ↩ is; a discussion of the whole page stands under its title, begun by *Add comment* above it |
 | All of a page's threads | *Comments* in the page's ⋯, with how many are open: the open and the resolved ones in the page's order, each leading to its place |
 | The block or the text was deleted | the thread stands there under *The text was deleted*, with its quote, and can still be answered; the text back, the thread stands at it again |
 | How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected; 💬 on the format bar, or the same keys over selected text, comment on those words |

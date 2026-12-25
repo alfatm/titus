@@ -9,7 +9,9 @@
 	reading `textContent` with each newline turned into a space), and `compositionend` reads once more as the
 	final read. Whenever the stored title differs from what the DOM shows — a peer's change, an undo, or a
 	newline this keystroke stored as a space — the text is replaced and the caret put back after the same
-	character it was after; plain typing stores exactly what is shown, so it never touches the DOM. A
+	character it was after; plain typing stores exactly what is shown, so it never touches the DOM. While an IME
+	composition is open a change made elsewhere is stored but drawn only once it ends, as a block's is: the
+	member's typing meanwhile is carried onto the title as it stands, never taking that change back. A
 	paste puts the clipboard's plain text in through `insertText` with every `\s*\n\s*` run collapsed to
 	one space — the title is one line; one past one edit's bytes is refused whole, as a block's paste is.
 
@@ -169,16 +171,46 @@
 		const next = (node.textContent ?? '').replace(/\n/g, ' ');
 		const before: Restore = pendingBefore ?? { caret: { id: 'title', offset: caretOffset(node) } };
 		pendingBefore = null;
-		undo.typingTitle(next, before);
+		const shown = picture;
+		if (shown === null) {
+			undo.typingTitle(next, before);
+			return;
+		}
+		// the DOM is held back from a change made elsewhere: the member's own edit of what it shows (the one span
+		// between that and the DOM now) is carried onto the title as it stands, so it takes none of that change back
+		const now = titleText.toString();
+		let from = 0;
+		while (from < shown.length && from < next.length && shown[from] === next[from]) from++;
+		let tail = 0;
+		while (tail < shown.length - from && tail < next.length - from && shown[shown.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+		const start = mapStartOffset(shown, now, from);
+		const end = Math.max(start, mapCaretOffset(shown, now, shown.length - tail));
+		picture = next;
+		undo.typingTitle(now.slice(0, start) + next.slice(from, next.length - tail) + now.slice(end), before);
 	}
 
 	function onInput(): void {
 		applyText();
 	}
 
+	/** Whether an IME composition is open in the title (`compositionstart` to `compositionend`). */
+	let composing = false;
+	/** While a composition holds the DOM back from a change made elsewhere: the title the DOM shows; null otherwise. */
+	let picture: string | null = null;
+
+	function onCompositionStart(): void {
+		composing = true;
+	}
+
+	/** `compositionend`, and a blur that leaves a composition open (the browser may send no `compositionend` then): the
+	 * composed text's last read, then the title drawn as it stands when a change made elsewhere was held back. */
 	function onCompositionEnd(): void {
-		// The composed text gets its final read with the composition.
+		if (!composing) return;
 		applyText();
+		composing = false;
+		const shown = picture;
+		picture = null;
+		if (shown !== null) onTitleChange();
 	}
 
 	// Keep the DOM text equal to the shared title. `observe` reports blocks only, so the title's own
@@ -194,6 +226,12 @@
 		const next = titleText.toString();
 		const current = node.textContent ?? '';
 		if (current === next) return;
+		// as a block's text (`text-sync.ts`): while a composition is open the DOM is the IME's, and redrawing it would
+		// lose the composition's node and put its word in twice; the change is stored and drawn once it ends
+		if (composing) {
+			picture ??= current;
+			return;
+		}
 		const held = holdSelection(node, (at, offset) => offsetOf(node, at, offset));
 		node.textContent = next;
 		if (held !== null) putSelection(node, held, (offset, start) => (start ? mapStartOffset : mapCaretOffset)(current, next, offset));
@@ -225,7 +263,9 @@
 	onkeydown={readonly ? undefined : onKeydown}
 	oninput={readonly ? undefined : onInput}
 	onpaste={readonly ? undefined : onPaste}
+	oncompositionstart={readonly ? undefined : onCompositionStart}
 	oncompositionend={readonly ? undefined : onCompositionEnd}
+	onfocusout={readonly ? undefined : onCompositionEnd}
 ><!-- rendered once; the effect above owns this element's text from then on -->{model.title()}</h1>
 
 <style>

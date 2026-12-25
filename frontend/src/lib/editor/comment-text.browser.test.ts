@@ -519,7 +519,7 @@ describe('commented words on the clipboard', () => {
 	it('words cut across blocks keep their thread; copied, the copy goes without it', async () => {
 		// Mutations caught: a copy across editables left to the browser (its HTML read as plain text on a paste, the
 		// mark lost); a part left out, or the parts joined in one paragraph; the bold dropped from a part; the cut
-		// deleting other than what the browser's own deletes (the part in the editable the selection began in).
+		// deleting only the part in the editable the selection began in (the other part pasted a second time).
 		const h = await pageWith(
 			[
 				{ type: 'p', indent: 0, html: `a${mk('bc')}d` },
@@ -543,13 +543,66 @@ describe('commented words on the clipboard', () => {
 		selectAcross(h.edit(a), 0, h.edit(b), 1);
 		await user.cut();
 		await expect.poll(() => h.model.block(a)?.html).toBe('');
-		expect(h.model.block(b)?.html).toBe('<b>x</b>y');
+		expect(h.model.block(b)?.html).toBe('y');
 		const pasted = h.model.blocks().length;
 		await focusAt(user, h.edit(last), 0);
 		await user.paste();
 		await expect.poll(() => h.model.blocks().length).toBe(pasted + 2);
 		expect(marksOn(h.model)).toEqual([U]); // the mark went along, once
 		expect(h.model.blocks().some((one) => (one.html ?? '').includes(`a${mk('bc')}d`))).toBe(true);
+	});
+
+	it('words cut across blocks, marked or not, leave each block exactly without its part, in one undo step', async () => {
+		// Mutations caught: an unmarked cut across blocks left to the browser (only the first block's part deleted,
+		// the rest pasted a second time); a part left standing in a block after the first; a block between emptied
+		// whole kept as an empty row, or one removed whose subtree keeps something (a closed toggle's hidden child);
+		// a block that is no text (a divider) taken; the first or the last block removed or joined; the cut written
+		// as one step per block (one Ctrl+Z bringing back only a part); the caret left elsewhere than where the
+		// selection began (its start forwards, the last block's start backwards).
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: 'abc' },
+				{ type: 'h2', indent: 0, html: '<b>mid</b>' },
+				{ type: 'divider', indent: 0 },
+				{ type: 'p', indent: 0, html: 'par' },
+				{ type: 'p', indent: 1, html: 'kid' },
+				{ type: 'toggle', indent: 0, html: 'tog', open: false },
+				{ type: 'p', indent: 1, html: 'hid' },
+				{ type: 'p', indent: 0, html: 'xyz' }
+			],
+			() => []
+		);
+		const [a, mid, rule, par, kid, tog, hid, last] = h.ids;
+		const htmls = (): string[] => h.model.blocks().map((one) => `${one.id === rule ? '-' : (one.html ?? '')}`);
+		const start = htmls();
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectAcross(h.edit(a), 1, h.edit(last), 2);
+		await user.cut();
+		await expect.poll(() => h.model.block(a)?.html).toBe('a');
+		expect(h.model.blocks().map((one) => one.id)).toEqual([a, rule, tog, hid, last]);
+		expect(h.model.block(tog)?.html).toBe('');
+		expect(h.model.block(hid)?.html).toBe('hid');
+		expect(h.model.block(last)?.html).toBe('z');
+		expect(caretState()).toEqual([a, 1]);
+		expect(await clipboardNow(user)).toEqual({
+			html: '<p>bc</p><p><b>mid</b></p><p>par</p><p>kid</p><p>tog</p><p>xy</p>',
+			text: 'bc\nmid\npar\nkid\ntog\nxy'
+		});
+		expect(h.model.block(mid)).toBeUndefined();
+		expect(h.model.block(par)).toBeUndefined();
+		expect(h.model.block(kid)).toBeUndefined();
+
+		await focusAt(user, h.edit(a), 1);
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(htmls).toEqual(start);
+
+		// backwards: the selection began in the last block, and the caret stays there
+		const [node, at] = [h.edit(last).firstChild as Node, 2];
+		document.getSelection()?.setBaseAndExtent(node, at, h.edit(a).firstChild as Node, 1);
+		await user.cut();
+		await expect.poll(() => h.model.block(last)?.html).toBe('z');
+		expect(caretState()).toEqual([last, 0]);
 	});
 
 	it("words cut before the page's comments are read keep their thread; a mark still standing or not cut does not", async () => {
@@ -595,7 +648,8 @@ describe('commented words on the clipboard', () => {
 
 	it('commented words dragged with Ctrl go in without their mark; moved, they take it along', async () => {
 		// Mutations caught: a copy by drop left to the browser (the mark put a second time); a move taken for a copy (the
-		// words copied, or their mark dropped); the copy's text or bold lost with the mark.
+		// words copied, or their mark dropped); the copy's text or bold lost with the mark; a move left to the browser
+		// (Chromium writes it back as computed styles: the bold lost); the moved words not deleted where they stood.
 		const h = await pageWith(
 			[
 				{ type: 'p', indent: 0, html: `a${mk('b<b>c</b>')}d words` },
@@ -628,20 +682,47 @@ describe('commented words on the clipboard', () => {
 		expect(h.model.block(a)?.html).toBe(`a${mk('b<b>c</b>')}d words`);
 		expect(marksOn(h.model)).toEqual([U]);
 
-		// moved within its block
+		// moved within its block: the bold too
 		selectWords(a);
 		await drag(a, a);
 		await expect.poll(() => textOf(a).trim().endsWith('abcd')).toBe(true);
 		expect(marksOn(h.model)).toEqual([U]);
 		expect(markIn(h.edit(a), U).textContent).toBe('bc');
+		expect(h.model.block(a)?.html).toContain(mk('b<b>c</b>'));
 
-		// moved into another block
+		// moved into another block: the bold too, the words once
 		selectWords(a);
 		await drag(a, b);
 		await expect.poll(() => h.model.block(a)?.html).not.toContain('data-comment');
 		expect(marksOn(h.model)).toEqual([U]);
 		expect(markIn(h.edit(b), U).textContent).toBe('bc');
 		expect(textOf(b).replace(/\s/g, '')).toBe('otherwordsabcdabcd');
+		expect(h.model.block(b)?.html).toContain(`a${mk('b<b>c</b>')}d`);
+		expect(textOf(a).replace(/\s/g, '')).toBe('words');
+	});
+
+	it('words dropped from elsewhere as a move leave the selection standing here alone', async () => {
+		// Mutation caught: every move taken for a move of the selection (words dragged in from another window deleting
+		// whatever happened to be selected in the page).
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: 'mine' },
+				{ type: 'p', indent: 0, html: 'target' }
+			],
+			() => []
+		);
+		const [a, b] = h.ids;
+		selectAcross(h.edit(a), 0, h.edit(a), 4);
+		const dt = new DataTransfer();
+		dt.setData('text/html', '<b>foreign</b>');
+		dt.setData('text/plain', 'foreign');
+		Object.defineProperty(dt, 'dropEffect', { value: 'move' }); // a made transfer keeps `none`
+		const box = h.edit(b).getBoundingClientRect();
+		const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: box.left + 5, clientY: box.top + box.height / 2 });
+		h.edit(b).dispatchEvent(drop);
+		expect(drop.dataTransfer?.dropEffect).toBe('move');
+		expect(drop.defaultPrevented).toBe(false);
+		expect(h.model.block(a)?.html).toBe('mine');
 	});
 
 	it('the selection being exactly the marked words, in a block and in a cell', async () => {
