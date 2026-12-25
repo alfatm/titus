@@ -52,7 +52,9 @@ describe('members dialog', () => {
 		await expect.poll(() => window.innerWidth).toBe(1280);
 		fetchStub.mockReset();
 		fetchStub.mockImplementation(async (url: string) => ({
-			ok: true, status: 200, json: async () => ({ data: url.endsWith('/members/list') ? rows : [] })
+			ok: true, status: 200, json: async () => ({
+				data: url.endsWith('/members/list') ? rows : url.endsWith('/pages/inbox') ? { unread: 0, entries: [] } : []
+			})
 		}));
 		container = document.createElement('div');
 		document.body.append(container);
@@ -87,7 +89,7 @@ describe('members dialog', () => {
 	it('shows a failed answer and closes with the button', async () => {
 		fetchStub.mockImplementation(async (url: string) => url.endsWith('/members/list')
 			? { ok: false, status: 500, json: async () => ({ errors: [{ code: 'internal_error', message: 'failed' }] }) }
-			: { ok: true, status: 200, json: async () => ({ data: [] }) });
+			: { ok: true, status: 200, json: async () => ({ data: url.endsWith('/pages/inbox') ? { unread: 0, entries: [] } : [] }) });
 		await openFromMenu();
 		await expect.poll(() => dialog()?.textContent?.includes(m.members_failed())).toBe(true);
 		const close = [...(dialog()?.querySelectorAll('button') ?? [])].find((button) => button.textContent === m.members_close());

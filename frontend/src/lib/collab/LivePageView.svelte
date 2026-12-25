@@ -17,7 +17,9 @@
 	shows how many, and they open there to be read and answered, or only read while the page is in the trash (D-035).
 	The open threads of the page as a whole stand under the title, after the backlinks list; *Add comment* above the
 	title opens the field for a new one. The ⋯'s *Comments* row, with how many threads are open, opens every thread of the
-	page in one panel, where each leads to its place, and those whose text was deleted can still be answered.
+	page in one panel, where each leads to its place, and those whose text was deleted can still be answered. A thread
+	the Inbox leads to opens where it stands now, and its entries are read once it shows (D-036); a change of the
+	member's Inbox the room tells of asks the Inbox again.
 	The page's history opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
 	rows, while this view stands.
@@ -30,7 +32,7 @@
 	import { SvelteMap } from 'svelte/reactivity';
 
 	import { api } from '#lib/api';
-	import type { Page } from '#lib/api/generated';
+	import type { CommentThread as CommentThreadWire, Page } from '#lib/api/generated';
 	import { queryClient } from '#lib/api/query-client';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -38,11 +40,13 @@
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import { pageToHtml } from '#lib/editor/model/html';
 	import { markdownFileName, pageToMarkdown } from '#lib/editor/model/markdown';
+	import { placeThreads } from '#lib/editor/comments';
 	import type { PageComments, PlacedThread, ThreadView } from '#lib/editor/comments';
 	import { PageUndo } from '#lib/editor/model/undo';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import { FLASH_KEYFRAMES, FLASH_MS, revealBlock } from '#lib/editor/reveal';
 	import PageHistory from '#lib/history/PageHistory.svelte';
+	import { inboxOptions, readThread } from '#lib/shell/inbox.svelte';
 	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
 	import { useMember } from '#lib/session/session.svelte';
 	import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
@@ -62,6 +66,7 @@
 	import { livePageOps } from './page-ops';
 	import { openTitle } from './open-title.svelte';
 	import { takeTitleSelect } from './title-select';
+	import { takeThreadJump, threadJump } from './thread-jump.svelte';
 	import { lastEditedLine, lastEditOf } from './last-edited';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
@@ -217,11 +222,20 @@
 	const ownThreads = $derived(pageThreads(comments.data));
 	let composing = $state(false);
 	let discussion = $state<PageDiscussion | undefined>();
+	/** The live editor, which opens a thread the Inbox leads to. */
+	let editor = $state<PageEditor | undefined>();
+
+	// The room says this member's Inbox changed (D-036): the sidebar's number and list are asked again at once.
+	$effect(() => {
+		if (live.inboxAsk > 0) untrack(() => void client.invalidateQueries({ queryKey: inboxOptions().queryKey }));
+	});
 
 	// Every thread of the page in one panel, from the ⋯'s *Comments*: where each stands is read from the page shown,
 	// the live one or the trash's version, which takes no writes.
 	const allThreads = $derived((comments.data ?? []).map(viewOf));
 	let panelOpen = $state(false);
+	/** The thread the panel opens at; null: none, as from the ⋯. */
+	let panelAt = $state<string | null>(null);
 	const shownModel = $derived(
 		live.ready ? live.model : trashedView?.kind === 'version' && trashedUndo !== null ? trashedView.model : null
 	);
@@ -240,6 +254,7 @@
 				hint: open > 0 ? m.comments_tab_open({ count: open }) : undefined,
 				disabled: answer === undefined,
 				action: () => {
+					panelAt = null;
 					panelOpen = true;
 				}
 			}
@@ -393,6 +408,56 @@
 		});
 	});
 
+	// A thread the Inbox leads to (D-036): once the document shows, the threads are read afresh — the cache may be older
+	// than the entry — and the thread opens where it stands now. The entry is read once the thread shows, never before:
+	// a read that fails, a view gone meanwhile, or a thread no longer here leaves it unread.
+	$effect(() => {
+		const pending = threadJump.pending;
+		if (!live.ready || pending === null || pending.pageId !== id) return;
+		untrack(() => {
+			const threadId = takeThreadJump(id);
+			if (threadId === null) return;
+			void openFromInbox(threadId);
+		});
+	});
+
+	/** Show thread `threadId`: open at its block, the discussion for the page's own, the panel for a resolved one or one
+	 * whose place is gone; then read its entries. */
+	async function openFromInbox(threadId: string): Promise<void> {
+		const asked = id;
+		let answer: CommentThreadWire[];
+		try {
+			answer = await client.fetchQuery(commentsOptions(asked));
+		} catch {
+			if (!destroyed && id === asked) toast(m.comments_failed_action());
+			return;
+		}
+		if (destroyed || id !== asked) return;
+		const views = answer.map(viewOf);
+		const thread = views.find((one) => one.id === threadId);
+		if (thread === undefined) {
+			// A thread moved with its block leads to its new page the next time the Inbox is read.
+			toast(m.inbox_gone());
+			void client.invalidateQueries({ queryKey: inboxOptions().queryKey });
+			return;
+		}
+		// The fresh answer shown first: the discussion and the popover read it from the cache.
+		await tick();
+		if (destroyed) return;
+		const placed = placeThreads(live.model.blocks(), views).find((one) => one.thread.id === threadId);
+		const at: PlacedThread['at'] = placed?.at ?? { kind: 'gone' };
+		if (thread.resolved !== null || at.kind === 'gone') {
+			panelAt = threadId;
+			panelOpen = true;
+		} else if (at.kind === 'block') {
+			revealBlock(document, live.model, live.undo, at.blockId);
+			editor?.openThread(at.blockId, threadId);
+		} else {
+			goToThread(at, thread);
+		}
+		void readThread(client, threadId);
+	}
+
 	/** The live editor's entry, where the title is looked for. */
 	let entryEl = $state<HTMLDivElement | null>(null);
 
@@ -525,7 +590,7 @@
 
 {#if live.ready}
 	<div class="page-entry" bind:this={entryEl}>
-		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} />
+		<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} />
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">
@@ -543,6 +608,7 @@
 	pages={panelPages}
 	onclose={() => (panelOpen = false)}
 	ongo={goToThread}
+	at={panelAt}
 />
 
 <PageHistory {id} {live} />

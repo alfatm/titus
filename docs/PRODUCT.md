@@ -32,9 +32,10 @@ Where two of them disagree, the earlier one wins.
 | links between pages; comments on pages and their blocks | page templates |
 | live co-editing with the others' cursors | the AI chat |
 | history of every page: who changed what and when, compare, restore | imports from other tools |
-| search over titles and text | reminders and the inbox |
+| search over titles and text | dates and reminders |
 | export of a page to Markdown | |
-| the sidebar: Favorites (each member's own), Recent (this browser's), the Library; a page always open for editing (D-015) | |
+| the sidebar: Favorites (each member's own), Recent (each member's own), the Library; a page always open for editing (D-015) | |
+| an Inbox in the sidebar: replies in one's threads and mentions in comments (D-036) | |
 | English and Russian | the other languages of offidia |
 
 Not carried over from offidia at all, because the server replaces them: saving into the HTML file, WebDAV, Dropbox
@@ -44,5 +45,5 @@ and Google Drive saving, the self-update and the mobile wrapper.
 
 | What | Where | Why there |
 |---|---|---|
-| members, the page tree, comments, the index of history, the newest edits of each page | PostgreSQL | small, transactional, queried |
+| members, the page tree, comments and each member's Inbox, the index of history, the newest edits of each page | PostgreSQL | small, transactional, queried |
 | page content, sealed history, images and files | S3 | large, immutable once written |

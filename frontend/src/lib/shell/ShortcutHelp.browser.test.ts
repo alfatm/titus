@@ -34,8 +34,8 @@ describe('shortcut help', () => {
 		// The workspace menu sits in the sidebar, which a phone-wide (≤760px) frame keeps closed.
 		await browserPage.viewport(1280, 800);
 		await expect.poll(() => window.innerWidth).toBe(1280);
-		vi.stubGlobal('fetch', vi.fn(async () => ({
-			ok: true, status: 200, json: async () => ({ data: [] })
+		vi.stubGlobal('fetch', vi.fn(async (url: unknown) => ({
+			ok: true, status: 200, json: async () => ({ data: String(url).endsWith('/pages/inbox') ? { unread: 0, entries: [] } : [] })
 		})));
 		container = document.createElement('div');
 		document.body.append(container);

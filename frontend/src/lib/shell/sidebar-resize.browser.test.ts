@@ -87,6 +87,7 @@ describe('resizing the sidebar', () => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: [] });
 			if (path.endsWith('/api/instance/info')) return envelope({ data: { version: '0.1.0' } });
+			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
 			throw new Error(`unexpected request: ${path}`);
 		});
 		// The store outlives one test: stand it back at the opening both tests start from — open, default

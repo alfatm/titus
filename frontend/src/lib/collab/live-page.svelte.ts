@@ -4,7 +4,8 @@
 // so this module also answers the two questions the page route asks around it: what the provider's
 // `check()` should answer after an attempt that closed without opening, and whether a navigation
 // away must be stopped. `LivePageView.svelte` mounts it; the view reads `status`, `ready`, `title`,
-// `icon`, and `commentsAsk`, which tells it when to read the page's comments (D-035); a comment on selected text
+// `icon`, `commentsAsk`, which tells it when to read the page's comments (D-035), and `inboxAsk`, when to read the
+// member's Inbox (D-036); a comment on selected text
 // waits on `saved` for this tab's own edits to be stored.
 
 import * as Y from 'yjs';
@@ -86,6 +87,8 @@ export class LivePage {
 	/** Grows each time this page's comments must be read (again): once this tab has joined the room, on every change a
 	 * member makes, and after each rejoin. 0 before the first join. */
 	commentsAsk = $state(0);
+	/** Grows each time the room says this member's Inbox changed (D-036), on whatever page it was told. 0 before. */
+	inboxAsk = $state(0);
 
 	private readonly deps: LivePageDeps;
 	private readonly titleText: Y.Text;
@@ -171,6 +174,9 @@ export class LivePage {
 			onStatus: (status) => this.onStatus(status),
 			onComments: () => {
 				this.commentsAsk += 1;
+			},
+			onInbox: () => {
+				this.inboxAsk += 1;
 			}
 		});
 		provider.start();

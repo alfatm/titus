@@ -264,11 +264,12 @@
 	 * `thread`: the one thread a click on its marked words opened, in the row clicked in (a split or a merge moves
 	 * marks, so the row is not the thread's own block). `text`: a new thread on the selected words of block `blockId`
 	 * (of its cell `cell`), `at` where they stand in the stored text `shown` they were last measured on; `at` null once
-	 * the words are lost, for good. */
+	 * the words are lost, for good. `focus`: the thread's reply field takes the focus once it shows. */
 	let commentAt = $state<{
 		blockId: string;
 		before: Restore;
 		thread?: string;
+		focus?: boolean;
 		text?: { cell?: SelectedText['cell']; at: StoredRange | null; shown: string };
 	} | null>(null);
 	/** The block last opened: the popover keeps showing its threads while it closes. */
@@ -436,6 +437,7 @@
 								? commentAnchor(commentAt.blockId)
 								: markAnchor(commentAt.blockId, commentAt.thread),
 					thread: commentAt.thread,
+					focus: commentAt.focus,
 					text: commentAt.text === undefined ? undefined : sendText
 				}
 	);
@@ -478,6 +480,14 @@
 		},
 		pasteMarks: () => pasteMarks(model, comments?.threads ?? new Map())
 	};
+
+	/** Open thread `threadId` alone in row `blockId`, at its words or else the row, its reply field focused as after a
+	 * comment on selected words was sent: the Inbox leads here. */
+	export function openThread(blockId: string, threadId: string): void {
+		commentAt = { blockId, before: null, thread: threadId, focus: true };
+		commentBlock = blockId;
+		commentThread = threadId;
+	}
 
 	/** Open the thread whose lit words were clicked in row `id`; the caret stays where the click put it. */
 	function openAtMark(id: string, thread: string): void {

@@ -45,7 +45,9 @@ describe('Sidebar member row', () => {
 		infoFetch.mockImplementation((url: unknown) =>
 			String(url).endsWith('/v1/api/instance/info')
 				? ({ ok: true, status: 200, json: async () => ({ data: { version: '0.1.0' } }) } as Response)
-				: ({ ok: true, status: 200, json: async () => ({ data: [] }) } as Response)
+				: String(url).endsWith('/v1/api/pages/inbox')
+					? ({ ok: true, status: 200, json: async () => ({ data: { unread: 0, entries: [] } }) } as Response)
+					: ({ ok: true, status: 200, json: async () => ({ data: [] }) } as Response)
 		);
 		signOutFetch.mockReset();
 		gotoStub.mockReset();

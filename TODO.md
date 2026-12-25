@@ -368,3 +368,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/comment-mentions.ts:99: a label remembered in this tab and typed by hand, without a pick (`@Ann` after Ann was once picked), is sent as the member; and `@[<id>]` typed literally names that member, since the server reads it so.
 - frontend/src/lib/editor/comment-mentions.ts:72: the labels live as long as the tab; a member renamed since a pick is still named by the old label in a draft, and a namesake's `(2)` depends on which of them was labelled first in this tab.
 - frontend/src/lib/editor/CommentInput.svelte:141: ArrowDown and ArrowUp through the list, round its ends and scrolled into view, have no browser test.
+- frontend/src/lib/collab/LivePageView.svelte:426: a thread on a block the page holds but no row draws (`revealBlock` false) opens no popover, the block's row being absent, yet its entries are read.
+- frontend/src/lib/collab/LivePageView.svelte:426: a page that takes longer than the jump's 30 s to show drops the jump silently; the entry stays unread and the member lands on the page without its thread.
+- frontend/src/lib/shell/InboxButton.svelte:87: an entry with no thread (a page's text names the member) opens its block and is never read by that, and its words say "named you" with no word for where; both wait for the page's kind of entry.
+- frontend/src/lib/shell/InboxButton.svelte:87: a narrow sidebar closing at a row's press, a middle-button press, and the two-line excerpt have no browser test.

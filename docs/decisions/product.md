@@ -161,7 +161,7 @@ members on one server.
 | Recent | each member's own, kept on the server, the same on every device: a page goes to the front of the list each time the member opens it; a page in the trash, or under one, is left out, and returns to its place when restored |
 | Library | in the first version, as in offidia |
 | View mode and "Done" | none: a page is always open for editing |
-| Inbox, dates and reminders | after the first version, together |
+| Dates and reminders | after the first version; the Inbox has its own decision (D-036) |
 
 **Why:** a favourite one member marks is noise for the others, so it is personal, and a personal list belongs to
 the member, not to one browser. Recent is personal by the same rule: Notion, Confluence and Outline keep each
@@ -177,8 +177,7 @@ dropped network.
 **Rejected:** favourites shared by the workspace, as offidia's shared document makes them (one member's mark would
 change everyone's sidebar); Recent kept in the browser, as offidia and AFFiNE keep it (each device its own list,
 gone with the browser's storage); a call of its own the browser makes on each open (one more request for what the
-connection already tells the server); offidia's view and edit modes; the inbox in the first version without
-reminders behind it (nothing to show).
+connection already tells the server); offidia's view and edit modes.
 
 ## D-018. Search finds words as offidia does, over the tree's titles and a block index kept behind the edits (2026-12-18)
 
@@ -306,7 +305,7 @@ vanish from sight though kept).
 them. The list is read-only.
 
 **Why:** there are no permissions (D-002): everyone in the workspace is a colleague. Notion and AFFiNE show
-members' e-mails to the workspace, and mentions of people will pick from this list. The cost: an e-mail the
+members' e-mails to the workspace, and a mention in a comment or in a page picks from this list (D-036). The cost: an e-mail the
 provider sends is visible to every member.
 
 **Rejected:** hiding e-mails (a colleague cannot be told apart from a namesake); an admin-only list (D-002 has
@@ -443,7 +442,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | Copied, duplicated, pasted into another page, exported | without comments |
 | A version restored | leaves the comments as they are, and their places in every text that reads the same |
 | A page in the trash | its threads can be read, nothing can be written |
-| The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut |
+| The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut; a member named with `@` is shown by the name they have now (D-036) |
 
 **Why:** the author of a comment must be the member who was signed in, and a document any member's browser writes
 cannot vouch for that; restoring yesterday's text must not take back today's discussion. AFFiNE and Outline keep
@@ -467,3 +466,65 @@ editing any comment (D-002 has no roles, and a signed sentence is not a page's t
 (offidia, Notion and Outline stop at one); positions kept beside the text (they need repair after every restore, split
 and merge, and a wrong one points at the wrong words); the browser writing the mark as its own edit (a mark whose
 thread was refused, a thread whose edit was, and a Ctrl+Z that takes the mark and leaves the thread).
+
+## D-036. The Inbox tells a member of replies and of mentions, and of nothing else (2026-12-25)
+
+**Problem:** a member who asked something in a comment learns of the answer only by opening the page again, and nobody
+can call another member to a comment. offidia's inbox holds date reminders only, kept in one browser.
+
+**Decision:** Owner decision (replies in one's threads and `@name`, in the sidebar, no e-mail).
+
+| What | Behaviour |
+|---|---|
+| An entry | one comment by another member that is a reply in a thread where the member has a comment that still stands, or that names the member with `@`, in any comment, at once or added by a later edit |
+| Never an entry | one's own acts; a thread resolved or reopened; a comment deleted; a comment on a page one made; an edit of a comment that names nobody new |
+| A mention | `@` in a comment's field lists the members by name or start of the e-mail; it shows the member's current name, so a rename shows everywhere |
+| `@` in a page's text | lists people, then pages; a member picked is told, as below (*In a page's text*) |
+| Where | a button at the top of the sidebar with the number of unread entries; it opens the list: *New*, then *Earlier*, the newest first, 50 at most |
+| Opening an entry | the page, its thread open and in view, resolved threads and threads whose text was deleted included; the entry is read once the thread shows |
+| Replying in a thread | reads every entry of that thread |
+| *Mark all as read* | reads all entries told up to the newest one shown |
+| The comment is deleted, or its page is in the trash | the entry is not shown and not counted; it returns when the page is restored |
+| The block moved to another page | the entry leads to the page the thread stands on now |
+| Kept | for good (D-002); past 50, *Earlier* entries are found at their threads |
+| How fresh | at once in every tab with a page open; a tab without one asks when it is looked at again |
+| E-mail, browser notifications, muting, following a page | none |
+
+**Why:** an entry is a pointer to the comment, never a copy of its text, so an edited, deleted or moved comment is
+right in the Inbox without repair. It is written in the transaction that stores the comment: a comment never stands
+without its entries, and a refused one leaves none. An entry has a row of its own, not a query over comments, because
+"read" is a fact per member and a mention added by an edit is new on the day of the edit, not of the comment. The cost:
+one row per member told, kept for good. The page's socket carries the signal, since a page is open in nearly every tab;
+the cost is that a tab standing outside any page waits until it is looked at. A deleted comment or a page trashed
+elsewhere can leave the number too high until the next read.
+
+**Rejected:** entries computed at each read (no place for "read", and a mention by an edit would be sorted into the
+past); a copy of the text in the entry (shows what its author took back); a second socket or a timer for the number (a
+second live channel for the rare tab without a page); telling the maker of a page of every comment on it (the owner
+named two kinds; whoever wants them told writes `@`); an entry read by a click (a page that failed to open would lose
+it); "seen" kept in the browser, as offidia does (each device counts again).
+
+**In a page's text.** Owner decision.
+
+| What | Behaviour |
+|---|---|
+| The chip | `<span data-person="<member uuid>">@Name</span>`, as offidia's; shows the member's current name; one unit under the caret; a person the workspace does not hold stays as its stored text |
+| Who is told | the member picked in the `@` list, at the pick, by the member who picked; never oneself |
+| Never told by | an undo or a redo, a version restored, a page duplicated, a block moved, a chip pasted: the name is there, nobody called anyone |
+| Picked again in the same block | one entry a member and block: it is unread again, with the new time and author |
+| The entry shows | while the block still holds the member's chip, once the index has read it: a few seconds after the typing pauses. A name picked by mistake and taken out at once is never seen |
+| The excerpt | the block's text as it reads now, from the index |
+| The block moved | the entry goes with it |
+| Read | once the block shows after the entry was opened; *Mark all as read* |
+| The call failed | tried again until it is answered or the page is closed; then the writer is told who was not |
+
+**Why the pick and not the text:** the server could look for new names each time it reads a page after a pause. It
+would then have to tell a new name from one an undo, a restore, a copy or a move brought back, forever, and it knows who
+last edited the page, not who wrote the name: with two members typing, it would name the wrong one. The pick is the only
+moment that has an author and an intent; AFFiNE does the same. What the text is good for is the other half: whether the
+name still stands. So the row is written at the pick and shown through the index. The cost: a chip that reaches a page
+by any other way tells nobody, and the call can be lost if the tab dies within the second after the pick.
+
+**Rejected:** new names found in the text after the typing pauses (an undo, a restore, a copy or a move would call
+again, and the author would be guessed); telling once per member, page and block, ever (a table is one block, so a
+second `@Ann` in another row a week later would be silent).
