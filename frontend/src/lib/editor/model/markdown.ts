@@ -21,18 +21,14 @@ function mdEsc(t: string): string {
 }
 
 /**
- * offidia's `mdLineEsc`, ported as is: when the text starts as something a Markdown reader would take
- * for structure, a backslash goes before it (and before the number's digits, for `1\.` to read as `1.`).
- * `list`: the text of a list item, where only a to-do's box marking is guarded against.
+ * offidia's `mdLineEsc`: when the text starts as something a Markdown reader would take for structure, a backslash
+ * goes before it (and before the number's digits, for `1\.` to read as `1.`). A list item's text needs none: offidia
+ * guarded only its start against reading as a to-do's box, which `inlineMarkdown` never writes (`mdEsc` puts a
+ * backslash before every `[` of the text, and a link's `]` is followed by its `(`).
  */
-function mdLineEsc(t: string, list = false): string {
-	return (
-		list
-			? /^\[[ xX]?\]\s/
-			: /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\[[ xX]?\]\s|`{3,}|~{3,}|\$\$|!\[|(-{3,}|\*{3,}|_{3,})\s*$)/
-	).test(t)
-		? t.replace(/^(\d+)?/, '$1\\')
-		: t;
+function mdLineEsc(t: string): string {
+	const structure = /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\[[ xX]?\]\s|`{3,}|~{3,}|\$\$|!\[|(-{3,}|\*{3,}|_{3,})\s*$)/.test(t);
+	return structure ? t.replace(/^(\d+)?/, '$1\\') : t;
 }
 
 /** The wrappers of inlineMd: the tag name and the characters it becomes. */
@@ -124,7 +120,7 @@ export function tableMarkdown(table: TableView, links?: ExportLinks): string | n
 function tocMarkdown(blocks: readonly BlockView[]): string | null {
 	const entries = tocEntries(blocks);
 	if (entries.length === 0) return null;
-	return entries.map((one) => '  '.repeat(one.depth) + '- ' + mdLineEsc(mdEsc(one.text), true)).join('\n');
+	return entries.map((one) => '  '.repeat(one.depth) + '- ' + mdEsc(one.text)).join('\n');
 }
 
 /** A breadcrumb as offidia's `md` writes it: the crumbs of `trail` joined by ` / `, each ancestor a link to its page
@@ -172,11 +168,11 @@ export function blocksToMarkdown(
 				break;
 			case 'bullet':
 			case 'toggle':
-				line = pad + '- ' + mdLineEsc(t, true);
+				line = pad + '- ' + t;
 				isList = true;
 				break;
 			case 'number':
-				line = pad + '1. ' + mdLineEsc(t, true);
+				line = pad + '1. ' + t;
 				isList = true;
 				break;
 			case 'todo':

@@ -11,7 +11,7 @@ import { drawableIcon } from '#lib/ui/page-icon';
 import { toast } from '#lib/ui/toast.svelte';
 import type { MenuEntry } from '#lib/ui/menu';
 import { openFilterMenu } from '#lib/ui/menu-filter';
-import { heads, members, planDelete, runPlan } from './block-actions';
+import { planDelete, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import { sameBlocks } from './model/block-data';
 import type { PageModel } from './model/page';
@@ -130,8 +130,8 @@ export async function moveBlocks(
 	const ops = ctx.nav.ops;
 	if (ops === null) return;
 	const blocks = ctx.model.blockData(ids);
-	const ownIds = members(ctx.model, heads(ctx.model, ids));
-	const from = ownIds.length === blocks.length ? ownIds : undefined;
+	// each block's own id, from the very walk that took the blocks: one for one, so each forward names its block
+	const from = ctx.model.blockIds(ids);
 	if (blocks.length === 0) return;
 	// the whole subtrees are claimed, not just the named ids: a move of a block covers its children, so
 	// a move or a turn of one of them started while this one runs does nothing instead of landing twice

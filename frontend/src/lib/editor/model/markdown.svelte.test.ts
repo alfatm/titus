@@ -166,6 +166,19 @@ describe('the page as Markdown', () => {
 		expect(pageToMarkdown('T', [block], 'Untitled', () => null)).toBe('# T\n\n\\# not a heading\n');
 	});
 
+	it('a list item whose text starts as a to-do box reads as that text, and one led by a link keeps the link', () => {
+		// Catches: `mdEsc` no longer escaping `[` in a list item's text: with no guard on a list item's start, `- [ ] x`
+		// would read as a to-do; the escape reaching a link's own brackets.
+		const blocks: BlockView[] = [
+			{ id: 'b', type: 'bullet', pos: 'a', indent: 0, html: '[ ] open' },
+			{ id: 'n', type: 'number', pos: 'b', indent: 0, html: '[x] done' },
+			{ id: 'l', type: 'bullet', pos: 'c', indent: 0, html: '<a href="https://x.y/">x</a> link' }
+		];
+		expect(blocksToMarkdown(blocks, 'Untitled', () => null)).toBe(
+			'- \\[ \\] open\n1. \\[x\\] done\n- [x](https://x.y/) link'
+		);
+	});
+
 	it('exportName makes a title a file name safe on every system', () => {
 		// Catches: a forbidden character left standing (the name unwritable on some systems); the control class
 		// dropped; dots kept at the ends (`..` a path step, `a.` unwritable on Windows); a device name unprefixed; the

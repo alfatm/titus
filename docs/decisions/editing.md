@@ -476,7 +476,7 @@ else its column's. A table is not turned into another type, nor another type int
 | What happens | What the people see |
 |---|---|
 | Two people add a row, or a column, at the same place | both appear, side by side, in one order everywhere |
-| One adds a row while another adds a column | the cell where they cross is made by the first typing in it; when two people type there before either hears of the other, the tab that learns of it adds its own text after the other's, as an edit nobody's Ctrl+Z takes back. Kept for two typists only: with three, or a third typing into the text that lost, the text of the one in the middle can be lost; and the losing typist's next Ctrl+Z takes back the step before their typing (usually the row or column they added), since their typing is now in the winner's text |
+| One adds a row while another adds a column | the cell where they cross is made by the first typing in it; when several people type there before they hear of each other, one cell stands and each typist's tab adds the characters its typist put into a cell that did not stand after the text that does, so every character stays once, however many type and in whatever order they hear of each other. The typist's next Ctrl+Z takes those characters back, as it would their typing; the one after it, the row or column they added. A typist who closes the tab before hearing of it keeps those characters in the history only; where two wrote into the text that did not stand, one formatting the other's words, the words can come back without that formatting |
 | A row or column deleted while someone types in it | it disappears for both; the typing stays in the page's document, out of sight, and comes back with the deleter's Ctrl+Z |
 | A row or column moved while someone types in it | the typing stays in its cell |
 | Two people type in one cell | merged by character (D-005) |
@@ -512,8 +512,10 @@ else its column's. A table is not turned into another type, nor another type int
 **Why:** a table stays one block to every page rule (selection, drag, indent, *Move to*, the history, search), and
 each structural change is a key rewritten or a mark set, so it never touches a cell's text: D-011's two guarantees,
 one level down. AFFiNE keeps its tables in the same shape. Colours on rows and columns cover the cells someone adds
-later. The cost: a crossing cell two people type into at once is joined by the tab that learns of it, and a tab
-closed at that instant leaves the second text in the history only; a deleted column's cells stay in the page's
+later. Each character of a crossing cell is put back by its own typist's tab and by no other, so none stands twice.
+The cost: a typist's tab closed at that instant leaves what they typed there in the history only, since no other tab
+can tell that nobody will put it back; every tab watches each cell it wrote into for as long as the cell stands, since
+a peer offline since before can send a rival cell at any time; a deleted column's cells stay in the page's
 document for good; one paste or move is bounded by the 1 MiB edit; a table is one search hit, and its snippet runs
 neighbouring cells together.
 
@@ -523,11 +525,13 @@ above, D-011); a block per cell (the same, per cell); nested arrays, as ProseMir
 delete drops typing that lands meanwhile, and a restore cannot write arrays); offidia's conversion to and from text
 (it drops the rows); the server filling a crossing cell after each edit (work on the edit path, which D-018 kept off
 it, and a cell nobody can type in until the fill arrives); a crossing cell without the repair (one person's text
-leaves the page in silence); colours per cell only (a row painted while someone adds a column leaves the new cell
-bare); the history marking a changed table as a whole (one changed word in two hundred cells left to find, as D-024
-rejected for blocks); a large paste written as several edits (a failure between them leaves half a paste, as D-020
-rejected for restores); one search entry per row (the index and the jump would learn a row id; it can follow without
-changing the document); a short inline menu on `/` (a second menu for what the typed triggers already open).
+leaves the page in silence); the tab that made a losing cell putting back all it held (with three typists, the
+middle one's text was lost, and a character two tabs put back would stand twice); colours per cell only (a row
+painted while someone adds a column leaves the new cell bare); the history marking a changed table as a whole (one
+changed word in two hundred cells left to find, as D-024 rejected for blocks); a large paste written as several edits
+(a failure between them leaves half a paste, as D-020 rejected for restores); one search entry per row (the index and
+the jump would learn a row id; it can follow without changing the document); a short inline menu on `/` (a second
+menu for what the typed triggers already open).
 
 ## D-034. Links name pages and blocks by id, and one index answers what links where (2026-12-24)
 

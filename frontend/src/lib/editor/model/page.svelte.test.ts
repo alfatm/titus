@@ -52,6 +52,18 @@ describe('order', () => {
 		expect(model.blocks().map((b) => b.html)).toEqual(['first', 'a', 'b', 'c']);
 	});
 
+	it('a key drawn for a new block carries a random tail of six characters, the last never 0', () => {
+		// the mutation: the tail cut back to three (two blocks inserted at one place at once collide in practice), or its
+		// last character allowed to be `0` (a key fractional-indexing refuses as a neighbour; a draw ends in one about once
+		// in fifty, so three hundred draws let such a mutant through about once in three hundred runs)
+		const { model } = freshPage();
+		const placed: string[] = [];
+		for (let i = 0; i < 300; i++) placed.push(...model.insert({}, [p()]));
+		// each key at the end is the integer part after the last one (`a0`…`az`, then `b00`…) and the tail
+		for (const id of placed) expect(model.block(id)!.pos).toMatch(/^(a[0-9A-Za-z]|b[0-9A-Za-z]{2})[0-9A-Za-z]{5}[1-9A-Za-z]$/);
+		expect(ids(model)).toEqual(placed);
+	});
+
 	it('inserts nothing when the anchor is not in the page', () => {
 		const { model } = freshPage();
 		expect(model.insert({ before: 'nope' }, [p()])).toEqual([]);
@@ -1015,6 +1027,30 @@ describe('attachAsset', () => {
 		model.convert(converted, 'p');
 		expect(model.attachAsset(converted, 'image', { src })).toBe('gone');
 		expect(model.block(converted)?.src).toBeUndefined();
+	});
+
+	it('writes a src only as mediaUrl takes it and a size only when it is finite and positive', () => {
+		// the mutations: the `src` check dropped (a `javascript:` or relative `src` stored), the refused write half done
+		// (its `name` or `size` stored without a `src`), or answered `written` (the caller would say nothing); a `size`
+		// of 0, a negative or NaN stored as given
+		const { model } = freshPage();
+		for (const src of ['javascript:alert(1)', 'pic.png', 'asset:xyz']) {
+			const [id] = model.insert({}, [{ type: 'image', indent: 0 }]);
+			const raw = model.doc.getMap<Y.Map<unknown>>('blocks').get(id)!;
+			expect(model.attachAsset(id, 'image', { src, name: 'a.png', size: 10 })).toBe('gone');
+			expect([raw.has('src'), raw.has('name'), raw.has('size')]).toEqual([false, false, false]);
+		}
+		for (const size of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+			const [id] = model.insert({}, [{ type: 'file', indent: 0 }]);
+			const src = 'asset:' + 'd'.repeat(64);
+			expect(model.attachAsset(id, 'file', { src, size })).toBe('written');
+			expect(model.doc.getMap<Y.Map<unknown>>('blocks').get(id)!.has('size')).toBe(false);
+			expect(model.block(id)?.src).toBe(src);
+		}
+		const [picture] = model.insert({}, [{ type: 'image', indent: 0 }]);
+		const data = 'data:image/png;base64,AAAA';
+		expect(model.attachAsset(picture, 'image', { src: data, size: 4 })).toBe('written');
+		expect(model.block(picture)).toMatchObject({ src: data, size: 4 });
 	});
 
 	it('writes with the UPLOADED origin', () => {

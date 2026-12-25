@@ -39,10 +39,12 @@ import { tagEnd } from './caret-map';
 import type { TextDelta } from './caret-map';
 import { filterMarks } from './comment-marks';
 import { byPos, drawKeys, rekeyed } from './order';
+import { ownMarkup } from './own-markup';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
 import { copyTable, readTable, TableEdit, tableData, tableFits, writeTable } from './table';
 import { drawableIcon } from '#lib/ui/page-icon';
+import { mediaUrl } from '../media/src';
 import { BLOCK_TYPES, CAPTIONED, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
 import type { BlockType, BlockView, NewBlock, TableData } from './schema';
 
@@ -57,7 +59,8 @@ export const UPLOADED: unique symbol = Symbol('titus.uploaded');
 
 /** The origin of the model's own edits to a crossing cell (D-031): its making, just before the first input lands in
  * it, and the re-adding of text a concurrent making dropped. Sent to the server like every change made here, tracked
- * by no undo manager (as `UPLOADED`): no Ctrl+Z ever takes a cell away, only the characters typed into it. */
+ * by no undo manager as a step (as `UPLOADED`): no Ctrl+Z ever takes a cell away, only the characters typed into it,
+ * and a re-added copy goes with the typing step of the characters it replaces (`onReadded`). */
 export const CROSSING: unique symbol = Symbol('titus.crossing');
 
 /** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-021). */
@@ -68,6 +71,14 @@ type YBlocks = Y.Map<YBlock>;
 
 /** What `attachAsset` did. */
 export type AttachResult = 'written' | 'taken' | 'gone';
+
+/** One lost crossing text's repair: the Yjs ids of this tab's characters it held, in text order, as runs of one
+ * client's clocks, and the first clock of their copies, one consecutive run of `client`'s, in the same order. */
+export interface Readded {
+	from: ReadonlyArray<{ client: number; clock: number; len: number }>;
+	client: number;
+	clock: number;
+}
 
 /** The ordering facts of a stored block; the page order is ascending `(pos, id)`. */
 interface OrderedBlock {
@@ -191,7 +202,12 @@ export class PageModel {
 	private readonly blocksMap: YBlocks;
 	private readonly titleText: Y.Text;
 	private readonly pageMap: Y.Map<unknown>;
-	private readonly made = new Map<Y.Text, { cells: Y.Map<unknown>; col: string; seen: string }>();
+	/** The cell texts this tab changed (typed, pasted, re-added into), any of which may be a crossing cell's: dropped once
+	 * the text is deleted, lost or with its row. */
+	private readonly written = new Set<Y.Text>();
+	/** The Yjs client ids this tab wrote under: Yjs draws a new one when it meets a peer using the same. */
+	private readonly own = new Set<number>();
+	private readonly readdedFns = new Set<(moves: readonly Readded[]) => void>();
 	/** The events of the transaction whose `observe` callbacks run now, which `textDelta` reads. */
 	private observed: ReadonlyArray<Y.YEvent<YBlocks>> = [];
 
@@ -200,34 +216,16 @@ export class PageModel {
 		this.blocksMap = doc.getMap('blocks');
 		this.titleText = doc.getText('title');
 		this.pageMap = doc.getMap('page');
-		// A crossing cell made here that loses to a peer's concurrent making reads '' once the remote transaction ends,
-		// so its string is taken before each remote transaction and re-added after the winner's text once it is lost.
-		// A cell whose row or table went with it (only an undo of their adding) is let go: nothing would show it.
-		doc.on('beforeTransaction', (tr) => {
-			if (tr.origin === LOCAL || tr.origin === UPLOADED || tr.origin === CROSSING) return;
-			for (const [text, entry] of this.made) entry.seen = text.toString();
-		});
-		doc.on('afterTransaction', (tr) => {
-			if (tr.origin === LOCAL || tr.origin === UPLOADED || tr.origin === CROSSING) return;
-			const lost: Array<{ cells: Y.Map<unknown>; col: string; seen: string }> = [];
-			for (const [text, entry] of this.made) {
-				if (text._item?.deleted !== true) continue;
-				this.made.delete(text);
-				if (entry.seen !== '' && entry.cells._item?.deleted !== true) lost.push(entry);
-			}
-			if (lost.length === 0) return;
-			doc.transact(() => {
-				for (const entry of lost) {
-					const current = entry.cells.get(entry.col);
-					if (current instanceof Y.Text) current.insert(current.length, entry.seen);
-					else {
-						const fresh = new Y.Text(entry.seen);
-						entry.cells.set(entry.col, fresh);
-						this.made.set(fresh, { ...entry, seen: '' });
-					}
-				}
-			}, CROSSING);
-		});
+		doc.on('afterTransaction', (tr) => this.repairCrossings(tr));
+	}
+
+	/**
+	 * Call `fn` after each repair of crossing cells with what it moved; `PageUndo` credits the copies to the typing
+	 * steps of the characters they replace. Returns the unsubscribe.
+	 */
+	onReadded(fn: (moves: readonly Readded[]) => void): () => void {
+		this.readdedFns.add(fn);
+		return () => this.readdedFns.delete(fn);
 	}
 
 	/** The blocks of the page, in page order. */
@@ -259,21 +257,12 @@ export class PageModel {
 	 * read with `toString()` and never through the sanitiser; the other fields come from the validated view.
 	 */
 	blockData(ids: readonly string[]): BlockData[] {
-		const chosen = new Set(ids);
-		const order = this.sorted();
-		const out: BlockData[] = [];
-		let covered = 0;
-		let base = 0;
-		order.forEach((entry, i) => {
-			const inside = i < covered; // a member of a head already taken: emitted once, at its place
-			if (!inside && !chosen.has(entry.id)) return;
-			if (!inside) {
-				if (out.length === 0) base = entry.indent;
-				covered = subtreeEndOf(order, i);
-			}
-			out.push(this.dataOf(entry.id, Math.max(0, entry.indent - base)));
-		});
-		return out;
+		return this.taken(ids).map((entry) => this.dataOf(entry.id, entry.indent));
+	}
+
+	/** The ids of the blocks `blockData(ids)` answers, one for one and in its order. */
+	blockIds(ids: readonly string[]): string[] {
+		return this.taken(ids).map((entry) => entry.id);
 	}
 
 	title(): string {
@@ -466,8 +455,8 @@ export class PageModel {
 
 	/**
 	 * Makes the missing cell (`row`, `col`) of the live table `id` — the crossing of a row and a column added at once —
-	 * as an empty `Y.Text`, in a transaction of its own with the `CROSSING` origin, and remembers it: should a peer's
-	 * concurrent making of the same cell win, the text typed here is added after the winner's. Answers whether the
+	 * as an empty `Y.Text`, in a transaction of its own with the `CROSSING` origin. Should a peer's concurrent making of
+	 * the same cell win, the characters typed here are added after the winner's (`repairCrossings`). Answers whether the
 	 * cell exists now: `false` for a table, row or column that is not live. Call it outside any open transaction —
 	 * inside one, the making joins that transaction and its origin.
 	 */
@@ -475,11 +464,7 @@ export class PageModel {
 		const cells = this.liveCells(id, row, col);
 		if (cells === undefined) return false;
 		if (cells.get(col) instanceof Y.Text) return true;
-		this.doc.transact(() => {
-			const text = new Y.Text();
-			cells.set(col, text);
-			this.made.set(text, { cells, col, seen: '' });
-		}, CROSSING);
+		this.doc.transact(() => cells.set(col, new Y.Text()), CROSSING);
 		return cells.get(col) instanceof Y.Text;
 	}
 
@@ -505,13 +490,16 @@ export class PageModel {
 	}
 
 	/**
-	 * Fill block `id`, an empty `type` block, with an upload: `src`, and `name` and `size` when given, in
-	 * one transaction with the `UPLOADED` origin. `gone`, nothing written: the block is absent (removed,
-	 * undone, never there) or no longer of `type`. `taken`, nothing written: it holds a `src` already — a
-	 * peer's, never overwritten.
+	 * Fill block `id`, an empty `type` block, with an upload: `src`, and `name` and `size` when given (a `size` only
+	 * when it is a finite positive number, the only one the block reads), in one transaction with the `UPLOADED`
+	 * origin. `gone`, nothing written: the block is absent (removed, undone, never there) or no longer of `type`, or
+	 * `src` is one `mediaUrl` refuses, which no block could show — the caller says the upload is not on the page.
+	 * `taken`, nothing written: it holds a `src` already — a peer's, never overwritten.
 	 */
 	attachAsset(id: string, type: 'image' | 'file', fields: { src: string; name?: string; size?: number }): AttachResult {
 		let result: AttachResult = 'gone';
+		const shown = mediaUrl(fields.src) !== undefined;
+		if (!shown) return result;
 		this.doc.transact(() => {
 			const m = this.live(id);
 			if (m === undefined) return;
@@ -524,7 +512,8 @@ export class PageModel {
 			}
 			m.set('src', fields.src);
 			if (fields.name !== undefined) m.set('name', fields.name);
-			if (fields.size !== undefined) m.set('size', fields.size);
+			const size = fields.size;
+			if (size !== undefined && Number.isFinite(size) && size > 0) m.set('size', size);
 			result = 'written';
 		}, UPLOADED);
 		return result;
@@ -710,6 +699,85 @@ export class PageModel {
 
 	// ---- internals ---------------------------------------------------------------------
 
+	/**
+	 * The repair of crossing cells (D-031), after every transaction. Two or more people making one crossing cell at once
+	 * each set a `Y.Text` under its column; Yjs keeps one and deletes the others with everything typed into them. Every
+	 * character has exactly one re-adder, the client whose Yjs id it carries: each tab watches every cell text it
+	 * changed and, when one is deleted while its row stands, adds the characters of its own that this very transaction
+	 * deleted after the text that now stands there — never anyone else's, so no character comes back twice, and a copy
+	 * that loses again is re-added again by the same tab. Where several wrote into the lost text, a tag comes back only
+	 * from the tab that typed it whole (`ownMarkup`): the words lose a formatting, never a letter. Which cell texts can
+	 * lose is not written anywhere (a crossing
+	 * text and one made with its row look alike), so every changed cell text is watched, and for as long as it stands:
+	 * a peer offline since before the making can send its own at any time.
+	 */
+	private repairCrossings(tr: Y.Transaction): void {
+		if (tr.local) {
+			let wrote = false;
+			for (const type of tr.changed.keys()) {
+				if (!(type instanceof Y.Text) || !isCellText(type)) continue;
+				this.written.add(type);
+				wrote = true;
+			}
+			if (wrote) this.own.add(tr.doc.clientID);
+		}
+		// a lost text is a deleted one: a transaction that deleted nothing lost nothing
+		if (tr.deleteSet.clients.size === 0) return;
+		const lost: Array<{ cells: Y.Map<unknown>; col: string; chars: string; from: Readded['from'] }> = [];
+		for (const text of this.written) {
+			const item = text._item;
+			if (item === null || !item.deleted) continue;
+			this.written.delete(text);
+			const cells = item.parent;
+			const col = item.parentSub;
+			// a row, column or table whose adding was undone took its cells along: nothing would show them, and a text put
+			// under a column that is gone would stand in the way of the redo
+			if (!(cells instanceof Y.Map) || cells._item?.deleted === true || col === null || !hasColumn(cells, col)) continue;
+			const mine = this.ownDeleted(text, tr.deleteSet);
+			if (mine.chars !== '') lost.push({ cells, col, ...mine });
+		}
+		if (lost.length === 0) return;
+		const moves: Readded[] = [];
+		this.doc.transact(() => {
+			for (const entry of lost) {
+				const held = entry.cells.get(entry.col);
+				const text = held instanceof Y.Text ? held : new Y.Text();
+				if (text !== held) entry.cells.set(entry.col, text);
+				const client = this.doc.clientID;
+				const clock = Y.getState(this.doc.store, client);
+				text.insert(text.length, entry.chars);
+				this.written.add(text);
+				this.own.add(client);
+				moves.push({ from: entry.from, client, clock });
+			}
+		}, CROSSING);
+		for (const fn of this.readdedFns) fn(moves);
+	}
+
+	/** What this tab puts back of `text`, of which `deleted` holds what stood in it until now: the characters
+	 * `ownMarkup` gives to the ones carrying this tab's client ids, in text order, with their ids. Read before Yjs collects
+	 * the deleted content, which it does only once the transaction's handlers ran. */
+	private ownDeleted(text: Y.Text, deleted: Y.Transaction['deleteSet']): { chars: string; from: Readded['from'] } {
+		let html = '';
+		const ids: Y.ID[] = [];
+		for (let item = text._start; item !== null; item = item.right) {
+			if (!(item.content instanceof Y.ContentString) || !Y.isDeleted(deleted, item.id)) continue;
+			html += item.content.str;
+			for (let k = 0; k < item.length; k++) ids.push(Y.createID(item.id.client, item.id.clock + k));
+		}
+		const keep = ownMarkup(html, ids.map((one) => this.own.has(one.client)));
+		let chars = '';
+		const from: Array<{ client: number; clock: number; len: number }> = [];
+		ids.forEach(({ client, clock }, k) => {
+			if (!keep[k]) return;
+			chars += html.charAt(k);
+			const last = from.at(-1);
+			if (last !== undefined && last.client === client && last.clock + last.len === clock) last.len++;
+			else from.push({ client, clock, len: 1 });
+		});
+		return { chars, from };
+	}
+
 	/** The live block's map, or undefined: no entry, an entry that is not a block, or a removed (marked)
 	 * one. Every mutation names its block through this, so a mutation naming a removed block is a no-op. */
 	private live(id: string): YBlock | undefined {
@@ -755,6 +823,25 @@ export class PageModel {
 	 */
 	private placeable(): OrderedBlock[] {
 		return rekeyed(this.sorted(), (id, pos) => this.blocksMap.get(id)?.set('pos', pos));
+	}
+
+	/** The blocks `blockData(ids)` takes, in page order, each with its depth less the first block's, never below 0. */
+	private taken(ids: readonly string[]): Array<{ id: string; indent: number }> {
+		const chosen = new Set(ids);
+		const order = this.sorted();
+		const out: Array<{ id: string; indent: number }> = [];
+		let covered = 0;
+		let base = 0;
+		order.forEach((entry, i) => {
+			const inside = i < covered; // a member of a head already taken: emitted once, at its place
+			if (!inside && !chosen.has(entry.id)) return;
+			if (!inside) {
+				if (out.length === 0) base = entry.indent;
+				covered = subtreeEndOf(order, i);
+			}
+			out.push({ id: entry.id, indent: Math.max(0, entry.indent - base) });
+		});
+		return out;
 	}
 
 	/** One live block as another page's room takes it: its `Y.Text` verbatim, and every defined field of the
@@ -917,6 +1004,22 @@ export class PageModel {
 function blockType(m: YBlock): BlockType {
 	const t = m.get('type');
 	return typeof t === 'string' && BLOCK_TYPES.has(t) ? (t as BlockType) : 'p';
+}
+
+/** Whether `text` is a table cell: a value of a row's `cells` map. */
+function isCellText(text: Y.Text): boolean {
+	const item = text._item;
+	const parent = item?.parent;
+	return parent instanceof Y.Map && parent._item?.parentSub === 'cells' && typeof item?.parentSub === 'string';
+}
+
+/** Whether the table of the row whose `cells` map this is still has an entry for the column `col`, marked deleted or not:
+ * only the undo of its adding takes the entry away. */
+function hasColumn(cells: Y.Map<unknown>, col: string): boolean {
+	const rows = cells._item?.parent instanceof Y.Map ? cells._item.parent._item?.parent : undefined;
+	const block = rows instanceof Y.Map ? rows._item?.parent : undefined;
+	const cols = block instanceof Y.Map ? block.get('cols') : undefined;
+	return cols instanceof Y.Map && cols.has(col);
 }
 
 /** The indent of a stored block, clamped to 0..MAX_INDENT whatever a peer wrote. */
