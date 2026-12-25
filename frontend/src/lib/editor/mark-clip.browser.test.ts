@@ -1,0 +1,85 @@
+/**
+ * The Chromium project (see `vitest.config.ts`): which copies of commented words the editor writes itself, what it
+ * writes, and what a paste holding a mark types (D-035). Each test names in a comment the mutation it catches.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { markedEditable, markedPaste, rangeHtml } from './mark-clip';
+
+const U = '11111111-1111-4111-8111-111111111111';
+const V = '22222222-2222-4222-8222-222222222222';
+const mk = (x: string, t = U): string => `<span data-comment="${t}">${x}</span>`;
+
+const made: HTMLElement[] = [];
+
+afterEach(() => {
+	while (made.length > 0) made.pop()?.remove();
+});
+
+/** An editable text holding `html`, as a block's or a cell's stands. */
+function editable(html: string, key = 'b1'): HTMLElement {
+	const el = document.createElement('div');
+	el.className = 'txt';
+	el.setAttribute('data-edit', key);
+	el.contentEditable = 'true';
+	el.innerHTML = html;
+	document.body.append(el);
+	made.push(el);
+	return el;
+}
+
+/** A range over the characters `from..to` of `el`'s text, or from `el` into `other`'s text at `to`. */
+function chars(el: HTMLElement, from: number, to: number, other: HTMLElement = el): Range {
+	const range = document.createRange();
+	const point = (root: HTMLElement, at: number, set: (node: Node, offset: number) => void): void => {
+		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		let seen = 0;
+		for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+			const length = node.textContent?.length ?? 0;
+			if (at <= seen + length) {
+				set(node, at - seen);
+				return;
+			}
+			seen += length;
+		}
+	};
+	point(el, from, (node, offset) => range.setStart(node, offset));
+	point(other, to, (node, offset) => range.setEnd(node, offset));
+	return range;
+}
+
+describe('commented words on the clipboard', () => {
+	it('takes the copies of commented words inside one editable, and leaves the others to the browser', () => {
+		// Mutations caught: a copy across editables or of plain words taken; one inside a mark missed.
+		const el = editable(`ab ${mk('cd')} ef`);
+		expect(markedEditable(chars(el, 3, 5))).toBe(el); // the marked words exactly
+		expect(markedEditable(chars(el, 4, 5))).toBe(el); // inside the mark
+		expect(markedEditable(chars(el, 0, 8))).toBe(el); // around it
+		expect(markedEditable(chars(el, 0, 2))).toBeNull(); // plain words
+		expect(markedEditable(chars(el, 4, 4))).toBeNull(); // collapsed
+		const other = editable('gh', 'b2');
+		expect(markedEditable(chars(el, 4, 1, other))).toBeNull(); // across two editables
+	});
+
+	it('writes the words with their mark and formatting, and nothing of their look', () => {
+		// Mutations caught: the ancestors not wrapped (the mark lost); the light or a style written.
+		const el = editable(
+			`a<a href="https://x.y"><b>${mk('bcd')}</b></a> <span data-color="red">${mk('e')}</span>`
+		);
+		const mark = el.querySelector('span[data-comment]') as HTMLElement;
+		mark.className = 'commented';
+		mark.style.background = 'yellow';
+		expect(rangeHtml(el, chars(el, 2, 3))).toBe(`<a href="https://x.y"><b>${mk('c')}</b></a>`);
+		expect(rangeHtml(el, chars(el, 1, 4))).toBe(`<a href="https://x.y"><b>${mk('bcd')}</b></a>`);
+		expect(rangeHtml(el, chars(el, 0, 6))).toBe(
+			`a<a href="https://x.y"><b>${mk('bcd')}</b></a> <span data-color="red">${mk('e')}</span>`
+		);
+	});
+
+	it('types a pasted mark only when the page lets it stay', () => {
+		// Mutations caught: a mark typed unfiltered; the text or its bold dropped with the mark.
+		const html = `<meta charset="utf-8"><span style="white-space: pre-wrap; background: yellow">${mk('<b>x</b>y')}${mk('z', V)}</span>`;
+		expect(markedPaste(html, undefined)).toBe('<b>x</b>yz');
+		expect(markedPaste(html, (t) => t === U)).toBe(`${mk('<b>x</b>y')}z`);
+	});
+});

@@ -1,7 +1,7 @@
 /** What the editor reads off a block's threads (D-035): the addresses in a comment's text, and the badge's number. */
 import { describe, expect, it } from 'vitest';
 
-import { linkParts, openCount } from './comments';
+import { blockThreads, linkParts, openCount, openTexts, threadOf } from './comments';
 import type { ThreadView } from './comments';
 
 /** A thread on block `b` holding `n` comments. */
@@ -66,5 +66,33 @@ describe("a block's badge", () => {
 		expect(openCount(threads)).toBe(3);
 		expect(openCount([])).toBe(0);
 		expect(openCount(undefined)).toBe(0);
+	});
+});
+
+describe('the threads about a text', () => {
+	it('tells the threads about a text apart', () => {
+		// Mutations caught: a resolved thread lit; a block's popover without its *Add* field because of a thread about
+		// its text.
+		const resolved = { at: '2026-12-21T10:00:00.000Z', by: 'U' };
+		const onBlock = thread(1, { id: 'on-block' });
+		const openQuoted = thread(1, { id: 'open-quoted', quote: 'some words' });
+		const doneQuoted = thread(1, { id: 'done-quoted', quote: 'other words', resolved });
+		const doneOnBlock = thread(1, { id: 'done-block', resolved });
+		const elsewhere = thread(2, { id: 'elsewhere', blockId: 'c', quote: 'far words' });
+		const threads = new Map([
+			['b', [onBlock, openQuoted, doneQuoted, doneOnBlock]],
+			['c', [elsewhere]]
+		]);
+
+		expect([...openTexts(threads)].sort()).toEqual(['elsewhere', 'open-quoted']);
+		expect(openTexts(new Map()).size).toBe(0);
+
+		expect(blockThreads(threads.get('b')).map((one) => one.id)).toEqual(['on-block', 'done-quoted', 'done-block']);
+		expect(blockThreads([openQuoted])).toEqual([]); // the block's popover then offers its *Add* field
+		expect(blockThreads(undefined)).toEqual([]);
+
+		expect(threadOf(threads, 'elsewhere')).toBe(elsewhere);
+		expect(threadOf(threads, 'done-quoted')).toBe(doneQuoted);
+		expect(threadOf(threads, 'none')).toBeUndefined();
 	});
 });

@@ -9,9 +9,11 @@ import { dropZwsp } from './assist';
 import { pasteBlockMention } from './block-mention';
 import { caretOffset } from './caret';
 import { closeEmojiIn } from './emoji-menu';
+import { markedPaste } from './mark-clip';
 import { insertFiles } from './media/insert';
 import { pastedFiles } from './media/paste';
 import { closeMentionIn } from './mention';
+import type { MarkFilter } from './model/comment-marks';
 import { escHtml } from './model/html';
 import type { PageModel } from './model/page';
 import { htmlToText, sanitizeInline } from './model/sanitize';
@@ -88,18 +90,28 @@ function blockInline(b: NewBlock): string {
 /** What a paste into a cell types at its caret, one line of inline HTML: the clipboard read by `paste-html.ts`'s
  * `readPaste` (its HTML walk keeps the inline marks, drops scripts, reads a code editor's HTML as its text), each
  * block's inline HTML joined to the next by one space and every line break one space, sanitised; else its plain text
- * with each line break and the blanks around it one space, escaped. `''` for nothing. */
-function pastedInline(dt: DataTransfer): string {
-	const read = readPaste(dt);
+ * with each line break and the blanks around it one space, escaped. `''` for nothing. A comment's mark goes unless
+ * `keep` lets it stay (`readPaste`); HTML holding one, which `readPaste` answers as plain text (a copy from a page:
+ * `white-space: pre-wrap`), is typed sanitised, its marks through `keep` (`markedPaste`). */
+function pastedInline(dt: DataTransfer, keep: MarkFilter | undefined): string {
+	const read = readPaste(dt, keep);
 	if (read === null) return '';
 	if ('blocks' in read) {
 		const joined = read.blocks
 			.map(blockInline)
 			.filter((html) => html !== '')
 			.join(' ');
-		return sanitizeInline(joined.replace(/<br\s*\/?>/gi, ' ').replace(/\s*(?:\r\n?|\n)\s*/g, ' '));
+		return sanitizeInline(oneLine(joined));
 	}
+	// HTML holding a comment's mark is never left as plain text: its marks go through `keep` (D-035)
+	const html = dt.getData('text/html');
+	if (html.includes('data-comment')) return markedPaste(oneLine(html), keep);
 	return escHtml(read.text.replace(/\r\n?/g, '\n').replace(/\s*\n\s*/g, ' '));
+}
+
+/** `html` on one line: every line break one space. */
+function oneLine(html: string): string {
+	return html.replace(/<br\s*\/?>/gi, ' ').replace(/\s*(?:\r\n?|\n)\s*/g, ' ');
 }
 
 /** A paste into cell (`row`, `col`) of `host`'s table (offidia's `tblPasteIntoCell`, import-html-blocks.js:336-351),
@@ -119,7 +131,9 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
 		return;
 	}
 	const before: Restore = { caret: { id: host.id, offset: caretOffset(node), cell: [row, col] } };
-	const grid = clipGrid(dt, false);
+	// which marks may stay is asked once, before the page changes (D-035)
+	const keep = host.nav.comments?.pasteMarks();
+	const grid = clipGrid(dt, false, keep);
 	if (grid !== null && grid.reduce((n, line) => n + line.length, 0) >= 2) {
 		event.preventDefault();
 		const put = putGrid(host, sinkOf(node), [r, c], grid, null, before);
@@ -139,7 +153,7 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
 	);
 	if (chip) return;
 	event.preventDefault();
-	const html = pastedInline(dt);
+	const html = pastedInline(dt, keep);
 	// the plain-text check above does not see the marks and links kept here, nor a clipboard holding only HTML
 	const bytes = new TextEncoder().encode(html).length;
 	if (bytes > PASTE_MAX_BYTES) {
@@ -159,7 +173,8 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
  * `compositionend` → `sync.write(node, '')` then `sync.verify(node)`; `keydown` → `cellKeydown` (`table-keys.ts`);
  * `paste` → `cellPaste`: a grid of two cells or more writes from this cell, files go after the table, anything else
  * goes in at the caret as one line of inline HTML. With `host.nav.ops` it repaints the chips on a fresh tree answer
- * (`ops.watchPages(() => sync.paint(node))`) and on a fresh block answer (`ops.watchBlocks`). `destroy` undoes all of it and closes a menu listening in this cell
+ * (`ops.watchPages(() => sync.paint(node))`) and on a fresh block answer (`ops.watchBlocks`), and with `host.nav.comments`
+ * when the lit marks change (`watchTexts`), read-only or not. `destroy` undoes all of it and closes a menu listening in this cell
  * (`closeEmojiIn`, `closeMentionIn` with its key).
  */
 export function tableCell(
@@ -170,10 +185,13 @@ export function tableCell(
 	const sync = new TextSync(cellTarget(host.model, host.undo, host.id, row, col), {
 		readonly: host.readonly,
 		pages: () => host.nav.ops?.pages(),
-		blocks: (p, b) => host.nav.ops?.block?.(p, b)
+		blocks: (p, b) => host.nav.ops?.block?.(p, b),
+		openTexts: () => host.nav.comments?.openTexts()
 	});
 	sync.fill(node, host.readonly ? params.before : undefined);
-	if (host.readonly) return { destroy: () => {} };
+	// a thread resolved or reopened lights its words or puts them out, in a read-only page too (the trash)
+	const stopTexts = host.nav.comments?.watchTexts(() => sync.paint(node));
+	if (host.readonly) return { destroy: () => stopTexts?.() };
 	host.cells.set(node, sync);
 	const onBeforeInput = (event: Event): void => sync.beforeInput(node, event as InputEvent);
 	const onInput = (event: Event): void => {
@@ -215,6 +233,7 @@ export function tableCell(
 			node.removeEventListener('paste', onPaste);
 			stopPages?.();
 			stopBlocks?.();
+			stopTexts?.();
 			const key = cellKey(host.id, row, col);
 			closeEmojiIn(key);
 			closeMentionIn(key);

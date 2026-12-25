@@ -4,7 +4,10 @@
 	for a new thread when none is open; the resolved ones behind *Show resolved (N)*, each with who resolved it and
 	*Reopen*. Every member resolves and reopens; only a comment's author edits or deletes it, and deleting asks first,
 	since nothing brings a comment back. An address in a comment is a link that opens in a new tab; the text is never
-	read as HTML.
+	read as HTML. A thread about a selected text shows the words it was made on above its comments.
+
+	Opened at a thread's words (a click on them), it shows that thread alone, under the words, and leaves the focus
+	in the text: a click into its reply field takes it, and Escape from there gives the caret back to the words.
 
 	A field's text is kept by the editor until it is sent (`drafts`), so closing the popover loses nothing; a send the
 	server refuses keeps the text in its field and says why under it, or in a toast once the popover has closed.
@@ -36,9 +39,10 @@
 		drafts,
 		onclose
 	}: {
-		/** The block whose comments stand open and where; null: closed. */
-		target: { blockId: string; anchor: SdkAnchor } | null;
-		/** The block's threads, the oldest first, resolved ones included. */
+		/** The block whose comments stand open and where; null: closed. `thread`: opened at that thread's words,
+		 * shown alone, under them, the focus left in the text. */
+		target: { blockId: string; anchor: SdkAnchor; thread?: string } | null;
+		/** The block's threads, the oldest first, resolved ones included; at the words, that one thread. */
 		threads: readonly ThreadView[];
 		me: string | null;
 		ops: CommentOps | null;
@@ -331,6 +335,7 @@
 
 {#snippet threadBox(thread: ThreadView)}
 	<div class="cm-thread" data-thread={thread.id}>
+		{#if thread.quote !== null && shown?.thread === undefined}<p class="cm-quote">{thread.quote}</p>{/if}
 		{#each thread.comments as one, i (one.id)}
 			{@render comment(thread, one, i === 0)}
 		{/each}
@@ -355,37 +360,44 @@
 >
 	{#if shown !== null}
 		{@const blockId = shown.blockId}
+		{@const atWords = shown.thread !== undefined}
 		<PopoverContent
 			class="comments-pop"
 			anchor={shown.anchor}
 			side="bottom"
-			align="end"
+			align={atWords ? 'start' : 'end'}
 			sideOffset={4}
 			finalFocus="none"
-			initialFocus={ops === null ? 'none' : firstField}
+			initialFocus={ops === null || atWords ? 'none' : firstField}
 			aria-label={m.comments_title()}
 			data-cm={uid}
 		>
-			{#each openThreads as thread (thread.id)}
-				{@render threadBox(thread)}
+			{#if atWords}
+				{#each threads as thread (thread.id)}
+					{@render threadBox(thread)}
+				{/each}
 			{:else}
-				{#if ops !== null}
-					{@render field(`block:${blockId}`, m.comments_add(), () => void sendNew(blockId), false)}
-				{/if}
-			{/each}
-			{#if resolvedThreads.length > 0}
-				{#if openThreads.length === 0 && ops === null}
-					{#each resolvedThreads as thread (thread.id)}
-						{@render threadBox(thread)}
-					{/each}
+				{#each openThreads as thread (thread.id)}
+					{@render threadBox(thread)}
 				{:else}
-					<button type="button" class="cm-b cm-toggle" onclick={() => (showResolved = !showResolved)}>
-						{showResolved ? m.comments_hide_resolved() : m.comments_show_resolved({ count: resolvedThreads.length })}
-					</button>
-					{#if showResolved}
+					{#if ops !== null}
+						{@render field(`block:${blockId}`, m.comments_add(), () => void sendNew(blockId), false)}
+					{/if}
+				{/each}
+				{#if resolvedThreads.length > 0}
+					{#if openThreads.length === 0 && ops === null}
 						{#each resolvedThreads as thread (thread.id)}
 							{@render threadBox(thread)}
 						{/each}
+					{:else}
+						<button type="button" class="cm-b cm-toggle" onclick={() => (showResolved = !showResolved)}>
+							{showResolved ? m.comments_hide_resolved() : m.comments_show_resolved({ count: resolvedThreads.length })}
+						</button>
+						{#if showResolved}
+							{#each resolvedThreads as thread (thread.id)}
+								{@render threadBox(thread)}
+							{/each}
+						{/if}
 					{/if}
 				{/if}
 			{/if}
@@ -523,6 +535,18 @@
 
 	.cm-toggle {
 		align-self: flex-start;
+	}
+
+	/* offidia's comments.css: the words a thread is about, one line, in the yellow of their light. */
+	.cm-quote {
+		margin: 0;
+		padding-left: 8px;
+		border-left: 3px solid rgba(255, 196, 0, 0.85);
+		color: var(--muted);
+		font-size: 13px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.cm-resolved {

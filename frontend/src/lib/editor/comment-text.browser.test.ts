@@ -1,0 +1,587 @@
+/**
+ * The Chromium project (see `vitest.config.ts`): a comment on selected text over the real editor (D-035) — its words
+ * lit while the thread is open, a click on them opening that thread at the words with the caret left in the text,
+ * the block's popover leading to a resolved one, the trash and a version, the marks a cut takes along and a copy
+ * leaves behind, and a copy without the yellow. The writes are stubs; the threads a `SvelteMap` the stubs write to, as
+ * the page's query would. Each test names in a comment the mutation it catches.
+ */
+import { userEvent } from 'vitest/browser';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mount, tick, unmount } from 'svelte';
+import { SvelteMap } from 'svelte/reactivity';
+import * as Y from 'yjs';
+
+import '../../app.css';
+import * as m from '#lib/paraglide/messages.js';
+import PageEditor from './PageEditor.svelte';
+import type { CommentOps, CommentResult, ThreadView } from './comments';
+import { caretState, focusAt } from './editor-test-utils';
+import { marksOf } from './model/comment-marks';
+import { PageModel } from './model/page';
+import type { NewBlock } from './model/schema';
+import { PageUndo } from './model/undo';
+import type { EditorNav } from './nav';
+import { cellKey } from './table-cell';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+
+// Every nav an editor sets is kept here: a block's own comments open through `nav.comments`.
+const navs = vi.hoisted(() => [] as unknown[]);
+vi.mock('./nav', async (importOriginal) => {
+	const real = await importOriginal<typeof import('./nav')>();
+	return {
+		...real,
+		setEditorNav: (nav: EditorNav) => {
+			navs.push(nav);
+			real.setEditorNav(nav);
+		}
+	};
+});
+
+const U = '11111111-1111-4111-8111-111111111111';
+const V = '22222222-2222-4222-8222-222222222222';
+/** A thread this page has not. */
+const W = '33333333-3333-4333-8333-333333333333';
+/** `x` marked by thread `t` (`U` by default), as the server writes it. */
+const mk = (x: string, t = U): string => `<span data-comment="${t}">${x}</span>`;
+
+const ME = 'u-1';
+const OK: CommentResult = { ok: true };
+const RESOLVED = { at: '2026-12-21T10:00:00.000Z', by: 'Ada' };
+
+/** A thread on `blockId` about `quote` (null: on the block itself), holding one comment. */
+function thread(id: string, blockId: string, quote: string | null, extra: Partial<ThreadView> = {}): ThreadView {
+	const comments = [
+		{ id: `c-${id}`, authorId: 'u-2', author: 'Grace', body: `about ${quote ?? 'the block'}`, createdAt: '2026-12-20T10:00:00.000Z', editedAt: null }
+	];
+	return { id, blockId, quote, resolved: null, comments, ...extra };
+}
+
+/** Writes that each answer `ok` and change nothing. */
+function stubOps(): { [K in keyof CommentOps]: ReturnType<typeof vi.fn<CommentOps[K]>> } {
+	return {
+		create: vi.fn(async () => OK),
+		reply: vi.fn(async () => OK),
+		setBody: vi.fn(async () => OK),
+		remove: vi.fn(async () => OK),
+		setResolved: vi.fn(async () => OK)
+	};
+}
+
+const editors: Array<{ app: ReturnType<typeof mount>; undo: PageUndo; doc: Y.Doc; container: HTMLElement }> = [];
+
+interface Page {
+	container: HTMLElement;
+	model: PageModel;
+	ids: string[];
+	threads: SvelteMap<string, readonly ThreadView[]>;
+	nav: EditorNav;
+	/** The editable of block or cell `key`. */
+	edit: (key: string) => HTMLElement;
+}
+
+/** A page of `blocks`; `seed` names the threads by block id. `comments: false` mounts it as a version's preview. */
+async function pageWith(
+	blocks: NewBlock[],
+	seed: (ids: string[]) => Array<[string, ThreadView[]]>,
+	options: { ops?: CommentOps | null; readonly?: boolean; comments?: boolean } = {}
+): Promise<Page> {
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	const ids = model.insert({}, blocks);
+	const undo = new PageUndo(model);
+	const container = document.createElement('div');
+	document.body.append(container);
+	const threads = new SvelteMap<string, readonly ThreadView[]>(seed(ids));
+	const ops = options.ops === undefined ? stubOps() : options.ops;
+	const before = navs.length;
+	const app = mount(PageEditor, {
+		target: container,
+		props: {
+			model,
+			undo,
+			pageId: 'page-1',
+			readonly: options.readonly ?? false,
+			comments: options.comments === false ? undefined : { threads, me: ME, ops }
+		}
+	});
+	editors.push({ app, undo, doc, container });
+	await tick();
+	return {
+		container,
+		model,
+		ids,
+		threads,
+		nav: navs[before] as EditorNav,
+		edit: (key) => {
+			const el = container.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`);
+			if (el === null) throw new Error(`no editable ${key}`);
+			return el;
+		}
+	};
+}
+
+/** The open popover, or null while none stands. */
+const pop = (): HTMLElement | null => document.querySelector<HTMLElement>('.comments-pop');
+
+/** The threads the popover shows, by id. */
+const shownThreads = (): string[] =>
+	[...(pop()?.querySelectorAll<HTMLElement>('[data-thread]') ?? [])].map((el) => el.getAttribute('data-thread') ?? '');
+
+/** The lit marks under `el`, by thread. */
+const lit = (el: ParentNode): string[] =>
+	[...el.querySelectorAll<HTMLElement>('span.commented')].map((span) => span.getAttribute('data-comment') ?? '');
+
+/** The mark of thread `t` under `el`. */
+function markIn(el: ParentNode, t: string): HTMLElement {
+	const found = [...el.querySelectorAll<HTMLElement>('span[data-comment]')].find(
+		(span) => span.getAttribute('data-comment') === t
+	);
+	if (found === undefined) throw new Error(`no mark of ${t}`);
+	return found;
+}
+
+/** The buttons of `scope` by their words. */
+function buttons(scope: ParentNode, words: string): HTMLButtonElement[] {
+	return [...scope.querySelectorAll<HTMLButtonElement>('button')].filter((one) => one.textContent?.trim() === words);
+}
+
+/** The document's selection over the characters `from..to` of `el`'s text. */
+function selectChars(el: HTMLElement, from: number, to: number): void {
+	const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+	const range = document.createRange();
+	let seen = 0;
+	let started = false;
+	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		const length = node.textContent?.length ?? 0;
+		if (!started && from <= seen + length) {
+			range.setStart(node, from - seen);
+			started = true;
+		}
+		if (started && to <= seen + length) {
+			range.setEnd(node, to - seen);
+			break;
+		}
+		seen += length;
+	}
+	const selection = document.getSelection();
+	selection?.removeAllRanges();
+	selection?.addRange(range);
+}
+
+const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	document.getSelection()?.removeAllRanges();
+	while (editors.length > 0) {
+		const e = editors.pop() as (typeof editors)[number];
+		void unmount(e.app);
+		e.undo.destroy();
+		e.doc.destroy();
+		e.container.remove();
+	}
+});
+
+/** A paragraph `a[bc]d` and a 1 × 2 table whose first cell holds `[x]` of `V` and a mark of `W`, nobody's. */
+const LIT_PAGE: NewBlock[] = [
+	{ type: 'p', indent: 0, html: `a${mk('bc')}d ${mk('zz', W)}` },
+	{ type: 'table', indent: 0, table: { cols: [{}, {}], rows: [{ cells: [{ html: mk('x', V) }, { html: 'y' }] }] } }
+];
+
+describe('commented words', () => {
+	it('a text is lit while its thread is open', async () => {
+		// Mutations caught: the class stored; no repaint; the cell forgotten.
+		const h = await pageWith(LIT_PAGE, ([a, t]) => [
+			[a, [thread(U, a, 'bc')]],
+			[t, [thread(V, t, 'x')]]
+		]);
+		const [a, t] = h.ids;
+		const stored = (): Array<string | undefined> => [
+			h.model.block(a)?.html,
+			h.model.block(t)?.table?.rows[0]?.cells[0]?.html
+		];
+		const was = stored();
+		const cell = h.container.querySelector<HTMLElement>(`[data-table="${CSS.escape(t)}"]`) as HTMLElement;
+		expect(lit(h.edit(a))).toEqual([U]);
+		expect(lit(cell)).toEqual([V]);
+		expect(markIn(h.edit(a), W).hasAttribute('class')).toBe(false); // a thread the page has not is never lit
+
+		h.threads.set(a, [thread(U, a, 'bc', { resolved: RESOLVED })]);
+		h.threads.set(t, [thread(V, t, 'x', { resolved: RESOLVED })]);
+		await expect.poll(() => lit(h.container)).toEqual([]);
+		expect(markIn(h.edit(a), U).hasAttribute('class')).toBe(false); // no empty `class` left behind
+		expect(markIn(cell, V).hasAttribute('class')).toBe(false);
+		expect(stored()).toEqual(was);
+
+		h.threads.set(a, [thread(U, a, 'bc')]);
+		h.threads.set(t, [thread(V, t, 'x')]);
+		await expect.poll(() => lit(h.container)).toEqual([U, V]);
+		expect(stored()).toEqual(was);
+	});
+
+	it('a click on lit words opens their thread and leaves the caret', async () => {
+		// Mutations caught: the focus taken; the outer thread opened.
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: `a${mk('bc')}d` },
+				{ type: 'p', indent: 0, html: `${mk(`o${mk('in')}u`, V)} ${mk(`p${mk('qr', W)}`, V)}` }
+			],
+			([a, b]) => [
+				[a, [thread('t-block', a, null), thread(U, a, 'bc')]],
+				[b, [thread(V, b, 'ou'), thread(U, b, 'in')]]
+			]
+		);
+		const [a, b] = h.ids;
+		const user = userEvent.setup();
+		await user.click(markIn(h.edit(a), U));
+		await expect.poll(pop).not.toBeNull();
+		expect(shownThreads()).toEqual([U]); // the block's own thread is not shown at the words
+		expect(pop()?.querySelector('.cm-quote')).toBeNull();
+		expect(document.activeElement).toBe(h.edit(a));
+		const [key, at] = caretState();
+		expect(key).toBe(a);
+		expect(at).toBeGreaterThanOrEqual(1);
+		expect(at).toBeLessThanOrEqual(3);
+		await user.keyboard('Q');
+		await expect.poll(() => h.model.block(a)?.html?.includes('Q')).toBe(true);
+		expect(document.activeElement).toBe(h.edit(a));
+
+		await user.keyboard('{Escape}');
+		await expect.poll(pop).toBeNull();
+		const inner = h.edit(b).querySelectorAll<HTMLElement>('span[data-comment] span[data-comment]');
+		await user.click(inner[0]); // `in`, marked by U inside V: the innermost wins
+		await expect.poll(shownThreads).toEqual([U]);
+		await user.keyboard('{Escape}');
+		await expect.poll(pop).toBeNull();
+		await user.click(inner[1]); // `qr`, marked by nobody's W inside V: climbed past
+		await expect.poll(shownThreads).toEqual([V]);
+	});
+
+	it("a link's click is the link's, and a selection's end opens nothing", async () => {
+		// Mutation caught: the order in `onPageClick`.
+		const h = await pageWith(
+			[{ type: 'p', indent: 0, html: `<a href="https://x.y">${mk('link')} text</a> and ${mk('words', V)}` }],
+			([a]) => [[a, [thread(U, a, 'link'), thread(V, a, 'words')]]]
+		);
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		await user.click(markIn(h.edit(a), U));
+		await expect.poll(() => document.querySelector('.linkcard')).not.toBeNull();
+		await settle(50);
+		expect(pop()).toBeNull();
+
+		const text = h.edit(a).textContent ?? '';
+		const words = markIn(h.edit(a), V);
+		selectChars(h.edit(a), 0, text.indexOf('words') + 2); // a drag ending on the mark
+		words.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+		await settle(50);
+		expect(pop()).toBeNull();
+	});
+
+	it('Escape from the reply field gives the caret back to the words', async () => {
+		// Mutation caught: `before` missing.
+		const h = await pageWith([{ type: 'p', indent: 0, html: `a${mk('bcdef')}g` }], ([a]) => [[a, [thread(U, a, 'bcdef')]]]);
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		await user.click(markIn(h.edit(a), U));
+		await expect.poll(pop).not.toBeNull();
+		const clicked = caretState();
+		expect(clicked[0]).toBe(a);
+		const field = pop()?.querySelector<HTMLTextAreaElement>('textarea.cm-input') as HTMLTextAreaElement;
+		expect(field.placeholder).toBe(m.comments_reply());
+		await user.click(field);
+		await user.keyboard('a reply');
+		expect(document.activeElement).toBe(field);
+		await user.keyboard('{Escape}');
+		await expect.poll(pop).toBeNull();
+		expect(caretState()).toEqual(clicked);
+
+		await user.click(markIn(h.edit(a), U));
+		await expect.poll(() => pop()?.querySelector<HTMLTextAreaElement>('textarea.cm-input')?.value).toBe('a reply');
+	});
+
+	it("resolving at the words closes the popover, and the block's menu leads to the thread", async () => {
+		// Mutation caught: a resolved thread nobody can reach.
+		const ops = stubOps();
+		let page: Page | null = null;
+		ops.setResolved.mockImplementation(async (id: string, resolved: boolean) => {
+			const held = page as Page;
+			for (const [block, list] of [...held.threads]) {
+				held.threads.set(block, list.map((one) => (one.id === id ? { ...one, resolved: resolved ? RESOLVED : null } : one)));
+			}
+			return OK;
+		});
+		const h = await pageWith([{ type: 'p', indent: 0, html: `a${mk('bc')}d` }], ([a]) => [[a, [thread(U, a, 'bc')]]], { ops });
+		page = h;
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		await user.click(markIn(h.edit(a), U));
+		await expect.poll(pop).not.toBeNull();
+		await user.click(buttons(pop() as HTMLElement, m.comments_resolve())[0]);
+		expect(ops.setResolved).toHaveBeenCalledWith(U, true);
+		await expect.poll(pop).toBeNull();
+		expect(lit(h.edit(a))).toEqual([]);
+
+		h.nav.comments?.open(a, null);
+		await expect.poll(pop).not.toBeNull();
+		const box = pop() as HTMLElement;
+		await expect.poll(() => box.querySelector<HTMLTextAreaElement>('textarea.cm-input')?.placeholder).toBe(m.comments_add());
+		const toggle = buttons(box, m.comments_show_resolved({ count: 1 }));
+		expect(toggle).toHaveLength(1);
+		await user.click(toggle[0]);
+		await expect.poll(() => box.querySelector(`[data-thread="${U}"] .cm-quote`)?.textContent).toBe('bc');
+	});
+
+	it('the trash shows and opens it, a version does not', async () => {
+		// Mutation caught: the subscription after the read-only return.
+		const blocks: NewBlock[] = [
+			{ type: 'p', indent: 0, html: `a${mk('bc')}d` },
+			{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: mk('x', V) }] }] } }
+		];
+		const seed = ([a, t]: string[]): Array<[string, ThreadView[]]> => [
+			[a, [thread(U, a, 'bc')]],
+			[t, [thread(V, t, 'x', { resolved: RESOLVED })]]
+		];
+		const trash = await pageWith(blocks, seed, { ops: null, readonly: true });
+		const [a, t] = trash.ids;
+		expect(lit(trash.container)).toEqual([U]);
+		trash.threads.set(t, [thread(V, t, 'x')]); // reopened by someone: the read-only cell lights up
+		await expect.poll(() => lit(trash.container)).toEqual([U, V]);
+		const user = userEvent.setup();
+		await user.click(markIn(trash.edit(a), U));
+		await expect.poll(shownThreads).toEqual([U]);
+		expect(pop()?.querySelector('textarea')).toBeNull();
+		await user.keyboard('{Escape}');
+		await expect.poll(pop).toBeNull();
+
+		const version = await pageWith(blocks, seed, { readonly: true, comments: false });
+		expect(version.container.querySelectorAll('span[data-comment]')).toHaveLength(2);
+		expect(lit(version.container)).toEqual([]);
+		await user.click(markIn(version.edit(version.ids[0]), U));
+		await settle(50);
+		expect(pop()).toBeNull();
+	});
+});
+
+/** A paste of `html` into `el`, as another app's clipboard would bring it. */
+function pasteHtml(el: HTMLElement, html: string, text: string): void {
+	const dt = new DataTransfer();
+	dt.setData('text/html', html);
+	dt.setData('text/plain', text);
+	el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+}
+
+describe('commented words on the clipboard', () => {
+	it('cut and pasted, the words keep their thread; copied, they do not', async () => {
+		// Mutations caught: the marks counted after the paste changed the page; one path not wired.
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: `a${mk('bc')}d` },
+				{ type: 'p', indent: 0, html: 'xy' },
+				{ type: 'table', indent: 0, table: { cols: [{}, {}], rows: [{ cells: [{ html: `e${mk('fg', V)}h` }, { html: 'ij' }] }] } },
+				{ type: 'p', indent: 0, html: 'last' }
+			],
+			([a, , t]) => [
+				[a, [thread(U, a, 'bc')]],
+				[t, [thread(V, t, 'fg')]]
+			]
+		);
+		const [a, b, t, last] = h.ids;
+		const user = userEvent.setup();
+		const all = (): string[] => h.model.blocks().flatMap((one) => [
+			...marksOf(one.html ?? ''),
+			...(one.table?.rows.flatMap((row) => row.cells.flatMap((cell) => marksOf(cell.html))) ?? [])
+		]);
+
+		// in a block: copied, the copy goes without the mark; cut, the mark goes along. The selection reaches past the
+		// mark: one whose both ends stand inside the mark's text leaves it out of the browser's copy (TODO.md).
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 0, 4);
+		await user.copy();
+		await focusAt(user, h.edit(b), 1);
+		await user.paste();
+		await expect.poll(() => h.model.block(b)?.html).toBe('xabcdy');
+		expect(h.model.block(a)?.html).toBe(`a${mk('bc')}d`);
+
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 0, 4);
+		await user.cut();
+		await expect.poll(() => h.model.block(a)?.html).toBe('');
+		await focusAt(user, h.edit(b), 1);
+		await user.paste();
+		await expect.poll(() => h.model.block(b)?.html).toBe(`xa${mk('bc')}dabcdy`);
+		expect(all()).toEqual([U, V]);
+
+		// in a cell
+		const cells = h.container.querySelectorAll<HTMLElement>(`[data-table="${CSS.escape(t)}"]`);
+		const second = cellKey(t, cells[1].dataset.row ?? '', cells[1].dataset.col ?? '');
+		const cellHtml = (i: number): string | undefined => h.model.block(t)?.table?.rows[0]?.cells[i]?.html;
+		await focusAt(user, cells[0], 1);
+		selectChars(cells[0], 0, 4);
+		await user.copy();
+		await focusAt(user, h.edit(second), 1);
+		await user.paste();
+		await expect.poll(() => cellHtml(1)).toBe('iefghj');
+		await focusAt(user, cells[0], 1);
+		selectChars(cells[0], 0, 4);
+		await user.cut();
+		await expect.poll(() => cellHtml(0)).toBe('');
+		await focusAt(user, h.edit(second), 1);
+		await user.paste();
+		await expect.poll(() => cellHtml(1)).toBe(`ie${mk('fg', V)}hefghj`);
+		expect(all().sort()).toEqual([U, V].sort());
+
+		// whole blocks through the selection's sink
+		h.nav.selection?.select([b]);
+		await tick();
+		await user.copy();
+		h.nav.selection?.select([last]);
+		await tick();
+		await user.paste();
+		await expect.poll(() => h.model.blocks().length).toBe(5);
+		expect(h.model.blocks()[4]?.html).toBe('xabcdabcdy'); // the copy without the mark
+		h.nav.selection?.select([b]);
+		await tick();
+		await user.cut();
+		await expect.poll(() => h.model.blocks().length).toBe(4);
+		expect(all()).toEqual([V]);
+		h.nav.selection?.select([last]);
+		await tick();
+		await user.paste();
+		await expect.poll(() => h.model.blocks().length).toBe(5);
+		expect(h.model.blocks().map((one) => one.html ?? '').filter((html) => html.includes('data-comment'))).toEqual([
+			`xa${mk('bc')}dabcdy`
+		]);
+
+		// a mark of a thread this page has not
+		await focusAt(user, h.edit(last), 4);
+		pasteHtml(h.edit(last), `<p>${mk('nobody', W)}</p>`, 'nobody');
+		await expect.poll(() => h.model.block(last)?.html).toBe('lastnobody');
+	});
+
+	it('the selection being exactly the marked words, in a block and in a cell', async () => {
+		// Mutations caught: the browser's own copy left to drop the mark; the copy's marks not filtered on paste.
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: `a${mk('bc')}d` },
+				{ type: 'p', indent: 0, html: 'xy' },
+				{ type: 'table', indent: 0, table: { cols: [{}, {}], rows: [{ cells: [{ html: `e${mk('fg', V)}h` }, { html: 'ij' }] }] } }
+			],
+			([a, , t]) => [
+				[a, [thread(U, a, 'bc')]],
+				[t, [thread(V, t, 'fg')]]
+			]
+		);
+		const [a, b, t] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.copy();
+		await focusAt(user, h.edit(b), 1);
+		await user.paste();
+		await expect.poll(() => h.model.block(b)?.html).toBe('xbcy');
+		expect(h.model.block(a)?.html).toBe(`a${mk('bc')}d`);
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.cut();
+		await expect.poll(() => h.model.block(a)?.html).toBe('ad');
+		await focusAt(user, h.edit(b), 1);
+		await user.paste();
+		await expect.poll(() => h.model.block(b)?.html).toBe(`x${mk('bc')}bcy`);
+
+		const cells = h.container.querySelectorAll<HTMLElement>(`[data-table="${CSS.escape(t)}"]`);
+		const cellHtml = (i: number): string | undefined => h.model.block(t)?.table?.rows[0]?.cells[i]?.html;
+		await focusAt(user, cells[0], 1);
+		selectChars(cells[0], 1, 3);
+		await user.copy();
+		await focusAt(user, cells[1], 1);
+		await user.paste();
+		await expect.poll(() => cellHtml(1)).toBe('ifgj');
+		await focusAt(user, cells[0], 1);
+		selectChars(cells[0], 1, 3);
+		await user.cut();
+		await expect.poll(() => cellHtml(0)).toBe('eh');
+		await focusAt(user, cells[1], 1);
+		await user.paste();
+		await expect.poll(() => cellHtml(1)).toBe(`i${mk('fg', V)}fgj`);
+	});
+
+	it('a mark from another page goes, and its text and bold stay', async () => {
+		// Mutations caught: a foreign mark inserted by the browser's own paste; the text or its bold lost with it.
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: 'xy' },
+				{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: 'ij' }] }] } }
+			],
+			() => []
+		);
+		const [b, t] = h.ids;
+		const cell = h.container.querySelector<HTMLElement>(`[data-table="${CSS.escape(t)}"]`) as HTMLElement;
+		const user = userEvent.setup();
+		// as a page writes it (`white-space: pre-wrap`: read as plain text), and as plain HTML (read as blocks)
+		const asPage = `<span style="white-space: pre-wrap;">${mk('<b>bo</b>ld', W)}</span>`;
+		const asHtml = `<p>${mk('<b>ne</b>w', W)}</p>`;
+		await focusAt(user, h.edit(b), 1);
+		pasteHtml(h.edit(b), asPage, 'bold');
+		await expect.poll(() => h.model.block(b)?.html).toBe('x<b>bo</b>ldy');
+		pasteHtml(h.edit(b), asHtml, 'new');
+		await expect.poll(() => h.model.block(b)?.html).toBe('x<b>bo</b>ld<b>ne</b>wy');
+		await focusAt(user, cell, 1);
+		pasteHtml(cell, asPage, 'bold');
+		await expect.poll(() => h.model.block(t)?.table?.rows[0]?.cells[0]?.html).toBe('i<b>bo</b>ldj');
+	});
+
+	it('a cut undone in one step gives the text and its mark back', async () => {
+		// Mutations caught: the cut merged into the typing before it; the mark lost from the step.
+		const h = await pageWith([{ type: 'p', indent: 0, html: `a${mk('bc')}d` }], ([a]) => [[a, [thread(U, a, 'bc')]]]);
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 4);
+		await user.keyboard('Z');
+		await expect.poll(() => h.model.block(a)?.html).toBe(`a${mk('bc')}dZ`);
+		selectChars(h.edit(a), 1, 3);
+		await user.cut();
+		await expect.poll(() => h.model.block(a)?.html).toBe('adZ');
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => h.model.block(a)?.html).toBe(`a${mk('bc')}dZ`);
+		await expect.poll(() => lit(h.edit(a))).toEqual([U]);
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => h.model.block(a)?.html).toBe(`a${mk('bc')}d`);
+	});
+
+	it('a copy the browser writes carries no yellow', async () => {
+		// Mutation caught: `data-copying` set too late, or never cleared.
+		const h = await pageWith([{ type: 'p', indent: 0, html: `a${mk('bc')}d` }], ([a]) => [[a, [thread(U, a, 'bc')]]], {
+			ops: null,
+			readonly: true
+		});
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		selectChars(h.edit(a), 0, 4); // a read-only page: the copy is the browser's own
+		await user.copy();
+		const field = document.createElement('textarea');
+		document.body.append(field);
+		let html = '';
+		const read = (event: ClipboardEvent): void => {
+			html = event.clipboardData?.getData('text/html') ?? '';
+			event.preventDefault();
+		};
+		field.addEventListener('paste', read);
+		try {
+			field.focus();
+			await user.paste();
+			await expect.poll(() => html).not.toBe('');
+		} finally {
+			field.remove();
+		}
+		expect(html).toContain('bc');
+		expect(html).toContain('data-comment');
+		expect(html).not.toMatch(/255, 212, 0|255, 196, 0/);
+		await settle(20);
+		expect(h.container.querySelector('[data-copying]')).toBeNull();
+		const mark = markIn(h.edit(a), U);
+		expect(mark.className).toBe('commented');
+		expect(getComputedStyle(mark).backgroundColor).toBe('rgba(255, 212, 0, 0.16)');
+	});
+});

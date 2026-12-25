@@ -28,6 +28,30 @@ body {
 }
 
 /*
+ * offidia's comments.css: the words an open thread hangs on (D-035). The light is display only; while a copy or a cut
+ * is written it goes, else its yellow would land in the copied HTML; on paper it never shows.
+ */
+.txt span.commented {
+	background: rgba(255, 212, 0, 0.16);
+	border-bottom: 2px solid rgba(255, 196, 0, 0.85);
+	padding-bottom: 1px;
+	cursor: pointer;
+}
+
+.page[data-copying] .txt span.commented {
+	background: none;
+	border: 0;
+}
+
+@media print {
+	.txt span.commented {
+		background: none;
+		border: 0;
+		padding: 0;
+	}
+}
+
+/*
  * offidia's button feel (motion.css:42-43, :76): colours, ground, border, shadow, opacity and scale ease over .15s; a
  * keyboard focus wears the accent ring; a press sinks to .97 where motion is welcome. In Tailwind's base layer, so a
  * utility class or a component's own rule still has the last word on any button.

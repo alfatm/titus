@@ -5,6 +5,7 @@
 
 import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
 import { highlightCode } from './code-highlight';
+import { paintMarks, paintedMarksHtml } from './comment-paint';
 import { decorateMentions, decoratedMentionsHtml } from './mention-chip';
 import type { BlockLookup } from './mention-chip';
 import type { PageModel } from './model/page';
@@ -70,6 +71,8 @@ export class TextSync {
 			pages: () => MentionPage[] | undefined;
 			/** Where a block chip's block lands (`PageOps.block`); absent: every block chip keeps its stored label. */
 			blocks?: BlockLookup;
+			/** The threads whose marks are lit (`comment-paint.ts`); absent, or undefined: none. */
+			openTexts?: () => ReadonlySet<string> | undefined;
 		}
 	) {}
 
@@ -129,12 +132,16 @@ export class TextSync {
 			return true;
 		}
 		const shown = node.innerHTML.replace(/\r\n?|\n/g, '<br>').replace(/\u200b/g, '');
-		// The chip's decoration is display-only; compare against the stored string decorated the same way.
-		const stored = decoratedMentionsHtml(
-			sanitizeInline(v.kind === 'rich' ? v.html : ''),
-			this.opts.pages(),
-			!this.opts.readonly,
-			this.opts.blocks
+		// The chip's decoration and a mark's light are display-only; compare against the stored string decorated and
+		// lit the same way.
+		const stored = paintedMarksHtml(
+			decoratedMentionsHtml(
+				sanitizeInline(v.kind === 'rich' ? v.html : ''),
+				this.opts.pages(),
+				!this.opts.readonly,
+				this.opts.blocks
+			),
+			this.opts.openTexts?.()
 		);
 		if (shown === stored) return false;
 		this.sync(node);
@@ -179,9 +186,11 @@ export class TextSync {
 		}
 	}
 
-	/** The mention chips in this editable, painted to their pages' and blocks' current look (`mention-chip.ts`):
-	 * display only — the sanitiser strips everything it writes on store. */
+	/** The mention chips in this editable, painted to their pages' and blocks' current look (`mention-chip.ts`), and
+	 * the marks of the open threads lit (`comment-paint.ts`): display only — the sanitiser strips everything it
+	 * writes on store. */
 	paint(node: HTMLElement): void {
 		decorateMentions(node, this.opts.pages(), !this.opts.readonly, this.opts.blocks);
+		paintMarks(node, this.opts.openTexts?.());
 	}
 }
