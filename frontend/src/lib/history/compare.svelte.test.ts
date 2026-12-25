@@ -116,6 +116,21 @@ describe('compareModel', () => {
 		compared.model.doc.destroy();
 	});
 
+	it("keeps the base text of a picture whose caption alone changed", () => {
+		// Catches: a caption left out of the compared text — the picture marked changed, nothing marked in it.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const [img = ''] = model.insert({}, [{ type: 'image', html: 'old words', src: 'asset:x', indent: 0 }]);
+		const baseUpdate = encodeDoc(doc);
+		model.setText(img, 'new words');
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+		const compared = compareModel(versionUpdate, baseUpdate);
+		expect(compared.marks.get(img)).toBe('chg');
+		expect(compared.before.get(img)).toBe('old words');
+		compared.model.doc.destroy();
+	});
+
 	it('a changed table is compared cell by cell, its removed row written back with its text', () => {
 		// Catches: the removed row left out of the preview; the cell's HTML kept instead of its text.
 		const doc = new Y.Doc();

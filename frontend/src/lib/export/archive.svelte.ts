@@ -9,6 +9,7 @@ import type { ExportLinks } from '#lib/editor/model/export-links';
 import { anchoredLinks, anchorIds, workspaceLinks } from '#lib/editor/model/export-links';
 import { linkedBlocks, pageToHtml } from '#lib/editor/model/html';
 import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
+import { typeExt, unnamedStem } from '#lib/editor/media/files';
 import { assetIdOf, mediaUrl } from '#lib/editor/media/src';
 import type { MentionPage } from '#lib/editor/page-ops';
 import { uploads } from '#lib/editor/media/uploads.svelte';
@@ -18,11 +19,11 @@ import type { TreePage } from '#lib/shell/page-tree';
 import { subtreeIds, treeRows } from '#lib/shell/page-tree';
 import { download } from './download';
 import type { ExportFormat } from './export-dialog.svelte';
-import { PrintFailed, printDocument, printHtml } from './print';
+import { PrintFailed, endPrint, printDocument, printHtml } from './print';
 import type { ReadPage } from './read-page.svelte';
 import { readPage } from './read-page.svelte';
 import type { ZipEntry } from './zip';
-import { crc32, zipStored } from './zip';
+import { zipStored } from './zip';
 
 /** D-030's bound: each page not open is one replay of its history on the server. */
 const MAX_PAGES = 200;
@@ -166,43 +167,24 @@ export interface Fetched extends Wanted {
 	data: Blob;
 }
 
-/** The extension a file of `type` is saved with: the picture types a block shows, PDF, else `bin`. */
-const TYPE_EXT: Record<string, string> = {
-	'image/png': 'png',
-	'image/jpeg': 'jpg',
-	'image/gif': 'gif',
-	'image/webp': 'webp',
-	'image/avif': 'avif',
-	'image/bmp': 'bmp',
-	'image/svg+xml': 'svg',
-	'application/pdf': 'pdf'
-};
-
 /** A block name's own extension: up to ten letters and digits after its last dot. */
 const NAME_EXT = /^(.+)\.([A-Za-z0-9]{1,10})$/;
 
-/** The name of a file the block gives no name: `file-` and the first 8 hex of its asset id, or of the CRC-32 of a
- * `data:` address. */
-function unnamed(src: string): string {
-	const id = assetIdOf(src);
-	const hex = id === undefined ? crc32(encoder.encode(src)).toString(16).padStart(8, '0') : id.slice(0, 8);
-	return `file-${hex}`;
-}
-
 /** The file's name in its page's folder: the block's `name` through `exportName`, its extension kept, when it has
- * one; else `file-<first 8 hex of the id>` with the extension of its type (png, jpg, gif, webp, avif, bmp, svg, pdf,
- * else bin); a clash with a page's folder or another file numbered as `placePages` does. `taken` holds every name
- * given in the archive so far (`takenBy`), and gains this one. */
+ * one, and given the extension of its type (`typeExt`: png, jpg, gif, webp, avif, bmp, svg, pdf) when it has none — an
+ * unknown type adds nothing; a nameless file is `file-<first 8 hex of the id>` with the extension of its type, else
+ * bin; a clash with a page's folder or another file numbered as `placePages` does. `taken` holds every name given in
+ * the archive so far (`takenBy`), and gains this one. */
 export function fileName(src: string, name: string, type: string, folder: string, taken: Set<string>): string {
 	const named = NAME_EXT.exec(name);
 	const stem = exportName(named === null ? name : (named[1] ?? ''), '');
 	if (stem !== '') {
-		const ext = named === null ? '' : (named[2] ?? '');
+		const ext = named === null ? (typeExt(type) ?? '') : (named[2] ?? '');
 		const base = claim(taken, folder, stem, ext, false);
 		return ext === '' ? base : base + '.' + ext;
 	}
-	const ext = TYPE_EXT[type.split(';')[0]?.trim().toLowerCase() ?? ''] ?? 'bin';
-	return claim(taken, folder, unnamed(src), ext, false) + '.' + ext;
+	const ext = typeExt(type) ?? 'bin';
+	return claim(taken, folder, unnamedStem(src), ext, false) + '.' + ext;
 }
 
 /** Every name the placed pages took: each page's file and its folder, folded as `placePages` compares them. */
@@ -315,13 +297,90 @@ function dataBlob(src: string): Blob | null {
 	}
 }
 
-/** The bytes of the file at `src`: an uploaded one by `GET` with the session, a `data:` picture decoded. Anything but
- * a 200, a redirect (a sign-in page) included, is a file not read, never one holding the error's text. */
-async function fileBytes(src: string, origin: string, deps: RunDeps, signal: AbortSignal): Promise<Blob> {
+/** Thrown by the read that took the archive's files past their limit. */
+class TooLarge extends Error {}
+
+/** What the archive's files may still take, shared by the reads under way: each counts its bytes as they arrive, and
+ * the first to pass the limit stops every read (`stop`) and marks the export `over`. */
+class FileBudget {
+	over = false;
+	private left: number;
+	private readonly stop: () => void;
+
+	constructor(limit: number, stop: () => void) {
+		this.left = limit;
+		this.stop = stop;
+	}
+
+	/** Count `n` more bytes; past the limit every read is stopped and this throws `TooLarge`. */
+	take(n: number): void {
+		this.left -= n;
+		if (this.left >= 0) return;
+		this.over = true;
+		this.stop();
+		throw new TooLarge('export: the files pass the limit');
+	}
+
+	/** Give back the `n` bytes a read counted and will not keep. */
+	give(n: number): void {
+		this.left += n;
+	}
+}
+
+/** `response`'s body, counted against `budget` while it is read: its `Content-Length`, when it gives one, before a byte
+ * is read, then every byte past it as it arrives. `signal` cancels the read; a read that fails gives its count back. */
+async function countedBody(response: Response, budget: FileBudget, signal: AbortSignal): Promise<Blob> {
+	signal.throwIfAborted();
+	const type = response.headers.get('content-type') ?? '';
+	const length = Number(response.headers.get('content-length') ?? '');
+	const promised = Number.isSafeInteger(length) && length > 0 ? length : 0;
+	const body = response.body;
+	if (body === null) return new Blob([], { type });
+	const reader = body.getReader();
+	const cancel = (): void => {
+		reader.cancel(signal.reason).catch(() => {});
+	};
+	signal.addEventListener('abort', cancel, { once: true });
+	const chunks: BlobPart[] = [];
+	let counted = 0;
+	let arrived = 0;
+	try {
+		budget.take(promised);
+		counted = promised;
+		for (let part = await reader.read(); !part.done; part = await reader.read()) {
+			chunks.push(part.value);
+			arrived += part.value.byteLength;
+			if (arrived > counted) {
+				budget.take(arrived - counted);
+				counted = arrived;
+			}
+		}
+		signal.throwIfAborted();
+	} catch (error) {
+		cancel();
+		if (!budget.over) budget.give(counted);
+		throw error;
+	} finally {
+		signal.removeEventListener('abort', cancel);
+	}
+	return new Blob(chunks, { type });
+}
+
+/** The bytes of the file at `src`, counted against `budget`: an uploaded one by `GET` with the session, a `data:`
+ * picture decoded. Anything but a 200, a redirect (a sign-in page) included, is a file not read, never one holding
+ * the error's text. */
+async function fileBytes(
+	src: string,
+	origin: string,
+	deps: RunDeps,
+	signal: AbortSignal,
+	budget: FileBudget
+): Promise<Blob> {
 	const id = assetIdOf(src);
 	if (id === undefined) {
 		const blob = dataBlob(src);
 		if (blob === null) throw new Error('export: a data: address that does not decode');
+		budget.take(blob.size);
 		return blob;
 	}
 	const response = await deps.fetch(`${origin}/v1/assets/${id}`, {
@@ -330,7 +389,7 @@ async function fileBytes(src: string, origin: string, deps: RunDeps, signal: Abo
 		signal
 	});
 	if (response.status !== 200) throw new Error(`export: the asset ${id} answered ${response.status}`);
-	return response.blob();
+	return countedBody(response, budget, signal);
 }
 
 /** The pictures of the print that did not load, each once per page, named as a file not read: its block's name, else
@@ -350,7 +409,7 @@ function unloaded(
 			if (block.type !== 'image' || seen.has(src) || !missing.has(links.file(src) ?? '')) continue;
 			seen.add(src);
 			const name = block.name ?? '';
-			out.push({ name: name === '' ? unnamed(src) : name, page: shownTitle(page.id) });
+			out.push({ name: name === '' ? unnamedStem(src) : name, page: shownTitle(page.id) });
 		}
 	}
 	return out;
@@ -359,7 +418,8 @@ function unloaded(
 /** The whole run (D-037): the tree read fresh; the root not in it → `gone`; more than 200 pages → `too-many`
  * before any read; every page read (`readPage`, four at a time); with files, every wanted file fetched
  * (`GET` of its `/v1/assets/<id>` with the session, four at a time) or decoded from its `data:` address, more than
- * 1 GiB in all → `too-large` at once; any page or file not read → `failed` naming all of them, nothing downloaded:
+ * 1 GiB in all, counted as the bytes arrive (a `Content-Length` before them) → `too-large` at once, the reads under
+ * way stopped; any page or file not read → `failed` naming all of them, nothing downloaded:
  * a file this tab failed to upload is one not read, files asked for or not, and one it still uploads is named apart,
  * to be waited for: its block holds nothing yet; else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. A PDF fetches no file:
  * the pages go to `printHtml` as one `printDocument`, its pictures loaded there with the session, and an uploaded
@@ -378,6 +438,7 @@ export async function runExport(
 	},
 	deps: Partial<RunDeps> = {}
 ): Promise<ExportOutcome> {
+	endPrint(); // a print's frame a browser never said `afterprint` for goes now at the latest
 	const run: RunDeps = { ...DEPS, ...deps };
 	const { signal, format } = opts;
 	const untitled = m.editor_ph_title();
@@ -433,19 +494,11 @@ export async function runExport(
 		const stop = new AbortController();
 		const either = stop.signal;
 		signal.addEventListener('abort', () => stop.abort(signal.reason), { once: true });
-		let bytes = 0;
-		let tooLarge = false;
+		const budget = new FileBudget(MAX_FILE_BYTES, () => stop.abort());
 		await eachLimited(wanted, async (one, index) => {
-			if (tooLarge) return;
+			if (budget.over) return;
 			try {
-				const blob = await fileBytes(one.src, origin, run, either);
-				bytes += blob.size;
-				if (bytes > MAX_FILE_BYTES) {
-					tooLarge = true;
-					stop.abort();
-					return;
-				}
-				blobs[index] = blob;
+				blobs[index] = await fileBytes(one.src, origin, run, either, budget);
 			} catch (error) {
 				if (!either.aborted) console.warn('could not read a file to export', one.src.slice(0, 80), error);
 			}
@@ -453,7 +506,7 @@ export async function runExport(
 			opts.progress(done, total);
 		});
 		signal.throwIfAborted();
-		if (tooLarge) return { kind: 'too-large' };
+		if (budget.over) return { kind: 'too-large' };
 		const folderOf = new Map(placed.map((one) => [one.id, one.folder]));
 		const taken = takenBy(placed);
 		wanted.forEach((one, index) => {
@@ -461,7 +514,7 @@ export async function runExport(
 			const name = page?.blocks.find((block) => block.src === one.src)?.name ?? '';
 			const blob = blobs[index] ?? null;
 			if (blob === null) {
-				failedFiles.push({ name: name === '' ? unnamed(one.src) : name, page: shownTitle(one.pageId) });
+				failedFiles.push({ name: name === '' ? unnamedStem(one.src) : name, page: shownTitle(one.pageId) });
 				return;
 			}
 			const folder = folderOf.get(one.pageId) ?? '';

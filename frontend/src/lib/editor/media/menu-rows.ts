@@ -1,16 +1,7 @@
 // The block menu's and Ctrl+/'s rows over one picture or file (offidia's `imageMenuItems`,
 // block-image-tools.js:72-82): each does what the pill's own button does, through the same functions.
 
-import {
-	AlignCenterHorizontal,
-	AlignEndHorizontal,
-	AlignStartHorizontal,
-	Captions,
-	Download,
-	Maximize2,
-	MoveHorizontal,
-	Replace
-} from '@lucide/svelte';
+import { Captions, Download, Maximize2, MoveHorizontal, Replace, TextAlignCenter, TextAlignEnd, TextAlignStart } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 
 import type { ActionCtx } from '../block-actions';
@@ -18,6 +9,7 @@ import type { ActionRow } from '../block-menu';
 import type { Restore } from '../model/undo';
 import { openCaption } from './caption.svelte';
 import { downloadUrl } from './download';
+import { unnamedFile } from './files';
 import { openLightbox } from './open-lightbox';
 import { pickFile } from './pick';
 import { mediaUrl } from './src';
@@ -40,9 +32,9 @@ export function mediaRows(ctx: ActionCtx, id: string, before: Restore): ActionRo
 		// The model keeps `left` and `right`, absent means centred; the current placement records no step.
 		const now = view.align ?? 'center';
 		for (const [align, label, icon] of [
-			['left', m.media_align_left(), AlignStartHorizontal],
-			['center', m.media_align_center(), AlignCenterHorizontal],
-			['right', m.media_align_right(), AlignEndHorizontal]
+			['left', m.media_align_left(), TextAlignStart],
+			['center', m.media_align_center(), TextAlignCenter],
+			['right', m.media_align_right(), TextAlignEnd]
 		] as const) {
 			rows.push({
 				item: {
@@ -87,7 +79,7 @@ export function mediaRows(ctx: ActionCtx, id: string, before: Restore): ActionRo
 		item: {
 			label: m.media_download(),
 			icon: Download,
-			action: () => downloadUrl(url, view.name ?? (image ? 'image' : m.media_file_unnamed()))
+			action: () => downloadUrl(url, view.name || (image ? 'image' : unnamedFile(view.src ?? '')))
 		},
 		words: ['download', 'save', 'скачать', 'сохранить']
 	});

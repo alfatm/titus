@@ -181,6 +181,83 @@ describe('a caption under a picture', () => {
 	});
 });
 
+describe('a caption on a block that shows no picture or card', () => {
+	it('stays under *Add an image* and the unreadable note, edited and emptied there, with no Caption button', async () => {
+		// Mutation caught: the caption dropped where no picture shows — the block's words out of sight, no one
+		// able to read or empty them; or the Caption button offered on a block with nothing to caption.
+		const user = userEvent.setup();
+		let empty = '';
+		let unreadable = '';
+		let bare = '';
+		const ed = setup((model) => {
+			const ids = model.insert({}, [
+				{ type: 'image', indent: 0, html: 'was text' },
+				{ type: 'image', indent: 0, html: 'lost', src: 'javascript:x' },
+				{ type: 'image', indent: 0, html: '' }
+			]);
+			[empty = '', unreadable = '', bare = ''] = ids;
+		});
+		await tick();
+		expect(row(ed.container, empty).querySelector('.media-add')).not.toBeNull();
+		expect(caption(ed.container, empty)?.textContent).toBe('was text');
+		expect(captionButton(ed.container, empty)).toBeNull();
+		expect(row(ed.container, unreadable).querySelector('.media-missing')).not.toBeNull();
+		expect(caption(ed.container, unreadable)?.textContent).toBe('lost');
+		expect(captionButton(ed.container, unreadable)).toBeNull();
+		// No caption: nothing new drawn, and no button to ask for one.
+		expect(caption(ed.container, bare)).toBeNull();
+		expect(captionButton(ed.container, bare)).toBeNull();
+		// Emptied as any caption: the words leave the model, and the caption with them once left.
+		await focusAt(user, captionTxt(ed.container, unreadable) as HTMLElement, 4);
+		await user.keyboard('{Backspace}{Backspace}{Backspace}{Backspace}');
+		await vi.waitFor(() => expect(ed.model.block(unreadable)?.html).toBe(''));
+		await vi.waitFor(() => expect(caption(ed.container, unreadable)).toBeNull());
+	});
+
+	it('stays under *Add a file* and the file\'s unreadable note, and shows read-only', async () => {
+		// Mutation caught: the file block's empty or unreadable branch drawing no caption; the read-only preview
+		// of an empty picture hiding its caption, so a version's words are missing from the history.
+		const ed = setup((model) => {
+			model.insert({}, [
+				{ type: 'file', indent: 0, html: 'notes' },
+				{ type: 'file', indent: 0, html: 'odd', src: 'javascript:x' }
+			]);
+		});
+		await tick();
+		const files = [...ed.container.querySelectorAll<HTMLElement>('.blk')].map((one) => one.dataset.id ?? '');
+		const [first = '', second = ''] = files;
+		expect(row(ed.container, first).querySelector('.media-add')).not.toBeNull();
+		expect(caption(ed.container, first)?.textContent).toBe('notes');
+		expect(caption(ed.container, second)?.textContent).toBe('odd');
+		expect(captionButton(ed.container, first)).toBeNull();
+
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const [img = '', file = ''] = model.insert({}, [
+			{ type: 'image', indent: 0, html: 'seen' },
+			{ type: 'file', indent: 0, html: 'read' }
+		]);
+		const undo = new PageUndo(model);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, {
+			target: container,
+			props: { model, undo, pageId: 'page-1', readonly: true }
+		});
+		try {
+			await tick();
+			expect(caption(container, img)?.textContent).toBe('seen');
+			expect(caption(container, file)?.textContent).toBe('read');
+			expect(container.querySelector('.media-add')).toBeNull();
+		} finally {
+			void unmount(app);
+			undo.destroy();
+			doc.destroy();
+			container.remove();
+		}
+	});
+});
+
 describe('a caption under a file card', () => {
 	it('the arrows cross into it from the paragraph above and out to the one below', async () => {
 		// Mutation caught: the caption unreachable by the arrows — a person typing above could never
