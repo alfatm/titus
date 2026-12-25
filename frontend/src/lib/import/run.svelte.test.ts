@@ -1,0 +1,344 @@
+/**
+ * Making an import's pages (client project: the editor's sanitiser needs a DOM), against fake deps: the order and place
+ * of every page, the one request sent again after a lost answer, the write never sent twice blindly, the files
+ * uploaded one at a time, and the rule that nothing is dropped unsaid. Each test names in a comment the mutation it
+ * catches.
+ */
+import { describe, expect, it } from 'vitest';
+
+import type { PageBlocksCreateInput, PageFilledCreateInput } from '#lib/api/generated';
+import { RpcError } from '#lib/api/generated';
+import { pasteTooLarge, PASTE_MAX_BYTES } from '#lib/editor/paste-blocks';
+import type { NewBlock } from '#lib/editor/model/schema';
+import { fileRef, mentionHtml, pageRef } from './links';
+import type { ImportOutcome, RunDeps } from './run';
+import { RETRY_WAITS, runImport, splitParts, wireBlocks } from './run';
+import type { ImportFile, ImportPage, ImportPlan } from './types';
+
+const page = (key: string, parent: string | null, blocks: NewBlock[] = [], title = key): ImportPage => ({
+	key,
+	parent,
+	title,
+	icon: null,
+	tags: [],
+	blocks
+});
+
+const para = (html: string): NewBlock => ({ type: 'p', indent: 0, html });
+
+const file = (path: string, size = 3): ImportFile => ({ path, size, bytes: async () => new Uint8Array(size) });
+
+const plan = (pages: ImportPage[], files: ImportFile[] = [], skipped: ImportPlan['skipped'] = []): ImportPlan => ({
+	pages,
+	files: new Map(files.map((f) => [f.path, f])),
+	skipped
+});
+
+const offline = (): TypeError => new TypeError('Failed to fetch');
+const refused = (code: string): RpcError => new RpcError(400, [{ code, message: code } as never]);
+
+/** A fake server: the pages it made by id, every request in order, and hooks to fail a request. */
+function server(over: Partial<RunDeps> = {}) {
+	const filled: PageFilledCreateInput[] = [];
+	const appended: PageBlocksCreateInput[] = [];
+	const uploads: string[] = [];
+	const waits: number[] = [];
+	const held = new Map<string, number>();
+	let n = 0;
+	let uploading = 0;
+	let mostAtOnce = 0;
+	const deps: RunDeps = {
+		createFilled: async (input) => {
+			filled.push(input);
+			held.set(input.id, input.blocks.length);
+		},
+		createBlocks: async (input) => {
+			appended.push(input);
+			held.set(input.id, (held.get(input.id) ?? 0) + input.blocks.length);
+			return { count: input.blocks.length };
+		},
+		upload: async (body) => {
+			uploading += 1;
+			mostAtOnce = Math.max(mostAtOnce, uploading);
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			uploading -= 1;
+			uploads.push(body.name);
+			return { src: `asset:${body.name}`, size: body.size, mediaType: '' };
+		},
+		uploadLimit: async () => 100,
+		blockCount: async (id) => held.get(id) ?? 0,
+		newId: () => `id-${++n}`,
+		wait: async (ms) => {
+			waits.push(ms);
+		},
+		...over
+	};
+	return { deps, filled, appended, uploads, waits, held, mostAtOnce: () => mostAtOnce };
+}
+
+const options = (p: ImportPlan, signal = new AbortController().signal) => ({
+	plan: p,
+	parentId: 'dest',
+	afterId: 'last-child',
+	rootTitle: 'Import x, today',
+	signal,
+	progress: () => {}
+});
+
+describe('runImport', () => {
+	it('makes several top pages under one new page at the place asked, parents first, each after its sibling', async () => {
+		// catches: `afterId` left absent for a later sibling (the server puts it first: the order reversed); the
+		// import's own page not made, or not at the destination after its last child; a page under the wrong parent
+		const s = server();
+		const out = await runImport(options(plan([page('A', null), page('A/a1', 'A'), page('A/a2', 'A'), page('B', null)])), s.deps);
+		const root = s.filled[0];
+		expect(root).toMatchObject({ parent_id: 'dest', after_id: 'last-child', title: 'Import x, today', blocks: [] });
+		const by = new Map(s.filled.slice(1).map((f) => [f.title, f]));
+		expect(by.get('A')).toMatchObject({ parent_id: root?.id, after_id: null });
+		expect(by.get('A/a1')).toMatchObject({ parent_id: by.get('A')?.id, after_id: null });
+		expect(by.get('A/a2')).toMatchObject({ parent_id: by.get('A')?.id, after_id: by.get('A/a1')?.id });
+		expect(by.get('B')).toMatchObject({ parent_id: root?.id, after_id: by.get('A')?.id });
+		expect(out).toEqual<ImportOutcome>({ end: 'done', top: root?.id ?? null, made: 4, total: 4, problems: [] });
+	});
+
+	it('makes a single top page alone at the place asked, with no page around it', async () => {
+		// catches: the import's own page made around one page (a page too many to take back)
+		const s = server();
+		const out = await runImport(options(plan([page('Only', null), page('Only/sub', 'Only')])), s.deps);
+		expect(s.filled.map((f) => f.title)).toEqual(['Only', 'Only/sub']);
+		expect(s.filled[0]).toMatchObject({ parent_id: 'dest', after_id: 'last-child' });
+		expect(out.top).toBe(s.filled[0]?.id);
+	});
+
+	it('writes a link to an imported page with the id drawn before either was made', async () => {
+		// catches: a mention left naming the page's key, or dropped because its page was not made yet
+		const s = server();
+		const first = page('A', null, [para(`see ${mentionHtml('B', 'B')}`), { type: 'page', indent: 0, html: '', page: pageRef('B') }]);
+		await runImport(options(plan([first, page('B', null)])), s.deps);
+		const b = s.filled.find((f) => f.title === 'B');
+		const a = s.filled.find((f) => f.title === 'A');
+		expect(a?.blocks[0]?.html).toBe(`see <a href="#p/${b?.id}" data-page="${b?.id}">B</a>`);
+		expect(a?.blocks[1]).toMatchObject({ type: 'page', page: b?.id });
+	});
+
+	it('sends a page again with the same id while the network loses it, and counts it once', async () => {
+		// catches: a fresh id drawn for each try (two pages made), or no second try at all
+		let calls = 0;
+		const s = server();
+		const make = s.deps.createFilled;
+		s.deps.createFilled = async (input) => {
+			calls += 1;
+			if (calls === 1) {
+				await make(input);
+				throw offline(); // made, the answer lost
+			}
+			await make(input);
+		};
+		const out = await runImport(options(plan([page('A', null)])), s.deps);
+		expect(s.filled.map((f) => f.id)).toEqual(['id-1', 'id-1']);
+		expect(s.waits).toEqual([RETRY_WAITS[0]]);
+		expect(out).toMatchObject({ end: 'done', made: 1 });
+	});
+
+	it('takes `page_exists` answered to a page sent again as the page its first sending made', async () => {
+		// catches: the page the run itself made named as refused, and every page under it left unmade
+		let calls = 0;
+		const s = server();
+		const make = s.deps.createFilled;
+		s.deps.createFilled = async (input) => {
+			calls += 1;
+			if (calls === 1) {
+				await make(input);
+				throw offline();
+			}
+			if (calls === 2) throw refused('page_exists');
+			await make(input);
+		};
+		const out = await runImport(options(plan([page('A', null), page('A/x', 'A')])), s.deps);
+		expect(out).toMatchObject({ end: 'done', made: 2, problems: [] });
+		expect(s.filled.at(-1)).toMatchObject({ title: 'A/x', parent_id: 'id-1' });
+	});
+
+	it('names `page_exists` answered to a first sending as a refusal', async () => {
+		// catches: another member's page under that id taken as made, and pages written under it
+		const s = server();
+		s.deps.createFilled = async () => {
+			throw refused('page_exists');
+		};
+		const out = await runImport(options(plan([page('A', null), page('A/x', 'A')])), s.deps);
+		expect(out.problems).toEqual([
+			{ path: 'A', why: 'refused', code: 'page_exists' },
+			{ path: 'A/x', why: 'no_parent' }
+		]);
+	});
+
+	it('stops when the network stays lost, keeping what stands and naming every page not made', async () => {
+		// catches: endless tries; what was made taken back; the pages not reached left unsaid
+		const s = server();
+		const make = s.deps.createFilled;
+		s.deps.createFilled = async (input) => {
+			if (input.title === 'B') throw offline();
+			await make(input);
+		};
+		const out = await runImport(options(plan([page('A', null), page('B', null), page('C', null)])), s.deps);
+		expect(s.waits).toEqual([...RETRY_WAITS]);
+		expect(out).toMatchObject({ end: 'stopped', stop: 'offline', made: 1 });
+		expect(out.top).toBe(s.filled[0]?.id);
+		expect(out.problems).toEqual([
+			{ path: 'B', why: 'not_made' },
+			{ path: 'C', why: 'not_made' }
+		]);
+	});
+
+	it('names a refused page and every page under it, never made elsewhere, and goes on with the rest', async () => {
+		// catches: a child made under another parent (or at the top) when its own was refused; a refusal ending the
+		// run; the next sibling placed after the refused page that does not stand
+		const s = server();
+		const make = s.deps.createFilled;
+		s.deps.createFilled = async (input) => {
+			if (input.title === 'B') throw refused('block_invalid');
+			await make(input);
+		};
+		const pages = [page('A', null), page('B', null), page('B/b1', 'B'), page('C', null)];
+		const out = await runImport(options(plan(pages)), s.deps);
+		expect(s.filled.map((f) => f.title)).toEqual(['Import x, today', 'A', 'C']);
+		expect(s.filled[2]?.after_id).toBe(s.filled[1]?.id);
+		expect(out.problems).toEqual([
+			{ path: 'B', why: 'refused', code: 'block_invalid' },
+			{ path: 'B/b1', why: 'no_parent' }
+		]);
+		expect(out).toMatchObject({ end: 'done', made: 2, total: 4 });
+	});
+
+	it('stops when the place a top page goes to is gone', async () => {
+		// catches: every page tried under a trashed destination, or the run ending as done
+		const s = server();
+		s.deps.createFilled = async () => {
+			throw refused('page_trashed');
+		};
+		const out = await runImport(options(plan([page('A', null)])), s.deps);
+		expect(out).toMatchObject({ end: 'stopped', stop: 'gone', made: 0, top: null });
+		expect(out.problems).toEqual([{ path: 'A', why: 'not_made' }]);
+	});
+
+	it('writes a page past one update as its first part, then the rest in order, each part within one update', async () => {
+		// catches: the whole page sent at once (refused `blocks_too_large`); a part dropped or sent out of order
+		const big = Array.from({ length: 6 }, (_, i) => para(`${i}:${'w'.repeat(Math.floor(PASTE_MAX_BYTES / 3))}`));
+		const s = server();
+		const out = await runImport(options(plan([page('Big', null, big)])), s.deps);
+		const parts = [s.filled[0]?.blocks ?? [], ...s.appended.map((a) => a.blocks)];
+		expect(parts.length).toBeGreaterThan(1);
+		expect(parts.flat().map((b) => b.html.split(':')[0])).toEqual(['0', '1', '2', '3', '4', '5']);
+		for (const part of parts) expect(pasteTooLarge(part as NewBlock[])).toBe(false);
+		expect(s.appended.every((a) => a.id === s.filled[0]?.id)).toBe(true);
+		expect(out).toMatchObject({ end: 'done', made: 1, problems: [] });
+	});
+
+	it('never sends a further part twice blindly: read back, it goes on when it landed and sends again when not', async () => {
+		// catches: a lost answer sent again unread (the part written twice), or not sent again when it never landed
+		const big = Array.from({ length: 4 }, (_, i) => para(`${i}:${'w'.repeat(Math.floor(PASTE_MAX_BYTES / 2.5))}`));
+		const s = server();
+		const write = s.deps.createBlocks;
+		let calls = 0;
+		s.deps.createBlocks = async (input) => {
+			calls += 1;
+			if (calls === 1) {
+				await write(input);
+				throw offline(); // landed, the answer lost
+			}
+			if (calls === 2) throw offline(); // never landed
+			return write(input);
+		};
+		const out = await runImport(options(plan([page('Big', null, big)])), s.deps);
+		const written = [s.filled[0]?.blocks ?? [], ...s.appended.map((a) => a.blocks)].flat();
+		expect(written.map((b) => b.html.split(':')[0])).toEqual(['0', '1', '2', '3']);
+		expect(out).toMatchObject({ end: 'done', problems: [] });
+	});
+
+	it('stops and names the page as perhaps cut short when the read back cannot tell', async () => {
+		// catches: the part sent again over a page someone else changed meanwhile, or the doubt left unsaid
+		const big = Array.from({ length: 3 }, (_, i) => para(`${i}:${'w'.repeat(Math.floor(PASTE_MAX_BYTES / 2.5))}`));
+		const s = server();
+		s.deps.createBlocks = async () => {
+			throw offline();
+		};
+		s.deps.blockCount = async () => 99;
+		const out = await runImport(options(plan([page('Big', null, big), page('Next', null)])), s.deps);
+		expect(out).toMatchObject({ end: 'stopped', stop: 'unsure' });
+		expect(out.problems).toEqual([
+			{ path: 'Big', why: 'maybe_cut_short' },
+			{ path: 'Next', why: 'not_made' }
+		]);
+	});
+
+	it('uploads one file at a time; one past the limit or refused is named, its page made with its name in place', async () => {
+		// catches: uploads run all at once (every file's bytes held together); a file past the limit sent or dropped
+		// unsaid; a page whose file failed left unmade, or showing a placeholder
+		const s = server();
+		const upload = s.deps.upload;
+		s.deps.upload = async (body) => {
+			if (body.name === 'bad.png') throw refused('asset_too_large');
+			return upload(body);
+		};
+		const blocks: NewBlock[] = ['a.png', 'b.png', 'big.png', 'bad.png'].map((p) => ({ type: 'image', indent: 0, src: fileRef(p), name: p }));
+		const files = [file('a.png'), file('b.png'), file('big.png', 500), file('bad.png')];
+		const out = await runImport(options(plan([page('P', null, blocks)], files)), s.deps);
+		expect(s.uploads).toEqual(['a.png', 'b.png']);
+		expect(s.mostAtOnce()).toBe(1);
+		expect(s.filled[0]?.blocks.map((b) => [b.type, b.src ?? b.html])).toEqual([
+			['image', 'asset:a.png'],
+			['image', 'asset:b.png'],
+			['p', 'big.png'],
+			['p', 'bad.png']
+		]);
+		expect(out.problems).toEqual([
+			{ path: 'big.png', why: 'upload_too_large' },
+			{ path: 'bad.png', why: 'upload_failed', code: 'asset_too_large' }
+		]);
+	});
+
+	it('names everything reading left out first', async () => {
+		// catches: the reader's skipped files missing from the outcome
+		const s = server();
+		const out = await runImport(options(plan([page('A', null)], [], [{ path: 'x.exe', why: 'type' }])), s.deps);
+		expect(out.problems).toEqual([{ path: 'x.exe', why: 'type' }]);
+	});
+
+	it('ends a cancelled run after the page under way, keeping it and naming the rest', async () => {
+		// catches: a cancel that sends further pages, or ends in the middle of a page; the pages left unsaid
+		const s = server();
+		const stop = new AbortController();
+		const make = s.deps.createFilled;
+		s.deps.createFilled = async (input) => {
+			await make(input);
+			if (input.title === 'A') stop.abort();
+		};
+		const out = await runImport(options(plan([page('A', null), page('A/x', 'A')]), stop.signal), s.deps);
+		expect(s.filled.map((f) => f.title)).toEqual(['A']);
+		expect(out).toMatchObject({ end: 'cancelled', made: 1, top: s.filled[0]?.id });
+		expect(out.problems).toEqual([{ path: 'A/x', why: 'not_made' }]);
+	});
+});
+
+describe('splitParts', () => {
+	it('keeps blocks that fit in one part and cuts only where one update would pass', () => {
+		// catches: every block sent alone (one request a block), or a part past one update
+		const small = [para('a'), para('b')];
+		expect(splitParts(small)).toEqual([small]);
+		const big = Array.from({ length: 5 }, (_, i) => para(`${i}${'w'.repeat(Math.floor(PASTE_MAX_BYTES / 2.2))}`));
+		const parts = splitParts(big);
+		expect(parts.flat()).toEqual(big);
+		expect(parts.map((p) => p.length)).toEqual([2, 2, 1]);
+	});
+});
+
+describe('wireBlocks', () => {
+	it('writes blocks as the editor stores them, each at its own depth', () => {
+		// catches: a code block's text sent unescaped as html; the depths shifted by the first block's
+		const out = wireBlocks([{ type: 'bullet', indent: 2, html: 'x' }, { type: 'code', indent: 0, text: 'a < b' }]);
+		expect(out.map((b) => [b.type, b.indent, b.html])).toEqual([
+			['bullet', 2, 'x'],
+			['code', 0, 'a &lt; b']
+		]);
+	});
+});

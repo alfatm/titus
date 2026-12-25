@@ -31,9 +31,10 @@ Where two of them disagree, the earlier one wins.
 | blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files, videos, audio, PDFs, bookmarks, embeds of other sites' pages, a table of contents, a breadcrumb, equations, inside text and as blocks, Mermaid diagrams, dates inside text; blocks side by side in two to five columns, made from the slash or by dragging a block, a file or a page beside another, their widths dragged (D-049) | synced blocks, buttons |
 | links between pages; comments on pages and their blocks | page templates |
 | live co-editing with the others' cursors | the AI chat |
-| history of every page: who changed what and when, compare, restore | imports from other tools |
+| history of every page: who changed what and when, compare, restore | imports from Word, Evernote and the Notion API |
 | search over titles and text | |
 | export of a page, with its sub-pages and files if asked, to Markdown, HTML or PDF (print), from the page or from the tree | |
+| import of Markdown, HTML, CSV, Notion's exports and Obsidian's vaults, read in the browser, each import under one page (D-051) | |
 | the sidebar: Favorites (each member's own), Recent (each member's own), the Library; a page always open for editing (D-015) | |
 | an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036), reminders set on a date in the text, told on time, and those still to come (D-045) | |
 | *Tasks* in the sidebar: every to-do of the workspace in one list, whose it is and by when, ticked from there (D-046) | |

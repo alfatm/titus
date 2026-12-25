@@ -39,6 +39,7 @@
 	import type { TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { api } from '#lib/api';
 	import { DRAWER, reducedMotion } from '#lib/editor/motion';
+	import { openImport } from '#lib/import/import-dialog.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale, locales, setLocale } from '#lib/paraglide/runtime.js';
 	import { openSearch } from '#lib/search/search-dialog.svelte';
@@ -122,6 +123,7 @@
 				checked: getLocale() === one,
 				action: () => setLocale(one)
 			})) },
+			{ label: m.import_menu(), action: () => openImport(page.params.id ?? null) },
 			{ label: m.shortcuts_title(), hint: helpShortcutLabel('Ctrl+Shift+/'), action: openShortcutHelp },
 			{ label: m.shell_members(), action: openMembers }
 		]);

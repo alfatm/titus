@@ -145,6 +145,7 @@ describe('the language switch and the row menu', () => {
 		await expect.poll(() => menuLabels()).toEqual([
 			m.shell_theme(),
 			m.shell_language(),
+			m.import_menu(),
 			m.shortcuts_title(),
 			m.shell_members()
 		]);
