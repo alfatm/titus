@@ -2,8 +2,11 @@
 //! `pages::assets`, written after the bytes. No HTTP here: the upload and the download routes call these.
 
 use erris::prelude::*;
+use futures_util::StreamExt;
+use futures_util::stream::{self, BoxStream};
 use model::id::UserId;
 use sqlx::PgPool;
+use std::fmt;
 
 /// How long one store call on an asset may take: a put carries a whole upload.
 pub const STORE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
@@ -264,11 +267,31 @@ impl ByteRange {
     }
 }
 
+/// Asset `id`'s row and its bytes as the store reads them: `len` of them from `start` on. The pieces are held to
+/// `len`: pieces that end sooner end in an `Err`, and a piece that would run past it is an `Err` and is not handed on.
+pub struct Reading {
+    pub row: pages::assets::AssetRow,
+    pub start: u64,
+    pub len: u64,
+    pub chunks: BoxStream<'static, erris::Result<Vec<u8>>>,
+}
+
+impl fmt::Debug for Reading {
+    /// Every field but the pieces, which are no value to print.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reading")
+            .field("row", &self.row)
+            .field("start", &self.start)
+            .field("len", &self.len)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a range read of an asset came to.
 #[derive(Debug)]
 pub enum Ranged {
     /// The bytes asked for: `len` of them from `start` on, the whole file `row.size` long.
-    Part { row: pages::assets::AssetRow, start: u64, bytes: Vec<u8> },
+    Part(Reading),
     /// The range asks for nothing the file holds.
     Unsatisfiable { row: pages::assets::AssetRow },
 }
@@ -300,35 +323,34 @@ pub async fn keep<S: journal::ObjectStore>(
     pages::assets::record(pool, &row, member).await
 }
 
-/// Asset `id`'s row and bytes; `None` when no row names it. A row whose object the store does not have, or whose
-/// object's length is not the row's `size`, is an `Err` naming the id — a fault the operator must see, never a calm
-/// `None` the download would answer as "no such asset", nor a damaged file served as whole.
-pub async fn read<S: journal::ObjectStore>(
-    pool: &PgPool,
-    store: &S,
-    id: &str,
-) -> erris::Result<Option<(pages::assets::AssetRow, Vec<u8>)>> {
+/// Asset `id`'s row and its bytes as the store reads them, the whole file from 0; `None` when no row names it. A row
+/// whose object the store does not have, or whose object's length is not the row's `size`, is an `Err` naming the id —
+/// a fault the operator must see, never a calm `None` the download would answer as "no such asset", nor a damaged
+/// file served as whole. What goes wrong once the pieces flow ends them in an `Err` ([`Reading`]).
+pub async fn open<S: journal::ObjectStore>(pool: &PgPool, store: &S, id: &str) -> erris::Result<Option<Reading>> {
     let row = pages::assets::find(pool, id).await?;
     let Some(row) = row else {
         return Ok(None);
     };
-    let bytes = store.get(&object_key(id)).await?;
-    let Some(bytes) = bytes else {
+    let opened = store.open(&object_key(id), None).await?;
+    let Some(opened) = opened else {
         return Err(erris::report!("the store holds no object for asset {id}, but a row names it"));
     };
     // Write-once and content-addressed: an object of another length than its row is damage, not a newer file.
-    let found = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+    let found = i64::try_from(opened.len).unwrap_or(i64::MAX);
     if found != row.size {
         let expected = row.size;
         return Err(erris::report!("the store holds {found} bytes for asset {id}, but its row says {expected}"));
     }
-    Ok(Some((row, bytes)))
+    let chunks = held_to(opened.chunks, id, opened.len);
+    Ok(Some(Reading { row, start: 0, len: opened.len, chunks }))
 }
 
-/// Asset `id`'s row and the bytes `range` asks for, set against the row's `size`; `None` when no row names it. A range
-/// the file cannot answer is [`Ranged::Unsatisfiable`] and asks the store nothing. A store that holds no object, or
-/// answers fewer or more bytes than the range holds, is an `Err` naming the id, as in [`read`]: never a short part.
-pub async fn read_range<S: journal::ObjectStore>(
+/// Asset `id`'s row and the bytes `range` asks for, set against the row's `size`, as the store reads them; `None` when
+/// no row names it. A range the file cannot answer is [`Ranged::Unsatisfiable`] and asks the store nothing. A store
+/// that holds no object, or says it will send fewer or more bytes than the range holds, is an `Err` naming the id, as
+/// in [`open`]: never a short part.
+pub async fn open_range<S: journal::ObjectStore>(
     pool: &PgPool,
     store: &S,
     id: &str,
@@ -342,16 +364,58 @@ pub async fn read_range<S: journal::ObjectStore>(
     let Some((start, len)) = range.within(size) else {
         return Ok(Some(Ranged::Unsatisfiable { row }));
     };
-    let bytes = store.get_range(&object_key(id), start, len).await?;
-    let Some(bytes) = bytes else {
+    let opened = store.open(&object_key(id), Some((start, len))).await?;
+    let Some(opened) = opened else {
         return Err(erris::report!("the store holds no object for asset {id}, but a row names it"));
     };
-    let found = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    let found = opened.len;
     if found != len {
         let expected = row.size;
         return Err(erris::report!(
             "the store holds {found} bytes from {start} for asset {id}, not the {len} its row of {expected} bytes says"
         ));
     }
-    Ok(Some(Ranged::Part { row, start, bytes }))
+    let chunks = held_to(opened.chunks, id, len);
+    Ok(Some(Ranged::Part(Reading { row, start, len, chunks })))
+}
+
+/// `chunks` held to exactly `len` bytes of asset `id`: pieces that end sooner end in an `Err` naming the id and both
+/// counts, and a piece that would run past `len` is an `Err` and is not handed on. After an `Err` the pieces end.
+pub(crate) fn held_to(
+    chunks: BoxStream<'static, erris::Result<Vec<u8>>>,
+    id: &str,
+    len: u64,
+) -> BoxStream<'static, erris::Result<Vec<u8>>> {
+    let id = id.to_owned();
+    stream::unfold((Some(chunks), 0u64), move |(chunks, seen)| {
+        let id = id.clone();
+        async move {
+            let mut chunks = chunks?;
+            let next = chunks.next().await;
+            match next {
+                None if seen == len => None,
+                None => {
+                    Some((
+                        Err(erris::report!("the store's bytes for asset {id} ended after {seen} of its {len}")),
+                        (None, seen),
+                    ))
+                }
+                Some(Err(report)) => Some((Err(report), (None, seen))),
+                Some(Ok(piece)) => {
+                    let count = u64::try_from(piece.len()).unwrap_or(u64::MAX);
+                    let total = seen.saturating_add(count);
+                    if total > len {
+                        return Some((
+                            Err(erris::report!(
+                                "the store sent {total} bytes or more for asset {id}, past the {len} it said"
+                            )),
+                            (None, seen),
+                        ));
+                    }
+                    Some((Ok(piece), (Some(chunks), total)))
+                }
+            }
+        }
+    })
+    .boxed()
 }

@@ -5,8 +5,8 @@
 **Problem:** offidia holds far more than a first version can carry; its databases alone are its largest part.
 
 **Decision:** Owner decision. The first version ports the interface: the page tree, the blocks listed in
-[PRODUCT.md](../PRODUCT.md), history, trash, search, comments (D-035) and page templates (D-050). Databases come in a
-later wave; the AI chat and imports are not planned.
+[PRODUCT.md](../PRODUCT.md), history, trash, search and comments (D-035). Page templates (D-050) and imports (D-051)
+came later at the owner's word. Databases come in a later wave; the AI chat is not planned.
 
 **Why:** the product is to stay small, and the editor is what the team needs first. The cost: a page cannot hold a
 table of records until the next wave.
@@ -278,9 +278,10 @@ written before the row, so no row names missing bytes. An asset no block names t
 undo, a move or a restored version, so deleting it would lose data. A player reads sound and video whatever the
 disposition, and seeks in them only through ranges, while a tab still downloads them rather than playing them on the
 install's origin; a type told by a valid header, never by a magic pair of bytes, keeps a stray file from being served
-as media. A PDF is shown by the client from bytes it types itself, so the server need not recognise it. The cost:
-storage only grows, a running upload holds its file in the server's memory twice, and a range read holds its bytes
-too.
+as media. A PDF is shown by the client from bytes it types itself, so the server need not recognise it. A download
+flows from the store to the reader as it is read, so a reader of a long video costs the server a piece at a time,
+not the file. The cost: storage only grows; a running upload holds its file in the server's memory twice; a store
+that fails once a download has begun is seen by the reader as a cut download, not as a `503`.
 
 **Rejected:** bytes inside the page's document (stored again with every edit's history); an id drawn per upload
 (the same picture stored once per upload); deleting assets no block names (history and undo name them again); the
@@ -861,3 +862,54 @@ stands under it (D-030).
 - Templates in a folder of the tree: every list of pages would show them, and their placeholder words would turn up in
   search, tasks and reminders.
 - Built-ins stored on the server: one language and one date for everyone, and a store to keep for text the app ships.
+
+## D-051. An import is read in the member's browser and written page by page (2026-12-25)
+
+**Problem:** members arrive with notes kept elsewhere: folders of Markdown, Notion's exports, Obsidian's vaults,
+tables as CSV. offidia read them into its one document and took them back with one undo. Titus keeps each page on the
+server, one document each with its own history (D-007, D-014), and uploaded files apart from pages (D-025), so an
+import is many pages and files written over the network, any of which may fail.
+
+**Decision:** Owner decision (asked for after D-001 had it not planned); the owner's rule that nothing is dropped
+unsaid.
+
+| What | The import |
+|---|---|
+| Where | *Import…* in the workspace menu: *Choose files…*, *Choose a folder…*, or files and folders dropped on its dialog; files dropped on a page keep doing what they did |
+| Read | Markdown and text (`.md`, `.markdown`, `.txt`), HTML (`.html`, `.htm`), CSV and TSV; a zip of them, Notion's export split into several zips included; a folder, an Obsidian vault included |
+| Where it lands | at the top level or under the page open when the dialog opened, after the pages already there; more than one top page lands under a new page *Import <name>, <date>*; a single top page lands alone, with its sub-pages |
+| Pages | one file one page; the folder `Name/` holds the sub-pages of `Name.md`; a folder with no file of its name is an empty page; the one folder around everything is no page; Notion's 32-hex ids leave the names; sub-pages stand in the order their parent links them, then by name, numbers sorted as numbers |
+| One page or two | Notion's several forms of one page (its Markdown, its HTML, a table's view and its `_all` file) are one page, the others named as duplicates; two files a person named alike in one folder are two pages |
+| Title, icon, tags | the first `# ` heading or front matter's `title`, else the file's name; front matter's `tags`, and a vault's `#tags`; Notion's page icon; a title past 500 characters is cut, and stands whole as the first paragraph; past 50 tags, the rest are named |
+| Front matter | its other keys stand as a code block at the page's end |
+| Links | a relative link or a wiki link (`[[Note]]`, `[[Note\|words]]`) to an imported page becomes a mention of it; a wiki link that finds none stays as typed, a relative link keeps its words and is named |
+| Obsidian | `![[picture]]` is its block; `%%comments%%` stay as typed; callouts are quotes, `==highlights==` plain text |
+| Pictures and files | each one a page shows is uploaded once, one at a time, at most the install's upload limit a file (D-025); one missing, past the limit or refused leaves its name in its place, and is named |
+| CSV and TSV | a page with a simple table, its first row the header, until databases exist; a row whose page is among the files links to it, and that page stands under the table; past 60 columns, 1 000 rows or one page's size: the rows that fit, a line saying how many of how many, and the CSV itself as a file |
+| A large page | made with its first part, the rest written after it in order |
+| Limits | a zip of at most 20 000 files and 4 GB unpacked, refused whole past either; a text file past 64 MB is not read, its page stands empty and is named |
+| While it runs | one import at a time; *Work meanwhile* folds it into a bar in a corner, which opens it again; leaving the tab asks first |
+| The network | a request whose answer is lost is sent again a few times, then the import stops; a page sent twice is one page; a further part of a page is never sent twice blindly: the page is read back first, and when that cannot tell, the import stops and names the page as perhaps cut short |
+| Refusals | a page the server refuses is named with the server's code, and so is every page under it, never made elsewhere; the rest go on; so does a page the server keeps failing on |
+| *Cancel* and a stop | *Cancel* stops after the page under way; a cancel and a stop leave what was made standing; the outcome offers *Move to trash* for it, with the toast's *Undo*; nothing is deleted |
+| The end | how many pages of how many were made; every file and page not imported or not whole, with its path and why; *Open* |
+| Later | Word, Evernote, the Notion API, Obsidian's bases and canvases, offidia's own documents; a CSV as a database; callouts and highlights as such; pictures made smaller on the way; a preview of what was read |
+
+**Why:** the browser already holds the editor's Markdown and HTML readers, which a paste uses, so an import reads as
+a paste does, and nothing but the files the pages show leaves the member's machine; the server only makes pages, as it
+already does for a copy. Each page's id is drawn before any is made, so a link between imported pages is written right
+the first time and a page sent again after a lost answer makes nothing new. A page is made whole with its content or
+not at all, so a failure costs a page, not a half page; the import as a whole is no transaction, because thousands of
+pages and gigabytes of files are no single request, and the outcome names what is missing instead. One page holds the
+import, so taking it back is one trash, which keeps it restorable, where offidia's one undo had a single document to
+undo. Uploads go one at a time so that one file's bytes are held beyond what the browser keeps on disk. The cost: the
+tab must stay open while it runs; a large import takes as long as its requests one after another; a page written in
+parts is several edits in its history; a link from a page made to one refused later names a page that does not exist;
+the uploaded files stay for good, even when the import goes to the trash (D-025); a stopped import is not resumed, and
+choosing the files again imports them anew beside what stands.
+
+**Rejected:** reading on the server (a second Markdown and HTML reader beside the editor's paste); the whole import in
+one request (a body past any limit, one failure losing everything, no progress); taking an import back by undo
+(offidia's, over one document; here undo is each page's own); uploads in parallel beside the editor's (more files held
+in memory at once for little gain against one server); offidia's box for keeping front matter (it is always kept, as a
+code block, since nothing else on a page holds it).

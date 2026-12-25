@@ -1782,6 +1782,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "erris",
+ "futures-util",
  "model",
  "parking_lot",
  "sqlx",
@@ -2585,6 +2586,7 @@ dependencies = [
  "aws-smithy-http-client",
  "aws-types",
  "erris",
+ "futures-util",
  "journal",
  "tokio",
  "uuid",

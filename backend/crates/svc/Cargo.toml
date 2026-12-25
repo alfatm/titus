@@ -12,6 +12,7 @@ base64 = { workspace = true }
 blake3 = { workspace = true }
 collab = { workspace = true }
 erris = { workspace = true }
+futures-util = { workspace = true }
 generated-api = { workspace = true }
 journal = { workspace = true }
 linkpreview = { workspace = true }
@@ -33,7 +34,6 @@ uuid = { workspace = true }
 [dev-dependencies]
 aws-lc-rs = { workspace = true }
 db = { workspace = true }
-futures-util = { workspace = true }
 testkit = { workspace = true }
 tower = { workspace = true }
 yrs = { workspace = true }
