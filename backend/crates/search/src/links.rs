@@ -60,7 +60,9 @@ pub fn links(doc: &Doc) -> Vec<Link> {
         for html in &block.texts {
             anchors_into(&block.key, html, &mut found);
         }
-        if block.kind == "page" {
+        // A database block opens its database as a page block opens its page (D-052): the same kind of link.
+        let opens_page = block.kind == "page" || block.kind == "database";
+        if opens_page {
             let named = page_named(&block.map, &txn);
             if let Some(page) = named {
                 found.insert(Link {
@@ -189,8 +191,8 @@ fn anchors_into(block: &str, html: &str, found: &mut BTreeSet<Link>) {
     }
 }
 
-/// The page a page block opens: its `page` field when it is a string that is a page id (the 36 bytes of the
-/// hyphenated form).
+/// The page a page block or a database block opens: its `page` field when it is a string that is a page id (the 36
+/// bytes of the hyphenated form).
 fn page_named<T: ReadTxn>(map: &MapRef, txn: &T) -> Option<Uuid> {
     let Some(Out::Any(Any::String(held))) = map.get(txn, "page") else {
         return None;

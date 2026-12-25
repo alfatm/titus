@@ -1036,3 +1036,193 @@ fn a_title_is_no_marked_text() -> erris::Result<()> {
     }
     Ok(())
 }
+
+/// The root maps of a database's and a row's document (D-052), as the client names them.
+const VALUES: &str = "values";
+const PROPS: &str = "props";
+const VIEWS: &str = "views";
+
+/// A plain JSON object as a row's value or a view's filter holds one.
+fn object(pairs: &[(&str, Any)]) -> Any {
+    let map: std::collections::HashMap<String, Any> =
+        pairs.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect();
+    Any::from(map)
+}
+
+/// The entry under `key` of the root map `root` of a document, a nested map.
+fn root_entry<T: ReadTxn>(txn: &T, root: &str, key: &str) -> erris::Result<yrs::MapRef> {
+    let held = txn.get_map(root);
+    let map = be::some!(held, "the document holds the root")?;
+    map_at(&map, txn, key)
+}
+
+/// A row's values are made to match the version's key by key: a value changed since reads as the version's, one
+/// removed since comes back, one added since goes.
+/// Mutation this catches: the `values` root skipped by a restore; a value added since kept (`values` matched as
+/// entries that are marked, or the absent keys never removed); a changed value left as it stands.
+#[test]
+fn a_rows_values_read_as_the_versions() -> erris::Result<()> {
+    let row = Page::new(1);
+    let values = row.doc.get_or_insert_map(VALUES);
+    {
+        let mut txn = row.doc.transact_mut();
+        values.insert(&mut txn, "a", object(&[("text", Any::from("then"))]));
+        values.insert(&mut txn, "b", object(&[("number", Any::from(1.5_f64))]));
+    }
+    let version = row.state();
+    {
+        let mut txn = row.doc.transact_mut();
+        values.insert(&mut txn, "a", object(&[("text", Any::from("now"))]));
+        values.remove(&mut txn, "b");
+        values.insert(&mut txn, "c", object(&[("check", Any::Bool(true))]));
+    }
+    let after = revert_applied(&row, &version)?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+    let restored = be::some!(txn.get_map(VALUES), "the row still holds its values")?;
+    be::eq!(
+        restored.get(&txn, "a"),
+        Some(Out::Any(object(&[("text", Any::from("then"))]))),
+        "a value changed since reads as the version's"
+    )?;
+    be::eq!(
+        restored.get(&txn, "b"),
+        Some(Out::Any(object(&[("number", Any::from(1.5_f64))]))),
+        "a value removed since comes back"
+    )?;
+    be::none!(restored.get(&txn, "c"), "a value added since goes")?;
+    be::eq!(restored.len(&txn), 2, "nothing else is left in the values")
+}
+
+/// A database's properties and views are matched as blocks are: what the version lacks is marked deleted and kept,
+/// what it has is matched, a property deleted since comes back, an option added since is marked, a view's column
+/// settings made since are emptied, never marked, and its filter reads as the version's.
+/// Mutation this catches: `props` or `views` skipped by a restore; a property, a view or an option added since
+/// removed instead of marked (its values in the rows would point at nothing for good); the deleted mark of a property
+/// the version has not taken back; a column's settings marked `deleted` (a key the view does not read) and so left
+/// showing; a view's filter not set back.
+#[test]
+fn a_databases_properties_and_views_read_as_the_versions() -> erris::Result<()> {
+    let db = Page::new(1);
+    let props = db.doc.get_or_insert_map(PROPS);
+    let views = db.doc.get_or_insert_map(VIEWS);
+    let then_filter = object(&[("op", Any::from("and")), ("items", Any::from(Vec::<Any>::new()))]);
+    {
+        let mut txn = db.doc.transact_mut();
+        let status = props.insert(&mut txn, "p1", MapPrelim::default());
+        status.insert(&mut txn, "name", "Status");
+        status.insert(&mut txn, "type", "status");
+        status.insert(&mut txn, "pos", "a0");
+        let options = status.insert(&mut txn, "options", MapPrelim::default());
+        let todo = options.insert(&mut txn, "o1", MapPrelim::default());
+        todo.insert(&mut txn, "name", "To do");
+        todo.insert(&mut txn, "pos", "a0");
+        let notes = props.insert(&mut txn, "p3", MapPrelim::default());
+        notes.insert(&mut txn, "name", "Notes");
+        notes.insert(&mut txn, "type", "text");
+        notes.insert(&mut txn, "pos", "a2");
+        let table = views.insert(&mut txn, "v1", MapPrelim::default());
+        table.insert(&mut txn, "name", "All");
+        table.insert(&mut txn, "kind", "table");
+        table.insert(&mut txn, "pos", "a0");
+        table.insert(&mut txn, "filter", then_filter.clone());
+        let cols = table.insert(&mut txn, "cols", MapPrelim::default());
+        let p1_col = cols.insert(&mut txn, "p1", MapPrelim::default());
+        p1_col.insert(&mut txn, "width", 200.0_f64);
+    }
+    let version = db.state();
+    {
+        let mut txn = db.doc.transact_mut();
+        let added = props.insert(&mut txn, "p2", MapPrelim::default());
+        added.insert(&mut txn, "name", "Due");
+        added.insert(&mut txn, "type", "date");
+        added.insert(&mut txn, "pos", "a1");
+        let status = map_at(&props, &txn, "p1")?;
+        let options = map_at(&status, &txn, "options")?;
+        let todo = map_at(&options, &txn, "o1")?;
+        todo.insert(&mut txn, "name", "Later");
+        let done = options.insert(&mut txn, "o2", MapPrelim::default());
+        done.insert(&mut txn, "name", "Done");
+        done.insert(&mut txn, "pos", "a1");
+        let notes = map_at(&props, &txn, "p3")?;
+        notes.insert(&mut txn, DELETED, true);
+        let board = views.insert(&mut txn, "v2", MapPrelim::default());
+        board.insert(&mut txn, "kind", "board");
+        board.insert(&mut txn, "pos", "a1");
+        let table = map_at(&views, &txn, "v1")?;
+        table.insert(&mut txn, "filter", object(&[("op", Any::from("or")), ("items", Any::from(Vec::<Any>::new()))]));
+        let cols = map_at(&table, &txn, "cols")?;
+        let p1_col = map_at(&cols, &txn, "p1")?;
+        p1_col.insert(&mut txn, "width", 300.0_f64);
+        let title_col = cols.insert(&mut txn, "title", MapPrelim::default());
+        title_col.insert(&mut txn, "pos", "a5");
+        title_col.insert(&mut txn, "hidden", true);
+    }
+    let after = revert_applied(&db, &version)?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+
+    let added = root_entry(&txn, PROPS, "p2")?;
+    be::eq!(added.get(&txn, DELETED), Some(Out::Any(Any::Bool(true))), "a property added since is marked deleted")?;
+    be::eq!(added.get(&txn, "name"), Some(Out::Any(Any::from("Due"))), "and kept whole")?;
+    let notes = root_entry(&txn, PROPS, "p3")?;
+    be::none!(notes.get(&txn, DELETED), "a property deleted since comes back")?;
+    let status = root_entry(&txn, PROPS, "p1")?;
+    let options = map_at(&status, &txn, "options")?;
+    let todo = map_at(&options, &txn, "o1")?;
+    be::eq!(
+        todo.get(&txn, "name"),
+        Some(Out::Any(Any::from("To do"))),
+        "an option renamed since reads as the version"
+    )?;
+    let done = map_at(&options, &txn, "o2")?;
+    be::eq!(done.get(&txn, DELETED), Some(Out::Any(Any::Bool(true))), "an option added since is marked deleted")?;
+
+    let board = root_entry(&txn, VIEWS, "v2")?;
+    be::eq!(board.get(&txn, DELETED), Some(Out::Any(Any::Bool(true))), "a view added since is marked deleted")?;
+    let table = root_entry(&txn, VIEWS, "v1")?;
+    be::none!(table.get(&txn, DELETED), "the version's view stays")?;
+    be::eq!(table.get(&txn, "filter"), Some(Out::Any(then_filter)), "the view's filter reads as the version's")?;
+    let cols = map_at(&table, &txn, "cols")?;
+    let p1_col = map_at(&cols, &txn, "p1")?;
+    be::eq!(p1_col.get(&txn, "width"), Some(Out::Any(Any::from(200.0_f64))), "a column's width reads as the version")?;
+    let title_col = map_at(&cols, &txn, "title")?;
+    be::none!(title_col.get(&txn, DELETED), "a column's settings are never marked deleted")?;
+    be::none!(title_col.get(&txn, "hidden"), "the settings made since are emptied")?;
+    be::none!(title_col.get(&txn, "pos"), "its order too")?;
+    Ok(())
+}
+
+/// A database's roots that read as the version's write nothing, and a page without them gains none by a restore.
+/// Mutation this catches: an unchanged root reported as changed (an empty version stored for nothing); the roots
+/// created in a page's document by every restore.
+#[test]
+fn database_roots_unchanged_write_nothing_and_are_never_created() -> erris::Result<()> {
+    let row = Page::new(1);
+    let values = row.doc.get_or_insert_map(VALUES);
+    let props = row.doc.get_or_insert_map(PROPS);
+    {
+        let mut txn = row.doc.transact_mut();
+        values.insert(&mut txn, "a", object(&[("text", Any::from("same"))]));
+        let prop = props.insert(&mut txn, "p1", MapPrelim::default());
+        prop.insert(&mut txn, "name", "Same");
+        prop.insert(&mut txn, "pos", "a0");
+    }
+    let state = row.state();
+    be::none!(revert_update(&state, &state)?, "a database reading as its version has no edit to make")?;
+
+    let page = Page::new(2);
+    page.set_title("then");
+    let version = page.state();
+    page.set_title("now");
+    let after = revert_applied(&page, &version)?;
+    let doc = Doc::new();
+    apply(&doc, &after)?;
+    let txn = doc.transact();
+    for root in [VALUES, PROPS, VIEWS] {
+        be::none!(txn.get_map(root), "a page without the root gains none")?;
+    }
+    Ok(())
+}

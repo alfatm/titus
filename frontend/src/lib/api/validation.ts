@@ -183,7 +183,7 @@ export const PageBacklinksInputSchema = z.object({
 
 /** One block as the editor stores it. */
 export const PageBlockInputSchema = z.object({
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file, page or database. */
   type: z.string(),
   /** The depth, 0 to 8. */
   indent: z.number().int(),
@@ -201,7 +201,7 @@ export const PageBlockInputSchema = z.object({
   src: z.string().nullish(),
   name: z.string().nullish(),
   align: z.string().nullish(),
-  /** The id of the page a page block opens. */
+  /** The id of the page a page block opens, or of the database a database block shows: required for a database block. */
   page: UUIDSchema.nullish(),
   size: z.number().nullish(),
   width: z.number().nullish(),

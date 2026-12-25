@@ -691,3 +691,164 @@ fn a_copy_carries_no_comment() -> erris::Result<()> {
     be::eq!(cell_of(&update)?, "c".to_owned(), "the cell's words kept, its mark gone")?;
     Ok(())
 }
+
+/// A plain JSON object as a row's value or a view's filter holds one.
+fn object(pairs: &[(&str, Any)]) -> Any {
+    let map: HashMap<String, Any> = pairs.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect();
+    Any::from(map)
+}
+
+/// A whole state written by `write` into the roots of a database's and a row's document: `props`, `views`, `values`.
+fn database_state(write: impl FnOnce(&mut yrs::TransactionMut<'_>, &MapRef, &MapRef, &MapRef)) -> Vec<u8> {
+    let doc = Doc::new();
+    let props = doc.get_or_insert_map("props");
+    let views = doc.get_or_insert_map("views");
+    let values = doc.get_or_insert_map("values");
+    let mut txn = doc.transact_mut();
+    write(&mut txn, &props, &views, &values);
+    drop(txn);
+    let read = doc.transact();
+    read.encode_state_as_update_v1(&StateVector::default())
+}
+
+/// The copy of `state` as its own page, no other page in the set.
+fn copied_alone(state: &[u8]) -> erris::Result<crate::copy::Copied> {
+    let remap = no_remap();
+    let blocks = own_ids(state)?;
+    copy_update(state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks, keep_lock: true })
+}
+
+/// A database's properties and views go with its copy under their own ids, a property, an option or a view marked
+/// deleted left behind, a view's columns and filter as they stand.
+/// Mutation this catches: `props` or `views` not copied; their ids drawn anew (the rows' values, copied apart, would
+/// name properties the copy lacks); a deleted property, option or view carried; a nested map (options, columns) not
+/// copied; a plain value (a filter) dropped.
+#[test]
+fn a_databases_properties_and_views_are_copied_under_their_ids() -> erris::Result<()> {
+    let filter = object(&[("op", Any::from("and")), ("items", Any::from(Vec::<Any>::new()))]);
+    let state = database_state(|txn, props, views, _values| {
+        let status = props.insert(txn, "p1", MapPrelim::default());
+        status.insert(txn, "name", "Status");
+        status.insert(txn, "type", "status");
+        status.insert(txn, "pos", "a0");
+        let options = status.insert(txn, "options", MapPrelim::default());
+        let todo = options.insert(txn, "o1", MapPrelim::default());
+        todo.insert(txn, "name", "To do");
+        todo.insert(txn, "group", "todo");
+        let gone_option = options.insert(txn, "o2", MapPrelim::default());
+        gone_option.insert(txn, "name", "Old");
+        gone_option.insert(txn, "deleted", true);
+        let gone = props.insert(txn, "p2", MapPrelim::default());
+        gone.insert(txn, "name", "Old");
+        gone.insert(txn, "deleted", true);
+        let table = views.insert(txn, "v1", MapPrelim::default());
+        table.insert(txn, "kind", "table");
+        table.insert(txn, "filter", filter.clone());
+        let cols = table.insert(txn, "cols", MapPrelim::default());
+        let title = cols.insert(txn, "title", MapPrelim::default());
+        title.insert(txn, "width", 240.0_f64);
+        let old_view = views.insert(txn, "v2", MapPrelim::default());
+        old_view.insert(txn, "deleted", true);
+    });
+    let copied = copied_alone(&state)?;
+    let update = be::some!(copied.update, "a database copies to an update")?;
+    let doc = load(&update)?;
+    let txn = doc.transact();
+    let props = be::some!(txn.get_map("props"), "the copy holds the properties")?;
+    let views = be::some!(txn.get_map("views"), "the copy holds the views")?;
+    let keys = |map: &MapRef| -> HashSet<String> { map.keys(&txn).map(str::to_owned).collect() };
+    be::eq!(keys(&props), HashSet::from(["p1".to_owned()]), "the live property under its own id, the deleted left")?;
+    be::eq!(keys(&views), HashSet::from(["v1".to_owned()]), "the live view under its own id, the deleted left")?;
+    let status = be::some!(map_at(&props, &txn, "p1"), "the property is a map")?;
+    be::eq!(status.get(&txn, "type"), Some(Out::Any(Any::from("status"))), "its fields as they stand")?;
+    let options = be::some!(map_at(&status, &txn, "options"), "its options are a map")?;
+    be::eq!(keys(&options), HashSet::from(["o1".to_owned()]), "the live option alone, under its id")?;
+    let todo = be::some!(map_at(&options, &txn, "o1"), "the option is a map")?;
+    be::eq!(todo.get(&txn, "group"), Some(Out::Any(Any::from("todo"))), "the option's fields")?;
+    let table = be::some!(map_at(&views, &txn, "v1"), "the view is a map")?;
+    be::eq!(table.get(&txn, "filter"), Some(Out::Any(filter)), "the view's filter as it stands")?;
+    let cols = be::some!(map_at(&table, &txn, "cols"), "the view's columns")?;
+    let title = be::some!(map_at(&cols, &txn, "title"), "the title column's settings")?;
+    be::eq!(title.get(&txn, "width"), Some(Out::Any(Any::from(240.0_f64))), "its width")?;
+    Ok(())
+}
+
+/// A row's values go with its copy as they stand, under their properties' ids, and a copy holding nothing else is
+/// still a copy.
+/// Mutation this catches: `values` not copied; a copy holding only values answered as nothing written (the row's
+/// copy would lose them all); a value rewritten on the way.
+#[test]
+fn a_rows_values_are_copied_and_count_as_written() -> erris::Result<()> {
+    let text = object(&[("text", Any::from("Call back"))]);
+    let date = object(&[("date", Any::from("2026-12-25")), ("end", Any::from("2026-12-26"))]);
+    let state = database_state(|txn, _props, _views, values| {
+        values.insert(txn, "p1", text.clone());
+        values.insert(txn, "p9", date.clone());
+    });
+    let copied = copied_alone(&state)?;
+    let update = be::some!(copied.update, "a row with only values copies to an update")?;
+    let doc = load(&update)?;
+    let txn = doc.transact();
+    let values = be::some!(txn.get_map("values"), "the copy holds the values")?;
+    be::eq!(values.get(&txn, "p1"), Some(Out::Any(text)), "a text value as it stands")?;
+    be::eq!(values.get(&txn, "p9"), Some(Out::Any(date)), "a date value under its property's id")?;
+    be::eq!(values.len(&txn), 2, "nothing else")?;
+    be::none!(txn.get_map("props"), "a row gains no root it did not hold")?;
+    Ok(())
+}
+
+/// A value of a database's roots the copy cannot carry refuses it, as a page-wide field does.
+/// Mutation this catches: a shared type under `values` (a map, a text) copied or dropped without a word; a text in a
+/// property dropped; an array in a view dropped.
+#[test]
+fn a_database_value_the_copy_cannot_carry_refuses_it() -> erris::Result<()> {
+    let map_value = database_state(|txn, _props, _views, values| {
+        values.insert(txn, "p1", MapPrelim::default());
+    });
+    be::sure!(copied_alone(&map_value).is_err(), "a map among a row's values refuses the copy")?;
+    let text_value = database_state(|txn, _props, _views, values| {
+        values.insert(txn, "p1", TextPrelim::new("typed"));
+    });
+    be::sure!(copied_alone(&text_value).is_err(), "a text among a row's values refuses the copy")?;
+    let text_prop = database_state(|txn, props, _views, _values| {
+        let prop = props.insert(txn, "p1", MapPrelim::default());
+        prop.insert(txn, "name", TextPrelim::new("Status"));
+    });
+    be::sure!(copied_alone(&text_prop).is_err(), "a text in a property refuses the copy")?;
+    let array_view = database_state(|txn, _props, views, _values| {
+        let view = views.insert(txn, "v1", MapPrelim::default());
+        view.insert(txn, "sorts", ArrayPrelim::default());
+    });
+    be::sure!(copied_alone(&array_view).is_err(), "an array in a view refuses the copy")?;
+    Ok(())
+}
+
+/// A database block opens its database as a sub-page block opens its page: a database of the copied set is named by
+/// its copy, one outside it keeps its id.
+/// Mutation this catches: the re-pointing of `page` limited to the type `page`, leaving a copied page's database
+/// block opening the original database.
+#[test]
+fn a_database_block_names_the_databases_copy() -> erris::Result<()> {
+    let inside = Uuid::from_u128(0xd1);
+    let inside_copy = Uuid::from_u128(0xd2);
+    let outside = Uuid::from_u128(0xd3);
+    let remap = HashMap::from([(inside, inside_copy)]);
+    let mut copied_db = src("da", "a0", "database", "");
+    copied_db.fields.push(("page", Any::from(inside.to_string())));
+    let mut other_db = src("db", "a1", "database", "");
+    other_db.fields.push(("page", Any::from(outside.to_string())));
+    let state = source("", None, &[copied_db, other_db]);
+    let blocks = own_ids(&state)?;
+
+    let copied =
+        copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks, keep_lock: true })?;
+    let update = be::some!(copied.update, "the copy writes an update")?;
+    let copy = read_doc(&update)?;
+    let pages: Vec<Option<&Any>> = copy.blocks.iter().map(|block| block.fields.get("page")).collect();
+    be::eq!(
+        &pages,
+        &vec![Some(&Any::from(inside_copy.to_string())), Some(&Any::from(outside.to_string()))],
+        "the database of the set is named by its copy; the other keeps its id"
+    )?;
+    Ok(())
+}

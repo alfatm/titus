@@ -564,3 +564,35 @@ async fn a_cycle_and_a_chain_past_the_bound_answer_gone() -> erris::Result<()> {
     be::eq!(answer, wanted, "sixteen moves are followed")?;
     Ok(())
 }
+
+/// A database block (D-052) is a page block: a reference to it is labelled by its database's title, the parent's own
+/// database block is no backlink of the database, and another page's is.
+///
+/// Mutation this catches: the database block indexed as no page block (its reference labelled by its empty body;
+/// the parent's own block counted a backlink, or another page's block dropped from them).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_database_block_is_labelled_and_excluded_as_a_page_block() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let parent = tree_page(pool, author, None, "Parent").await?;
+    let tasks = tree_page(pool, author, Some(parent), "Tasks").await?;
+    let other = tree_page(pool, author, None, "Other").await?;
+    for (page, key) in [(parent, "own"), (other, "shown")] {
+        let doc = Doc::new();
+        let root = doc.get_or_insert_map("blocks");
+        {
+            let mut txn = doc.transact_mut();
+            let shows = block(&root, &mut txn, key, "a0", "database", "");
+            shows.insert(&mut txn, "page", tasks.to_string());
+        }
+        write(pool, page, author, &doc).await?;
+    }
+
+    let (state, _current, text) = landed(pool, BlockRef { page: parent, block: "own".to_owned() }).await?;
+    be::eq!((state, text.as_str()), (State::Live, "Tasks"), "labelled by its database's title")?;
+    let found = refs::backlinks(pool, tasks).await?;
+    be::eq!(entries(&found), vec![(other, "shown".to_owned(), None)], "another page's block alone")?;
+    Ok(())
+}

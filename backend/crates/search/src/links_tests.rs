@@ -216,3 +216,26 @@ fn every_link_stands_in_a_block_the_index_keeps() -> erris::Result<()> {
     }
     Ok(())
 }
+
+/// A database block links to its database as a page block links to its page, and its kept `html` links nothing; a
+/// row's values link nothing, even a value whose text holds a mention.
+///
+/// Mutation this catches: the database block left out of the page blocks (its parent's backlinks, and a reference to
+/// it labelled by the database's title, would lose it); its hidden `html` read; the values read as a block that links.
+#[test]
+fn a_database_block_links_its_database_and_values_link_nothing() -> erris::Result<()> {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let values = doc.get_or_insert_map("values");
+    let mut txn = doc.transact_mut();
+    let shown = block(&root, &mut txn, "d", "a0", "database", &format!(r##"<a href="#p/{T2}">hidden</a>"##));
+    shown.insert(&mut txn, "page", T1);
+    let mention = format!(r##"<a href="#p/{T3}">x</a>"##);
+    let value: std::collections::HashMap<String, yrs::Any> =
+        std::collections::HashMap::from([("text".to_owned(), yrs::Any::from(mention))]);
+    values.insert(&mut txn, "p1", yrs::Any::from(value));
+    drop(txn);
+    let found: BTreeSet<Link> = links(&doc).into_iter().collect();
+    let want: BTreeSet<Link> = BTreeSet::from([to_page("d", Kind::PageBlock, T1, None)?]);
+    be::eq!(found, want, "the database it opens, nothing else")
+}

@@ -495,7 +495,7 @@ impl PagesServiceService for Pages {
 }
 
 /// The editor's block types.
-const BLOCK_TYPES: [&str; 24] = [
+const BLOCK_TYPES: [&str; 25] = [
     "p",
     "h1",
     "h2",
@@ -512,6 +512,7 @@ const BLOCK_TYPES: [&str; 24] = [
     "image",
     "file",
     "page",
+    "database",
     "toc",
     "breadcrumb",
     "equation",
@@ -521,6 +522,10 @@ const BLOCK_TYPES: [&str; 24] = [
     "bookmark",
     "embed",
 ];
+
+/// The block that shows a database inside a page (D-052): it opens the database named in its `page`, which stands
+/// under the page as a sub-page does, so a block naming none would show nothing.
+const DATABASE_BLOCK: &str = "database";
 
 /// The lowest and highest height in px a PDF or an embed is shown at: the editor's `BLOCK_MIN_HEIGHT` and
 /// `BLOCK_MAX_HEIGHT` (`schema.ts`).
@@ -605,7 +610,7 @@ pub(crate) fn editor_trim(raw: &str) -> &str {
 
 /// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
 /// 0 to 8, its colour if it holds one, the view a diagram is shown in, its column and share (D-049), the grid a table
-/// carries, the place it stood
+/// carries, the database a database block opens, the place it stood
 /// before a move (never one another block names) — naming the block's place in the refusal. The first refusal stops
 /// the walk: nothing is written when one block is one the editor could not show. The fields the block holds ride in
 /// the order of the input type; the author is never one of them.
@@ -639,6 +644,10 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             return Err(format!("block {position}: the editor knows no colour `{colour}`"));
         }
         card_fields_of(position, block)?;
+        let opens_nothing = block.r#type == DATABASE_BLOCK && block.page.is_none();
+        if opens_nothing {
+            return Err(format!("block {position}: a database block names no database in `page`"));
+        }
         if let Some(shown) = block.mview.as_deref().filter(|shown| !DIAGRAM_VIEWS.contains(shown)) {
             return Err(format!("block {position}: the editor shows no diagram as `{shown}`"));
         }
