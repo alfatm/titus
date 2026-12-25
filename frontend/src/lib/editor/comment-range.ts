@@ -23,7 +23,7 @@ export interface StoredRange {
 type Unit = { ch: string; node: Text; at: number } | { chip: Element; key: string; label: string };
 
 /** What counts nothing: a line break, or the zero-width space the editor strips. */
-const NOTHING = /[\r\n​]/g;
+const NOTHING = /[\r\n\u200b]/g;
 
 /** A chip: a page or block mention, one unit whatever it shows. */
 function isChip(node: Node): node is Element {
@@ -44,7 +44,7 @@ function unitsOf(root: Node): Unit[] {
 				const data = child.data;
 				for (let i = 0; i < data.length; i++) {
 					const ch = data[i];
-					if (ch === '\r' || ch === '\n' || ch === '​') continue;
+					if (ch === '\r' || ch === '\n' || ch === '\u200b') continue;
 					out.push({ ch, node: child, at: i });
 				}
 			} else if (isChip(child)) {
