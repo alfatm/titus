@@ -1351,3 +1351,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/TableBlock.browser.test.ts › a peer's typing in a cell mid-composition waits for its end, and the composed word goes in whole: drop `cellTarget.delta`; drop the cell's `compositionstart` listener; let `verify` compare while composing.
 - frontend/src/lib/editor/text-sync.browser.test.ts › a code block holds a peer's change back while a composition is open, and keeps both after it: read the code's DOM as `innerHTML` in `writeBehind`; carry the code's text offsets as stored indexes.
 - frontend/src/lib/editor/assist.browser.test.ts › never lands between the two halves of an emoji: drop the surrogate-pair step from `caret.ts`'s `pointAt`.
+- frontend/src/lib/editor/PageEditor.browser.test.ts › a peer who formats the words being composed neither doubles nor moves the composed word: in `follow`, push -1 for every inserted character instead of asking `repeated`.
+- frontend/src/lib/editor/PageEditor.browser.test.ts › a character composed beside an entity a peer deleted is stored whole: drop `pieceAround` from `changed`.
+- frontend/src/lib/editor/model/caret-map.test.ts › a stretch rewritten in place: compare tags as text; read the stretch without the text around it; take an index at a piece's edge for inside it.

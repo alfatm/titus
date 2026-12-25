@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { applyDelta, htmlIndexOfTextOffset, mapIndex, textOffsetOfHtmlIndex } from './caret-map';
+import { applyDelta, htmlIndexOfTextOffset, mapIndex, pieceAround, repeated, textOffsetOfHtmlIndex } from './caret-map';
 
 describe('caret map round trips', () => {
 	for (const html of [
@@ -155,5 +155,33 @@ describe('a change as Yjs reports it', () => {
 		expect(mapIndex([{ retain: 2 }, { delete: 1 }], 2)).toBeUndefined();
 		expect(mapIndex([{ retain: 1 }, { delete: 1 }], 2)).toBeUndefined();
 		expect(mapIndex([{ retain: 3 }, { delete: 1 }], 2)).toBe(2);
+	});
+});
+
+describe('a stretch rewritten in place', () => {
+	const all = (html: string) => ({ html, from: 0, to: html.length });
+
+	it('keeps the words a tag was put around or taken from, and counts the tag as new', () => {
+		// Mutation caught: the tags compared as text (`<b>` against `b日` matches nothing, or the tag's own `b`), or the
+		// words after a changed one not found from the end.
+		expect(repeated(all('b日'), all('<b>b日</b>'))).toEqual([-1, -1, -1, 0, 1, -1, -1, -1, -1]);
+		expect(repeated(all('<b>ab</b>'), all('ab'))).toEqual([3, 4]);
+		expect(repeated(all('abc'), all('aXc'))).toEqual([0, -1, 2]);
+	});
+
+	it('reads a stretch cut inside a tag by the whole text', () => {
+		// `<b>x</b>` → `<i>x</i>` reaches the text as `b>x</b` → `i>x</i`.
+		// Mutation caught: the stretch read alone, where `b>` is two letters of text.
+		const was = { html: '<b>x</b>', from: 1, to: 7 };
+		expect(repeated(was, { html: '<i>x</i>', from: 1, to: 7 })).toEqual([-1, -1, 3, -1, -1, -1]);
+	});
+
+	it('finds the tag or entity an index stands inside', () => {
+		// Mutation caught: an index at a piece's own edge taken for inside it, or a bare `&` for an entity.
+		expect(pieceAround('x&lt;y', 2)).toEqual([1, 5]);
+		expect(pieceAround('x&lt;y', 1)).toEqual([1, 1]);
+		expect(pieceAround('x&lt;y', 5)).toEqual([5, 5]);
+		expect(pieceAround('a & b', 3)).toEqual([3, 3]);
+		expect(pieceAround('<b>x', 1)).toEqual([0, 3]);
 	});
 });

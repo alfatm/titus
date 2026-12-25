@@ -167,3 +167,62 @@ export function mapIndex(delta: TextDelta, at: number): number | undefined {
 	}
 	return now + (at - old);
 }
+
+/** The index after the piece of `html` that opens at `i`: a tag whole, an entity whole, else one UTF-16 unit. */
+function pieceEnd(html: string, i: number): number {
+	if (html[i] === '<') return tagEnd(html, i);
+	return html[i] === '&' && entityLengthAt(html, i) > 0 ? html.indexOf(';', i) + 1 : i + 1;
+}
+
+/** `at`, or the ends of the tag or the entity of `html` it stands inside: a cut at `at` would split that one. */
+export function pieceAround(html: string, at: number): [start: number, end: number] {
+	let i = 0;
+	while (i < at) {
+		const end = pieceEnd(html, i);
+		if (end > at) return [i, end];
+		i = end;
+	}
+	return [at, at];
+}
+
+/** A stretch `[from, to)` of a stored string. */
+interface Stretch {
+	html: string;
+	from: number;
+	to: number;
+}
+
+/** The text pieces (no tags) lying whole inside `of`, as `[start, end)`. */
+function textPieces(of: Stretch): Array<[number, number]> {
+	const out: Array<[number, number]> = [];
+	for (let i = 0; i < of.to; ) {
+		const end = pieceEnd(of.html, i);
+		if (i >= of.from && end <= of.to && of.html[i] !== '<') out.push([i, end]);
+		i = end;
+	}
+	return out;
+}
+
+/**
+ * For each index of the stretch `now`, the index of `was.html` whose character it repeats, or -1. A change that wraps
+ * words in a tag, or takes one off, reaches the text as "these characters deleted, those put in": read so, the words
+ * would seem gone. The two stretches' text is compared without its tags, from both ends.
+ */
+export function repeated(was: Stretch, now: Stretch): number[] {
+	const out = new Array<number>(now.to - now.from).fill(-1);
+	const a = textPieces(was);
+	const b = textPieces(now);
+	const same = (i: number, j: number): boolean =>
+		was.html.slice(a[i][0], a[i][1]) === now.html.slice(b[j][0], b[j][1]);
+	const keep = (i: number, j: number): void => {
+		for (let k = 0; k < b[j][1] - b[j][0]; k++) out[b[j][0] + k - now.from] = a[i][0] + k;
+	};
+	const shorter = Math.min(a.length, b.length);
+	let head = 0;
+	while (head < shorter && same(head, head)) {
+		keep(head, head);
+		head++;
+	}
+	for (let k = 1; k <= shorter - head && same(a.length - k, b.length - k); k++) keep(a.length - k, b.length - k);
+	return out;
+}

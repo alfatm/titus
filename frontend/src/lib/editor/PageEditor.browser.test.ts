@@ -688,6 +688,40 @@ describe('the DOM shows what the model stored', () => {
 		peerDoc.destroy();
 	});
 
+	it('a peer who formats the words being composed neither doubles nor moves the composed word', async () => {
+		// Mutation caught: the words a format rewrites with their tags read as deleted and typed anew by the peer (the
+		// composed word is put back a second time, after the bold), or the place before the first composed letter lost
+		// (the word jumps to the line's start).
+		const over = await composing('hello world', 3);
+		await over.step('hel日lo world', 4);
+		await over.peerEdit((peer) => peer.setText(over.id, '<b>hel日lo</b> world'));
+		await over.step('hel日本lo world', 5);
+		await over.end();
+		expect(over.ed.model.block(over.id)?.html).toBe('<b>hel日本lo</b> world');
+		expect(caretOffset(over.el)).toBe(5);
+		over.peerDoc.destroy();
+
+		const first = await composing('hello world', 5);
+		await first.peerEdit((peer) => peer.setText(first.id, '<b>hello world</b>'));
+		await first.step('hello日本 world', 7);
+		await first.end();
+		expect(first.ed.model.block(first.id)?.html).toBe('<b>hello日本 world</b>');
+		expect(caretOffset(first.el)).toBe(7);
+		first.peerDoc.destroy();
+	});
+
+	it('a character composed beside an entity a peer deleted is stored whole', async () => {
+		// Mutation caught: the member's edit found by comparing the stored HTML letter by letter, which starts it inside
+		// `&lt;` (`xamp;&y` would show).
+		const { ed, id, el, peerDoc, peerEdit, step, end } = await composing('x&lt;y', 1);
+		await peerEdit((peer) => peer.setText(id, 'xy'));
+		await step('x&<y', 2);
+		await end();
+		expect(ed.model.block(id)?.html).toBe('x&amp;y');
+		expect(el.textContent).toBe('x&y');
+		peerDoc.destroy();
+	});
+
 	it('a peer who deletes the block mid-composition breaks nothing: the composed word goes with it', async () => {
 		// Mutation caught: the composition’s last read writing into a block that is gone (it would come back), or
 		// throwing on the missing text.

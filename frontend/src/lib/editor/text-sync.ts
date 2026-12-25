@@ -17,7 +17,7 @@ import { paintMarks, paintedMarksHtml } from './comment-paint';
 import { decorateMentions, decoratedMentionsHtml } from './mention-chip';
 import type { BlockLookup } from './mention-chip';
 import type { PageModel } from './model/page';
-import { applyDelta, htmlIndexOfTextOffset, mapIndex, textOffsetOfHtmlIndex } from './model/caret-map';
+import { applyDelta, htmlIndexOfTextOffset, mapIndex, pieceAround, repeated, textOffsetOfHtmlIndex } from './model/caret-map';
 import type { TextDelta } from './model/caret-map';
 import { htmlToText, sanitizeInline, textToHtml } from './model/sanitize';
 import { CAPTIONED, TEXT_TYPES } from './model/schema';
@@ -85,7 +85,8 @@ function offsetAt(stored: string, index: number, code: boolean): number {
 	return code ? htmlToText(stored.slice(0, index)).length : textOffsetOfHtmlIndex(stored, index);
 }
 
-/** The one span in which `a` and `b` differ: `a`'s `[from, to)` became `text`. Never splits a surrogate pair. */
+/** The one span in which `a` and `b` differ: `a`'s `[from, to)` became `text`. Never splits a surrogate pair,
+ * a tag or an entity. */
 interface Span {
 	from: number;
 	to: number;
@@ -93,13 +94,20 @@ interface Span {
 }
 
 function changed(a: string, b: string): Span {
+	if (a === b) return { from: a.length, to: a.length, text: '' };
 	const shorter = Math.min(a.length, b.length);
 	let from = 0;
 	while (from < shorter && a[from] === b[from]) from++;
+	from = Math.min(pieceAround(a, from)[0], pieceAround(b, from)[0]);
+	if (from > 0 && isHigh(a.charCodeAt(from - 1))) from--;
 	let tail = 0;
 	while (tail < shorter - from && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-	if (from > 0 && isHigh(a.charCodeAt(from - 1))) from--;
 	if (tail > 0 && isLow(a.charCodeAt(a.length - tail))) tail--;
+	// a tail that starts inside a tag or an entity of either text gives that one up whole
+	for (let was = -1; was !== tail; ) {
+		was = tail;
+		for (const html of [a, b]) tail = html.length - pieceAround(html, html.length - tail)[1];
+	}
 	return { from, to: a.length - tail, text: b.slice(from, b.length - tail) };
 }
 
@@ -115,16 +123,33 @@ interface Behind {
 	from: number[];
 }
 
-/** `b` moved on by a change made elsewhere; false when `delta` does not turn `b.now` into `now`. */
+/** `b` moved on by a change made elsewhere; false when `delta` does not turn `b.now` into `now`. Characters deleted and
+ * put in again at one place (a format, an undo: the words rewritten with their tags) are the same characters
+ * (`repeated`), so a word being composed there stays where it is and is not taken for deleted. */
 function follow(b: Behind, delta: TextDelta, now: string): boolean {
 	if (applyDelta(b.now, delta) !== now) return false;
 	const from: number[] = [];
 	let at = 0;
-	for (const op of delta) {
-		const inserted = typeof op.insert === 'string' ? op.insert.length : 0;
-		for (let k = 0; k < inserted; k++) from.push(-1);
-		for (let k = 0; k < (op.retain ?? 0); k++) from.push(b.from[at + k]);
-		at += op.retain ?? op.delete ?? 0;
+	for (let i = 0; i < delta.length; ) {
+		const kept = delta[i].retain;
+		if (kept !== undefined) {
+			for (let k = 0; k < kept; k++) from.push(b.from[at + k]);
+			at += kept;
+			i++;
+			continue;
+		}
+		let gone = 0;
+		let put = 0;
+		for (; i < delta.length && delta[i].retain === undefined; i++) {
+			const text = delta[i].insert;
+			gone += delta[i].delete ?? 0;
+			put += typeof text === 'string' ? text.length : 0;
+		}
+		const was = { html: b.now, from: at, to: at + gone };
+		for (const old of repeated(was, { html: now, from: from.length, to: from.length + put })) {
+			from.push(old < 0 ? -1 : b.from[old]);
+		}
+		at += gone;
 	}
 	for (; at < b.from.length; at++) from.push(b.from[at]);
 	b.now = now;
@@ -454,6 +479,10 @@ export class TextSync {
 	 * read-only preview). */
 	fill(node: HTMLElement, before?: string): void {
 		this.compared = before !== undefined;
+		// a composition open in the editable this one replaces went with it, whether or not the browser said so
+		this.composing = false;
+		this.behind = null;
+		this.composed = null;
 		const v = this.target.shown();
 		if (v === undefined) return;
 		this.draw(node, v);
