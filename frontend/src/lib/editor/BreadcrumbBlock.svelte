@@ -3,9 +3,9 @@
 	ancestors root down, then the page itself, `/` between them. The block stores only its type; the path is read
 	when it is drawn: the ancestors from the tree query's answer (`trail`, which a fresh answer redraws, so a parent
 	renamed or moved by anyone shows with it), the page's own crumb from its document, so its title shows as it is
-	typed. While there is no tree answer, for a top-level page, a page in the trash and an editor with no `ops` (a
-	version of the history), the page's own crumb stands alone; there is no *Loading…*. Moved to another page, the
-	block shows that page's path.
+	typed. While there is no tree answer, for a top-level page and for a page in the trash, the page's own crumb stands
+	alone; there is no *Loading…*. In a version of the history the ancestors are today's, the page's own crumb that
+	version's. Moved to another page, the block shows that page's path.
 
 	An ancestor is a link: a plain click is SvelteKit's navigation to it, a chord or a middle click the browser's.
 	The page itself is plain text marked `aria-current="page"`. Each crumb is cut at 240px with its full title in its

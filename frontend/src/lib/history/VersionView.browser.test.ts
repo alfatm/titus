@@ -4,13 +4,15 @@
  * `HistoryApi` whose `get` is a `vi.fn`; real timers, with `vi.waitFor` and `expect.poll` watching
  * them. Each test names the mutation it catches.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { mount, unmount } from 'svelte';
 
 import '../../app.css';
-import type { PageVersionDocument } from '#lib/api/generated';
+import { api } from '#lib/api';
+import type { Page, PageVersionDocument } from '#lib/api/generated';
+import { queryClient } from '#lib/api/query-client';
 import { PageModel } from '#lib/editor/model/page';
 import * as m from '#lib/paraglide/messages.js';
 import type { HistoryApi } from './history';
@@ -192,6 +194,74 @@ describe('the version view', () => {
 		await expect.poll(() => container?.querySelector('[data-hist-legend]')).not.toBeNull();
 		expect(container?.querySelectorAll('.blk.d-add')).toHaveLength(1);
 		expect(get).toHaveBeenCalledTimes(2);
+	});
+
+	describe('what other pages are called', () => {
+		const treeKey = api.pagesservice.tree.queryKey();
+		const treePage = (id: string, title: string, parent: string | null = null): Page => ({
+			id, parent_id: parent, position: id, title, icon: null,
+			created_by: { id: 'm1', name: 'Ada' }, edited_by: { id: 'm1', name: 'Ada' },
+			created_at: '2026-12-17T08:00:00.000Z', edited_at: '2026-12-17T08:00:00.000Z'
+		});
+		const setTree = (planTitle: string): void => {
+			queryClient.setQueryData(treeKey, [treePage('top', 'Top'), treePage('p1', 'Now', 'top'), treePage('plan', planTitle)]);
+		};
+		const chip = '<a href="#p/plan" data-page="plan">Old plan</a>';
+
+		beforeEach(() => {
+			setTree('Plan');
+			queryClient.setQueryData(api.membersservice.list.queryKey(), []);
+		});
+		afterEach(() => {
+			queryClient.removeQueries({ queryKey: treeKey });
+			queryClient.removeQueries({ queryKey: api.membersservice.list.queryKey() });
+		});
+
+		it('a page row, a chip and a breadcrumb show what the tree says now', async () => {
+			// Catches: the version's editor given no `ops` (*Loading…* for good, the page alone in the breadcrumb); a cell's
+			// chip not repainted in a read-only page.
+			const doc = new Y.Doc();
+			const model = new PageModel(doc);
+			model.setTitle('Then');
+			model.insert({}, [
+				{ type: 'page', indent: 0, page: 'plan' },
+				{ type: 'breadcrumb', indent: 0 },
+				{ type: 'p', indent: 0, html: chip },
+				{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: chip }] }] } }
+			]);
+			const update = encodeDoc(doc);
+			doc.destroy();
+			openView(vi.fn().mockResolvedValue({ seq: 7, update }));
+			await expect.poll(() => container?.querySelector('.plink .label')?.textContent).toBe('Plan');
+			const crumbs = [...(container?.querySelectorAll('.bcrumb .ct') ?? [])].map((one) => one.textContent);
+			expect(crumbs).toEqual(['Top', 'Then']);
+			const chips = (): (string | null)[] =>
+				[...(container?.querySelectorAll('a.mention') ?? [])].map((one) => one.textContent);
+			expect(chips()).toEqual(['Plan', 'Plan']);
+			setTree('Plan B');
+			await expect.poll(chips).toEqual(['Plan B', 'Plan B']);
+		});
+
+		it('a page renamed since is no change of a compared text', async () => {
+			// Catches: a chip in a compared text painted with today's title, which then reads as typed by this version;
+			// the marks wiped by a fresh tree answer.
+			const doc = new Y.Doc();
+			const model = new PageModel(doc);
+			const [first = ''] = model.insert({}, [{ type: 'p', indent: 0, html: `See ${chip}` }]);
+			const base = encodeDoc(doc);
+			model.setText(first, `See ${chip} today`);
+			const own = encodeDoc(doc);
+			doc.destroy();
+			openView(vi.fn(async (input: { id: string; seq: number }) => ({ seq: input.seq, update: input.seq === 7 ? own : base })), 7, 6);
+			const text = (): string | undefined => container?.querySelector('.blk .txt')?.innerHTML;
+			await expect.poll(() => container?.querySelector('ins.d-ins')?.textContent).toBe(' today');
+			expect(container?.querySelectorAll('del.d-del')).toHaveLength(0);
+			expect(container?.querySelector('a.mention')?.textContent).toBe('Old plan');
+			const drawn = text();
+			setTree('Plan B');
+			await wait(50);
+			expect(text()).toBe(drawn);
+		});
 	});
 
 	it('reads the first version alone and an equal base unmarked, and aborts both reads on leaving', async () => {

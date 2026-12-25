@@ -190,9 +190,18 @@ export function tableCell(
 		openTexts: () => host.nav.comments?.openTexts()
 	});
 	sync.fill(node, host.readonly ? params.before : undefined);
-	// a thread resolved or reopened lights its words or puts them out, in a read-only page too (the trash)
+	// A thread resolved or reopened lights its words or puts them out, and a fresh answer changes what the chips show,
+	// in a read-only page too (the trash).
+	const ops = host.nav.ops;
+	const stopPages = ops?.watchPages(() => sync.paint(node));
+	const stopBlocks = ops?.watchBlocks?.(() => sync.paint(node));
 	const stopTexts = host.nav.comments?.watchTexts(() => sync.paint(node));
-	if (host.readonly) return { destroy: () => stopTexts?.() };
+	const stopPaint = (): void => {
+		stopPages?.();
+		stopBlocks?.();
+		stopTexts?.();
+	};
+	if (host.readonly) return { destroy: stopPaint };
 	host.cells.set(node, sync);
 	const onBeforeInput = (event: Event): void => sync.beforeInput(node, event as InputEvent);
 	const onInput = (event: Event): void => {
@@ -221,9 +230,6 @@ export function tableCell(
 	node.addEventListener('compositionend', onCompositionEnd);
 	node.addEventListener('keydown', onKeydown);
 	node.addEventListener('paste', onPaste);
-	const ops = host.nav.ops;
-	const stopPages = ops === null ? undefined : ops.watchPages(() => sync.paint(node));
-	const stopBlocks = ops?.watchBlocks?.(() => sync.paint(node));
 	return {
 		destroy: () => {
 			host.cells.delete(node);
@@ -232,9 +238,7 @@ export function tableCell(
 			node.removeEventListener('compositionend', onCompositionEnd);
 			node.removeEventListener('keydown', onKeydown);
 			node.removeEventListener('paste', onPaste);
-			stopPages?.();
-			stopBlocks?.();
-			stopTexts?.();
+			stopPaint();
 			const key = cellKey(host.id, row, col);
 			closeEmojiIn(key);
 			closeMentionIn(key);

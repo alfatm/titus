@@ -7,6 +7,7 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 
+	import { livePageOps } from '#lib/collab/page-ops';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import type { PageModel } from '#lib/editor/model/page';
 	import { PageUndo } from '#lib/editor/model/undo';
@@ -17,6 +18,11 @@
 	import { versionModel } from './version-doc';
 
 	let { id, seq, base, api }: { id: string; seq: number; base: number | null; api: HistoryApi } = $props();
+
+	// What the page rows, the chips and a breadcrumb read: today's tree and members. The view shows one page for its life,
+	// and a read-only editor calls none of its writes.
+	// svelte-ignore state_referenced_locally
+	const ops = livePageOps(id);
 
 	/** How long a selection must stay before its version is fetched. */
 	const SETTLE_MS = 150;
@@ -136,7 +142,7 @@
 			{/if}
 		</div>
 		{#key shown}
-			<PageEditor model={shown.model} undo={shown.undo} pageId={id} readonly marks={shown.compared?.marks} titleDiff={shown.compared?.title} before={shown.compared?.before} tables={shown.compared?.tables} />
+			<PageEditor model={shown.model} undo={shown.undo} pageId={id} {ops} readonly marks={shown.compared?.marks} titleDiff={shown.compared?.title} before={shown.compared?.before} tables={shown.compared?.tables} />
 		{/key}
 	{/if}
 </div>
