@@ -183,6 +183,8 @@ pub async fn read_through(pool: &PgPool, member: UserId, through: Uuid) -> erris
 ///
 /// An entry already standing as a reply turns into a mention, unread again at this moment, when `named` holds its
 /// member: an edit that adds a name tells that member, once. Any other entry already standing is left as it is.
+/// The entry told again takes a new id: a *Mark all as read* sent from a list that showed it as it was then names no
+/// entry and reads nothing, instead of reading up to a moment that list never showed.
 pub(crate) async fn tell(
     conn: &mut PgConnection,
     by: UserId,
@@ -202,7 +204,7 @@ pub(crate) async fn tell(
            AND (u.id = ANY($2) OR EXISTS (
                SELECT 1 FROM comments c WHERE c.thread_id = $4 AND c.author = u.id AND c.deleted_at IS NULL))
          ON CONFLICT (comment_id, user_id) DO UPDATE
-             SET mention = true, created_at = EXCLUDED.created_at, read_at = NULL
+             SET id = EXCLUDED.id, mention = true, created_at = EXCLUDED.created_at, read_at = NULL
              WHERE EXCLUDED.mention AND NOT inbox.mention",
     )
     .bind(comment.0)

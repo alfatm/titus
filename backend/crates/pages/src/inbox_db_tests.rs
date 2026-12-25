@@ -136,10 +136,12 @@ async fn a_name_tells_the_member_once() -> erris::Result<()> {
 
 /// Ann's comment edited to name Cid tells Cid at the edit's moment, not the comment's. Cid reads it; the same text
 /// again, and an edit that keeps the name, or drops it and puts it back, tell him nothing more. Ann, told of Ben's
-/// reply and having read it, is told again, as named and unread, when Ben's edit adds her name.
+/// reply and having read it, is told again, as named and unread, when Ben's edit adds her name; her *Mark all as read*
+/// from the list she had before it reads nothing.
 ///
-/// Mutation this catches: `DO NOTHING` on the conflict (Ann would stay read, a reply); every edit telling all its
-/// names (Cid unread again after the edit that keeps his name); the comment's moment for the entry's.
+/// Mutation this catches: `DO NOTHING` on the conflict (Ann would stay read, a reply); the conflict updating whatever
+/// stands (Cid unread again after the edit that puts his name back); the comment's moment for the entry's; the entry
+/// told again keeping its id (the old list's *Mark all as read* would read the new mention).
 #[tokio::test]
 #[ignore = "database"]
 async fn an_edit_tells_only_those_it_adds() -> erris::Result<()> {
@@ -175,16 +177,19 @@ async fn an_edit_tells_only_those_it_adds() -> erris::Result<()> {
     be::ok!(comments::set_body(pool, ann, first, &named).await, "and one putting it back")?;
     be::eq!(told(pool, cid).await?, vec![(first, true, true)], "Cid stays read")?;
 
+    let before = entry_of(pool, ann, reply).await?;
     be::ok!(comments::set_body(pool, ben, reply, &format!("ok {}", at(ann))).await, "Ben names Ann")?;
     be::eq!(told(pool, ann).await?, vec![(reply, true, false)], "Ann is told again, named, unread")?;
+    let stale = be::ok!(inbox::read_through(pool, ann, before.id).await, "Ann marks the list she had")?;
+    be::eq!(stale.unread, 1, "the mention that list never showed stays unread")?;
     Ok(())
 }
 
 /// Two of Ben's replies tell Ann; Ben deletes one: it is gone from her rows and her number. A reply on a page under a
-/// parent sent to the trash is gone too; the restore brings it back, still unread.
+/// parent sent to the trash is gone too; the restore brings it back, still unread. Both read, the same holds.
 ///
 /// Mutation this catches: the number counted apart from the rows, without their joins (it would stay 2, then 3);
-/// `visible` left out (the trashed page's entry would be shown).
+/// `visible` or the deleted comment's check left out of either arm (its entry would be shown).
 #[tokio::test]
 #[ignore = "database"]
 async fn a_deleted_comment_and_a_trashed_page_are_neither_shown_nor_counted() -> erris::Result<()> {
@@ -214,6 +219,14 @@ async fn a_deleted_comment_and_a_trashed_page_are_neither_shown_nor_counted() ->
     be::ok!(pages::restore(pool, parent).await, "the parent comes back")?;
     be::eq!(be::ok!(inbox::list(pool, ann).await, "the Inbox")?.unread, 2, "counted again")?;
     be::eq!(told(pool, ann).await?, vec![(below, false, false), (kept, false, false)], "shown again, unread")?;
+
+    be::ok!(inbox::read_thread(pool, ann, thread.id).await, "Ann reads the first thread")?;
+    be::ok!(inbox::read_thread(pool, ann, under.id).await, "and the one below")?;
+    be::eq!(told(pool, ann).await?, vec![(below, false, true), (kept, false, true)], "both read")?;
+    be::ok!(pages::trash(pool, parent, ben).await, "the parent goes to the trash again")?;
+    be::eq!(told(pool, ann).await?, vec![(kept, false, true)], "a read entry of a trashed page is not shown")?;
+    be::ok!(comments::delete(pool, ben, kept).await, "Ben deletes the other reply")?;
+    be::eq!(told(pool, ann).await?, Vec::new(), "nor one of a deleted comment")?;
     Ok(())
 }
 
@@ -253,7 +266,8 @@ async fn answering_reads_the_thread_and_no_other() -> erris::Result<()> {
 }
 
 /// Ben replies three times to Ann: Ann reading through her entry of the second reads the first two, the third stays
-/// unread. Before that, Ben names Ann's entry of the third, which is not his: nothing of his or hers is read.
+/// unread. Before that, Ben names Ann's entry of the third, which is not his: nothing of his or hers is read. Ann
+/// reading through the third leaves Ben's older entry unread.
 ///
 /// Mutation this catches: `now()` (or the newest entry) for the bound (the third would be read); the bound read from
 /// another member's row, or the update not kept to the member (Ben's call would read his entry or Ann's).
@@ -287,6 +301,8 @@ async fn read_through_reads_up_to_the_entry_and_a_strangers_reads_nothing() -> e
         vec![(r3, false, false), (r2, false, true), (r1, false, true)],
         "the third unread, the first two read"
     )?;
+    be::ok!(inbox::read_through(pool, ann, newest.id).await, "Ann reads through the third")?;
+    be::eq!(told(pool, ben).await?, vec![(a, false, false)], "Ben's older entry is his own")?;
     Ok(())
 }
 

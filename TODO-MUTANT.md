@@ -980,8 +980,8 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/model/src/comment.rs › an_excerpt_never_cuts_a_mention: count bytes for characters in `excerpt`, or push the part of a mention that fits.
 - backend/crates/pages/src/inbox_db_tests.rs › a_reply_tells_those_who_wrote_in_the_thread: drop `u.id <> $3` from `tell`, or `c.deleted_at IS NULL` from its `EXISTS`.
 - backend/crates/pages/src/inbox_db_tests.rs › a_name_tells_the_member_once: tell a reply and a name as two rows; check the named ids against `users` by a foreign key; drop `u.id <> $3`.
-- backend/crates/pages/src/inbox_db_tests.rs › an_edit_tells_only_those_it_adds: `ON CONFLICT DO NOTHING` in `tell`; `set_body` telling every name of the new text; keep the old `created_at` on the conflict.
-- backend/crates/pages/src/inbox_db_tests.rs › a_deleted_comment_and_a_trashed_page_are_neither_shown_nor_counted: count the unread in a statement of its own without the joins; drop the join to `visible`.
+- backend/crates/pages/src/inbox_db_tests.rs › an_edit_tells_only_those_it_adds: `ON CONFLICT DO NOTHING` in `tell`; drop `AND NOT inbox.mention` from it; drop `id = EXCLUDED.id` from it.
+- backend/crates/pages/src/inbox_db_tests.rs › a_deleted_comment_and_a_trashed_page_are_neither_shown_nor_counted: count the unread in a statement of its own without the joins; drop the join to `visible`, or `c.deleted_at IS NULL`, from either arm of `list`.
 - backend/crates/pages/src/inbox_db_tests.rs › answering_reads_the_thread_and_no_other: drop `i.user_id = $1` or `c.thread_id = $2` from `mark_thread`; drop the `mark_thread` call from `reply`.
 - backend/crates/pages/src/inbox_db_tests.rs › read_through_reads_up_to_the_entry_and_a_strangers_reads_nothing: bound by `now()`; drop `b.user_id = $1` from the bound or `i.user_id = $1` from the update.
 - backend/crates/pages/src/inbox_db_tests.rs › the_unread_stand_first_and_all_are_counted: apply the limit before the count; order the read arm first; drop `created_at DESC`.
