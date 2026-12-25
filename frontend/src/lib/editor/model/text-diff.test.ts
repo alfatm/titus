@@ -142,3 +142,45 @@ describe('applyStringDiff next to an embed', () => {
 		expect(text.toDelta().some((op: { insert: unknown }) => typeof op.insert !== 'string')).toBe(true);
 	});
 });
+
+describe('applyStringDiff over a date (D-044)', () => {
+	const date = (d: string): string => `<span data-date="${d}">${d.replace('T', ' ')}</span>`;
+
+	it('writes a changed date as its old span out whole and the new one in whole', () => {
+		// Mutation caught: the widening dropped (only the differing digits of the attribute and the text written).
+		const doc = new Y.Doc();
+		const ytext = starting(doc, 'html', `a ${date('2026-12-26')} b`);
+		let delta: unknown[] = [];
+		ytext.observe((event) => (delta = event.delta));
+		doc.transact(() => applyStringDiff(ytext, `a ${date('2026-12-27')} b`));
+		expect(ytext.toString()).toBe(`a ${date('2026-12-27')} b`);
+		expect(delta).toEqual([{ retain: 2 }, { delete: date('2026-12-26').length }, { insert: date('2026-12-27') }]);
+	});
+
+	it('two members changing one date at once leave two whole dates and the text around them', () => {
+		// Mutation caught: the widening dropped (the two digit edits mix into `2026-12-278`, no date at all), or widened
+		// past the span (the text typed beside it by a third edit lost).
+		const one = new Y.Doc();
+		const two = new Y.Doc();
+		const a = starting(one, 'html', `x ${date('2026-12-26')} y`);
+		Y.applyUpdate(two, Y.encodeStateAsUpdate(one));
+		const b = two.getText('html');
+		one.transact(() => applyStringDiff(a, `x ${date('2026-12-27')} y!`));
+		two.transact(() => applyStringDiff(b, `x ${date('2026-12-28T09:00')} y`));
+		Y.applyUpdate(two, Y.encodeStateAsUpdate(one, Y.encodeStateVector(two)));
+		Y.applyUpdate(one, Y.encodeStateAsUpdate(two, Y.encodeStateVector(one)));
+		expect(a.toString()).toBe(b.toString());
+		const merged = a.toString();
+		expect([`x ${date('2026-12-27')}${date('2026-12-28T09:00')} y!`, `x ${date('2026-12-28T09:00')}${date('2026-12-27')} y!`]).toContain(merged);
+	});
+
+	it('leaves a date alone when the change stops right before or starts right after it', () => {
+		// Mutation caught: a span touched at its edge read as inside it (a keystroke beside a date rewriting the date).
+		const doc = new Y.Doc();
+		const ytext = starting(doc, 'html', `a${date('2026-12-26')}b`);
+		let delta: unknown[] = [];
+		ytext.observe((event) => (delta = event.delta));
+		doc.transact(() => applyStringDiff(ytext, `a${date('2026-12-26')}bc`));
+		expect(delta).toEqual([{ retain: `a${date('2026-12-26')}b`.length }, { insert: 'c' }]);
+	});
+});

@@ -19,7 +19,7 @@
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
 // the colour rows (`color.ts`), the block actions, the media rows (picture, video, audio, file, PDF, web bookmark,
 // embed), the page rows (sub-page and page link), the table (D-031), the table of contents, the breadcrumb, an equation
-// block and an equation inside the text are in. The rows left out come from the lanes that bring them: columns,
+// block, an equation inside the text and a date inside it (D-044) are in. The rows left out come from the lanes that bring them: columns,
 // templates, button, synced block and the databases wait for after the first version.
 
 import { Bookmark, FilePlus, FileSymlink, FileText, Globe, Image, Music, Paperclip, Repeat, Video } from '@lucide/svelte';
@@ -35,7 +35,7 @@ import { planDelete, planDuplicate, runPlan } from './block-actions';
 import { ACTION_WORDS, actionItem, currentKind, turnRows } from './block-menu';
 import { caretOffset } from './caret';
 import { colorSection } from './color';
-import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
+import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, DATE_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
 import { ACCEPT } from './media/files';
@@ -45,7 +45,10 @@ import { pickFile } from './media/pick';
 import { uploadAsset } from './media/upload';
 import { uploads } from './media/uploads.svelte';
 import type { UploadCtx } from './media/uploads.svelte';
-import { openFresh, openTexBlock } from './math-chip';
+import { chipAt, openFresh, openTexBlock } from './math-chip';
+import { DATE_SEL, openDateChip } from './date-chip';
+import { localDay } from './date-words';
+import { dateText } from './model/date';
 import { openPageLink, subPageAt } from './page-block';
 import { cellKey } from './table-cell';
 
@@ -283,7 +286,7 @@ function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSec
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
 		{
 			title: m.slash_section_advanced(),
-			rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM, BREADCRUMB_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM].map(row)
+			rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM, BREADCRUMB_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, DATE_ITEM].map(row)
 		}
 	];
 }
@@ -389,6 +392,24 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 		});
 		nav.focus(id, state.start);
 		openFresh(state.assist, state.start);
+		return;
+	}
+	if (kind === 'date') {
+		// the `/query` goes and today's date and one space stand in its place, one step; then its popover opens (D-044)
+		const date = localDay(new Date());
+		undo.structural({ caret: { id, offset: end } }, () => {
+			const cut = rangeOf(el, state.start, end);
+			cut.deleteContents();
+			const span = document.createElement('span');
+			span.setAttribute('data-date', date);
+			span.textContent = dateText(date);
+			cut.insertNode(document.createTextNode(' '));
+			cut.insertNode(span);
+			model.setText(id, el.innerHTML);
+		});
+		nav.focus(id, state.start + dateText(date).length + 1);
+		const chip = chipAt(el, state.start, DATE_SEL);
+		if (chip !== null) openDateChip(state.assist, chip);
 		return;
 	}
 	let focusId = '';

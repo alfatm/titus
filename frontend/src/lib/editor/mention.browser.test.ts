@@ -201,7 +201,7 @@ describe('page mentions', () => {
 		expect(h.txt(h.a).textContent).toBe('mail@');
 		await user.keyboard('{Home}@');
 		await opened();
-		expect(rowLabels()).toEqual(['Plan']); // the empty query lists the tree
+		expect(rowLabels()).toEqual(['Today', 'Tomorrow', 'Yesterday', 'Plan']); // the empty query: the days, then the tree
 	});
 
 	it('@ with three inputs in a row finding no page closes the menu', async () => {
@@ -501,7 +501,7 @@ describe('page mentions', () => {
 		await focusAt(user, h.txt(h.a), (h.txt(h.a).textContent ?? '').length);
 		await user.keyboard('@');
 		await opened();
-		await expect.poll(rowLabels).toEqual(['nameless@x.y', Q]);
+		await expect.poll(rowLabels).toEqual(['nameless@x.y', Q, 'Today', 'Tomorrow', 'Yesterday']);
 		await user.keyboard('{Enter}');
 		await closedMenu();
 		await expect.poll(chips).toEqual([`@${Q}`, '@nameless@x.y']);
@@ -607,5 +607,91 @@ describe('page mentions', () => {
 		await tick();
 		expect(menuBox()).toBeNull();
 		expect(ed.txt(a).textContent).toBe('[[pla');
+	});
+});
+
+describe('dates after an @ (D-044)', () => {
+	const P = '33333333-3333-4333-8333-333333333333';
+	let host: ReturnType<typeof mount> | null = null;
+	beforeEach(() => {
+		host = mount(MenuHost, { target: document.body });
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 11, 25, 12, 0)); // a Friday, at noon
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		closeMenu();
+		if (host !== null) void unmount(host);
+		host = null;
+	});
+
+	it('@ alone lists the people, then Today, Tomorrow and Yesterday, then the pages', async () => {
+		// Mutation caught: the dates before the people or after the pages on an empty query; a day missing or out of order;
+		// the dates section's heading left out; the full date not given as the row's hint.
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Plan', icon: null, path: '' }];
+		const people: MentionPerson[] = [{ id: P, name: 'Ann', email: null }];
+		const { ops } = mentionOps(
+			() => pages,
+			() => people
+		);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Ann', 'Today', 'Tomorrow', 'Yesterday', 'Plan']);
+		expect(menuBox()?.textContent).toContain(m.mention_dates());
+		expect(menuBox()?.textContent).toContain('December 26, 2026');
+	});
+
+	it('@tom lists Tomorrow first; Enter puts the date and a space in, and one Ctrl+Z takes them both back', async () => {
+		// Mutation caught: a date being typed listed after the pages; the date written other than its stored form (the
+		// words of a language, or no `data-date`); the space after it left out; the pick taking more than one step.
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Tomato', icon: null, path: '' }];
+		const { ops } = mentionOps(() => pages);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@tom');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Tomorrow', 'Tomato']);
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe('<span data-date="2026-12-26">2026-12-26</span> ');
+		await expect.poll(caretState).toEqual([h.a, 11]); // after the space
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe('@tom');
+	});
+
+	it('a date half typed holds a disabled row that keeps the menu open, until the date reads whole', async () => {
+		// Mutation caught: a half typed date counted as a miss (the menu closing on its third letter); the waiting row
+		// pickable; a date with its time not read.
+		const { ops } = mentionOps(() => []);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@dec 3');
+		await opened();
+		await user.keyboard('1 at 3p');
+		await expect.poll(rowLabels).toEqual([m.date_typing()]);
+		expect(menuBox()?.querySelector('[aria-disabled="true"], [data-disabled]')).not.toBeNull();
+		await user.keyboard('m');
+		await expect.poll(() => rowLabels().map((one) => one.replace(/\s/gu, ' '))).toEqual(['December 31 3:00 PM']);
+		await user.keyboard('{Enter}');
+		await expect
+			.poll(() => h.model.block(h.a)?.html)
+			.toBe('<span data-date="2026-12-31T15:00">2026-12-31 15:00</span> ');
+	});
+
+	it('[[ lists no dates', async () => {
+		// Mutation caught: the dates listed for `[[` too.
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Plan', icon: null, path: '' }];
+		const { ops } = mentionOps(() => pages);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('{[}{[}');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Plan']);
+		expect(menuBox()?.textContent).not.toContain(m.mention_dates());
 	});
 });

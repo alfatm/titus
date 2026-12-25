@@ -850,3 +850,46 @@ site. A link becomes one of two blocks, each holding its address and the caption
 - The server checking that a site allows framing: another request to every embedded site, and an answer that can
   change after it is read.
 - A pasted address becoming a bookmark at once (Notion's way): a member pasting a link into a sentence wants a link.
+
+## D-044. A date is a wall clock's words, the same for everyone (2026-12-25)
+
+**Problem:** members write dates into sentences ("call back on Friday at 15:00") and want them read right by everyone,
+whatever language the app speaks to them and whatever their time zone, today and next month; a date also carries the
+reminders the server tells (D-045), so it has to be read exactly by a machine.
+
+**Decision:** Derived (the editor behaves as offidia's). A date inside text is one unit, like an equation (D-040): a
+marked span holding the day, and the time if any, as a wall clock says them, with no time zone. Its stored text is
+that date in one fixed form, `2026-12-26` or `2026-12-26 15:00`; the editor draws it in the reader's words.
+
+| What the member does | What happens |
+|---|---|
+| Types `@` | after the people, *Today*, *Tomorrow* and *Yesterday*, each with its full date; then the pages |
+| Types `@` and a date: `tomorrow`, `завтра`, `fri`, `пт`, `25.12`, `25 дек`, `Dec 25`, `12/25`, `2026-12-25`, followed or not by `15:00`, `в 15:00`, `at 3pm` | that date first, read in either language whatever the app speaks; a date half typed shows *Keep typing the date…* and keeps the menu open; no year means this year, or the next when the day is more than 90 days gone |
+| *Date* in the slash menu | today's date, its popover open |
+| Picks a date | the date and one space at the caret, one undo step |
+| Reads a date | `@` and the day in their words: *Today*, *Tomorrow*, *Yesterday*, else the day and month, the year only when not this one; the time as their language writes it; the whole date with its weekday as the title; the words follow a day that changes, writing nothing |
+| A date with a reminder / gone by in a to-do not ticked | the accent colour and a bell / the danger colour |
+| Clicks a date, or presses Enter with it selected | a popover: the date in words, a month calendar (keys: arrows, Home, End, PageUp, PageDown, Enter), *Include time* and the time, *Today*, *Remove*; each change is one undo step and the popover stays; Escape or a press outside closes it, the caret after the date |
+| Changes a date that holds a reminder | the reminder stays, its moment counted again; a reminder the new form has not (an hour before, on a day with no time) becomes "at the time itself" |
+| A peer changes or removes the date while its popover is open | the popover shows the change / closes |
+| Copies, pastes, exports | copied whole with its reminder; pasted from offidia (`<time data-date>`) or a page's `<time datetime>` as a date, without a reminder; Markdown: the stored text, which reads back as text; HTML and print: `<time>` with the whole date in the exporter's language |
+| Reads the page locked, in the trash or in the history | drawn, a click does nothing; a changed date is struck whole and the new one marked |
+
+**Why:**
+- A wall clock's date with no zone is what a member means by "the 26th at 15:00": a deadline or a meeting in one
+  office. Stored as a moment, it would show another day to a member abroad.
+- The stored text is the plain date because every reader of plain text reads it as it is: search, statistics, the
+  Markdown export, another app's paste, the server's index. offidia stores its words in the writer's language
+  ("Tomorrow"), which say the wrong day the next morning and are foreign to a member in the other language. Drawing
+  the words for each reader keeps them right and the text stable, so two people's edits merge and the history shows
+  only real changes.
+- A reminder is a moment, so it is stored beside the date in UTC, counted in the zone of the member who set it: the
+  server tells it on time without knowing anyone's zone.
+- The cost: the fixed form is what a member sees where the editor does not draw (Markdown, plain text copied out), and
+  a reminder set in one zone rings at that zone's hour for everyone it names.
+
+**Rejected:**
+- offidia's words as the stored text: wrong the next day and in the other language, and unreadable for a machine.
+- A date stored as a UTC moment: a different day for members in different zones, and a day with no time has no moment.
+- The date in an attribute with free text inside: the text and the attribute could disagree, and search would find the
+  words of one writer.

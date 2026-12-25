@@ -12,6 +12,7 @@ import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { caretRect, focusAtX, onEdgeLine, targetEditable } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { openChip, selectedChip, texCommand } from './math-chip';
+import { DATE_SEL, openDateChip } from './date-chip';
 import type { AssistCtx } from './assist';
 import { caretOffset, setCaret } from './caret';
 import { selectedText } from './comment-range';
@@ -150,10 +151,15 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 		case 'Enter': {
 			if (event.shiftKey) return false; // the browser's line break in the cell
 			event.preventDefault();
-			// a selected equation opens its editor (D-040), the caret staying in the cell
+			// a selected equation opens its editor (D-040), a selected date its popover (D-044), the caret staying in the cell
 			const chip = selectedChip(el);
 			if (chip !== null) {
 				openChip(actx, chip);
+				return true;
+			}
+			const date = selectedChip(el, DATE_SEL);
+			if (date !== null) {
+				openDateChip(actx, date);
 				return true;
 			}
 			const below = grid.rows[r + 1];

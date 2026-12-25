@@ -5,10 +5,13 @@
 // (`block-clipboard.ts`, `media/paste.ts`). What Titus's model has no place for lands as plain blocks, its text kept: a
 // table past the limits (each row one paragraph of tab-joined cells), a column list (its columns' blocks one after
 // another), a code block's caption (a paragraph below it). A formula lands as an equation holding its TeX (D-040,
-// `formulasAsEquations`); a displayed one as an equation block.
+// `formulasAsEquations`); a displayed one as an equation block. A date lands as a date (D-044): Titus's own with its
+// reminder, offidia's `<time data-date>` and another page's `<time datetime>` holding a day or a day and a time without.
 
 import { CODE_LANGS } from './code-lang';
 import { texOf, texSpanHtml } from './math-chip';
+import { dateHtml, readDate, validDate } from './model/date';
+import type { InlineDate } from './model/date';
 import { filterBlock, serverId } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
 import { htmlToText, safeHref, sanitizeInline, textToHtml } from './model/sanitize';
@@ -270,9 +273,22 @@ function formulasAsEquations(doc: Document): void {
 	doc.body.normalize(); // the text on either side of a dropped picture is one run, its spaces one space
 }
 
+/** The date a pasted element holds: Titus's span with its reminder; offidia's `<time data-date>`, or any `<time
+ * datetime>` holding a day or a day and a time, without one. Undefined for anything else: a `<time>` of another shape
+ * is its text. */
+function pastedDate(el: Element, tag: string): InlineDate | undefined {
+	if (tag === 'SPAN') return el.hasAttribute('data-date') ? readDate(el) : undefined;
+	if (tag !== 'TIME') return undefined;
+	const own = readDate(el);
+	if (own !== undefined) return { date: own.date };
+	const hit = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?$/.exec((el.getAttribute('datetime') ?? '').trim());
+	const date = hit === null ? undefined : validDate(hit[2] === undefined ? hit[1] : `${hit[1]}T${hit[2]}`);
+	return date === undefined ? undefined : { date };
+}
+
 /**
- * Inline nodes → HTML of allowed marks only (offidia's `inlineHtmlOf`, import-html-blocks.js:53-84,
- * without date chips): an equation (`span[data-tex]`, Titus's or offidia's form) is its TeX's equation; Notion's
+ * Inline nodes → HTML of allowed marks only (offidia's `inlineHtmlOf`, import-html-blocks.js:53-84): a date
+ * (`pastedDate`, D-044) is its stored span; an equation (`span[data-tex]`, Titus's or offidia's form) is its TeX's equation; Notion's
  * inline-code container is a code span of its text, its painted ground no colour; sites that style with attributes
  * rather than tags (Google Docs) are read from the `style` — and a `font-weight: normal` on a `<b>`
  * (Google Docs' outer shell) un-bold it. Every link goes through `safeHref`; a refused one leaves text. A
@@ -308,6 +324,11 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 		if (tag === 'SPAN' && el.hasAttribute('data-tex')) {
 			const tex = (el.getAttribute('data-tex') ?? '').trim() || texOf(el).trim();
 			if (tex !== '') s += texSpanHtml(tex);
+			continue;
+		}
+		const date = pastedDate(el, tag);
+		if (date !== undefined) {
+			s += dateHtml(date);
 			continue;
 		}
 		// a person's chip: the browser writes its drawn ground and look into a copy, none of which is the text's

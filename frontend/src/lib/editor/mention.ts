@@ -1,24 +1,29 @@
 // The mention menu: offidia's `openLinkMenu`/`updateLinkMenu`/`linkItems`/`pickLink`
-// (mention-page.js:25-104) and its people rows (people.js) over Titus's menu kit, for the inline chips only — the
-// *New page* row, the dates in `@` and the page link block come with their lanes. A `[[` (the second `[` right
-// after a first one) or an `@` at the line's start or after whitespace opens it at once. `[[` lists pages; `@` lists
-// people first — at most 5 members, found as a comment's field finds them (`peopleFor`) — then pages. The empty
-// query lists the first members and the first pages of the tree, and every input refills it on the text from after
-// the trigger to the caret. Both come through `nav.ops` (`page-ops.ts`): an editor with no `ops` offers no
+// (mention-page.js:25-104), its people rows (people.js) and its dates (`mentionDateItems`, mention-date.js:116-127) over
+// Titus's menu kit, for the inline chips only — the *New page* row and the page link block come with their lanes. A
+// `[[` (the second `[` right after a first one) or an `@` at the line's start or after whitespace opens it at once.
+// `[[` lists pages; `@` lists people first — at most 5 members, found as a comment's field finds them (`peopleFor`) —
+// then the dates Today, Tomorrow and Yesterday, then pages. A query that names a date (`date-words.ts`, read whatever
+// the app's language) puts that date first; one that may still become a date puts there a row saying to keep typing,
+// which does nothing, so the menu does not give up on it. The empty query lists the first members, the three days and
+// the first pages of the tree, and every input refills it on the text from after the trigger to the caret. Both come through `nav.ops` (`page-ops.ts`): an editor with no `ops` offers no
 // mentions, one whose `ops` has no `people` lists none, and while a query holds no answer the menu lacks its rows
 // until `watchPages` notices one. A page's pick cuts the trigger and query and puts
 // `<a href="#p/ID" data-page="ID">title</a>` with one space in their place — one `structural` step, the caret after
 // the space; the chip then shows the page's current title (`mention-chip.ts`) and a plain click opens it (D-027). A
 // person's pick puts `<span data-person="ID">@Name</span>` the same way; it shows the member's current name and
 // opens nothing; once the chip is written the member is told (`ops.tellNamed`, D-036), and nothing else in the editor
-// tells anyone. An `@` that finds neither three inputs in a row gives up: an e-mail address is no mention. Escape
+// tells anyone. A date's pick puts its stored span (`model/date.ts`, D-044) the same way, with no reminder. An `@` that finds neither three inputs in a row gives up: an e-mail address is no mention. Escape
 // closes the menu and keeps the typed text.
 //
 // A change from elsewhere to the block or table cell closes the menu (Titus only, `closeMentionIn`), as with the
 // emoji menu: the trigger offset it holds may no longer point at the trigger, and a pick must never
 // delete text that is not the query.
 
+import { CalendarDays } from '@lucide/svelte';
+
 import * as m from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import { isSection } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 import { closeMenu, fillMenu, openMenu } from '#lib/ui/menu-state.svelte';
@@ -27,6 +32,8 @@ import { caretRect } from './arrows';
 import { editKey, insideTag, rangeOf, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
+import { dateLabel, dateWhole, localDay, mayBeDate, parseDate } from './date-words';
+import { dateText } from './model/date';
 import { unnestLink } from './link';
 import { nameOf, peopleFor } from './comment-mentions';
 import type { MentionPage } from './page-ops';
@@ -75,10 +82,30 @@ function score(query: string, page: MentionPage): number {
 	return title.includes(query) ? 1 : -1;
 }
 
+/** The date rows for `query` after an `@`: Today, Tomorrow and Yesterday for the empty one; the date a query names;
+ * else, while it may still become a date, one row saying to keep typing that does nothing. Each date's whole words
+ * are its hint. */
+function dateRows(query: string, state: MentionMenuState): MenuEntry[] {
+	const now = new Date();
+	const locale = getLocale();
+	const row = (date: string): MenuEntry => ({
+		label: dateLabel(date, now, locale),
+		hint: dateWhole(date, locale),
+		icon: CalendarDays,
+		action: () => pickDate(state, date)
+	});
+	if (query.trim() === '') return [0, 1, -1].map((days) => row(localDay(now, days)));
+	const named = parseDate(query, now, locale);
+	if (named !== undefined) return [row(named)];
+	if (!mayBeDate(query, now, locale)) return [];
+	return [{ label: m.date_typing(), hint: m.date_typing_hint(), icon: CalendarDays, disabled: true }];
+}
+
 /** The entries for `query` (offidia's `linkItems`): after an `@`, the people section and at most 5 members (found as a
- * comment's field finds them, `peopleFor`); then the page section and at most 8 pages — exact title,
+ * comment's field finds them, `peopleFor`), and the dates section (`dateRows`), first when the query names a date or
+ * may become one, after the people otherwise; then the page section and at most 8 pages — exact title,
  * then prefix, then contains, ties keeping the tree's order; an empty query lists the first ones. A section without
- * rows is left out, unless neither has any: then the page section alone, and the kit's *No results* line under it. */
+ * rows is left out, unless none has any: then the page section alone, and the kit's *No results* line under it. */
 function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 	const ops = state.assist.nav.ops;
 	const pages = ops?.pages() ?? [];
@@ -91,6 +118,9 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 		.sort((a, b) => b.rank - a.rank || a.at - b.at)
 		.slice(0, 8);
 	const entries: MenuEntry[] = [];
+	const days = state.at ? dateRows(query, state) : [];
+	const dates: MenuEntry[] = days.length === 0 ? [] : [{ section: m.mention_dates() }, ...days];
+	if (q !== '') entries.push(...dates);
 	if (members.length > 0) {
 		entries.push({ section: m.mention_people() });
 		for (const person of members) {
@@ -101,7 +131,8 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 			});
 		}
 	}
-	if (found.length > 0 || members.length === 0) {
+	if (q === '') entries.push(...dates);
+	if (found.length > 0 || (members.length === 0 && dates.length === 0)) {
 		entries.push({ section: m.mention_section() });
 		for (const { page } of found) {
 			entries.push({
@@ -252,4 +283,13 @@ function pickPerson(state: MentionMenuState, personId: string): void {
 	span.textContent = '@' + nameOf(person);
 	const written = putChip(state, span);
 	if (written) ops?.tellNamed?.(state.assist.id, person);
+}
+
+/** A date row's pick: its stored span with no reminder put in (`putChip`). On a block no longer there, nothing. */
+function pickDate(state: MentionMenuState, date: string): void {
+	if (!pickable(state)) return;
+	const span = document.createElement('span');
+	span.setAttribute('data-date', date);
+	span.textContent = dateText(date);
+	putChip(state, span);
 }

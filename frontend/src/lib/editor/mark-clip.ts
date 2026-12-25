@@ -6,7 +6,8 @@
 //
 // Words holding an equation (D-040) are written here too: the browser's own copy would write the drawn formula's
 // look, never its stored span. The HTML gets the stored `<span data-tex="">TeX</span>` and the plain text the TeX, the
-// equation whole or not at all (`wholeChips`), so a paste inside Titus gives the equation back.
+// equation whole or not at all (`wholeChips`), so a paste inside Titus gives the equation back. So are words holding a
+// date (D-044): its stored span, its reminder too, in the HTML, and its stored text in the plain text.
 
 import { filterMarks } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
@@ -18,14 +19,14 @@ function editableOf(node: Node): HTMLElement | null {
 	return el?.closest<HTMLElement>('.txt[data-edit]') ?? null;
 }
 
-/** What the copy writes itself: a comment's mark, or an equation. */
-const OWN = 'span[data-comment], span[data-tex]';
+/** What the copy writes itself: a comment's mark, an equation, or a date. */
+const OWN = 'span[data-comment], span[data-tex], span[data-date]';
 
-/** `range` grown to take whole each equation one of its ends stands inside: an equation is copied whole or not at
+/** `range` grown to take whole each equation or date one of its ends stands inside: one is copied whole or not at
  * all. `range` itself when neither end does. */
 export function wholeChips(range: Range): Range {
 	const chipOf = (node: Node): Element | null =>
-		(node instanceof Element ? node : node.parentElement)?.closest('span[data-tex]') ?? null;
+		(node instanceof Element ? node : node.parentElement)?.closest('span[data-tex], span[data-date]') ?? null;
 	const first = chipOf(range.startContainer);
 	const last = chipOf(range.endContainer);
 	if (first === null && last === null) return range;

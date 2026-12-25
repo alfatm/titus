@@ -22,7 +22,8 @@
 	ui-format-toolbar.js), mounted unless the editor is readonly; a plain click on a link leaves the
 	caret and stands the link card under it, and Ctrl/⌘+click — a plain click in the preview — opens
 	the link (D-027, `LinkCard.svelte`); a plain click on a page mention chip opens it at once, no card. A plain click
-	on an equation opens its editor (`TexPopover.svelte`, D-040).
+	on an equation opens its editor (`TexPopover.svelte`, D-040), one on a date its popover (`DatePopover.svelte`,
+	D-044).
 
 	The block selection (`block-select.svelte.ts`, offidia's select-blocks.js) stands over the rows:
 	Escape or Ctrl+A in a block and Shift+click on a row select it and its neighbours; the covered
@@ -67,6 +68,7 @@
 	import LinkCard from './LinkCard.svelte';
 	import PageCover from './PageCover.svelte';
 	import PageIcon from './PageIcon.svelte';
+	import DatePopover from './DatePopover.svelte';
 	import TexPopover from './TexPopover.svelte';
 	import Title from './Title.svelte';
 	import { editableCtx } from './assist';
@@ -97,6 +99,7 @@
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
 	import { openChip, openTexBlock } from './math-chip';
+	import { DATE_SEL, openDateChip } from './date-chip';
 	import { fileDrop } from './media/drop';
 	import { playRows, snapshotRows } from './motion';
 	import { SERIF_STACK } from './model/html';
@@ -209,6 +212,8 @@
 
 	/** The editor of an equation, on a page that can change. */
 	let texPopover = $state<{ settle: () => void }>();
+	/** The editor of a date, on a page that can change. */
+	let datePopover = $state<{ settle: () => void }>();
 
 	// The page's look (D-039), from this editor's own model: a version or the trash's page draws its own.
 	// svelte-ignore state_referenced_locally
@@ -221,6 +226,7 @@
 		// An open equation is saved as a press outside it saves it.
 		if (look.locked === true && !still) {
 			texPopover?.settle();
+			datePopover?.settle();
 			leaveEditable();
 		}
 	});
@@ -1177,13 +1183,14 @@
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		cardLink = null;
-		// A plain click on an equation in a text that can change opens its editor (D-040), a link around it or not.
+		// A plain click on an equation in a text that can change opens its editor (D-040), on a date its popover (D-044),
+		// a link around it or not.
 		const plainClick = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-		const chip = !still && plainClick ? target.closest<HTMLElement>('span[data-tex]') : null;
+		const chip = !still && plainClick ? target.closest<HTMLElement>(`span[data-tex], ${DATE_SEL}`) : null;
 		const chipText = chip?.closest<HTMLElement>('.txt[data-edit]') ?? null;
 		if (chip !== null && chipText !== null && chipText.isContentEditable && root !== null && root.contains(chipText)) {
 			const ctx = editableCtx({ model, undo, nav }, chipText);
-			const opened = ctx !== null && openChip(ctx, chip);
+			const opened = ctx !== null && (chip.matches(DATE_SEL) ? openDateChip(ctx, chip) : openChip(ctx, chip));
 			if (opened) {
 				event.preventDefault();
 				return;
@@ -1250,7 +1257,7 @@
 
 	/** A copy or a cut from any editable of the page: the lit words lose their yellow until the browser has written
 	 * the copied text's computed styles into its HTML, which it does after the event. Else the yellow would land in
-	 * another app, or come back on a paste as a colour. A copy or a cut of commented words or of an equation, inside one
+	 * another app, or come back on a paste as a colour. A copy or a cut of commented words, of an equation or of a date, inside one
 	 * text or across several, not answered already (the selection's sink answers its own), is written here instead
 	 * (`writeMarked`); a page that cannot change answers a copy so too, and no cut. Whoever wrote a cut, the threads of the marks it put on the clipboard are noted
 	 * (`rememberCut`): a paste may keep them before the page's comments are read. */
@@ -1277,17 +1284,18 @@
 		return out;
 	}
 
-	/** A copy or a cut of commented words or of an equation (`mark-clip.ts`): the clipboard gets their HTML with the
-	 * mark, the equation's stored span and their formatting, and the selection's text, an equation's its TeX; a cut
+	/** A copy or a cut of commented words, of an equation or of a date (`mark-clip.ts`): the clipboard gets their HTML
+	 * with the mark, the equation's or the date's stored span and their formatting, and the selection's text, an
+	 * equation's its TeX and a date's its stored text; a cut
 	 * then deletes the selection through the editable's own input path, one undo step of its own. Words selected
 	 * across several editables go as a paragraph per editable, a line each in the text; their cut deletes what the
-	 * browser's own cut deletes, the part in the editable the selection began in. False: no commented words and no
-	 * equation, or the page's editables do not hold the selection: the browser's. */
+	 * browser's own cut deletes, the part in the editable the selection began in. False: no commented words, no
+	 * equation and no date, or the page's editables do not hold the selection: the browser's. */
 	function writeMarked(event: ClipboardEvent): boolean {
 		const dt = event.clipboardData;
 		const sel = document.getSelection();
 		if (dt === null || sel === null || sel.rangeCount !== 1 || root === null) return false;
-		// an equation goes whole or not at all: the selection takes in one an end stands inside (D-040)
+		// an equation or a date goes whole or not at all: the selection takes in one an end stands inside (D-040, D-044)
 		const asked = sel.getRangeAt(0);
 		const range = wholeChips(asked);
 		const take = (): void => {
@@ -1300,9 +1308,9 @@
 			if (!root.contains(el) || (event.type === 'cut' && !el.isContentEditable)) return false;
 			const html = rangeHtml(el, range);
 			take();
-			// an equation's TeX is its text, which the selection's own text (what the screen shows) leaves out
+			// an equation's TeX and a date's stored text are its text, which the screen shows otherwise
 			dt.setData('text/html', html);
-			dt.setData('text/plain', html.includes('data-tex') ? htmlToText(html) : sel.toString());
+			dt.setData('text/plain', /data-(tex|date)/.test(html) ? htmlToText(html) : sel.toString());
 			event.preventDefault();
 			if (event.type === 'cut') cutSelection(el);
 			return true;
@@ -1396,6 +1404,7 @@
 <!-- Outside the page: a field inside it would send its `beforeinput` to the page's own. -->
 {#if !still}
 	<TexPopover bind:this={texPopover} />
+	<DatePopover bind:this={datePopover} />
 {/if}
 {#if comments !== undefined}
 	<CommentPopover

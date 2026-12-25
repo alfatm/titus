@@ -507,3 +507,22 @@ describe('a video, an audio and a PDF as HTML (D-041)', () => {
 		);
 	});
 });
+
+describe('a date as HTML (D-044)', () => {
+	const A = '0b5c2a1e-6b1f-4c39-9e8e-5f0a3c2d1b40';
+	const stored = `<span data-date="2026-12-26T15:00" data-remind="1h" data-at="2026-12-26T13:00Z" data-for="${A}">2026-12-26 15:00</span>`;
+	const blocks: BlockView[] = [{ id: 'p', type: 'p', pos: 'a', indent: 0, html: `On ${stored}.` }];
+
+	it('an export writes a <time datetime> of the whole date in its language, never whom it reminds', () => {
+		// Mutation caught: the stored span exported (a reader elsewhere seeing the bare digits and the members' ids); the
+		// datetime written in words; the reminder's members written.
+		const out = blocksToHtml(blocks, 'Untitled', () => null, workspaceLinks('https://titus.example', 'Picture'));
+		expect(out.replace(/\s/gu, ' ')).toMatch(/^<p>On <time datetime="2026-12-26T15:00">December 26, 2026.*3:00 PM<\/time>\.<\/p>$/);
+		expect(out).not.toContain(A);
+	});
+
+	it('the clipboard keeps the stored span, its reminder too', () => {
+		// Mutation caught: the clipboard's HTML turned into the export's `<time>` (a paste inside Titus losing the reminder).
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe(`<p>On ${stored}.</p>`);
+	});
+});

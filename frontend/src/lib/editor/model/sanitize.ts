@@ -1,4 +1,4 @@
-// The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72) minus date chips.
+// The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72).
 // A comment's mark (D-035) keeps its `data-comment` and nothing else, the class the editor paints included. A
 // person's chip keeps its `data-person` — a member's id, a lower-case hyphenated uuid — and nothing else: the class,
 // the title and the `contenteditable` the editor draws it with go. A span never carries more than one of the three: a
@@ -8,13 +8,19 @@
 // nested in it is flattened to that text, a mark or a colour found inside standing outside it as around a person's
 // chip, and offidia's `data-tex="TeX"` becomes that text; an equation with no TeX goes as any empty shell, and a
 // person's id on the same span goes, its text staying the TeX. A block mention keeps its `data-page` and `data-block`
-// as offidia keeps them (`blockLinkAttrs`, ui-block-menu.js): only while both match its href. It is the only file of
+// as offidia keeps them (`blockLinkAttrs`, ui-block-menu.js): only while both match its href. A date (D-044) keeps
+// exactly its stored form (`model/date.ts`): a span with `data-date` and, all three or none, its reminder's attributes,
+// in their order, its text the date itself; offidia's `<time data-date>` becomes one without its reminder, which names
+// nobody; a span whose `data-date` is no date goes, its text staying. A mark or a colour stands outside a date as around
+// an equation, and a person's id on its span goes. It is the only file of
 // the model that touches the DOM, and it needs a browser or jsdom at call time; `htmlToText` and `textToHtml` stay
 // DOM-free on purpose.
 
 import { blockMentionRef } from './block-ref';
 import { tagEnd } from './caret-map';
 import { serverId } from './comment-marks';
+import { dateText, readDate } from './date';
+import type { InlineDate } from './date';
 import { validColor } from './schema';
 
 /** offidia's `INLINE_OK` (core-sanitize.js:9). */
@@ -80,22 +86,26 @@ function cleanTree(parent: Node): void {
 			continue;
 		}
 		cleanTree(node);
-		const tag = RENAME[name] ?? name;
+		const named = RENAME[name] ?? name;
 		// An equation's TeX: offidia's attribute when it holds one, else the span's own text, a `<br>` a line break.
-		const tex = tag === 'SPAN' && node.hasAttribute('data-tex') ? texText(node) : undefined;
+		const tex = named === 'SPAN' && node.hasAttribute('data-tex') ? texText(node) : undefined;
+		// A date (D-044): Titus's span, or offidia's `<time data-date>` without its reminder.
+		const date = tex === undefined ? dateOf(node, named) : undefined;
+		const tag = date === undefined ? named : 'SPAN';
+		const whole = tex !== undefined || date !== undefined;
 		const href = tag === 'A' ? safeHref(node.getAttribute('href') ?? '') : undefined;
 		// A comment's mark (D-035): the thread's id, checked; the class the editor paints goes with the rest.
 		// A mark or a colour inside an equation stands outside it: the first of each found there.
 		const comment =
 			tag === 'SPAN'
-				? (serverId(node.getAttribute('data-comment')) ?? (tex === undefined ? undefined : innerAttr(node, 'data-comment')))
+				? (serverId(node.getAttribute('data-comment')) ?? (whole ? innerAttr(node, 'data-comment') : undefined))
 				: undefined;
 		const color =
 			tag === 'SPAN'
-				? (validColor(node.getAttribute('data-color')) ?? (tex === undefined ? undefined : innerAttr(node, 'data-color')))
+				? (validColor(node.getAttribute('data-color')) ?? (whole ? innerAttr(node, 'data-color') : undefined))
 				: undefined;
 		// A person's chip: the member's id, checked as a thread's is (both are the server's lower-case uuids).
-		const person = tag === 'SPAN' && tex === undefined ? serverId(node.getAttribute('data-person')) : undefined;
+		const person = tag === 'SPAN' && !whole ? serverId(node.getAttribute('data-person')) : undefined;
 		// A page mention (`#p/<id>`) keeps `data-page` only when it matches the href (core-sanitize.js:48).
 		const page =
 			href !== undefined && href.startsWith('#p/') && node.getAttribute('data-page') === href.slice(3)
@@ -111,7 +121,7 @@ function cleanTree(parent: Node): void {
 		if (
 			!INLINE_OK.has(tag) ||
 			(tag === 'A' && href === undefined) ||
-			(tag === 'SPAN' && color === undefined && comment === undefined && person === undefined && tex === undefined)
+			(tag === 'SPAN' && color === undefined && comment === undefined && person === undefined && !whole)
 		) {
 			node.replaceWith(...node.childNodes);
 			continue;
@@ -120,8 +130,8 @@ function cleanTree(parent: Node): void {
 			node.remove(); // an equation with no TeX: an empty shell
 			continue;
 		}
-		// Empty shells left by splitting a block (`<b></b>`) are dropped (core-sanitize.js:53).
-		if (tag !== 'BR' && !node.textContent && !node.querySelector('br')) {
+		// Empty shells left by splitting a block (`<b></b>`) are dropped (core-sanitize.js:53); a date's text is its own.
+		if (tag !== 'BR' && date === undefined && !node.textContent && !node.querySelector('br')) {
 			node.remove();
 			continue;
 		}
@@ -135,26 +145,46 @@ function cleanTree(parent: Node): void {
 			fresh.setAttribute('data-page', block.pageId);
 			fresh.setAttribute('data-block', block.blockId);
 		}
-		// A span's attributes, outermost first: each a span of its own, the next inside it.
-		const layers: Array<readonly [string, string]> = [];
-		if (comment !== undefined) layers.push(['data-comment', comment]);
-		if (color !== undefined) layers.push(['data-color', color]);
-		if (person !== undefined) layers.push(['data-person', person]);
-		if (tex !== undefined) layers.push(['data-tex', '']);
+		// A span's attributes, outermost first: each a span of its own, the next inside it; a date's all on its one.
+		const layers: Array<ReadonlyArray<readonly [string, string]>> = [];
+		if (comment !== undefined) layers.push([['data-comment', comment]]);
+		if (color !== undefined) layers.push([['data-color', color]]);
+		if (person !== undefined) layers.push([['data-person', person]]);
+		if (tex !== undefined) layers.push([['data-tex', '']]);
+		if (date !== undefined) layers.push(dateAttrs(date));
 		let inner: Element = fresh;
-		layers.forEach(([name, value], i) => {
+		layers.forEach((attrs, i) => {
 			if (i > 0) {
 				const span = own.createElement('span');
 				inner.append(span);
 				inner = span;
 			}
-			inner.setAttribute(name, value);
+			for (const [name, value] of attrs) inner.setAttribute(name, value);
 		});
-		// an equation holds its TeX as text alone; its line breaks become `<br>` with the rest of the text's below
+		// an equation holds its TeX as text alone, a date the date; an equation's line breaks become `<br>` with the
+		// rest of the text's below
 		if (tex !== undefined) inner.textContent = tex;
+		else if (date !== undefined) inner.textContent = dateText(date.date);
 		else inner.append(...node.childNodes);
 		node.replaceWith(fresh);
 	}
+}
+
+/** The date `node` holds (D-044): a span's with its reminder, offidia's `<time>`'s without it; undefined for none. */
+function dateOf(node: Element, tag: string): InlineDate | undefined {
+	if ((tag !== 'SPAN' && tag !== 'TIME') || !node.hasAttribute('data-date')) return undefined;
+	const date = readDate(node);
+	if (date === undefined || tag === 'SPAN') return date;
+	return { date: date.date };
+}
+
+/** A date's attributes in the order they are stored in. */
+function dateAttrs(date: InlineDate): Array<readonly [string, string]> {
+	const out: Array<readonly [string, string]> = [['data-date', date.date]];
+	if (date.remind !== undefined) {
+		out.push(['data-remind', date.remind.before], ['data-at', date.remind.at], ['data-for', date.remind.for.join(' ')]);
+	}
+	return out;
 }
 
 /** An equation's TeX (D-040): offidia's `data-tex="TeX"` when the attribute holds more than blanks, trimmed as offidia

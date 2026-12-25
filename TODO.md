@@ -148,3 +148,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/media/EmbedBlock.svelte: an embed block moved (Ctrl+Shift+↑↓, a drag) has its frame moved in the DOM, which reloads the page in it and stops a video playing.
 - frontend/src/lib/editor/media/EmbedBlock.svelte: a site that refuses to be framed shows the browser's own refusal in the frame; nothing tells it from a page still loading.
 - frontend/src/lib/editor/media/bookmark.ts (`fillBookmark`): a preview asked for a bookmark that is then removed and undone is not asked again; the card stays as the address alone until *Refresh*.
+- frontend/src/lib/editor/DatePopover.svelte:217: the relative words in the popover's header (*Tomorrow*) are read when it draws and do not follow a day that changes while it stays open, as the chips do.
+- frontend/src/lib/ui/Calendar.svelte:107: no key moves the calendar by a year (offidia and the grid pattern use Shift+PageUp/PageDown); a far date is reached month by month or typed after `@`.
+- frontend/src/lib/editor/date-chip.ts:109: the minute ticker redraws every date of the open pages each minute, a tab in the background included; it stops only when no date is left.
+- frontend/src/lib/editor/date-words.ts (`parseDate`): a relative day word is read from two letters, so `@з` or `@t` alone lists no date (only the three of an empty query vanish); the brief said "from the start of the word".

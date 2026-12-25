@@ -52,6 +52,23 @@ const COLSPAN_TABLE =
 	'<table><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead><tbody><tr><td colspan="2"><b>x</b></td>' +
 	'<td style="background:#fbecdd">y</td></tr></tbody></table>';
 
+describe('a date pasted from another page (D-044)', () => {
+	it("reads offidia's <time data-date> and a <time datetime> of a day or a day and a time as a date, any other <time> as its text", () => {
+		// Mutation caught: a `<time>` read as its text alone (the date lost); offidia's reminder kept (it names nobody); a
+		// moment with a zone or seconds read as a wall clock's date.
+		const day = (d: string): string => `<span data-date="${d}">${d.replace('T', ' ')}</span>`;
+		expect(flat(htmlToBlocks('<p>on <time data-date="2026-12-25T09:30" data-remind="1h">25 дек</time></p>'))).toEqual([
+			['p', `on ${day('2026-12-25T09:30')}`, 0]
+		]);
+		expect(flat(htmlToBlocks('<p><time datetime="2026-12-26">Saturday</time> and <time datetime="2026-12-26T15:00">then</time></p>'))).toEqual([
+			['p', `${day('2026-12-26')} and ${day('2026-12-26T15:00')}`, 0]
+		]);
+		expect(flat(htmlToBlocks('<p><time datetime="2026-12-26T15:00:00Z">at three</time> <time>soon</time></p>'))).toEqual([
+			['p', 'at three soon', 0]
+		]);
+	});
+});
+
 describe('reading another app’s HTML into blocks', () => {
 	it('turns h1–h6 into h1–h3: a heading keeps its level down to three and its inline text', async () => {
 		// Mutation caught: the level clamp dropped (`<h4>`+ pasting as h4, a type Titus has not) or a
@@ -482,6 +499,24 @@ describe('pasting another app’s HTML at the caret', () => {
 		expect(shape(ed.model)).toEqual([['p', 'ab<b>XY</b>cd', 0]]);
 		await user.keyboard('{Control>}z{/Control}');
 		await vi.waitFor(() => expect(shape(ed.model)).toEqual([['p', 'abcd', 0]]));
+	});
+
+	it("a paste of Titus's own date gives the date back at the caret, its reminder too (D-044)", async () => {
+		// Mutation caught: the date span read as plain text by the walk (its reminder, or the whole date, lost on a paste
+		// inside Titus).
+		const U = '11111111-1111-4111-8111-111111111111';
+		const date = `<span data-date="2026-12-26T15:00" data-remind="1h" data-at="2026-12-26T13:00Z" data-for="${U}">2026-12-26 15:00</span>`;
+		const ed = setup((model) => {
+			model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const a = ed.model.blocks()[0];
+		if (a === undefined) throw new Error('no block');
+		await focusAt(user, ed.txt(a.id), 2);
+		const event = fire(ed.txt(a.id), htmlDt(date, '2026-12-26 15:00'));
+		expect(event.defaultPrevented).toBe(true);
+		await vi.waitFor(() => expect(shape(ed.model)).toEqual([['p', `ab${date}cd`, 0]]));
 	});
 
 	it('a VS Code-like clipboard (white-space: pre spans, no block tags) pastes as its plain text', async () => {

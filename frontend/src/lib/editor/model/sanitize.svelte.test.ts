@@ -389,3 +389,56 @@ describe('an equation (D-040)', () => {
 		expect(htmlToText(`a ${eq('x^2')} b`)).toBe('a x^2 b');
 	});
 });
+
+describe('a date (D-044)', () => {
+	const A = '0b5c2a1e-6b1f-4c39-9e8e-5f0a3c2d1b40';
+	const remind = `data-remind="1h" data-at="2026-12-26T13:00Z" data-for="${A}"`;
+	const date = (attrs: string, text: string): string => `<span ${attrs}>${text}</span>`;
+
+	it('keeps exactly the stored form: its attributes in their order, its text the date, nothing else', () => {
+		// Mutation caught: the editor's `contenteditable` or a class kept; the attributes kept in the order they came; a
+		// text a peer wrote kept in place of the date; an empty date span dropped as an empty shell.
+		const stored = date(`data-date="2026-12-26T15:00" ${remind}`, '2026-12-26 15:00');
+		expect(sanitizeInline(stored)).toBe(stored);
+		expect(
+			sanitizeInline(`<span class="x" data-for="${A}" data-at="2026-12-26T13:00Z" data-remind="1h" contenteditable="false" data-date="2026-12-26T15:00">Tomorrow</span>`)
+		).toBe(stored);
+		expect(sanitizeInline('a<span data-date="2026-12-26"></span>b')).toBe('a<span data-date="2026-12-26">2026-12-26</span>b');
+	});
+
+	it('takes a reminder away whole when one of its attributes is missing or wrong, the date staying', () => {
+		// Mutation caught: a reminder half kept (an attribute dropped and the other two left).
+		expect(sanitizeInline(date(`data-date="2026-12-26T15:00" data-remind="1h" data-for="${A}"`, 'x'))).toBe(
+			date('data-date="2026-12-26T15:00"', '2026-12-26 15:00')
+		);
+		expect(sanitizeInline(date(`data-date="2026-12-26" ${remind}`, 'x'))).toBe(date('data-date="2026-12-26"', '2026-12-26'));
+	});
+
+	it('lets a span whose data-date is no date go, its text staying', () => {
+		// Mutation caught: a wrong date kept as a date; its text lost with the span.
+		expect(sanitizeInline('a <span data-date="2026-02-30">soon</span> b')).toBe('a soon b');
+		expect(sanitizeInline('<span data-date="<b>">x</span>')).toBe('x');
+	});
+
+	it("reads offidia's <time data-date> as a date without its reminder", () => {
+		// Mutation caught: offidia's chip lost to its text; its reminder (naming nobody) kept.
+		expect(sanitizeInline('<time data-date="2026-12-25T09:30" data-remind="1h">25 декабря</time>')).toBe(
+			date('data-date="2026-12-25T09:30"', '2026-12-25 09:30')
+		);
+		expect(sanitizeInline('<time datetime="2026-12-25">then</time>')).toBe('then');
+	});
+
+	it('stands a mark or a colour outside a date, and drops a person on its span', () => {
+		// Mutation caught: a comment's mark or a colour nested inside the date (taking the colour off would rewrite the
+		// date); a person's id left on the date's span.
+		const T = '1c6d3b2f-7c2a-4d4a-8f9f-6a1b4d3e2c51';
+		expect(sanitizeInline(`<span data-date="2026-12-26" data-person="${A}"><span data-comment="${T}"><span data-color="red">x</span></span></span>`)).toBe(
+			`<span data-comment="${T}"><span data-color="red"><span data-date="2026-12-26">2026-12-26</span></span></span>`
+		);
+	});
+
+	it('the plain text of a date is the date itself', () => {
+		// Mutation caught: a date's text dropped from the plain-text bridge (search, the clipboard's text, an excerpt).
+		expect(htmlToText(`a ${date('data-date="2026-12-26T15:00"', '2026-12-26 15:00')} b`)).toBe('a 2026-12-26 15:00 b');
+	});
+});

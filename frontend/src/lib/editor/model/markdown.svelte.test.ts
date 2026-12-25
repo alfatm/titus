@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { workspaceLinks } from './export-links';
 import { blocksToMarkdown, exportName, inlineMarkdown, pageToMarkdown } from './markdown';
+import { markdownToBlocks } from '../paste-markdown';
 import type { BlockView, TableView } from './schema';
 import type { MentionPage } from '../page-ops';
 
@@ -365,5 +366,14 @@ describe('a table as Markdown', () => {
 			{ id: 'y', type: 'p', pos: 'c', indent: 0, html: 'y' }
 		];
 		expect(blocksToMarkdown(blocks, 'Untitled', () => null)).toBe('x\n\ny');
+	});
+});
+
+describe('a date as Markdown (D-044)', () => {
+	it('is its stored text out, and that text stays text when read back', () => {
+		// Mutation caught: a date written in words or dropped from the Markdown; its text read back as anything else.
+		const stored = '<span data-date="2026-12-26T15:00">2026-12-26 15:00</span>';
+		expect(inlineMarkdown(`on ${stored}`)).toBe('on 2026-12-26 15:00');
+		expect(markdownToBlocks('on 2026-12-26 15:00\nnext').map((b) => b.html)).toEqual(['on 2026-12-26 15:00', 'next']);
 	});
 });
