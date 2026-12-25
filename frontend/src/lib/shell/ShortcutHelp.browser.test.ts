@@ -9,11 +9,19 @@ import * as m from '#lib/paraglide/messages.js';
 import { theme } from '#lib/theme/theme.svelte';
 import { closeShortcutHelp } from './shortcut-help.svelte';
 import { shortcutLabel } from './shortcuts';
+import { setCaret } from '#lib/editor/caret';
+import { setup } from '#lib/editor/editor-test-utils';
 import Shell from './Shell.svelte';
 import '../../app.css';
 
+const fetchStub = vi.hoisted(() => vi.fn());
 vi.mock('$app/state', () => ({ page: { params: {} } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+// The shell's queries go through the real client over this stub, so no request reaches the dev proxy.
+vi.mock('#lib/api', async () => {
+	const generated = await import('#lib/api/generated');
+	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
+});
 
 const frame = ((anchor: unknown) => {
 	setQueryClientContext(testQueryClient());
@@ -34,9 +42,10 @@ describe('shortcut help', () => {
 		// The workspace menu sits in the sidebar, which a phone-wide (≤760px) frame keeps closed.
 		await browserPage.viewport(1280, 800);
 		await expect.poll(() => window.innerWidth).toBe(1280);
-		vi.stubGlobal('fetch', vi.fn(async (url: unknown) => ({
+		fetchStub.mockReset();
+		fetchStub.mockImplementation(async (url: unknown) => ({
 			ok: true, status: 200, json: async () => ({ data: String(url).endsWith('/pages/inbox') ? { unread: 0, entries: [] } : [] })
-		})));
+		}));
 		container = document.createElement('div');
 		document.body.append(container);
 		app = mount(frame, { target: container });
@@ -46,7 +55,6 @@ describe('shortcut help', () => {
 		closeShortcutHelp();
 		await unmount(app);
 		container.remove();
-		vi.unstubAllGlobals();
 	});
 
 	it('Ctrl+Shift+/ opens, toggles and Escape closes the dialog', async () => {
@@ -60,6 +68,22 @@ describe('shortcut help', () => {
 		await expect.poll(() => dialog() !== null).toBe(true);
 		await userEvent.keyboard('{Escape}');
 		await expect.poll(() => dialog() === null).toBe(true);
+	});
+
+	it("Ctrl+Shift+/ pressed in a block's text opens the help, not the block command", async () => {
+		// Mutation caught: the help key heard in the bubble phase, or without `stopPropagation` (the editor's
+		// own Ctrl+/ handler, which ignores Shift, opens the block command over the row as well).
+		let id = '';
+		const ed = setup((model) => { [id] = model.insert({}, [{ type: 'p', html: 'words', indent: 0 }]); });
+		await expect.poll(() => ed.container.querySelector(`.blk[data-id="${id}"]`) !== null).toBe(true);
+		const text = ed.txt(id);
+		setCaret(text, 2);
+		text.dispatchEvent(new KeyboardEvent('keydown', {
+			key: '?', code: 'Slash', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true
+		}));
+		await expect.poll(() => dialog() !== null).toBe(true);
+		expect(ed.container.querySelector('.blk[data-picked]')).toBeNull();
+		expect(document.querySelector(`[aria-label="${m.block_command_label()}"]`)).toBeNull();
 	});
 
 	it('formats Mac modifiers and leaves other platforms unchanged', () => {
@@ -105,6 +129,21 @@ describe('shortcut help', () => {
 		expect([...(row?.querySelectorAll('kbd') ?? [])].map((item) => item.textContent)).toEqual([shortcutLabel('Ctrl+Shift+M')]);
 	});
 
+	it('lists the colour, emoji and automatic replacement rows with the text a member types', async () => {
+		// Mutation caught: one of the three rows left out, or its typed text run through the chord formatter
+		// (`->` or `/red` drawn as something other than what the member must type).
+		pressHelp();
+		await expect.poll(() => dialog() !== null).toBe(true);
+		const keysOf = (label: string): (string | null)[] => {
+			const row = [...(dialog()?.querySelectorAll('tr') ?? [])].find((one) => one.querySelector('td')?.textContent?.trim() === label);
+			return [...(row?.querySelectorAll('kbd') ?? [])].map((item) => item.textContent);
+		};
+		expect(keysOf(m.shortcuts_color())).toEqual(['/red']);
+		expect(keysOf(m.shortcuts_emoji())).toEqual([':smile:']);
+		expect(keysOf(m.shortcuts_autoreplace())).toEqual(['->', '<-', '<->', '=>', '--']);
+		expect(keysOf(m.shortcuts_undo_replace())).toEqual(['Backspace', shortcutLabel('Ctrl+Z')]);
+	});
+
 	it("lists the keys of a table cell's menu", async () => {
 		// Mutation caught: the row left out, or its keys other than the ones the cell takes.
 		pressHelp();
@@ -115,19 +154,37 @@ describe('shortcut help', () => {
 	});
 
 	it('opens the workspace menu and chooses a theme', async () => {
+		// Mutation caught: the theme rows' `checked` read off the wrong choice (or all false), so the submenu
+		// marks a theme the member did not choose; a choice that does not reach the theme.
 		theme.choose('system');
-		const workspace = [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === m.shell_workspace_name());
-		if (!workspace) throw new Error('no workspace button');
-		await userEvent.click(workspace);
-		await expect.poll(() => [...document.querySelectorAll('[data-slot="menu-item"]')].some((el) => el.textContent?.includes(m.shell_theme()))).toBe(true);
-		const themeRow = [...document.querySelectorAll<HTMLElement>('[data-slot="menu-item"]')].find((el) => el.textContent?.includes(m.shell_theme()));
-		if (!themeRow) throw new Error('no theme row');
-		await userEvent.click(themeRow);
-		await expect.poll(() => [...document.querySelectorAll('[data-slot="menu-item"]')].some((el) => el.textContent?.includes(m.shell_theme_dark()))).toBe(true);
-		const dark = [...document.querySelectorAll<HTMLElement>('[data-slot="menu-item"]')].find((el) => el.textContent?.includes(m.shell_theme_dark()));
+		const items = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-slot="menu-item"]')];
+		const themeRows: string[] = [m.shell_theme_system(), m.shell_theme_light(), m.shell_theme_dark()];
+		/** The theme rows that wear the check mark, by their words. */
+		const checkedThemes = (): string[] => items()
+			.filter((el) => el.querySelector('.mk') !== null)
+			.map((el) => el.querySelector('.lb')?.textContent?.trim() ?? '')
+			.filter((label) => themeRows.includes(label));
+		async function openThemes(): Promise<void> {
+			const workspace = [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === m.shell_workspace_name());
+			if (!workspace) throw new Error('no workspace button');
+			await userEvent.click(workspace);
+			await expect.poll(() => items().some((el) => el.textContent?.includes(m.shell_theme()))).toBe(true);
+			const themeRow = items().find((el) => el.textContent?.includes(m.shell_theme()));
+			if (!themeRow) throw new Error('no theme row');
+			await userEvent.click(themeRow);
+			await expect.poll(() => items().some((el) => el.textContent?.includes(m.shell_theme_dark()))).toBe(true);
+		}
+		await openThemes();
+		expect(checkedThemes()).toEqual([m.shell_theme_system()]);
+		const dark = items().find((el) => el.textContent?.includes(m.shell_theme_dark()));
 		if (!dark) throw new Error('no dark row');
 		await userEvent.click(dark);
 		await expect.poll(() => theme.choice).toBe('dark');
+		await expect.poll(() => items().length).toBe(0);
+		await openThemes();
+		expect(checkedThemes()).toEqual([m.shell_theme_dark()]);
+		await userEvent.keyboard('{Escape}');
+		await userEvent.keyboard('{Escape}');
 		theme.choose('system');
 	});
 });

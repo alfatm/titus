@@ -9,6 +9,24 @@ import { crc32, ZipTooLarge, zipStored } from './zip';
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
+/** What this file takes of Node's own modules. The project carries no Node types, so they come in untyped and are
+ * given just the shapes used here. */
+interface Ran {
+	status: number | null;
+	stdout: Uint8Array;
+	stderr: Uint8Array;
+}
+const { spawnSync } = (await import('node:child_process' as string)) as {
+	spawnSync: (command: string, args: string[]) => Ran;
+};
+const { mkdtempSync, rmSync, writeFileSync } = (await import('node:fs' as string)) as {
+	mkdtempSync: (prefix: string) => string;
+	rmSync: (path: string, options: { recursive: boolean; force: boolean }) => void;
+	writeFileSync: (path: string, data: Uint8Array) => void;
+};
+const { tmpdir } = (await import('node:os' as string)) as { tmpdir: () => string };
+const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
 async function bytesOf(blob: Blob): Promise<{ bytes: Uint8Array; view: DataView }> {
 	const bytes = new Uint8Array(await blob.arrayBuffer());
 	return { bytes, view: new DataView(bytes.buffer) };
@@ -153,6 +171,38 @@ describe('zipStored', () => {
 		const most = 'я'.repeat(32_767) + 'a';
 		const { view } = await bytesOf(await zipStored([{ path: most, data: '' }], at));
 		expect(view.getUint16(26, true)).toBe(65_535);
+	});
+
+	// Info-ZIP's `unzip`, where the machine has it: the archive is read by a tool that is not this code's mirror.
+	const unzip = spawnSync('unzip', ['-v']).status === 0;
+	it.skipIf(!unzip)('opens in a real unzip: every entry tests sound, under its UTF-8 name, with its bytes', async () => {
+		// Catches: a field APPNOTE allows but a real reader rejects (a CRC, a size or an offset that the field-by-field
+		// reading above agrees with itself on but `unzip -t` does not); the UTF-8 flag lost (a Cyrillic name read as
+		// CP437); a folder's file stored under another path.
+		const dir = mkdtempSync(`${tmpdir()}/titus-zip-`);
+		try {
+			const file = `${dir}/export.zip`;
+			const zip = await zipStored(
+				[
+					{ path: 'Папка.md', data: '# Папка\n' },
+					{ path: 'Папка/файл.md', data: 'hi' },
+					{ path: 'Папка/files/dot.bin', data: new Uint8Array([0, 1, 2, 255]) }
+				],
+				new Date(2026, 11, 25, 10, 30, 44)
+			);
+			writeFileSync(file, new Uint8Array(await zip.arrayBuffer()));
+			const tested = spawnSync('unzip', ['-t', file]);
+			expect(tested.status, text(tested.stdout) + text(tested.stderr)).toBe(0);
+			expect(text(tested.stdout)).toContain('No errors detected');
+			const names = spawnSync('unzip', ['-Z1', file]);
+			expect(text(names.stdout).trim().split('\n')).toEqual(['Папка.md', 'Папка/файл.md', 'Папка/files/dot.bin']);
+			const inner = spawnSync('unzip', ['-p', file, 'Папка/файл.md']);
+			expect(text(inner.stdout)).toBe('hi');
+			const bytes = spawnSync('unzip', ['-p', file, 'Папка/files/dot.bin']);
+			expect([...bytes.stdout]).toEqual([0, 1, 2, 255]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
 
 	it('refuses an unsafe path or one seen twice, naming it, before reading any bytes', async () => {

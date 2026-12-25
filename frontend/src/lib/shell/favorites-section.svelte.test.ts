@@ -229,4 +229,30 @@ describe('FavoritesSection', () => {
 		window.dispatchEvent(new PointerEvent('pointerup', { clientX: 11, clientY: 43 }));
 		expect(bodiesFor('/api/pages/favorite/place/set')).toHaveLength(1);
 	});
+
+	it('a drag cancelled by Escape or by `pointercancel` sends nothing and leaves no line', async () => {
+		// Mutation: either cancel ending the drag as a drop (`done(true)`: a cancelled press moves the
+		// favourite), or leaving the drop line and the body's dragging tone behind.
+		FAVS = [favWire('f1'), favWire('f2'), favWire('f3')];
+		PLACED = [favWire('f2'), favWire('f1'), favWire('f3')];
+		const { view, testing } = await mountFavorites();
+		await testing.waitFor(() => expect(hrefsOf(view)).toEqual(['/p/f1', '/p/f2', '/p/f3']));
+		giveRowsBoxes(view);
+		const row = view.container.querySelector<HTMLElement>('[data-fav][data-id="f1"]');
+		if (row === null) throw new Error('no row for f1');
+
+		for (const cancel of ['escape', 'pointercancel']) {
+			await testing.fireEvent(row, new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 10, clientY: 5 }));
+			window.dispatchEvent(new PointerEvent('pointermove', { clientX: 12, clientY: 50 }));
+			await testing.waitFor(() => expect(document.querySelector('.drop-line')).not.toBeNull());
+			if (cancel === 'escape') window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+			else window.dispatchEvent(new PointerEvent('pointercancel', { clientX: 12, clientY: 50 }));
+			expect(document.querySelector('.drop-line')).toBeNull();
+			expect(document.body.classList.contains('block-dragging')).toBe(false);
+			window.dispatchEvent(new PointerEvent('pointerup', { clientX: 12, clientY: 50 }));
+		}
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(bodiesFor('/api/pages/favorite/place/set')).toEqual([]);
+		expect(hrefsOf(view)).toEqual(['/p/f1', '/p/f2', '/p/f3']);
+	});
 });

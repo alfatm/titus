@@ -218,6 +218,30 @@ describe('the language switch and the row menu', () => {
 		closeMenu();
 	});
 
+	it('Rename from a Favorites row opens the popover at the pointer, not at the tree’s row', async () => {
+		// Mutation: `openRename` anchoring at the tree's row whatever the menu came from (the popover opens
+		// below the tree, far from the row the member right-clicked), or opening nothing when the row is not
+		// the tree's own.
+		mountShell();
+		await expect
+			.poll(() => container?.querySelector('.fav-rows .tnode[data-fav][data-id="p1"]') !== null)
+			.toBe(true);
+		contextmenu(container!.querySelector('.fav-rows .tnode[data-fav][data-id="p1"]')!);
+		await expect.poll(() => menuRow(m.tree_rename()) !== null).toBe(true);
+		menuRow(m.tree_rename())!.click();
+		const field = (): HTMLInputElement | null => document.querySelector<HTMLInputElement>('.rename-pop .rn-name');
+		await expect.poll(() => field() !== null).toBe(true);
+		expect(field()!.value).toBe('First');
+		// The tree's own row of `p1` stands below the Favorites row; the pointer at y=40 stands above it.
+		const pop = document.querySelector<HTMLElement>('.rename-pop')!;
+		const favRow = container!.querySelector('.fav-rows .tnode[data-id="p1"]')!.getBoundingClientRect();
+		const treeRow = container!.querySelector('.tree .tnode[data-id="p1"]')!.getBoundingClientRect();
+		expect(treeRow.top).toBeGreaterThan(favRow.bottom);
+		await expect.poll(() => pop.getBoundingClientRect().top).toBeLessThan(favRow.bottom);
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(field).toBeNull();
+	});
+
 	it('a right-click on a Recent row opens that page’s menu and keeps the browser’s away', async () => {
 		// Mutation: the Recent row not answering; `p2`’s menu standing `p1`’s — `p2` is the last top-level
 		// page, so its *Move down* stands disabled where *Move up* does not; the browser’s menu kept over

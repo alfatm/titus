@@ -111,6 +111,51 @@ describe('sidebar peek and narrow window', () => {
 		expect(sidebar.peeking).toBe(false);
 	});
 
+	it('an edge wait is called off by leaving the edge, the window or by a resize, and a peek hides when the pointer leaves the window', async () => {
+		// Mutation caught: a move off the edge not cancelling the wait (the sidebar floats out after the pointer
+		// went on); `onWindowOut` dropped or not cancelling the wait (a pointer that left the window at the edge
+		// still opens it); `onResize` not cancelling the wait; a peek left floating after the pointer left the
+		// window; a peek kept across the narrow breakpoint, or brought back when the window widens again.
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		move(document.body, 2);
+		await advance(60);
+		move(document.body, 600);
+		await advance(200);
+		expect(sidebar.peeking).toBe(false);
+
+		move(document.body, 2);
+		await advance(60);
+		window.dispatchEvent(new MouseEvent('mouseout', { relatedTarget: null }));
+		await advance(200);
+		expect(sidebar.peeking).toBe(false);
+
+		move(document.body, 2);
+		await advance(60);
+		window.dispatchEvent(new Event('resize'));
+		await advance(200);
+		expect(sidebar.peeking).toBe(false);
+
+		move(document.body, 2);
+		await advance(120);
+		expect(sidebar.peeking).toBe(true);
+		window.dispatchEvent(new MouseEvent('mouseout', { relatedTarget: null }));
+		await advance(319);
+		expect(sidebar.peeking).toBe(true);
+		await advance(1);
+		expect(sidebar.peeking).toBe(false);
+		vi.useRealTimers();
+
+		move(container.querySelector('[data-sidebar-toggle]')!, 20);
+		expect(sidebar.peeking).toBe(true);
+		await page.viewport(700, 800);
+		await expect.poll(() => sidebar.narrow).toBe(true);
+		expect(sidebar.peeking).toBe(false);
+		await page.viewport(1280, 800);
+		await expect.poll(() => sidebar.narrow).toBe(false);
+		expect(sidebar.peeking).toBe(false);
+		expect(sidebar.open).toBe(false);
+	});
+
 	it('peeks immediately at the toggle and Ctrl+backslash docks it', async () => {
 		// Mutation caught: delaying the toggle peek or failing to store the docked open state.
 		move(container.querySelector('[data-sidebar-toggle]')!, 20);

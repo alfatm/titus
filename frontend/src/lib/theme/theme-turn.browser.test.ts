@@ -113,6 +113,56 @@ describe('the theme turn', () => {
 		expect(root.dataset.theme).toBe('dark');
 	});
 
+	it('a transition that cannot start switches plainly, and a newer turn keeps the class past the older one', async () => {
+		// Mutation caught: the class left on `<html>` when `startViewTransition` throws, or `apply` not run then (the
+		// appearance never switches); the older turn's end taking the class off while a newer turn still runs (its
+		// circle snapping to the browser's cross-fade half way).
+		const thrown = vi.spyOn(document, 'startViewTransition').mockImplementation(() => {
+			throw new DOMException('no transition', 'InvalidStateError');
+		});
+		const plain = vi.fn();
+		turnTheme(plain);
+		expect(plain).toHaveBeenCalledTimes(1);
+		expect(root.classList.contains(TURN_CLASS)).toBe(false);
+		thrown.mockRestore();
+
+		const ends: Array<() => void> = [];
+		vi.spyOn(document, 'startViewTransition').mockImplementation(((update: () => void) => {
+			update();
+			const finished = new Promise<undefined>((resolve) => ends.push(() => resolve(undefined)));
+			return { finished, ready: Promise.resolve(), updateCallbackDone: Promise.resolve(), skipTransition: () => {} };
+		}) as unknown as typeof document.startViewTransition);
+		turnTheme(() => {});
+		turnTheme(() => {});
+		expect(ends).toHaveLength(2);
+		ends[0]?.();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(root.classList.contains(TURN_CLASS)).toBe(true);
+		ends[1]?.();
+		await expect.poll(() => root.classList.contains(TURN_CLASS)).toBe(false);
+	});
+
+	it('choosing System turns when the system shows the other appearance, and stamps plainly when it shows the same', async () => {
+		// Mutation caught: `choose('system')` stamping the system's appearance without the turn (the page snaps
+		// over), or turning even when nothing changes.
+		const system = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+		const spy = vi.spyOn(document, 'startViewTransition');
+		theme.set(system === 'dark' ? 'light' : 'dark');
+		const settling = spy.mock.results[0]?.value as ViewTransition | undefined;
+		if (settling !== undefined) await settling.finished;
+		spy.mockClear();
+
+		theme.choose('system');
+		expect(theme.current).toBe(system);
+		expect(spy).toHaveBeenCalledTimes(1);
+		await (spy.mock.results[0]?.value as ViewTransition).finished;
+		expect(root.dataset.theme).toBe(system);
+
+		theme.choose('system');
+		expect(spy).toHaveBeenCalledTimes(1);
+		expect(theme.choice).toBe('system');
+	});
+
 	it('app.css carries the turn\'s rules', () => {
 		// Mutation caught: the turn's CSS left out — the transition would run the browser's own cross-fade instead
 		// of the circle.

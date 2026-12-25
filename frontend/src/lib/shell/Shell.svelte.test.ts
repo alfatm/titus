@@ -305,6 +305,63 @@ describe('Shell shortcuts', () => {
 		}
 	});
 
+	it('Ctrl+Alt+N on a narrow window puts the sidebar away, so the new page is in sight', async () => {
+		// Mutation caught: the `sidebar.narrow` close dropped (on a phone-wide window the sidebar stays over the
+		// page just made, its title field hidden under it).
+		const wide = window.innerWidth;
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: 600 });
+		window.dispatchEvent(new Event('resize'));
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await tick();
+		const make = vi.fn();
+		const release = registerNewPage(make);
+		try {
+			expect(sidebar.narrow).toBe(true);
+			sidebar.setOpen(true);
+			expect(sidebar.open).toBe(true);
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true, altKey: true, cancelable: true }));
+			expect(make).toHaveBeenCalledTimes(1);
+			expect(sidebar.open).toBe(false);
+		} finally {
+			release();
+			Object.defineProperty(window, 'innerWidth', { configurable: true, value: wide });
+			window.dispatchEvent(new Event('resize'));
+		}
+	});
+
+	it('Ctrl+Alt+Shift+N opens the window 32px down and right of this one, at the address without its block', async () => {
+		// Mutation caught: `left` / `top` left at the screen's corner or set to this window's own place (the new
+		// window covers this one exactly); the block's hash kept in the address (the new window jumps to a
+		// block the member did not ask for).
+		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+		const screenX = Object.getOwnPropertyDescriptor(window, 'screenX');
+		const screenY = Object.getOwnPropertyDescriptor(window, 'screenY');
+		Object.defineProperty(window, 'screenX', { configurable: true, value: 100 });
+		Object.defineProperty(window, 'screenY', { configurable: true, value: 50 });
+		location.hash = '#block-1';
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		await tick();
+		try {
+			window.dispatchEvent(new KeyboardEvent('keydown', {
+				key: 'N', code: 'KeyN', ctrlKey: true, altKey: true, shiftKey: true, cancelable: true
+			}));
+			expect(openSpy).toHaveBeenCalledTimes(1);
+			const [url, , features] = openSpy.mock.calls[0];
+			expect(String(url)).not.toContain('#');
+			expect(url).toBe(`${location.origin}${location.pathname}`);
+			const parts = String(features).split(',');
+			expect(parts).toContain('left=132');
+			expect(parts).toContain('top=82');
+		} finally {
+			openSpy.mockRestore();
+			Reflect.deleteProperty(window, 'screenX');
+			Reflect.deleteProperty(window, 'screenY');
+			if (screenX !== undefined) Object.defineProperty(window, 'screenX', screenX);
+			if (screenY !== undefined) Object.defineProperty(window, 'screenY', screenY);
+			location.hash = '';
+		}
+	});
+
 	it('Ctrl+Alt+Shift+N opens this page in a new window the size of this one', async () => {
 		// Mutation caught: a new page made instead of a window; a tab instead of a window (no `popup`).
 		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
@@ -432,6 +489,37 @@ describe('Shell topbar star', () => {
 			{ body: string }
 		];
 		expect(JSON.parse(init.body)).toEqual({ page_id: 'p1', favorite: false });
+	});
+
+	it('the star stands disabled until the favourites answer, so a click before it sends nothing', async () => {
+		// Mutation: `disabled` dropped from the star (a click before the list answered reads the page as no
+		// favourite and marks a page that may already be one, or unmarks nothing).
+		const state = await appPage();
+		state.params = { id: 'p1' };
+		let answer: (() => void) | undefined;
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/favorites')) {
+				await new Promise<void>((resolve) => { answer = resolve; });
+				return envelope({ data: [treePage('p1', null)] });
+			}
+			if (path.endsWith('/page/favorite/set')) return envelope({ data: [] });
+			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
+		const star = await waitFor(() => {
+			const found = container.querySelector<HTMLButtonElement>('[data-page-favorite]');
+			if (found === null) throw new Error('no star yet');
+			return found;
+		});
+		await waitFor(() => expect(answer).toBeDefined());
+		expect(star.disabled).toBe(true);
+		await fireEvent.click(star);
+		expect(fetchStub.mock.calls.some(([url]) => String(url).endsWith('/page/favorite/set'))).toBe(false);
+		answer?.();
+		await waitFor(() => expect(star.disabled).toBe(false));
+		expect(star.getAttribute('aria-pressed')).toBe('true');
 	});
 
 	it('with no page open there is no star', async () => {

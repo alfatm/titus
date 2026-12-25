@@ -168,6 +168,20 @@ describe('the editor body seam', () => {
 		expect(seam.drop('child')).toBe(false);
 	});
 
+	it('a place whose row was deleted before the drop inserts nothing', async () => {
+		// Mutation caught: the drop not checking that the row it goes before still stands (the page block
+		// inserted before a deleted row, which throws or lands at the end).
+		const ed = editor();
+		await tick();
+		const seam = bodyDrop();
+		if (seam === null) throw new Error('no seam');
+		const p = point(ed.ids[1]);
+		expect(seam.over(p.x, p.y, 'child')).toBe(true);
+		ed.model.remove([ed.ids[1]]);
+		expect(seam.drop('child')).toBe(false);
+		expect(ed.model.blocks().map((b) => b.page ?? b.id)).toEqual([ed.ids[0]]);
+	});
+
 	it('unregisters when the editor is unmounted', async () => {
 		// Mutation caught: a destroyed editor remaining registered.
 		editor();
@@ -244,6 +258,52 @@ describe('the tree body drag', () => {
 		event('pointerup', 370, 40);
 		expect(seam.over).not.toHaveBeenCalled();
 		expect(seam.drop).not.toHaveBeenCalled();
+	});
+
+	it('a page already under the open one drops without a move, a cancelled pointer drops nothing, and a second drag waits for the first', async () => {
+		// Mutation caught: a move sent for a page already under the open one (a needless request, a toast);
+		// `pointercancel` dropping like `pointerup`; a press taken while a placement is on its way (two body
+		// drops racing over one seam); a drop made into a seam that was replaced while the move was on its way.
+		const seam = await setup();
+		await treeDrag('last');
+		event('pointerup', 370, 40);
+		await expect.poll(() => vi.mocked(seam.drop).mock.calls).toEqual([['last']]);
+		expect(fetchStub.mock.calls.some(([url]) => String(url).endsWith('/page/place/set'))).toBe(false);
+
+		await treeDrag('dragged');
+		const clears = vi.mocked(seam.clear).mock.calls.length;
+		event('pointercancel', 370, 40);
+		expect(vi.mocked(seam.clear).mock.calls.length).toBeGreaterThan(clears);
+		event('pointerup', 370, 40);
+		await tick();
+		expect(seam.drop).toHaveBeenCalledTimes(1);
+
+		let answer: (() => void) | undefined;
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return { ok: true, status: 200, json: async () => ({ data: pages }) };
+			if (path.endsWith('/page/place/set')) {
+				await new Promise<void>((resolve) => { answer = resolve; });
+				return { ok: true, status: 200, json: async () => ({ data: pages[3] }) };
+			}
+			throw new Error(`unexpected request: ${path}`);
+		});
+		await treeDrag('dragged');
+		event('pointerup', 370, 40);
+		await expect.poll(() => answer !== undefined).toBe(true);
+		const overs = vi.mocked(seam.over).mock.calls.length;
+		await treeDrag('dragged');
+		event('pointerup', 370, 40);
+		expect(vi.mocked(seam.over).mock.calls.length).toBe(overs);
+		const other: BodyDrop = { pageId: 'open', over: vi.fn(() => true), drop: vi.fn(() => true), clear: vi.fn() };
+		const unregisterOther = registerBodyDrop(other);
+		answer?.();
+		await expect.poll(() => fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/api/pages/tree')).length).toBeGreaterThan(1);
+		await tick();
+		expect(seam.drop).toHaveBeenCalledTimes(1);
+		expect(other.drop).not.toHaveBeenCalled();
+		expect(fetchStub.mock.calls.filter(([url]) => String(url).endsWith('/page/place/set'))).toHaveLength(1);
+		unregisterOther();
 	});
 
 	it('Escape clears the body target', async () => {

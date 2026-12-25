@@ -283,6 +283,38 @@ describe('livePageOps', () => {
 		expect(urls).toEqual(['/v1/api/members/list']);
 	});
 
+	it('block chips ask `resolveBlocks` over the wire with each page and block id, and draw its answers', async () => {
+		// Mutations caught: the refs sent in the cache's own shape (`pageId`/`blockId`, which the server's input
+		// refuses) or with the two ids swapped; the answer not handed back to the chips (they stay undrawn);
+		// `gone` drawn as a live block.
+		const B = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a21';
+		const sent: Array<{ url: string; body: unknown }> = [];
+		const ops = await opsOver(async (input, init) => {
+			const body = JSON.parse(String(init?.body)) as { refs: Array<{ page_id: string; block_id: string }> };
+			sent.push({ url: String(input), body });
+			return jsonResponse({
+				data: body.refs.map((ref) => ({
+					...ref,
+					current_page_id: ref.page_id,
+					current_block_id: ref.block_id,
+					state: ref.block_id === 'b-gone' ? 'gone' : 'live',
+					text: ref.block_id === 'b-gone' ? '' : 'the words there'
+				}))
+			});
+		}, T);
+		let woke = 0;
+		const stop = ops.watchBlocks?.(() => (woke += 1));
+		expect(ops.block?.(B, 'b-1')).toBeUndefined();
+		expect(ops.block?.(T, 'b-gone')).toBeUndefined();
+		await vi.waitFor(() => expect(woke).toBeGreaterThan(0));
+		stop?.();
+		expect(sent).toEqual([
+			{ url: '/v1/api/pages/blocks', body: { refs: [{ page_id: B, block_id: 'b-1' }, { page_id: T, block_id: 'b-gone' }] } }
+		]);
+		expect(ops.block?.(B, 'b-1')).toEqual({ state: 'live', text: 'the words there' });
+		expect(ops.block?.(T, 'b-gone')).toEqual({ state: 'missing', text: '' });
+	});
+
 	it('tellNamed hands the pick on', async () => {
 		// Mutations caught: the block or the member changed on the way (a cell's key, the member's id alone); a
 		// `tellNamed` offered with nothing behind it, so a pick in a page without one would seem told.

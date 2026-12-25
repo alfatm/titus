@@ -19,6 +19,7 @@ import { closeMenu } from '#lib/ui/menu-state.svelte';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import PageTreeProbe from '#lib/test-support/PageTreeProbe.svelte';
 import { folds } from './page-tree-folds.svelte';
+import { sideSections } from './side-sections.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
 const fetchStub = vi.hoisted(() => vi.fn());
@@ -218,6 +219,26 @@ describe('dragging a page in the tree', () => {
 		expect(ghostEl()).toBeNull();
 		expect(dragging()).toBe(false);
 		expect(placeBodies()).toEqual([]);
+	});
+
+	it('while *Recently edited* sorts the pages, a press that travels starts no drag and sends no place', async () => {
+		// Mutation caught: the `pagesSort === 'edited'` guard dropped from the press (a drop among rows sorted by
+		// date, whose order is not the tree's, would place the page beside the wrong neighbour).
+		sideSections.setPagesSort('edited');
+		try {
+			await tick();
+			const start = centerOf('t2');
+			const over = centerOf('t1');
+			await pointer('pointerdown', start.x, start.y);
+			await pointer('pointermove', start.x + 8, start.y);
+			await pointer('pointermove', over.x, over.y);
+			expect(ghostEl()).toBeNull();
+			expect(dragging()).toBe(false);
+			await pointer('pointerup', over.x, over.y);
+			expect(placeBodies()).toEqual([]);
+		} finally {
+			sideSections.setPagesSort('manual');
+		}
 	});
 
 	it('dropping a page in the middle of another sends one place, unfolds the parent and refetches', async () => {

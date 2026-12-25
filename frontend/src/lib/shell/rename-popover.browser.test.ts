@@ -16,6 +16,8 @@ import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import PageTreeProbe from '#lib/test-support/PageTreeProbe.svelte';
+import { openTitle } from '#lib/collab/open-title.svelte';
+import { api } from '#lib/api';
 import { folds } from './page-tree-folds.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
@@ -70,6 +72,7 @@ let headerFails = false;
 let app: ReturnType<typeof mount> | null = null;
 let host: ReturnType<typeof mount> | null = null;
 let container: HTMLDivElement | null = null;
+let client: ReturnType<typeof testQueryClient> | null = null;
 
 const rowIds = (): string[] =>
 	[...document.querySelectorAll('.tnode')].map((row) => (row as HTMLElement).dataset.id ?? '');
@@ -165,7 +168,7 @@ describe('renaming a page from the row menu', () => {
 		});
 		container = document.createElement('div');
 		document.body.append(container);
-		const client = testQueryClient();
+		client = testQueryClient();
 		app = mount(PageTreeProbe, { target: container, props: { client } });
 		host = mount(MenuHost, { target: document.body });
 		await expect.poll(rowIds).toEqual(['t1', 'k1', 'k2', 't2']);
@@ -257,6 +260,60 @@ describe('renaming a page from the row menu', () => {
 		]);
 		await expect.poll(() => removeButton()).toBeNull();
 		expect(popEl()).not.toBeNull();
+	});
+
+	it('the popover closes with nothing written when its page leaves the tree', async () => {
+		// Mutation caught: the effect that lets the target go when its page is gone dropped (the popover stays
+		// over a page another member trashed, and its close writes a title into a page that is no more).
+		await openRename('t2');
+		await userEvent.keyboard('Plan');
+		pages = pages.filter((one) => one.id !== 't2');
+		await client?.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
+		await expect.poll(() => popEl()).toBeNull();
+		await expect.poll(rowIds).toEqual(['t1', 'k1', 'k2']);
+		expect(headerBodies()).toEqual([]);
+	});
+
+	it("an IME's Enter is the IME's, and the field starts from the title this tab holds open", async () => {
+		// Mutation caught: the `isComposing` / `keyCode 229` guard dropped (the Enter that commits a composed word
+		// closes the popover and writes half a title); the field starting from the tree's stale copy of a title
+		// this tab is typing, so the popover undoes the tab's edits.
+		openTitle.id = 't1';
+		openTitle.title = 'Top one, retyped';
+		try {
+			const field = await openRename('t1');
+			expect(field.value).toBe('Top one, retyped');
+			field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+			const legacy = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+			Object.defineProperty(legacy, 'keyCode', { value: 229 });
+			field.dispatchEvent(legacy);
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(popEl()).not.toBeNull();
+			expect(headerBodies()).toEqual([]);
+			await userEvent.keyboard('{Enter}');
+			await expect.poll(() => popEl()).toBeNull();
+			expect(headerBodies()).toEqual([]); // the live title, unchanged: nothing to write
+		} finally {
+			openTitle.id = null;
+			openTitle.title = '';
+		}
+	});
+
+	it('a failed icon write says so, and the popover stays on the old icon', async () => {
+		// Mutation caught: the icon's failure only logged (the member believes the icon changed); the title's
+		// toast used for it (*Could not rename* naming a title nobody typed); the failed icon shown as written.
+		headerFails = true;
+		await openRename('t1');
+		const trigger = iconButton();
+		if (trigger === null) throw new Error('no icon button');
+		await userEvent.click(trigger);
+		await expect.poll(() => document.querySelector('.ep .emoji-grid button') !== null).toBe(true);
+		const first = document.querySelector<HTMLElement>('.ep .emoji-grid button');
+		if (first === null) throw new Error('no emoji');
+		await userEvent.click(first);
+		await expect.poll(() => toastStub.mock.calls).toEqual([[m.toast_icon_failed()]]);
+		expect(popEl()).not.toBeNull();
+		expect(iconButton()?.textContent?.trim()).toBe('📄');
 	});
 
 	it('a failed title write says so with the typed title, and Try again sends it again', async () => {
