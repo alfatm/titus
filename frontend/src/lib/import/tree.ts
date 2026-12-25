@@ -89,14 +89,15 @@ function folders(key: string, shell: string): string[] {
 /**
  * The tree of the files: each `md`/`markdown`/`txt`, `html`/`htm`, `csv`/`tsv` file a page keyed by its path without
  * the extension (`Name_all.csv` keyed as `Name`, Notion's whole table winning over its view); of two files for one key
- * the table wins, then the text, then the HTML, the other `duplicate`; two files of one path, the second `duplicate`.
+ * the table has it, then the text, then the HTML, and the other is a page of its own, keyed by its whole path; it is
+ * `duplicate` when it is Notion's, whose export writes one page in several forms; two files of one path, the second
+ * `duplicate`.
  * Dot files and folders, `__MACOSX` and `Thumbs.db` go unsaid (a `.obsidian/` folder marks a vault). In a vault, the
  * note `Folder/Folder.md` with no `Folder.md` is the folder's page. The single folder around everything is no page;
  * every other folder with no file of its name is one, empty. Each page stands under the page of its folder.
  */
 export function buildTree(input: readonly ImportFile[], skipped: ImportSkip[]): Tree {
 	const files = new Map<string, ImportFile>();
-	const folded = new Set<string>();
 	let vault = false;
 	let vaultRoot: string | null = null;
 	for (const file of input) {
@@ -111,12 +112,10 @@ export function buildTree(input: readonly ImportFile[], skipped: ImportSkip[]): 
 		if (path === '' || segs.includes('__MACOSX') || segs.some((s) => s.startsWith('.')) || /^thumbs\.db$/i.test(baseOf(path))) {
 			continue;
 		}
-		const fold = path.toLowerCase();
-		if (folded.has(fold)) {
+		if (files.has(path)) {
 			skipped.push({ path, why: 'duplicate' });
 			continue;
 		}
-		folded.add(fold);
 		files.set(path, { path, size: file.size, bytes: () => file.bytes() });
 	}
 	const nodes = new Map<string, TreeNode>();
@@ -126,14 +125,19 @@ export function buildTree(input: readonly ImportFile[], skipped: ImportSkip[]): 
 		let key = stemOf(path);
 		const whole = kind === 'csv' && /_all$/i.test(key);
 		if (whole) key = key.slice(0, -4);
+		const page: TreeNode = { key, kind, path, file, dir: dirOf(path), title: titleOfName(key), parent: null, order: [] };
 		const old = nodes.get(key);
 		if (old !== undefined) {
 			const oldWhole = old.path !== null && /_all\.[^./]+$/i.test(old.path);
 			const wins = (RANK[kind] ?? 0) > (RANK[old.kind] ?? 0) || (kind === old.kind && whole && !oldWhole);
-			skipped.push({ path: wins ? (old.path ?? '') : path, why: 'duplicate' });
+			const lost = wins ? old : page;
+			// Notion writes one page in several forms, under its id; two files a person named alike are two pages
+			const same = NOTION_ID.test(key) || (kind === old.kind && whole !== oldWhole);
+			if (same) skipped.push({ path: lost.path ?? '', why: 'duplicate' });
+			else nodes.set(lost.path ?? key, { ...lost, key: lost.path ?? key });
 			if (!wins) continue;
 		}
-		nodes.set(key, { key, kind, path, file, dir: dirOf(path), title: titleOfName(key), parent: null, order: [] });
+		nodes.set(key, page);
 	}
 	if (vault) {
 		for (const [key, node] of [...nodes]) {

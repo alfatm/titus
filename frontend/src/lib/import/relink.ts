@@ -98,8 +98,8 @@ function loneMention(html: string): string | null {
 
 /**
  * The page's blocks with what they name inside the import read. A picture at a `pictureUrl` is the block its file's
- * kind makes (`kindOfFile`: a picture, a video, a sound, a PDF or a file), named by the file, keeping its caption; one
- * not among the files a paragraph of its name, the path `missing`. A paragraph of nothing but a relative link to a file
+ * kind makes (`kindOfFile`: a picture, a video, a sound, a PDF or a file), named by the file, its caption its own or the
+ * words of its address; one not among the files a paragraph of its name and one of its caption, the path `missing`. A paragraph of nothing but a relative link to a file
  * is that file's block named by the link's words. Elsewhere a relative link to a page is a mention of it, and one to a
  * file its words with the file's block after the block that holds it. A paragraph of nothing but a mention of a page
  * standing under this one is that page's block. Each page linked is added, in order, to the node's `order`.
@@ -114,18 +114,20 @@ export function relink(
 	const r: Relink = { tree, node, shown, skipped, missing: new Set() };
 	const out: NewBlock[] = [];
 	for (const one of blocks) {
-		const picture = pictureOf(one.src);
-		if (picture !== null) {
+		const shows = pictureOf(one.src);
+		if (shows !== null) {
+			const picture = shows.path;
+			const caption = (one.html ?? '') !== '' ? one.html : escHtml(shows.words);
 			// the reader already found the file, or named the path it would stand at
 			const path = tree.files.has(picture) ? picture : tree.lower.get(picture.toLowerCase());
 			if (path === undefined) {
 				missingFile(r, picture);
 				out.push({ type: 'p', indent: one.indent, html: escHtml(baseOf(picture)) });
-				if ((one.html ?? '') !== '') out.push({ type: 'p', indent: one.indent, html: one.html });
+				if (caption !== '') out.push({ type: 'p', indent: one.indent, html: caption });
 				continue;
 			}
 			const b = fileBlock(r, path, one.indent, baseOf(path));
-			if ((one.html ?? '') !== '') b.html = one.html;
+			if (caption !== '') b.html = caption;
 			out.push(b);
 			continue;
 		}

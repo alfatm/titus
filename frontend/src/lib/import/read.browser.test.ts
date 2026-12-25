@@ -236,7 +236,8 @@ describe('readImport', () => {
 		expect(pageOf(plan, 'Folder/10 ten')?.tags).toEqual(['a', 'b']);
 		expect(pageOf(plan, 'Folder/10 ten')?.blocks).toEqual([
 			{ type: 'p', indent: 0, html: 'Text ten' },
-			{ type: 'p', indent: 0, html: 'gone.png' }
+			{ type: 'p', indent: 0, html: 'gone.png' },
+			{ type: 'p', indent: 0, html: 'missing' }
 		]);
 		expect(pageOf(plan, 'Folder/2 two')?.blocks).toEqual([{ type: 'p', indent: 0, html: 'Привет' }]);
 		expect(pageOf(plan, 'Folder/utf16')?.blocks).toEqual([{ type: 'p', indent: 0, html: 'текст' }]);
@@ -244,6 +245,42 @@ describe('readImport', () => {
 			{ path: 'Folder/gone.png', why: 'missing' },
 			{ path: 'Folder/notes.docx', why: 'type' }
 		]);
+	});
+
+	it('keeps what a page has no field for: front matter, comments, a picture’s words, files named alike', async () => {
+		// catches: front matter's other keys dropped, or its tags kept twice; an unclosed `%%` taking the rest of the note;
+		// a picture's words lost, or its width, its name and Notion's `image.png` for `image 1.png` taken for a caption; of
+		// `report.md` and `report.csv` one page made and the other's text left out
+		const plan = await readImport(
+			folder({
+				'Vault/.obsidian/app.json': '{}',
+				'Vault/A.md':
+					'---\ntitle: Another title\ntags:\n  - one\naliases:\n  - Alpha\ncreated: 2024-01-02\n---\n# A\n\n100%% sure\n\n![A red fox](my_pic.png)\n\n![[my_pic.png|300]]\n\n![my\\_pic.png](my_pic.png)\n\n![image.png](image%201.png)\n',
+				'Vault/my_pic.png': new Uint8Array([9]),
+				'Vault/image 1.png': new Uint8Array([9]),
+				'Vault/report.md': 'In words',
+				'Vault/report.csv': 'a,b\n1,2\n'
+			})
+		);
+		const picture = (path: string) => ({ type: 'image', indent: 0, src: fileRef(`Vault/${path}`), name: path });
+		const a = pageOf(plan, 'Vault/A');
+		expect(a?.title).toBe('A');
+		expect(a?.tags).toEqual(['one']);
+		expect(a?.blocks).toEqual([
+			{ type: 'p', indent: 0, html: '100%% sure' },
+			{ ...picture('my_pic.png'), html: 'A red fox' },
+			picture('my_pic.png'),
+			picture('my_pic.png'),
+			picture('image 1.png'),
+			{ type: 'code', indent: 0, text: 'title: Another title\naliases:\n  - Alpha\ncreated: 2024-01-02', lang: 'yaml' }
+		]);
+		expect(shape(plan).slice(1)).toEqual([
+			['Vault/report', null, 'report'],
+			['Vault/report.md', null, 'report']
+		]);
+		expect(pageOf(plan, 'Vault/report')?.blocks[0]?.type).toBe('table');
+		expect(pageOf(plan, 'Vault/report.md')?.blocks).toEqual([{ type: 'p', indent: 0, html: 'In words' }]);
+		expect(plan.skipped).toEqual([]);
 	});
 
 	it("reads the app's own Markdown and HTML exports back", async () => {

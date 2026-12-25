@@ -101,7 +101,8 @@ describe('paths', () => {
 		// catches: `(` or `)` left in the address, which ends a Markdown image early
 		const url = pictureUrl('a (1)/b!.png');
 		expect(url).not.toMatch(/[()!]/);
-		expect(pictureOf(url)).toBe('a (1)/b!.png');
+		expect(pictureOf(url)).toEqual({ path: 'a (1)/b!.png', words: '' });
+		expect(pictureOf(pictureUrl('a?.png', 'what (is) it?'))).toEqual({ path: 'a?.png', words: 'what (is) it?' });
 		expect(pictureOf('https://example.com/a.png')).toBeNull();
 	});
 });

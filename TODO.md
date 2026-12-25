@@ -159,8 +159,8 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/page_fill.rs (`filled_of`): a tag name past 60 characters is cut, as the editor cuts one, and a name that cleans to nothing is dropped, both unsaid; only more than fifty tags is refused.
 - backend/crates/svc/src/page_fill.rs (`fill_page`): the content is checked and built before the id is looked up, so a repeat after a lost answer rebuilds the whole edit before it learns the page stands.
 - frontend/src/lib/import/csv.ts (`csvBlocks`): the line under a cut table says `⋯ kept / all` in figures only; the import's files hold no message, so it is not in the member's language.
-- frontend/src/lib/import/markdown.ts: Obsidian's callouts (`> [!note] Title`) read as quotes, `==highlight==` as text, and a picture embed's width (`![[x.png|300]]`) is dropped.
-- frontend/src/lib/import/wiki.ts (`dropComments`): a vault's `%%comments%%` and `^block-id`s are taken out, untested.
+- frontend/src/lib/import/markdown.ts: Obsidian's callouts (`> [!note] Title`) read as quotes, `==highlight==` as text, `%%comments%%` stay as typed, and a picture embed's width (`![[x.png|300]]`) is dropped.
+- frontend/src/lib/import/markdown.ts (`rewrite`): a vault's `^block-id` is taken off the line it ends, untested; a link to that block lands on its page.
 - frontend/src/lib/import/html.ts: a Notion HTML database page (`table.collection-content`) is read as a plain table; its rows' links become mentions, but the rows are not matched as a CSV's are.
 - frontend/src/lib/import/read.ts: an attachment no page shows is `type` in `skipped`, a picture of a vault included (offidia leaves unused vault pictures unsaid).
 - frontend/src/lib/import/tree.ts (`findPage`): a link without an extension to a page whose name holds a dot (`v1.2`) is found only by its exact path, not through a page extension.

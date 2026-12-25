@@ -2,7 +2,7 @@
 // reader knows before it reads it: `[[Note]]`, `[[Note|words]]` and `[[Note#heading]]` a link to the note found by path,
 // then by name; `![[picture.png]]` the picture; `![[Note]]` a link to the note. What finds nothing stays as typed.
 
-import { extOf, relHref } from './links';
+import { baseOf, extOf, relHref, stemOf } from './links';
 import type { Tree, TreeNode } from './tree';
 import { findFile, findPage } from './tree';
 
@@ -42,12 +42,26 @@ function linkTo(node: TreeNode, to: string): string {
 	return rel.startsWith('..') ? rel : './' + rel;
 }
 
-/** What the rewrite of a line found that is no text: the pictures and files embedded, by path, in their order. */
-export interface Embeds {
-	paths: string[];
+/** A picture or file a line embeds: its path, and the words the text gave it, which become its caption. */
+export interface Embed {
+	path: string;
+	words: string;
 }
 
-/** The placeholder an embedded file leaves in a line until the line is laid out: its index among `Embeds.paths`. */
+/** An embed's words worth keeping: none for a width alone (Obsidian's `300`, `300x200`), nor for the file's own name,
+ * which exports write there: with or without its extension, or the number that tells it from its namesakes (Notion
+ * names `image 1.png` as `image.png`). */
+export function embedWords(words: string, path: string): string {
+	const said = words
+		.replace(/\|\s*\d+(x\d+)?\s*$/, '')
+		.replace(/\\([^\p{L}\p{N}\s])/gu, '$1')
+		.trim();
+	const base = baseOf(path);
+	const plain = (s: string): string => (extOf(s) === extOf(base) ? stemOf(s) : s).replace(/\s+\d+$/, '');
+	return plain(said) === plain(base) || /^\d+(x\d+)?$/.test(said) ? '' : said;
+}
+
+/** The placeholder an embedded file leaves in a line until the line is laid out: its index among the line's embeds. */
 export function embedMark(n: number): string {
 	return '\u0002' + n + '\u0002';
 }
@@ -61,13 +75,13 @@ export const EMBED_MARK = /\u0002(\d+)\u0002/g;
  * embedded note as a link to it. A link to a heading of this note is its words; anything else that finds nothing
  * stays as typed.
  */
-export function rewriteWiki(piece: string, tree: Tree, node: TreeNode, embeds: Embeds): string {
+export function rewriteWiki(piece: string, tree: Tree, node: TreeNode, embeds: Embed[]): string {
 	return piece.replace(/(!?)\[\[([^[\]\n]+?)\]\]/g, (m0, bang: string, inner: string) => {
 		const t = targetOf(inner);
 		const name = t.path.split('/').pop() ?? '';
 		if (bang !== '' && namesFile(t.path)) {
 			const path = findFile(tree, node.dir, t.path, true) ?? t.path;
-			return embedMark(embeds.paths.push(path) - 1);
+			return embedMark(embeds.push({ path, words: embedWords(t.alias, path) }) - 1);
 		}
 		const label = t.alias || (t.path === '' ? t.frag : name.replace(/\.md$/i, '') + (t.frag === '' ? '' : ' › ' + t.frag));
 		if (t.path === '') return mdEsc(label);
@@ -89,29 +103,4 @@ export function vaultTags(piece: string): string[] {
 		if (!/^[\d/]+$/.test(tag)) out.push(tag);
 	}
 	return out;
-}
-
-/** A line of a vault with its `%%comments%%` taken out, `open` telling whether a comment runs on from the line before;
- * the line and whether one runs on after it. A line that held nothing but a comment comes back null. */
-export function dropComments(line: string, open: boolean): { line: string | null; open: boolean } {
-	let out = '';
-	let rest = line;
-	let inside = open;
-	while (rest !== '') {
-		const at = rest.indexOf('%%');
-		if (inside) {
-			if (at < 0) break;
-			inside = false;
-			rest = rest.slice(at + 2);
-			continue;
-		}
-		if (at < 0) {
-			out += rest;
-			break;
-		}
-		out += rest.slice(0, at);
-		inside = true;
-		rest = rest.slice(at + 2);
-	}
-	return { line: line.trim() !== '' && out.trim() === '' ? null : out, open: inside };
 }

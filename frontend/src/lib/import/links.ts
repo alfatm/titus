@@ -105,15 +105,17 @@ function encodePart(s: string): string {
 	return encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
 }
 
-export function pictureUrl(path: string): string {
-	return PICTURE + encodePart(path);
+/** The address of the file at `path`, and the words the text gave it (`''`: none), which become its caption. */
+export function pictureUrl(path: string, words = ''): string {
+	return PICTURE + encodePart(path) + (words === '' ? '' : '?' + encodePart(words));
 }
 
-/** The path a `pictureUrl` carries; null for any other address. */
-export function pictureOf(src: string | undefined): string | null {
+/** The path a `pictureUrl` carries, and its words; null for any other address. */
+export function pictureOf(src: string | undefined): { path: string; words: string } | null {
 	if (src === undefined || !src.startsWith(PICTURE)) return null;
+	const [path = '', words = ''] = src.slice(PICTURE.length).split('?');
 	try {
-		return decodeURIComponent(src.slice(PICTURE.length));
+		return { path: decodeURIComponent(path), words: decodeURIComponent(words) };
 	} catch {
 		return null;
 	}

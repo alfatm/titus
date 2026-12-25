@@ -9,8 +9,8 @@ import { htmlToText } from '#lib/editor/model/sanitize';
 import { baseOf, importPath, isRelative, pictureUrl } from './links';
 import type { Tree, TreeNode } from './tree';
 import { findFile, looseKey } from './tree';
-import { dropComments, EMBED_MARK, embedMark, mdEsc, rewriteWiki, vaultTags } from './wiki';
-import type { Embeds } from './wiki';
+import { EMBED_MARK, embedMark, embedWords, mdEsc, rewriteWiki, vaultTags } from './wiki';
+import type { Embed } from './wiki';
 
 /** What reading one file gives a page. */
 export interface PageRead {
@@ -56,6 +56,18 @@ function yamlTags(yaml: string): string[] {
 	return list.map(unquote).filter((x) => x !== '');
 }
 
+/** What a front matter says that the page has no field for: its lines without `tags`, `tag` and, when it is `titled`
+ * by it, `title`, each with the lines under it. */
+function yamlRest(yaml: string, titled: boolean): string {
+	const out: string[] = [];
+	let taken = false;
+	for (const line of yaml.split('\n')) {
+		if (/^[^\s#-]/.test(line)) taken = /^tags?[ \t]*:/.test(line) || (titled && /^title[ \t]*:/.test(line));
+		if (!taken) out.push(line);
+	}
+	return out.join('\n').trim();
+}
+
 /** The leading markers of a list item or a quote, which a line holding nothing else keeps no text with. */
 const MARKERS = /^\s*(?:(?:[-*+•]|\d+[.)])\s+(?:\[[ xX]?\]\s*)?|>\s?)*/;
 
@@ -72,7 +84,7 @@ interface Walk {
 	vault: boolean;
 	tags: string[];
 	/** Files a table's cell names, which no cell can show: they follow the page's blocks. */
-	trailing: string[];
+	trailing: Embed[];
 }
 
 /**
@@ -82,18 +94,18 @@ interface Walk {
  * place and the file after the page's blocks. A relative link that would read as a web host is written from `./`.
  */
 function rewriteLine(line: string, walk: Walk): string[] {
-	const embeds: Embeds = { paths: [] };
+	const embeds: Embed[] = [];
 	const pieces = line.split(/(`+[^`]*`+)/);
 	const rewritten = pieces
 		.map((piece, i) => {
 			if (i % 2 === 1) return piece; // a code span
 			let s = rewriteWiki(piece, walk.tree, walk.node, embeds);
 			if (walk.vault) walk.tags.push(...vaultTags(s));
-			s = s.replace(IMAGE, (m0, _alt: string, angle: string | undefined, bare: string | undefined) => {
+			s = s.replace(IMAGE, (m0, alt: string, angle: string | undefined, bare: string | undefined) => {
 				const url = (angle ?? bare ?? '').trim();
 				if (!isRelative(url)) return m0;
 				const path = findFile(walk.tree, walk.node.dir, url, false) ?? importPath(walk.node.dir, url);
-				return embedMark(embeds.paths.push(path) - 1);
+				return embedMark(embeds.push({ path, words: embedWords(alt, path) }) - 1);
 			});
 			return s.replace(LINK_TARGET, (m0, target: string) => {
 				const angle = target.startsWith('<');
@@ -105,28 +117,28 @@ function rewriteLine(line: string, walk: Walk): string[] {
 			});
 		})
 		.join('');
-	if (embeds.paths.length === 0) return [rewritten];
+	if (embeds.length === 0) return [rewritten];
 	if (rewritten.trimStart().startsWith('|')) {
 		return [
 			rewritten.replace(EMBED_MARK, (_m0, n: string) => {
-				const path = embeds.paths[Number(n)] ?? '';
-				walk.trailing.push(path);
-				return mdEsc(baseOf(path));
+				const embed = embeds[Number(n)] ?? { path: '', words: '' };
+				walk.trailing.push(embed);
+				return mdEsc(baseOf(embed.path));
 			})
 		];
 	}
 	const ws = /^[ \t]*/.exec(line)?.[0] ?? '';
 	const rest = rewritten.replace(EMBED_MARK, '');
 	const out = rest.replace(MARKERS, '').trim() === '' ? [] : [rest];
-	for (const path of embeds.paths) out.push(ws + `![](${pictureUrl(path)})`);
+	for (const { path, words } of embeds) out.push(ws + `![](${pictureUrl(path, words)})`);
 	return out;
 }
 
-/** The text with every line outside a fenced code block rewritten (`rewriteLine`), a vault's comments taken out. */
+/** The text with every line outside a fenced code block rewritten (`rewriteLine`), a vault's block ids taken off. Its
+ * `%%comments%%` stay as typed: hidden in Obsidian, they are still the member's words. */
 function rewrite(text: string, walk: Walk): string {
 	const out: string[] = [];
 	let fence: string | null = null;
-	let comment = false;
 	for (const raw of text.split('\n')) {
 		const f = /^\s*(`{3,}|~{3,})/.exec(raw);
 		if (fence !== null) {
@@ -135,18 +147,15 @@ function rewrite(text: string, walk: Walk): string {
 			if (mark.charAt(0) === fence.charAt(0) && mark.length >= fence.length && /^\s*[`~]+\s*$/.test(raw)) fence = null;
 			continue;
 		}
-		if (f !== null && !comment) {
+		if (f !== null) {
 			fence = f[1] ?? '';
 			out.push(raw);
 			continue;
 		}
 		let line: string | null = raw;
 		if (walk.vault) {
-			const dropped = dropComments(raw, comment);
-			comment = dropped.open;
-			line = dropped.line;
-			if (line !== null) line = line.replace(/\s\^[A-Za-z0-9-]+\s*$/, ''); // a block's id at the line's end
-			if (line !== null && /^\s*\^[A-Za-z0-9-]+\s*$/.test(line)) line = null;
+			line = raw.replace(/\s\^[A-Za-z0-9-]+\s*$/, ''); // a block's id at the line's end
+			if (/^\s*\^[A-Za-z0-9-]+\s*$/.test(line)) line = null;
 		}
 		if (line !== null) out.push(...rewriteLine(line, walk));
 	}
@@ -164,7 +173,8 @@ function headingText(line: string): string {
  * when it is the note's name: Obsidian's title is the file's name), else front matter's `title`, else none. The tags
  * are front matter's `tags`, and in a vault (`tree.vault`) the `#tags` of the text too. Under a title of a page that
  * stands under a table (`heads`: the table's header names), Notion's `Property: value` lines go when every one of them
- * names a column. The blocks are `markdownToBlocks`', the files a table's cells name after them.
+ * names a column. The blocks are `markdownToBlocks`', the files a table's cells name after them, and last what else the
+ * front matter says (`yamlRest`), as a code block: the page has no field for it.
  */
 export function readMarkdown(text: string, tree: Tree, node: TreeNode, heads: ReadonlySet<string> | null): PageRead {
 	const fm = frontMatter(text);
@@ -173,6 +183,7 @@ export function readMarkdown(text: string, tree: Tree, node: TreeNode, heads: Re
 	let i = 0;
 	while (i < lines.length && (lines[i] ?? '').trim() === '') i++;
 	let title: string | null = null;
+	const fromYaml = yamlTitle(fm.yaml);
 	const head = /^#\s+(.+?)(?:\s+#+)?\s*$/.exec(lines[i] ?? '');
 	const named = head === null ? '' : headingText(lines[i] ?? '');
 	if (head !== null && named !== '' && (!tree.vault || looseKey(named) === looseKey(node.title))) {
@@ -190,10 +201,13 @@ export function readMarkdown(text: string, tree: Tree, node: TreeNode, heads: Re
 			const all = k < lines.length ? (lines[k] ?? '').trim() === '' : true;
 			if (k > j && all) lines.splice(0, k);
 		}
-	} else if (yamlTitle(fm.yaml) !== '') {
-		title = yamlTitle(fm.yaml);
+	} else if (fromYaml !== '') {
+		title = fromYaml;
 	}
+	const titled = title === fromYaml;
 	const blocks = markdownToBlocks(rewrite(lines.join('\n'), walk));
-	for (const path of walk.trailing) blocks.push({ type: 'image', indent: 0, src: pictureUrl(path) });
+	for (const { path, words } of walk.trailing) blocks.push({ type: 'image', indent: 0, src: pictureUrl(path, words) });
+	const kept = yamlRest(fm.yaml, titled);
+	if (kept !== '') blocks.push({ type: 'code', indent: 0, text: kept, lang: 'yaml' });
 	return { title, icon: null, tags: walk.tags, blocks };
 }
