@@ -55,6 +55,7 @@ function comment(authorId: string, body: string): CommentView {
 		authorId,
 		author: authorId === ME ? 'Ada' : 'Grace',
 		body,
+		mentions: [],
 		createdAt: '2026-12-20T10:00:00.000Z',
 		editedAt: null
 	};
@@ -73,7 +74,8 @@ function stubOps(): { [K in keyof CommentOps]: ReturnType<typeof vi.fn<CommentOp
 		reply: vi.fn(async () => OK),
 		setBody: vi.fn(async () => OK),
 		remove: vi.fn(async () => OK),
-		setResolved: vi.fn(async () => OK)
+		setResolved: vi.fn(async () => OK),
+		people: vi.fn(async () => [])
 	};
 }
 

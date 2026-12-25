@@ -231,7 +231,7 @@ describe('the format bar', () => {
 		const container = document.createElement('div');
 		document.body.append(container);
 		const ok = async (): Promise<{ ok: true }> => ({ ok: true });
-		const ops = { create: ok, reply: ok, setBody: ok, remove: ok, setResolved: ok, createOnText: async () => ({ ok: true as const, thread: 't' }) };
+		const ops = { create: ok, reply: ok, setBody: ok, remove: ok, setResolved: ok, createOnText: async () => ({ ok: true as const, thread: 't' }), people: async () => [] };
 		const app = mount(PageEditor, {
 			target: container,
 			props: { model, undo, pageId: 'page-1', comments: { threads: new Map(), me: 'u-1', ops, drafts: new Map() } }

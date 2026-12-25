@@ -13,6 +13,7 @@ function thread(n: number, extra: Partial<ThreadView> = {}): ThreadView {
 		authorId: 'u-1',
 		author: 'U',
 		body: `comment ${i}`,
+		mentions: [],
 		createdAt: '2026-12-20T10:00:00.000Z',
 		editedAt: null
 	}));

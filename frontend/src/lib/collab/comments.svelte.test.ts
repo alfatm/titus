@@ -6,6 +6,7 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
 import type { CommentThread } from '#lib/api/generated';
 import { commentOps, commentsOptions, pageThreads, threadsAfter, threadsByBlock } from './comments.svelte';
@@ -52,11 +53,17 @@ afterEach(() => {
 });
 
 describe("a page's threads", () => {
-	it("reads the threads by block and takes a write's answer in", () => {
-		// Mutations caught: the page thread under a block; the answered thread doubled.
+	it("reads the threads by block and takes a write's answer in", async () => {
+		// Mutations caught: the page thread under a block; the answered thread doubled; `viewOf` leaving a comment's
+		// mentions empty; `people` giving `undefined` for a member without an e-mail, or not reading the shared cache.
 		const page = wire('t-page', null, ['c0']);
 		const first = wire('t-1', 'b', ['c1'], { resolved_at: '2026-12-21T09:00:00.000Z', resolved_by: ADA });
 		const second = wire('t-2', 'b', ['c2', 'c3'], { quote: 'words' });
+		const named = second.comments[1];
+		if (named !== undefined) {
+			named.body = 'text of c3 @[u-2]';
+			named.mentions = [{ id: 'u-2', name: 'Grace', picture_url: 'https://x.y/g.png' }];
+		}
 		const other = wire('t-3', 'a', ['c4']);
 		const byBlock = threadsByBlock([page, first, second, other]);
 		expect([...byBlock.keys()]).toEqual(['b', 'a']);
@@ -67,11 +74,24 @@ describe("a page's threads", () => {
 			id: 'c3',
 			authorId: 'u-1',
 			author: 'Ada',
-			body: 'text of c3',
+			body: 'text of c3 @[u-2]',
+			mentions: [{ id: 'u-2', name: 'Grace' }],
 			createdAt: '2026-12-20T10:00:00.000Z',
 			editedAt: null
 		});
+		expect(byBlock.get('b')?.[0].comments[0].mentions).toEqual([]);
 		expect(threadsByBlock(undefined).size).toBe(0);
+
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		client.setQueryData(api.membersservice.list.queryKey(), [
+			{ id: 'u-1', name: 'Ada', email: 'ada@x.y' },
+			{ id: 'u-2', name: 'Grace' }
+		]);
+		expect(await commentOps('p-1', client, calls(null)).people()).toEqual([
+			{ id: 'u-1', name: 'Ada', email: 'ada@x.y' },
+			{ id: 'u-2', name: 'Grace', email: null }
+		]);
+		client.clear();
 
 		const list = [first, second];
 		const replied = wire('t-1', 'b', ['c1', 'c9']);

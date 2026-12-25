@@ -2,10 +2,12 @@
 // writes it may make. The editor never calls the API itself: the page (`collab/comments.svelte.ts`) reads the threads
 // and runs the writes, and a read-only page hands no writes at all.
 
+import type { Mentioned } from './comment-mentions';
 import { marksOf } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
 import type { PageModel } from './model/page';
 import type { BlockView } from './model/schema';
+import type { MentionPerson } from './page-ops';
 
 /** One comment as a block's popover shows it. */
 export interface CommentView {
@@ -13,6 +15,8 @@ export interface CommentView {
 	authorId: string;
 	author: string;
 	body: string;
+	/** The members `body` names, by the name they have now. */
+	mentions: readonly Mentioned[];
 	createdAt: string;
 	editedAt: string | null;
 }
@@ -45,7 +49,7 @@ export type TextCommentResult =
 	| { ok: true; thread: string }
 	| { ok: false; reason: 'gone' | 'invalid' | 'failed' | 'changed' };
 
-/** The writes a page's comments take. None rejects. */
+/** The writes a page's comments take, none of which rejects, and the members a comment may name. */
 export interface CommentOps {
 	/** A thread on block `blockId`; null: on the page as a whole. */
 	create(blockId: string | null, body: string): Promise<CommentResult>;
@@ -56,6 +60,8 @@ export interface CommentOps {
 	setBody(commentId: string, body: string): Promise<CommentResult>;
 	remove(commentId: string): Promise<CommentResult>;
 	setResolved(threadId: string, resolved: boolean): Promise<CommentResult>;
+	/** Every member; it may reject. */
+	people(): Promise<readonly MentionPerson[]>;
 }
 
 /** What the page hands its editor. */

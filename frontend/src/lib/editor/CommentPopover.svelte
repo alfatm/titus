@@ -17,7 +17,8 @@
 
 	The popover stands without a trigger, at an anchor, its open state the host's alone (as `RenamePopover`). Escape
 	answers here, before anything else hears it: the caret is still in a block, which would take the key and select
-	itself. It cancels an edit under way, else closes and the host gives the caret back.
+	itself. It closes a field's list of members, else cancels an edit under way, else closes and the host gives the
+	caret back.
 -->
 <script lang="ts">
 	import { tick } from 'svelte';
@@ -26,6 +27,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { SdkAnchor } from '#lib/ui/menu';
 	import { noteBadgePress } from './CommentBadge.svelte';
+	import { closeMentionList } from './comment-mentions';
 	import CommentCompose from './CommentCompose.svelte';
 	import CommentThread from './CommentThread.svelte';
 	import type { CommentOps, CommentResult, TextCommentResult, ThreadView } from './comments';
@@ -129,6 +131,12 @@
 		return content()?.querySelector<HTMLElement>('textarea.cm-input') ?? null;
 	}
 
+	/** The members a field may name; none without writes. */
+	const people = $derived.by(() => {
+		const writes = ops;
+		return writes === null ? undefined : () => writes.people();
+	});
+
 	/** A write, or a refusal when this popover has none (it never offers one then). */
 	function withOps(run: (writes: CommentOps) => Promise<CommentResult>): Promise<CommentResult> {
 		const writes = ops;
@@ -156,13 +164,15 @@
 		};
 	}
 
-	/** Escape, before the page and the block hear it: an edit under way is cancelled, else the popover closes. A
-	 * composition's Escape is the IME's. */
+	/** Escape, before the page and the block hear it: a field's list of members closes, else an edit under way is
+	 * cancelled, else the popover closes. A composition's Escape is the IME's. */
 	function onEscape(event: KeyboardEvent): void {
 		if (target === null || event.key !== 'Escape') return;
 		if (event.isComposing || event.keyCode === 229) return;
+		const closed = closeMentionList();
 		event.preventDefault();
 		event.stopPropagation();
+		if (closed) return;
 		const id = editing;
 		if (id === null) {
 			onclose('key');
@@ -235,7 +245,7 @@
 				{#if shown.text !== undefined}
 					{@const send = sendText(shown.text)}
 					{#if ops !== null}
-						<CommentCompose name="text" placeholder={m.comments_add()} {drafts} {send} live={target !== null} />
+						<CommentCompose name="text" placeholder={m.comments_add()} {drafts} {send} {people} live={target !== null} />
 					{/if}
 				{:else if atWords}
 					{#each threads as thread (thread.id)}
@@ -250,6 +260,7 @@
 								name={`block:${blockId}`}
 								placeholder={m.comments_add()}
 								{drafts}
+								{people}
 								live={target !== null}
 								send={(body) => withOps((writes) => writes.create(blockId, body))}
 								onsent={() => (focusNewThread = true)}
