@@ -21,12 +21,24 @@ export type BlockType =
 	| 'page'
 	| 'table'
 	| 'toc'
-	| 'breadcrumb';
+	| 'breadcrumb'
+	| 'equation'
+	| 'video'
+	| 'audio'
+	| 'pdf'
+	| 'bookmark'
+	| 'embed';
 
 /** Every value of `BlockType`, to check a type read from a peer's data. */
 export const BLOCK_TYPES: ReadonlySet<string> = new Set<BlockType>([
-	'p', 'h1', 'h2', 'h3', 'bullet', 'number', 'todo', 'toggle', 'quote', 'callout', 'code', 'divider', 'image', 'file', 'page', 'table', 'toc', 'breadcrumb'
+	'p', 'h1', 'h2', 'h3', 'bullet', 'number', 'todo', 'toggle', 'quote', 'callout', 'code', 'divider', 'image', 'file', 'page', 'table', 'toc', 'breadcrumb',
+	'equation', 'video', 'audio', 'pdf', 'bookmark', 'embed'
 ]);
+
+/** Types whose text is plain, stored as the sanitiser's tagless form with `<br>` for a line break and read as `text`:
+ * a code block's and an equation's TeX. What the model asks about how a text is stored; a code block's own behaviour
+ * (its language, its highlighting, its Tab) asks for `code` alone. */
+export const PLAIN_TYPES: ReadonlySet<BlockType> = new Set(['code', 'equation']);
 
 /** Types whose text is inline HTML (offidia's TEXT_TYPES, core-model.js:2). */
 export const TEXT_TYPES: ReadonlySet<BlockType> = new Set([
@@ -43,11 +55,21 @@ export const TEXT_TYPES: ReadonlySet<BlockType> = new Set([
 ]);
 
 /** Types that show their shared text as a caption under what they draw (D-026). */
-export const CAPTIONED: ReadonlySet<BlockType> = new Set(['image', 'file']);
+export const CAPTIONED: ReadonlySet<BlockType> = new Set(['image', 'file', 'video', 'audio', 'pdf', 'bookmark', 'embed']);
 
 /** Types that Backspace at the start of the block after, or Delete at the end of the block before, selects instead of
  * deleting (offidia's registered kinds, edit-keys.js:209-213, 234): a second key deletes them. */
-export const SELECTED_FIRST: ReadonlySet<BlockType> = new Set(['table', 'toc', 'breadcrumb']);
+export const SELECTED_FIRST: ReadonlySet<BlockType> = new Set([
+	'table',
+	'toc',
+	'breadcrumb',
+	'equation',
+	'video',
+	'audio',
+	'pdf',
+	'bookmark',
+	'embed'
+]);
 
 /** The colour names of offidia's core-sanitize.js:4. `x` is a text colour, `x_bg` a background one. */
 export const COLOR_NAMES: readonly string[] = [
@@ -78,6 +100,12 @@ export const TABLE_MAX_ROWS = 1000;
 /** A column's width in px. */
 export const TABLE_MIN_WIDTH = 60;
 export const TABLE_MAX_WIDTH = 1200;
+
+/** The height in px a PDF or an embed is shown at, a whole number. */
+export const BLOCK_MIN_HEIGHT = 120;
+export const BLOCK_MAX_HEIGHT = 2000;
+/** The longest description a bookmark keeps, in characters. */
+export const BLOCK_DESC_MAX = 2000;
 
 /** A table's column as the editor reads it. */
 export interface TableColumnView {
@@ -142,6 +170,12 @@ export interface BlockView {
 	/** The block's side; absent means centred. */
 	align?: 'left' | 'right';
 	page?: string;
+	/** A PDF's or an embed's height in px, `BLOCK_MIN_HEIGHT` to `BLOCK_MAX_HEIGHT`; absent means the default. */
+	height?: number;
+	/** A bookmark's description of the page it names. */
+	desc?: string;
+	/** A bookmark's picture: an uploaded file's `asset:` address. */
+	thumb?: string;
 	table?: TableView;
 }
 

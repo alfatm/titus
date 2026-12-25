@@ -191,6 +191,42 @@ async fn an_object_of_another_length_than_its_row_is_an_error() -> erris::Result
     Ok(())
 }
 
+/// A range read answers the asked bytes against the row's size, the end cut at the file's; a range past the end is
+/// unsatisfiable without asking the store; an object shorter than its row, which the range reaches past, is a fault
+/// naming the asset, never a short part; an unknown id is nothing.
+///
+/// Mutation this catches: the range set against the object instead of the row (a short object answered as a short
+/// part); the length check dropped from `read_range`; an unsatisfiable range read from the store.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_range_is_read_against_the_row() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let member = be::ok!(member(pool).await, "a member")?;
+    let store = MemStore::new();
+    let bytes = png();
+    let row = be::ok!(asset_store::keep(pool, &store, member, "text/plain", bytes.clone()).await, "the keep")?;
+
+    let read = asset_store::read_range(pool, &store, &row.id, asset_store::ByteRange::FromTo(1, 3)).await?;
+    let Some(asset_store::Ranged::Part { start, bytes: part, .. }) = read else {
+        return Err(erris::report!("a range inside the file is a part: {read:?}"));
+    };
+    be::eq!(start, 1, "from the asked byte")?;
+    be::eq!(part.as_slice(), bytes.get(1..4).unwrap_or_default(), "the asked bytes")?;
+    let past = asset_store::read_range(pool, &store, &row.id, asset_store::ByteRange::From(99)).await?;
+    be::sure!(matches!(past, Some(asset_store::Ranged::Unsatisfiable { .. })), "past the end: {past:?}")?;
+    let none = asset_store::read_range(pool, &store, UNUSED_ID, asset_store::ByteRange::From(0)).await?;
+    be::sure!(none.is_none(), "an unknown id is nothing")?;
+
+    let damaged = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    be::ok!(pages::assets::record(pool, &want_row(damaged, b"twelve bytes"), member).await, "a row by hand")?;
+    be::ok!(store.put(&asset_store::object_key(damaged), b"cut".to_vec()).await, "a shorter object")?;
+    let short = asset_store::read_range(pool, &store, damaged, asset_store::ByteRange::From(1)).await;
+    let report = be::err!(short, "a short object is a fault")?;
+    be::contains!(&report.to_string(), damaged, "the error names the asset")?;
+    Ok(())
+}
+
 /// The same bytes twice are one asset: one id, one row and one object — the put's write-once rule carries the
 /// second keep over the standing object, and the row's conflict rule over the standing row.
 ///

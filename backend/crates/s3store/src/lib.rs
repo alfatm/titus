@@ -209,9 +209,62 @@ impl journal::ObjectStore for S3Store {
             self.bucket, self.operation_timeout
         ))?
     }
+
+    /// Exactly `len` of the object's bytes from `start` on, asked of the server alone; `None` only where the store
+    /// says the object is not there, and an `Err` for an answer of any other length, as for every other no.
+    async fn get_range(&self, key: &str, start: u64, len: u64) -> erris::Result<Option<Vec<u8>>> {
+        let bounded = tokio::time::timeout(self.operation_timeout, self.get_range_unbounded(key, start, len)).await;
+        bounded.wrap_report(format_args!(
+            "s3: get of a range of `{key}` from bucket `{}` did not finish within {:?}",
+            self.bucket, self.operation_timeout
+        ))?
+    }
 }
 
 impl S3Store {
+    /// [`get_range`](journal::ObjectStore::get_range) without its overall bound: the server is asked for the range
+    /// alone, and an answer of another length than `len` (an object that ends sooner, a server that ignored the
+    /// range) is an `Err`, never bytes the caller would take for that range.
+    async fn get_range_unbounded(&self, key: &str, start: u64, len: u64) -> erris::Result<Option<Vec<u8>>> {
+        let Some(last) = start.checked_add(len).and_then(|end| end.checked_sub(1)) else {
+            return Err(erris::report!("s3: get of `{key}`: an empty range or one past the largest offset"));
+        };
+        let answer = self
+            .client
+            .get_object()
+            .bucket(self.bucket.as_str())
+            .key(key)
+            .range(format!("bytes={start}-{last}"))
+            .send()
+            .await;
+        let response = match answer {
+            std::result::Result::Ok(response) => response,
+            std::result::Result::Err(err) => {
+                // As in a whole get: the store's own name for an absent object, and nothing else, is absence.
+                let absent = answered_with(&err, "NoSuchKey");
+                if absent {
+                    return Ok(None);
+                }
+                return Err(failed(
+                    err,
+                    format!("s3: get of bytes {start}-{last} of `{key}` from bucket `{}` failed", self.bucket),
+                ));
+            }
+        };
+        let body = response.body.collect().await;
+        let kept =
+            body.wrap_report(format_args!("s3: get of bytes {start}-{last} of `{key}`: its body was not read whole"))?;
+        let bytes = kept.into_bytes().to_vec();
+        let found = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if found != len {
+            return Err(erris::report!(
+                "s3: get of bytes {start}-{last} of `{key}` from bucket `{}` answered {found} bytes, not {len}",
+                self.bucket
+            ));
+        }
+        Ok(Some(bytes))
+    }
+
     /// [`get`](journal::ObjectStore::get) without its overall bound.
     async fn get_unbounded(&self, key: &str) -> erris::Result<Option<Vec<u8>>> {
         let answer = self.client.get_object().bucket(self.bucket.as_str()).key(key).send().await;

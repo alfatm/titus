@@ -366,6 +366,26 @@ fn a_cell_is_marked_and_what_is_gone_is_told_apart() -> erris::Result<()> {
     Ok(())
 }
 
+/// An equation's text and the caption of a video, an audio, a PDF, a bookmark and an embed take no comment: each is
+/// `TextChanged`, while a paragraph holding the same text is marked.
+///
+/// Mutation this catches: any of the six left out of the types that take no comment — a mark written into an
+/// equation's TeX (which stores no tags) or into a caption the editor never marks.
+#[test]
+fn the_new_blocks_text_takes_no_comment() -> erris::Result<()> {
+    let kinds = ["equation", "video", "audio", "pdf", "bookmark", "embed"];
+    let mut blocks: Vec<(&str, &str, &str, bool)> = kinds.iter().map(|kind| (*kind, *kind, "abcd", false)).collect();
+    blocks.push(("para", "p", "abcd", false));
+    let page = page_state(&blocks);
+    for kind in kinds {
+        let refused = mark_update(&page, &comment_on(kind, None, 0, 2, "ab")?, LIMIT)?;
+        be::eq!(refused, Marked::TextChanged, "{kind} takes no comment")?;
+    }
+    let marked = mark_update(&page, &comment_on("para", None, 0, 2, "ab")?, LIMIT)?;
+    be::sure!(matches!(marked, Marked::Edit { .. }), "a paragraph beside them is marked: {marked:?}")?;
+    Ok(())
+}
+
 /// `state` with an embed pushed into block `odd`'s text, as a whole state.
 fn with_embed(state: &[u8]) -> erris::Result<Vec<u8>> {
     let doc = Doc::new();
