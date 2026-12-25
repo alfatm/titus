@@ -1,16 +1,17 @@
 // Files from the desktop dropped onto a page (offidia's `onWindowDrop`, drop-files.js:23-49): every file drag is
 // prevented, inside the editor or not, so the browser never navigates away to the file. Over the page's `.blocks`
 // box, and over the page's own empty area below it (`overDropArea`), the block drag's line shows where they land —
-// `dropTarget` over the rendered rows, the drag's start taken as the pointer, so the depth follows the row above — and
-// the drop writes one block per file there through `insertFiles` (images as image blocks, the rest as file
-// blocks). A drag without files — text, a link, the block drag — is left entirely alone. A locked page (D-039) takes
-// no file: the drop says so in a toast and writes nothing.
+// `dropOn` over the rendered rows, the drag's start taken as the pointer, so the depth follows the row above, and
+// beside a block or at a row's edge or gap a new column (D-049) — and the drop writes one block per file there through
+// `insertFiles` (images as image blocks, the rest as file blocks). A drag without files — text, a link, the block
+// drag — is left entirely alone. A locked page (D-039) takes no file: the drop says so in a toast and writes nothing.
 
 import { dropAt } from '../block-actions';
-import { dropTarget } from '../gutter';
+import { dropOn } from '../gutter';
+import type { Drop } from '../gutter';
 import type { PageModel } from '../model/page';
 import type { PageUndo } from '../model/undo';
-import { dropRows } from '../rows';
+import { drawLine, dropParts } from '../rows';
 import { insertFiles } from './insert';
 import * as m from '#lib/paraglide/messages.js';
 import { toast } from '#lib/ui/toast.svelte';
@@ -54,21 +55,19 @@ export function fileDrop(
 	}
 
 	/** Where files dropped at (`x`, `y`) land, as `Gutter.svelte`'s `dragTo` reads the rows; a file drag drags no
-	 * rows, so none is excluded. */
-	function targetAt(box: HTMLElement, x: number, y: number): ReturnType<typeof dropTarget> {
-		return dropTarget(dropRows(box, new Set(), x, y), box.getBoundingClientRect(), x, y, x);
+	 * rows, so none is excluded, and it comes from outside the page, so it has no start of its own. */
+	function targetAt(box: HTMLElement, x: number, y: number): Drop {
+		const edge = node.getBoundingClientRect().left;
+		return dropOn(dropParts(box, new Set()), box.getBoundingClientRect(), x, y, x, 0, { fromSide: true, edge, whole: false });
 	}
 
-	function showLine(target: ReturnType<typeof dropTarget>): void {
+	function showLine(target: Drop): void {
 		if (line === null) {
 			line = document.createElement('div');
 			line.className = 'drop-line';
 			document.body.append(line);
 		}
-		line.style.top = `${target.line.top}px`;
-		line.style.left = `${target.line.left}px`;
-		line.style.width = `${target.line.width}px`;
-		line.hidden = false;
+		drawLine(line, target.line);
 	}
 
 	function hideLine(): void {
@@ -123,7 +122,8 @@ export function fileDrop(
 		if (opts.readonly) return;
 		const target = targetAt(box, event.clientX, event.clientY);
 		const { model, undo } = opts;
-		const place = { at: dropAt(model, target.place), indent: target.indent };
+		const at = 'beside' in target.place ? target.place : dropAt(model, target.place);
+		const place = { at, indent: target.indent };
 		void insertFiles({ model, undo }, [...dt.files], place, null);
 	}
 

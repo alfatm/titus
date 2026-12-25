@@ -6,7 +6,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { toast } from '#lib/ui/toast.svelte';
 
-import type { Place } from '../model/page';
+import type { ColumnPlace, Place } from '../model/page';
 import type { NewBlock } from '../model/schema';
 import type { Restore } from '../model/undo';
 import { fmtBytes, kindOfFile } from './files';
@@ -15,10 +15,11 @@ import type { Uploader } from './upload';
 import { uploads } from './uploads.svelte';
 import type { UploadCtx } from './uploads.svelte';
 
-/** Where files go: at `at` (the model's `insert` anchor), at `indent`; `replace` names an empty paragraph the files
- * take the place of, removed in the same step only while it is still empty and files landed with it. */
+/** Where files go: at `at` (the model's `insert` anchor, or `newColumn`'s new column), at `indent`; `replace` names an
+ * empty paragraph the files take the place of, removed in the same step only while it is still empty and files landed
+ * with it. */
 export interface FilePlace {
-	at: Place;
+	at: Place | ColumnPlace;
 	indent: number;
 	replace?: string;
 }
@@ -56,7 +57,8 @@ export async function insertFiles(
 	let ids: string[] = [];
 	// Insert first, remove the replaced paragraph after: an anchor naming that paragraph still finds it.
 	ctx.undo.structural(before, () => {
-		ids = ctx.model.insert(place.at, blocks);
+		const at = place.at;
+		ids = 'beside' in at ? ctx.model.newColumn(at, { insert: blocks }) : ctx.model.insert(at, blocks);
 		// The paragraph goes only while it is still empty (a peer may have typed into it since the limit was
 		// read) and files landed with it; an anchor that vanished writes nothing, and nothing is removed then.
 		const target = place.replace === undefined ? undefined : ctx.model.block(place.replace);

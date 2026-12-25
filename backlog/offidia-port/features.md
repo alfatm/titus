@@ -79,7 +79,7 @@ panel reads it back as versions (D-019).
 | simple table (v1) | block-table.js, block-table-sel.js | 433+270 | done — the block, typing and inline marks in its cells, keys, handles and menus with colours, header toggles, column widths, the `+` bars, cell ranges with their keys, menu and clipboard (D-031); export follows | no (needs a mergeable text per cell) |
 | toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | done: both read what they show when drawn, the headings from the page, the path from the tree (D-038) | no |
 | synced, button, database (bookmark, video, audio, PDF, embed, block equation and Mermaid done: D-040, D-041, D-043, D-048) | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, db-*.js | — | later → **catalogue** | — |
-| columns | block-columns.js | — | done: a row of 2–5 columns from the slash, drawn by shares and stacked in a narrow window, the gap dragged or moved by keys, typing, arrows, the gutter, drops and the band in columns (D-049); making a column by dragging a block beside another follows | no |
+| columns | block-columns.js | — | done: a row of 2–5 columns from the slash, drawn by shares and stacked in a narrow window, the gap dragged or moved by keys, typing, arrows, the gutter, drops and the band in columns, a new column made by dragging a block, a file or a page beside a block or to a row's edge or gap (D-049) | no |
 
 ## 2. Inline formatting (feature level; the keys are in the editor-keys inventory)
 

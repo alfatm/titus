@@ -1,13 +1,14 @@
 /**
  * The row search under the gutter (`rowAtY`, `rowAt`, `rowNear`), the band's rows (`rowsInBand`) and the drop's
- * geometry (`laneOf`, `dropTarget`), on the boxes the browser tests measure: a row holds the pointer's y with 2px of
- * slack above and below, the gaps and the ends of the page find nothing; in a row of columns the column under the
- * pointer's x is searched, the gap at a column's left its own; the drop picks the gap by the rows' middles, the depth
- * by the drag's sideways distance, and at a column's border the side the pointer stands on.
+ * geometry (`laneOf`, `dropTarget`, `columnAt`, `dropOn`), on the boxes the browser tests measure: a row holds the
+ * pointer's y with 2px of slack above and below, the gaps and the ends of the page find nothing; in a row of columns
+ * the column under the pointer's x is searched, the gap at a column's left its own; the drop picks the gap by the rows'
+ * middles, the depth by the drag's sideways distance, and at a column's border the side the pointer stands on; beside a
+ * block, or at a row's edge or gap, a new column, the line upright.
  */
 import { describe, expect, it } from 'vitest';
 
-import { colAt, dropTarget, laneOf, rowAt, rowAtY, rowNear, rowsInBand } from './gutter';
+import { colAt, columnAt, dropOn, dropTarget, fullLane, laneOf, rowAt, rowAtY, rowNear, rowsInBand } from './gutter';
 import type { ColBox, DropRow, PartBox, RowBox } from './gutter';
 
 /** Three rows: `[0,20] [24,44] [60,80]`, with gaps between. */
@@ -153,5 +154,132 @@ describe('rows of columns', () => {
 		expect(between.place).toEqual({ before: 'end', col: null });
 		expect(dropTarget(laneOf(parts, 200, 25), box, 200, 25, 200).place).toEqual({ before: 'a1', col: null });
 		expect(dropTarget(laneOf(parts, 200, 62), box, 200, 62, 200).place).toEqual({ before: 'a2' });
+	});
+});
+
+/** A column of rows, each 20px high from `top`, `left`..`right` wide. */
+function column(key: string, left: number, right: number, ids: string[], top = 50, bottom = 110): ColBox<DropRow> {
+	const box = { left, right, top, bottom };
+	const rows = ids.map((id, k) => {
+		const y = top + k * 20;
+		return { id, top: y, bottom: y + 20, left, right, indent: 0, col: `r/${key}`, box };
+	});
+	return { left, right, top, bottom, rows };
+}
+
+/** `top` (with its child `kid` under it) at full width, a row of two columns — `a1`, `a2` | `b1` —, then `end`. */
+function sidePage(
+	cols: ColBox<DropRow>[] = [column('a', 100, 300, ['a1', 'a2']), column('b', 346, 546, ['b1'])]
+): PartBox<DropRow>[] {
+	return [
+		{ id: 'top', top: 0, bottom: 20, left: 100, right: 546, indent: 0 },
+		{ id: 'kid', top: 20, bottom: 40, left: 100, right: 546, indent: 1 },
+		{ top: 50, bottom: 110, cols },
+		{ id: 'end', top: 120, bottom: 140, left: 100, right: 546, indent: 0 }
+	];
+}
+
+const inPage = { fromSide: false, edge: 0 };
+const fromSide = { fromSide: true, edge: 0 };
+
+describe('a new column by dragging', () => {
+	it('beside a full-width block: its last 40px, or left of it past 30px and 20px left of the start, make a row of two', () => {
+		// Mutation caught: the right edge measured from the left; the left offered while the pointer stays near where the
+		// drag began (a block dragged up and down by its handle would make columns); a child row standing for itself, or
+		// the line as high as the hovered row alone; the line lying flat.
+		const parts = sidePage();
+		const right = columnAt(parts, 520, 10, 300, inPage);
+		expect(right?.place).toEqual({ beside: 'top', side: 'right' });
+		expect(right?.line).toEqual({ top: 0, left: 544, width: 4, height: 40 }); // `top` and its child `kid`
+		expect(columnAt(parts, 520, 30, 300, inPage)?.place).toEqual({ beside: 'top', side: 'right' }); // over the child
+		expect(columnAt(parts, 500, 10, 300, inPage)).toBeUndefined(); // 46px from the right: a drop between rows
+		const left = columnAt(parts, 60, 10, 200, inPage);
+		expect(left?.place).toEqual({ beside: 'top', side: 'left' });
+		expect(left?.line).toEqual({ top: 0, left: 94, width: 4, height: 40 });
+		expect(columnAt(parts, 75, 10, 200, inPage)).toBeUndefined(); // only 25px left of the block
+		expect(columnAt(parts, 60, 10, 70, inPage)).toBeUndefined(); // only 10px left of where the drag began
+		expect(columnAt(parts, 60, 10, 60, fromSide)?.place).toEqual({ beside: 'top', side: 'left' }); // from the sidebar
+		const narrow = { fromSide: false, edge: 95 }; // a narrow window: the page's edge close to the block
+		expect(columnAt(parts, 102, 10, 200, narrow)?.place).toEqual({ beside: 'top', side: 'left' });
+		expect(columnAt(parts, 520, 45, 300, inPage)).toBeUndefined(); // between the rows
+	});
+
+	it('a deeper full-width row with no block at depth 0 above it is beside nothing', () => {
+		// Mutation caught: a page beginning with a deeper row taking it as a block at depth 0, the move then putting a
+		// nested block into a column.
+		const parts: PartBox<DropRow>[] = [{ id: 'deep', top: 0, bottom: 20, left: 100, right: 546, indent: 1 }];
+		expect(columnAt(parts, 520, 10, 300, inPage)).toBeUndefined();
+	});
+
+	it('at a row of columns: left of it, in a gap once moved 30px sideways, or its last 12px make a column there', () => {
+		// Mutation caught: a gap offered to a drag going straight down through it; the new column named by the row's
+		// name instead of a block of its column; the right edge read as the last column's text; the line not as high as
+		// the row.
+		const parts = sidePage();
+		const left = columnAt(parts, 60, 60, 200, inPage);
+		expect(left?.place).toEqual({ beside: 'a1', side: 'left' });
+		expect(left?.line).toEqual({ top: 50, left: 94, width: 4, height: 60 });
+		const gap = columnAt(parts, 320, 60, 200, inPage);
+		expect(gap?.place).toEqual({ beside: 'b1', side: 'left' });
+		expect(gap?.line).toEqual({ top: 50, left: 321, width: 4, height: 60 });
+		expect(columnAt(parts, 320, 60, 300, inPage)).toBeUndefined(); // 20px sideways: still a drop into the column
+		expect(columnAt(parts, 320, 60, 320, fromSide)?.place).toEqual({ beside: 'b1', side: 'left' });
+		const right = columnAt(parts, 540, 60, 300, inPage);
+		expect(right?.place).toEqual({ beside: 'b1', side: 'right' });
+		expect(right?.line.left).toBe(546);
+		expect(columnAt(parts, 530, 60, 300, inPage)).toBeUndefined();
+	});
+
+	it('a row of five takes no sixth, but a column the drag empties leaves room for its own blocks', () => {
+		// Mutation caught: the limit counted on the drawn columns (a column's only block could never move inside a full
+		// row); no limit at all.
+		const five = (emptied: boolean): ColBox<DropRow>[] =>
+			['a', 'b', 'c', 'd', 'e'].map((key, k) =>
+				column(key, 100 + k * 90, 160 + k * 90, emptied && key === 'c' ? [] : [`${key}1`])
+			);
+		expect(columnAt(sidePage(five(false)), 520, 60, 300, inPage)).toBeUndefined();
+		expect(columnAt(sidePage(five(false)), 60, 60, 300, inPage)).toBeUndefined();
+		expect(columnAt(sidePage(five(true)), 520, 60, 300, inPage)?.place).toEqual({ beside: 'e1', side: 'right' });
+	});
+
+	it('a gap beside the column the drag empties names the next column left standing', () => {
+		// Mutation caught: the place naming the emptied column's block, which the drag carries (a drop that writes
+		// nothing), or nothing offered.
+		const cols = [column('a', 100, 200, ['a1']), column('b', 246, 346, []), column('c', 392, 546, ['c1'])];
+		expect(columnAt(sidePage(cols), 220, 60, 400, inPage)?.place).toEqual({ beside: 'c1', side: 'left' });
+		expect(columnAt(sidePage(cols), 370, 60, 200, inPage)?.place).toEqual({ beside: 'c1', side: 'left' });
+		const last = [column('a', 100, 300, ['a1']), column('b', 346, 546, [])];
+		expect(columnAt(sidePage(last), 320, 60, 200, inPage)?.place).toEqual({ beside: 'a1', side: 'right' });
+	});
+
+	it('stacked columns have no gap, no edge and no side; a full-width block above them still has', () => {
+		// Mutation caught: a narrow window's column taking a new column beside it, which it cannot draw.
+		const cols = [column('a', 100, 546, ['a1'], 50, 80), column('b', 100, 546, ['b1'], 80, 110)];
+		const parts = sidePage(cols);
+		expect(columnAt(parts, 540, 60, 300, inPage)).toBeUndefined();
+		expect(columnAt(parts, 60, 90, 300, inPage)).toBeUndefined();
+		expect(columnAt(parts, 540, 10, 300, inPage)?.place).toEqual({ beside: 'top', side: 'right' });
+	});
+
+	it('a set carried whole that holds a row lands at full width only: never beside a block, never in a column', () => {
+		// Mutation caught: a whole row offered a new column or a place inside another row's column; a drop after a row
+		// read as one going deeper, into its last column.
+		const parts = sidePage();
+		const box = { top: 0, left: 100, width: 446 };
+		const whole = { ...inPage, whole: true };
+		expect(fullLane(parts).map((r) => [r.id, r.last])).toEqual([
+			['top', undefined],
+			['kid', undefined],
+			['a1', 'b1'],
+			['end', undefined]
+		]);
+		expect(dropOn(parts, box, 540, 10, 300, 0, whole).place).toEqual({ before: 'kid' });
+		expect(dropOn(parts, box, 540, 55, 300, 0, whole).place).toEqual({ before: 'a1', col: null });
+		const after = dropOn(parts, box, 540, 100, 100, 0, whole);
+		expect(after.place).toEqual({ before: 'end' });
+		expect(after.indent).toBe(0);
+		expect(dropOn(parts, box, 400, 100, 100, 0, whole).indent).toBe(0); // 300px right: still not into the row
+		expect(dropOn(parts, box, 540, 10, 300, 0, { ...inPage, whole: false }).place).toEqual({ beside: 'top', side: 'right' });
+		expect(dropOn(parts, box, 200, 75, 200, 0, { ...inPage, whole: false }).place).toEqual({ before: 'a2' });
 	});
 });

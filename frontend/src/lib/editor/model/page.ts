@@ -36,14 +36,15 @@
 // as blocks are, each cell a `Y.Text` (D-031).
 // A block at depth 0 says which column it stands in (`col`, `colw`, D-049); `columnsOf` alone reads them. Every write
 // that places a block at depth 0 writes its column with it: an insert or a move takes the column of the block it lands
-// beside, a page's end is full width, and a set holding two or more columns of one row keeps them at full width.
+// beside, a page's end is full width, and a set holding two or more columns of one row keeps them at full width; a new
+// column made by dragging (`newColumn`) takes a name of its own beside the block it is dropped by.
 
 import * as Y from 'yjs';
 
 import { tagEnd } from './caret-map';
 import type { TextDelta } from './caret-map';
 import { filterMarks } from './comment-marks';
-import { columnsOf, isRow, newName, placesOf, splitCol, validCol, validShare } from './columns';
+import { columnsOf, holdsRow, isRow, MAX_COLUMNS, newName, placesOf, splitCol, validCol, validShare } from './columns';
 import type { PagePart, Placed } from './columns';
 import { byPos, drawKeys, rekeyed } from './order';
 import { ownMarkup } from './own-markup';
@@ -144,6 +145,18 @@ export interface Place {
 	after?: string;
 	col?: string | null;
 }
+
+/** Where blocks make a new column (D-049): on `side` of the column the block `beside` stands in; beside a full-width
+ * block at depth 0, that block and its subtree make a row of two with them. A block, never a row's name: one name can
+ * stand for two rows of a page. */
+export interface ColumnPlace {
+	beside: string;
+	side: 'left' | 'right';
+}
+
+/** What a new column is made of: live blocks moved there, in page order whatever order they are listed in (a caller
+ * lists every block of a subtree it carries), or new blocks. */
+export type ColumnContent = { move: readonly string[] } | { insert: readonly NewBlock[] };
 
 /** Anything shared with a parent, as far as the walk to a block's id needs to see. */
 interface Parented {
@@ -658,6 +671,71 @@ export class PageModel {
 				writePlace(m, { ...place, share });
 			}
 		}, LOCAL);
+	}
+
+	/**
+	 * Make a new column at `at` of `what` (D-049), in one transaction with the `LOCAL` origin: one undo step. The blocks
+	 * come to depth 0, the first of them, the rest keeping their depths relative to it; those at depth 0 stand in a
+	 * column of a new name, of share 1. In a row, the new column stands in page order right before the first block
+	 * (`left`) or right after the last block (`right`) of the column `beside` stands in, in that very row however many
+	 * rows share its name; beside a full-width block at depth 0, that block and its subtree, and the new blocks on `side`
+	 * of them, become a row of two under a new name. Only `pos`, `indent`, `col` and `colw` are written on blocks that
+	 * stood in the page, so text a peer types in them survives.
+	 * Nothing is written and `[]` is answered when `beside` is gone or among the moved blocks, or stands deeper at full
+	 * width; when its row would stand with more than five columns after the move; when the moved blocks stand in two or
+	 * more columns of one row; and when the page would read as it does. Otherwise the ids placed, in page order.
+	 */
+	newColumn(at: ColumnPlace, what: ColumnContent): string[] {
+		const inserting = 'insert' in what;
+		if (inserting && what.insert.length === 0) return [];
+		const unfit = (nb: NewBlock): boolean => nb.type === 'table' && nb.table !== undefined && !tableFits(nb.table);
+		if (inserting && what.insert.some(unfit)) return [];
+		let placed: string[] = [];
+		this.doc.transact(() => {
+			const order = this.placeable();
+			const moving = new Set(inserting ? [] : what.move);
+			const carried = order.filter((b) => moving.has(b.id));
+			if (!inserting && (carried.length === 0 || holdsRow(order, moving))) return;
+			const rest = order.filter((b) => !moving.has(b.id));
+			const spot = columnSpot(rest, at);
+			if (spot === undefined) return;
+			const ids = inserting ? what.insert.map(() => crypto.randomUUID()) : carried.map((b) => b.id);
+			const given = inserting ? what.insert.map((nb) => clampIndent(nb.indent)) : carried.map((b) => b.indent);
+			const depths = given.map((d) => Math.max(0, d - given[0]));
+			// the page as it would read: the blocks landed in the new column, the block joining it in its row
+			const col = `${spot.place.row}/${spot.place.key}`;
+			const landed = ids.map((id, k): OrderedBlock => ({ id, pos: '', indent: depths[k], col: depths[k] === 0 ? col : undefined }));
+			const joins = spot.joins;
+			const joined = (b: OrderedBlock): OrderedBlock =>
+				joins === undefined || b.id !== joins.id ? b : { ...b, col: `${joins.place.row}/${joins.place.key}`, colw: undefined };
+			const next = [...rest.slice(0, spot.index), ...landed, ...rest.slice(spot.index)].map(joined);
+			if (!inserting && sameReading(order, next)) return;
+			const prev = spot.index > 0 ? rest[spot.index - 1].pos : null;
+			const after = spot.index < rest.length ? rest[spot.index].pos : null;
+			const positions = drawKeys(prev, after, ids.length);
+			if (joins !== undefined) {
+				const m = this.blocksMap.get(joins.id);
+				if (m instanceof Y.Map) writePlace(m, joins.place);
+			}
+			ids.forEach((id, k) => {
+				let m: YBlock | undefined;
+				if (inserting) {
+					m = this.createBlock(id, { ...what.insert[k], indent: depths[k] }, positions[k]);
+				} else {
+					const found = this.blocksMap.get(id);
+					if (!(found instanceof Y.Map)) return;
+					m = found;
+					m.set('pos', positions[k]);
+					if (depths[k] !== carried[k].indent) {
+						if (depths[k] > 0) m.set('indent', depths[k]);
+						else m.delete('indent');
+					}
+				}
+				if (depths[k] === 0) writePlace(m, spot.place);
+			});
+			placed = ids;
+		}, LOCAL);
+		return placed;
 	}
 
 	/**
@@ -1447,6 +1525,60 @@ function rowsKept<B extends { id: string; indent: number }>(
 		}
 	}
 	return out;
+}
+
+/** Where a new column at `at` goes among `rest` (the page without the blocks it takes, in page order): the index its
+ * blocks are put at, its column, and the block that joins it in a new row (beside a full-width block). Undefined when
+ * `at.beside` is not among `rest`, stands deeper at full width, or stands in a row of five columns. */
+function columnSpot(
+	rest: readonly OrderedBlock[],
+	at: ColumnPlace
+): { index: number; place: Placed; joins?: { id: string; place: Placed } } | undefined {
+	const i = rest.findIndex((b) => b.id === at.beside);
+	if (i < 0) return undefined;
+	for (const part of columnsOf(rest)) {
+		if (!isRow(part)) {
+			if (part.block.id !== at.beside) continue;
+			if (part.block.indent !== 0) return undefined;
+			const row = newName();
+			const kept = newName();
+			const key = freshKey([kept]);
+			return {
+				index: at.side === 'left' ? i : subtreeEndOf(rest, i),
+				place: { row, key, share: 1 },
+				joins: { id: at.beside, place: { row, key: kept, share: 1 } }
+			};
+		}
+		const col = part.cols.find((c) => c.blocks.some((b) => b.id === at.beside));
+		if (col === undefined) continue;
+		if (part.cols.length >= MAX_COLUMNS) return undefined;
+		const edge = at.side === 'left' ? col.blocks[0] : col.blocks[col.blocks.length - 1];
+		const k = rest.indexOf(edge);
+		return {
+			index: at.side === 'left' ? k : k + 1,
+			place: { row: part.row, key: freshKey(part.cols.map((c) => c.key)), share: 1 }
+		};
+	}
+	return undefined;
+}
+
+/** A column name none of `taken` holds. */
+function freshKey(taken: readonly string[]): string {
+	let key = newName();
+	while (taken.includes(key)) key = newName();
+	return key;
+}
+
+/** Whether two arrangements of blocks read alike: the same blocks in the same order and depths, grouped into the same
+ * rows and columns, whatever the names and shares. */
+function sameReading(a: readonly OrderedBlock[], b: readonly OrderedBlock[]): boolean {
+	const shape = (blocks: readonly OrderedBlock[]): string =>
+		JSON.stringify(
+			columnsOf(blocks).map((part) =>
+				isRow(part) ? part.cols.map((c) => c.blocks.map((x) => [x.id, x.indent])) : [part.block.id, part.block.indent]
+			)
+		);
+	return shape(a) === shape(b);
 }
 
 /** Write the column a depth-0 block stands in (`null`: full width), touching only the fields that change. */

@@ -157,7 +157,8 @@ describe('a block dragged with its children', () => {
 		toggle(row(ed, b));
 		await tick();
 		const x = await press(ed, a);
-		const y = row(ed, z).getBoundingClientRect().bottom - 2; // past z's middle: the page's end
+		// just below z, the page's end: over z, this far left of it, the drop would make a column beside it (D-049)
+		const y = row(ed, z).getBoundingClientRect().bottom + 2;
 		move(x - 100, y); // far left: as shallow as the drop allows, depth 0 for the first head
 		const line = document.querySelector<HTMLElement>('.drop-line');
 		const left = container.querySelector('.blocks')?.getBoundingClientRect().left ?? NaN;

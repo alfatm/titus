@@ -150,3 +150,15 @@ export function placesOf<B extends ColumnBlock & { id: string }>(blocks: readonl
 	}
 	return out;
 }
+
+/** Whether the blocks `ids` stand in two or more columns of one drawn row of `blocks` (in page order): such a set is a
+ * row carried whole, which lands at full width only. Two rows under one name are two rows here too. */
+export function holdsRow<B extends ColumnBlock & { id: string }>(blocks: readonly B[], ids: Iterable<string>): boolean {
+	const chosen = new Set(ids);
+	for (const part of columnsOf(blocks)) {
+		if (!isRow(part)) continue;
+		const touched = part.cols.filter((c) => c.blocks.some((b) => chosen.has(b.id)));
+		if (touched.length > 1) return true;
+	}
+	return false;
+}

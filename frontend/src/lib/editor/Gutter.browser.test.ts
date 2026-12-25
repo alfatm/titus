@@ -633,4 +633,69 @@ describe('the gutter in a row of columns (D-049)', () => {
 		await expect.poll(() => placesOf(ed.model.blocks()).get(cids.end)?.key).toBe('kb');
 		expect(order(ed)).toEqual([cids.top, cids.one, cids.two, cids.three, cids.end]);
 	});
+
+	/** The page as drawn: each full-width row's text, or a row of columns as its columns' texts. */
+	function drawn(ed: Editor): Array<string | string[][]> {
+		const box = ed.container.querySelector<HTMLElement>('.blocks');
+		if (box === null) throw new Error('no rows');
+		return [...box.children].flatMap((child): Array<string | string[][]> => {
+			if (child.matches('.blk[data-id]')) return [child.textContent?.trim() ?? ''];
+			if (!child.classList.contains('cols')) return [];
+			return [[...child.querySelectorAll(':scope > .col')].map((col) =>
+				[...col.querySelectorAll(':scope > .blk[data-id]')].map((row) => row.textContent?.trim() ?? ''))];
+		});
+	}
+
+	it('a block dropped at the right edge of a full-width block makes a row of two, the line upright as high as it', async () => {
+		// Mutation caught: the line lying flat for a new column, or as high as the row under the pointer's band; the drop
+		// landing between the rows; more than one undo step.
+		const ed = columnsPage();
+		await tick();
+		await hover(ed, cids.end);
+		pressGrip(ed, cids.end);
+		const t = blk(ed, cids.top).getBoundingClientRect();
+		dragTo(t.right - 10, t.top + t.height / 2);
+		const l = line();
+		expect(l?.style.width).toBe('4px');
+		expect(parseFloat(l?.style.height ?? '')).toBeCloseTo(t.height, 0);
+		expect(parseFloat(l?.style.left ?? '')).toBeCloseTo(t.right - 2, 0);
+		release(t.right - 10, t.top + t.height / 2);
+		await expect.poll(() => drawn(ed)).toEqual([[['top'], ['end']], [['one', 'two'], ['three']]]);
+		ed.undo.undo();
+		await expect.poll(() => drawn(ed)).toEqual(['top', [['one', 'two'], ['three']], 'end']);
+	});
+
+	it('a block dragged sideways into the gap of a row makes a column between the two', async () => {
+		// Mutation caught: the gap taken for a drop into the column right of it; the new column put at the row's end.
+		const ed = columnsPage();
+		await tick();
+		await hover(ed, cids.top);
+		pressGrip(ed, cids.top);
+		const gap = ed.container.querySelector<HTMLElement>('.col-gap')?.getBoundingClientRect();
+		if (gap === undefined) throw new Error('no gap');
+		const x = gap.left + gap.width / 2;
+		const y = gap.top + 6;
+		dragTo(x, y);
+		expect(line()?.style.width).toBe('4px');
+		release(x, y);
+		await expect.poll(() => drawn(ed)).toEqual([[['one', 'two'], ['top'], ['three']], 'end']);
+	});
+
+	it('in a narrow window a full-width block still takes a column beside it, a stacked column never', async () => {
+		// Mutation caught: a stacked column offered a new column at its right edge, which the narrow window cannot draw
+		// beside it; the side of a full-width block switched off with the columns.
+		await screen.viewport(600, 900);
+		const ed = columnsPage();
+		await tick();
+		await hover(ed, cids.end);
+		pressGrip(ed, cids.end);
+		const r = blk(ed, cids.three).getBoundingClientRect();
+		dragTo(r.right - 4, r.top + 4);
+		expect(line()?.style.height).toBe('');
+		const t = blk(ed, cids.top).getBoundingClientRect();
+		dragTo(t.right - 10, t.top + t.height / 2);
+		expect(line()?.style.width).toBe('4px');
+		release(t.right - 10, t.top + t.height / 2);
+		await expect.poll(() => drawn(ed)).toEqual([[['top'], ['end']], [['one', 'two'], ['three']]]);
+	});
 });

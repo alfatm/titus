@@ -10,7 +10,7 @@ import { caretInside, caretOffset, codeCaretOffset } from './caret';
 import { convertTo, kindOf } from './kinds';
 import type { SlashKind } from './kinds';
 import { openTexBlock } from './math-chip';
-import type { DropPlace } from './gutter';
+import type { LinePlace } from './gutter';
 import type { PageModel, Place } from './model/page';
 import { TEXT_TYPES } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
@@ -62,9 +62,10 @@ export function afterSubtree(model: PageModel, id: string): { after?: string } {
 	return last === undefined || model.index(id) < 0 ? {} : { after: last.id };
 }
 
-/** A drop's place (`gutter.ts`'s `dropTarget`) as `PageModel.move` and `insert` take it: after a row means after the
- * last block of its subtree that is not among `moving`, so the drop stays in that row's column (D-049). */
-export function dropAt(model: PageModel, place: DropPlace, moving: ReadonlySet<string> = new Set()): Place {
+/** A drop's place between rows (`gutter.ts`'s `dropTarget`) as `PageModel.move` and `insert` take it: after a row
+ * means after the last block of its subtree that is not among `moving`, so the drop stays in that row's column
+ * (D-049). */
+export function dropAt(model: PageModel, place: LinePlace, moving: ReadonlySet<string> = new Set()): Place {
 	if (place.after === undefined) {
 		if (place.before === undefined) return {};
 		return place.col === null ? { before: place.before, col: null } : { before: place.before };

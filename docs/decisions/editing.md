@@ -1019,6 +1019,14 @@ On the screen a member meets:
 | Backspace at the start of the block after a row | the caret to the end of the row's last column; nothing joined |
 | The gutter | beside the block under the pointer, in its column; hidden over a gap |
 | Dropping a dragged block or a file | at a column's border: inside a column, into it (after its last block, before its first); between the rows, full width |
+| Dragging a block, a file or a sidebar page beside a full-width block at the page's top | its last 40px, or more than 30px left of it (and, for a block dragged in the page, 20px left of where the drag began): a new row of two, that block with its subtree in one column, what is dropped in the other, on that side |
+| Dragging one to a row of columns | left of it as above, into a gap between two columns (a block once 30px sideways from where it began), or its last 12px: a new column there, between the two columns or at that edge |
+| What a new column takes | what is dropped comes to the top, its own depths below its first block kept, in a column of a new name and the plain share of 1; the columns beside keep theirs; one undo step |
+| The line for a new column | upright, 4px wide, as high as the block (with its subtree) or the row |
+| A row of five | takes no sixth; a column the drag empties leaves room for its own blocks |
+| Dropped where it stands | writes nothing: a column's only block dropped at its own gap or edge, or a place whose block a peer removed meanwhile |
+| Blocks dragged holding two or more columns of one row | land at full width only: never beside a block, never into a column |
+| A narrow window | no gap and no side to a stacked column; beside a full-width block as on a wide one |
 | The band | a row it covers whole is taken whole; one covered in part gives the blocks it touches in the columns it crosses |
 | Numbered lists | count anew in each column and after the row |
 | A peer moves the block one is composing in (an input method) into or out of a column | the screen keeps the old grouping until the composition ends, then draws the new one; the composed text is in the document all along |
@@ -1040,6 +1048,14 @@ On the screen a member meets:
 - Redrawing a block in another place ends the input method's session in it, and the half-composed word with it; the
   text is already in the document, so waiting costs only a moment of the old layout.
 - The gap writes once, on release: one undo step and one change for peers, not one per pixel.
+- A new column made by dragging names a block of the column it stands beside, never the row's name: one name can stand
+  for two rows of a page, and the block finds the right one. Like any move it writes the position, the depth and the
+  column only, so typing a peer does meanwhile in the blocks it moves survives.
+- The side and the gap ask for a sideways move first, as offidia's do: a block dragged up or down by its handle, near
+  the page's left edge or through a gap, would otherwise make columns nobody asked for. The cost: a block dragged far
+  left to come out of a nesting, over a block, makes a column beside it instead.
+- A row carried whole stays a row at full width: put beside a block or into a column it would have to become one
+  column, its own columns lost.
 
 **Rejected:**
 - offidia's marker blocks with a repair after every change: two repairs at once double the markers or drop them, and a
@@ -1050,3 +1066,5 @@ On the screen a member meets:
 - A gap writing the widths while it is dragged: peers and the history get a change per pixel.
 - Backspace joining a column's first block into the block before, as on the full width: it moves text into the other
   column, out of sight of where it was typed.
+- A new column made by dragging re-sharing the row evenly: it would rewrite widths the members chose; the new column
+  takes the plain share of 1 beside them, as offidia's does.
