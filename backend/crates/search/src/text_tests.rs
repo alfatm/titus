@@ -105,6 +105,40 @@ fn a_tables_live_cells_read_row_by_row_as_one_text() -> erris::Result<()> {
     Ok(())
 }
 
+/// A table a broken peer wrote reads what it can: a column or a row that is no map, a `pos` that is no string, a row
+/// whose `cells` is no map and a cell that is no text read as nothing, and the rest of the table still reads.
+///
+/// Mutation this catches: a malformed entry read as a live one (a plain value under `cols` counted as a column), or
+/// refusing the whole table (a non-text cell answering an empty body), or a non-string `pos` sorting ahead of `a0`
+/// by anything but `""`.
+#[test]
+fn a_tables_malformed_entries_and_non_text_cells_read_as_nothing() -> erris::Result<()> {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let (cols, rows) = table(&root, &mut txn, "table");
+    entry(&cols, &mut txn, "c1", "a1", false);
+    let c0 = cols.insert(&mut txn, "c0", MapPrelim::default());
+    c0.insert(&mut txn, "pos", 7_i64);
+    cols.insert(&mut txn, "plain", "no map");
+    rows.insert(&mut txn, "plain", 3_i64);
+    let row = entry(&rows, &mut txn, "r1", "a0", false);
+    let cells = row.insert(&mut txn, "cells", MapPrelim::default());
+    cells.insert(&mut txn, "c0", TextPrelim::new("first"));
+    cells.insert(&mut txn, "c1", "a value, no text");
+    cells.insert(&mut txn, "plain", TextPrelim::new("no column"));
+    let broken = entry(&rows, &mut txn, "r2", "a1", false);
+    broken.insert(&mut txn, "cells", "no map");
+    let last = entry(&rows, &mut txn, "r3", "a2", false);
+    let cells = last.insert(&mut txn, "cells", MapPrelim::default());
+    cells.insert(&mut txn, "c1", TextPrelim::new("last"));
+    drop(txn);
+    let found = blocks(&doc);
+    let body = found.first().map(|block| block.body.clone());
+    be::eq!(body.as_deref(), Some("first last"), "the readable cells, in order, the rest as nothing")?;
+    Ok(())
+}
+
 /// Mutation this catches: applying the character limit to each cell instead of the whole table.
 #[test]
 fn a_table_keeps_its_first_20000_characters() -> erris::Result<()> {

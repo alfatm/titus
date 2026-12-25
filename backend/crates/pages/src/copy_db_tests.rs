@@ -143,3 +143,34 @@ async fn a_trashed_original_is_refused_and_nothing_is_placed() -> erris::Result<
     assert_eq!(count, 0);
     Ok(())
 }
+
+// Mutation caught: a copy's parent taken on trust (the copy of `b` would land under the unrelated page `x`), or checked
+// against every page of the tree instead of the copies placed before it (a child named before its parent).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_parent_that_is_no_copy_placed_before_is_refused() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let by = member(pool, "author").await?;
+    let x = pages::create(pool, by, None, None).await?;
+    let a = pages::create(pool, by, None, Some(x.id)).await?;
+    let (a2, b2, c2) = (PageId::generate(), PageId::generate(), PageId::generate());
+    let unrelated = [CopyBelow { id: b2, parent: x.id, position: "a0".to_owned() }];
+    let child_first = [
+        CopyBelow { id: c2, parent: b2, position: "a0".to_owned() },
+        CopyBelow { id: b2, parent: a2, position: "a0".to_owned() },
+    ];
+    for below in [&unrelated[..], &child_first[..]] {
+        let mut tx = pool.begin().await?;
+        let outcome = place_copies(&mut tx, by, a.id, a2, below).await;
+        let error = be::err!(outcome, "a parent that is no copy placed before")?;
+        drop(error);
+        tx.commit().await?;
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM pages WHERE id = ANY($1)")
+            .bind(vec![a2.0, b2.0, c2.0])
+            .fetch_one(pool)
+            .await?;
+        assert_eq!(count, 0, "nothing inserted, even in a transaction committed after the refusal");
+    }
+    Ok(())
+}

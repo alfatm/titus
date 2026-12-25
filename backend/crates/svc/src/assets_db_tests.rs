@@ -211,3 +211,34 @@ async fn an_upload_without_a_session_is_refused() -> erris::Result<()> {
     be::eq!(store.len().await, 0, "the store stays empty")?;
     Ok(())
 }
+
+/// A request that declares a length past the limit is refused by its declaration, before a byte is read: its body
+/// here is sixteen bytes, which the read alone would take.
+///
+/// Mutation this catches: the early `content_length()` refusal dropped (the short body would be read and kept).
+#[tokio::test]
+#[ignore = "database"]
+async fn an_upload_declared_past_the_limit_is_refused_unread() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "assets-declared").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let store = Arc::new(MemStore::new());
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let router = be::ok!(upload_router(Arc::clone(&store), 16, state), "the router builds")?;
+
+    let request = Request::builder()
+        .method("POST")
+        .uri("/v1/api/assets/asset/create?type=image/png")
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CONTENT_LENGTH, "17")
+        .header(header::COOKIE, format!("titus_session={}", token.as_str()))
+        .body(Body::from(png()));
+    let request = be::ok!(request, "the request builds")?;
+    let answer = be::some!(router.oneshot(request).await.ok(), "the router answers")?;
+    let body = be::ok!(axum::body::to_bytes(answer.into_body(), usize::MAX).await, "the body arrives")?;
+    let body: serde_json::Value = be::ok!(serde_json::from_slice(&body), "the body is JSON")?;
+    be::eq!(be::ok!(first_error_code(&body), "a refusal")?, "asset_too_large", "refused by its declaration")?;
+    be::eq!(store.len().await, 0, "nothing is kept")?;
+    Ok(())
+}

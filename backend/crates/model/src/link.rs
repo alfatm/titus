@@ -1,7 +1,8 @@
 //! The links a page's text holds, as the editor and the seed write them (D-034): a page mention `#p/<page>`, a block
 //! mention `#p/<page>/b/<block>`, and this app's address of a page, `/p/<page>`, with `#<block>` for one of its
 //! blocks, on any host — the server does not know the host it is reached at. Read from stored inline HTML, whose
-//! start tags the editor's serializer writes with double-quoted attribute values. The address is the authority:
+//! start tags the editor's serializer writes with double-quoted attribute values, and read as the browser reads any
+//! other a peer or an import wrote (single quotes, no quotes, upper-case names). The address is the authority:
 //! `data-page` and `data-block` are only kept by the sanitizer when they match it.
 
 use std::ops::Range;
@@ -140,43 +141,70 @@ pub fn anchors(html: &str) -> Vec<Range<usize>> {
     found
 }
 
-/// The value of the attribute `name` in the start tag `tag`, as stored between double quotes: `name` preceded by
-/// ASCII whitespace and followed by `="`, the value up to the next `"`. `None` when the tag holds no such attribute
-/// (`href` is not read out of `data-href`).
-///
-/// A name is looked for only outside quoted values, so text inside another attribute's value is never read as an
-/// attribute.
+/// The value of the attribute `name` (lower case) in the start tag `tag`, read as the browser and the editor's
+/// `attrOf` (`comment-marks.ts`) read one: attribute by attribute after the tag's name, each name
+/// ASCII-case-insensitive and preceded by ASCII whitespace or a `/`; the value in double quotes, in single quotes or
+/// unquoted (up to whitespace or `>`). The first attribute of that name counts, as in the browser. `None` when the
+/// tag holds no such attribute, holds it without a value, or its quote never closes (the text ends inside the tag,
+/// and the browser drops such a tag whole); `href` is not read out of `data-href`, nor out of another attribute's
+/// value. Character references stay undecoded.
 pub fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     tag.get(attribute_range(tag, name)?)
 }
 
-/// The byte range in `tag` of the value [`attribute`] reads: where a rewrite puts another.
+/// The byte range in `tag` of the value [`attribute`] reads, inside its quotes when it has them: where a rewrite puts
+/// another.
 pub fn attribute_range(tag: &str, name: &str) -> Option<Range<usize>> {
-    let needle = format!("{name}=\"");
     let bytes = tag.as_bytes();
-    let mut quote: Option<u8> = None;
-    let mut j = 0usize;
-    while j < bytes.len() {
-        let at = bytes.get(j).copied();
-        if let Some(opened) = quote {
-            if at == Some(opened) {
-                quote = None;
+    let at = |i: usize| bytes.get(i).copied();
+    let ends_name = |c: u8| c.is_ascii_whitespace() || c == b'/' || c == b'>';
+    // The tag's own name, after its `<`.
+    let mut i = 1usize;
+    while at(i).is_some_and(|c| !ends_name(c)) {
+        i = i.saturating_add(1);
+    }
+    // Every turn moves on: a name takes at least one byte, or the `=` that stands where it would is read.
+    while i < bytes.len() {
+        while at(i).is_some_and(|c| c.is_ascii_whitespace() || c == b'/') {
+            i = i.saturating_add(1);
+        }
+        let next = at(i);
+        if next.is_none() || next == Some(b'>') {
+            return None;
+        }
+        let from = i;
+        while at(i).is_some_and(|c| !ends_name(c) && c != b'=') {
+            i = i.saturating_add(1);
+        }
+        let key = tag.get(from..i)?;
+        while at(i).is_some_and(|c| c.is_ascii_whitespace()) {
+            i = i.saturating_add(1);
+        }
+        let mut value: Option<Range<usize>> = None;
+        if at(i) == Some(b'=') {
+            i = i.saturating_add(1);
+            while at(i).is_some_and(|c| c.is_ascii_whitespace()) {
+                i = i.saturating_add(1);
             }
-        } else {
-            let before = j.checked_sub(1).and_then(|k| bytes.get(k));
-            let spaced = before.is_some_and(u8::is_ascii_whitespace);
-            let rest = tag.get(j..);
-            let named = rest.is_some_and(|rest| rest.starts_with(&needle));
-            if spaced && named {
-                let start = j.saturating_add(needle.len());
-                let length = tag.get(start..)?.find('"')?;
-                return Some(start..start.saturating_add(length));
-            }
-            if at == Some(b'"') || at == Some(b'\'') {
-                quote = at;
+            let quote = at(i).filter(|c| *c == b'"' || *c == b'\'');
+            if let Some(quote) = quote {
+                // A quote never closed ends the text inside the tag, which the browser then drops whole: no value.
+                let start = i.saturating_add(1);
+                let rest = bytes.get(start..).unwrap_or_default();
+                let closed = rest.iter().position(|c| *c == quote).map(|len| start.saturating_add(len));
+                value = closed.map(|end| start..end);
+                i = closed.map_or(bytes.len(), |end| end.saturating_add(1));
+            } else {
+                let start = i;
+                while at(i).is_some_and(|c| !c.is_ascii_whitespace() && c != b'>') {
+                    i = i.saturating_add(1);
+                }
+                value = Some(start..i);
             }
         }
-        j = j.saturating_add(1);
+        if key.eq_ignore_ascii_case(name) {
+            return value;
+        }
     }
     None
 }
@@ -353,6 +381,33 @@ mod tests {
         be::none!(attribute(first, "page"), "`page` is not read out of `data-page`")?;
         be::eq!(third, "<a>", "a bare `<a>` is an anchor")?;
         be::none!(attribute(third, "href"), "with no `href`")?;
+        Ok(())
+    }
+
+    /// An attribute is read as the browser reads it: in single quotes, unquoted, under an upper-case name, after a `/`,
+    /// with spaces round its `=`; the first of two counts; one without a value, or whose quote never closes, is none.
+    ///
+    /// Mutation this catches: the double-quoted form alone read (an `href` in single quotes or unquoted is no link);
+    /// the name compared case-sensitively; the last of two read; an unclosed quote read to the end of the text.
+    #[test]
+    fn attributes_read_as_the_browser_reads_them() -> erris::Result<()> {
+        let href = format!("#p/{PAGE}");
+        let forms = [
+            format!("<a href='{href}'>"),
+            format!("<a href={href}>"),
+            format!("<a HREF=\"{href}\">"),
+            format!("<a/href=\"{href}\">"),
+            format!("<A class=x href = '{href}' >"),
+            format!("<a href=\"{href}\" href=\"/other\">"),
+            format!("<a data-x='y href=no' href={href}"),
+        ];
+        for tag in forms {
+            be::eq!(attribute(&tag, "href"), Some(href.as_str()), "`{tag}` holds the link")?;
+        }
+        for tag in ["<a href>", "<a href data-page=\"x\">", "<a href=\"#p/x", "<a title='it\"s'>"] {
+            be::none!(attribute(tag, "href"), "`{tag}` holds no `href` value")?;
+        }
+        be::eq!(attribute("<a title='it\"s'>", "title"), Some("it\"s"), "a `\"` inside single quotes is text")?;
         Ok(())
     }
 }

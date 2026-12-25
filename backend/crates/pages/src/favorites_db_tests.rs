@@ -144,6 +144,56 @@ async fn a_trashed_favourite_keeps_its_seat() -> erris::Result<()> {
     Ok(())
 }
 
+/// A trashed favourite's seat counts for a new mark and for a move, its positions set by hand: A at `a0`, the trashed
+/// B at `a0z`, C at `a5`. Moving C behind A draws its key before B's seat; marking D draws one past C's. Once B is
+/// restored the list reads A, C, B, D.
+///
+/// Then D, moved by hand to `b10`, is trashed while last; marking E draws a key past D's seat, not past B's `a0z`.
+///
+/// Mutation this catches: trashed rows left out of the neighbour query (C's key drawn after `a0` with no bound, past
+/// B's seat); trashed rows left out of the end key's query (E drawn after B, before D's seat).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_trashed_seat_bounds_a_move_and_a_new_mark() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let m = be::ok!(member(pool, "Ana").await, "a member")?;
+    let mut ids = Vec::new();
+    for _ in 0..5 {
+        ids.push(be::ok!(pages::create(pool, m, None, None).await, "a page")?.id);
+    }
+    let [a, b, c, d, e] = ids.as_slice() else {
+        return Err(erris::report!("five pages"));
+    };
+    for (page, position) in [(a, "a0"), (b, "a0z"), (c, "a5")] {
+        sqlx::query("INSERT INTO favorite_pages (user_id, page_id, position) VALUES ($1, $2, $3)")
+            .bind(m.0)
+            .bind(page.0)
+            .bind(position)
+            .execute(pool)
+            .await?;
+    }
+    be::ok!(pages::trash(pool, *b, m).await, "B goes to the trash")?;
+    be::ok!(pages::favorites::set_place(pool, m, *c, Some(*a)).await, "C moves behind A")?;
+    be::ok!(pages::favorites::set(pool, m, *d, true).await, "D is marked")?;
+    be::ok!(pages::restore(pool, *b).await, "B is restored")?;
+    let row = be::ok!(favorite_ids(pool, m).await, "the list answers")?;
+    be::eq!(row.as_slice(), [*a, *c, *b, *d], "C before B's seat, D at the end")?;
+
+    // D trashed while it stands last: a new mark goes past its seat, not past the last favourite that shows.
+    be::ok!(pages::trash(pool, *d, m).await, "D, now last, goes to the trash")?;
+    sqlx::query("UPDATE favorite_pages SET position = 'b10' WHERE user_id = $1 AND page_id = $2")
+        .bind(m.0)
+        .bind(d.0)
+        .execute(pool)
+        .await?;
+    be::ok!(pages::favorites::set(pool, m, *e, true).await, "E is marked")?;
+    be::ok!(pages::restore(pool, *d).await, "D is restored")?;
+    let row = be::ok!(favorite_ids(pool, m).await, "the list answers again")?;
+    be::eq!(row.as_slice(), [*a, *c, *b, *d, *e], "E past D's seat")?;
+    Ok(())
+}
+
 /// The refusals, each by its own name: a page the table never saw, a page the trash holds marked, a page the
 /// trash holds unmarked (which answers `Ok`, its row gone), a move of a page that is no favourite of this
 /// member, and a move named after one that is none either.

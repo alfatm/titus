@@ -8,7 +8,9 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 /// The threads whose marks stand in the stored inline HTML `html` (D-035), each once, in reading order. A mark is a
-/// `span` start tag whose `data-comment` is a thread's id as the server writes it: lower case, with hyphens.
+/// `span` start tag whose `data-comment` is a thread's id as the server writes it: lower case, with hyphens. The tag is
+/// read as the browser reads it ([`link::attribute`]): a value in single quotes or none, an upper-case name, a `/`
+/// before it, a tag the text ends inside after the value's closing quote.
 ///
 /// One pass over the string: a text of a megabyte, sent by anyone who may move blocks, holds thousands of tags, and
 /// each is read once.
@@ -36,7 +38,7 @@ const PERSON: &str = "data-person";
 /// one. Every tag is read once, so a text of a megabyte costs one pass.
 fn span_ids(html: &str, attribute: &str) -> Vec<Uuid> {
     let mut ids = Vec::new();
-    if !html.contains(attribute) {
+    if !holds_name(html, attribute) {
         return ids;
     }
     let mut seen: HashSet<Uuid> = HashSet::new();
@@ -68,7 +70,7 @@ fn span_ids(html: &str, attribute: &str) -> Vec<Uuid> {
 /// nobody sees; cut inside the id it is no mark, as for [`marks_of`], and stays.
 #[must_use]
 pub fn strip_marks(html: &str) -> Cow<'_, str> {
-    if !html.contains("data-comment") {
+    if !holds_name(html, MARK) {
         return Cow::Borrowed(html);
     }
     let mut out = String::with_capacity(html.len());
@@ -84,7 +86,10 @@ pub fn strip_marks(html: &str) -> Cow<'_, str> {
         rest = tagged.get(end..).unwrap_or_default();
         if is_named(tag, "<span") {
             let marks = mark_of(tag).is_some();
-            let colour = if marks { link::attribute(tag, "data-color") } else { None };
+            // Only a colour's name is written back in double quotes: a value a peer quoted otherwise, holding a `"`,
+            // would open an attribute of its own.
+            let colour =
+                if marks { link::attribute(tag, "data-color").filter(|name| is_colour_name(name)) } else { None };
             open.push(marks && colour.is_none());
             if let Some(colour) = colour {
                 out.push_str("<span data-color=\"");
@@ -105,6 +110,16 @@ pub fn strip_marks(html: &str) -> Cow<'_, str> {
     }
     out.push_str(rest);
     if changed { Cow::Owned(out) } else { Cow::Borrowed(html) }
+}
+
+/// Whether `html` holds the attribute name `name` (lower case) anywhere, in any case: the quick refusal before a walk.
+fn holds_name(html: &str, name: &str) -> bool {
+    html.as_bytes().windows(name.len()).any(|window| window.eq_ignore_ascii_case(name.as_bytes()))
+}
+
+/// Whether `value` can be a colour's name as the editor writes one (`red`, `blue_bg`): ASCII letters, digits, `_`, `-`.
+fn is_colour_name(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
 /// Whether the tag `tag` opens with `name` (`<span`, `</span>`), compared ASCII-case-insensitively, then whitespace,
@@ -266,6 +281,33 @@ mod tests {
         }
         let spaced = format!("<SPAN\tclass=\"x\" data-comment=\"{u}\">a</SPAN>");
         be::eq!(marks_of(&spaced), vec![u], "the tag's name in any case, then whitespace")?;
+        Ok(())
+    }
+
+    /// A mark a peer or an import wrote as the browser reads it, not as the server writes it, still names its thread,
+    /// and goes from a copy's text: a single-quoted value, an unquoted one, an upper-case name, a `/` before the name.
+    /// A colour sharing the tag is written back only when it is a colour's name.
+    ///
+    /// Mutation this catches: the double-quoted form alone read (a forged mark brings no thread and stands unlit in the
+    /// target, or stays in a copy); a colour value written back as it was read (a `"` in it opens an attribute).
+    #[test]
+    fn a_mark_is_read_as_the_browser_reads_it() -> erris::Result<()> {
+        let u = ThreadId::generate();
+        let forms = [
+            format!("<span data-comment='{u}'>a</span>"),
+            format!("<span data-comment={u}>a</span>"),
+            format!("<span DATA-COMMENT=\"{u}\">a</span>"),
+            format!("<span/data-comment=\"{u}\">a</span>"),
+            format!("<span class=x data-comment = '{u}' >a</span>"),
+        ];
+        for html in forms {
+            be::eq!(marks_of(&html), vec![u], "`{html}` names its thread")?;
+            be::eq!(strip_marks(&html).as_ref(), "a", "`{html}` goes from a copy")?;
+        }
+        let colour = format!("<span data-comment='{u}' data-color='red\" onclick=\"x'>a</span>");
+        be::eq!(strip_marks(&colour).as_ref(), "a", "a colour that is no colour's name is not written back")?;
+        let named = format!("<span data-comment='{u}' data-color=blue_bg>a</span>");
+        be::eq!(strip_marks(&named).as_ref(), "<span data-color=\"blue_bg\">a</span>", "a colour's name is kept")?;
         Ok(())
     }
 
