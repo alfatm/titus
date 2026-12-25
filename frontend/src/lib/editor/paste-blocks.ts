@@ -8,8 +8,9 @@
 // One paste is one edit, and one edit is at most 1 MiB on the wire (D-022's `MAX_UPDATE_BYTES`): the
 // provider cannot send an update past it, and the page stops saving until reload. So the size is
 // measured before the step — the clipboard's plain text in UTF-8 bytes, and blocks by the update their
-// insertion makes in a throwaway page — and a paste past it is refused whole with a toast: a refusal
-// changes nothing, a paste cut short would lose the rest.
+// insertion makes in a throwaway page, plus the text of the block pasted into, which the same step writes
+// again (the text after the caret moves behind the paste) — and a paste past it is refused whole with a
+// toast: a refusal changes nothing, a paste cut short would lose the rest.
 
 import * as Y from 'yjs';
 import * as m from '#lib/paraglide/messages.js';
@@ -25,7 +26,7 @@ import type { AssistCtx } from './assist';
 import { cellKey } from './table-cell';
 
 /** What a paste may carry: the one-edit limit (`MAX_UPDATE_BYTES`) less a slack for what the size checks do not
- * see — the joined block's own diff, positions, the step's deletions. */
+ * see — positions, the step's deletions. */
 export const PASTE_MAX_BYTES = MAX_UPDATE_BYTES - 16_384;
 
 /** Whether the clipboard's plain text is over `PASTE_MAX_BYTES` in UTF-8 bytes (`TextEncoder`); false for null. */
@@ -34,14 +35,15 @@ export function clipTooLarge(dt: DataTransfer | null): boolean {
 	return new TextEncoder().encode(dt.getData('text/plain')).length > PASTE_MAX_BYTES;
 }
 
-/** Whether inserting `blocks` would be one edit over `PASTE_MAX_BYTES`: they are inserted into a throwaway page
- * (`new PageModel(new Y.Doc())`, `insert({}, [...blocks])`) and `Y.encodeStateAsUpdate(doc).length` measured; the
- * doc destroyed after. Blocks the model refuses (a table past its limits) measure as nothing: false. */
-export function pasteTooLarge(blocks: readonly NewBlock[]): boolean {
+/** Whether inserting `blocks`, with `extra` bytes the same step writes beside them, would be one edit over
+ * `PASTE_MAX_BYTES`: they are inserted into a throwaway page (`new PageModel(new Y.Doc())`, `insert({}, [...blocks])`)
+ * and `Y.encodeStateAsUpdate(doc).length + extra` measured; the doc destroyed after. Blocks the model refuses (a
+ * table past its limits) measure as nothing: false unless `extra` alone is over. */
+export function pasteTooLarge(blocks: readonly NewBlock[], extra = 0): boolean {
 	const doc = new Y.Doc();
 	try {
 		new PageModel(doc).insert({}, [...blocks]);
-		return Y.encodeStateAsUpdate(doc).length > PASTE_MAX_BYTES;
+		return Y.encodeStateAsUpdate(doc).length + extra > PASTE_MAX_BYTES;
 	} finally {
 		doc.destroy();
 	}
@@ -85,15 +87,17 @@ function write(ctx: AssistCtx, next: string): void {
 /**
  * Paste `blocks` at the caret of `ctx`'s block. The block's text is read from its DOM, so the
  * selection must sit inside it; anything else changes nothing. Blocks whose insertion would be one
- * edit past `PASTE_MAX_BYTES` change nothing either: the answer is false then (refused, the caller
- * tells the reader), true otherwise (the step ran, or the caret was not in the block). The caret
+ * edit past `PASTE_MAX_BYTES` — measured with the UTF-8 bytes of the block's stored text, an upper bound of
+ * what the step writes into it again and moves behind the paste — change nothing either: the answer is false
+ * then (refused, the caller tells the reader), true otherwise (the step ran, or the caret was not in the block). The caret
  * lands where `pasteCaret` puts it in the last placed block — a table's first cell among them —
  * except at a join, at the block's start, or in the paragraph `after` makes.
  */
 export function pasteBlocksAt(ctx: AssistCtx, blocks: readonly NewBlock[]): boolean {
-	if (pasteTooLarge(blocks)) return false;
 	const { model, undo, nav, id, el } = ctx;
 	const view = model.block(id);
+	const own = new TextEncoder().encode(view?.html ?? '').length;
+	if (pasteTooLarge(blocks, own)) return false;
 	if (view === undefined || blocks.length === 0) return true;
 	const sel = document.getSelection();
 	if (sel === null || sel.rangeCount === 0) return true;

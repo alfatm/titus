@@ -111,6 +111,7 @@
 	import { cellKey, tableCell } from './table-cell';
 	import type { CellHost } from './table-cell';
 	import { LOCAL } from './model/page';
+	import { marksOf } from './model/comment-marks';
 	import type { MarkFilter } from './model/comment-marks';
 	import type { BlockData, PageModel } from './model/page';
 	import { htmlToText } from './model/sanitize';
@@ -382,6 +383,18 @@
 		sync.selfEdit = on;
 	}
 
+	/** Type `html` at the caret as a paste (`insertHTML`): the block's input path writes it as an undo step of its
+	 * own, joining neither the typing before it nor the typing after (`sync.pasting`). */
+	function typePaste(html: string): void {
+		// the browser's `input` runs inside the command, so the flag is up exactly while the block writes the paste
+		sync.pasting = true;
+		try {
+			document.execCommand('insertHTML', false, html);
+		} finally {
+			sync.pasting = false;
+		}
+	}
+
 	/** A one-line paste whose HTML holds a comment's mark: typed at the caret as that HTML sanitised, its marks
 	 * through `keep` (`markedPaste`); one past one edit's bytes is refused whole. */
 	function pasteMarked(event: ClipboardEvent, html: string, keep: MarkFilter | undefined): void {
@@ -391,7 +404,7 @@
 			return;
 		}
 		event.preventDefault();
-		if (out !== '') document.execCommand('insertHTML', false, out);
+		if (out !== '') typePaste(out);
 	}
 
 	/**
@@ -401,10 +414,17 @@
 	 * today; with one, `markdownToBlocks` reads it line by line. A result of one plain paragraph goes
 	 * in at the caret as text — the clipboard's own leading and trailing whitespace kept around it only
 	 * while the plain text says the same as the paragraph; several blocks or one non-paragraph go in
-	 * through `pasteBlocksAt`. A one-line text whose HTML holds a comment's mark goes in through `pasteMarked`.
+	 * through `pasteBlocksAt`. A one-line text whose HTML holds a comment's mark goes in through `pasteMarked`. A
+	 * caption keeps the browser's paste, but HTML holding a comment's mark goes in through `pasteMarked` with no mark
+	 * kept: captions take no comments.
 	 */
 	function pasteForeign(event: ClipboardEvent, keep: MarkFilter | undefined): void {
 		const node = txt;
+		if (node !== null && captioned) {
+			const html = event.clipboardData?.getData('text/html') ?? '';
+			if (html.includes('data-comment')) pasteMarked(event, html, undefined);
+			return;
+		}
 		if (node === null || isCode || captioned) return; // code and the captions keep the plain-text paste
 		const v = model.block(id);
 		if (v === undefined || !TEXT_TYPES.has(v.type)) return;
@@ -430,10 +450,6 @@
 		} else {
 			blocks = read.blocks;
 		}
-		if (pasteTooLarge(blocks)) {
-			refusePaste(event);
-			return;
-		}
 		event.preventDefault();
 		const one = blocks[0] as NewBlock;
 		if (blocks.length === 1 && one.type === 'p' && one.color === undefined) {
@@ -448,10 +464,17 @@
 					? (plain.match(re)?.[0] ?? '').replace(/[\r\n]/g, '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c] ?? c)
 					: '';
 			const out = pad(/^\s*/) + inner + pad(/\s*$/);
-			if (out !== '') document.execCommand('insertHTML', false, out);
+			// one line: the text's own diff is the paste, so its bytes are all the step writes
+			if (new TextEncoder().encode(out).length > PASTE_MAX_BYTES) {
+				refusePaste(event);
+				return;
+			}
+			if (out !== '') typePaste(out);
 			return;
 		}
-		pasteBlocksAt({ model, undo, nav, id, el: node, selfEdit: setSelfEdit }, blocks);
+		// measured once, there, with the text of this block the same step writes again
+		const put = pasteBlocksAt({ model, undo, nav, id, el: node, selfEdit: setSelfEdit }, blocks);
+		if (!put) refusePaste(event);
 	}
 
 	/** A paste of Titus's own blocks goes in as blocks (`pasteOwnBlocks`). Then a block's address of this
@@ -470,7 +493,13 @@
 		}
 		// which marks may stay is asked once, before the page changes (D-035)
 		const keep = nav.comments?.pasteMarks();
-		const own = readBlocks(event.clipboardData, keep);
+		// own blocks go in beside this text, which keeps its selection: a mark standing in it stays out of them, though
+		// `keep` lets go of one wholly inside the selection a paste replaces
+		const here = new Set(marksOf(view.html ?? ''));
+		const own = readBlocks(
+			event.clipboardData,
+			keep === undefined ? undefined : (thread) => keep(thread) && !here.has(thread)
+		);
 		if (own !== null && own.length > 0) {
 			pasteOwnBlocks(event, own);
 			return;

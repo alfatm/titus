@@ -297,6 +297,7 @@
 	"comments_tab_resolved": "Resolved {count}",
 	"comments_go_to": "Go to this place",
 	"comments_where_page": "Page discussion",
+	"comments_quote_was": "was “{quote}”",
 	"comments_gone": "The text was deleted",
 	"comments_none_open": "No open comments. Comment on a block from its ⋮⋮ menu, or on selected text with {key}.",
 	"comments_none_resolved": "No resolved comments.",

@@ -513,6 +513,94 @@ describe('commented words on the clipboard', () => {
 		await expect.poll(() => cellHtml(1)).toBe(`i${mk('fg', V)}fgj`);
 	});
 
+	it('commented words pasted over themselves keep their thread; a mark that still stands elsewhere does not go along', async () => {
+		// Mutations caught: the marks inside the words a paste replaces counted as standing (the copy pasted over them
+		// losing its thread, in a block and in a cell); a mark with a character outside the selection, or in another
+		// editable, let go (one thread in two places); own blocks pasted beside a selection, which stays, keeping a
+		// mark that stands in it.
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: `a${mk('bc')}d` },
+				{ type: 'p', indent: 0, html: 'xy' },
+				{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: `e${mk('fg', V)}h` }] }] } }
+			],
+			([a, , t]) => [
+				[a, [thread(U, a, 'bc')]],
+				[t, [thread(V, t, 'fg')]]
+			]
+		);
+		const [a, b, t] = h.ids;
+		const user = userEvent.setup();
+		const cell = h.container.querySelector<HTMLElement>(`[data-table="${CSS.escape(t)}"]`) as HTMLElement;
+		const cellHtml = (): string | undefined => h.model.block(t)?.table?.rows[0]?.cells[0]?.html;
+		const lets = (thread: string): boolean | undefined => h.nav.comments?.pasteMarks()(thread);
+
+		// which marks a paste over the selection may keep
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3); // exactly the marked words
+		expect(lets(U)).toBe(true);
+		selectChars(h.edit(a), 0, 4); // around them
+		expect(lets(U)).toBe(true);
+		selectChars(h.edit(a), 2, 4); // `b` stays
+		expect(lets(U)).toBe(false);
+		selectChars(h.edit(a), 2, 2); // a caret
+		expect(lets(U)).toBe(false);
+		await focusAt(user, h.edit(b), 0);
+		selectChars(h.edit(b), 0, 2); // other words
+		expect(lets(U)).toBe(false);
+		await focusAt(user, cell, 1);
+		selectChars(cell, 1, 3);
+		expect(lets(V)).toBe(true);
+		expect(lets(U)).toBe(false);
+
+		// own blocks pasted beside the marked words, which stay: the copy goes without the mark
+		h.nav.selection?.select([a]);
+		await tick();
+		await user.copy();
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.paste();
+		await expect.poll(() => h.model.blocks().length).toBe(4);
+		expect(h.model.blocks().map((one) => one.html ?? '')).toEqual([`a${mk('bc')}d`, 'abcd', 'xy', '']);
+
+		// the copy pasted over a selection holding all of the marked words keeps the mark, in a block and in a cell
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.copy();
+		selectChars(h.edit(a), 0, 3);
+		await user.paste();
+		await expect.poll(() => h.model.block(a)?.html).toBe(`${mk('bc')}d`);
+		await focusAt(user, cell, 1);
+		selectChars(cell, 1, 3);
+		await user.copy();
+		selectChars(cell, 0, 3);
+		await user.paste();
+		await expect.poll(() => cellHtml()).toBe(`${mk('fg', V)}h`);
+	});
+
+	it('commented words pasted into a caption go in with their formatting, without the mark', async () => {
+		// Mutation caught: a caption left to the browser's own paste (the mark kept by the sanitiser, a thread in two
+		// places); the words or their bold dropped with the mark.
+		const PNG =
+			'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: `a${mk('<b>bc</b>')}d` },
+				{ type: 'image', indent: 0, html: 'caption', src: PNG }
+			],
+			([a]) => [[a, [thread(U, a, 'bc')]]]
+		);
+		const [a, img] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.cut();
+		await expect.poll(() => h.model.block(a)?.html).toBe('ad');
+		await focusAt(user, h.edit(img), 1);
+		await user.paste();
+		await expect.poll(() => h.model.block(img)?.html).toBe('c<b>bc</b>aption');
+	});
+
 	it('a mark from another page goes, and its text and bold stay', async () => {
 		// Mutations caught: a foreign mark inserted by the browser's own paste; the text or its bold lost with it.
 		const h = await pageWith(
@@ -808,5 +896,40 @@ describe('a comment on selected words', () => {
 		expect(t.asked).toEqual([{ start: 2, end: 4, text: 'bc' }, null]);
 		expect(focusedField()?.value).toBe('why');
 		peer.destroy();
+	});
+
+	it("the browser's own one-line paste is an undo step of its own, in a text block and in a code block", async () => {
+		// Mutation caught: `insertFromPaste` written as a keystroke, joining the typing run before it (one Ctrl+Z taking
+		// both). It stands in this file for its clipboard: the browser has one for every test page, and files run side by
+		// side, so the real copy and paste are used in this file alone.
+		const h = await pageWith(
+			[
+				{ type: 'p', html: 'ab', indent: 0 },
+				{ type: 'p', html: 'copy', indent: 0 },
+				{ type: 'code', text: 'k', indent: 0 }
+			],
+			() => []
+		);
+		const [a, src, code] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(src), 0);
+		selectChars(h.edit(src), 0, 4);
+		await user.copy();
+		// the format bar stands over a selection: gone with it, it no longer covers the blocks above
+		document.getSelection()?.collapseToEnd();
+		await expect.poll(() => h.container.querySelector('.fmtbar')).toBeNull();
+		for (const [key, read, typed] of [
+			[a, () => h.model.block(a)?.html, 'ab'],
+			[code, () => h.model.block(code)?.text, 'k']
+		] as const) {
+			await focusAt(user, h.edit(key), typed.length);
+			await user.keyboard('e');
+			await user.paste();
+			await expect.poll(read).toBe(`${typed}ecopy`);
+			await user.keyboard('{Control>}z{/Control}');
+			await expect.poll(read).toBe(`${typed}e`);
+			await user.keyboard('{Control>}z{/Control}');
+			await expect.poll(read).toBe(typed);
+		}
 	});
 });

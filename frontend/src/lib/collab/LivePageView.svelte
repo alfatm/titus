@@ -9,12 +9,13 @@
 	opened while gone shows its newest version read-only, and one restored elsewhere rejoins once the
 	tree shows the page again. A new id is a new page: the route
 	keys this view by id, and leaving the view destroys the provider. A jump asked for this page (from
-	the search dialog or a block link) reveals its block once the document shows; a block that is not in the
-	document but was moved is followed to where it went, the address replaced (D-022). A page just made opens with its
-	title focused and selected. Under the title stands when the page was last edited and by whom, from the tree's
-	answer. Above the title, *Backlinks N* opens the list of blocks of other pages that link here, under the title
-	(D-034), and a block others link to shows how many, in its right margin; before that, a block with open comments
-	shows how many, and they open there to be read and answered, or only read while the page is in the trash (D-035).
+	the search dialog or a block link) reveals its block once the document shows, however long that takes, and only
+	once; a view left first drops it. A block that is not in the document but was moved is followed to where it went,
+	the address replaced (D-022). A page just made opens with its title focused and selected. Under the title stands
+	when the page was last edited and by whom, from the tree's answer. Above the title, *Backlinks N* opens the list
+	of blocks of other pages that link here, under the title (D-034), and a block others link to shows how many, in its
+	right margin; before that, a block with open comments shows how many, and they open there to be read and answered,
+	or only read while the page is in the trash (D-035).
 	The open threads of the page as a whole stand under the title, after the backlinks list; *Add comment* above the
 	title opens the field for a new one. The ⋯'s *Comments* row, with how many threads are open, opens every thread of the
 	page in one panel, where each leads to its place, and those whose text was deleted can still be answered. A thread
@@ -35,7 +36,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { blockIdOf } from '#lib/editor/block-link';
-	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
+	import { blockJump, dropBlockJump, holdBlockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import { crumbsOf } from '#lib/editor/breadcrumb';
 	import { workspaceLinks } from '#lib/editor/model/export-links';
 	import { pageToMarkdown } from '#lib/editor/model/markdown';
@@ -68,7 +69,7 @@
 	import { livePageOps } from './page-ops';
 	import { openTitle } from './open-title.svelte';
 	import { takeTitleSelect } from './title-select';
-	import { takeThreadJump, threadJump } from './thread-jump.svelte';
+	import { dropThreadJump, holdThreadJump, takeThreadJump, threadJump } from './thread-jump.svelte';
 	import { lastEditedLine, lastEditOf } from './last-edited';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
@@ -382,26 +383,41 @@
 		if (live.ready) void queryClient.invalidateQueries({ queryKey: ['recentservice', 'list'] });
 	});
 
+	/** The block of the jump this view last made while the address named another: the Inbox, a block link and a
+	 * backlink ask for the jump first and then go to the block's address, whose hash then asks for nothing more. */
+	let hashFollows: string | null = null;
+
 	// A block link's hash (`#<blockId>`), fresh from the URL or moved by a hash-only navigation: ask
-	// for the jump; the effect below reveals it, the document shown or not.
+	// for the jump; the effect below reveals it, the document shown or not. The hash that follows a jump already made
+	// reveals the block no second time.
 	$effect(() => {
 		const blockId = blockIdOf(hash);
-		if (blockId !== null) untrack(() => requestBlockJump(id, blockId));
+		untrack(() => {
+			const made = hashFollows;
+			hashFollows = null;
+			if (blockId !== null && blockId !== made) requestBlockJump(id, blockId);
+		});
 	});
 
 	/** Set once the view is destroyed: a late answer to the jump's forward read then does nothing. */
 	let destroyed = false;
 
-	// A jump asked for this page (search, the Inbox; block links arrive as the hash above): once the document
-	// shows, reveal the block; one the document lacks may have been moved, and is followed where it went. The
-	// Inbox's jump reads the member's entry about the block once it shows, never before (D-036).
+	// A jump asked for this page (search, the Inbox; block links arrive as the hash above): this view holds it while
+	// the document is on its way, however long that takes; once the document shows, reveal the block; one the document
+	// lacks may have been moved, and is followed where it went. The Inbox's jump reads the member's entry about the
+	// block once it shows, never before (D-036).
 	$effect(() => {
 		const pending = blockJump.pending;
-		if (!live.ready || pending === null || pending.pageId !== id) return;
+		if (pending === null || pending.pageId !== id) return;
+		if (!live.ready) {
+			untrack(() => holdBlockJump(id));
+			return;
+		}
 		untrack(() => {
 			const jump = takeBlockJump(id);
 			if (jump === null) return;
 			const { pageId, blockId, told } = jump;
+			if (blockIdOf(hash) !== blockId) hashFollows = blockId;
 			void tick().then(() => {
 				const shown = revealBlock(document, live.model, live.undo, blockId);
 				if (shown) {
@@ -424,12 +440,17 @@
 		});
 	});
 
-	// A thread the Inbox leads to (D-036): once the document shows, the threads are read afresh — the cache may be older
-	// than the entry — and the thread opens where it stands now. The entry is read once the thread shows, never before:
-	// a read that fails, a view gone meanwhile, or a thread no longer here leaves it unread.
+	// A thread the Inbox leads to (D-036): held while the document is on its way, as the block's jump above; once the
+	// document shows, the threads are read afresh — the cache may be older than the entry — and the thread opens where
+	// it stands now. The entry is read once the thread shows, never before: a read that fails, a view gone meanwhile, or
+	// a thread no longer here leaves it unread.
 	$effect(() => {
 		const pending = threadJump.pending;
-		if (!live.ready || pending === null || pending.pageId !== id) return;
+		if (pending === null || pending.pageId !== id) return;
+		if (!live.ready) {
+			untrack(() => holdThreadJump(id));
+			return;
+		}
 		untrack(() => {
 			const threadId = takeThreadJump(id);
 			if (threadId === null) return;
@@ -437,8 +458,8 @@
 		});
 	});
 
-	/** Show thread `threadId`: open at its block, the discussion for the page's own, the panel for a resolved one or one
-	 * whose place is gone; then read its entries. */
+	/** Show thread `threadId`: open at its block, the discussion for the page's own, the panel for a resolved one, one
+	 * whose place is gone or one on a block no row shows; then read its entries. */
 	async function openFromInbox(threadId: string): Promise<void> {
 		const asked = id;
 		let answer: CommentThreadWire[];
@@ -462,14 +483,18 @@
 		if (destroyed) return;
 		const placed = placeThreads(live.model.blocks(), views).find((one) => one.thread.id === threadId);
 		const at: PlacedThread['at'] = placed?.at ?? { kind: 'gone' };
-		if (thread.resolved !== null || at.kind === 'gone') {
+		const open = thread.resolved === null;
+		let shown = false;
+		if (open && at.kind === 'block') {
+			shown = revealBlock(document, live.model, live.undo, at.blockId);
+			if (shown) editor?.openThread(at.blockId, threadId);
+		} else if (open && at.kind === 'page') {
+			goToThread(at, thread);
+			shown = true;
+		}
+		if (!shown) {
 			panelAt = threadId;
 			panelOpen = true;
-		} else if (at.kind === 'block') {
-			revealBlock(document, live.model, live.undo, at.blockId);
-			editor?.openThread(at.blockId, threadId);
-		} else {
-			goToThread(at, thread);
 		}
 		void readThread(client, threadId);
 	}
@@ -495,6 +520,10 @@
 
 	onDestroy(() => {
 		destroyed = true;
+		// A jump this view held goes with it: opening the page later by hand jumps nowhere.
+		dropBlockJump(id);
+		dropThreadJump(id);
+		pageDrafts.close();
 		live.destroy();
 		tells.close();
 		releaseUnsaved();
