@@ -337,6 +337,38 @@ async fn resolve_tells_live_gone_and_trashed_in_the_order_asked() -> erris::Resu
     Ok(())
 }
 
+/// A block id no block can have (a NUL, which PostgreSQL refuses, a space, one past the length an address takes) is
+/// `Gone` for that reference alone, and the call's other references are answered.
+///
+/// Mutation this catches: the ids sent to the query unchecked (the NUL fails the whole call); the impossible ones
+/// dropped from the answer or answered out of order.
+#[tokio::test]
+#[ignore = "database"]
+async fn an_impossible_block_id_is_gone_and_the_others_are_answered() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let a = tree_page(pool, author, None, "A").await?;
+    write(pool, a, author, &paragraphs(&[("a1", "hello there")])).await?;
+
+    let named = |block: &str| BlockRef { page: a, block: block.to_owned() };
+    let asked = vec![named("a\0"), named("a1"), named("a 1"), named(&"b".repeat(65)), named("a1")];
+    let answers = refs::resolve(pool, &asked).await?;
+    let wanted = vec![
+        (State::Gone, String::new()),
+        (State::Live, "hello there".to_owned()),
+        (State::Gone, String::new()),
+        (State::Gone, String::new()),
+        (State::Live, "hello there".to_owned()),
+    ];
+    be::eq!(states(&answers), wanted, "each impossible id is gone, the others land, in the order asked")?;
+    let current: Vec<BlockRef> = answers.iter().map(|answer| answer.current.clone()).collect();
+    be::eq!(current, asked, "every answer stands where it was asked")?;
+    let only_impossible = refs::resolve(pool, &[named("\0")]).await?;
+    be::eq!(states(&only_impossible), vec![(State::Gone, String::new())], "a call of impossible ids alone answers")?;
+    Ok(())
+}
+
 /// Mutation this catches: `Pending` answered for an up-to-date page (a deleted block read as maybe new); `Gone`
 /// answered for a page whose journal head is ahead of the index, or that has edits and no mark yet; `Pending`
 /// answered for a page with no edit at all.
@@ -399,6 +431,46 @@ fn cut_keeps_200_characters_and_marks_the_cut() {
     assert_eq!(refs::cut(&whole), whole, "200 characters stay whole, unmarked");
     let long = "я".repeat(201);
     assert_eq!(refs::cut(&long), format!("{whole}…"), "201 keep the first 200 and the mark");
+}
+
+/// A page of the tree as `pages::by_ids` answers one.
+fn source_page(id: uuid::Uuid) -> pages::Page {
+    let author = UserId::generate();
+    pages::Page {
+        id: PageId(id),
+        parent_id: None,
+        position: "a0".to_owned(),
+        title: "Source".to_owned(),
+        icon: None,
+        created_by: author,
+        created_by_name: "A member".to_owned(),
+        created_at_ms: 0,
+        edited_at_ms: 0,
+        edited_by: author,
+        edited_by_name: "A member".to_owned(),
+    }
+}
+
+/// A source purged between the two reads leaves the answer whole: its entries go, and so do they from `total` (its
+/// entries past the limit too) and from `pages`, once however many rows it has.
+///
+/// Mutation this catches: `total` and `pages` kept from the first read (a count naming entries nobody can open);
+/// the purged page subtracted once per row instead of once (`pages` below the truth); only the rows shown
+/// subtracted from `total`.
+#[test]
+fn a_source_purged_between_the_reads_is_not_counted() -> erris::Result<()> {
+    let (kept, purged) = (uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
+    // Five entries in all from two pages, cut at four: the purged page holds three, two of them shown.
+    let row = |source: uuid::Uuid, block: &str, from_source: i64| -> refs::BacklinkRow {
+        (source, block.to_owned(), None, "text".to_owned(), 5, 2, from_source)
+    };
+    let rows = vec![row(kept, "k1", 2), row(purged, "p1", 3), row(kept, "k2", 2), row(purged, "p2", 3)];
+    let answer = refs::tally(rows, vec![source_page(kept)]);
+    let blocks: Vec<&str> = answer.links.iter().map(|link| link.block_id.as_str()).collect();
+    be::eq!(blocks, vec!["k1", "k2"], "only the standing page's entries are answered")?;
+    be::eq!(answer.total, 2, "the purged page's three entries are out of the total")?;
+    be::eq!(answer.pages, 1, "the purged page is out of the pages, once")?;
+    Ok(())
 }
 
 /// Mutation this catches: the walk stopping after one hop (`Gone` or the middle block answered); a forward followed

@@ -36,6 +36,7 @@
 import * as Y from 'yjs';
 
 import { tagEnd } from './caret-map';
+import type { TextDelta } from './caret-map';
 import { filterMarks } from './comment-marks';
 import { byPos, drawKeys, rekeyed } from './order';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
@@ -206,6 +207,8 @@ export class PageModel {
 	/** The Yjs client ids this tab wrote under: Yjs draws a new one when it meets a peer using the same. */
 	private readonly own = new Set<number>();
 	private readonly readdedFns = new Set<(moves: readonly Readded[]) => void>();
+	/** The events of the transaction whose `observe` callbacks run now, which `textDelta` reads. */
+	private observed: ReadonlyArray<Y.YEvent<YBlocks>> = [];
 
 	constructor(doc: Y.Doc) {
 		this.doc = doc;
@@ -672,10 +675,25 @@ export class PageModel {
 				const id = this.blockIdOf(ev.target);
 				if (id !== undefined) changed.add(id);
 			}
-			if (changed.size > 0) fn(changed, events[0].transaction.origin);
+			if (changed.size === 0) return;
+			const outer = this.observed;
+			this.observed = events;
+			try {
+				fn(changed, events[0].transaction.origin);
+			} finally {
+				this.observed = outer;
+			}
 		};
 		this.blocksMap.observeDeep(handler);
 		return () => this.blocksMap.unobserveDeep(handler);
+	}
+
+	/** Inside an `observe` callback: what its transaction did to block `id`'s text, or to its cell (`row`, `col`), as
+	 * Yjs reports it; undefined when it left that text alone, and outside a callback. */
+	textDelta(id: string, cell?: [row: string, col: string]): TextDelta | undefined {
+		const text = cell === undefined ? this.live(id)?.get('html') : this.liveCells(id, ...cell)?.get(cell[1]);
+		const event = this.observed.find((ev) => ev.target === text);
+		return event instanceof Y.YTextEvent ? event.delta : undefined;
 	}
 
 	// ---- internals ---------------------------------------------------------------------

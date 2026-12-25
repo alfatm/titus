@@ -6,9 +6,11 @@
 
 	Typing is the data-safety part: the caret is captured on the keystroke's `beforeinput` (offidia's
 	`preInput`), the editable is read on every `input` — rich: `innerHTML`; code: `readCodeText` — always
-	written to the model, an open IME composition included, so a peer's change mid-composition can never
-	rewrite a DOM holding text the model lacks (`compositionend` reads once more as the final read, as
-	offidia's `onInput` syncs before its `isComposing` return). What the sanitiser strips from what was
+	written to the model, an open IME composition included (`compositionend` reads once more as the final
+	read, as offidia's `onInput` syncs before its `isComposing` return). While a composition is open a peer's
+	change to this text is stored but not drawn: the DOM is the IME's until the composition ends (or the
+	editable loses the focus), and what is composed meanwhile goes into the text as it stands without taking
+	the peer's change back. What the sanitiser strips from what was
 	typed or pasted is re-synced back out of the model, the caret mapped along; only a format input is a
 	`structural` step of its own, the rest run through `PageUndo.typing`. A change from elsewhere replaces
 	the content and puts the caret after the same character it was after; a change this block made itself
@@ -66,10 +68,10 @@
 	A `breadcrumb` block is `BreadcrumbBlock.svelte`: the page's path, its ancestors as links from the tree's
 	answer, re-read with each fresh answer as the page row is, and the page itself named by its own document.
 
-	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
-	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
-	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
-	are a follow-up.
+	A known limit: a peer's change that cannot be followed through its own Yjs delta (one that replaced the
+	block's shared text, or one met while this tab's picture of the text was already off) is still drawn at
+	once, under an open composition. Nothing is lost then either (the composed-so-far text is already stored),
+	but the IME may put its word in a second time.
 -->
 <script lang="ts">
 	import type { ComponentProps } from 'svelte';
@@ -98,7 +100,7 @@
 	import { clipTooLarge, PASTE_MAX_BYTES, pasteBlocksAt, pasteCaret, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
 	import { readPaste } from './paste-html';
-	import { markedPaste } from './mark-clip';
+	import { dropCaret, markedPaste } from './mark-clip';
 	import { closeSlashIn } from './slash';
 	import { closeMentionIn } from './mention';
 	import { pasteBlockMention } from './block-mention';
@@ -114,7 +116,8 @@
 	import { marksOf } from './model/comment-marks';
 	import type { MarkFilter } from './model/comment-marks';
 	import type { BlockData, PageModel } from './model/page';
-	import { htmlToText } from './model/sanitize';
+	import { escHtml } from './model/html';
+	import { htmlToText, sanitizeInline } from './model/sanitize';
 	import { CAPTIONED, TEXT_TYPES } from './model/schema';
 	import type { BlockType, BlockView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
@@ -338,11 +341,21 @@
 		afterInput({ model, undo, nav, id, el: txt }, sync, input, place);
 	}
 
+	function onCompositionStart(): void {
+		sync.compositionStart();
+	}
+
 	function onCompositionEnd(): void {
-		// An IME run finalises with the composition: the last read, and the model-vs-DOM check the
-		// `input`s skipped while it was open.
-		if (txt !== null) sync.write(txt, '');
-		if (txt !== null) sync.verify(txt);
+		// An IME run finalises with the composition: the last read, then the DOM drawn from the model when a
+		// change was held back, else the model-vs-DOM check the `input`s skipped while it was open.
+		if (txt !== null) sync.compositionEnd(txt);
+	}
+
+	/** A focus leaving with a composition still open ends it (the browser may send no `compositionend`); an
+	 * open caption with nothing in it closes. */
+	function onFocusOut(): void {
+		if (txt !== null) sync.blur(txt);
+		if (captioned) onCaptionOut();
 	}
 
 	/** A paste carrying Titus's own blocks (lane CP1, `block-clipboard.ts`): they go in as blocks in one
@@ -407,6 +420,15 @@
 		if (out !== '') typePaste(out);
 	}
 
+	/** Whether the browser's own paste of `dt` would store more than one edit's bytes: its HTML as the sanitiser keeps
+	 * it, formatting and link addresses included, else its plain text escaped. */
+	function storesTooMuch(dt: DataTransfer | null): boolean {
+		if (dt === null) return false;
+		const html = dt.getData('text/html');
+		const stored = html === '' ? escHtml(dt.getData('text/plain')) : sanitizeInline(html);
+		return new TextEncoder().encode(stored).length > PASTE_MAX_BYTES;
+	}
+
 	/**
 	 * A rich text block's paste of another app's clipboard (offidia's `onPaste`,
 	 * import-html-blocks.js:355-371): `readPaste` reads it — HTML that is not a code editor's becomes
@@ -416,13 +438,15 @@
 	 * while the plain text says the same as the paragraph; several blocks or one non-paragraph go in
 	 * through `pasteBlocksAt`. A one-line text whose HTML holds a comment's mark goes in through `pasteMarked`. A
 	 * caption keeps the browser's paste, but HTML holding a comment's mark goes in through `pasteMarked` with no mark
-	 * kept: captions take no comments.
+	 * kept: captions take no comments. The browser's own paste, here and in a caption, is refused whole when what it
+	 * would store is past one edit's bytes (`storesTooMuch`).
 	 */
 	function pasteForeign(event: ClipboardEvent, keep: MarkFilter | undefined): void {
 		const node = txt;
 		if (node !== null && captioned) {
 			const html = event.clipboardData?.getData('text/html') ?? '';
 			if (html.includes('data-comment')) pasteMarked(event, html, undefined);
+			else if (storesTooMuch(event.clipboardData)) refusePaste(event);
 			return;
 		}
 		if (node === null || isCode || captioned) return; // code and the captions keep the plain-text paste
@@ -440,6 +464,7 @@
 				// by the browser's own insertion (D-035)
 				const html = dt.getData('text/html');
 				if (html.includes('data-comment')) pasteMarked(event, html, keep);
+				else if (storesTooMuch(dt)) refusePaste(event);
 				return;
 			}
 			blocks = markdownToBlocks(plain);
@@ -524,6 +549,30 @@
 			: { at: { after: id }, indent: view.indent };
 		event.preventDefault();
 		void insertFiles({ model, undo }, files, place, { caret: { id, offset } });
+	}
+
+	/** A drop on this block's text or on a cell of its table (D-035). A move is the browser's: the words leave their place
+	 * as they come here, their mark with them. Any other drop (a copy: Ctrl, ⌥ on a Mac) whose HTML holds a comment's
+	 * mark goes in here, at the drop point, as a paste of it would: sanitised and without the mark, which stays on the
+	 * words copied. */
+	function onDrop(event: DragEvent): void {
+		const dt = event.dataTransfer;
+		const el = event.currentTarget;
+		if (dt === null || !(el instanceof HTMLElement) || dt.dropEffect === 'move') return;
+		const html = dt.getData('text/html');
+		if (!html.includes('data-comment')) return;
+		const at = dropCaret(el, event.clientX, event.clientY);
+		if (at === null) return;
+		event.preventDefault();
+		const out = markedPaste(html, undefined);
+		if (out === '') return;
+		el.focus({ preventScroll: true });
+		const sel = document.getSelection();
+		sel?.removeAllRanges();
+		sel?.addRange(at);
+		// a cell's own input path writes what is typed into it
+		if (el === txt) typePaste(out);
+		else document.execCommand('insertHTML', false, out);
 	}
 
 	/** One checkbox click or marker click = one undo step (offidia's `commit`). It records a caret only
@@ -698,9 +747,11 @@
 			onbeforeinput={readonly ? undefined : onBeforeInput}
 			onkeydown={readonly ? undefined : onKeydown}
 			oninput={readonly ? undefined : onInput}
+			oncompositionstart={readonly ? undefined : onCompositionStart}
 			oncompositionend={readonly ? undefined : onCompositionEnd}
 			onpaste={readonly ? undefined : onPaste}
-			onfocusout={captioned && !readonly ? onCaptionOut : undefined}
+			ondrop={readonly ? undefined : onDrop}
+			onfocusout={readonly ? undefined : onFocusOut}
 		></div>
 	{/snippet}
 
@@ -716,6 +767,7 @@
 			aria-multiline={readonly ? undefined : 'true'}
 			tabindex={readonly ? undefined : 0}
 			contenteditable={readonly ? 'false' : 'true'}
+			ondrop={readonly ? undefined : onDrop}
 			use:tableCell={{ host, row, col, before: tableDiff?.cells.get(`${row}:${col}`) }}
 		></div>
 	{/snippet}

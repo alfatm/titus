@@ -1,6 +1,7 @@
 // The block chips' answers for one open page (D-034): `resolveBlocks` asked in calls of at most 100 references, the
 // references first asked in one tick going in one call; every known reference asked again on a fresh tree answer and
-// every 30 s while a chip watches, and 5 s after an answer said `pending` (the index's lag). A failed call keeps the
+// every 30 s while a chip watches, and 5 s after an answer said `pending` (the index's lag); a reference whose chip
+// no longer stands is forgotten then, not asked again, until a chip draws it once more. A failed call keeps the
 // answers held. Nothing runs while nobody watches.
 
 import type { BlockRef } from '#lib/editor/model/block-ref';
@@ -45,7 +46,9 @@ export class BlockRefs {
 
 	constructor(
 		private readonly resolve: Resolve,
-		private readonly watchTree: (cb: () => void) => () => void
+		private readonly watchTree: (cb: () => void) => () => void,
+		/** Whether a chip naming the reference still stands; absent: every one does. */
+		private readonly shown: (ref: BlockRef) => boolean = () => true
 	) {}
 
 	/** The landing of `pageId`/`blockId` as last answered, or undefined — then queued for a call a tick later. */
@@ -86,9 +89,17 @@ export class BlockRefs {
 		if (this.flushTimer === undefined) this.flushTimer = setTimeout(() => this.flush(), 0);
 	}
 
-	/** Every known reference asked again. */
+	/** Every known reference asked again, but for those whose chip no longer stands, which are forgotten. */
 	private askAll(): void {
-		for (const key of this.known.keys()) this.ask(key);
+		for (const [key, ref] of this.known) {
+			if (this.shown(ref)) {
+				this.ask(key);
+				continue;
+			}
+			this.known.delete(key);
+			this.answers.delete(key);
+			this.queued.delete(key);
+		}
 	}
 
 	/** The queued references out, in calls of at most `CALL_MAX`, in the order asked. */
@@ -116,7 +127,8 @@ export class BlockRefs {
 		let pending = false;
 		keys.forEach((key, i) => {
 			const one = answered[i];
-			if (one === undefined) return;
+			// forgotten while the call ran: its chip is gone
+			if (one === undefined || !this.known.has(key)) return;
 			const next = landingOf(one.state, one.text);
 			const held = this.answers.get(key);
 			if (held === undefined || held.state !== next.state || held.text !== next.text) changed = true;

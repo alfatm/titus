@@ -142,8 +142,20 @@ describe('the characters of a comment on a text', () => {
 		expect(followRange('abcd', 'abXcd', at)).toBeNull(); // inside them: they read otherwise
 		expect(followRange('abcd', 'ad', at)).toBeNull(); // gone
 		expect(followRange('abcd', 'a bc and d', { start: 1, end: 3, text: 'bc' })).toEqual({ start: 2, end: 4, text: 'bc' });
-		const twice = followRange('abcd', 'aXd, bc or bc', at); // rewritten: two copies, neither where the words were
-		expect(twice).toBeNull();
+		// rewritten in one change, two copies, neither where the words were: the change keeps the words' own characters
+		// in the first
+		expect(followRange('abcd', 'aXd, bc or bc', at)).toEqual({ start: 5, end: 7, text: 'bc' });
+		expect(followRange('abcd', 'bc or bc', at)).toEqual({ start: 0, end: 2, text: 'bc' });
 		expect(followRange('xxbcxx', 'yyyyyyyyy bc', { start: 2, end: 4, text: 'bc' })).toEqual({ start: 10, end: 12, text: 'bc' }); // the only copy
+	});
+
+	it('the same words put in front of the commented ones do not take the comment', () => {
+		// Mutations caught: the old offsets tried first (the comment moved onto the new copy standing there); the start
+		// mapped as a caret (an insertion right at the start left in front of it, the range on the new copy).
+		expect(followRange('abab', 'ababab', { start: 0, end: 2, text: 'ab' })).toEqual({ start: 2, end: 4, text: 'ab' });
+		expect(followRange('xbc', 'xbcbc', { start: 1, end: 3, text: 'bc' })).toEqual({ start: 3, end: 5, text: 'bc' });
+		expect(followRange('xbc!', 'Ybc xbc!', { start: 1, end: 3, text: 'bc' })).toEqual({ start: 5, end: 7, text: 'bc' });
+		// words deleted in front of the commented ones: the range follows them back
+		expect(followRange('bcbc', 'bc', { start: 2, end: 4, text: 'bc' })).toEqual({ start: 0, end: 2, text: 'bc' });
 	});
 });

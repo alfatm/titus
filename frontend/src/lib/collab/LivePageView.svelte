@@ -65,7 +65,7 @@
 	import PageDiscussion from './PageDiscussion.svelte';
 	import { movedTo } from './block-forward';
 	import { openDocument } from './open-document.svelte';
-	import { MentionTells } from './mention-tells';
+	import { MentionTells, sendLeftPicks } from './mention-tells';
 	import { livePageOps } from './page-ops';
 	import { openTitle } from './open-title.svelte';
 	import { takeTitleSelect } from './title-select';
@@ -84,9 +84,9 @@
 	// svelte-ignore state_referenced_locally
 	const live = new LivePage(id, deps);
 	// The pages around this one, for the editor's *Move to*, and the members picked in its text, told until answered
-	// (D-036): bound to the initial id, like the live page.
+	// (D-036), kept under the member who picked: bound to the initial id, like the live page.
 	// svelte-ignore state_referenced_locally
-	const tells = new MentionTells(id);
+	const tells = new MentionTells(id, undefined, () => member.member?.id ?? null);
 	// svelte-ignore state_referenced_locally
 	const ops = livePageOps(id, tells);
 	// The read of the page while the room calls it gone (D-028): bound to the initial id, like the two above.
@@ -232,6 +232,11 @@
 	$effect.pre(() => {
 		const who = me;
 		untrack(() => pageDrafts.follow(who));
+	});
+	// The member's picks an earlier page, tab or load could not tell, kept in this browser (D-036): sent as a page opens.
+	$effect(() => {
+		const who = me;
+		if (who !== null) untrack(() => sendLeftPicks(who));
 	});
 	const drafts = $derived(pageDrafts.map);
 	const liveComments = $derived<PageComments>({
@@ -386,16 +391,22 @@
 	/** The block of the jump this view last made while the address named another: the Inbox, a block link and a
 	 * backlink ask for the jump first and then go to the block's address, whose hash then asks for nothing more. */
 	let hashFollows: string | null = null;
+	/** The block the app's own last navigation (`goto`) went to the address of. A search hit on this page changes no
+	 * address: the hash typed by hand after it is no `goto`, and reveals its block. */
+	let gotoHash: string | null = null;
 
 	// A block link's hash (`#<blockId>`), fresh from the URL or moved by a hash-only navigation: ask
-	// for the jump; the effect below reveals it, the document shown or not. The hash that follows a jump already made
-	// reveals the block no second time.
+	// for the jump; the effect below reveals it, the document shown or not. The hash a `goto` brings right after a jump
+	// already made reveals the block no second time.
 	$effect(() => {
 		const blockId = blockIdOf(hash);
 		untrack(() => {
 			const made = hashFollows;
+			const went = gotoHash;
 			hashFollows = null;
-			if (blockId !== null && blockId !== made) requestBlockJump(id, blockId);
+			gotoHash = null;
+			const follows = blockId !== null && blockId === made && blockId === went;
+			if (blockId !== null && !follows) requestBlockJump(id, blockId);
 		});
 	});
 
@@ -552,10 +563,11 @@
 			!navigation.willUnload &&
 			navigation.to !== null &&
 			navigation.to.url.pathname === navigation.from?.url.pathname;
-		// A pick not told yet stops only a leave: a move inside the app closes the page, whose last try sees to it.
-		const unsaved = live.unsaved() || (navigation.type === 'leave' && tells.pending());
+		// A pick not told yet stops nothing: it is kept in this browser for the member's next page.
+		const unsaved = live.unsaved();
 		const blocked = leaveBlocked(unsaved, navigation.type, stays, () => confirm(m.page_leave_confirm()));
 		if (blocked) navigation.cancel();
+		gotoHash = !blocked && navigation.type === 'goto' ? blockIdOf(navigation.to?.url.hash ?? '') : null;
 	});
 
 	/** The statuses that need the reader: only these are announced; `Saving…` / `Saved` on every

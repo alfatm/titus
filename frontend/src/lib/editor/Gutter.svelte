@@ -28,7 +28,7 @@
 	import type { PageModel } from './model/page';
 	import { htmlToText } from './model/sanitize';
 	import type { PageUndo, Restore } from './model/undo';
-	import { moveBlocks } from './move-to';
+	import { anyInFlight, moveBlocks } from './move-to';
 	import type { EditorNav } from './nav';
 	import { registerBodyDrop } from './page-drop';
 	import { findScroller, startRubberBand } from './rubber';
@@ -151,6 +151,12 @@
 		return order.reduce((d, one) => (set.has(one.id) ? Math.max(d, one.indent - head) : d), 0);
 	}
 
+	/** How many levels the rows `ids` reach above `head`, the depth of the first of them: a later head shallower. */
+	function depthAbove(order: readonly { id: string; indent: number }[], ids: readonly string[], head: number): number {
+		const set = new Set(ids);
+		return order.reduce((d, one) => (set.has(one.id) ? Math.max(d, head - one.indent) : d), 0);
+	}
+
 	/** The rendered rows as boxes, in page order (the rows sit top to bottom). */
 	function rowBoxes(): RowBox[] {
 		if (blocks === null) return [];
@@ -240,8 +246,12 @@
 			event.preventDefault();
 			return;
 		}
-		startRubberBand(event, { selection: sel, blocks: () => blocks, hideGutter: hide }, findScroller(from), 4);
+		endBand = startRubberBand(event, { selection: sel, blocks: () => blocks, hideGutter: hide }, findScroller(from), 4);
 	}
+
+	/** Ends the `+` press or its band, or does nothing once it has ended: the editor destroyed mid-press takes the
+	 * band's window listeners, its box and `sel-dragging` with it, as `endPress` does for the handle. */
+	let endBand: (() => void) | null = null;
 
 	/** `+` (ui-gutter.js:86-98, with the in-place rule of D-023): the row's indent and its whole subtree kept;
 	 * an empty `p` (Alt not held) takes the `/` in place, any other row gets a new `p` after its subtree (Alt:
@@ -323,16 +333,20 @@
 	/** The handle press in flight ends as a cancel, or null while none is: the editor destroyed mid-press or
 	 * mid-drag takes its window listeners, the ghost, the drop line and the drag's body class with it. */
 	let endPress: (() => void) | null = null;
-	$effect(() => () => endPress?.());
+	$effect(() => () => {
+		endPress?.();
+		endBand?.();
+	});
 
 	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth, how
-	 * many levels the carried rows reach below it, the `Restore` taken at the press, the press's x, the ghost and the
+	 * many levels the carried rows reach below it and above it, the `Restore` taken at the press, the press's x, the ghost and the
 	 * line, the last drop target, the rendered rows wearing `data-dragging`, and `next` — the first rendered row
 	 * after the dragged ones — for the in-place check. */
 	interface DragState {
 		ids: string[];
 		headIndent: number;
 		depth: number;
+		rise: number;
 		before: Restore;
 		x0: number;
 		ghost: HTMLElement;
@@ -406,6 +420,7 @@
 			ids,
 			headIndent,
 			depth: depthBelow(order, ids, headIndent),
+			rise: depthAbove(order, ids, headIndent),
 			before,
 			x0,
 			ghost,
@@ -451,12 +466,23 @@
 				indent: parseFloat(row.style.getPropertyValue('--indent')) || 0
 			});
 		}
-		const target = dropTarget(rows, box.getBoundingClientRect(), x, y, state.x0, state.depth);
+		const rect = box.getBoundingClientRect();
+		const target = landed(dropTarget(rows, rect, x, y, state.x0, state.depth), state.rise, rect);
 		state.target = target;
 		state.line.style.top = `${target.line.top}px`;
 		state.line.style.left = `${target.line.left}px`;
 		state.line.style.width = `${target.line.width}px`;
 		state.line.hidden = false;
+	}
+
+	/** The drop at the depth the first head lands at: one shift moves every carried row, so each head's subtree keeps
+	 * its shape. `dropTarget` keeps the deepest row within `MAX_INDENT`; a later head shallower than the first, `rise`
+	 * levels above it, holds the first that much deep, so the shallowest row stays at 0 or deeper. The line shows that
+	 * depth. (Every row's depth lies in 0..`MAX_INDENT`, so one shift that keeps both always exists.) */
+	function landed(target: ReturnType<typeof dropTarget>, rise: number, box: DOMRect): ReturnType<typeof dropTarget> {
+		if (target.indent >= rise) return target;
+		const left = box.left + rise * 26;
+		return { ...target, indent: rise, line: { ...target.line, left, width: Math.max(40, box.width - rise * 26) } };
 	}
 
 	/** The end of the drag (drag-blocks.js:177-201): the ghost, the line, the faint rows and the body state go,
@@ -479,10 +505,14 @@
 		if ('page' in target) {
 			const ops = nav.ops;
 			if (ops === null || target.page === nav.pageId) return;
-			const moving = heads(model, state.ids);
+			// what is carried is taken now, as the blocks were pressed, not once the pages have answered
+			const carried = heads(model, state.ids);
 			void ops.targets().then((targets) => {
 				const page = targets.find((one) => one.id === target.page);
-				if (page !== undefined && nav.alive()) return moveBlocks({ model, undo, nav }, moving, page, state.before);
+				if (page === undefined || !nav.alive()) return;
+				// a block gone meanwhile (deleted, or moved away) or on its way to a page now is left out
+				const moving = carried.filter((id) => model.block(id) !== undefined && !anyInFlight(model, [id]));
+				if (moving.length > 0) return moveBlocks({ model, undo, nav }, moving, page, state.before);
 			}).catch(() => {});
 			return;
 		}

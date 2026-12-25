@@ -68,12 +68,13 @@
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
-	import { requestTitleSelect } from '#lib/collab/title-select';
+	import { openWithTitleSelect } from '#lib/collab/title-select';
 	import { noSession } from '#lib/session/session.svelte';
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { openExport } from '#lib/export/export-dialog.svelte';
 	import { copyText } from '#lib/ui/clipboard';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { sdkAnchor } from '#lib/ui/menu';
 	import type { MenuAnchor, MenuEntry, SdkAnchor } from '#lib/ui/menu';
 	import { openFilterMenu } from '#lib/ui/menu-filter';
@@ -227,8 +228,7 @@
 		const input: PageCreateInput = after === null ? {} : { after_id: after };
 		const created = await create(input);
 		if (created === null) return;
-		requestTitleSelect(created.id);
-		void goto(`/p/${created.id}`);
+		void openWithTitleSelect(created.id);
 	}
 
 	/** A row's `+`: a new page under that page, after its last child; the parent unfolds for it, and it opens with
@@ -240,8 +240,7 @@
 		const created = await create(input);
 		if (created === null) return;
 		folds.openAll([parent.id]);
-		requestTitleSelect(created.id);
-		void goto(`/p/${created.id}`);
+		void openWithTitleSelect(created.id);
 	}
 
 	/**
@@ -842,7 +841,7 @@
 				{:else}
 					<span class="tw" aria-hidden="true"></span>
 				{/if}
-				{#if row.page.icon}
+				{#if drawableIcon(row.page.icon) !== null}
 					<span class="ti"><IconMark value={row.page.icon} /></span>
 				{:else}
 					<span class="ti default-icon"><FileText size={16} /></span>
@@ -897,7 +896,7 @@
 	<!-- The ghost rides the pointer, a hand's width to its right; the line marks the edge the page
 	     would land at, and the row stands lit while the drop would land inside it. -->
 	<div class="drag-ghost tree-ghost" style:transform={`translate(${ghost.x}px, ${ghost.y}px)`}>
-		{#if ghost.icon !== null}
+		{#if drawableIcon(ghost.icon) !== null}
 			<span class="ti"><IconMark value={ghost.icon} size={18} /></span>
 		{:else}
 			<span class="ti default-icon"><FileText size={18} /></span>

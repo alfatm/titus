@@ -30,6 +30,7 @@
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { dropAfter, favoritesQuery, placeFavorite } from './favorites.svelte';
 	import { openLibrary } from './library-dialog.svelte';
 	import { openRowMenu } from './row-menu';
@@ -268,7 +269,7 @@
 		>
 			{#each shown as row (row.id)}
 				<div class="tnode" data-fav data-id={row.id}>
-					{#if row.icon}
+					{#if drawableIcon(row.icon) !== null}
 						<span class="ti"><IconMark value={row.icon} /></span>
 					{:else}
 						<span class="ti default-icon"><FileText size={16} /></span>

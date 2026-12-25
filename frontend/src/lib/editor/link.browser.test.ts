@@ -14,6 +14,8 @@ import * as m from '#lib/paraglide/messages.js';
 
 import PageEditor from './PageEditor.svelte';
 import { takeBlockJump } from './block-jump.svelte';
+import { unnestLink } from './link';
+import { sanitizeInline } from './model/sanitize';
 import { focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
@@ -372,5 +374,27 @@ describe('links', () => {
 			expect(openSpy).toHaveBeenLastCalledWith(other, '_blank', 'noopener,noreferrer');
 		}
 		expect(gotoStub).not.toHaveBeenCalled();
+	});
+});
+
+describe('a link split around a run', () => {
+	it('leaves no emptied formatting in a piece that kept other characters, and the sanitiser drops one too', () => {
+		// Mutation caught: the split's emptied `<b></b>` / `<i></i>` left in the piece before the run (it stands in
+		// the live text until the next store); a piece of nothing but shells kept; a `<br>` taken for a shell. The
+		// sanitiser's own handling is pinned beside it: a stored shell goes, a break inside one stays.
+		const href = 'https://e.x/';
+		const split = (html: string, word: string): string => {
+			const el = document.createElement('div');
+			el.innerHTML = html;
+			const run = [...el.querySelectorAll('*')].flatMap((one) => [...one.childNodes]).find((n) => n.textContent === word);
+			if (run === undefined) throw new Error(`no ${word}`);
+			unnestLink(el, run);
+			return el.innerHTML;
+		};
+		expect(split(`<a href="${href}">ab<b>c</b>de</a>`, 'c')).toBe(`<a href="${href}">ab</a><b>c</b><a href="${href}">de</a>`);
+		expect(split(`<a href="${href}">ab<i><b>c</b></i></a>`, 'c')).toBe(`<a href="${href}">ab</a><i><b>c</b></i>`);
+		expect(split(`<a href="${href}">a<br><b>c</b></a>`, 'c')).toBe(`<a href="${href}">a<br></a><b>c</b>`);
+		expect(sanitizeInline(`<a href="${href}">ab<b></b></a>c`)).toBe(`<a href="${href}">ab</a>c`);
+		expect(sanitizeInline(`<a href="${href}">ab<b><br></b></a>`)).toBe(`<a href="${href}">ab<b><br></b></a>`);
 	});
 });

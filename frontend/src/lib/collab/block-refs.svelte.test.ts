@@ -164,6 +164,32 @@ describe('BlockRefs', () => {
 		expect(calls).toHaveLength(5);
 	});
 
+	it('a chip no longer on the page is not asked again, until it is drawn once more', async () => {
+		// Mutations caught: every reference ever drawn asked on each refresh while the page stays open (the cache only
+		// growing); a reference forgotten while its chip stands; a forgotten one left answered, so a chip drawn again keeps
+		// a stale answer for good.
+		const { calls, resolve } = stubResolve(() => ({ state: 'live', text: 'here' }));
+		const tree = stubTree();
+		const standing = new Set(['a', 'b']);
+		const refs = new BlockRefs(resolve, tree.watch, (ref) => standing.has(ref.blockId));
+		const stop = refs.watch(() => {});
+		refs.get(P, 'a');
+		refs.get(P, 'b');
+		await settle();
+		expect(calls).toEqual([[{ pageId: P, blockId: 'a' }, { pageId: P, blockId: 'b' }]]);
+		standing.delete('b'); // its chip deleted from the page
+		tree.fire();
+		await settle();
+		expect(calls[1]).toEqual([{ pageId: P, blockId: 'a' }]);
+		await settle(30_001); // the 30 s timer, then the flush it queues
+		expect(calls[2]).toEqual([{ pageId: P, blockId: 'a' }]);
+		standing.add('b'); // an undo brings the chip back
+		expect(refs.get(P, 'b')).toBeUndefined();
+		await settle();
+		expect(calls[3]).toEqual([{ pageId: P, blockId: 'b' }]);
+		stop();
+	});
+
 	it('a failed call keeps the answers held', async () => {
 		// Mutation caught: chips turning missing (or their answers dropped) on a network fault; a failed reference never
 		// asked again.

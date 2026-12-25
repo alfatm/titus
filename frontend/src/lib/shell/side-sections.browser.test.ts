@@ -6,7 +6,7 @@
  * back to the defaults when it ends. Every test names in a comment the mutation it catches.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page as browserPage } from 'vitest/browser';
+import { page as browserPage, userEvent } from 'vitest/browser';
 import { createRawSnippet, mount, unmount } from 'svelte';
 import { setQueryClientContext } from '@tanstack/svelte-query';
 import type { Component } from 'svelte';
@@ -185,6 +185,8 @@ describe('the sidebar sections’ menu', () => {
 		// head’s buttons hidden once the pointer and the focus have gone into the menu, as before; the mark
 		// left on after the menu closed, or set on every section’s ⋯ at once.
 		mountShell();
+		// a pointer an earlier test left over a head shows its buttons too: it goes off the sidebar first
+		await userEvent.hover(document.body, { position: { x: 1200, y: 700 }, force: true });
 		for (const name of [m.side_section_favorites(), m.side_section_recent(), m.tree_section_pages()]) {
 			await openSectionMenuOf(name);
 			const dots = head(name)!.querySelector<HTMLElement>(`button[aria-label="${m.side_section_menu()}"]`)!;

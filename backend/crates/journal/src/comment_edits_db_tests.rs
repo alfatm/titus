@@ -6,7 +6,7 @@
 //! slept through.
 
 use crate::test_store::TestStore;
-use crate::{PgJournal, SealLimits};
+use crate::{PgJournal, SealLimits, append_in};
 use erris::be;
 use erris::prelude::*;
 use model::id::{CommentId, PageId, ThreadId, UserId};
@@ -309,6 +309,37 @@ async fn the_thread_and_its_comment_stand_only_with_the_edit() -> erris::Result<
     be::eq!(versions, vec![(1, 2, vec![ana.0], None)], "the version stands as it was")?;
     be::eq!(count(pool, "comment_threads", page).await?, 1, "one thread, the first")?;
     be::eq!(count(pool, "comments", page).await?, 1, "one comment, the first")?;
+    Ok(())
+}
+
+/// An edit carrying both a comment and a restore is refused before anything is written: no edit, no number, no
+/// thread.
+///
+/// Mutation this catches: the check dropped (the comment's edit stored and its restore's marker lost); the check made
+/// after the edit row is written (a number burned in a transaction the caller may still commit).
+#[tokio::test]
+#[ignore = "database"]
+async fn an_edit_both_a_comment_and_a_restore_is_refused() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = member(pool).await?;
+    let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
+    let page = PageId::generate();
+    page_row(pool, ana, page).await?;
+    be::ok!(journal.append(page, ana, &blob(1, 4), EditMeta::default()).await, "an edit answers")?;
+    let on = thread("b1");
+
+    let mut tx = pool.begin().await?;
+    let meta = EditMeta { restored_from: Some(1), ..comment(&on) };
+    let refused = be::err!(append_in(&mut tx, page, ana, &blob(2, 4), meta).await, "a comment and a restore")?;
+    drop(refused);
+    tx.commit().await?;
+
+    let head: i64 =
+        sqlx::query_scalar("SELECT last_seq FROM page_heads WHERE page_id = $1").bind(page.0).fetch_one(pool).await?;
+    be::eq!(head, 1, "no number taken, even in a transaction committed after the refusal")?;
+    be::eq!(count(pool, "edits", page).await?, 1, "no edit stored")?;
+    be::eq!(count(pool, "comment_threads", page).await?, 0, "no thread")?;
     Ok(())
 }
 

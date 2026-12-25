@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { htmlIndexOfTextOffset, textOffsetOfHtmlIndex } from './caret-map';
+import { applyDelta, htmlIndexOfTextOffset, mapIndex, pieceAround, repeated, textOffsetOfHtmlIndex } from './caret-map';
 
 describe('caret map round trips', () => {
 	for (const html of [
@@ -126,5 +126,62 @@ describe('caret map against htmlToText on a peer\'s odd entities', () => {
 		expect(textOffsetOfHtmlIndex('&#X41;', 6)).toBe(1);
 		const long = `&#${'0'.repeat(40)}65;`;
 		expect(textOffsetOfHtmlIndex(long, long.length)).toBe(long.length);
+	});
+});
+
+describe('a change as Yjs reports it', () => {
+	it('applies to the text it was made to, and refuses one it does not fit', () => {
+		// Mutation caught: a retain or delete past the end read as the rest of the text, or an embed read as nothing —
+		// the caller would then follow a change made to another text than the one the DOM shows.
+		expect(applyDelta('hello', [{ retain: 1 }, { delete: 2 }, { insert: 'EY' }])).toBe('hEYlo');
+		expect(applyDelta('hi', [{ retain: 3 }])).toBeUndefined();
+		expect(applyDelta('hi', [{ delete: 3 }])).toBeUndefined();
+		expect(applyDelta('hi', [{ insert: { image: 'x' } }])).toBeUndefined();
+	});
+
+	it('maps an index after the same character, before text put in right there', () => {
+		// Mutation caught: an insertion at the index moving it past the new text (`hello|` with a peer's `o` typed at
+		// the end would put the caret after the new `o`), or an index past the change left unshifted.
+		expect(mapIndex([{ retain: 5 }, { insert: 'o' }], 5)).toBe(5);
+		expect(mapIndex([{ insert: 'P' }], 2)).toBe(3);
+		expect(mapIndex([{ retain: 1 }, { delete: 1 }], 4)).toBe(3);
+		expect(mapIndex([{ retain: 1 }, { insert: 'ab' }], 1)).toBe(1);
+	});
+
+	it('answers nothing when a character next to the index was deleted', () => {
+		// Mutation caught: a rewrite of the markup around the caret (deleted and put back) dropping the caret to the
+		// deletion's start instead of leaving it to the comparison of the two texts.
+		expect(mapIndex([{ delete: 5 }, { insert: '<b>hello</b>' }], 3)).toBeUndefined();
+		expect(mapIndex([{ retain: 2 }, { delete: 1 }], 2)).toBeUndefined();
+		expect(mapIndex([{ retain: 1 }, { delete: 1 }], 2)).toBeUndefined();
+		expect(mapIndex([{ retain: 3 }, { delete: 1 }], 2)).toBe(2);
+	});
+});
+
+describe('a stretch rewritten in place', () => {
+	const all = (html: string) => ({ html, from: 0, to: html.length });
+
+	it('keeps the words a tag was put around or taken from, and counts the tag as new', () => {
+		// Mutation caught: the tags compared as text (`<b>` against `b日` matches nothing, or the tag's own `b`), or the
+		// words after a changed one not found from the end.
+		expect(repeated(all('b日'), all('<b>b日</b>'))).toEqual([-1, -1, -1, 0, 1, -1, -1, -1, -1]);
+		expect(repeated(all('<b>ab</b>'), all('ab'))).toEqual([3, 4]);
+		expect(repeated(all('abc'), all('aXc'))).toEqual([0, -1, 2]);
+	});
+
+	it('reads a stretch cut inside a tag by the whole text', () => {
+		// `<b>x</b>` → `<i>x</i>` reaches the text as `b>x</b` → `i>x</i`.
+		// Mutation caught: the stretch read alone, where `b>` is two letters of text.
+		const was = { html: '<b>x</b>', from: 1, to: 7 };
+		expect(repeated(was, { html: '<i>x</i>', from: 1, to: 7 })).toEqual([-1, -1, 3, -1, -1, -1]);
+	});
+
+	it('finds the tag or entity an index stands inside', () => {
+		// Mutation caught: an index at a piece's own edge taken for inside it, or a bare `&` for an entity.
+		expect(pieceAround('x&lt;y', 2)).toEqual([1, 5]);
+		expect(pieceAround('x&lt;y', 1)).toEqual([1, 1]);
+		expect(pieceAround('x&lt;y', 5)).toEqual([5, 5]);
+		expect(pieceAround('a & b', 3)).toEqual([3, 3]);
+		expect(pieceAround('<b>x', 1)).toEqual([0, 3]);
 	});
 });

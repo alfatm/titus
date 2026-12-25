@@ -230,8 +230,9 @@ describe('sub-page', () => {
 	});
 
 	it('the page /sub makes asks to open with its title selected', async () => {
-		// Mutation caught: `subPageAt` opens the page without `requestTitleSelect` (*Sub-page* opens it
+		// Mutation caught: `subPageAt` opens the page without `openWithTitleSelect` (*Sub-page* opens it
 		// with nothing focused, unlike the sidebar's `+`).
+		gotoStub.mockImplementationOnce(() => new Promise(() => {})); // the navigation still runs: the request stands
 		const { ops } = stubOps(() => [], () => 'new-ts');
 		const h = await pageWith([{ type: 'p', html: '', indent: 0 }], ops);
 		const user = userEvent.setup();

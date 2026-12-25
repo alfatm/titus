@@ -135,8 +135,9 @@
 		return [...folded].slice(0, 120).join('').trimEnd();
 	}
 
-	/** The words each thread's marks cover now, by thread, read off the stored text of the first block (or a cell of its
-	 * table) that holds a mark of it, as `placeThreads` places it; a mark split in pieces reads as its pieces joined. */
+	/** The words each thread's marks cover now, by thread, in page order: the pieces of a mark in one text (a block's,
+	 * or a cell's of its table) joined as they stand, the texts (a mark a split carried into the next block) joined by
+	 * a space. */
 	function markedWords(views: readonly BlockView[]): Map<string, string> {
 		const out = new Map<string, string>();
 		const read = (html: string): void => {
@@ -151,7 +152,10 @@
 				if (outer !== null) continue;
 				here.set(thread, (here.get(thread) ?? '') + htmlToText(mark.innerHTML));
 			}
-			for (const [thread, words] of here) if (!out.has(thread)) out.set(thread, words);
+			for (const [thread, words] of here) {
+				const before = out.get(thread);
+				out.set(thread, before === undefined ? words : `${before} ${words}`);
+			}
 		};
 		for (const view of views) {
 			read(view.html ?? '');

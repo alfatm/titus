@@ -11,6 +11,7 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { openHref } from './link';
 	import type { MentionPage } from './page-ops';
 
@@ -33,7 +34,7 @@
 	<span class="plink loading"><FileText />{m.page_block_loading()}</span>
 {:else if page !== undefined}
 	<a class="plink" href={'/p/' + pageId} onclick={onClick}>
-		{#if page.icon !== null && page.icon !== ''}<span class="icon"><IconMark value={page.icon} size={18} /></span>{:else}<FileText />{/if}
+		{#if drawableIcon(page.icon) !== null}<span class="icon"><IconMark value={page.icon} size={18} /></span>{:else}<FileText />{/if}
 		<span class="label">{page.title === '' ? m.editor_ph_title() : page.title}</span>
 	</a>
 {:else}

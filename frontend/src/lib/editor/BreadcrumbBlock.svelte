@@ -16,6 +16,7 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { crumbsOf } from './breadcrumb';
 	import type { PageModel } from './model/page';
 	import type { MentionPage } from './page-ops';
@@ -58,7 +59,7 @@
 </nav>
 
 {#snippet inner(crumb: MentionPage)}
-	{#if crumb.icon !== null && crumb.icon !== ''}<span class="ci"><IconMark value={crumb.icon} size={14} /></span>{/if}
+	{#if drawableIcon(crumb.icon) !== null}<span class="ci"><IconMark value={crumb.icon} size={14} /></span>{/if}
 	<span class="ct">{named(crumb)}</span>
 {/snippet}
 

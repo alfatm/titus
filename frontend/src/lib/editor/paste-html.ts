@@ -174,13 +174,57 @@ function textOutside(el: Element): string {
 	return s.trim();
 }
 
-/** A formula's source: its TeX annotation, else its `alttext`, else its own characters, layout ones dropped. */
+/** A formula's source: its TeX annotation, else its `alttext` — either without a `{\displaystyle …}` around the
+ * whole of it (Wikipedia's) — else its MathML written out as text (`mathText`), layout characters dropped. */
 function mathSource(m: Element): string {
 	const tex = m.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? '';
 	const alt = m.getAttribute('alttext') ?? '';
-	const own = (m.textContent ?? '').replace(LAYOUT_CHARS, '');
-	const pick = [tex, alt, own].find((x) => x.trim() !== '') ?? '';
-	return pick.replace(LAYOUT_CHARS, '').replace(/\s+/g, ' ').trim();
+	const pick = [tex, alt].find((x) => x.trim() !== '');
+	const source = pick === undefined ? mathText(m) : withoutDisplayStyle(pick.trim());
+	return source.replace(LAYOUT_CHARS, '').replace(/\s+/g, ' ').trim();
+}
+
+const DISPLAY_STYLE = '{\\displaystyle';
+
+/** `tex` without a `{\displaystyle …}` that wraps the whole of it: only where the brace it opens closes at the very
+ * end (`{\displaystyle a}+{b}` keeps it). An escaped brace (`\{`, `\}`) counts for nothing. */
+function withoutDisplayStyle(tex: string): string {
+	if (!tex.startsWith(DISPLAY_STYLE)) return tex;
+	let depth = 0;
+	for (let i = 0; i < tex.length; i++) {
+		const c = tex[i];
+		if (c === '\\') i++; // the escaped character after it
+		else if (c === '{') depth++;
+		else if (c === '}') {
+			depth--;
+			if (depth === 0) return i === tex.length - 1 ? tex.slice(DISPLAY_STYLE.length, -1).trim() : tex;
+		}
+	}
+	return tex;
+}
+
+/** MathML's token elements: the ones that hold a formula's characters. */
+const MATH_TOKENS = new Set(['mi', 'mn', 'mo', 'mtext', 'ms']);
+
+/** A formula's MathML as text, for one with no TeX and no `alttext` (MathJax 3's assistive MathML): a power, an
+ * index and a fraction as `^`, `_` and `/` (`x^2`, `a_1`, `(a+b)/c`), a part of more than one token in brackets;
+ * everything else as its characters. */
+function mathText(el: Element): string {
+	const op = el.localName === 'msup' ? '^' : el.localName === 'msub' ? '_' : el.localName === 'mfrac' ? '/' : null;
+	const [first, second] = Array.from(el.children);
+	if (op !== null && first !== undefined && second !== undefined) return mathPart(first) + op + mathPart(second);
+	if (el.localName === 'annotation' || el.localName === 'annotation-xml') return '';
+	if (MATH_TOKENS.has(el.localName) || el.children.length === 0) return el.textContent ?? '';
+	return Array.from(el.children, mathText).join('');
+}
+
+/** A part of a power, an index or a fraction: in brackets when it holds more than one token with characters. */
+function mathPart(el: Element): string {
+	const text = mathText(el).trim();
+	const tokens = [el, ...Array.from(el.querySelectorAll('*'))].filter(
+		(one) => MATH_TOKENS.has(one.localName) && (one.textContent ?? '').replace(LAYOUT_CHARS, '').trim() !== ''
+	);
+	return tokens.length > 1 ? `(${text})` : text;
 }
 
 /**

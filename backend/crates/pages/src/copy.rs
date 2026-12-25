@@ -5,6 +5,7 @@ use crate::{Error, ensure_standing, lock_tree, parent_of, position_for};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use sqlx::{PgConnection, PgPool};
+use std::collections::HashSet;
 
 /// A page of the subtree being copied, as the tree holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +61,8 @@ pub async fn standing_subtree(pool: &PgPool, id: PageId) -> erris::Result<Vec<Or
 /// As the first operation in the caller's transaction, locks the tree and refuses unless `original`
 /// stands. Inserts `root` immediately after it under its current parent, counting trashed siblings, then
 /// inserts `below` in order. Every row is untitled and created by `by`, as [`crate::create`] makes one.
+/// A copy whose parent is not `root` or a copy placed before it is refused, before anything is inserted: a copy never
+/// lands under a page of the tree that is not its own set's.
 /// Nothing commits here: the caller's commit or rollback makes all rows stand or leaves none.
 pub async fn place_copies(
     conn: &mut PgConnection,
@@ -68,6 +71,14 @@ pub async fn place_copies(
     root: PageId,
     below: &[CopyBelow],
 ) -> erris::Result<()> {
+    let mut placed: HashSet<PageId> = HashSet::from([root]);
+    for copy in below {
+        if !placed.contains(&copy.parent) {
+            let (id, parent) = (copy.id, copy.parent);
+            return Err(erris::report!("copy {id} names {parent} as its parent, which is no copy placed before it"));
+        }
+        placed.insert(copy.id);
+    }
     lock_tree(conn).await?;
     ensure_standing(conn, original).await?;
     let parent = parent_of(conn, original).await?;

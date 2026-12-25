@@ -39,6 +39,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { closeSearch, searchDialog } from './search-dialog.svelte';
 	import { filtersSet, NO_FILTERS, searchInput, shownMoment } from './filters';
 	import type { DateRange, SearchFilters, SearchScope } from './filters';
@@ -126,7 +127,7 @@
 	const inPageRows: ResultRow[] = $derived(
 		pageHits.slice(0, SEARCH_LIMIT).map((one) => ({
 			id: one.blockId,
-			icon: '¶',
+			icon: null, // a block of the open page, not a page: its row wears the `¶` mark
 			title: one.snippet,
 			path: '',
 			snippet: null,
@@ -408,7 +409,7 @@
 					onmousemove={() => (active = i)}
 					onclick={() => choose(i)}
 				>
-					<span class="ri">{#if row.icon}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
+					<span class="ri">{#if pageModel !== null}¶{:else if drawableIcon(row.icon) !== null}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
 					<div class="rb">
 						{#each row.title as part, j (j)}
 							{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}

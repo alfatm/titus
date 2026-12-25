@@ -807,6 +807,56 @@ fn rows_and_columns_added_since_are_marked_deleted_and_keep_their_text() -> erri
     Ok(())
 }
 
+/// A cell restored while a peer types in it: the cell read `one` in the version and `one two` now; the restore cuts
+/// ` two` while a peer appends `!`. Both arrival orders read `one!`: the peer's typing stays, the restore's cut lands.
+///
+/// Mutation this catches: a cell's text written whole instead of by one cut and insert (the peer's `!` lost in one
+/// order, doubled or kept beside ` two` in the other).
+#[test]
+fn a_cell_restored_while_a_peer_types_keeps_the_typing_in_both_orders() -> erris::Result<()> {
+    let current = Page::new(1);
+    let (_cols, _rows, _row, cells) = current.insert_table("k");
+    let target = current.state();
+    {
+        let mut txn = current.doc.transact_mut();
+        let Some(Out::YText(cell)) = cells.get(&txn, "c1") else {
+            return Err(erris::report!("the cell is a text"));
+        };
+        cell.push(&mut txn, " two");
+    }
+    let now = current.state();
+    let peer = Doc::with_client_id(2);
+    apply(&peer, &now)?;
+    let typed = {
+        let blocks = peer.get_or_insert_map(BLOCKS);
+        let mut txn = peer.transact_mut();
+        let table = map_at(&blocks, &txn, "k")?;
+        let rows = map_at(&table, &txn, "rows")?;
+        let row = map_at(&rows, &txn, "r1")?;
+        let cells = map_at(&row, &txn, "cells")?;
+        let Some(Out::YText(cell)) = cells.get(&txn, "c1") else {
+            return Err(erris::report!("the peer's cell is a text"));
+        };
+        cell.push(&mut txn, "!");
+        txn.encode_update_v1()
+    };
+    let edit = be::some!(revert_update(&now, &target)?, "the restore has a cut to make")?;
+    for (first, second) in [(edit.as_slice(), typed.as_slice()), (typed.as_slice(), edit.as_slice())] {
+        let doc = Doc::new();
+        apply(&doc, &now)?;
+        apply(&doc, first)?;
+        apply(&doc, second)?;
+        let txn = doc.transact();
+        let blocks = be::some!(txn.get_map(BLOCKS), "blocks exist")?;
+        let table = map_at(&blocks, &txn, "k")?;
+        let rows = map_at(&table, &txn, "rows")?;
+        let row = map_at(&rows, &txn, "r1")?;
+        let cells = map_at(&row, &txn, "cells")?;
+        be::eq!(text_at(&cells, &txn, "c1")?, "one!", "the restore's cut and the peer's typing, in either order")?;
+    }
+    Ok(())
+}
+
 /// Mutation this catches: leaving a row's deleted mark in place instead of restoring its version.
 #[test]
 fn a_row_deleted_since_comes_back_with_the_versions_cells() -> erris::Result<()> {

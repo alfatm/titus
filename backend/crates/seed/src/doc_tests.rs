@@ -345,6 +345,44 @@ fn a_table_whose_rows_are_not_lists_is_an_error() -> erris::Result<()> {
     Ok(())
 }
 
+/// A table's edges: a link in a cell is rewritten as a block's text is, a width counts from 60 to 1200 and no further,
+/// a grid of no rows still has one column, and a cell that is no string refuses the table, naming it.
+///
+/// Mutation this catches: cells written without the link rewrite (a cell's link points at offidia's `#p/…`); the width
+/// bounds off by one or gone; the minimum column dropped (an empty grid the editor cannot draw); a malformed cell
+/// written as an empty one.
+#[test]
+fn a_tables_links_widths_empty_grid_and_malformed_cell() -> erris::Result<()> {
+    let start = PageId::generate();
+    let pages = titus_ids(&[("p-start", start)]);
+    let cell = "<a href=\"#p/p-start\" data-page=\"p-start\">s</a>";
+    let blocks = written(
+        json!([
+            { "id": "b-t", "type": "table", "rows": [[cell, "", "", ""]], "colW": [59, 60, 1200, 1201] },
+            { "id": "b-e", "type": "table", "rows": [] },
+        ]),
+        &no_dictionary(),
+        &HashMap::new(),
+        &pages,
+    )?;
+    let table = be::some!(blocks.first().and_then(|block| block.table.as_ref()), "the first table")?;
+    let first = table.rows.first().and_then(|row| row.first()).map(|(html, _)| html.as_str());
+    let want = format!("<a href=\"/p/{start}\" data-page=\"{start}\">s</a>");
+    be::eq!(first, Some(want.as_str()), "the cell's link names the page the seed wrote")?;
+    be::eq!(&table.widths, &vec![None, Some(60.0), Some(1200.0), None], "widths from 60 to 1200")?;
+    let empty = be::some!(blocks.get(1).and_then(|block| block.table.as_ref()), "the empty table")?;
+    be::eq!(empty.widths.len(), 1, "an empty grid keeps one column")?;
+    be::sure!(empty.rows.is_empty(), "and no row")?;
+
+    let refused = read(json!({ "id": "b-m", "type": "table", "rows": [["a", 7]] }));
+    let error = match refused {
+        Err(error) => error,
+        Ok(other) => return Err(erris::report!("a cell that is no string was accepted: {other:?}")),
+    };
+    be::sure!(format!("{error:?}").contains("b-m"), "the error names the block: {error:?}")?;
+    Ok(())
+}
+
 /// An image's `asset:` source becomes the English picture the dictionary carries; a picture the dictionary
 /// has nothing for falls back to the document's own; one in neither place drops the field; and a plain source
 /// stands as it is.

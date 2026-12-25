@@ -19,6 +19,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { openTitle } from '#lib/collab/open-title.svelte';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { crumbTrail, foldTrail } from './breadcrumbs';
@@ -95,7 +96,7 @@
 
 {#snippet crumb(page: TreePage, current: boolean)}
 	<span class="crumb">
-		{#if page.icon}
+		{#if drawableIcon(page.icon) !== null}
 			<span class="ti"><IconMark value={page.icon} /></span>
 		{/if}
 		{#if current}

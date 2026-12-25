@@ -38,8 +38,9 @@ function startOffset(el: HTMLElement, node: Element): number {
 /**
  * Lift the run of siblings `first`..`last` out of the link they stand in, inside `el`: the link splits
  * around them, the words before and after keeping its address (formatting between the link and the run
- * goes with each piece), and a piece left with no characters goes. No link around them: nothing. A link
- * never stands inside a link, and a chip put in a link must not carry its address.
+ * goes with each piece), and a piece left with no characters goes, as does formatting a piece kept with no
+ * characters in it (`<b></b>`, as the sanitiser drops it on store). No link around them: nothing. A link never
+ * stands inside a link, and a chip put in a link must not carry its address.
  */
 export function unnestLink(el: HTMLElement, first: Node, last: Node = first): void {
 	const outer = first.parentElement?.closest<HTMLAnchorElement>('a') ?? null;
@@ -55,6 +56,12 @@ export function unnestLink(el: HTMLElement, first: Node, last: Node = first): vo
 	const rest = outer.cloneNode(false) as HTMLAnchorElement;
 	rest.append(after);
 	outer.after(middle, rest);
+	for (const piece of [outer, rest]) {
+		// innermost first, so a shell holding only emptied shells goes too; a `<br>` is no shell
+		for (const one of Array.from(piece.querySelectorAll('*')).reverse()) {
+			if (one.localName !== 'br' && one.textContent === '' && one.querySelector('br') === null) one.remove();
+		}
+	}
 	if (rest.textContent === '') rest.remove();
 	if (outer.textContent === '') outer.remove();
 }
