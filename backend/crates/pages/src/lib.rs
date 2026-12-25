@@ -30,6 +30,9 @@ mod db_tests;
 pub mod favorites;
 #[cfg(test)]
 mod favorites_db_tests;
+pub mod inbox;
+#[cfg(test)]
+mod inbox_db_tests;
 pub mod recent;
 #[cfg(test)]
 mod recent_db_tests;

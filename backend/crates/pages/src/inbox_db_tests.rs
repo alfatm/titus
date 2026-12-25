@@ -1,0 +1,401 @@
+//! `pages::inbox` against a real PostgreSQL: who a reply and a name tell, an edit telling only the names it adds, the
+//! deleted comment and the trashed page neither shown nor counted, a reply and the two reads marking exactly their
+//! entries, the unread first and all counted, and an entry reading its page and names as they are now. They take a
+//! database of their own from `testkit` and carry `#[ignore = "database"]`, running under `just test-db`.
+
+use crate as pages;
+use crate::comments::{self, Thread};
+use crate::inbox::{self, Entry, Inbox};
+use erris::be;
+use erris::prelude::*;
+use model::id::{CommentId, PageId, UserId};
+use sqlx::PgPool;
+use testkit::Database;
+
+/// A member to write comments: every test inserts its own `users` rows, because the tree demands one.
+async fn member(pool: &PgPool, name: &str) -> erris::Result<UserId> {
+    let id = UserId::generate();
+    sqlx::query("INSERT INTO users (id, oidc_issuer, oidc_subject, name) VALUES ($1, $2, $3, $4)")
+        .bind(id.0)
+        .bind("http://issuer.test")
+        .bind(format!("subject-{name}-{id}"))
+        .bind(name)
+        .execute(pool)
+        .await?;
+    Ok(id)
+}
+
+/// The mention of `member`, as a comment's text holds it.
+fn at(member: UserId) -> String {
+    format!("@[{}]", member.0)
+}
+
+/// The comment an entry is about.
+fn comment_of(entry: &Entry) -> erris::Result<CommentId> {
+    let comment = be::some!(entry.comment.as_ref(), "an entry of a comment: {entry:?}")?;
+    Ok(comment.id)
+}
+
+/// `member`'s Inbox as `(comment, mention, read)`, in its order.
+async fn told(pool: &PgPool, member: UserId) -> erris::Result<Vec<(CommentId, bool, bool)>> {
+    let found = be::ok!(inbox::list(pool, member).await, "the Inbox answers")?;
+    let mut rows = Vec::with_capacity(found.entries.len());
+    for entry in &found.entries {
+        rows.push((comment_of(entry)?, entry.mention, entry.read));
+    }
+    Ok(rows)
+}
+
+/// The id of the newest comment of a thread a write answered.
+fn last_of(thread: &Thread) -> erris::Result<CommentId> {
+    let comment = be::some!(thread.comments.last(), "the thread holds a comment: {thread:?}")?;
+    Ok(comment.id)
+}
+
+/// `member`'s entry of `comment`.
+async fn entry_of(pool: &PgPool, member: UserId, comment: CommentId) -> erris::Result<Entry> {
+    let found = be::ok!(inbox::list(pool, member).await, "the Inbox answers")?;
+    let entry = found.entries.into_iter().find(|entry| entry.comment.as_ref().is_some_and(|of| of.id == comment));
+    be::some!(entry, "{member} has an entry of {comment}")
+}
+
+/// A fresh page at the top of the tree.
+async fn page(pool: &PgPool, by: UserId) -> erris::Result<PageId> {
+    let made = be::ok!(pages::create(pool, by, None, None).await, "a page")?;
+    Ok(made.id)
+}
+
+/// Ann starts a thread, Ben replies: Ann is told, Ben is not. Cid replies: both are told. Dan replies and deletes his
+/// comment; a later reply does not tell him. Ann's first comment told nobody.
+///
+/// Mutation this catches: the author told of their own comment (`u.id <> $3` dropped: Ben would hold an entry of his
+/// reply); `deleted_at` ignored in the thread's authors (Dan would be told of the last reply).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reply_tells_those_who_wrote_in_the_thread() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let dan = member(pool, "Dan").await?;
+    let page = page(pool, ann).await?;
+    let thread = be::ok!(comments::create(pool, ann, page, None, "start").await, "Ann starts a thread")?;
+    for each in [ann, ben, cid, dan] {
+        be::eq!(told(pool, each).await?, vec![], "a first comment tells nobody")?;
+    }
+
+    let b = last_of(&be::ok!(comments::reply(pool, ben, thread.id, "b").await, "Ben replies")?)?;
+    be::eq!(told(pool, ann).await?, vec![(b, false, false)], "Ann is told of Ben's reply")?;
+    be::eq!(told(pool, ben).await?, vec![], "Ben is not told of his own")?;
+
+    let c = last_of(&be::ok!(comments::reply(pool, cid, thread.id, "c").await, "Cid replies")?)?;
+    be::eq!(told(pool, ann).await?, vec![(c, false, false), (b, false, false)], "Ann is told of Cid's too")?;
+    be::eq!(told(pool, ben).await?, vec![(c, false, false)], "and so is Ben")?;
+    be::eq!(told(pool, cid).await?, vec![], "Cid is not told of his own")?;
+
+    let d = last_of(&be::ok!(comments::reply(pool, dan, thread.id, "d").await, "Dan replies")?)?;
+    be::ok!(comments::delete(pool, dan, d).await, "Dan deletes his comment")?;
+    let e = last_of(&be::ok!(comments::reply(pool, ann, thread.id, "e").await, "Ann replies")?)?;
+    be::eq!(told(pool, dan).await?, vec![], "Dan, whose only comment is deleted, is not told")?;
+    be::eq!(told(pool, ben).await?, vec![(e, false, false), (c, false, false)], "Ben is told of Ann's reply")?;
+    Ok(())
+}
+
+/// Ben named in Ann's first comment is told, as a mention. Cid's reply names Ann, who wrote in the thread, Cid
+/// himself and an id no member has: Ann holds one entry of it, a mention; Cid none; the reply stands.
+///
+/// Mutation this catches: a reply and a name telling twice (two rows, refused by the key: the reply would fail); a
+/// foreign key or a check on the named ids (the unknown id would fail the comment); the author's own name told.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_name_tells_the_member_once() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let page = page(pool, ann).await?;
+    let body = format!("for {}", at(ben));
+    let thread = be::ok!(comments::create(pool, ann, page, Some("blk-1"), &body).await, "Ann names Ben")?;
+    let first = last_of(&thread)?;
+    be::eq!(told(pool, ben).await?, vec![(first, true, false)], "Ben is told, as named")?;
+    be::eq!(told(pool, ann).await?, vec![], "Ann is not")?;
+
+    let body = format!("{} {} {}", at(ann), at(cid), at(UserId::generate()));
+    let replied = be::ok!(comments::reply(pool, cid, thread.id, &body).await, "Cid's reply with a stranger stands")?;
+    let reply = last_of(&replied)?;
+    be::eq!(told(pool, ann).await?, vec![(reply, true, false)], "Ann holds one entry of it, a mention")?;
+    be::eq!(told(pool, cid).await?, vec![], "Cid's own name tells nobody")?;
+    be::eq!(told(pool, ben).await?, vec![(first, true, false)], "Ben wrote nothing there: not told of the reply")?;
+    let rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inbox WHERE comment_id = $1").bind(reply.0).fetch_one(pool).await?;
+    be::eq!(rows, 1, "one row for the reply: Ann's")?;
+    Ok(())
+}
+
+/// Ann's comment edited to name Cid tells Cid at the edit's moment, not the comment's. Cid reads it; the same text
+/// again, and an edit that keeps the name, or drops it and puts it back, tell him nothing more. Ann, told of Ben's
+/// reply and having read it, is told again, as named and unread, when Ben's edit adds her name; her *Mark all as read*
+/// from the list she had before it reads nothing.
+///
+/// Mutation this catches: `DO NOTHING` on the conflict (Ann would stay read, a reply); the conflict updating whatever
+/// stands (Cid unread again after the edit that puts his name back); the comment's moment for the entry's; the entry
+/// told again keeping its id (the old list's *Mark all as read* would read the new mention).
+#[tokio::test]
+#[ignore = "database"]
+async fn an_edit_tells_only_those_it_adds() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let page = page(pool, ann).await?;
+    let thread = be::ok!(comments::create(pool, ann, page, None, "plain").await, "Ann starts a thread")?;
+    let first = last_of(&thread)?;
+    sqlx::query("UPDATE comments SET created_at = created_at - interval '1 hour' WHERE id = $1")
+        .bind(first.0)
+        .execute(pool)
+        .await?;
+    let reply = last_of(&be::ok!(comments::reply(pool, ben, thread.id, "ok").await, "Ben replies")?)?;
+    be::ok!(inbox::read_thread(pool, ann, thread.id).await, "Ann reads the thread")?;
+    be::eq!(told(pool, ann).await?, vec![(reply, false, true)], "Ann has read Ben's reply")?;
+
+    let named = format!("plain {}", at(cid));
+    let edited = be::ok!(comments::set_body(pool, ann, first, &named).await, "Ann names Cid")?;
+    be::eq!(told(pool, cid).await?, vec![(first, true, false)], "Cid is told")?;
+    let entry = entry_of(pool, cid, first).await?;
+    let comment = be::some!(edited.comments.first(), "the edited comment")?;
+    let edited_at = be::some!(comment.edited_at_ms, "the comment is marked edited")?;
+    be::sure!(entry.told_at_ms >= edited_at, "told at the edit: {} against {edited_at}", entry.told_at_ms)?;
+    be::sure!(entry.told_at_ms > comment.created_at_ms + 30 * 60 * 1000, "not at the comment's moment")?;
+
+    be::ok!(inbox::read_through(pool, cid, entry.id).await, "Cid reads it")?;
+    be::ok!(comments::set_body(pool, ann, first, &named).await, "the same text again")?;
+    be::ok!(comments::set_body(pool, ann, first, &format!("{named}!")).await, "an edit keeping the name")?;
+    be::ok!(comments::set_body(pool, ann, first, "plain").await, "an edit dropping it")?;
+    be::ok!(comments::set_body(pool, ann, first, &named).await, "and one putting it back")?;
+    be::eq!(told(pool, cid).await?, vec![(first, true, true)], "Cid stays read")?;
+
+    let before = entry_of(pool, ann, reply).await?;
+    be::ok!(comments::set_body(pool, ben, reply, &format!("ok {}", at(ann))).await, "Ben names Ann")?;
+    be::eq!(told(pool, ann).await?, vec![(reply, true, false)], "Ann is told again, named, unread")?;
+    let stale = be::ok!(inbox::read_through(pool, ann, before.id).await, "Ann marks the list she had")?;
+    be::eq!(stale.unread, 1, "the mention that list never showed stays unread")?;
+    Ok(())
+}
+
+/// Two of Ben's replies tell Ann; Ben deletes one: it is gone from her rows and her number. A reply on a page under a
+/// parent sent to the trash is gone too; the restore brings it back, still unread. Both read, the same holds.
+///
+/// Mutation this catches: the number counted apart from the rows, without their joins (it would stay 2, then 3);
+/// `visible` or the deleted comment's check left out of either arm (its entry would be shown).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_deleted_comment_and_a_trashed_page_are_neither_shown_nor_counted() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let here = page(pool, ann).await?;
+    let thread = be::ok!(comments::create(pool, ann, here, None, "start").await, "Ann's thread")?;
+    let kept = last_of(&be::ok!(comments::reply(pool, ben, thread.id, "one").await, "Ben replies")?)?;
+    let gone = last_of(&be::ok!(comments::reply(pool, ben, thread.id, "two").await, "Ben replies again")?)?;
+    be::eq!(be::ok!(inbox::list(pool, ann).await, "the Inbox")?.unread, 2, "two unread")?;
+    be::ok!(comments::delete(pool, ben, gone).await, "Ben deletes one")?;
+    let after = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
+    be::eq!(after.unread, 1, "the deleted one is not counted")?;
+    be::eq!(told(pool, ann).await?, vec![(kept, false, false)], "nor shown")?;
+
+    let parent = page(pool, ann).await?;
+    let child = be::ok!(pages::create(pool, ann, Some(parent), None).await, "a child page")?;
+    let under = be::ok!(comments::create(pool, ann, child.id, None, "below").await, "Ann's thread below")?;
+    let below = last_of(&be::ok!(comments::reply(pool, ben, under.id, "seen").await, "Ben replies below")?)?;
+    be::eq!(be::ok!(inbox::list(pool, ann).await, "the Inbox")?.unread, 2, "two unread again")?;
+    be::ok!(pages::trash(pool, parent, ben).await, "the parent goes to the trash")?;
+    let trashed: Inbox = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
+    be::eq!(trashed.unread, 1, "the page under the trash is not counted")?;
+    be::eq!(told(pool, ann).await?, vec![(kept, false, false)], "nor shown")?;
+    be::ok!(pages::restore(pool, parent).await, "the parent comes back")?;
+    be::eq!(be::ok!(inbox::list(pool, ann).await, "the Inbox")?.unread, 2, "counted again")?;
+    be::eq!(told(pool, ann).await?, vec![(below, false, false), (kept, false, false)], "shown again, unread")?;
+
+    be::ok!(inbox::read_thread(pool, ann, thread.id).await, "Ann reads the first thread")?;
+    be::ok!(inbox::read_thread(pool, ann, under.id).await, "and the one below")?;
+    be::eq!(told(pool, ann).await?, vec![(below, false, true), (kept, false, true)], "both read")?;
+    be::ok!(pages::trash(pool, parent, ben).await, "the parent goes to the trash again")?;
+    be::eq!(told(pool, ann).await?, vec![(kept, false, true)], "a read entry of a trashed page is not shown")?;
+    be::ok!(comments::delete(pool, ben, kept).await, "Ben deletes the other reply")?;
+    be::eq!(told(pool, ann).await?, Vec::new(), "nor one of a deleted comment")?;
+    Ok(())
+}
+
+/// Ben's threads one and two, Ann replying in both, Cid in the first: Ben's reply in the first reads his entries of
+/// it, not those of the second; Ann's entry of Cid's reply stays unread.
+///
+/// Mutation this catches: the member left out of the read's `WHERE` (Ann's entries would be read by Ben's reply); the
+/// thread left out (Ben's entry of the second thread would be read).
+#[tokio::test]
+#[ignore = "database"]
+async fn answering_reads_the_thread_and_no_other() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let page = page(pool, ben).await?;
+    let one = be::ok!(comments::create(pool, ben, page, None, "one").await, "Ben's first thread")?;
+    let two = be::ok!(comments::create(pool, ben, page, Some("blk-2"), "two").await, "Ben's second thread")?;
+    let a1 = last_of(&be::ok!(comments::reply(pool, ann, one.id, "a1").await, "Ann in the first")?)?;
+    let a2 = last_of(&be::ok!(comments::reply(pool, ann, two.id, "a2").await, "Ann in the second")?)?;
+    let c1 = last_of(&be::ok!(comments::reply(pool, cid, one.id, "c1").await, "Cid in the first")?)?;
+    be::eq!(
+        told(pool, ben).await?,
+        vec![(c1, false, false), (a2, false, false), (a1, false, false)],
+        "Ben is told of the three"
+    )?;
+
+    let b = last_of(&be::ok!(comments::reply(pool, ben, one.id, "b").await, "Ben answers in the first")?)?;
+    be::eq!(
+        told(pool, ben).await?,
+        vec![(a2, false, false), (c1, false, true), (a1, false, true)],
+        "his entries of the first are read, of the second not"
+    )?;
+    be::eq!(told(pool, ann).await?, vec![(b, false, false), (c1, false, false)], "Ann's are untouched")?;
+    Ok(())
+}
+
+/// Ben replies three times to Ann: Ann reading through her entry of the second reads the first two, the third stays
+/// unread. Before that, Ben names Ann's entry of the third, which is not his: nothing of his or hers is read. Ann
+/// reading through the third leaves Ben's older entry unread.
+///
+/// Mutation this catches: `now()` (or the newest entry) for the bound (the third would be read); the bound read from
+/// another member's row, or the update not kept to the member (Ben's call would read his entry or Ann's).
+#[tokio::test]
+#[ignore = "database"]
+async fn read_through_reads_up_to_the_entry_and_a_strangers_reads_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let page = page(pool, ann).await?;
+    let hers = be::ok!(comments::create(pool, ann, page, None, "hers").await, "Ann's thread")?;
+    let r1 = last_of(&be::ok!(comments::reply(pool, ben, hers.id, "r1").await, "Ben replies")?)?;
+    let r2 = last_of(&be::ok!(comments::reply(pool, ben, hers.id, "r2").await, "Ben replies again")?)?;
+    // Ben's own entry is older than Ann's newest: a bound read from her row would reach it.
+    let his = be::ok!(comments::create(pool, ben, page, Some("blk-9"), "his").await, "Ben's thread")?;
+    let a = last_of(&be::ok!(comments::reply(pool, ann, his.id, "a").await, "Ann replies to Ben")?)?;
+    let r3 = last_of(&be::ok!(comments::reply(pool, ben, hers.id, "r3").await, "Ben replies a third time")?)?;
+
+    let newest = entry_of(pool, ann, r3).await?;
+    let read = be::ok!(inbox::read_through(pool, ben, newest.id).await, "Ben names Ann's entry")?;
+    be::eq!(read.unread, 1, "Ben's entry stays unread")?;
+    be::eq!(told(pool, ben).await?, vec![(a, false, false)], "and shown so")?;
+    be::eq!(be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?.unread, 3, "and Ann's three stay unread")?;
+
+    let middle = entry_of(pool, ann, r2).await?;
+    let read = be::ok!(inbox::read_through(pool, ann, middle.id).await, "Ann reads through the second")?;
+    be::eq!(read.unread, 1, "one left unread")?;
+    be::eq!(
+        told(pool, ann).await?,
+        vec![(r3, false, false), (r2, false, true), (r1, false, true)],
+        "the third unread, the first two read"
+    )?;
+    be::ok!(inbox::read_through(pool, ann, newest.id).await, "Ann reads through the third")?;
+    be::eq!(told(pool, ben).await?, vec![(a, false, false)], "Ben's older entry is his own")?;
+    Ok(())
+}
+
+/// 51 replies tell Ann, and a newer entry she has read: she is shown 50 rows, all unread and the newest first,
+/// counted 51, and no read row.
+///
+/// Mutation this catches: the limit applied before the count (50); the read arm sorted before the unread one (the
+/// newer read entry would come first); the order by `created_at` dropped or turned.
+#[tokio::test]
+#[ignore = "database"]
+async fn the_unread_stand_first_and_all_are_counted() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let page = page(pool, ann).await?;
+    let thread = be::ok!(comments::create(pool, ann, page, None, "start").await, "Ann's thread")?;
+    let mut replies = Vec::new();
+    for n in 0..51 {
+        let replied = be::ok!(comments::reply(pool, ben, thread.id, &format!("r{n}")).await, "Ben replies")?;
+        replies.push(last_of(&replied)?);
+    }
+    let named = be::ok!(comments::create(pool, ben, page, Some("blk-1"), &at(ann)).await, "Ben names Ann")?;
+    be::ok!(inbox::read_thread(pool, ann, named.id).await, "Ann reads that one")?;
+
+    let found = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
+    be::eq!(found.unread, 51, "all the unread are counted")?;
+    be::eq!(i64::try_from(found.entries.len()).ok(), Some(inbox::SHOWN), "50 are shown")?;
+    be::sure!(found.entries.iter().all(|entry| !entry.read), "all of them unread")?;
+    let mut shown: Vec<CommentId> = Vec::new();
+    for entry in &found.entries {
+        shown.push(comment_of(entry)?);
+    }
+    let newest: Vec<CommentId> = replies.iter().rev().take(50).copied().collect();
+    be::eq!(shown, newest, "the newest first")?;
+    Ok(())
+}
+
+/// A thread moved to another page: Ann's entry of a reply in it leads to the new page, by its title now.
+///
+/// Mutation this catches: the page or its title copied into the entry when told (the old page would be answered).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_moved_thread_leads_to_its_page_now() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let from = page(pool, ann).await?;
+    let to = page(pool, ann).await?;
+    sqlx::query("UPDATE pages SET title = 'There', icon = '🌊' WHERE id = $1").bind(to.0).execute(pool).await?;
+    let thread = be::ok!(comments::create(pool, ann, from, Some("blk-1"), "start").await, "Ann's thread")?;
+    let reply = last_of(&be::ok!(comments::reply(pool, ben, thread.id, "moved?").await, "Ben replies")?)?;
+    sqlx::query("UPDATE comment_threads SET page_id = $2 WHERE id = $1")
+        .bind(thread.id.0)
+        .bind(to.0)
+        .execute(pool)
+        .await?;
+
+    let entry = entry_of(pool, ann, reply).await?;
+    be::eq!(entry.page, to, "the entry leads to the page the thread stands on now")?;
+    be::eq!((entry.page_title.as_str(), entry.page_icon.as_deref()), ("There", Some("🌊")), "by its title now")?;
+    be::eq!(entry.block.as_deref(), Some("blk-1"), "and the thread's block")?;
+    let of = be::some!(entry.comment.as_ref(), "the entry's comment")?;
+    be::eq!(of.thread, thread.id, "in its thread")?;
+    be::eq!((entry.author.id, entry.excerpt.as_str()), (ben, "moved?"), "by Ben, reading as it does")?;
+    Ok(())
+}
+
+/// A comment names Ben and an id no member has; Ben changes his name: the thread's comment answers him by the new
+/// one, and the stranger not at all; so does Cid's entry of it.
+///
+/// Mutation this catches: the name stored with the comment or the entry (the old name would be answered); an unknown
+/// id answered as a member.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_comment_answers_whom_it_names_by_their_name_now() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let page = page(pool, ann).await?;
+    let body = format!("{} and {} and {}", at(UserId::generate()), at(ben), at(cid));
+    be::ok!(comments::create(pool, ann, page, None, &body).await, "Ann names three")?;
+    sqlx::query("UPDATE users SET name = 'Benjamin' WHERE id = $1").bind(ben.0).execute(pool).await?;
+
+    let threads = be::ok!(comments::list(pool, page).await, "the page's threads")?;
+    let thread = be::some!(threads.first(), "the thread")?;
+    let comment = be::some!(thread.comments.first(), "its comment")?;
+    let names: Vec<(UserId, &str)> = comment.mentions.iter().map(|named| (named.id, named.name.as_str())).collect();
+    be::eq!(names, vec![(ben, "Benjamin"), (cid, "Cid")], "the members by their name now, the stranger left out")?;
+    let entry = entry_of(pool, cid, comment.id).await?;
+    be::eq!(entry.mentions, comment.mentions, "the entry names them alike")?;
+    Ok(())
+}

@@ -976,3 +976,15 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/comments-panel.browser.test.ts › resolved and reopened, a thread changes tabs: hand the panel's threads an `ondone` that closes it; derive the counts from the opening's threads.
 - frontend/src/lib/collab/comments-panel.browser.test.ts › an unsent reply is the same in both places: give the panel a map of drafts of its own.
 - frontend/src/lib/collab/comments-panel.browser.test.ts › in the trash it can be read and nothing written: hand the panel `live.model` while the trash's version shows; hand it `writes`.
+- backend/crates/model/src/comment.rs › a_mention_is_an_exact_token: drop the bracket, hyphen or lower-case check in `mention_at`, or keep repeats in `mentions_of`.
+- backend/crates/model/src/comment.rs › an_excerpt_never_cuts_a_mention: count bytes for characters in `excerpt`, or push the part of a mention that fits.
+- backend/crates/pages/src/inbox_db_tests.rs › a_reply_tells_those_who_wrote_in_the_thread: drop `u.id <> $3` from `tell`, or `c.deleted_at IS NULL` from its `EXISTS`.
+- backend/crates/pages/src/inbox_db_tests.rs › a_name_tells_the_member_once: tell a reply and a name as two rows; check the named ids against `users` by a foreign key; drop `u.id <> $3`.
+- backend/crates/pages/src/inbox_db_tests.rs › an_edit_tells_only_those_it_adds: `ON CONFLICT DO NOTHING` in `tell`; drop `AND NOT inbox.mention` from it; drop `id = EXCLUDED.id` from it.
+- backend/crates/pages/src/inbox_db_tests.rs › a_deleted_comment_and_a_trashed_page_are_neither_shown_nor_counted: count the unread in a statement of its own without the joins; drop the join to `visible`, or `c.deleted_at IS NULL`, from either arm of `list`.
+- backend/crates/pages/src/inbox_db_tests.rs › answering_reads_the_thread_and_no_other: drop `i.user_id = $1` or `c.thread_id = $2` from `mark_thread`; drop the `mark_thread` call from `reply`.
+- backend/crates/pages/src/inbox_db_tests.rs › read_through_reads_up_to_the_entry_and_a_strangers_reads_nothing: bound by `now()`; drop `b.user_id = $1` from the bound or `i.user_id = $1` from the update.
+- backend/crates/pages/src/inbox_db_tests.rs › the_unread_stand_first_and_all_are_counted: apply the limit before the count; order the read arm first; drop `created_at DESC`.
+- backend/crates/pages/src/inbox_db_tests.rs › a_moved_thread_leads_to_its_page_now: store the page and its title in the entry when told.
+- backend/crates/pages/src/inbox_db_tests.rs › a_comment_answers_whom_it_names_by_their_name_now: store the names with the comment; answer an unknown id as a member.
+- backend/crates/journal/src/comment_edits_db_tests.rs › a_name_in_a_text_comment_is_told_with_the_edit: drop the `TELL_NAMED` call; drop `u.id <> $3` from it.
