@@ -7,7 +7,7 @@
 
 import { dateText } from '#lib/editor/model/date';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
-import { NO, YES, momentOf, numberIn, parseValue, rowValue, typedNumber } from './values';
+import { NO, YES, momentOf, numberIn, parseValue, rowValue, typedDate, typedNumber } from './values';
 import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
 
@@ -88,17 +88,33 @@ export interface CsvImport {
 }
 
 const TITLE_NAMES = /^(?:name|title|название|имя|заголовок)$/i;
-const DAY_LIKE = String.raw`(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4})(?:[T ]\d{1,2}:\d{2})?`;
-const DATE_LIKE = new RegExp(`^${DAY_LIKE}(?:\\s*→\\s*${DAY_LIKE})?$`);
+/** A day with its year, in digits or with its month's name (`December 25, 2026`, as Notion exports one), and a time. */
+const DAY_LIKE = String.raw`(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4}|\p{L}{3,}\.?\s\d{1,2},?\s\d{4}|\d{1,2}\s\p{L}{3,}\.?\s\d{4}(?:\sг\.?)?)(?:[T\s]\d{1,2}:\d{2}(?:\s?[AaPp][Mm])?)?`;
+const DATE_LIKE = new RegExp(`^${DAY_LIKE}(?:\\s*→\\s*${DAY_LIKE})?$`, 'u');
+/** What reads a day that names its year: neither today nor the language changes it. */
+const ANY_DAY = { now: new Date(0), locale: 'en' };
 
-/** offidia's `inferType`, the first wave's types: numbers, ticks, dates written as digits, links, addresses, short
- * comma lists, few repeated words; else text. */
+/** Whether `text` is a date that exists, written with its year. */
+function isDate(text: string): boolean {
+	return DATE_LIKE.test(text) && typedDate(text, ANY_DAY) !== undefined;
+}
+
+/** Whether `text` is a number that a number's value says whole: not a code or a phone (`007`, `+7900`, `8 900 12`), nor
+ * one of more digits than a number keeps. */
+function isAmount(text: string): boolean {
+	if (typedNumber(text) === undefined || /^\+|^-?0\d/.test(text)) return false;
+	const grouped = !/\d\s+\d/.test(text) || /^\D*\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?\D*$/.test(text);
+	return grouped && text.replace(/\D/g, '').length <= 15;
+}
+
+/** offidia's `inferType`, the first wave's types: numbers, ticks, dates, links, addresses, short comma lists, few
+ * repeated words; else text. A type is guessed only when every cell reads as its value. */
 export function guessType(cells: readonly string[]): PropertyType {
 	const xs = cells.map((c) => c.trim()).filter((c) => c !== '');
 	if (xs.length === 0) return 'text';
-	if (xs.every((v) => typedNumber(v) !== undefined)) return 'number';
+	if (xs.every(isAmount)) return 'number';
 	if (xs.every((v) => YES.test(v) || NO.test(v))) return 'checkbox';
-	if (xs.every((v) => DATE_LIKE.test(v))) return 'date';
+	if (xs.every(isDate)) return 'date';
 	if (xs.every((v) => /^https?:\/\/\S+$/i.test(v))) return 'url';
 	if (xs.every((v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))) return 'email';
 	const parts = xs.flatMap((v) => v.split(/\s*,\s*/));
@@ -152,7 +168,9 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 			targets.set(col, { why: 'too_many_properties' });
 			return;
 		}
-		const property: Property = { id: newId(), name: cut, type: guessType(body.map((r) => r[col] ?? '')), options: [] };
+		const cells = body.map((r) => (r[col] ?? '').trim()).filter((text) => text !== '');
+		const property: Property = { id: newId(), name: cut, type: guessType(cells), options: [] };
+		if (property.type === 'number' && cells.every((text) => text.endsWith('%'))) property.format = 'percent';
 		out.properties.push(property);
 		targets.set(col, { property, fresh: true });
 	});
