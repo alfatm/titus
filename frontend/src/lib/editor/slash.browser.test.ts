@@ -892,5 +892,25 @@ describe('the slash menu', () => {
 			await vi.waitFor(() => expect(shape(ed.model)).toEqual([['p', 'text', 0], ['file', '', 0]]));
 			expect(pickMock).toHaveBeenCalledWith('');
 		});
+
+		it('/vid Enter turns the empty paragraph into a video and opens the picker for videos; /pdf for PDFs', async () => {
+			// Mutation caught: the player rows wired to the file kind (a video picked into a file block), or the picker
+			// left offering every file (`''`).
+			pickMock.mockResolvedValueOnce(new File(['v'], 'v.mp4', { type: 'video/mp4' }));
+			const first = await emptyP();
+			await first.user.keyboard('/vid');
+			await opened();
+			await first.user.keyboard('{Enter}');
+			await vi.waitFor(() => expect(first.ed.model.block(first.a)?.type).toBe('video'));
+			expect(pickMock).toHaveBeenLastCalledWith('video/*');
+			await vi.waitFor(() => expect(first.ed.model.block(first.a)?.src).toBe(MOCK_SRC));
+			pickMock.mockResolvedValueOnce(new File(['%PDF-'], 'd.pdf', { type: 'application/pdf' }));
+			const second = await emptyP();
+			await second.user.keyboard('/pdf');
+			await opened();
+			await second.user.keyboard('{Enter}');
+			await vi.waitFor(() => expect(second.ed.model.block(second.a)?.type).toBe('pdf'));
+			expect(pickMock).toHaveBeenLastCalledWith('application/pdf,.pdf');
+		});
 	});
 });

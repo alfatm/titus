@@ -75,7 +75,7 @@ describe('mediaRows', () => {
 		expect(rows[2]?.item.checked).toBe(false);
 		expect(rowOf(rows, 'Original size').item.hint).toBe('Now 300px');
 
-		const file = page({ type: 'file', indent: 0, src: 'https://example.com/a.pdf', name: 'a.pdf' });
+		const file = page({ type: 'file', indent: 0, src: 'https://example.com/a.zip', name: 'a.zip' });
 		expect(mediaRows(file.ctx, file.ids[0], null).map((row) => row.item.label)).toEqual([
 			'Caption',
 			'Download',
@@ -125,5 +125,67 @@ describe('mediaRows', () => {
 		expect(pickFile).toHaveBeenCalledWith('image/*');
 		expect(model.blocks()).toHaveLength(1);
 		expect(model.block(id)?.src).toBe(NEW);
+	});
+});
+describe('the players\' rows (D-041)', () => {
+	it('a video, an audio and a PDF carry Caption, Download, Replace and Show as a file, under their own titles', () => {
+		// Mutation caught: the players left out of `mediaRows` (their block menu would offer no Download or Replace);
+		// *Show as a file* missing; the section titled *File* over a video.
+		for (const [type, title] of [
+			['video', 'Video'],
+			['audio', 'Audio'],
+			['pdf', 'PDF']
+		] as const) {
+			const one = page({ type, indent: 0, src: ASSET, name: 'x' });
+			expect(mediaRows(one.ctx, one.ids[0], null).map((row) => row.item.label)).toEqual([
+				'Caption',
+				'Download',
+				'Replace',
+				'Show as a file'
+			]);
+			expect(mediaTitle(one.ctx, one.ids[0])).toBe(title);
+		}
+	});
+
+	it('Show as a file is one step that keeps the file and the caption, and one undo brings the player back', () => {
+		// Mutation caught: the row through `planTurn`/`convert` (the file dropped with the old type's fields); written
+		// outside `structural` (no undo step).
+		const { model, undo, ctx, ids } = page({ type: 'video', indent: 0, html: 'cap', src: ASSET, name: 't.mp4', size: 5 });
+		const id = ids[0];
+		rowOf(mediaRows(ctx, id, null), 'Show as a file').item.action?.();
+		expect(model.block(id)).toMatchObject({ type: 'file', src: ASSET, name: 't.mp4', size: 5, html: 'cap' });
+		undo.undo();
+		expect(model.block(id)).toMatchObject({ type: 'video', src: ASSET, name: 't.mp4' });
+		expect(undo.undo()).toBeUndefined();
+	});
+
+	it('a file its name says is a video, an audio or a PDF offers to be shown as one; any other file does not', () => {
+		// Mutation caught: the row offered by the block type alone (every file would offer *Show as a video*); a video
+		// offered over a `data:` address no player reads; a remote PDF refused (its card is what a PDF from the web
+		// shows, the row is still the way there).
+		const video = page({ type: 'file', indent: 0, src: ASSET, name: 'Talk.MP4' });
+		rowOf(mediaRows(video.ctx, video.ids[0], null), 'Show as a video').item.action?.();
+		expect(video.model.block(video.ids[0])?.type).toBe('video');
+		const audio = page({ type: 'file', indent: 0, src: 'https://x.test/s.mp3', name: 's.mp3' });
+		rowOf(mediaRows(audio.ctx, audio.ids[0], null), 'Show as audio').item.action?.();
+		expect(audio.model.block(audio.ids[0])?.type).toBe('audio');
+		const pdf = page({ type: 'file', indent: 0, src: 'https://x.test/a.pdf', name: 'a.pdf' });
+		rowOf(mediaRows(pdf.ctx, pdf.ids[0], null), 'Show as a PDF').item.action?.();
+		expect(pdf.model.block(pdf.ids[0])?.type).toBe('pdf');
+		const zip = page({ type: 'file', indent: 0, src: ASSET, name: 'a.zip' });
+		expect(mediaRows(zip.ctx, zip.ids[0], null).map((row) => row.item.label)).not.toContain('Show as a video');
+		const data = page({ type: 'file', indent: 0, src: 'data:image/png;base64,AA', name: 'a.mp4' });
+		expect(mediaRows(data.ctx, data.ids[0], null).map((row) => row.item.label)).not.toContain('Show as a video');
+	});
+
+	it('Replace on a video offers videos and lands a video over this block', async () => {
+		// Mutation caught: the picker's accept and the upload's kind left a file's (`''`, `file`): the upload would find
+		// a video where it expects a file and write nothing.
+		pickFile.mockResolvedValueOnce(new File(['x'], 'b.mp4', { type: 'video/mp4' }));
+		const { model, ctx, ids } = page({ type: 'video', indent: 0, src: ASSET });
+		rowOf(mediaRows(ctx, ids[0], null), 'Replace').item.action?.();
+		await settled();
+		expect(pickFile).toHaveBeenCalledWith('video/*');
+		expect(model.block(ids[0])).toMatchObject({ type: 'video', src: NEW });
 	});
 });

@@ -653,3 +653,43 @@ who means to edit.
 **Rejected:** the look stored for each reader (the page would read differently for each, and a copy or an export
 would lose it); the lock as a right the server refuses writes for (D-002: every member may edit every page); the lock
 as an undo step (Ctrl+Z after locking would unlock without a word).
+
+## D-041. Video, audio and PDF are blocks of their own; a PDF is shown from bytes the tab typed (2026-12-25)
+
+**Problem:** a video, a recording or a PDF put into a page was a file card: to watch, listen or read it a member had
+to download it. Playing them on the page means drawing a player from a file the server keeps as a download, and a
+PDF viewer reads whatever bytes it is given, on the app's own origin.
+
+**Decision:** Derived (the editor behaves as offidia's). A video, an audio and a PDF are block types of their own, each
+holding its file as a file block does: the file, its name and size, and the caption (D-026); a PDF also its height.
+
+| The block | What it shows |
+|---|---|
+| Video | the browser's player, the page's width, at most 72% of the window high, on black; only the file's metadata is read until it plays |
+| Audio | the file's name, and the browser's player under it |
+| PDF | the browser's viewer in a frame 600 px high, the file card under it; the frame's bottom edge sets the height, 120 to 2000 px, by the pointer or the arrow keys, one undo step each |
+
+| Way in or out | What happens |
+|---|---|
+| The slash menu | *Video*, *Audio*, *PDF* under *Media*, each opening the picker for its own kind of file |
+| A file dropped or pasted | MP4, WebM, Ogg video becomes a video; MP3, M4A, AAC, Ogg, Opus, WAV, WebM, FLAC audio an audio; a PDF a PDF; anything else, a QuickTime or Matroska video among them, a file |
+| The block menu | *Show as a file* on the three; *Show as a video*, *audio*, *PDF* on a file its name says is one: the same block, its file and caption kept, one undo step |
+| The tools on hover | Download, Replace, Caption, as a picture's; where the page cannot change (locked, the trash, a version) the players play and only Download stands |
+| Where a video or an audio is read from | an uploaded file, or an `https` address |
+| Where a PDF is shown from | an uploaded file only, read when the block comes near the screen; bytes that do not begin `%PDF-`, a web address and a browser with no PDF viewer show the card alone |
+| A file that does not load or play | the note a broken picture shows, with Download |
+| Editing around a player | playing goes on: typing in the page, the caption or another block does not make the player again |
+| Paper | the file's name, or the PDF's card, where the player stands |
+| Markdown and HTML export | a file's link; in an archive that carries the file, an HTML video or audio is also its player |
+
+**Why:** a player that reads the file is what offidia and Notion show, and a member expects to watch a recording where
+it is posted. The server keeps every upload a download (D-025), so a file never runs as a page of the app; a player
+reads it anyway, but a PDF viewer would read any bytes as the app's own document. The tab therefore reads a PDF's
+bytes itself, checks they are a PDF, and hands the viewer only those, typed by the tab. The cost: a PDF's whole file
+is read into the tab before it shows, a PDF from another site shows as its card, and a video type only some browsers
+play stays a card that downloads.
+
+**Rejected:** a file card for all of them (offidia, Notion and AFFiNE play them on the page); the server serving a PDF
+inline (any upload named `.pdf` would run on the install's origin); a PDF from a web address in a frame (another
+site's page inside ours, with no check of its bytes); the player made again on every change (playing would stop at
+each keystroke).

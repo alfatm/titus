@@ -120,3 +120,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/page-menu.svelte.ts (`reopenPageMenu`): the menu stands again after a look pick with the focus on its first row; a keyboard user loses the row they picked.
 - frontend/src/lib/history/HistoryPanel.svelte: a lock arriving while the restore confirmation is open only refuses at its confirm (with the toast); the open dialog does not close.
 - frontend/src/lib/shell/PageTree.svelte: offidia's tree *Delete* asks first on a locked page; Titus trashes a locked page without asking.
+- frontend/src/lib/editor/media/PdfBlock.svelte: a PDF's whole file is read into the tab before the frame shows it, held once as the read and once as the `Blob`; a 50 MB PDF costs that memory for as long as the block stands.
+- frontend/src/lib/editor/media/PdfBlock.svelte: a PDF block moved (Ctrl+Shift+↑↓, a drag) has its frame moved in the DOM, which reloads the viewer at its first page; a video or an audio keeps playing through a move.
+- frontend/src/lib/editor/media/files.ts (`kindOfFile`): a file dropped with no type (some systems give `.mp4` or `.pdf` none) stays a file; *Show as a video* then needs the block menu.
+- frontend/src/lib/editor/media/PlayerBlock.svelte: a video or an audio can hold an `https` address, but no form gives one: only a paste of Titus's own blocks or a seeded page brings one.

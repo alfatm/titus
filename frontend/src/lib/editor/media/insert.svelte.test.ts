@@ -64,7 +64,7 @@ describe('insertFiles', () => {
 		const { model, undo, ctx } = page();
 		const [a] = inserted(model, undo, { type: 'p', indent: 0, html: 'A' });
 		const picture = new File(['x'], 'pic.png', { type: 'image/png' });
-		const sheet = new File(['y'], 'sheet.pdf', { type: 'application/pdf' });
+		const sheet = new File(['y'], 'sheet.csv', { type: 'text/csv' });
 		const waits = [deferred(), deferred()];
 		let calls = 0;
 		const uploader: Uploader = vi.fn((file: File) => waits[calls++].promise);
@@ -173,3 +173,23 @@ function deferred(): { promise: Promise<UploadedAsset>; resolve: (asset: Uploade
 	});
 	return { promise, resolve };
 }
+describe('insertFiles of the files a browser plays (D-041)', () => {
+	it('makes a video, an audio and a PDF their players, a QuickTime video a file, and each upload lands in its own', async () => {
+		// Mutation caught: `kindOfFile` left at picture-or-file (every dropped video a card); the upload started with
+		// the old kind (`file`), which then finds a video where it expects a file and writes nothing.
+		const { model, undo, ctx } = page();
+		const [a] = inserted(model, undo, { type: 'p', indent: 0, html: 'A' });
+		const files = [
+			new File(['v'], 'talk.mp4', { type: 'video/mp4' }),
+			new File(['s'], 'song.mp3', { type: 'audio/mpeg' }),
+			new File(['%PDF-'], 'doc.pdf', { type: 'application/pdf' }),
+			new File(['q'], 'clip.mov', { type: 'video/quicktime' })
+		];
+		const uploader: Uploader = vi.fn(async (file: File) => ({ src: ASSET, size: file.size, mediaType: file.type }));
+		const ids = await insertFiles(ctx, files, { at: { after: a }, indent: 0 }, null, uploader);
+		expect(ids.map((id) => model.block(id)?.type)).toEqual(['video', 'audio', 'pdf', 'file']);
+		await settled();
+		expect(ids.map((id) => model.block(id)?.src)).toEqual([ASSET, ASSET, ASSET, ASSET]);
+		expect(model.block(ids[0] ?? '')?.name).toBe('talk.mp4');
+	});
+});
