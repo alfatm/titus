@@ -24,6 +24,20 @@ import type { MentionPage, MentionPerson, PageOps } from './page-ops';
 const gotoStub = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ goto: gotoStub }));
 
+// The drawing of the `anchor` icon waits for the test to let it go, so the chip is seen before it arrives.
+const anchorDrawn = vi.hoisted(() => {
+	let release: (svg: string) => void = () => {};
+	const drawn = new Promise<string>((resolve) => (release = resolve));
+	return { drawn, release: (svg: string) => release(svg) };
+});
+vi.mock('#lib/ui/page-icon', async (original) => {
+	const real = await original<typeof import('#lib/ui/page-icon')>();
+	return {
+		...real,
+		iconSvg: (name: string, stroke: string) => (name === 'anchor' ? anchorDrawn.drawn : real.iconSvg(name, stroke))
+	};
+});
+
 /** The open menu's content, or null while none stands. */
 const menuBox = (): HTMLElement | null => document.querySelector<HTMLElement>('.menu[data-slot="menu-content"]');
 /** The rows' labels — the `.lb` span's own text (its hint `<small>` and the whitespace node left out). */
@@ -234,6 +248,27 @@ describe('page mentions', () => {
 		await user.keyboard('!'); // the next edit takes the current title into the document
 		await expect.poll(() => h.model.block(h.a)?.html).toContain('Plan Nine</a>.!');
 		expect(chip()).toBe(chipEl); // `verifyShown` saw no difference: the DOM was not rewritten
+	});
+
+	it('a chip whose icon is not drawn yet holds an empty box of the mark’s size, and keeps its width', async () => {
+		// Mutation caught: the chip showing the plain `↗` while the icon draws (no `drawing` box, or its rule's content
+		// not empty); the box not of the drawn mark's size (the chip changing width when the icon arrives); the class
+		// left on after the drawing (the box over the icon).
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Plan', icon: 'icon:anchor:red', path: '' }];
+		const { ops } = mentionOps(() => pages);
+		const h = await pageWith('<a href="#p/p1" data-page="p1">Plan</a>', ops);
+		const chip = h.txt(h.a).querySelector<HTMLElement>('a[data-page]');
+		if (chip === null) throw new Error('no chip');
+		await expect.poll(() => chip.classList.contains('drawing')).toBe(true);
+		const mark = (): CSSStyleDeclaration => getComputedStyle(chip, '::before');
+		expect(mark().content).toBe('""');
+		const fontSize = parseFloat(getComputedStyle(chip).fontSize);
+		expect(parseFloat(mark().width)).toBeCloseTo(fontSize, 1);
+		const width = chip.getBoundingClientRect().width;
+		anchorDrawn.release('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24"/></svg>');
+		await expect.poll(() => chip.style.getPropertyValue('--mention-icon')).toMatch(/^url\(/);
+		expect(chip.classList.contains('drawing')).toBe(false);
+		expect(chip.getBoundingClientRect().width).toBeCloseTo(width, 1);
 	});
 
 	it('a chip whose page the tree lacks reads as missing and keeps its stored text', async () => {

@@ -99,6 +99,39 @@ afterEach(async () => {
 	}
 });
 
+describe('a block dragged with its children', () => {
+	it('dropped deep under a row keeps every level of its subtree, the line at the depth it lands', async () => {
+		// Mutation caught: the drop's depth capped at the limit alone (the head landing at 7, its child and grandchild
+		// both flattened to 8); the drag's depth measured from the page's left instead of from the head.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const ids = model.insert({}, [
+			...Array.from({ length: 7 }, (_, i) => ({ type: 'p' as const, html: `L${i}`, indent: i })),
+			{ type: 'p', html: 'S', indent: 0 },
+			{ type: 'p', html: 'T', indent: 1 },
+			{ type: 'p', html: 'U', indent: 2 }
+		]);
+		const undo = new PageUndo(model);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', ops: null } });
+		current = { app, container, doc, undo };
+		const ed: Editor = { model, undo, container, ids };
+		await tick();
+		const s = ids[7] as string;
+		const deepest = ids[6] as string;
+		const x = await press(ed, s);
+		const y = (row(ed, deepest).getBoundingClientRect().bottom + row(ed, s).getBoundingClientRect().top) / 2;
+		move(x + 400, y); // far right: as deep as the drop allows
+		const line = document.querySelector<HTMLElement>('.drop-line');
+		const left = container.querySelector('.blocks')?.getBoundingClientRect().left ?? NaN;
+		expect(parseFloat(line?.style.left ?? '')).toBeCloseTo(left + 6 * 26, 0);
+		release(x + 400, y);
+		await tick();
+		expect(model.blocks().slice(7).map((b) => [b.html, b.indent])).toEqual([['S', 6], ['T', 7], ['U', 8]]);
+	});
+});
+
 describe('block selection drag', () => {
 	it('moves non-adjacent selected blocks in order and undo restores their selection', async () => {
 		// Mutation caught: drag only the handled block, reorder the heads, or omit the selection restore.

@@ -142,6 +142,7 @@ async function rightClick(id: string): Promise<void> {
 }
 
 let host: ReturnType<typeof mount> | null = null;
+let client: ReturnType<typeof testQueryClient> | null = null;
 
 describe('dragging a page in the tree', () => {
 	beforeEach(async () => {
@@ -174,7 +175,7 @@ describe('dragging a page in the tree', () => {
 		});
 		container = document.createElement('div');
 		document.body.append(container);
-		const client = testQueryClient();
+		client = testQueryClient();
 		app = mount(PageTreeProbe, { target: container, props: { client } });
 		host = mount(MenuHost, { target: document.body });
 		await expect.poll(rowIds).toEqual(['t1', 'k1', 'k2', 't2']);
@@ -422,6 +423,35 @@ describe('dragging a page in the tree', () => {
 		await expect.poll(() => menuBox()).toBeNull();
 		// Same parent, a new order: no word (mutation caught: every move toasting).
 		expect(toastStub).not.toHaveBeenCalled();
+	});
+
+	it('*Move down* works its place out from the tree as it stands when picked, not when the menu opened', async () => {
+		// Mutation caught: the place read when the menu opened (`after_id: t2` sent for a sibling that has since moved
+		// under `k2`, or past the page that took its place); a page left with no sibling below still sending a move.
+		const user = userEvent.setup();
+		await rightClick('t1');
+		const trees = treeCalls();
+		// Another member puts a new page `n1` right below `t1` while the menu stands.
+		pages.splice(4, 0, wire('n1', { title: 'New one' }));
+		await client?.invalidateQueries();
+		await expect.poll(treeCalls).toBeGreaterThan(trees);
+		await expect.poll(rowIds).toEqual(['t1', 'k1', 'k2', 'n1', 't2']);
+		const down = menuRow(m.tree_move_down());
+		if (down === null) throw new Error('no Move down row');
+		await user.click(down);
+		await expect.poll(placeBodies).toStrictEqual([{ id: 't1', after_id: 'n1' }]);
+		// The menu opened again, then both pages below `t1` go under `k2`: *Move down* now does nothing.
+		await rightClick('t1');
+		for (const one of pages) if (one.id === 'n1' || one.id === 't2') one.parent_id = 'k2';
+		const now = treeCalls();
+		await client?.invalidateQueries();
+		await expect.poll(treeCalls).toBeGreaterThan(now);
+		await expect.poll(rowIds).toEqual(['t1', 'k1', 'k2']);
+		const again = menuRow(m.tree_move_down());
+		if (again === null) throw new Error('no Move down row');
+		await user.click(again);
+		await expect.poll(() => menuBox()).toBeNull();
+		expect(placeBodies()).toStrictEqual([{ id: 't1', after_id: 'n1' }]); // the first move only
 	});
 
 	it('*Move to…* offers no page of the moved subtree, and Enter sends the picked one as parent', async () => {

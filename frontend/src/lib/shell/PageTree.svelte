@@ -289,7 +289,9 @@
 	/**
 	 * The row's page menu, in offidia's order (ui-page-menu.js:20-29) — only the entries the server and
 	 * Titus support today: the rest of offidia's list joins with lane 10. *Move up* and *Move down* stand
-	 * disabled at the end of the row they could not leave; *Move to…* opens the picker under the row.
+	 * disabled at the end of the row they could not leave; picked, each works its place out from the tree as it
+	 * stands then, as *Move to…* does, and does nothing where the page can no longer go that way (a sibling
+	 * moved or trashed meanwhile). *Move to…* opens the picker under the row.
 	 */
 	function pageMenu(target: TreePage): MenuEntry[] {
 		const up = siblingPlace(pages, target.id, -1);
@@ -316,7 +318,8 @@
 				icon: ArrowUp,
 				disabled: up === null,
 				action: () => {
-					if (up !== null) void sendPlace(target.id, up);
+					const place = siblingPlace(pages, target.id, -1);
+					if (place !== null) void sendPlace(target.id, place);
 				}
 			},
 			{
@@ -324,7 +327,8 @@
 				icon: ArrowDown,
 				disabled: down === null,
 				action: () => {
-					if (down !== null) void sendPlace(target.id, down);
+					const place = siblingPlace(pages, target.id, 1);
+					if (place !== null) void sendPlace(target.id, place);
 				}
 			},
 			{

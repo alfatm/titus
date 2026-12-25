@@ -2,6 +2,8 @@
 // and `blockDropAt`, drag-blocks.js:141-171): the rows are found by a bounded binary search over their boxes,
 // with 2px of slack above and below. Columns, databases and containers are not in yet.
 
+import { MAX_INDENT } from './model/schema';
+
 /** A rendered row's id and its vertical extent, in viewport pixels. */
 export interface RowBox {
 	id: string;
@@ -37,13 +39,16 @@ export interface DropRow {
 
 /** Where a drag at (`x`, `y`), started at `x0`, drops among `rows` (the rendered rows but the dragged ones, top to
  * bottom): the row it goes before (`null`: the page's end), the row above it, the depth, and the drop line.
- * offidia's `blockDropAt` (drag-blocks.js:155-176) without columns, databases and containers. */
+ * offidia's `blockDropAt` (drag-blocks.js:155-176) without columns, databases and containers. `depth` is how many
+ * levels the dragged rows reach below the first one: the deepest depth offered is the one at which the deepest of
+ * them still fits `MAX_INDENT`, even where that takes the row under the gap in as a child, so no level is lost. */
 export function dropTarget(
 	rows: readonly DropRow[],
 	box: { top: number; left: number; width: number },
 	x: number,
 	y: number,
-	x0: number
+	x0: number,
+	depth = 0
 ): {
 	before: string | null;
 	after: string | null;
@@ -81,7 +86,7 @@ export function dropTarget(
 	const hi = above === undefined ? 0 : ia + 1;
 	const lo = below === undefined ? 0 : Math.max(0, Math.min(below.indent, hi));
 	const step = dx > 60 ? 1 + Math.floor((dx - 60) / 40) : dx < -30 ? -(1 + Math.floor((-dx - 30) / 30)) : 0;
-	const indent = Math.max(lo, Math.min(hi, 8, ia + (inside ? 1 : step)));
+	const indent = Math.max(0, Math.min(MAX_INDENT - depth, Math.max(lo, Math.min(hi, ia + (inside ? 1 : step)))));
 	const line = {
 		top: below === undefined ? (above === undefined ? box.top : above.bottom + 1) : below.top - 3,
 		left: box.left + indent * 26,

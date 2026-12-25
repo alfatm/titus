@@ -319,6 +319,69 @@ describe('reading another app’s HTML into blocks', () => {
 	});
 });
 
+/** KaTeX's markup of `x^2` (inline): a hidden MathML with its TeX, then the drawn copy, a zero-width space in it. */
+const KATEX =
+	'<p>Area <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML">' +
+	'<semantics><mrow><msup><mi>x</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">x^2</annotation>' +
+	'</semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="mord">' +
+	'<span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t"><span class="vlist">' +
+	'<span class="sizing reset-size6 size3 mtight">2</span></span><span class="vlist-s">​</span></span></span>' +
+	'</span></span></span></span> here</p>';
+
+/** MathJax 3's CHTML markup of `x^2`: the drawn copy is CSS glyphs in `mjx-c`, the assistive MathML has no TeX. */
+const MATHJAX3 =
+	'<p>Area <mjx-container class="MathJax" jax="CHTML"><mjx-math class="MJX-TEX" aria-hidden="true"><mjx-msup>' +
+	'<mjx-mi class="mjx-i"><mjx-c class="mjx-c1D465 TEX-I"></mjx-c></mjx-mi><mjx-script><mjx-mn class="mjx-n">' +
+	'<mjx-c class="mjx-c32"></mjx-c></mjx-mn></mjx-script></mjx-msup></mjx-math><mjx-assistive-mml unselectable="on" ' +
+	'display="inline"><math xmlns="http://www.w3.org/1998/Math/MathML"><msup><mi>x</mi><mn>2</mn></msup>' +
+	'<mo>⁢</mo><mi>y</mi></math></mjx-assistive-mml></mjx-container> here</p>';
+
+/** Wikipedia's display formula: a hidden MathML with `alttext` and TeX, then a rendered picture of it. */
+const WIKIPEDIA =
+	'<div class="mwe-math-element"><div class="mwe-math-mathml-display mwe-math-mathml-a11y" style="display: none;">' +
+	'<math xmlns="http://www.w3.org/1998/Math/MathML" display="block" alttext="{\\displaystyle x^{2}}"><semantics>' +
+	'<mrow><msup><mi>x</mi><mn>2</mn></msup></mrow><annotation encoding="application/x-tex">{\\displaystyle x^{2}}' +
+	'</annotation></semantics></math></div><img src="https://wikimedia.org/api/rest_v1/media/math/render/svg/abc" ' +
+	'class="mwe-math-fallback-image-display" aria-hidden="true" alt="{\\displaystyle x^{2}}"></div>';
+
+describe('a formula or a drawn picture in another app’s HTML', () => {
+	it('a KaTeX formula pastes as its TeX once, with none of the drawn copy’s characters', () => {
+		// Mutation caught: the drawn copy left in (`x^2x2` or `x^2x2​`); the `<math>` dropped whole (`Area  here`);
+		// the annotation not preferred over the MathML's own characters (`x2`).
+		expect(flat(htmlToBlocks(KATEX))).toEqual([['p', 'Area x^2 here', 0]]);
+	});
+
+	it('a MathJax 3 formula with no TeX pastes as its own characters, its invisible times dropped', () => {
+		// Mutation caught: the layout characters kept (`x2⁢y`); the assistive MathML dropped with the `<math>`
+		// skipped (`Area  here`).
+		expect(flat(htmlToBlocks(MATHJAX3))).toEqual([['p', 'Area x2y here', 0]]);
+	});
+
+	it('a Wikipedia display formula is one paragraph of its TeX, its rendered picture no image block', () => {
+		// Mutation caught: the `aria-hidden` fallback picture kept (an image block after the text); the formula
+		// dropped (only the image block standing).
+		expect(flat(htmlToBlocks(WIKIPEDIA))).toEqual([['p', '{\\displaystyle x^{2}}', 0]]);
+		// `alttext` stands when there is no TeX annotation
+		const alt = '<p><math alttext="a+b"><mi>a</mi><mo>+</mo><mi>b</mi><mo>=</mo></math></p>';
+		expect(flat(htmlToBlocks(alt))).toEqual([['p', 'a+b', 0]]);
+	});
+
+	it('a picture gives its title or label, but not inside a link that has text of its own', () => {
+		// Mutation caught: the `<title>` or `aria-label` dropped (`Go  now`); a decorative icon beside a link's
+		// text read too (`Docs Open`); a picture's drawn `<text>` read as text (`Go chart 42 now`).
+		const svg = (inner: string, attrs = ''): string => `<svg ${attrs} viewBox="0 0 8 8">${inner}</svg>`;
+		expect(flat(htmlToBlocks(`<p>Go ${svg('<title>chart</title><text>42</text>')} now</p>`))).toEqual([['p', 'Go chart now', 0]]);
+		expect(flat(htmlToBlocks(`<p>Go ${svg('<path d="M0 0"/>', 'aria-label="star"')} now</p>`))).toEqual([['p', 'Go star now', 0]]);
+		expect(flat(htmlToBlocks(`<p>Go ${svg('<text>42</text>')} now</p>`))).toEqual([['p', 'Go now', 0]]);
+		expect(flat(htmlToBlocks(`<p><a href="https://x.test/">${svg('<title>Open</title>')}Docs</a></p>`))).toEqual([
+			['p', '<a href="https://x.test/">Docs</a>', 0]
+		]);
+		expect(flat(htmlToBlocks(`<p><a href="https://x.test/">${svg('<title>Open</title>')}</a></p>`))).toEqual([
+			['p', '<a href="https://x.test/">Open</a>', 0]
+		]);
+	});
+});
+
 describe('pasting another app’s HTML at the caret', () => {
 	it('a heading and a list into an empty paragraph become those blocks in one Ctrl+Z step', async () => {
 		// Mutation caught: the HTML clipboard ignored (everything landing in one paragraph); the paste

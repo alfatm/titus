@@ -114,12 +114,22 @@
 	/** A page's Reconnect, or the banner's button: ask `whoami` again, and send the held edits only to their author.
 	 * While the gate holds, the resolve effect decides on the answer. Otherwise the page's socket may have died
 	 * without the gate knowing (its cached member is stale): only a fresh answer counts, and another member's
-	 * answer with an unsaved edit in the tab starts the hold for the member the gate had. */
-	async function ask(): Promise<void> {
+	 * answer with an unsaved edit in the tab starts the hold for the member the gate had. An ask that comes while
+	 * another is on its way (two pages' Reconnect) joins it: one question, one answer, one decision — two would each
+	 * decide on an answer of their own, one telling the pages to send while the other holds. */
+	function ask(): Promise<void> {
 		if (heldBy !== null) {
 			void whoami.refetch();
-			return;
+			return Promise.resolve();
 		}
+		if (asking === null) asking = askOnce().finally(() => (asking = null));
+		return asking;
+	}
+
+	/** The ask on its way, which a second ask joins; null when none is. */
+	let asking: Promise<void> | null = null;
+
+	async function askOnce(): Promise<void> {
 		const before = whoami.data;
 		const answer = await whoami.refetch();
 		if (answer.status !== 'success') return; // refused or failed: the gate's other paths hold or redirect

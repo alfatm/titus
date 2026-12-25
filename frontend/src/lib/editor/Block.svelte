@@ -950,6 +950,17 @@
 		margin-right: 3px;
 	}
 
+	/* A named icon not drawn yet (`mention-chip.ts`'s `drawing`, offidia's `pgi-pending`): the same box, empty, so the
+	   chip shows no `↗` meanwhile and keeps its width when the icon arrives. */
+	.txt :global(a.mention.drawing::before) {
+		content: '';
+		display: inline-block;
+		width: 1em;
+		height: 1em;
+		vertical-align: -0.125em;
+		margin-right: 3px;
+	}
+
 	/* The block mention chip (`mention-chip.ts`, D-034): offidia's `↗`, never a page's icon. */
 	.txt :global(a.mention.blockref::before) {
 		content: '↗ ';

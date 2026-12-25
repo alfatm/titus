@@ -42,8 +42,13 @@ function paintIcon(chip: HTMLElement, mask: string, color: string): void {
 	else chip.style.setProperty('--mention-icon-color', `var(--t-${color})`);
 }
 
-/** An icon value on the chip: from the cache at once, or once `iconSvg` answers — meanwhile the empty
- * `data-icon` holds the text mark empty (offidia's `pgi-pending`, the box simply staying empty here). */
+/** The icon names `iconSvg` answered null for: their chips keep the plain mark, as a page with no icon does. */
+const undrawable = new Set<string>();
+
+/** An icon value on the chip: from the cache at once, or once `iconSvg` answers — meanwhile the chip wears the
+ * class `drawing`, for which the CSS holds an empty box the size of the mark (offidia's `pgi-pending`), so the
+ * chip neither shows the plain `↗` nor changes width when the icon arrives. A name with no drawing lets the class
+ * go and keeps the plain mark. */
 function chipIcon(chip: HTMLElement, name: string, color: string): void {
 	const mask = drawn.get(name);
 	if (mask !== undefined) {
@@ -51,9 +56,14 @@ function chipIcon(chip: HTMLElement, name: string, color: string): void {
 		return;
 	}
 	void iconSvg(name, '#000').then((svg) => {
-		if (svg === null) return;
+		if (svg === null) {
+			undrawable.add(name);
+			chip.classList.remove('drawing');
+			return;
+		}
 		const made = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 		drawn.set(name, made);
+		chip.classList.remove('drawing');
 		paintIcon(chip, made, color);
 	});
 }
@@ -146,6 +156,8 @@ export function decorateMentions(
 			const icon = page?.icon ?? ''; // as before: a missing page rides the empty `data-icon`
 			const ref = parseIcon(icon);
 			a.setAttribute('data-icon', ref === null ? icon : ''); // an icon value keeps the text mark empty
+			// the same answer `decoratedMentionsHtml` gives, so the class is never read as a difference
+			a.classList.toggle('drawing', ref !== null && !drawn.has(ref.name) && !undrawable.has(ref.name));
 			if (ref === null) undrawIcon(a);
 			else {
 				if (!drawn.has(ref.name)) undrawIcon(a); // another icon's drawing goes before this one draws

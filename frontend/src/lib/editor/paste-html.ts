@@ -4,7 +4,7 @@
 // from its HTML step on (edit-paste.js:151-160). Titus's own blocks and files are read before this, by the callers
 // (`block-clipboard.ts`, `media/paste.ts`). What Titus's model has no place for lands as plain blocks, its text kept: a
 // table past the limits (each row one paragraph of tab-joined cells), a column list (its columns' blocks one after
-// another), a code block's caption (a paragraph below it). Math is out — the hole stands in `TODO.md`.
+// another), a code block's caption (a paragraph below it). A formula lands as its source text (`formulasAsText`).
 
 import { CODE_LANGS } from './code-lang';
 import { filterBlock, serverId } from './model/comment-marks';
@@ -28,7 +28,7 @@ const BLOCK_SEL = Array.from(BLOCK_TAGS).join(',').toLowerCase();
 /** offidia's `SKIP_TAGS` (:5-7): these go away with their whole subtree. */
 const SKIP_TAGS = new Set([
 	'SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'META', 'LINK', 'TITLE', 'HEAD', 'IFRAME', 'OBJECT', 'EMBED',
-	'SVG', 'MATH', 'CANVAS', 'VIDEO', 'AUDIO', 'BUTTON', 'SELECT', 'TEXTAREA', 'INPUT', 'COLGROUP'
+	'CANVAS', 'VIDEO', 'AUDIO', 'BUTTON', 'SELECT', 'TEXTAREA', 'INPUT', 'COLGROUP'
 ]);
 
 /** offidia's `LANG_ALIAS` (:8-9): a fence name as editors write it onto the one Titus knows. */
@@ -161,6 +161,53 @@ function inertDiv(): HTMLElement {
 	return inert.createElement('div');
 }
 
+/** The characters that only lay a formula out: zero-width spaces and joiners, MathML's invisible operators. */
+const LAYOUT_CHARS = /[\u200b-\u200d\u2060-\u2064\ufeff]/g;
+
+/** The text an element holds outside its `<svg>`s and `<math>`s, trimmed. */
+function textOutside(el: Element): string {
+	let s = '';
+	const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+	for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+		if (n.parentElement?.closest('svg, math') === null) s += (n as Text).data;
+	}
+	return s.trim();
+}
+
+/** A formula's source: its TeX annotation, else its `alttext`, else its own characters, layout ones dropped. */
+function mathSource(m: Element): string {
+	const tex = m.querySelector('annotation[encoding="application/x-tex"]')?.textContent ?? '';
+	const alt = m.getAttribute('alttext') ?? '';
+	const own = (m.textContent ?? '').replace(LAYOUT_CHARS, '');
+	const pick = [tex, alt, own].find((x) => x.trim() !== '') ?? '';
+	return pick.replace(LAYOUT_CHARS, '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Every `<math>` and `<svg>` of `doc` turned into text before the walk. A formula is its `mathSource`, once: KaTeX,
+ * MathJax and Wikipedia draw it a second time beside a hidden MathML, and that drawn copy (an `aria-hidden` sibling of
+ * the `<math>` or of its parent) goes. A picture keeps its `<title>` or `aria-label` as its text, unless it stands in a
+ * link or a button that has text of its own; else it goes, as do both elements' subtrees.
+ */
+function formulasAsText(doc: Document): void {
+	for (const m of Array.from(doc.querySelectorAll('math'))) {
+		for (const at of [m, m.parentElement]) {
+			for (const sib of Array.from(at?.parentElement?.children ?? [])) {
+				if (sib !== at && sib.getAttribute('aria-hidden') === 'true') sib.remove();
+			}
+		}
+	}
+	for (const m of Array.from(doc.querySelectorAll('math'))) m.replaceWith(mathSource(m));
+	for (const svg of Array.from(doc.querySelectorAll('svg'))) {
+		if (!svg.isConnected) continue; // inside an `<svg>` already replaced
+		const title = Array.from(svg.children).find((x) => x.localName === 'title')?.textContent ?? '';
+		const label = [title, svg.getAttribute('aria-label') ?? ''].find((x) => x.trim() !== '')?.trim() ?? '';
+		const host = svg.parentElement?.closest('a, button, [role="button"], [role="link"]') ?? null;
+		svg.replaceWith(label !== '' && (host === null || textOutside(host) === '') ? label : '');
+	}
+	doc.body.normalize(); // the text on either side of a dropped picture is one run, its spaces one space
+}
+
 /**
  * Inline nodes → HTML of allowed marks only (offidia's `inlineHtmlOf`, import-html-blocks.js:53-84,
  * without math spans and date chips): Notion's inline-code container is a code span of its text, its painted ground
@@ -274,10 +321,12 @@ function liftColor(inner: string): { html: string; color?: string } {
  * block carries onto the nearest of Titus's colours. A table is one table block (one past the limits lands one
  * row per paragraph, cells joined by a tab), its caption a paragraph above it. A figure's caption is its one
  * picture's, or a paragraph below several; a `.callout` box is a callout with its icon and children; offidia's
- * `.kids` box right after a block holds that block's children. Math is out.
+ * `.kids` box right after a block holds that block's children. A formula or a picture drawn in the page is
+ * text (`formulasAsText`).
  */
 export function htmlToBlocks(html: string): NewBlock[] {
 	const doc = new DOMParser().parseFromString(html, 'text/html');
+	formulasAsText(doc);
 	const out: NewBlock[] = [];
 	let buf: Node[] = []; // inline nodes not yet a paragraph
 
