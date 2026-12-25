@@ -34,7 +34,7 @@ import type { TextDelta } from './model/caret-map';
 import { htmlToText, sanitizeInline, textToHtml } from './model/sanitize';
 import { CAPTIONED, TEXT_TYPES } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
-import type { MentionPage, MentionPerson } from './page-ops';
+import type { MentionPage, MentionPerson, PageLookup } from './page-ops';
 import { markText } from './text-marks';
 
 /** What an editable shows of its stored text: inline HTML, a code block's text and language, or nothing (a type
@@ -247,6 +247,8 @@ export class TextSync {
 		private readonly opts: {
 			readonly: boolean;
 			pages: () => MentionPage[] | undefined;
+			/** A page `pages` lacks, looked up (`PageOps.page`); absent: such a page reads as gone. */
+			page?: PageLookup;
 			/** Where a block chip's block lands (`PageOps.block`); absent: every block chip keeps its stored label. */
 			blocks?: BlockLookup;
 			/** The members a person's chip shows (`PageOps.people`); absent, or undefined: every chip its stored text. */
@@ -406,7 +408,8 @@ export class TextSync {
 				this.opts.pages(),
 				!this.opts.readonly,
 				this.opts.blocks,
-				this.opts.people?.()
+				this.opts.people?.(),
+				this.opts.page
 			),
 			this.opts.openTexts?.()
 		);
@@ -518,7 +521,7 @@ export class TextSync {
 	 * since would be marked as an edit of the text, and a later repaint would wipe the marks inside the chip. */
 	paint(node: HTMLElement): void {
 		if (this.compared) decorateMentions(node, undefined, !this.opts.readonly);
-		else decorateMentions(node, this.opts.pages(), !this.opts.readonly, this.opts.blocks, this.opts.people?.());
+		else decorateMentions(node, this.opts.pages(), !this.opts.readonly, this.opts.blocks, this.opts.people?.(), this.opts.page);
 		paintMarks(node, this.opts.openTexts?.());
 	}
 }

@@ -137,6 +137,7 @@
 	import type { BlockType, BlockView, DiagramView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
+	import { lookupOf, pageNamed } from './page-ops';
 	import type { BlockRefSource } from './page-ops';
 	import { blockTarget, TextSync } from './text-sync';
 	import { afterInput } from './text-input';
@@ -197,6 +198,7 @@
 	const sync = new TextSync(blockTarget(model, undo, id), {
 		readonly,
 		pages: () => nav.ops?.pages(),
+		page: lookupOf(nav.ops),
 		blocks: (p, b) => nav.ops?.block?.(p, b),
 		people: () => nav.ops?.people?.(),
 		openTexts: () => nav.comments?.openTexts()
@@ -266,6 +268,13 @@
 	const pages = $derived.by(() => {
 		void pagesTick;
 		return nav.ops?.pages();
+	});
+	/** The page a `page` block links to, re-read with every fresh answer: the tree's, else as `ops.page` knows it (a
+	 * row of a database, D-052). */
+	const linked = $derived.by(() => {
+		void pagesTick;
+		if (view.type !== 'page') return undefined;
+		return view.page === undefined ? (pages === undefined ? undefined : null) : pageNamed(pages, view.page, lookupOf(nav.ops));
 	});
 	/** The open page's path from the same answer, re-read with it; a breadcrumb draws it. */
 	const trail = $derived.by(() => {
@@ -1064,7 +1073,7 @@
 	{:else if view.type === 'table' && view.table !== undefined}
 		<div class="body"><TableBlock {model} {undo} {id} table={view.table} {readonly} diff={tableDiff} cell={cellText} /></div>
 	{:else if view.type === 'page'}
-		<div class="body"><PageLinkBlock pageId={view.page} {pages} /></div>
+		<div class="body"><PageLinkBlock pageId={view.page} page={linked} /></div>
 	{:else if view.type === 'toc'}
 		<div class="body"><TocBlock {model} {undo} {readonly} /></div>
 	{:else if view.type === 'breadcrumb'}

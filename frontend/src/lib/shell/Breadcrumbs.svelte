@@ -11,7 +11,8 @@
 	nothing shows while no page is open, until the query has answered, or when the open page is not in
 	the tree: no flicker of a lone title. The Tasks page (D-046) is one crumb, *Tasks*. A template's page, and a page
 	under one, stands outside the tree (D-050): its trail is read from `templates` and starts with *Templates*, which
-	opens the Templates dialog.
+	opens the Templates dialog. A row of a database, and a page under one, stands outside both (D-052): its trail is
+	where `places` says it stands, from the top through its database to itself; nothing shows until it has answered.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
@@ -30,6 +31,7 @@
 	import { treePagesOf } from '#lib/templates/templates';
 	import { crumbTrail, foldTrail } from './breadcrumbs';
 	import type { TreePage } from './page-tree';
+	import { placeOutside } from './places.svelte';
 
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
 	const templates = createQuery(() => templatesOptions());
@@ -48,12 +50,25 @@
 		return crumbTrail(treePagesOf(templates.data ?? []), id);
 	});
 
-	/** The crumbs to draw, folded; null while nothing here can answer: no page open, no answer yet, or the page neither
-	 * in the tree nor in a template. A template's page folds its trail after the *Templates* crumb. */
+	/** The open page's trail as `places` answers it, while neither the tree nor the templates hold it: empty until it
+	 * has answered, and for a page that does not stand. */
+	const placedTrail = $derived.by((): TreePage[] => {
+		const id = openTitle.id;
+		if (id === null) return [];
+		const place = placeOutside(id, tree.data, templates.data);
+		if (place === undefined || place === null || !place.standing) return [];
+		return [...place.above, place.page].map((one) => {
+			return { id: one.id, parentId: one.parent_id ?? null, title: one.title, icon: one.icon ?? null };
+		});
+	});
+
+	/** The crumbs to draw, folded; null while nothing here can answer: no page open, no answer yet, or the page
+	 * standing nowhere. A template's page folds its trail after the *Templates* crumb. */
 	const folded = $derived.by(() => {
 		const id = openTitle.id;
 		if (id === null) return null;
-		const trail = templateTrail.length > 0 ? templateTrail : crumbTrail(pages, id);
+		const inTree = crumbTrail(pages, id);
+		const trail = templateTrail.length > 0 ? templateTrail : inTree.length > 0 ? inTree : placedTrail;
 		return trail.length === 0 ? null : foldTrail(trail);
 	});
 
