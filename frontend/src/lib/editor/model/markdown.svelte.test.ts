@@ -160,6 +160,33 @@ describe('the page as Markdown', () => {
 		expect(md).not.toContain(P);
 	});
 
+	it('an equation exports as `$TeX$`, its line breaks spaces, and as `$$TeX$$` where `$…$` would not read back', () => {
+		// Mutation caught: the equation's tag or its TeX's markup written (`<span data-tex`, `\\^`); a line break kept
+		// (the formula split over two lines); `$ x $` or `$x$5` written, which a reader takes for text.
+		const eq = (tex: string): string => `<span data-tex="">${tex}</span>`;
+		expect(inlineMarkdown(`a ${eq('x^2_i*')} b`)).toBe('a $x^2_i*$ b');
+		expect(inlineMarkdown(eq('a<br>b'))).toBe('$a b$');
+		expect(inlineMarkdown(eq(' x '))).toBe('$$ x $$');
+		expect(inlineMarkdown(`${eq('x')}5`)).toBe('$$x$$5');
+	});
+
+	it('a `$` of the text takes a backslash only where a reader would pair it into a formula', () => {
+		// Mutation caught: every `$` escaped (`from \$5`); none escaped (`$x$ and $y$` read back as two equations);
+		// a `$` beside an equation left to pair with the equation's own.
+		expect(inlineMarkdown('from $5 to $10')).toBe('from $5 to $10');
+		expect(inlineMarkdown('$x$ and $y$')).toBe('\\$x$ and \\$y$');
+		expect(inlineMarkdown('costs $a')).toBe('costs $a');
+		expect(inlineMarkdown('$a <span data-tex="">b</span>')).toBe('$a $b$');
+	});
+
+	it('a paragraph starting with an open `$$` is guarded; one closing its own `$$` is not', () => {
+		// Mutation caught: the `$$` guard dropped (the line opens a displayed formula that eats the lines after it); the
+		// guard put before a whole inline `$$…$$`.
+		const p = (html: string): BlockView => ({ id: 'p', type: 'p', pos: 'a', indent: 0, html });
+		expect(blocksToMarkdown([p('$$ open')], 'Untitled', () => null)).toBe('\\$$ open');
+		expect(blocksToMarkdown([p('<span data-tex="">x</span> y')], 'Untitled', () => null)).toBe('$x$ y');
+	});
+
 	it('guards a paragraph whose text starts as Markdown structure', () => {
 		// Catches: `mdLineEsc` dropped for `p` — the line reads as a heading in the exported file.
 		const block: BlockView = { id: 'p', type: 'p', pos: 'a', indent: 0, html: '# not a heading' };

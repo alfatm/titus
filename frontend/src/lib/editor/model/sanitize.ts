@@ -1,13 +1,16 @@
-// The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72) minus math spans
-// and date chips. A comment's mark (D-035) keeps its `data-comment` and nothing else, the class the editor paints
-// included. A person's chip keeps its `data-person` — a member's id, a lower-case hyphenated uuid — and nothing else:
-// the class, the title and the `contenteditable` the editor draws it with go. A span never carries more than one of
-// the three: a span carrying several is written as nested spans, the mark outside, then the colour, then the person,
-// so that taking the colour off never takes the comment or the person with it; a person's span with no text is an
-// empty shell and goes, as any other. A block mention keeps its `data-page` and
-// `data-block` as offidia keeps them (`blockLinkAttrs`, ui-block-menu.js): only while both match its href. It is the
-// only file of the model that touches the DOM, and it needs a browser or jsdom at call time; `htmlToText` and
-// `textToHtml` stay DOM-free on purpose.
+// The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72) minus date chips.
+// A comment's mark (D-035) keeps its `data-comment` and nothing else, the class the editor paints included. A
+// person's chip keeps its `data-person` — a member's id, a lower-case hyphenated uuid — and nothing else: the class,
+// the title and the `contenteditable` the editor draws it with go. A span never carries more than one of the three: a
+// span carrying several is written as nested spans, the mark outside, then the colour, then the person, so that taking
+// the colour off never takes the comment or the person with it; a person's span with no text is an empty shell and
+// goes, as any other. An equation (D-040) is a span carrying only `data-tex=""`, its TeX the span's text: whatever is
+// nested in it is flattened to that text, a mark or a colour found inside standing outside it as around a person's
+// chip, and offidia's `data-tex="TeX"` becomes that text; an equation with no TeX goes as any empty shell, and a
+// person's id on the same span goes, its text staying the TeX. A block mention keeps its `data-page` and `data-block`
+// as offidia keeps them (`blockLinkAttrs`, ui-block-menu.js): only while both match its href. It is the only file of
+// the model that touches the DOM, and it needs a browser or jsdom at call time; `htmlToText` and `textToHtml` stay
+// DOM-free on purpose.
 
 import { blockMentionRef } from './block-ref';
 import { tagEnd } from './caret-map';
@@ -78,12 +81,21 @@ function cleanTree(parent: Node): void {
 		}
 		cleanTree(node);
 		const tag = RENAME[name] ?? name;
+		// An equation's TeX: offidia's attribute when it holds one, else the span's own text, a `<br>` a line break.
+		const tex = tag === 'SPAN' && node.hasAttribute('data-tex') ? texText(node) : undefined;
 		const href = tag === 'A' ? safeHref(node.getAttribute('href') ?? '') : undefined;
-		const color = tag === 'SPAN' ? validColor(node.getAttribute('data-color')) : undefined;
 		// A comment's mark (D-035): the thread's id, checked; the class the editor paints goes with the rest.
-		const comment = tag === 'SPAN' ? serverId(node.getAttribute('data-comment')) : undefined;
+		// A mark or a colour inside an equation stands outside it: the first of each found there.
+		const comment =
+			tag === 'SPAN'
+				? (serverId(node.getAttribute('data-comment')) ?? (tex === undefined ? undefined : innerAttr(node, 'data-comment')))
+				: undefined;
+		const color =
+			tag === 'SPAN'
+				? (validColor(node.getAttribute('data-color')) ?? (tex === undefined ? undefined : innerAttr(node, 'data-color')))
+				: undefined;
 		// A person's chip: the member's id, checked as a thread's is (both are the server's lower-case uuids).
-		const person = tag === 'SPAN' ? serverId(node.getAttribute('data-person')) : undefined;
+		const person = tag === 'SPAN' && tex === undefined ? serverId(node.getAttribute('data-person')) : undefined;
 		// A page mention (`#p/<id>`) keeps `data-page` only when it matches the href (core-sanitize.js:48).
 		const page =
 			href !== undefined && href.startsWith('#p/') && node.getAttribute('data-page') === href.slice(3)
@@ -99,9 +111,13 @@ function cleanTree(parent: Node): void {
 		if (
 			!INLINE_OK.has(tag) ||
 			(tag === 'A' && href === undefined) ||
-			(tag === 'SPAN' && color === undefined && comment === undefined && person === undefined)
+			(tag === 'SPAN' && color === undefined && comment === undefined && person === undefined && tex === undefined)
 		) {
 			node.replaceWith(...node.childNodes);
+			continue;
+		}
+		if (tex === '') {
+			node.remove(); // an equation with no TeX: an empty shell
 			continue;
 		}
 		// Empty shells left by splitting a block (`<b></b>`) are dropped (core-sanitize.js:53).
@@ -124,6 +140,7 @@ function cleanTree(parent: Node): void {
 		if (comment !== undefined) layers.push(['data-comment', comment]);
 		if (color !== undefined) layers.push(['data-color', color]);
 		if (person !== undefined) layers.push(['data-person', person]);
+		if (tex !== undefined) layers.push(['data-tex', '']);
 		let inner: Element = fresh;
 		layers.forEach(([name, value], i) => {
 			if (i > 0) {
@@ -133,9 +150,37 @@ function cleanTree(parent: Node): void {
 			}
 			inner.setAttribute(name, value);
 		});
-		inner.append(...node.childNodes);
+		// an equation holds its TeX as text alone; its line breaks become `<br>` with the rest of the text's below
+		if (tex !== undefined) inner.textContent = tex;
+		else inner.append(...node.childNodes);
 		node.replaceWith(fresh);
 	}
+}
+
+/** An equation's TeX (D-040): offidia's `data-tex="TeX"` when the attribute holds more than blanks, trimmed as offidia
+ * trims it; else the span's text, each `<br>` in it a line break, whatever else is nested read as its text. */
+function texText(span: Element): string {
+	const attr = (span.getAttribute('data-tex') ?? '').trim();
+	if (attr !== '') return attr;
+	let out = '';
+	const walk = (parent: Node): void => {
+		for (const child of Array.from(parent.childNodes)) {
+			if (child.nodeType === 3) out += (child as Text).data;
+			else if (child.nodeName === 'BR') out += '\n';
+			else walk(child);
+		}
+	};
+	walk(span);
+	return out;
+}
+
+/** The first valid `name` (a comment's thread, a colour) on an element nested in `span`, already cleaned. */
+function innerAttr(span: Element, name: 'data-comment' | 'data-color'): string | undefined {
+	for (const one of Array.from(span.querySelectorAll(`[${name}]`))) {
+		const value = name === 'data-comment' ? serverId(one.getAttribute(name)) : validColor(one.getAttribute(name));
+		if (value !== undefined) return value;
+	}
+	return undefined;
 }
 
 /** The one inert document the parses happen in, made on first use (never the live page's). */

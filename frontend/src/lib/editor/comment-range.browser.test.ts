@@ -118,6 +118,17 @@ describe('the characters of a comment on a text', () => {
 		expect(storedRange(otherPerson, chars(otherPerson, 1, 3), html)).toBeNull();
 	});
 
+	it('an equation is a chip: a comment takes it whole, by its TeX', () => {
+		// Mutations caught: an equation not a chip (a comment ending inside its TeX cutting it); an equation and a text
+		// of the same characters taken for one another.
+		const html = 'see <span data-tex="">x^2</span> now';
+		const el = editable('see <span data-tex="" contenteditable="false">x^2</span> now');
+		expect(storedRange(el, chars(el, 2, 6), html)).toEqual({ start: 2, end: 7, text: 'e x^2' }); // ends inside it
+		expect(domRange(el, html, { start: 4, end: 7, text: 'x^2' })?.toString()).toBe('x^2');
+		const asText = editable('see x^2 now');
+		expect(storedRange(asText, chars(asText, 1, 3), html)).toBeNull();
+	});
+
 	it('goes back to the same characters', () => {
 		// Mutation caught: the ends swapped at a chip.
 		for (const one of CASES) {

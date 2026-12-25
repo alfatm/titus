@@ -144,6 +144,18 @@ describe('shortcut help', () => {
 		expect(keysOf(m.shortcuts_undo_replace())).toEqual(['Backspace', shortcutLabel('Ctrl+Z')]);
 	});
 
+	it('lists the equation key and the `$$…$$` typed', async () => {
+		// Mutation caught: either equation row left out; the typed `$$…$$` run through the chord formatter.
+		pressHelp();
+		await expect.poll(() => dialog() !== null).toBe(true);
+		const keysOf = (label: string): (string | null)[] => {
+			const row = [...(dialog()?.querySelectorAll('tr') ?? [])].find((one) => one.querySelector('td')?.textContent?.trim() === label);
+			return [...(row?.querySelectorAll('kbd') ?? [])].map((item) => item.textContent);
+		};
+		expect(keysOf(m.shortcuts_equation())).toEqual([shortcutLabel('Ctrl+Shift+E')]);
+		expect(keysOf(m.shortcuts_equation_typed())).toEqual(['$$…$$']);
+	});
+
 	it("lists the keys of a table cell's menu", async () => {
 		// Mutation caught: the row left out, or its keys other than the ones the cell takes.
 		pressHelp();

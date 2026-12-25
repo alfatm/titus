@@ -3,6 +3,10 @@
 // own paste would put a copied mark back into a page unasked. So a copy of commented words is written here, inside one
 // editable or across several, and a paste or a dropped copy whose HTML holds a mark is inserted here, its marks
 // through the page's filter.
+//
+// Words holding an equation (D-040) are written here too: the browser's own copy would write the drawn formula's
+// look, never its stored span. The HTML gets the stored `<span data-tex="">TeX</span>` and the plain text the TeX, the
+// equation whole or not at all (`wholeChips`), so a paste inside Titus gives the equation back.
 
 import { filterMarks } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
@@ -14,13 +18,31 @@ function editableOf(node: Node): HTMLElement | null {
 	return el?.closest<HTMLElement>('.txt[data-edit]') ?? null;
 }
 
-/** The editable `range` lies in when it concerns commented words: not collapsed, both ends inside one block's text or
- * one table cell, and the range touching a mark or standing inside one. Null otherwise: the copy is the browser's. */
+/** What the copy writes itself: a comment's mark, or an equation. */
+const OWN = 'span[data-comment], span[data-tex]';
+
+/** `range` grown to take whole each equation one of its ends stands inside: an equation is copied whole or not at
+ * all. `range` itself when neither end does. */
+export function wholeChips(range: Range): Range {
+	const chipOf = (node: Node): Element | null =>
+		(node instanceof Element ? node : node.parentElement)?.closest('span[data-tex]') ?? null;
+	const first = chipOf(range.startContainer);
+	const last = chipOf(range.endContainer);
+	if (first === null && last === null) return range;
+	const whole = range.cloneRange();
+	if (first !== null) whole.setStartBefore(first);
+	if (last !== null) whole.setEndAfter(last);
+	return whole;
+}
+
+/** The editable `range` lies in when it concerns commented words or an equation: not collapsed, both ends inside one
+ * block's text or one table cell, and the range touching a mark or an equation, or standing inside one. Null
+ * otherwise: the copy is the browser's. */
 export function markedEditable(range: Range): HTMLElement | null {
 	if (range.collapsed) return null;
 	const el = editableOf(range.startContainer);
 	if (el === null || editableOf(range.endContainer) !== el) return null;
-	for (const span of el.querySelectorAll('span[data-comment]')) {
+	for (const span of el.querySelectorAll(OWN)) {
 		if (range.intersectsNode(span)) return el;
 	}
 	return null;
@@ -52,8 +74,8 @@ function partIn(el: HTMLElement, range: Range): Range {
 }
 
 /** The editables of `root` (blocks' texts, table cells) holding a part of `range`, in page order, when there are
- * several and one of those parts touches a comment's mark. Null otherwise: the copy is `markedEditable`'s, or the
- * browser's. */
+ * several and one of those parts touches a comment's mark or an equation. Null otherwise: the copy is
+ * `markedEditable`'s, or the browser's. */
 export function markedAcross(root: HTMLElement, range: Range): HTMLElement[] | null {
 	if (range.collapsed) return null;
 	const els = [...root.querySelectorAll<HTMLElement>('.txt[data-edit]')].filter(
@@ -61,7 +83,7 @@ export function markedAcross(root: HTMLElement, range: Range): HTMLElement[] | n
 	);
 	if (els.length < 2) return null;
 	const touches = (el: HTMLElement): boolean =>
-		[...el.querySelectorAll('span[data-comment]')].some((span) => range.intersectsNode(span));
+		[...el.querySelectorAll(OWN)].some((span) => range.intersectsNode(span));
 	return els.some(touches) ? els : null;
 }
 

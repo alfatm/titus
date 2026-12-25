@@ -6,7 +6,9 @@
 // as in the Markdown), and only the code's text, the media addresses and the written titles are escaped. A table
 // (D-031) is a `<table>` with `<th>` for its header cells and the colour a cell shows as `data-color`; its widths
 // are not written. An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where
-// they say; without them the stored links are written as they stand, which only the clipboard wants.
+// they say; without them the stored links are written as they stand, which only the clipboard wants. An export
+// writes each equation as its MathML (D-040), one that does not parse as its source; the clipboard keeps the stored
+// span, which Titus's own paste reads back.
 
 import type { MentionPage } from '../page-ops';
 import { tocEntries } from '../toc';
@@ -15,18 +17,29 @@ import type { ExportLinks } from './export-links';
 import { relinkHtml } from './export-links';
 import type { PageTitleOf } from './markdown';
 import { htmlToText } from './sanitize';
+import { texMarkup, texOf } from '../tex';
 import type { BlockView, TableView } from './schema';
 import { cellColor } from './table';
 
 /** A stored inline HTML as the export writes it: its mentions leading where `links` says when given, without comment
- * marks, each person's chip its text. Parsed in a `<template>`, inertly, only when it holds a chip. */
+ * marks, each person's chip its text; with `links`, each equation its MathML (`texMarkup`, which the export loaded
+ * first), or its source when it does not draw. Parsed in a `<template>`, inertly, only when it holds a chip. */
 function exported(html: string, links?: ExportLinks): string {
 	const unmarked = filterMarks(links === undefined ? html : relinkHtml(html, links));
-	if (!unmarked.includes('data-person')) return unmarked;
+	const math = links !== undefined && unmarked.includes('data-tex');
+	if (!unmarked.includes('data-person') && !math) return unmarked;
 	const box = document.createElement('template');
 	box.innerHTML = unmarked;
 	for (const chip of Array.from(box.content.querySelectorAll('span[data-person]'))) {
 		chip.replaceWith(...chip.childNodes);
+	}
+	if (!math) return box.innerHTML;
+	for (const span of Array.from(box.content.querySelectorAll('span[data-tex]'))) {
+		const tex = texOf(span);
+		const made = texMarkup(tex, false);
+		const one = document.createElement('template');
+		one.innerHTML = 'mathml' in made ? made.mathml : `<span class="tex-source">${escHtml(tex)}</span>`;
+		span.replaceWith(one.content);
 	}
 	return box.innerHTML;
 }
@@ -278,7 +291,7 @@ export const EXPORT_STYLE =
 	`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}` +
 	`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
 	`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}` +
-	`img{max-width:100%;height:auto}` +
+	`img{max-width:100%;height:auto}.tex-source{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
 	COLOR_STYLE +
 	`@media print{body{max-width:none;padding:0;overflow-wrap:anywhere}pre{white-space:pre-wrap}` +
 	`article+article{break-before:page}}`;
