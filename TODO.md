@@ -118,7 +118,5 @@ removed in the commit that fixes them.
 - backend/crates/search/src/text.rs (`card_text`): a bookmark's `src` and an embed's `src` are indexed as stored, whatever their scheme; the view reads them the same, so search and the in-page search agree, but an address no reader will be shown can still be found.
 - frontend/src/lib/editor/text-marks.ts, block-mention.ts, table-clip.ts, turn-page.ts, PageEditor.svelte:1042: these read a code block's `text` by asking for `code` alone; an equation's TeX, plain too, reads as empty there until the lanes that draw equations take it up.
 - frontend/src/lib/shell/page-menu.svelte.ts (`reopenPageMenu`): the menu stands again after a look pick with the focus on its first row; a keyboard user loses the row they picked.
-- frontend/src/lib/editor/PageEditor.svelte (lock observer): a lock arriving while a comment-on-words popover or the format bar is open drops that pending UI; a comment being written over words is lost (the text typed stays).
 - frontend/src/lib/history/HistoryPanel.svelte: a lock arriving while the restore confirmation is open only refuses at its confirm (with the toast); the open dialog does not close.
-- frontend/src/lib/editor/PageEditor.svelte (`data-font`): the discussion and backlinks under the title take the page's serif or mono font with the page; offidia draws them in the app's font. Not checked against offidia.
 - frontend/src/lib/shell/PageTree.svelte: offidia's tree *Delete* asks first on a locked page; Titus trashes a locked page without asking.
