@@ -139,6 +139,7 @@ async fn every_operation_refuses_a_browser_without_a_session() -> erris::Result<
         ("/v1/api/pages/page/blocks/create", json!({"id": no_page, "blocks": []})),
         ("/v1/api/pages/trash", json!({})),
         ("/v1/api/pages/search", json!({"query": "x"})),
+        ("/v1/api/pages/tags", json!({})),
         ("/v1/api/pages/page/backlinks", json!({"id": no_page})),
         ("/v1/api/pages/blocks", json!({"refs": []})),
     ] {
@@ -705,6 +706,79 @@ async fn search_filters_cross_the_wire() -> erris::Result<()> {
         "the bare date answers",
     )?;
     be::eq!(code_of(&envelope)?.as_str(), "invalid_date", "and so is a moment not written to the millisecond")?;
+    Ok(())
+}
+
+/// Tags on the wire (D-047): `tags` and `without_tags` narrow a search, a hit carries its page's tags, the workspace's
+/// list answers each tag's name and count, and more than ten tags are refused by name.
+///
+/// Mutation this catches: a wire name wrong (`without_tags` read as absent); the filters not handed to the search; a
+/// hit's tags left out; the list answering keys in place of names; the `TooManyTags` arm of `classify` missing (the
+/// refusal would answer `internal_error`).
+#[tokio::test]
+#[ignore = "database"]
+async fn tags_cross_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-search-tags").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let mut made = Vec::new();
+    for tag in ["Work/Titus", "Home"] {
+        let (_, page) = be::ok!(call(&state, "/v1/api/pages/page/create", sign_in, json!({})).await, "a page")?;
+        let fresh = be::ok!(data_of(&page), "its data")?;
+        let id_text = be::ok!(id_of(&fresh), "its id")?;
+        let id = be::ok!(uuid::Uuid::parse_str(&id_text), "and the id is a uuid")?;
+        sqlx::query("INSERT INTO search_pages (page_id, indexed_seq) VALUES ($1, 1)").bind(id).execute(pool).await?;
+        sqlx::query("INSERT INTO page_tags (page_id, tag, name) VALUES ($1, lower($2), $2)")
+            .bind(id)
+            .bind(tag)
+            .execute(pool)
+            .await?;
+        made.push(id_text);
+    }
+
+    let (_, worn) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "", "tags": ["work"]})).await,
+        "the tag filter answers",
+    )?;
+    let data = be::ok!(data_of(&worn), "its data")?;
+    let hit = be::some!(
+        data.get("pages").and_then(Value::as_array).and_then(|rows| rows.first()),
+        "one page answers: {data}"
+    )?;
+    be::eq!(data.get("total"), Some(&json!(1)), "the page wearing a tag within `work` alone")?;
+    let page = be::some!(hit.get("page"), "the hit carries the page")?;
+    be::eq!(Some(text(page, "id")), made.first().cloned(), "and it is the work page")?;
+    be::eq!(hit.get("tags"), Some(&json!(["Work/Titus"])), "with its tags")?;
+
+    let (_, without) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "", "without_tags": ["Work"]})).await,
+        "the other filter answers",
+    )?;
+    let data = be::ok!(data_of(&without), "its data")?;
+    let ids: Vec<String> = data
+        .get("pages")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter_map(|row| row.get("page")).map(|page| text(page, "id")).collect())
+        .unwrap_or_default();
+    be::sure!(!ids.iter().any(|id| Some(id) == made.first()), "the work page is left out: {ids:?}")?;
+    be::sure!(ids.iter().any(|id| Some(id) == made.get(1)), "the home page stands: {ids:?}")?;
+
+    let (status, listed) = be::ok!(call(&state, "/v1/api/pages/tags", sign_in, json!({})).await, "the list answers")?;
+    be::eq!(status, StatusCode::OK, "the list answers 200")?;
+    let data = be::ok!(data_of(&listed), "its data")?;
+    let expected = json!([{"name": "Home", "count": 1}, {"name": "Work/Titus", "count": 1}]);
+    be::eq!(data, expected, "each tag its name and count, by key")?;
+
+    let eleven: Vec<String> = (0..11).map(|n| format!("t{n}")).collect();
+    let (_, envelope) = be::ok!(
+        call(&state, "/v1/api/pages/search", sign_in, json!({"query": "", "tags": eleven})).await,
+        "eleven tags answer",
+    )?;
+    be::eq!(code_of(&envelope)?.as_str(), "too_many_tags", "and are refused by name")?;
     Ok(())
 }
 

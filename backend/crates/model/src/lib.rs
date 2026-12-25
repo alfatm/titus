@@ -7,4 +7,5 @@ pub mod inline;
 pub mod journal;
 pub mod link;
 pub mod position;
+pub mod tag;
 pub mod title;

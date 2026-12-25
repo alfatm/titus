@@ -164,3 +164,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/BlockRefs.svelte:139: the sources of a block's links say their dates in words, untested.
 - frontend/src/lib/editor/DatePopover.svelte: the members to tick under *Whom* and the member signed in are read when the popover opens; a member who joins while it stays open is not offered until it opens again.
 - frontend/src/lib/shell/InboxButton.svelte: a reminder's toast is said in every open tab of the member, each tab on its own.
+- backend/crates/search/src/tags.rs: the workspace's list of tags stops at 2000 by key, and nothing tells the caller that more were cut; no test pins the cut.
+- backend/crates/model/src/tag.rs: cleaning a name twice may differ from cleaning it once (`# #a` cleans to `#a`, then to `a`), as offidia's `tagClean` does; a stored `#a` is a tag that a search for `#a` cleans to `a` and misses.

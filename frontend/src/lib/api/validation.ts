@@ -31,7 +31,7 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_locked', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_locked', 'version_name_too_long', 'query_too_long', 'too_many_tags', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -291,6 +291,10 @@ export const PageSearchInputSchema = z.object({
   sort: PageSearchSortSchema.nullish(),
   /** Run the sort the other way: oldest first, or the title Z to A (untitled pages still last); absent or false means the sort's own way. `relevance` ignores it. */
   reverse: z.boolean().nullish(),
+  /** Only pages wearing every one of these tags, itself or one within it (`a/b` within `a`); at most ten. A name is cleaned as a tag's is, and one that cleans to nothing is ignored; names differing only in case are one tag. Absent or empty means any. */
+  tags: z.array(z.string()).nullish(),
+  /** Only pages wearing none of these tags, nor one within any of them; at most ten, read as `tags` is. Absent or empty means any. */
+  without_tags: z.array(z.string()).nullish(),
 })
 
 /** How to move a page. */

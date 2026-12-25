@@ -12,12 +12,14 @@
 //! transaction after the mark is written, whose row lock makes two writers of one page wait for each other: each
 //! compares against what the one before it left, so a name that came or went is told by exactly one of them.
 //!
+//! The page's tags (D-047) are read from the same document and replace the old ones in the same transaction.
+//!
 //! The to-dos and the reminders of the dates in the text (D-045) are read and written the same way. Whether a reminder
 //! is still to be told (`pending`) is the one thing a reindex does not derive: a reminder the page already had keeps it
 //! as it stood, and one new to the page is pending unless its moment was more than [`LATE_GRACE_MS`] gone at the page's
 //! last edit, the edit that brought it: a copy, a paste or an old version brought back tells nobody of a moment past.
 
-use crate::{dates, links, people, text};
+use crate::{dates, links, people, tags, text};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use model::journal::Journal;
@@ -93,6 +95,8 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
     let named: BTreeSet<(String, Uuid)> =
         people::people(&doc).into_iter().map(|(block, member)| (block, member.0)).collect();
     let (named_blocks, named_members): (Vec<String>, Vec<Uuid>) = named.iter().cloned().unzip();
+    let (tag_keys, tag_names): (Vec<String>, Vec<String>) =
+        tags::tags(&doc).into_iter().map(|tag| (tag.key, tag.name)).unzip();
     let mut tx = pool.begin().await?;
     sqlx::query(UPSERT_MARK)
         .bind(page.0)
@@ -136,6 +140,8 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         .bind(&reminded.pending)
         .execute(&mut *tx)
         .await?;
+    sqlx::query(DELETE_TAGS).bind(page.0).execute(&mut *tx).await?;
+    sqlx::query(INSERT_TAGS).bind(page.0).bind(tag_keys).bind(tag_names).execute(&mut *tx).await?;
     tx.commit().await?;
     let before: BTreeSet<(String, Uuid)> = before.into_iter().collect();
     let mut changed: BTreeSet<Uuid> = before.symmetric_difference(&named).map(|(_block, member)| *member).collect();
@@ -323,6 +329,15 @@ const INSERT_REMINDERS: &str = "
     SELECT $1, u.block, u.member, to_timestamp(u.at_ms / 1000.0), u.date, u.pending
     FROM unnest($2::text[], $3::uuid[], $4::bigint[], $5::text[], $6::boolean[])
         AS u(block, member, at_ms, date, pending)
+";
+
+/// The page's old tags: they hang on the mark, not on a block, so they go by themselves.
+const DELETE_TAGS: &str = "DELETE FROM page_tags WHERE page_id = $1";
+
+/// Every tag the page wears at once: two parallel arrays, one per tag, the keys already distinct.
+const INSERT_TAGS: &str = "
+    INSERT INTO page_tags (page_id, tag, name)
+    SELECT $1, u.tag, u.name FROM unnest($2::text[], $3::text[]) AS u(tag, name)
 ";
 
 /// The pages the index has not caught up with: a `pages` row (a journal-only page is nothing to search),

@@ -190,10 +190,10 @@ query, and keeping a copy of it current must never cost an edit.
 
 | What | In Titus |
 |---|---|
-| Matching | the query is split into words; a page matches when every word appears inside its title or inside one of its blocks; case does not matter, `ё` reads as `е`, in any language |
+| Matching | the query is split into words; a page matches when every word appears inside its title, inside one of its blocks or inside the name of a tag it wears (D-047), a tag counting as text; case does not matter, `ё` reads as `е`, in any language |
 | Order | the title equal to the query first, then starting with it, containing it, holding every word, holding some; a match in the text adds a little; among equals the most recently edited first |
 | Marks | the words found are marked in the title and in each snippet |
-| Filters | titles only; under a page; created by any of several members; a window of the last edit or of the creation, from one moment up to another (the dialog turns the member's days into moments) |
+| Filters | titles only; under a page; created by any of several members; a window of the last edit or of the creation, from one moment up to another (the dialog turns the member's days into moments); tags worn and tags not worn, each with the tags within it, up to ten of each (D-047) |
 | Sort | best match (the order above), last edited, created — newest first, or oldest first when reversed — or title A to Z by character code (Z to A reversed), `ё` as `е`, untitled last either way |
 | Titles | read from the tree's copy (D-014): found the moment the edit that typed them is stored |
 | Text | an index the server rebuilds page by page from the journal: a few seconds after typing pauses, at most about thirty seconds while it goes on |
@@ -203,7 +203,7 @@ query, and keeping a copy of it current must never cost an edit.
 | Limits | at most 200 characters and 10 words; at most 50 pages per answer, with how many matched in all; up to three blocks per page, each with its snippet |
 | An empty query | lists every page the filters admit, the most recently edited first, as offidia lists every page; the dialog puts Recent above them |
 | Rebuilding | the index is derived and may be thrown away; the server catches up on its own, and `titus-server search rebuild` re-reads every page at once |
-| Also kept | read from the same text, at the same moment: each to-do's tick and its first date, and the reminders of the dates in the text (D-045) |
+| Also kept | read from the same text, at the same moment: each to-do's tick and its first date, and the reminders of the dates in the text (D-045), and the page's tags (D-047) |
 
 **Why:** offidia's substring search is the behaviour of the dialog being ported; it needs no language setting for
 text that mixes English and Russian and finds a word half typed, and a trigram index keeps it fast. Text indexed
@@ -736,3 +736,37 @@ written into the index alone (the page would not hold it, and the next read of t
 list tick a locked page (the lock is against accidents, and a list click is the easiest one); a ticked row leaving the
 list at once, as offidia's does (a wrong click would send the to-do out of sight); offidia's grouping by page (a day
 answers "what now", and the page stands on every row).
+
+## D-047. A page's tags are the page's own words (2026-12-25)
+
+**Problem:** members mark pages with words of their choosing (a project, a state) and want every page that wears one,
+as offidia's tags give them. offidia keeps a page's tags as a list on the page and builds the workspace's list by
+scanning every page it holds; Titus keeps one document per page on the server, and two members may tag one page at once.
+
+**Decision:** Derived (the editor behaves as offidia's).
+
+| What | Rule |
+|---|---|
+| Stored | one entry of the page's own fields a tag (D-039): `tag:<key>` holding the name |
+| Name | offidia's: control characters and runs of blanks become one space, trimmed; leading `#`s go; at most 60 characters; `/` splits levels, the blanks around it and empty levels go; empty: no tag |
+| One tag | two names differing only in case: the key is the name in lower case, by Unicode's full mapping |
+| Read | the key is computed again from the name stored; a value that is no string, or whose name cleans to nothing, is no tag; of two entries giving one key, the first stored stands |
+| Many | at most 50 a page, the first 50 by key; shown by key |
+| Within | `a/b` stands within `a`; `ab` does not |
+| Search | `tags`: the page wears every one, itself or one within it; `withoutTags`: none of them, nor one within; at most ten of each, more refused as `too_many_tags`; a word of the query found in a tag's name finds the page as a word of its text does, and names no block |
+| The workspace's tags | every tag a standing page wears, by key, in the form most pages wear it (the first by character code among equals), with how many wear that very tag; at most 2000 |
+| Fresh | as the search index last read the pages, a few seconds behind the typing (D-018) |
+| A copy, a version, a restore, the trash | carry the tags, as every field of the page |
+
+**Why:** the page's own fields are where its look already lives (D-039), so a copy, a version, a restore and the trash
+carry the tags with nothing written for them, and a tag goes into history and undo as any edit does. One entry a tag
+because the map merges entry by entry: two members tagging at once each write their own key, both kept. No list of
+tags is kept apart: a tag is there while a page wears it, read from the search index that already reads every page
+behind the edits, so there is nothing to rename, delete or keep in step. The cost: the list and the filters are a few
+seconds behind the typing; a tag exists only while some page wears it; renaming a tag everywhere means editing every
+page that wears it; lower case is Unicode's, not a language's (a Turkish `I` lowers as an English one).
+
+**Rejected:** a table of tags with ids that pages point at (a second store to keep in step through copies, versions,
+restores and two members editing at once, and a tag that outlives its last page); the tags as one list value in the
+page's fields, as offidia stores them (of two members tagging at once, one loses their tag); a key kept in the case it
+was typed (`Work` and `work` two tags).

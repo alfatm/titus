@@ -69,11 +69,17 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/trash")
         @throws(codes: [])
 
-    "Pages whose title or text holds every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit."
+    "Pages whose title, text or tags hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name counts as found in the text. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit."
     search(input: PageSearchInput!): PageSearchResult!
         @query
         @rpc(path: "/api/pages/search")
-        @throws(codes: ["not_found", "query_too_long", "limit_out_of_range", "invalid_date"])
+        @throws(codes: ["not_found", "query_too_long", "limit_out_of_range", "invalid_date", "too_many_tags"])
+
+    "Every tag worn by a page that stands — neither in the trash nor under a page there — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet."
+    tags: [PageTag!]!
+        @query
+        @rpc(path: "/api/pages/tags")
+        @throws(codes: [])
 
     "Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in."
     backlinks(input: PageBacklinksInput!): PageBacklinks!
@@ -161,6 +167,18 @@ type PageHit {
 
     "The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. The moment the `edited` sort and window read."
     editedAt: String!
+
+    "The tags the page wears, by key, as the search index last read them (D-047)."
+    tags: [String!]!
+}
+
+"""A tag of the workspace."""
+type PageTag {
+    "The name most pages wearing the tag write it in; among names worn as often, the first by character code. Two names differing only in case are one tag."
+    name: String!
+
+    "How many pages that stand wear this very tag; one wearing only a tag within it (`a/b` within `a`) is not counted."
+    count: Int!
 }
 
 """A block a search found words in."""
@@ -421,6 +439,12 @@ input PageSearchInput {
 
     "Run the sort the other way: oldest first, or the title Z to A (untitled pages still last); absent or false means the sort's own way. `relevance` ignores it."
     reverse: Boolean
+
+    "Only pages wearing every one of these tags, itself or one within it (`a/b` within `a`); at most ten. A name is cleaned as a tag's is, and one that cleans to nothing is ignored; names differing only in case are one tag. Absent or empty means any."
+    tags: [String!]
+
+    "Only pages wearing none of these tags, nor one within any of them; at most ten, read as `tags` is. Absent or empty means any."
+    withoutTags: [String!]
 }
 
 "Which page's backlinks to read."

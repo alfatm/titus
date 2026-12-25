@@ -1,8 +1,8 @@
-//! The search itself: a query's words, the two SQL reads that score the pages and gather their best
-//! blocks, and the answer assembled from them. Matching is offidia's — every word somewhere in the page,
+//! The search itself: a query's words, the SQL reads that score the pages and gather their best
+//! blocks and their tags, and the answer assembled from them. Matching is offidia's — every word somewhere in the page,
 //! a case-insensitive substring found inside other words — and so is the score; among equal scores the
 //! most recently edited page leads, as Notion's and Outline's ranking breaks a tie by recency. Titles
-//! come from the tree's own copy (`pages.title`, always current), block text from the index.
+//! come from the tree's own copy (`pages.title`, always current), block text and tags from the index.
 
 use crate::snippet;
 use erris::prelude::*;
@@ -19,6 +19,8 @@ pub const QUERY_MAX_WORDS: usize = 10;
 pub const LIMIT_MAX: i64 = 50;
 /// Blocks a found page may carry at most.
 pub const BLOCKS_PER_PAGE: i64 = 3;
+/// Tags a search may ask a page to wear, and as many it may ask a page not to wear, at most.
+pub const TAGS_ASKED_MAX: usize = 10;
 
 /// Why a search refused.
 #[derive(Debug, thiserror::Error)]
@@ -27,6 +29,8 @@ pub enum Error {
     QueryTooLong,
     #[error("a search answers 1 to {LIMIT_MAX} pages, not {0}")]
     LimitOutOfRange(i64),
+    #[error("a search names at most {TAGS_ASKED_MAX} tags to wear and {TAGS_ASKED_MAX} not to wear")]
+    TooManyTags,
 }
 
 /// Which moment of a page a date window reads.
@@ -85,6 +89,11 @@ pub struct Ask<'a> {
     /// The order the other way round: the earliest first, or the title Z to A (untitled still last).
     /// `Order::Relevance` ignores it.
     pub reverse: bool,
+    /// Only pages wearing every one of these tags, itself or one within it (D-047); a name that cleans to nothing is
+    /// ignored, and names of one key count once.
+    pub tags: Vec<String>,
+    /// Only pages wearing none of these tags, nor one within any of them; read as [`Ask::tags`] is.
+    pub without_tags: Vec<String>,
 }
 
 /// What was found.
@@ -103,6 +112,8 @@ pub struct PageFound {
     /// The page's last edit as the index last read it, its creation when it has none, in epoch milliseconds:
     /// the moment the `edited` sort and window read.
     pub edited_at_ms: i64,
+    /// The tags the page wears, by key: their names.
+    pub tags: Vec<String>,
 }
 
 /// One block of a found page that holds a word: where to jump, and the text around the first hit.
@@ -139,6 +150,25 @@ pub fn words(query: &str) -> erris::Result<Vec<String>> {
     Ok(kept)
 }
 
+/// The keys of the tags a search names (D-047): each name through [`model::tag::key`], those that clean to nothing
+/// dropped, a key equal to an earlier one's dropped. More than [`TAGS_ASKED_MAX`] keys left is [`Error::TooManyTags`]
+/// (inside the report).
+pub fn tag_keys(names: &[String]) -> erris::Result<Vec<String>> {
+    let mut keys: Vec<String> = Vec::new();
+    for name in names {
+        let key = model::tag::key(name);
+        let fresh = !key.is_empty() && !keys.contains(&key);
+        if fresh {
+            keys.push(key);
+        }
+    }
+    let too_many = keys.len() > TAGS_ASKED_MAX;
+    if too_many {
+        return Err(Error::TooManyTags.into());
+    }
+    Ok(keys)
+}
+
 /// `text` with `\`, `%` and `_` escaped by a backslash, for `LIKE`.
 pub fn like_escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
@@ -159,6 +189,8 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
         return Err(Error::LimitOutOfRange(limit).into());
     }
     let words = words(ask.query)?;
+    let tags = tag_keys(&ask.tags)?;
+    let without_tags = tag_keys(&ask.without_tags)?;
     if let Some(under) = ask.under {
         // The id must name a page — an unknown one answers `pages::Error::NotFound`; the walk itself
         // takes the subtree from the id, not from this row.
@@ -183,6 +215,8 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
         .bind(ask.until_ms)
         .bind(order)
         .bind(ask.reverse)
+        .bind(&tags)
+        .bind(&without_tags)
         .fetch_all(pool)
         .await?;
     let empty_found = || Found { pages: Vec::new(), total: 0 };
@@ -200,6 +234,11 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
     };
     let found_ids: Vec<PageId> = ids.iter().map(|id| PageId(*id)).collect();
     let standing = pages::by_ids(pool, &found_ids).await?;
+    let tag_rows: Vec<(Uuid, String)> = sqlx::query_as(TAGS).bind(&ids).fetch_all(pool).await?;
+    let mut worn: HashMap<Uuid, Vec<String>> = HashMap::new();
+    for (page_id, name) in tag_rows {
+        worn.entry(page_id).or_default().push(name);
+    }
     let mut by_id: HashMap<Uuid, pages::Page> = standing.into_iter().map(|page| (page.id.0, page)).collect();
     let folded_words: Vec<String> = words.iter().map(|word| snippet::fold(word)).collect();
     let mut best: HashMap<Uuid, Vec<BlockFound>> = HashMap::new();
@@ -214,7 +253,8 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
         let Some(page) = standing else { continue };
         let title_parts = snippet::mark(&page.title, &folded_words);
         let blocks = best.remove(id).unwrap_or_default();
-        pages.push(PageFound { page, title_parts, blocks, edited_at_ms: *edited });
+        let tags = worn.remove(id).unwrap_or_default();
+        pages.push(PageFound { page, title_parts, blocks, edited_at_ms: *edited, tags });
     }
     Ok(Found { pages, total })
 }
@@ -226,13 +266,16 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
 /// list. Among what it answers: the page's edited moment in epoch ms. With no word every page the
 /// filters admit matches, at score 0, and the order asked stands. The `created`, `edited` and `title`
 /// orders run the other way round — earliest first, title Z to A, untitled still last — when `$12`
-/// asks the direction.
+/// asks the direction. A word found in the name of a tag the page wears counts as one found in its text
+/// (D-047). A tag asked is worn when the page wears it or one within it: `a/b` within `a`, read as a
+/// range of keys (`/` and `0` are neighbours byte by byte), so the tag index serves both.
 const PAGES: &str = "
     -- PAGES: $1 text[] LIKE patterns (empty: no word), $2 the words joined by one space, $3 the same LIKE-escaped,
     -- $4 titles only, $5 the page to search under or NULL, $6 how many pages, $7 uuid[] creators (empty: anyone),
     -- $8 the window reads the creation (else the last edit), $9 the window's first epoch ms or NULL, $10 the epoch ms
     -- it ends before or NULL, $11 the order: 'relevance' | 'edited' | 'created' | 'title', $12 the order the other
-    -- way round.
+    -- way round, $13 text[] tag keys the page must wear, itself or one within (empty: none asked), $14 text[] tag
+    -- keys it must wear none of, nor one within.
     WITH RECURSIVE visible AS (
         SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
         UNION ALL
@@ -262,15 +305,32 @@ const PAGES: &str = "
                OR (CASE WHEN $8::boolean THEN d.created ELSE d.edited END) >= to_timestamp($9::bigint / 1000.0))
           AND ($10::bigint IS NULL
                OR (CASE WHEN $8::boolean THEN d.created ELSE d.edited END) < to_timestamp($10::bigint / 1000.0))
+          AND NOT EXISTS (
+              SELECT 1 FROM unnest($13::text[]) AS w(k)
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM page_tags pt
+                  WHERE pt.page_id = d.id
+                    AND (pt.tag = w.k COLLATE \"C\"
+                         OR (pt.tag >= w.k || '/' COLLATE \"C\" AND pt.tag < w.k || '0' COLLATE \"C\"))
+              )
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM page_tags pt JOIN unnest($14::text[]) AS w(k)
+                  ON pt.tag = w.k COLLATE \"C\"
+                  OR (pt.tag >= w.k || '/' COLLATE \"C\" AND pt.tag < w.k || '0' COLLATE \"C\")
+              WHERE pt.page_id = d.id
+          )
     ),
     title_terms AS (
         SELECT c.id, t.ord FROM candidates c JOIN pats t ON c.ftitle LIKE t.pat
     ),
     block_terms AS (
-        SELECT DISTINCT b.page_id AS id, t.ord
+        SELECT b.page_id AS id, t.ord
         FROM pats t
         JOIN LATERAL (SELECT page_id FROM search_blocks WHERE folded LIKE t.pat) b ON true
         WHERE NOT $4
+        UNION
+        SELECT pt.page_id, t.ord FROM pats t JOIN page_tags pt ON search_fold(pt.name) LIKE t.pat WHERE NOT $4
     ),
     page_terms AS (
         SELECT id, ord FROM title_terms
@@ -331,3 +391,6 @@ const BLOCKS: &str = "
     )
     SELECT page_id, block_id, body FROM ranked WHERE place <= $3 ORDER BY page_id, place
 ";
+
+/// The tags of the pages just found, `$1 uuid[]`: their names, each page's by key.
+const TAGS: &str = "SELECT page_id, name FROM page_tags WHERE page_id = ANY ($1::uuid[]) ORDER BY page_id, tag";
