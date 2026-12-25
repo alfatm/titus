@@ -322,8 +322,9 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 
 /**
  * Ctrl+Enter (offidia :68-72): a to-do checks off and on — one step, the caret kept at its offset; a
- * toggle (or a heading carrying `toggle`) opens and closes — one step, the caret to the **end** of
- * its text (offidia's `toggleOpen`, view-page.js:281). In code it leaves the code, the way
+ * toggle (or a heading carrying `toggle`) opens and closes — one step, the caret kept where it is too: it
+ * stands in the toggle's own text, which the fold never hides (offidia's `toggleOpen`, view-page.js:281,
+ * moves it to the text's end; a visible caret moved surprises). In code it leaves the code, the way
  * Shift+Enter does. Any other text block answers exactly what Enter answers, Shift included.
  */
 function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
@@ -344,9 +345,7 @@ function onCtrlEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	}
 	if (isToggle(v)) {
 		event.preventDefault();
-		// offidia's `toggleOpen` (view-page.js:281): after the fold flips the caret goes to the
-		// **end** of the toggle's text, not to its old offset.
-		structural(ctx, () => model.set(id, { open: v.open !== true }), id, 'end');
+		structural(ctx, () => model.set(id, { open: v.open !== true }), id, anchorOffset(ctx));
 		return true;
 	}
 	return onEnter(ctx, event, v);
@@ -494,8 +493,11 @@ function onEnter(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	if (event.shiftKey) return false; // the browser's line break stands; the ZWSP trick is not ported
 	event.preventDefault();
 	const text = el.textContent ?? '';
-	// offidia :142-145 — Enter in an empty list item outdents it; at the left margin it becomes a `p`.
-	if (LIST_TYPES.has(v.type) && text.trim() === '') {
+	// offidia :142-145 — Enter in an empty list item outdents it; at the left margin it becomes a `p`. A row
+	// holding a line break is not empty (offidia's "no `<br>`" guard): it splits as a row with text does. The
+	// break stands as a `\n` (Chrome under `pre-wrap`) or as a `<br>` beside the lone one an emptied row keeps.
+	const broken = text.includes('\n') || el.querySelectorAll('br').length > 1;
+	if (LIST_TYPES.has(v.type) && text.trim() === '' && !broken) {
 		if (model.canShift(id, -1)) structural(ctx, () => model.shiftIndent(id, -1), id, 0);
 		else structural(ctx, () => model.convert(id, 'p'), id, 0);
 		return true;

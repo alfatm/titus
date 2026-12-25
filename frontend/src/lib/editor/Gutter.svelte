@@ -24,6 +24,7 @@
 	import { blockMenuEntries } from './block-menu';
 	import { dropTarget, rowAtY } from './gutter';
 	import type { DropRow, RowBox } from './gutter';
+	import { overDropArea } from './media/drop';
 	import type { PageModel } from './model/page';
 	import { htmlToText } from './model/sanitize';
 	import type { PageUndo, Restore } from './model/undo';
@@ -76,11 +77,12 @@
 			clearBody();
 			return false;
 		}
-		const rect = box.getBoundingClientRect();
-		if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) {
+		const page = area;
+		if (page === null || !overDropArea(page, box, x, y)) {
 			clearBody();
 			return false;
 		}
+		const rect = box.getBoundingClientRect();
 		const order = model.blocks();
 		const own = order.find((one) => one.type === 'page' && one.page === id);
 		const moving = new Set(own === undefined ? [] : members(model, [own.id]));

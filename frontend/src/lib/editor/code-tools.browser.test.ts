@@ -89,8 +89,20 @@ describe('the code block’s copy and wrap tools', () => {
 		await user.click(tools(ed)[0]);
 		expect(writeText).toHaveBeenCalledWith(CODE_TEXT);
 		const copy = tools(ed)[0];
-		expect(copy.textContent?.trim()).toBe(m.code_copied());
+		await expect.poll(() => copy.textContent?.trim()).toBe(m.code_copied());
 		expect(copy.classList.contains('done')).toBe(true);
+	});
+
+	it('a copy the browser refuses leaves the button at Copy', async () => {
+		// Mutation caught: the label turned to *Copied ✓* at the press, whatever the copy's outcome.
+		const ed = codePage();
+		await tick();
+		vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('refused'));
+		const execCommand = vi.spyOn(document, 'execCommand').mockReturnValue(false);
+		await userEvent.setup().click(tools(ed)[0]);
+		await expect.poll(() => execCommand.mock.calls.length).toBe(1);
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(tools(ed)[0].textContent?.trim()).toBe(m.code_copy());
 	});
 
 	it('Wrap sets the flag as ONE undo step, and a second click clears it', async () => {
