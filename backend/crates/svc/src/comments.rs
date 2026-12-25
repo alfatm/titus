@@ -34,7 +34,7 @@ use generated_api::generated::{
     error_and_message,
     success,
 };
-use model::comment::comment_body;
+use model::comment::{comment_body, mentions_of};
 use model::id::{CommentId, PageId, ThreadId, UserId};
 use model::link::is_block_id;
 use pages::Standing;
@@ -204,6 +204,9 @@ impl Comments {
         if blank {
             return Err(invalid("a comment on selected text needs some text")).narrow();
         }
+        // Whom the stored comment may have told: its author and the members its text names, as `people_of` reads a
+        // thread back. Known before the write, so a thread that cannot be read back still has them told.
+        let told = together(vec![ctx.member.id], mentions_of(&body));
         let thread = ThreadId::generate();
         let comment = collab::TextComment {
             thread,
@@ -230,9 +233,10 @@ impl Comments {
                 return Err(error_and_message(ErrorCode::comment_invalid, message)).narrow();
             }
         }
-        // The room told everyone on the page as it stored the thread; another member may have moved its block since.
+        // The entries stand with the thread: their members are told before it is read back, which may fail. The room
+        // told everyone on the page as it stored the thread; another member may have moved its block since.
+        self.rooms.inbox_changed(&told);
         let thread = answered(pages::comments::thread(&self.pool, thread).await)?;
-        self.rooms.inbox_changed(&people_of(&thread));
         Ok(success(answered(to_wire(thread))?))
     }
 }

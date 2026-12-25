@@ -355,6 +355,9 @@ fn a_table_copies_its_live_rows_and_columns() -> erris::Result<()> {
         r2.insert(txn, "cells", MapPrelim::default());
     });
 
+    // The early count holds the live cell, and neither the cell under the deleted column nor the deleted row.
+    // Catches: a table's cells left out of the count the copy is refused by before it is built.
+    be::eq!(fresh_block_ids(&state)?.text_bytes, cell.len(), "the early count reads the table's live cells")?;
     let blocks = own_ids(&state)?;
     let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
     let update = be::some!(copied.update, "the copy writes an update")?;
@@ -585,7 +588,7 @@ fn fresh_block_ids_names_every_live_block_once() -> erris::Result<()> {
 }
 
 /// A copy carries no comment (D-035): the marks go from a paragraph's text and from a cell's, their words and a
-/// mention inside one kept and the mention re-pointed at the copy; the size counted ahead is the text without them.
+/// mention inside one kept and the mention re-pointed at the copy; the size counted ahead is the texts without them.
 ///
 /// Catches: the cells forgotten; the marks copied; the marks counted in `text_bytes` (a set near the limit refused
 /// for bytes the copy does not hold).
@@ -620,7 +623,8 @@ fn a_copy_carries_no_comment() -> erris::Result<()> {
 
     let fresh = fresh_block_ids(&state)?;
     let stripped = format!("ab {}", mention(a));
-    be::eq!(fresh.text_bytes, stripped.len(), "the size counted ahead is the text without its marks")?;
+    let counted = stripped.len().saturating_add("c".len());
+    be::eq!(fresh.text_bytes, counted, "the size counted ahead is the texts without their marks, the cell's too")?;
     let blocks = own_ids(&state)?;
     let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
     let update = be::some!(copied.update, "the copy writes an update")?;

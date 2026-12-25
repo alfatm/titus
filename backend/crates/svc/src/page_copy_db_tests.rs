@@ -361,6 +361,46 @@ async fn a_page_whose_history_cannot_be_read_leaves_no_copy() -> erris::Result<(
     Ok(())
 }
 
+/// A set whose texts pass the byte limit in a table's cells is refused as it is read, before a page read after it:
+/// here the page under it cannot be read at all, so a refusal that waited for every original would answer that fault.
+///
+/// Mutation this catches: a table's cells left out of the running count (the refusal comes only after every original
+/// is read, and the broken page answers first); the count checked after the loop instead of inside it.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_copy_past_the_limit_in_table_cells_is_refused_before_the_rest_is_read() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let (ann_id, ann) = signed_in(pool, "early-ann").await?;
+    let a = create(&state, &ann, None, None).await?;
+    let b = create(&state, &ann, Some(&a), None).await?;
+    let long = "x".repeat(300);
+    let cells = json!([{"html": long}, {"html": long}]);
+    let table = json!({
+        "type": "table",
+        "indent": 0,
+        "html": "",
+        "table": {"cols": [{}, {}], "rows": [{"cells": cells}, {"cells": cells}]},
+    });
+    write(&state, &ann, &a, "", json!([table])).await?;
+    let b_page = page_id(&b)?;
+    sqlx::query("INSERT INTO page_heads (page_id, last_seq) VALUES ($1, 1)").bind(b_page.0).execute(pool).await?;
+    sqlx::query("INSERT INTO edits (page_id, seq, author_id, at, payload) VALUES ($1, 1, $2, now(), '\\xff00')")
+        .bind(b_page.0)
+        .bind(ann_id.0)
+        .execute(pool)
+        .await?;
+
+    let before = counts(pool).await?;
+    let limits = CopyLimits { pages: 200, bytes: 1000 };
+    let copied = copy_page_within(pool, state.rooms.journal().as_ref(), ann_id, page_id(&a)?, None, limits).await;
+    let report = be::err!(copied, "four cells of 300 bytes pass a limit of 1000")?;
+    be::sure!(report.unwrap_ref::<CopyTooLarge>().is_some(), "refused by size, before the broken page: {report:?}")?;
+    be::eq!(counts(pool).await?, before, "nothing written")?;
+    Ok(())
+}
+
 /// A failure inside the write transaction, after the copies' rows are placed and the first copy's edit is
 /// appended, leaves no copy: no row, no head, no edit.
 ///

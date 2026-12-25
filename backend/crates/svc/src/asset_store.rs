@@ -96,9 +96,9 @@ pub async fn keep<S: journal::ObjectStore>(
     pages::assets::record(pool, &row, member).await
 }
 
-/// Asset `id`'s row and bytes; `None` when no row names it. A row whose object the store does not have is an
-/// `Err` naming the id — a fault the operator must see, never a calm `None` the download would answer as
-/// "no such asset".
+/// Asset `id`'s row and bytes; `None` when no row names it. A row whose object the store does not have, or whose
+/// object's length is not the row's `size`, is an `Err` naming the id — a fault the operator must see, never a calm
+/// `None` the download would answer as "no such asset", nor a damaged file served as whole.
 pub async fn read<S: journal::ObjectStore>(
     pool: &PgPool,
     store: &S,
@@ -112,5 +112,11 @@ pub async fn read<S: journal::ObjectStore>(
     let Some(bytes) = bytes else {
         return Err(erris::report!("the store holds no object for asset {id}, but a row names it"));
     };
+    // Write-once and content-addressed: an object of another length than its row is damage, not a newer file.
+    let found = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+    if found != row.size {
+        let expected = row.size;
+        return Err(erris::report!("the store holds {found} bytes for asset {id}, but its row says {expected}"));
+    }
     Ok(Some((row, bytes)))
 }
