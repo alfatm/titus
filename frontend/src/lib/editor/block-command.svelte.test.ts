@@ -104,4 +104,21 @@ describe('the block command', () => {
 		expect(titles([file])).toEqual(['Turn into', 'Actions', 'File', 'Text color', 'Background color']);
 		expect(titles([ids[0], file])).not.toContain('File');
 	});
+
+	it('Comment is found by its words among the Actions', () => {
+		// Mutation caught: the words missing.
+		const { ctx, ids } = page();
+		const nav: EditorNav = { ...ctx.nav, comments: { writable: () => true, open: () => {} } };
+		const sections = blockCommandSections({ ...ctx, nav }, [ids[0]], 'P', null);
+		expect(sections[1]?.rows.map((row) => row.item.label)).toEqual([
+			'Delete',
+			'Duplicate',
+			'Move up',
+			'Move down',
+			'Comment',
+			'Copy link to block'
+		]);
+		expect(firstLabel(slashMenu('комм', sections))).toBe('Comment');
+		expect(firstLabel(slashMenu('comment', sections))).toBe('Comment');
+	});
 });

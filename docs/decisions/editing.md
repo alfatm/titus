@@ -334,9 +334,9 @@ place go against what Notion and Outline do: `+` on an empty line adds another l
 **Decision:** Derived (the editor behaves as offidia's). One floating `+`/`⋮⋮` stands beside the row under the
 pointer. `+` adds a block below the row's subtree (Alt: above) and opens the slash menu in it; closed without a
 pick, the menu takes its `/` back. `⋮⋮` clicked opens the block menu: Delete, Duplicate, Move up, Move down,
-Color, Copy link to block, Move to, Turn into page, then the *Turn into* list with the toggle headings. *Move to*
-writes the block and what is nested under it at the end of the page picked (D-022). *Turn into page* makes a
-sub-page named by the block's text, writes what was nested under it there (D-022), and leaves a page block in
+Color, Comment, Copy link to block, Move to, Turn into page, then the *Turn into* list with the toggle headings.
+*Move to* writes the block and what is nested under it at the end of the page picked (D-022). *Turn into page*
+makes a sub-page named by the block's text, writes what was nested under it there (D-022), and leaves a page block in
 its place. Pressed and moved, it drags the
 block with what is nested under it between the rows; the distance dragged sideways sets its depth, as offidia's
 does, and Escape cancels. Ctrl+/ opens the same actions
@@ -350,7 +350,7 @@ Except:
   step, so the reveal never surprises with an undo the member cannot take back whole, and with reduced motion
   there is no flash, so the link never animates against the member's wish.
 
-Comment, and the image, code and button rows, come with their own lanes.
+*Comment* is offered where comments can be written (D-035).
 
 **Why:** a `+` that adds a second empty line under an empty one leaves a line to delete. The cost: `+` does two
 things depending on the line.

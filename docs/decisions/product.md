@@ -418,6 +418,10 @@ document, as personal notes without an author, and deletes a thread with its blo
 | What | Behaviour |
 |---|---|
 | A thread | stands on a block, or on the page as a whole; one level of replies |
+| Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block |
+| How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected |
+| Resolved threads | behind *Show resolved* in the same place, where they can be reopened |
+| A comment that could not be sent | stays in its field, which says so |
 | Who | any member starts a thread, replies, resolves and reopens; only its author changes or deletes a comment |
 | A reply to a resolved thread | reopens it |
 | Live | everyone with the page open sees a change at once |

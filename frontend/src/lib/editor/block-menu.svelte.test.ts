@@ -13,6 +13,7 @@ import type { ActionCtx } from './block-actions';
 import { actionRows, blockMenuEntries, currentKind, turnRows } from './block-menu';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
+import type { Restore } from './model/undo';
 import type { EditorNav } from './nav';
 import { slashMenu } from './slash';
 
@@ -159,6 +160,37 @@ describe('the menu', () => {
 		expect(single[single.indexOf('Turn into') - 1]).toBe('Replace');
 		expect(shown(blockMenuEntries(ctx, [one, two], 'P', null))).not.toContain('Image');
 		expect(shown(blockMenuEntries(ctx, ids, 'P', null))).not.toContain('Image');
+	});
+
+	it('Comment stands after Color where comments can be written, and nowhere else', () => {
+		// Mutations caught: the row always shown; the wrong block or no `before`.
+		const { ctx, ids } = page();
+		let writable = true;
+		const opened: Array<[string, Restore]> = [];
+		const nav: EditorNav = {
+			...ctx.nav,
+			comments: { writable: () => writable, open: (id, before) => opened.push([id, before]) }
+		};
+		const withComments: ActionCtx = { ...ctx, nav };
+		const before: Restore = { selection: [ids[1], ids[3]] };
+		const entries = blockMenuEntries(withComments, [ids[1], ids[3]], 'P', before);
+		expect(shown(entries).slice(0, 7)).toEqual([
+			'Delete',
+			'Duplicate',
+			'Move up',
+			'Move down',
+			'Color',
+			'Comment',
+			'Copy link to block'
+		]);
+		const row = rowOf(entries, 'Comment');
+		expect(row.hint).toBe('Ctrl+Shift+M');
+		row.action?.();
+		expect(opened).toEqual([[ids[1], before]]);
+
+		writable = false;
+		expect(shown(blockMenuEntries(withComments, [ids[1]], 'P', null))).not.toContain('Comment');
+		expect(shown(blockMenuEntries(ctx, [ids[1]], 'P', null))).not.toContain('Comment');
 	});
 });
 

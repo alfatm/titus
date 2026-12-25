@@ -96,6 +96,15 @@ describe('shortcut help', () => {
 		expect(text).toContain(m.shortcuts_new_window());
 	});
 
+	it('lists the comment key', async () => {
+		// Mutation caught: the row left out.
+		pressHelp();
+		await expect.poll(() => dialog() !== null).toBe(true);
+		const row = [...(dialog()?.querySelectorAll('tr') ?? [])].find((one) => one.textContent?.includes(m.shortcuts_comment()));
+		expect(row).toBeDefined();
+		expect([...(row?.querySelectorAll('kbd') ?? [])].map((item) => item.textContent)).toEqual([shortcutLabel('Ctrl+Shift+M')]);
+	});
+
 	it('opens the workspace menu and chooses a theme', async () => {
 		theme.choose('system');
 		const workspace = [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === m.shell_workspace_name());

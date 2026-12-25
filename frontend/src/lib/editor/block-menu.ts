@@ -1,8 +1,8 @@
 // offidia's block menu (ui-block-menu.js:2-30) over the actions of `block-actions.ts`, for the gutter's
 // `⋮⋮` (G3B); its rows carry the words the Ctrl+/ filter (G3C) and the slash menu (G3D) rank them by.
-// Comment and the per-type rows come with their lanes.
+// *Comment* stands where comments can be written (D-035); the per-type rows come with their lanes.
 
-import { ArrowDown, ArrowUp, Copy, CornerUpRight, FileText, Link, Palette, Trash2 } from '@lucide/svelte';
+import { ArrowDown, ArrowUp, Copy, CornerUpRight, FileText, Link, MessageSquare, Palette, Trash2 } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { copyBlockLink, planDelete, planDuplicate, planMove, planPaint, planTurn, runPlan } from './block-actions';
@@ -24,7 +24,7 @@ export interface ActionRow {
 }
 
 /** The actions with a row of their own. */
-export type ActionName = 'delete' | 'duplicate' | 'up' | 'down' | 'link' | 'moveto' | 'topage';
+export type ActionName = 'delete' | 'duplicate' | 'up' | 'down' | 'comment' | 'link' | 'moveto' | 'topage';
 
 /** The words each action is typed as (Notion's command names among them), and those every turn row adds. */
 export const ACTION_WORDS: Readonly<Record<ActionName | 'turn', readonly string[]>> = {
@@ -32,6 +32,7 @@ export const ACTION_WORDS: Readonly<Record<ActionName | 'turn', readonly string[
 	duplicate: ['duplicate', 'copy', 'дублировать', 'копия', 'дубликат'],
 	up: ['move up', 'up', 'вверх', 'переместить вверх'],
 	down: ['move down', 'down', 'вниз', 'переместить вниз'],
+	comment: ['comment', 'comments', 'комментарий', 'комментировать', 'обсудить'],
 	link: ['link', 'copy link', 'ссылка', 'копировать ссылку'],
 	moveto: ['move to', 'moveto', 'move', 'переместить', 'перенести'],
 	topage: ['page', 'turn into page', 'subpage', 'страница', 'в страницу'],
@@ -50,6 +51,8 @@ export function actionItem(name: ActionName, action: () => void): MenuItemData {
 			return { label: m.block_move_up(), icon: ArrowUp, hint: 'Ctrl+Shift+↑', action };
 		case 'down':
 			return { label: m.block_move_down(), icon: ArrowDown, hint: 'Ctrl+Shift+↓', action };
+		case 'comment':
+			return { label: m.block_comment(), icon: MessageSquare, hint: 'Ctrl+Shift+M', action };
 		case 'link':
 			return { label: m.block_copy_link(), icon: Link, action };
 		case 'moveto':
@@ -70,7 +73,8 @@ function run(ctx: ActionCtx, before: Restore, plan: Plan | null): void {
 }
 
 /** The action rows over `ids` (offidia ui-block-menu.js:12-19): each runs its plan as one step restoring `before`.
- * Move up / down move `ids[0]`, the caret following when `before` holds it in that block. */
+ * Move up / down move `ids[0]`, the caret following when `before` holds it in that block; *Comment* opens `ids[0]`'s
+ * comments, closed by a key back to `before`. */
 export function actionRows(
 	ctx: ActionCtx,
 	ids: readonly string[],
@@ -87,10 +91,16 @@ export function actionRows(
 		duplicate: row('duplicate', () => run(ctx, before, planDuplicate(ctx, ids))),
 		up: row('up', () => run(ctx, before, planMove(ctx, ids[0], -1, at))),
 		down: row('down', () => run(ctx, before, planMove(ctx, ids[0], 1, at))),
+		comment: row('comment', () => ctx.nav.comments?.open(ids[0], before)),
 		link: row('link', () => copyBlockLink(pageId, ids[0])),
 		moveto: row('moveto', () => openMoveTo(ctx, ids, before)),
 		topage: row('topage', () => void turnIntoPage(ctx, ids[0], before))
 	};
+}
+
+/** Whether the editor offers *Comment*: it shows comments and one can be written now (D-035). */
+export function commentable(ctx: ActionCtx): boolean {
+	return ctx.nav.comments?.writable() === true;
 }
 
 /** The kind the turn list marks for `ids`: a single live block's `kindOf`, else undefined. */
@@ -113,12 +123,12 @@ export function turnRows(current: SlashKind | undefined, apply: (kind: SlashKind
 	}));
 }
 
-/** The block menu over `ids`: Delete, Duplicate, Move up, Move down, Color (the colour submenu), Copy link to
- * block, Move to and Turn into page (when the editor can reach other pages), the picture or file rows over a
- * single one of them in a section of their own (M13), the code rows the same way (their section stands where
- * the media one does — a block is one type, so the two never meet), then *Turn into* and its rows. Over a single
- * table the *Turn into* section and its rows give way to *Table options* (`optionEntries`): a table is turned into
- * nothing (D-031). */
+/** The block menu over `ids`: Delete, Duplicate, Move up, Move down, Color (the colour submenu), Comment (where
+ * comments can be written, D-035), Copy link to block, Move to and Turn into page (when the editor can reach other
+ * pages), the picture or file rows over a single one of them in a section of their own (M13), the code rows the same
+ * way (their section stands where the media one does — a block is one type, so the two never meet), then *Turn into*
+ * and its rows. Over a single table the *Turn into* section and its rows give way to *Table options*
+ * (`optionEntries`): a table is turned into nothing (D-031). */
 export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId: string, before: Restore): MenuEntry[] {
 	const rows = actionRows(ctx, ids, pageId, before);
 	const ops = ctx.nav.ops;
@@ -141,6 +151,7 @@ export function blockMenuEntries(ctx: ActionCtx, ids: readonly string[], pageId:
 			hint: m.block_color_hint(),
 			submenu: colorEntries((color) => run(ctx, before, planPaint(ctx, ids, color)))
 		},
+		...(commentable(ctx) ? [rows.comment.item] : []),
 		rows.link.item,
 		...(ops === null ? [] : [rows.moveto.item, rows.topage.item]),
 		...(mediaSection === undefined ? [] : [{ section: mediaSection }, ...media.map((row) => row.item)]),

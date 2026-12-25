@@ -102,7 +102,7 @@ editor-keys inventory.
 | menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys, a keyboard mode that leaves the caret in the editor, a refill in place, No results); a popover and modal dialogs come with the lanes that need them (the emoji picker and page icon; the trash, Library, search and history panels); custom select and date inputs missing | no |
 | slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the `/` trigger, the block items with hints and keywords, the filter, convert-or-insert, colour rows | partial: Basic blocks, toggle headings, colours, the media rows (Image and File done — each opens the picker at once) and the page rows (Sub-page and Link to page done), ranked filtering, keys, the block actions; templates missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done but the drop onto a sidebar page | no |
-| block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Copy link to block, Move to, Turn into page, Turn into, and the picture's and file's rows; Comment and the code rows missing | Move to and Turn into page: yes (they write into another page's document) |
+| block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Comment (where comments can be written, D-035), Copy link to block, Move to, Turn into page, Turn into, and the picture's, the file's and the code's rows | Move to and Turn into page: yes (they write into another page's document) |
 | format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | partial: Turn into ▾, B, I, U, S, code, highlight, link and colour ▾ done (FormatBar.svelte, format-bar.svelte.ts, inline-color.ts, link.ts, LinkCard.svelte); comment and math missing | no |
 | code language menu; callout emoji | ui-page-menu.js (first part) | ~40 | language list; emoji picker | done: the code language menu, and the emoji picker on the callout's icon | no |
 
@@ -250,7 +250,7 @@ Outside edit mode, offidia shows only items 8–10.
 ## 11. Later and not planned, one line each
 
 - Databases (db-*.js, ~9,000 lines) → catalogue
-- Comments (comments.js 403) → catalogue
+- Comments (comments.js 403) → catalogue; a block's comments done (D-035)
 - Page templates (page-templates.js 347) → catalogue
 - Media beyond image and file; Mermaid; equations; synced blocks; buttons; columns → catalogue
 - Page look: cover, font, small text, full width, lock, zoom (view-page-look.js 481) → catalogue
