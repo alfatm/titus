@@ -1,18 +1,19 @@
 // The live page's answers to the editor's `PageOps` (D-022): the plain `tree()` call for the pages to move
 // between — never through the query cache, as in `pageCheck` — `createBlocks` for the write into the
 // target page's room, each moved block naming its own page and id (`from`), `create` for the child page
-// *Turn into page* asks for, and the tree query's cache for the page mentions (`pages`/`watchPages`, which
-// never call the API themselves). A page the call made or renamed is a change to the tree, so the tree query
+// *Turn into page* asks for, the tree query's cache for the page mentions and the member list's for a person's chip
+// (`pages`/`people`/`watchPages`, which never call the API themselves but to fill an empty or old cache). A page the
+// call made or renamed is a change to the tree, so the tree query
 // is invalidated after it. The block chips' answers (`block`/`watchBlocks`, D-034) are this page's own
 // `BlockRefs` over `resolveBlocks`, asked again on each fresh tree answer. Bound to the open page's id; built
 // once per open page.
 
 import { api } from '#lib/api';
-import type { Page } from '#lib/api/generated';
+import type { Page, QueryOptionsResult } from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
 import { hashKey } from '@tanstack/svelte-query';
-import type { AppendResult, MentionPage, PageOps, PageTarget } from '#lib/editor/page-ops';
+import type { AppendResult, MentionPage, MentionPerson, PageOps, PageTarget } from '#lib/editor/page-ops';
 import { ancestorIds, lastChildId, treeRows } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
 import { BlockRefs } from './block-refs';
@@ -32,25 +33,41 @@ function refreshTree(): void {
 	void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 }
 
-/** How long after a failed read of the tree a mention's read starts no other. A read's start and its failure are
- * themselves changes `watchPages` tells, and its reader asks here again, so without the wait a failing server would
- * be asked without end. */
+/** How long after a failed read of the tree or the member list a mention's read starts no other. A read's start and
+ * its failure are themselves changes `watchPages` tells, and its reader asks here again, so without the wait a failing
+ * server would be asked without end. */
 const TREE_RETRY_MS = 10_000;
 
-/** The tree query's cached answer as mentions show it: every standing page in the tree's order, each with
- * the ancestors' titles as its path. `undefined` while the cache holds no answer; a `prefetchQuery` is
- * started then, unless one is under way or failed just now, so a later read (or a `watchPages` notice) finds one. */
-function mentionPages(): MentionPage[] | undefined {
-	const key = api.pagesservice.tree.queryKey();
-	const cached = queryClient.getQueryData<Page[]>(key);
-	if (cached === undefined) {
-		const state = queryClient.getQueryState(key);
+/** How old a cached member list may grow before `people()` asks for it again; the old answer is shown meanwhile. */
+const PEOPLE_STALE_MS = 5 * 60_000;
+
+/** The cached answer of the query `options` names, or undefined while the cache holds none. A `prefetchQuery` is
+ * started when there is none or — `staleMs` — the one there is older than that, unless a read is under way or failed
+ * within `TREE_RETRY_MS`, so a later read (or a `watchPages` notice) finds a fresh one. */
+function cachedAnswer<T>(options: QueryOptionsResult<T> & { gcTime?: number }, staleMs = Infinity): T | undefined {
+	const state = queryClient.getQueryState<T>(options.queryKey);
+	const cached = state?.data;
+	const now = Date.now();
+	if (cached === undefined || now - (state?.dataUpdatedAt ?? 0) >= staleMs) {
 		const idle = (state?.fetchStatus ?? 'idle') === 'idle';
-		if (idle && Date.now() - (state?.errorUpdatedAt ?? 0) >= TREE_RETRY_MS) {
-			void queryClient.prefetchQuery(api.pagesservice.tree.queryOptions());
-		}
-		return undefined;
+		if (idle && now - (state?.errorUpdatedAt ?? 0) >= TREE_RETRY_MS) void queryClient.prefetchQuery(options);
 	}
+	return cached;
+}
+
+/** The member list's cached answer as a person's chip and the `@` list show it, in its own order (`cachedAnswer`,
+ * asked again past `PEOPLE_STALE_MS`). Kept in the cache while nobody watches it, so the old answer stands while the
+ * next is read. */
+function mentionPeople(): MentionPerson[] | undefined {
+	const cached = cachedAnswer({ ...api.membersservice.list.queryOptions(), gcTime: Infinity }, PEOPLE_STALE_MS);
+	return cached?.map((member) => ({ id: member.id, name: member.name, email: member.email ?? null }));
+}
+
+/** The tree query's cached answer as mentions show it: every standing page in the tree's order, each with
+ * the ancestors' titles as its path. `undefined` while the cache holds no answer (`cachedAnswer`). */
+function mentionPages(): MentionPage[] | undefined {
+	const cached = cachedAnswer(api.pagesservice.tree.queryOptions());
+	if (cached === undefined) return undefined;
 	const tree = toTreePages(cached);
 	const titles = new Map(tree.map((page) => [page.id, page.title]));
 	return treeRows(tree, new Set(tree.map((page) => page.id))).map((row) => ({
@@ -64,11 +81,11 @@ function mentionPages(): MentionPage[] | undefined {
 	}));
 }
 
-/** Call `cb` on every change to the tree query's cache entry, or — `fresh` — only when a fetch answered. */
-function watchTree(cb: () => void, fresh: boolean): () => void {
-	const own = hashKey(api.pagesservice.tree.queryKey());
+/** Call `cb` on every change to the cache entry of one of `keys`, or — `fresh` — only when a fetch answered. */
+function watchQueries(keys: readonly (readonly unknown[])[], cb: () => void, fresh: boolean): () => void {
+	const own = new Set(keys.map((key) => hashKey(key)));
 	return queryClient.getQueryCache().subscribe((event) => {
-		if (event.query === undefined || hashKey(event.query.queryKey) !== own) return;
+		if (event.query === undefined || !own.has(hashKey(event.query.queryKey))) return;
 		if (fresh && !(event.type === 'updated' && event.action.type === 'success')) return;
 		cb();
 	});
@@ -82,7 +99,7 @@ export function livePageOps(openId: string): PageOps {
 			api.pagesservice.resolveBlocks.call({
 				refs: refs.map((r) => ({ page_id: r.pageId, block_id: r.blockId }))
 			}),
-		(cb) => watchTree(cb, true)
+		(cb) => watchQueries([api.pagesservice.tree.queryKey()], cb, true)
 	);
 	return {
 		targets: async (): Promise<PageTarget[]> => {
@@ -135,7 +152,9 @@ export function livePageOps(openId: string): PageOps {
 			}
 		},
 		pages: mentionPages,
-		watchPages: (cb): (() => void) => watchTree(cb, false),
+		watchPages: (cb): (() => void) =>
+			watchQueries([api.pagesservice.tree.queryKey(), api.membersservice.list.queryKey()], cb, false),
+		people: mentionPeople,
 		block: (pageId, blockId) => blocks.get(pageId, blockId),
 		watchBlocks: (cb) => blocks.watch(cb)
 	};

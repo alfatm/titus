@@ -121,4 +121,21 @@ describe('comment marks in the export', () => {
 		);
 		expect(tableHtml(table)).not.toContain('data-comment');
 	});
+
+	it("a person's chip exports as `@Name`", () => {
+		// Catches: the stored chip written as it is, a member's id landing in another app or a downloaded file; a cell
+		// exported past the chip rule; the chip's text, or a mark around it, lost with its tag.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const P = '33333333-3333-4333-8333-333333333333';
+		const chip = `<span data-person="${P}">@Ann</span>`;
+		const table: TableView = { cols: [{ id: 'c1' }], rows: [{ id: 'r1', cells: [{ col: 'c1', html: `to ${chip}` }] }] };
+		const blocks: BlockView[] = [
+			{ id: 'p', type: 'p', pos: 'a', indent: 0, html: `Ask <span data-comment="${U}"><b>${chip}</b></span>!` },
+			{ id: 't', type: 'table', pos: 'b', indent: 0, html: '', table }
+		];
+		const out = blocksToHtml(blocks, 'Untitled', () => null);
+		expect(out).toBe('<p>Ask <b>@Ann</b>!</p><table><tbody><tr><td>to @Ann</td></tr></tbody></table>');
+		expect(out).not.toContain('data-person');
+		expect(out).not.toContain(P);
+	});
 });

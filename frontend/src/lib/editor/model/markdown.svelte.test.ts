@@ -100,6 +100,16 @@ describe('the page as Markdown', () => {
 		expect(blocksToMarkdown([block], 'Untitled', () => null)).toBe(`See [The block](#p/${P}/b/b1) here`);
 	});
 
+	it("a person's chip exports as `@Name`", () => {
+		// Catches: the chip's tag or the member's id written into the Markdown; its text dropped.
+		const P = '33333333-3333-4333-8333-333333333333';
+		const html = `Ask <span data-person="${P}">@Ann Lee</span> now`;
+		const block: BlockView = { id: 'p', type: 'p', pos: 'a', indent: 0, html };
+		const md = blocksToMarkdown([block], 'Untitled', () => null);
+		expect(md).toBe('Ask @Ann Lee now');
+		expect(md).not.toContain(P);
+	});
+
 	it('guards a paragraph whose text starts as Markdown structure', () => {
 		// Catches: `mdLineEsc` dropped for `p` — the line reads as a heading in the exported file.
 		const block: BlockView = { id: 'p', type: 'p', pos: 'a', indent: 0, html: '# not a heading' };

@@ -20,7 +20,7 @@ import { caretState, focusAt, shape, syncInto } from './editor-test-utils';
 import { PageModel } from './model/page';
 import type { NewBlock, TableData, TableView } from './model/schema';
 import { PageUndo } from './model/undo';
-import type { MentionPage, PageOps } from './page-ops';
+import type { MentionPage, MentionPerson, PageOps } from './page-ops';
 import { cellKey } from './table-cell';
 
 /** The open menu's content, or null while none stands. */
@@ -42,8 +42,12 @@ async function closedMenu(): Promise<void> {
 }
 
 /** A `PageOps` for these tests (`mention.browser.test.ts`'s): `pages()` answers `list`, `append` and `createChild`
- * answer nothing, and `fire` wakes the `watchPages` subscribers as a fresh tree answer does. */
-function mentionOps(list: () => MentionPage[] | undefined): { ops: PageOps; fire: () => void } {
+ * answer nothing, `people()` answers `members` (no `people` without), and `fire` wakes the `watchPages` subscribers as a
+ * fresh tree answer does. */
+function mentionOps(
+	list: () => MentionPage[] | undefined,
+	members?: () => MentionPerson[] | undefined
+): { ops: PageOps; fire: () => void } {
 	const subs = new Set<() => void>();
 	const ops: PageOps = {
 		targets: async () => [],
@@ -53,7 +57,8 @@ function mentionOps(list: () => MentionPage[] | undefined): { ops: PageOps; fire
 		watchPages: (cb) => {
 			subs.add(cb);
 			return () => subs.delete(cb);
-		}
+		},
+		...(members === undefined ? {} : { people: members })
 	};
 	return { ops, fire: () => subs.forEach((cb) => cb()) };
 }
@@ -224,6 +229,33 @@ describe('the typing assists in a table cell', () => {
 		await h.user.keyboard('{Enter}');
 		await expect.poll(() => h.cellAt(t, 0, 1)).toBe(chip);
 		await expect.poll(caretState).toEqual([second, 2]);
+	});
+
+	it('a person picked in a cell is stored in the cell', async () => {
+		// Mutation caught: the person's chip stored anywhere but the cell; the cell's `TextSync` given no `people` (its
+		// chip would keep the stored name after a rename).
+		const P = '33333333-3333-4333-8333-333333333333';
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Annual plan', icon: null, path: '' }];
+		let people: MentionPerson[] = [{ id: P, name: 'Ann', email: null }];
+		const { ops, fire } = mentionOps(
+			() => pages,
+			() => people
+		);
+		const h = await page([tableBlock([['', ''], ['', '']])], ops);
+		const [t] = h.ids;
+		const cell = h.keyAt(t, 1, 0);
+		await focusAt(h.user, h.el(cell), 0);
+		await h.user.keyboard('@an');
+		await opened();
+		await h.user.keyboard('{Enter}');
+		await expect.poll(() => h.cellAt(t, 1, 0)).toBe(`<span data-person="${P}">@Ann</span> `);
+		await expect.poll(caretState).toEqual([cell, 5]);
+		expect(h.cellAt(t, 0, 0)).toBe('');
+		await closedMenu();
+		people = [{ id: P, name: 'Anna', email: null }];
+		fire();
+		await expect.poll(() => h.el(cell).querySelector('span[data-person]')?.textContent).toBe('@Anna');
+		expect(h.cellAt(t, 1, 0)).toBe(`<span data-person="${P}">@Ann</span> `);
 	});
 
 	it('/ in a cell types a slash and opens no menu, and # at a cell’s start stays text', async () => {

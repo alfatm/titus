@@ -1,5 +1,6 @@
 // Which characters a comment on selected text is about (D-035), counted as the server counts them: the stored text,
-// not the DOM, for a page chip shows its page's current title while the server counts the label it stored. The DOM
+// not the DOM, for a chip shows its page's current title or its person's current name while the server counts the
+// label it stored. The DOM
 // of an editable and its stored HTML are walked alike, unit by unit — a character outside a chip, or a whole chip —
 // and a position is read off the walk only when both say the same; anything else (a word half typed through an IME,
 // a re-sync not yet run) is no range at all.
@@ -25,14 +26,18 @@ type Unit = { ch: string; node: Text; at: number } | { chip: Element; key: strin
 /** What counts nothing: a line break, or the zero-width space the editor strips. */
 const NOTHING = /[\r\n\u200b]/g;
 
-/** A chip: a page or block mention, one unit whatever it shows. */
+/** Where a chip stands: a page or block mention, or a person's chip. */
+const CHIP = 'a[data-page], span[data-person]';
+
+/** A chip: a page or block mention, or a person's chip, one unit whatever it shows. */
 function isChip(node: Node): node is Element {
-	return node instanceof Element && node.tagName === 'A' && node.hasAttribute('data-page');
+	return node instanceof Element && node.matches(CHIP);
 }
 
-/** What tells two chips apart: the page and the block they name. */
+/** What tells two chips apart: the page and the block they name, or the member; a page and a person never alike. */
 function chipKey(chip: Element): string {
-	return `${chip.getAttribute('data-page') ?? ''}\u0000${chip.getAttribute('data-block') ?? ''}`;
+	if (chip.tagName === 'SPAN') return `person\u0000${chip.getAttribute('data-person') ?? ''}`;
+	return `page\u0000${chip.getAttribute('data-page') ?? ''}\u0000${chip.getAttribute('data-block') ?? ''}`;
 }
 
 /** The units under `root`, in reading order. */
@@ -102,7 +107,7 @@ function matched(el: HTMLElement, stored: readonly Unit[]): Unit[] | null {
  * chip: before it as a start, after it as an end. */
 function unitsBefore(el: HTMLElement, shown: readonly Unit[], node: Node, offset: number, end: boolean): number {
 	const holder = node instanceof Element ? node : node.parentElement;
-	const chip = holder?.closest('a[data-page]') ?? null;
+	const chip = holder?.closest(CHIP) ?? null;
 	if (chip !== null && el.contains(chip) && chip !== el) {
 		const i = shown.findIndex((unit) => 'chip' in unit && unit.chip === chip);
 		if (i >= 0) return end ? i + 1 : i;

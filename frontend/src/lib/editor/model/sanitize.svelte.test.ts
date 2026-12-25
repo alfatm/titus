@@ -290,3 +290,48 @@ describe("a comment's mark (D-035)", () => {
 		for (const html of stored) expect(sanitizeInline(html), html).toBe(html);
 	});
 });
+
+describe("a person's chip", () => {
+	const P = 'abcdef33-3333-4333-8333-333333333333';
+	const U = '11111111-1111-4111-8111-111111111111';
+	/** `x` as the chip of member `p`. */
+	const chip = (x: string, p = P): string => `<span data-person="${p}">${x}</span>`;
+
+	it("a person's span is kept, and nothing else on it", () => {
+		// Catches: the attribute kept with a value that is no member's id (upper case, a cut id, an empty one); the
+		// chip's text lost with a refused id; the class, title, style or contenteditable the editor draws kept; an
+		// empty chip kept; a person's span not counted as a span worth keeping (unwrapped with a valid id).
+		const cases: Array<[string, string]> = [
+			[chip('@Ann'), chip('@Ann')],
+			[
+				`a<span data-person="${P}" class="mention person" title="ann@x.y" style="color: red" contenteditable="false">@Ann</span>b`,
+				`a${chip('@Ann')}b`
+			],
+			[`<span data-person="${P.toUpperCase()}">@Ann</span>`, '@Ann'],
+			[`<span data-person="${P.slice(0, 30)}">@Ann</span>`, '@Ann'],
+			['<span data-person="">@Ann</span>', '@Ann'],
+			[`a<span data-person="${P}"></span>b`, 'ab']
+		];
+		for (const [html, want] of cases) {
+			const once = sanitizeInline(html);
+			expect(once, html).toBe(want);
+			expect(sanitizeInline(once), `second pass of ${html}`).toBe(once);
+		}
+	});
+
+	it('a mark, a colour and a person on one tag are three', () => {
+		// Catches: two of the three left on one span; the order other than mark, colour, person (taking the colour
+		// off would take the chip with it); a second pass that changes the first's output.
+		const want = `<span data-comment="${U}"><span data-color="red">${chip('@Ann')}</span></span>`;
+		const cases: Array<[string, string]> = [
+			[`<span data-person="${P}" data-color="red" data-comment="${U}">@Ann</span>`, want],
+			[`<span data-color="red" data-person="${P}">@Ann</span>`, `<span data-color="red">${chip('@Ann')}</span>`],
+			[`<span data-person="${P}" data-comment="${U}">@Ann</span>`, `<span data-comment="${U}">${chip('@Ann')}</span>`]
+		];
+		for (const [html, out] of cases) {
+			const once = sanitizeInline(html);
+			expect(once, html).toBe(out);
+			expect(sanitizeInline(once), `second pass of ${html}`).toBe(once);
+		}
+	});
+});

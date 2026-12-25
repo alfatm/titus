@@ -5,12 +5,12 @@
 
 import { tagEnd } from './caret-map';
 
-/** A thread's id as the server writes it. */
-const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** An id as the server writes it: a thread's, a member's. */
+const SERVER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** `value` as a thread's id: a lower-case uuid; undefined for anything else. */
-export function threadId(value: string | null | undefined): string | undefined {
-	return typeof value === 'string' && THREAD_ID.test(value) ? value : undefined;
+/** `value` as such an id: a lower-case uuid; undefined for anything else. */
+export function serverId(value: string | null | undefined): string | undefined {
+	return typeof value === 'string' && SERVER_ID.test(value) ? value : undefined;
 }
 
 /** Which marks stay, by their thread. */
@@ -57,7 +57,7 @@ function attrOf(tag: string, name: string): string | undefined {
 
 /** The thread a `span` start tag marks, or undefined when it is no mark. */
 function markOf(tag: string): string | undefined {
-	return SPAN_OPEN.test(tag) ? threadId(attrOf(tag, 'data-comment')) : undefined;
+	return SPAN_OPEN.test(tag) ? serverId(attrOf(tag, 'data-comment')) : undefined;
 }
 
 /** `html` without the marks `keep` refuses (all of them by default), their text and everything inside kept: what the

@@ -354,3 +354,31 @@ describe("a comment's mark on the clipboard", () => {
 		expect(JSON.stringify(kept)).not.toContain('data-color');
 	});
 });
+
+describe("a person's chip on the clipboard", () => {
+	it('a pasted chip keeps its person and brings no colour', async () => {
+		// Catches: the chip's painted ground, which the browser writes into a copy, read as a background colour; its
+		// other drawn styles read (the weight as bold); the chip lost on the way in, its text left alone.
+		const P = '33333333-3333-4333-8333-333333333333';
+		const chip = `<span data-person="${P}">@Ann</span>`;
+		const copy =
+			`<meta charset="utf-8"><span data-person="${P}" class="mention person" title="ann@x.y" contenteditable="false" ` +
+			'style="color: rgb(55, 53, 47); background: rgba(55, 53, 47, 0.08); border-radius: 4px; font-weight: 700">@Ann</span>';
+		const read = readPaste(htmlDt(copy, '@Ann'));
+		expect(read).toEqual({ blocks: [{ type: 'p', indent: 0, html: chip }] });
+		expect(JSON.stringify(read)).not.toContain('data-color');
+
+		const ed = setup((model) => {
+			model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const a = ed.model.blocks()[0];
+		if (a === undefined) throw new Error('no block');
+		await focusAt(user, ed.txt(a.id), 1);
+		const event = fire(ed.txt(a.id), htmlDt(copy, '@Ann'));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', `a${chip}b`, 0]]);
+	});
+});

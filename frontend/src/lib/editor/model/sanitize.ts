@@ -1,14 +1,17 @@
 // The inline sanitiser, a port of offidia's `sanitizeInline`/`cleanTree` (core-sanitize.js:27-72) minus math spans
-// and date and person chips. A comment's mark (D-035) keeps its `data-comment` and nothing else, the class the
-// editor paints included, and never shares one span with a colour: a span carrying both is written as two, the mark
-// outside, so that taking the colour off never takes the comment with it. A block mention keeps its `data-page` and
+// and date chips. A comment's mark (D-035) keeps its `data-comment` and nothing else, the class the editor paints
+// included. A person's chip keeps its `data-person` — a member's id, a lower-case hyphenated uuid — and nothing else:
+// the class, the title and the `contenteditable` the editor draws it with go. A span never carries more than one of
+// the three: a span carrying several is written as nested spans, the mark outside, then the colour, then the person,
+// so that taking the colour off never takes the comment or the person with it; a person's span with no text is an
+// empty shell and goes, as any other. A block mention keeps its `data-page` and
 // `data-block` as offidia keeps them (`blockLinkAttrs`, ui-block-menu.js): only while both match its href. It is the
 // only file of the model that touches the DOM, and it needs a browser or jsdom at call time; `htmlToText` and
 // `textToHtml` stay DOM-free on purpose.
 
 import { blockMentionRef } from './block-ref';
 import { tagEnd } from './caret-map';
-import { threadId } from './comment-marks';
+import { serverId } from './comment-marks';
 import { validColor } from './schema';
 
 /** offidia's `INLINE_OK` (core-sanitize.js:9). */
@@ -78,7 +81,9 @@ function cleanTree(parent: Node): void {
 		const href = tag === 'A' ? safeHref(node.getAttribute('href') ?? '') : undefined;
 		const color = tag === 'SPAN' ? validColor(node.getAttribute('data-color')) : undefined;
 		// A comment's mark (D-035): the thread's id, checked; the class the editor paints goes with the rest.
-		const comment = tag === 'SPAN' ? threadId(node.getAttribute('data-comment')) : undefined;
+		const comment = tag === 'SPAN' ? serverId(node.getAttribute('data-comment')) : undefined;
+		// A person's chip: the member's id, checked as a thread's is (both are the server's lower-case uuids).
+		const person = tag === 'SPAN' ? serverId(node.getAttribute('data-person')) : undefined;
 		// A page mention (`#p/<id>`) keeps `data-page` only when it matches the href (core-sanitize.js:48).
 		const page =
 			href !== undefined && href.startsWith('#p/') && node.getAttribute('data-page') === href.slice(3)
@@ -94,7 +99,7 @@ function cleanTree(parent: Node): void {
 		if (
 			!INLINE_OK.has(tag) ||
 			(tag === 'A' && href === undefined) ||
-			(tag === 'SPAN' && color === undefined && comment === undefined)
+			(tag === 'SPAN' && color === undefined && comment === undefined && person === undefined)
 		) {
 			node.replaceWith(...node.childNodes);
 			continue;
@@ -109,22 +114,26 @@ function cleanTree(parent: Node): void {
 		const own = node.ownerDocument ?? document;
 		const fresh = own.createElement(tag);
 		if (href !== undefined) fresh.setAttribute('href', href);
-		if (comment !== undefined) fresh.setAttribute('data-comment', comment);
-		else if (color !== undefined) fresh.setAttribute('data-color', color);
 		if (page !== undefined) fresh.setAttribute('data-page', page);
 		if (block !== null) {
 			fresh.setAttribute('data-page', block.pageId);
 			fresh.setAttribute('data-block', block.blockId);
 		}
-		if (comment !== undefined && color !== undefined) {
-			// a mark and a colour on one span: the colour a span of its own, inside the mark
-			const inner = own.createElement('span');
-			inner.setAttribute('data-color', color);
-			inner.append(...node.childNodes);
-			fresh.append(inner);
-		} else {
-			fresh.append(...node.childNodes);
-		}
+		// A span's attributes, outermost first: each a span of its own, the next inside it.
+		const layers: Array<readonly [string, string]> = [];
+		if (comment !== undefined) layers.push(['data-comment', comment]);
+		if (color !== undefined) layers.push(['data-color', color]);
+		if (person !== undefined) layers.push(['data-person', person]);
+		let inner: Element = fresh;
+		layers.forEach(([name, value], i) => {
+			if (i > 0) {
+				const span = own.createElement('span');
+				inner.append(span);
+				inner = span;
+			}
+			inner.setAttribute(name, value);
+		});
+		inner.append(...node.childNodes);
 		node.replaceWith(fresh);
 	}
 }
@@ -134,8 +143,8 @@ let inert: Document | undefined;
 
 /**
  * The canonical inline form of `html` (offidia's `sanitizeInline`, core-sanitize.js:64-72): zero-width spaces
- * stripped, tags unwrapped, renamed or dropped, links, colours and comment marks filtered, empty shells removed, a
- * lone `<br>` collapsed to the empty string. Sanitising its own output again changes nothing.
+ * stripped, tags unwrapped, renamed or dropped, links, colours, comment marks and person chips filtered, empty shells
+ * removed, a lone `<br>` collapsed to the empty string. Sanitising its own output again changes nothing.
  */
 export function sanitizeInline(html: string): string {
 	const src = html.replace(/\u200b/g, '');

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { filterBlock, filterMarks, marksOf, threadId } from './comment-marks';
+import { filterBlock, filterMarks, marksOf, serverId } from './comment-marks';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const V = '22222222-2222-4222-8222-222222222222';
@@ -36,7 +36,7 @@ describe('filterMarks', () => {
 	});
 });
 
-describe('marksOf and threadId', () => {
+describe('marksOf and serverId', () => {
 	it('names each thread once, and nothing that is no thread', () => {
 		// Catches: text read as an attribute; an id that is not a lower-case uuid taken for one; a thread listed twice.
 		expect(marksOf(`${mk('x')}y${mk('z')}`)).toEqual([U]);
@@ -48,9 +48,9 @@ describe('marksOf and threadId', () => {
 		expect(marksOf(`the words data-comment="${U}" in a text`)).toEqual([]);
 		expect(marksOf(`<span title='data-comment="${U}"'>a</span>`)).toEqual([]);
 		expect(marksOf(`<b data-comment="${U}">a</b>`)).toEqual([]);
-		expect(threadId(U)).toBe(U);
-		expect(threadId(` ${U}`)).toBeUndefined();
-		expect(threadId(null)).toBeUndefined();
+		expect(serverId(U)).toBe(U);
+		expect(serverId(` ${U}`)).toBeUndefined();
+		expect(serverId(null)).toBeUndefined();
 	});
 });
 

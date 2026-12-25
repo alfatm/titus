@@ -12,7 +12,7 @@ import type { PageModel } from './model/page';
 import { sanitizeInline } from './model/sanitize';
 import { CAPTIONED, TEXT_TYPES } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
-import type { MentionPage } from './page-ops';
+import type { MentionPage, MentionPerson } from './page-ops';
 import { markText } from './text-marks';
 
 /** What an editable shows of its stored text: inline HTML, a code block's text and language, or nothing (a type
@@ -71,6 +71,8 @@ export class TextSync {
 			pages: () => MentionPage[] | undefined;
 			/** Where a block chip's block lands (`PageOps.block`); absent: every block chip keeps its stored label. */
 			blocks?: BlockLookup;
+			/** The members a person's chip shows (`PageOps.people`); absent, or undefined: every chip its stored text. */
+			people?: () => MentionPerson[] | undefined;
 			/** The threads whose marks are lit (`comment-paint.ts`); absent, or undefined: none. */
 			openTexts?: () => ReadonlySet<string> | undefined;
 		}
@@ -139,7 +141,8 @@ export class TextSync {
 				sanitizeInline(v.kind === 'rich' ? v.html : ''),
 				this.opts.pages(),
 				!this.opts.readonly,
-				this.opts.blocks
+				this.opts.blocks,
+				this.opts.people?.()
 			),
 			this.opts.openTexts?.()
 		);
@@ -186,11 +189,11 @@ export class TextSync {
 		}
 	}
 
-	/** The mention chips in this editable, painted to their pages' and blocks' current look (`mention-chip.ts`), and
-	 * the marks of the open threads lit (`comment-paint.ts`): display only — the sanitiser strips everything it
-	 * writes on store. */
+	/** The mention chips in this editable, painted to their pages', blocks' and people's current look
+	 * (`mention-chip.ts`), and the marks of the open threads lit (`comment-paint.ts`): display only — the sanitiser
+	 * strips everything it writes on store. */
 	paint(node: HTMLElement): void {
-		decorateMentions(node, this.opts.pages(), !this.opts.readonly, this.opts.blocks);
+		decorateMentions(node, this.opts.pages(), !this.opts.readonly, this.opts.blocks, this.opts.people?.());
 		paintMarks(node, this.opts.openTexts?.());
 	}
 }

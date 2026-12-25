@@ -95,6 +95,29 @@ describe('the characters of a comment on a text', () => {
 		expect(storedRange(otherPage, chars(otherPage, 1, 3), html)).toBeNull();
 	});
 
+	it("a renamed person's chip counts by its stored label", () => {
+		// Mutations caught: a person's chip not a chip (its shown name counted character by character, the offsets taken
+		// from the DOM); a chip cut; a person and a page of the same id taken for one chip.
+		const html = `ask <span data-person="${V}">@Ann</span> now`;
+		const el = editable(
+			`ask <span data-person="${V}" class="mention person" contenteditable="false">@Ann Lee-Smith</span> now`
+		);
+		const text = el.textContent ?? '';
+		const now = text.indexOf('now');
+		expect(storedRange(el, chars(el, now, now + 3), html)).toEqual({ start: 9, end: 12, text: 'now' });
+		const into = storedRange(el, chars(el, 2, text.indexOf('Lee')), html); // ends inside the chip
+		expect(into).toEqual({ start: 2, end: 8, text: 'k @Ann' });
+		const from = storedRange(el, chars(el, text.indexOf('Lee'), now + 1), html); // starts inside it
+		expect(from).toEqual({ start: 4, end: 10, text: '@Ann n' });
+		const back = domRange(el, html, { start: 4, end: 8, text: '@Ann' });
+		expect(back?.toString()).toBe('@Ann Lee-Smith');
+
+		const asPage = editable(`ask <a href="#p/${V}" data-page="${V}">@Ann</a> now`);
+		expect(storedRange(asPage, chars(asPage, 1, 3), html)).toBeNull();
+		const otherPerson = editable(`ask <span data-person="${V.replace(/2/g, '3')}">@Ann</span> now`);
+		expect(storedRange(otherPerson, chars(otherPerson, 1, 3), html)).toBeNull();
+	});
+
 	it('goes back to the same characters', () => {
 		// Mutation caught: the ends swapped at a chip.
 		for (const one of CASES) {
