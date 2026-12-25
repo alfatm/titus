@@ -16,6 +16,7 @@ import { applySorts, byPosition } from '../../sort';
 import type { Database, Property, Row, Value, View } from '../../types';
 import DatabaseBoard, { focusCard } from '../DatabaseBoard.svelte';
 import { wordsOf } from '../labels';
+import { plainClick } from '../table/table-harness';
 
 const words = wordsOf([], new Date(2026, 11, 25, 12), 'en');
 
@@ -293,6 +294,13 @@ describe('the board', () => {
 		expect(calls.open).toEqual(['a']);
 	});
 
+	// Mutation: a card opened by the pointer's press alone.
+	it('opens a card once by a screen reader’s click, which no pointer made', () => {
+		const { root, calls } = makeBoard();
+		plainClick(card(root, 'o1', 'a'));
+		expect(calls.open).toEqual(['a']);
+	});
+
 	// Mutation: a date's month column taking a drop (a value made up), its title not saying why, or the column of no
 	// value refusing what it can say (a cleared date).
 	it('refuses a column whose value cannot be said, and says why', () => {
@@ -437,8 +445,8 @@ describe('what the board says', () => {
 			['b', new Map<string, { fault: string | null }>([['st', { fault: null }]])]
 		]);
 		const { root, calls } = makeBoard({ unstored });
-		expect(card(root, 'o1', 'b').querySelector('[data-card-fault]')).toBeNull();
-		const mark = card(root, 'o1', 'a').querySelector('[data-card-fault]') as HTMLButtonElement;
+		expect(card(root, 'o1', 'b').querySelector('[data-row-fault]')).toBeNull();
+		const mark = card(root, 'o1', 'a').querySelector('[data-row-fault]') as HTMLButtonElement;
 		expect(mark.getAttribute('aria-label')).toBe('Not saved');
 		expect(mark.querySelector('svg')).not.toBeNull();
 		mark.click();

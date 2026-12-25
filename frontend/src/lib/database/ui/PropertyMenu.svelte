@@ -5,8 +5,9 @@
 	its width in this view, insert a property left or right, duplicate, delete. A computed type keeps no options; the title
 	has its name, sort, filter and wrap only. Each change is one edit of the database (`DatabaseEdit`), the name when Enter
 	is pressed or the focus leaves it; sorting and filtering are the member's own, handed to the owner (`onsort`,
-	`onfilter`). On a locked database (`edit: null`) nothing that writes is shown. Escape closes the menu, or goes back
-	from a panel. The property follows the database: once it is gone the menu closes.
+	`onfilter`). Without a view (on a row's page) what is a view's is absent: sort, filter, hide, wrap and width. On a
+	locked database (`edit: null`) nothing that writes is shown. Escape closes the menu, or goes back from a panel. The
+	property follows the database: once it is gone the menu closes.
 -->
 <script lang="ts">
 	import {
@@ -49,15 +50,16 @@
 		onopen
 	}: {
 		database: Database;
-		view: View;
+		/** Null: no view (a row's page): sorting, filtering, hiding, wrapping and the width are absent. */
+		view: View | null;
 		field: Field;
 		/** Null: a locked database. */
 		edit: DatabaseEdit | null;
 		anchor: HTMLElement;
 		/** Sort the view by this property alone, as the member's own. */
-		onsort: (sort: Sort) => void;
+		onsort?: (sort: Sort) => void;
 		/** Filter the view by this property, as the member's own. */
-		onfilter: (propId: string) => void;
+		onfilter?: (propId: string) => void;
 		onclose: () => void;
 		/** A property or an option was deleted, under this name: the owner may offer its undo. */
 		ondeleted?: (name: string) => void;
@@ -74,7 +76,7 @@
 	const id = $props.id();
 	const field = $derived(fieldOf(database, given.id));
 	const isTitle = $derived(given.id === TITLE);
-	const column = $derived(view.columns.find((c) => c.prop === given.id));
+	const column = $derived(view?.columns.find((c) => c.prop === given.id));
 	/** What stands in the menu's place: the list of types, or an option's editor. */
 	let panel = $state<'type' | { option: string } | null>(null);
 	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
@@ -151,12 +153,14 @@
 		if (f === undefined || edit === null || isTitle) return;
 		const props = database.properties;
 		const at = props.findIndex((p) => p.id === f.id);
-		const afterProp = right ? f.id : at > 0 ? props[at - 1].id : undefined;
+		const afterProp = right ? f.id : at > 0 ? props[at - 1].id : null;
 		const made = edit.addProperty({ type: 'text', name: typeLabel('text'), after: afterProp });
 		if (made === null) return;
-		const cols = view.columns.map((c) => c.prop);
-		const ci = cols.indexOf(f.id);
-		edit.moveColumn(view.id, made, right ? f.id : ci > 0 ? cols[ci - 1] : null);
+		if (view !== null) {
+			const cols = view.columns.map((c) => c.prop);
+			const ci = cols.indexOf(f.id);
+			edit.moveColumn(view.id, made, right ? f.id : ci > 0 ? cols[ci - 1] : null);
+		}
 		shut();
 		onopen?.(made);
 	}
@@ -171,7 +175,7 @@
 
 	function setWidth(text: string): void {
 		const n = Number(text);
-		if (edit !== null && text.trim() !== '' && Number.isFinite(n)) edit.setWidth(view.id, given.id, n);
+		if (edit !== null && view !== null && text.trim() !== '' && Number.isFinite(n)) edit.setWidth(view.id, given.id, n);
 	}
 
 	const statusSorted = (options: readonly Option[], group: StatusGroup): Option[] => options.filter((o) => (o.group ?? 'todo') === group);
@@ -283,47 +287,51 @@
 							</div>
 						{/if}
 					{/if}
-					<div class="acts">
-						<button type="button" class="pb" onclick={() => act(() => onsort({ prop: given.id }))}>
-							<ArrowUp size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_asc()}</span>
-						</button>
-						<button type="button" class="pb" onclick={() => act(() => onsort({ prop: given.id, desc: true }))}>
-							<ArrowDown size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_desc()}</span>
-						</button>
-						<button type="button" class="pb" onclick={() => act(() => onfilter(given.id))}>
-							<ListFilter size={14} aria-hidden="true" /><span class="lb">{m.db_prop_filter()}</span>
-						</button>
-						{#if edit !== null}
-							{#if !isTitle}
-								<button type="button" class="pb" onclick={() => act(() => edit?.setHidden(view.id, given.id, true))}>
-									<EyeOff size={14} aria-hidden="true" /><span class="lb">{m.db_prop_hide()}</span>
+					{#if view !== null || (edit !== null && !isTitle)}
+						<div class="acts">
+							{#if view !== null}
+								<button type="button" class="pb" onclick={() => act(() => onsort?.({ prop: given.id }))}>
+									<ArrowUp size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_asc()}</span>
 								</button>
+								<button type="button" class="pb" onclick={() => act(() => onsort?.({ prop: given.id, desc: true }))}>
+									<ArrowDown size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_desc()}</span>
+								</button>
+								<button type="button" class="pb" onclick={() => act(() => onfilter?.(given.id))}>
+									<ListFilter size={14} aria-hidden="true" /><span class="lb">{m.db_prop_filter()}</span>
+								</button>
+								{#if edit !== null}
+									{#if !isTitle}
+										<button type="button" class="pb" onclick={() => act(() => edit?.setHidden(view.id, given.id, true))}>
+											<EyeOff size={14} aria-hidden="true" /><span class="lb">{m.db_prop_hide()}</span>
+										</button>
+									{/if}
+									<button
+										type="button"
+										class="pb"
+										aria-pressed={column?.wrap === true}
+										onclick={() => edit?.setWrap(view.id, given.id, column?.wrap !== true)}
+									>
+										<WrapText size={14} aria-hidden="true" /><span class="lb">{m.db_prop_wrap()}</span>
+										{#if column?.wrap === true}<Check size={14} aria-hidden="true" />{/if}
+									</button>
+									{#if view.kind === 'table'}
+										<label class="row">
+											<span class="lb">{m.db_prop_width()}</span>
+											<input
+												class="num"
+												type="number"
+												min={WIDTH_MIN}
+												max={WIDTH_MAX}
+												step="10"
+												placeholder="—"
+												value={column?.width ?? ''}
+												onchange={(event) => setWidth(event.currentTarget.value)}
+											/>
+										</label>
+									{/if}
+								{/if}
 							{/if}
-							<button
-								type="button"
-								class="pb"
-								aria-pressed={column?.wrap === true}
-								onclick={() => edit?.setWrap(view.id, given.id, column?.wrap !== true)}
-							>
-								<WrapText size={14} aria-hidden="true" /><span class="lb">{m.db_prop_wrap()}</span>
-								{#if column?.wrap === true}<Check size={14} aria-hidden="true" />{/if}
-							</button>
-							{#if view.kind === 'table'}
-								<label class="row">
-									<span class="lb">{m.db_prop_width()}</span>
-									<input
-										class="num"
-										type="number"
-										min={WIDTH_MIN}
-										max={WIDTH_MAX}
-										step="10"
-										placeholder="—"
-										value={column?.width ?? ''}
-										onchange={(event) => setWidth(event.currentTarget.value)}
-									/>
-								</label>
-							{/if}
-							{#if !isTitle}
+							{#if edit !== null && !isTitle}
 								<button type="button" class="pb" onclick={() => insert(false)}>
 									<ArrowLeftToLine size={14} aria-hidden="true" /><span class="lb">{m.db_prop_insert_left()}</span>
 								</button>
@@ -337,8 +345,8 @@
 									<Trash2 size={14} aria-hidden="true" /><span class="lb">{m.db_prop_delete()}</span>
 								</button>
 							{/if}
-						{/if}
-					</div>
+						</div>
+					{/if}
 				{/if}
 			</div>
 		{/if}

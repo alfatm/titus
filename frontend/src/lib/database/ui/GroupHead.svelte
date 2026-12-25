@@ -7,9 +7,9 @@
 	import { ChevronDown, ChevronRight } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Field, Words } from '../../types';
-	import OptionPill from '../OptionPill.svelte';
-	import { groupLabel } from '../group-label';
+	import type { Field, Words } from '../types';
+	import OptionPill from './OptionPill.svelte';
+	import { groupLabel } from './group-label';
 	import type { Line } from './lines';
 
 	let {
@@ -19,7 +19,8 @@
 		index,
 		span,
 		active,
-		onfold
+		onfold,
+		gutter = true
 	}: {
 		line: Line & { kind: 'head' };
 		/** The property grouped by. */
@@ -30,6 +31,8 @@
 		span: number;
 		active: boolean;
 		onfold: (key: string, folded: boolean) => void;
+		/** A table's gutter before it; a list has none. */
+		gutter?: boolean;
 	} = $props();
 
 	const group = $derived(line.group);
@@ -39,7 +42,7 @@
 </script>
 
 <div role="row" class="tr gh" aria-rowindex={index}>
-	<div class="gut" role="none"></div>
+	{#if gutter}<div class="gut" role="none"></div>{/if}
 	<div
 		role="gridcell"
 		class="ghc"

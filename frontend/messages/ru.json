@@ -1252,6 +1252,11 @@
 	"db_group_fold": "Свернуть группу",
 	"db_group_unfold": "Развернуть группу",
 	"db_row_menu": "Меню строки",
+	"db_row_handle": "Потяните, чтобы переместить строку; щелчок открывает её меню",
+	"db_row_drop_date": "Между месяцами строки не переносятся: измените дату в строке",
+	"db_row_drop_none": "Эта группа не принимает строки",
+	"db_row_moved_place": "{n} из {count}",
+	"db_col_moved": "«{name}»: столбец {n} из {count}",
 	"db_prop_add": "Добавить свойство",
 	"db_col_resize": "Потяните, чтобы изменить ширину; двойной щелчок подгоняет её по содержимому",
 	"db_cell_unstored": "Не сохранено: {fault}",
@@ -1285,5 +1290,8 @@
 	"db_new_database": "Новая база данных",
 	"db_mark": "База данных",
 	"db_rows_start_failed": "База данных создана, а её первые строки нет: {fault}",
-	"db_stats_rows": [{"declarations": ["input count", "input shown", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "{shown} строка", "countPlural=few": "{shown} строки", "countPlural=many": "{shown} строк", "countPlural=*": "{shown} строки"}}]
+	"db_stats_rows": [{"declarations": ["input count", "input shown", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "{shown} строка", "countPlural=few": "{shown} строки", "countPlural=many": "{shown} строк", "countPlural=*": "{shown} строки"}}],
+	"db_row_props": "Свойства строки",
+	"db_value_empty": "Пусто",
+	"db_row_value_refused": "{name} не сохранено: у строки не больше {max} значений, каждое в своих пределах"
 }

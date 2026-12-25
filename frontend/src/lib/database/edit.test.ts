@@ -50,6 +50,17 @@ describe('properties', () => {
 		expect(names(doc)).toEqual(['A', 'C']);
 	});
 
+	// Mutation: a property asked for first placed last (`after: null` read as absent), or a twin key where it lands.
+	it('adds a property first when asked, in one step', () => {
+		const { doc, edit, updates } = fresh();
+		edit.addProperty({ type: 'text', name: 'A' });
+		edit.addProperty({ type: 'text', name: 'B' });
+		const before = updates();
+		expect(edit.addProperty({ type: 'number', name: 'First', after: null })).not.toBeNull();
+		expect(updates() - before).toBe(1);
+		expect(names(doc)).toEqual(['First', 'A', 'B']);
+	});
+
 	// Mutation: a change that changes nothing still writing, the 101st property made, a name past 200 kept whole.
 	it('writes nothing for no change and keeps the limits', () => {
 		const { doc, edit, updates } = fresh();

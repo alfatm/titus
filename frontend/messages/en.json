@@ -1252,6 +1252,11 @@
 	"db_group_fold": "Fold the group",
 	"db_group_unfold": "Unfold the group",
 	"db_row_menu": "Row menu",
+	"db_row_handle": "Drag to move the row, click for its menu",
+	"db_row_drop_date": "Rows do not move between months: change the date in the row",
+	"db_row_drop_none": "This group takes no rows",
+	"db_row_moved_place": "{n} of {count}",
+	"db_col_moved": "{name}: column {n} of {count}",
 	"db_prop_add": "Add a property",
 	"db_col_resize": "Drag to resize, double-click to fit",
 	"db_cell_unstored": "Not saved: {fault}",
@@ -1285,5 +1290,8 @@
 	"db_new_database": "New database",
 	"db_mark": "Database",
 	"db_rows_start_failed": "The database was made, but its first rows were not: {fault}",
-	"db_stats_rows": [{"declarations": ["input count", "input shown", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "{shown} row", "countPlural=*": "{shown} rows"}}]
+	"db_stats_rows": [{"declarations": ["input count", "input shown", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "{shown} row", "countPlural=*": "{shown} rows"}}],
+	"db_row_props": "Properties of the row",
+	"db_value_empty": "Empty",
+	"db_row_value_refused": "{name} was not saved: a row holds at most {max} values, each within its limits"
 }
