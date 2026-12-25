@@ -72,4 +72,7 @@ enum ErrorCode {
 
     "Refused because only its author may change or delete a comment."
     comment_not_yours @message(text: "not your comment")
+
+    "Refused because the text a comment was to hang on no longer reads as the editor sent it, or takes no comment (code, a caption)."
+    comment_text_changed @message(text: "the text has changed")
 }

@@ -86,6 +86,12 @@ pub async fn list(pool: &PgPool, page: PageId) -> erris::Result<Vec<Thread>> {
     threads_of(&mut conn, page, None).await
 }
 
+/// One thread of `page` as `list` answers it; [`Error::NoThread`] when none of its comments is left.
+pub async fn thread(pool: &PgPool, page: PageId, id: ThreadId) -> erris::Result<Thread> {
+    let mut conn = pool.acquire().await?;
+    one_thread(&mut conn, page, id).await
+}
+
 /// Start a thread on `block` of `page`, or on the page itself when none, with `by`'s first comment `body`.
 pub async fn create(pool: &PgPool, by: UserId, page: PageId, block: Option<&str>, body: &str) -> erris::Result<Thread> {
     let body = checked_body(body)?;

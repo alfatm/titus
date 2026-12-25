@@ -67,7 +67,7 @@ pub trait CommentsServiceService: Clone + Send + Sync + 'static {
     /// is the implementation's, and it lives above this one.
     type Ctx: FromRequestContext;
 
-    /// Start a thread on a block of the page, or on the page itself, with its first comment.
+    /// Start a thread on a block of the page, or on the page itself, with its first comment. With `range`, the thread hangs on that text: the text is marked in the page, for everyone, as one edit that no version and no `last edited` shows. Text that reads otherwise by now is `comment_text_changed`; a block, row or column that is gone is `not_found`.
     async fn create(&self, ctx: &Self::Ctx, input: CommentCreateInput) -> Result<::treat::ApiResponse<CommentThread>, ::treat::ApiError<CommentsServiceCreateCodes>>;
 
     /// Delete one of the caller's own comments: nobody sees it again. Answers the thread, or null when none of its comments is left. Deleting it again changes nothing.

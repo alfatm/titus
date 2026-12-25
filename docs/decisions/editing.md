@@ -275,6 +275,7 @@ one edit by the member who asked, filed as a restore of that version.
 | A large restore | one edit, whatever its size: the limit on one edit binds what a browser sends, not the server |
 | The page already reads as the version | nothing is stored; the answer says so |
 | Ctrl+Z after a restore | it does not take the restore back; restoring the version below it does |
+| A comment on selected text (D-035) | a text the restore rewrites reads as the version did, marks included: a comment made since loses its place there and shows its quote |
 | A page in the trash | no restore: restore the page from the trash first |
 
 **Why:** a restore is a history action, as in every product compared: it needs no open tab, has no size limit, and

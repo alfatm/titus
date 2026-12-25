@@ -317,3 +317,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/paste-html.ts:598: no caller hands a paste its `keep` yet, so text cut and pasted within its own page loses its comment's mark until the paste paths are wired.
 - frontend/src/lib/editor/model/page.ts:257: `blockData` keeps the marks, so *Move to* carries them to another page, where they stand for no thread of it until comments move with their blocks.
 - frontend/src/lib/editor/model/sanitize.ts:81: a peer formatting the marked words at the same moment as the server writes the mark can drop it (two diffs of one span, as D-035 says).
+- backend/crates/svc/src/comments.rs (`create_on_text`): a create whose answer was lost, sent again, opens a second thread on the same text.
+- backend/crates/collab/src/mark.rs (`mark_text`): CR, LF and U+200B count nothing, raw or referenced (`&#10;`), as the API says; `caret-map.ts` counts a line break 1 today. A browser that sends offsets counted that way next to a line break is refused where the text differs, but a repeated text (`aaaa`) can be marked one character off: the browser must count as the API says.
+- backend/crates/svc/src/comments.rs (`create_on_text`): a page purged between the standing check and the room's write fails the thread's insert, which closes the page's room (everyone reconnects; nothing is lost).

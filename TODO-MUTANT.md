@@ -890,3 +890,5 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/collab/src/mark_tests.rs › a_refused_comment_leaves_the_room_open: leave `CloseUnlessFinished` armed on `Gone`, `TextChanged` or past the limit; drop the limit.
 - backend/crates/collab/src/mark_tests.rs › a_comment_waits_for_the_edit_ahead_of_it: read the document's state before taking the edit lock.
 - backend/crates/collab/src/mark_tests.rs › a_comment_the_journal_did_not_store_closes_the_room: keep the room open after a failed append.
+- backend/crates/svc/src/comments_db_tests.rs › a_comment_on_text_walks_the_wire: name a field of `range` otherwise (the range ignored); file the mark's edit without `comment` (Ben listed in the version).
+- backend/crates/svc/src/comments_db_tests.rs › a_comment_on_changed_text_is_refused_by_name: make a check after the room's write; answer `TextChanged` or `Gone` under another code.

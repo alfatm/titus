@@ -15,6 +15,7 @@ use generated_api::generated::{
     CommentCreateInput,
     CommentDeleteInput,
     CommentListInput,
+    CommentRangeInput,
     CommentReplyInput,
     CommentResolvedSetInput,
     CommentThread,
@@ -25,11 +26,18 @@ use generated_api::generated::{
     CommentsServiceService,
     CommentsServiceSetBodyCodes,
     CommentsServiceSetResolvedCodes,
+    ErrorCode,
+    error,
+    error_and_message,
     success,
 };
+use model::comment::comment_body;
 use model::id::{CommentId, PageId, ThreadId};
+use model::link::is_block_id;
+use pages::Standing;
 use sqlx::PgPool;
 use std::sync::Arc;
+use treat::rpc::Narrow;
 
 /// The Comments service: the pool the threads live on, and the rooms that tell a page's open tabs its comments
 /// changed; the caller rides every operation as `Ctx`.
@@ -67,6 +75,10 @@ impl CommentsServiceService for Comments {
         ctx: &Caller,
         input: CommentCreateInput,
     ) -> Result<ApiResponse<CommentThread>, ApiError<CommentsServiceCreateCodes>> {
+        let range = input.range.clone();
+        if let Some(range) = range {
+            return self.create_on_text(ctx, input, range).await;
+        }
         let made = pages::comments::create(
             &self.pool,
             ctx.member.id,
@@ -127,6 +139,95 @@ impl CommentsServiceService for Comments {
         self.rooms.comments_changed(thread.page);
         Ok(success(answered(to_wire(thread))?))
     }
+}
+
+impl Comments {
+    /// `create` with a `range` (D-035): the page's room marks the text and stores the thread with that edit. Nothing
+    /// is written before the room is asked, and everything the database could refuse is refused before that: a
+    /// refused insert would close the page's room for everyone on it.
+    async fn create_on_text(
+        &self,
+        ctx: &Caller,
+        input: CommentCreateInput,
+        range: CommentRangeInput,
+    ) -> Result<ApiResponse<CommentThread>, ApiError<CommentsServiceCreateCodes>> {
+        let body = comment_body(&input.body);
+        let Some(body) = body else {
+            return Err(invalid("a comment holds 1 to 10 000 characters")).narrow();
+        };
+        let named = input.block_id.as_deref().is_some_and(|block| !is_block_id(block));
+        if named {
+            return Err(invalid("that is no block id")).narrow();
+        }
+        let page = PageId(input.page_id);
+        // A write into the page, refused as `createBlocks` refuses one: a page in the trash (restore it first), and a
+        // page the tree never knew.
+        let standing = answered(pages::standing(&self.pool, page).await)?;
+        match standing {
+            Standing::Missing => {
+                return Err(error_and_message(ErrorCode::not_found, format!("page {page} does not exist"))).narrow();
+            }
+            Standing::Trashed => {
+                let message = format!("page {page} is in the trash; restore it first");
+                return Err(error_and_message(ErrorCode::page_trashed, message)).narrow();
+            }
+            Standing::Open => {}
+        }
+        let Some(block) = input.block_id else {
+            return Err(invalid("a comment on selected text names its block")).narrow();
+        };
+        let cell = match (range.row, range.col) {
+            (None, None) => None,
+            (Some(row), Some(col)) => Some((row, col)),
+            _ => return Err(invalid("a cell is named by its row and its column together")).narrow(),
+        };
+        let start = usize::try_from(range.start).ok();
+        let end = usize::try_from(range.end).ok();
+        let (Some(start), Some(end)) = (start, end) else {
+            return Err(invalid("a range starts at 0 or later")).narrow();
+        };
+        if end <= start {
+            return Err(invalid("a range ends after its start")).narrow();
+        }
+        let blank = range.text.chars().all(|c| c.is_whitespace() || matches!(c, '\r' | '\n' | '\u{200b}'));
+        if blank {
+            return Err(invalid("a comment on selected text needs some text")).narrow();
+        }
+        let thread = ThreadId::generate();
+        let comment = collab::TextComment {
+            thread,
+            comment: CommentId::generate(),
+            block: block.clone(),
+            cell,
+            start,
+            end,
+            text: range.text,
+            body,
+        };
+        let commented = answered(self.rooms.comment_text(page, ctx.member.id, comment).await)?;
+        match commented {
+            collab::Commented::Written => {}
+            collab::Commented::Gone => {
+                let message = format!("block {block}, or the cell named, is not in page {page}");
+                return Err(error_and_message(ErrorCode::not_found, message)).narrow();
+            }
+            collab::Commented::TextChanged => {
+                return Err(error(ErrorCode::comment_text_changed)).narrow();
+            }
+            collab::Commented::TooLarge { limit } => {
+                let message = format!("the mark passes the limit of {limit} bytes on one edit");
+                return Err(error_and_message(ErrorCode::comment_invalid, message)).narrow();
+            }
+        }
+        self.rooms.comments_changed(page);
+        let thread = answered(pages::comments::thread(&self.pool, page, thread).await)?;
+        Ok(success(answered(to_wire(thread))?))
+    }
+}
+
+/// The refusal of a comment that is not one, with what is wrong with it.
+fn invalid(message: &'static str) -> ApiError<ErrorCode> {
+    error_and_message(ErrorCode::comment_invalid, message)
 }
 
 /// One thread, from the domain's shape to the wire's: ids unwrapped, the authors gathered, the times told.
