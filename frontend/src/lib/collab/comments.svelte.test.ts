@@ -1,0 +1,130 @@
+/**
+ * The client project (see `vitest.config.ts`): a page's comment threads (D-035) — the answer read by block, a write's
+ * answer taken into the list, and the writes over a real query cache with the calls handed in. Each test names in a
+ * comment the mutation it catches.
+ */
+import { QueryClient } from '@tanstack/svelte-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { RpcError } from '#lib/api/generated';
+import type { CommentThread } from '#lib/api/generated';
+import { commentOps, commentsOptions, threadsAfter, threadsByBlock } from './comments.svelte';
+import type { CommentCalls } from './comments.svelte';
+
+const ADA = { id: 'u-1', name: 'Ada' };
+
+/** A thread on `block` (none: the whole page) holding comments `ids`. */
+function wire(id: string, block: string | null, ids: string[], extra: Partial<CommentThread> = {}): CommentThread {
+	return {
+		id,
+		block_id: block,
+		comments: ids.map((commentId) => ({
+			id: commentId,
+			author: ADA,
+			body: `text of ${commentId}`,
+			created_at: '2026-12-20T10:00:00.000Z'
+		})),
+		...extra
+	};
+}
+
+/** Calls that each answer `thread`, or throw `error` when one is given. */
+function calls(thread: CommentThread | null, error?: unknown): CommentCalls {
+	const answer = async (): Promise<CommentThread> => {
+		if (error !== undefined) throw error;
+		return thread as CommentThread;
+	};
+	return {
+		create: vi.fn(answer),
+		reply: vi.fn(answer),
+		setBody: vi.fn(answer),
+		delete: vi.fn(async () => {
+			if (error !== undefined) throw error;
+			return thread;
+		}),
+		setResolved: vi.fn(answer)
+	};
+}
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe("a page's threads", () => {
+	it("reads the threads by block and takes a write's answer in", () => {
+		// Mutations caught: the page thread under a block; the answered thread doubled.
+		const page = wire('t-page', null, ['c0']);
+		const first = wire('t-1', 'b', ['c1'], { resolved_at: '2026-12-21T09:00:00.000Z', resolved_by: ADA });
+		const second = wire('t-2', 'b', ['c2', 'c3'], { quote: 'words' });
+		const other = wire('t-3', 'a', ['c4']);
+		const byBlock = threadsByBlock([page, first, second, other]);
+		expect([...byBlock.keys()]).toEqual(['b', 'a']);
+		expect(byBlock.get('b')?.map((thread) => thread.id)).toEqual(['t-1', 't-2']);
+		expect(byBlock.get('b')?.[0].resolved).toEqual({ at: '2026-12-21T09:00:00.000Z', by: 'Ada' });
+		expect(byBlock.get('b')?.[1]).toMatchObject({ quote: 'words', resolved: null });
+		expect(byBlock.get('b')?.[1].comments[1]).toEqual({
+			id: 'c3',
+			authorId: 'u-1',
+			author: 'Ada',
+			body: 'text of c3',
+			createdAt: '2026-12-20T10:00:00.000Z',
+			editedAt: null
+		});
+		expect(threadsByBlock(undefined).size).toBe(0);
+
+		const list = [first, second];
+		const replied = wire('t-1', 'b', ['c1', 'c9']);
+		expect(threadsAfter(list, replied).map((thread) => [thread.id, thread.comments.length])).toEqual([
+			['t-1', 2],
+			['t-2', 2]
+		]);
+		expect(threadsAfter(list, other).map((thread) => thread.id)).toEqual(['t-1', 't-2', 't-3']);
+		expect(threadsAfter(list, null, 'c3').map((thread) => thread.id)).toEqual(['t-1']);
+		expect(list.map((thread) => thread.id)).toEqual(['t-1', 't-2']); // the cached list itself is never changed
+	});
+
+	it("a write shows in the page's answer at once, and a refusal says why", async () => {
+		// Mutations caught: the answer not put in the cache; a refusal answered as `ok`, or thrown.
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const key = commentsOptions('p-1').queryKey;
+		const before = [wire('t-1', 'b', ['c1'])];
+		client.setQueryData(key, before);
+		const invalidate = vi.spyOn(client, 'invalidateQueries');
+
+		const answered = wire('t-1', 'b', ['c1', 'c2']);
+		const fine = calls(answered);
+		const ops = commentOps('p-1', client, fine);
+		expect(await ops.reply('t-1', 'two')).toEqual({ ok: true });
+		expect(fine.reply).toHaveBeenCalledWith({ thread_id: 't-1', body: 'two' });
+		expect(client.getQueryData<CommentThread[]>(key)).toEqual([answered]);
+		expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+
+		const made = wire('t-2', 'a', ['c5']);
+		const creating = calls(made);
+		expect(await commentOps('p-1', client, creating).create('a', 'new')).toEqual({ ok: true });
+		expect(creating.create).toHaveBeenCalledWith({ page_id: 'p-1', block_id: 'a', body: 'new' });
+		expect(client.getQueryData<CommentThread[]>(key)?.map((thread) => thread.id)).toEqual(['t-1', 't-2']);
+
+		expect(await commentOps('p-1', client, calls(null)).remove('c5')).toEqual({ ok: true });
+		expect(client.getQueryData<CommentThread[]>(key)?.map((thread) => thread.id)).toEqual(['t-1']);
+
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const held = client.getQueryData<CommentThread[]>(key);
+		const refusals: Array<[unknown, string]> = [
+			[new RpcError(409, [{ code: 'page_trashed' }]), 'gone'],
+			[new RpcError(404, [{ code: 'not_found' }]), 'gone'],
+			[new RpcError(403, [{ code: 'comment_not_yours' }]), 'gone'],
+			[new RpcError(400, [{ code: 'comment_invalid' }]), 'invalid'],
+			[new TypeError('network down'), 'failed']
+		];
+		for (const [error, reason] of refusals) {
+			const refused = commentOps('p-1', client, calls(answered, error));
+			expect(await refused.setBody('c1', 'changed')).toEqual({ ok: false, reason });
+			expect(await refused.setResolved('t-1', true)).toEqual({ ok: false, reason });
+			expect(await refused.remove('c1')).toEqual({ ok: false, reason });
+		}
+		expect(client.getQueryData<CommentThread[]>(key)).toBe(held); // the cache untouched by every refusal
+		expect(warn).toHaveBeenCalledTimes(3); // only what the member cannot be told more of
+		client.clear();
+	});
+});

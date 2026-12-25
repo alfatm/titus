@@ -13,8 +13,9 @@
 	document but was moved is followed to where it went, the address replaced (D-022). A page just made opens with its
 	title focused and selected. Under the title stands when the page was last edited and by whom, from the tree's
 	answer. Above the title, *Backlinks N* opens the list of blocks of other pages that link here, under the title
-	(D-034), and a block others link to shows how many, in its right margin. The page's history
-	opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
+	(D-034), and a block others link to shows how many, in its right margin; before that, a block with open comments
+	shows how many, and they open there to be read and answered, or only read while the page is in the trash (D-035).
+	The page's history opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
 	rows, while this view stands.
 -->
@@ -33,11 +34,13 @@
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import { pageToHtml } from '#lib/editor/model/html';
 	import { markdownFileName, pageToMarkdown } from '#lib/editor/model/markdown';
+	import type { PageComments } from '#lib/editor/comments';
 	import { PageUndo } from '#lib/editor/model/undo';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import { revealBlock } from '#lib/editor/reveal';
 	import PageHistory from '#lib/history/PageHistory.svelte';
 	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
+	import { useMember } from '#lib/session/session.svelte';
 	import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { copyText } from '#lib/ui/clipboard';
 	import { emojiFavicon, pageFavicon } from '#lib/ui/favicon';
@@ -47,6 +50,7 @@
 	import BacklinksList from './BacklinksList.svelte';
 	import BacklinksTool from './BacklinksTool.svelte';
 	import { backlinksOptions, refsByBlock, watchTreeForBacklinks } from './backlinks.svelte';
+	import { commentOps, commentsOptions, threadsByBlock } from './comments.svelte';
 	import { movedTo } from './block-forward';
 	import { openDocument } from './open-document.svelte';
 	import { livePageOps } from './page-ops';
@@ -176,6 +180,29 @@
 	// editor only; the trash's read-only version gets none.
 	const backlinks = createQuery(() => backlinksOptions(id));
 	const blockRefs = $derived(refsByBlock(backlinks.data));
+
+	// The page's comment threads (D-035), read once this tab has joined the room and again each time the room says
+	// they changed (`commentsAsk`), never by a timer; the trash's read-only version reads them once. A read that fails
+	// keeps the badges it had. Writes go while the page stands; a page gone to the trash takes none.
+	const comments = createQuery(() => ({
+		...commentsOptions(id),
+		enabled: live.commentsAsk > 0 || trashedView?.kind === 'version'
+	}));
+	// a later ask reads again; the first one only enables the query
+	$effect(() => {
+		if (live.commentsAsk > 1) untrack(() => void client.invalidateQueries({ queryKey: commentsOptions(id).queryKey }));
+	});
+	const member = useMember();
+	// svelte-ignore state_referenced_locally
+	const writes = commentOps(id, client);
+	const threads = $derived(threadsByBlock(comments.data));
+	const me = $derived(member.member?.id ?? null);
+	const liveComments = $derived<PageComments>({
+		threads,
+		me,
+		ops: live.status.kind === 'gone' ? null : writes
+	});
+	const trashedComments = $derived<PageComments>({ threads, me, ops: null });
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes
@@ -423,11 +450,11 @@
 
 {#if live.ready}
 	<div class="page-entry" bind:this={entryEl}>
-		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} headTools={backlinksTool} headEnd={backlinksList} {blockRefs} />
+		<PageEditor model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} headTools={backlinksTool} headEnd={backlinksList} {blockRefs} comments={liveComments} />
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">
-		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly />
+		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly comments={trashedComments} />
 	</div>
 {/if}
 

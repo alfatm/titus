@@ -1,8 +1,8 @@
 <!--
 	A block's counter of the blocks of other pages that link to it (D-034): `↩ N` in the row's right margin at its
-	first line, where offidia stands its comment badge (`.cm-badge`) and Logseq and Roam their reference count — a
-	mark that reads at a glance, clear of the gutter's handle on the left. A click opens the list under it: one row
-	per source, the page's icon and title and the block's text in small type, each a real link to the block — a
+	first line, after the comment badge `💬 N` (`CommentBadge.svelte`), where Logseq and Roam stand their reference
+	count — a mark that reads at a glance, clear of the gutter's handle on the left. A click opens the list under it:
+	one row per source, the page's icon and title and the block's text in small type, each a real link to the block — a
 	plain click opens it in this tab and jumps to the block, a modified or middle click is the browser's own. The
 	press keeps the caret where it stands and starts no band; the list opening and closing leave the focus there too.
 	Drawn from the page's backlinks, on the live page only.
@@ -104,12 +104,9 @@
 </Popover>
 
 <style>
-	/* offidia's comments.css:6-7,41 — the comment badge in the row's right margin; narrow, closer in, the number
-	   hidden. */
+	/* offidia's comments.css:6-7,41 — the comment badge's look; the row's marks place it in the right margin,
+	   after 💬 N when the block has comments. Narrow, the number hidden. */
 	.refs-badge {
-		position: absolute;
-		right: -48px;
-		top: 3px;
 		display: inline-flex;
 		align-items: center;
 		gap: 3px;
@@ -118,7 +115,7 @@
 		color: var(--muted);
 		font-size: 12px;
 		line-height: 1.4;
-		padding: 2px 5px;
+		padding: 2px 3px;
 		border-radius: 4px;
 		cursor: pointer;
 		white-space: nowrap;
@@ -132,7 +129,6 @@
 
 	@media (max-width: 760px) {
 		.refs-badge {
-			right: -22px;
 			padding: 2px 1px;
 		}
 

@@ -310,3 +310,9 @@ removed in the commit that fixes them.
 - backend/crates/model/src/comment.rs: a comment of zero-width characters alone is accepted and shows as empty.
 - backend/crates/svc/src/comments.rs: a write whose commit went through but whose answer fails to map (`to_wire`) has already told the room; the clients ask again and see the change, while the writer gets `internal_error`.
 - frontend/src/lib/collab/provider.ts: `onComments` has no caller yet (`LivePage` passes none); a frame between a `Synced` that stopped the provider (`refused` 1009) and its close still calls it.
+- frontend/src/lib/editor/PageEditor.svelte (`drafts`): a comment typed and not sent is lost, without a question, when the page is left or reloaded; it survives only closing the popover.
+- frontend/src/lib/collab/LivePageView.svelte (`comments` query): a failed read of the threads is said nowhere; the badges keep what the last answer held, offline included.
+- frontend/src/lib/collab/comments.svelte.ts: a write whose answer is lost (the network drops after the server wrote it) and which is sent again makes a second thread or comment (accepted by the lead).
+- frontend/src/lib/editor/CommentPopover.svelte (`onEscape`): Escape is taken in the window's capture before anything else; a menu opened above the popover (none yet) would never see its own Escape.
+- frontend/src/lib/editor/CommentBadge.svelte (`noteBadgePress`): pressing the badge of the open popover closes it because the kit closes on the mouse's `pointerdown`; on touch the kit closes later, so a tap on that badge may close and open again.
+- frontend/src/lib/editor/comments.browser.test.ts › a long discussion scrolls and squeezes no row: the popover's rows show their content overflow, so `min-height: auto` may keep them whole without `flex: none`; the test may not catch that mutation.
