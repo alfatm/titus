@@ -8,13 +8,19 @@
 	Long tables: only the lines near the scroller's window are drawn (`LinesWindow`), and the line holding the focus or
 	an editor; printing draws all.
 
+	A row's handle dragged moves the row (`dragItem`): behind the row it lands after where no sort stands, into another
+	group by `movedValue`, onto a folded heading into that group alone; a group that takes no row says why in its
+	heading's title; a press on the handle without a drag opens the row's menu. A header dragged moves its column, a
+	press on it opens the property's menu. Alt+Shift+↑ ↓ on a cell moves its row, Alt+Shift+← → on a header its column,
+	the focus with them, said in a live region.
+
 	The keyboard is a grid's (one Tab stop, arrows, Home, End, PageUp, PageDown, Tab through the cells); Enter, F2, a
 	press or typing begins an edit through `CellEditor`; Delete clears, Space ticks, Ctrl+C and Ctrl+V copy and paste one
 	cell's text. In the trash (`readonly`) nothing is written and rows open; on a locked database (`edit: null`) rows and
 	cells still change, the properties and the view do not.
 -->
 <script lang="ts">
-	import { flushSync, onMount, tick, untrack } from 'svelte';
+	import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
 	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
 
 	import * as m from '#lib/paraglide/messages.js';
@@ -22,6 +28,7 @@
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { toast } from '#lib/ui/toast.svelte';
 	import type { DatabaseEdit } from '../edit';
+	import { movedValue } from '../group';
 	import type { Group } from '../group';
 	import { COMPUTED_TYPES, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
 	import type { Database, Field, Option, Property, ReadWords, Row, Sort, Value, View } from '../types';
@@ -29,6 +36,7 @@
 	import { nextOptionColor, typedCell } from './cell-ask';
 	import type { CellAsk, CloseTo } from './cell-ask';
 	import CellEditor from './CellEditor.svelte';
+	import { dragItem, onDragEnd } from './drag-items';
 	import { fieldName, kindLabel, typeLabel } from './labels';
 	import { calcEntries } from './menus';
 	import NewProperty from './NewProperty.svelte';
@@ -41,9 +49,13 @@
 	import { LINE_HEIGHT, viewLines } from './lines';
 	import type { Line, LineCache } from './lines';
 	import { LinesWindow } from './lines-window.svelte';
+	import { locateRow } from './row-drop';
+	import type { RowTarget } from './row-drop';
 	import { columnsOf } from './table/columns';
 	import TableHead from './table/TableHead.svelte';
 	import TableRow from './table/TableRow.svelte';
+	import { refusal, rowMove, rowStep } from './view-rows';
+	import type { MoveScope } from './view-rows';
 
 	interface Props {
 		database: Database;
@@ -80,6 +92,11 @@
 		ondeleted?(name: string): void;
 		/** The row the focus or an editor is in: the owner keeps it shown though a filter or a sort would move it. */
 		onhold(row: string | null): void;
+		/** A sort stands (the member's own included): a row dragged or moved by the keys keeps its place, a grouped row
+		 * still changes its group. */
+		sorted: boolean;
+		/** A row dragged or moved by the keys: its place among the rows, after `after` (null: first). */
+		onplace(row: string, after: string | null): void;
 	}
 
 	let {
@@ -104,7 +121,9 @@
 		onsort,
 		onfilter,
 		ondeleted,
-		onhold
+		onhold,
+		sorted,
+		onplace
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -531,6 +550,168 @@
 		if (width !== c.width) edit.setWidth(view.id, c.field.id, width);
 	}
 
+	// ---- Rows and columns moved --------------------------------------------------------------------------------------
+
+	/** What the live region says. */
+	let said = $state('');
+	function say(text: string): void {
+		// The same words twice are said twice: the region is emptied first.
+		said = '';
+		void tick().then(() => (said = text));
+	}
+
+	const moveScope = $derived<MoveScope>({ rows, groups, field: groupField, sorted });
+	/** Rows are dragged by their handle: not in the trash, nor where a sort stands and nothing is grouped. */
+	const rowsMove = $derived(!readonly && (groups.length > 0 || !sorted));
+	/** The row being dragged and its group, once the drag has begun. */
+	let rowDrag = $state<{ row: Row; from: string | null } | null>(null);
+	/** What ends the drag under way. */
+	let endDrag: (() => void) | null = null;
+	onDestroy(() => endDrag?.());
+
+	/** Whether `row` of group `from` may land in group `to`. */
+	function takes(row: Row, from: string | null, to: string): boolean {
+		return groupField !== undefined && (to === from || movedValue(groupField, row, from ?? '', to) !== undefined);
+	}
+
+	/** Hand the owner what moving `row` from `from` to `to` at `index` writes; answers what came of it. */
+	function moveRow(row: Row, from: string | null, to: string | null, index: number | null): 'moved' | 'refused' | null {
+		const move = rowMove(moveScope, row, from, to, index);
+		if (move === null || move === 'refused') return move;
+		if (move.value !== undefined && groupField !== undefined) onset([{ row: row.id, field: groupField, value: move.value }]);
+		if (move.after !== undefined) onplace(row.id, move.after);
+		return 'moved';
+	}
+
+	/** A press on the handle of row line `line`: a drag past 5 px, else the row's menu. */
+	function handleDown(line: Line & { kind: 'row' }, event: PointerEvent): void {
+		const handle = event.currentTarget as HTMLElement;
+		const el = grid;
+		const b = body;
+		if (!rowsMove || el === undefined || b === undefined) return;
+		endDrag?.();
+		const { row, group: from } = line;
+		endDrag = dragItem<RowTarget | null>(event, {
+			ghost: row.title === '' ? words.untitled : row.title,
+			scroller: win.scroller,
+			locate: (_x, y) => {
+				if (rowDrag === null) rowDrag = { row, from };
+				return locateRow(
+					{ body: b, clip: el, inset: 26, lines, keyIndex, rows, groups, sorted, takes: (to) => takes(row, from, to) },
+					row,
+					y
+				);
+			},
+			drop: (target) => {
+				if (target !== null) moveRow(row, from, target.group, target.index);
+			},
+			click: () => openRowMenu(row.id, handle)
+		});
+		onDragEnd(() => {
+			rowDrag = null;
+			endDrag = null;
+		});
+	}
+
+	/** A row moved by the keys, to be focused at column `col` once drawn: in group `group`, or on its heading when the
+	 * group is folded. */
+	let pendingRow = $state<{ row: string; group: string | null; col: number } | null>(null);
+	$effect(() => {
+		const p = pendingRow;
+		if (p === null) return;
+		const key = p.group === null ? `r:${p.row}` : `g:${p.group}:r:${p.row}`;
+		const found = keyIndex.get(key) ?? (p.group !== null && folded.has(p.group) ? keyIndex.get(`h:${p.group}`) : undefined);
+		if (found === undefined) return;
+		untrack(() => (pendingRow = null));
+		const col = lines[found]?.kind === 'row' ? p.col : 0;
+		void tick().then(() => focusAt({ line: found, col }));
+	});
+
+	/** Alt+Shift+↑ or ↓ on a cell of row line `line`: the row one place up or down, or into the next group. */
+	function keyMoveRow(line: Line & { kind: 'row' }, col: number, dir: -1 | 1): void {
+		const step = rowStep(moveScope, line.row, line.group, dir);
+		if (step === null) return;
+		const done = moveRow(line.row, line.group, step.to, step.index);
+		if (done === 'refused' && groupField !== undefined) say(refusal(groupField, 'row'));
+		if (done !== 'moved') return;
+		pendingRow = { row: line.row.id, group: step.to, col };
+		const group = step.to === null ? undefined : groups.find((g) => g.key === step.to);
+		if (group === undefined) say(m.db_row_moved_place({ n: (step.index ?? 0) + 1, count: rows.length }));
+		else if (step.to !== line.group) say(m.db_board_moved({ group: groupLabel(group, groupField, words) }));
+		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: groupLabel(group, groupField, words) }));
+	}
+
+	/** Columns move by their header: not in the trash, not on a locked database. */
+	const columnsMove = $derived(shaping);
+
+	/** What column `prop` is placed after among all the view's columns, the hidden ones too, when it stands right
+	 * before shown column `ref` (`after`: right after it); null: first. */
+	function columnAfter(prop: string, ref: string, after: boolean): string | null {
+		if (after) return ref;
+		const order = view.columns.map((c) => c.prop).filter((p) => p !== prop);
+		return order[order.indexOf(ref) - 1] ?? null;
+	}
+
+	/** Where column `prop` stands now: the column it is after, as `columnAfter` says it. */
+	function columnStands(prop: string): string | null {
+		const order = view.columns.map((c) => c.prop);
+		return order[order.indexOf(prop) - 1] ?? null;
+	}
+
+	/** A press on header `col`: a drag past 5 px moves the column, else the property's menu. */
+	function headerDown(col: number, event: PointerEvent, header: HTMLElement): void {
+		const c = columns[col];
+		const e = edit;
+		const el = grid;
+		if (!columnsMove || c === undefined || e === null || el === undefined) return;
+		if (event.target instanceof Element && event.target.closest('[data-rz]') !== null) return;
+		const prop = c.field.id;
+		endDrag?.();
+		endDrag = dragItem<string | null>(event, {
+			ghost: fieldName(c.field),
+			across: el,
+			locate: (x) => {
+				const heads = Array.from(el.querySelectorAll<HTMLElement>('[role="columnheader"][data-prop]'));
+				let ref = heads.at(-1);
+				let after = true;
+				for (const h of heads) {
+					const box = h.getBoundingClientRect();
+					if (x < box.left + box.width / 2) {
+						ref = h;
+						after = false;
+						break;
+					}
+				}
+				const refProp = ref?.dataset.prop;
+				if (ref === undefined || refProp === undefined) return null;
+				const to = columnAfter(prop, refProp, after);
+				if (refProp === prop || to === columnStands(prop)) return { target: null };
+				const box = ref.getBoundingClientRect();
+				const grid = el.getBoundingClientRect();
+				const height = Math.max(box.height, Math.min(grid.bottom, window.innerHeight) - box.top);
+				return { target: to, line: new DOMRect((after ? box.right : box.left) - 1, box.top, 3, height) };
+			},
+			drop: (to) => void e.moveColumn(view.id, prop, to),
+			click: () => openHeader(col, header)
+		});
+		onDragEnd(() => (endDrag = null));
+		header.focus({ preventScroll: true });
+	}
+
+	/** Alt+Shift+← or → on header `col`: the column one place left or right among those shown, the focus with it. */
+	function keyMoveColumn(col: number, dir: -1 | 1): void {
+		const c = columns[col];
+		const next = columns[col + dir];
+		if (!columnsMove || edit === null || c === undefined || next === undefined) return;
+		const prop = c.field.id;
+		if (!edit.moveColumn(view.id, prop, columnAfter(prop, next.field.id, dir > 0))) return;
+		say(m.db_col_moved({ name: fieldName(c.field), n: col + dir + 1, count: columns.length }));
+		void tick().then(() => {
+			const at = columns.findIndex((x) => x.field.id === prop);
+			if (at >= 0) focusAt({ line: -1, col: at });
+		});
+	}
+
 	// ---- Events of the grid ------------------------------------------------------------------------------------------
 
 	/** The cell `target` is, when it is a cell of this grid itself. */
@@ -556,6 +737,16 @@
 		// AltGr types characters and reads as Ctrl+Alt on Windows: it is neither here.
 		const altGraph = event.getModifierState('AltGraph');
 		const ctrl = !altGraph && (event.ctrlKey || event.metaKey);
+		// Alt+Shift+arrows move the row of a cell up and down, a header's column left and right.
+		if (event.altKey && event.shiftKey && !altGraph && !ctrl && event.key.startsWith('Arrow')) {
+			const dir = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 1;
+			const across = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+			if (across ? pos.line >= 0 : row === undefined) return;
+			event.preventDefault();
+			if (across) keyMoveColumn(pos.col, dir);
+			else if (row !== undefined && rowsMove) keyMoveRow(row, pos.col, dir);
+			return;
+		}
 		if (event.altKey && !altGraph) return;
 		// Copy and paste go to the focused cell: the selection is brought into it, so their events are fired there.
 		if (ctrl && row !== undefined && (event.key === 'c' || event.key === 'v')) {
@@ -644,6 +835,8 @@
 		const pos = posOf(cell);
 		if (pos === null) return;
 		if (pos.line < 0) {
+			// A header that moves opens its menu on its press without a drag (`headerDown`).
+			if (columnsMove && columns[pos.col] !== undefined) return;
 			if (Date.now() - resizedAt > 300) openHeader(pos.col, cell);
 			return;
 		}
@@ -758,6 +951,8 @@
 			resizable={shaping}
 			onresize={resize}
 			onfit={fit}
+			movable={columnsMove}
+			ondrag={headerDown}
 		/>
 		<div class="body" role="rowgroup" bind:this={body}>
 			{#each items as item (item.key)}
@@ -766,7 +961,15 @@
 				{:else}
 					{@const line = item.line}
 					{@const mine = item.key === activeKey}
-					<div class="ln" role="none" data-chunk={item.chunk}>
+					{@const refuses = rowDrag !== null && line.kind === 'head' && groupField !== undefined && !takes(rowDrag.row, rowDrag.from, line.group.key)}
+					<div
+						class="ln"
+						role="none"
+						data-chunk={item.chunk}
+						data-key={item.key}
+						data-refuses={refuses ? '' : undefined}
+						title={refuses && groupField !== undefined ? refusal(groupField, 'row') : undefined}
+					>
 						{#if line.kind === 'row'}
 							<TableRow
 								{line}
@@ -778,7 +981,9 @@
 								faults={unstored?.get(line.row.id)}
 								{readonly}
 								idBase={uid}
+								movable={rowsMove}
 								onrowmenu={(row, anchor) => openRowMenu(row, anchor)}
+								onhandle={(event) => handleDown(line, event)}
 								{onopen}
 								onfault={(row, prop, anchor) => (faultAt = { row, prop, anchor })}
 							/>
@@ -823,6 +1028,7 @@
 	{#if !anyCalc}
 		<p class="count">{m.db_count({ n: new Intl.NumberFormat(words.locale).format(rows.length) })}</p>
 	{/if}
+	<div class="sr-only" aria-live="polite" data-table-said>{said}</div>
 	{#if editing !== null && ask !== null && editAnchor !== null && editRow !== undefined && editField !== undefined}
 		{#key editing.seq}
 			<CellEditor {ask} anchor={editAnchor} {ondeleted} />
@@ -906,6 +1112,19 @@
 	.body {
 		position: relative;
 		overflow-anchor: none;
+	}
+
+	/* A row dragged over a group's heading: the group it lands in; one that takes no row is crossed by a dashed edge, not
+	 * by a colour alone, and its title says why. */
+	.ln:global([data-drop-on]) :global(.ghc) {
+		background: var(--hover);
+	}
+
+	.ln[data-refuses]:global([data-drop-on]) :global(.ghc) {
+		background: none;
+		outline: 2px dashed var(--line);
+		outline-offset: -2px;
+		cursor: not-allowed;
 	}
 
 	.gap {

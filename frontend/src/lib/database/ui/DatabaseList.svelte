@@ -1,0 +1,555 @@
+<!--
+	@component
+	A database's list (D-053, offidia's `listView`, db-view-list-gallery.js): a line a row (`ListLine`), its icon, its
+	title and the values it holds at the right; when grouped, each group's heading that folds, its rows and its *New*;
+	*New* at the end otherwise; the empty view's words as the table's. It shows what it is given and calls back: the owner
+	searches, filters, sorts, groups and stores. Long lists draw only the lines near the window (`LinesWindow`).
+
+	A press on a line opens its row; a drag moves it (`dragItem`): behind the row it lands after where no sort stands,
+	into another group by `movedValue`, onto a folded heading into that group alone; a group that takes no row says why
+	in its heading's title. The keyboard: one Tab stop, ↑ ↓ Home End PageUp PageDown over the lines, Enter opens a row,
+	folds a heading, makes a row on *New*; the menu key or Shift+F10 opens the row's menu; Alt+↑ ↓ moves the row, said
+	in a live region. A value's links are Tab stops on the focused line alone.
+-->
+<script lang="ts">
+	import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
+
+	import * as m from '#lib/paraglide/messages.js';
+	import type { MenuEntry } from '#lib/ui/menu';
+	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import { movedValue } from '../group';
+	import type { Group } from '../group';
+	import { TITLE, fieldOf } from '../types';
+	import type { Database, Field, ReadWords, Row, Value, View } from '../types';
+	import { dragItem, onDragEnd } from './drag-items';
+	import { groupLabel } from './group-label';
+	import GroupHead from './GroupHead.svelte';
+	import { kindLabel } from './labels';
+	import { LINE_HEIGHT, viewLines } from './lines';
+	import type { Line, LineCache } from './lines';
+	import { LinesWindow } from './lines-window.svelte';
+	import ListLine from './list/ListLine.svelte';
+	import { locateRow } from './row-drop';
+	import type { RowTarget } from './row-drop';
+	import { faultsOf, refusal, rowFields, rowMove, rowStep } from './view-rows';
+	import type { MoveScope } from './view-rows';
+
+	interface Props {
+		database: Database;
+		view: View;
+		/** Already searched, filtered and sorted; a row unchanged keeps its identity. */
+		rows: readonly Row[];
+		/** `groupRows` of them; empty: not grouped. */
+		groups: readonly Group[];
+		/** The rows of the database: *No rows match* apart from *No rows yet*. */
+		total: number;
+		words: ReadWords;
+		/** In the trash: nothing changes, rows open. */
+		readonly?: boolean;
+		/** By row, then property: the fault in words, null while on its way. */
+		unstored?: ReadonlyMap<string, ReadonlyMap<string, { fault: string | null }>>;
+		/** Group keys. */
+		folded: ReadonlySet<string>;
+		onfold(key: string, folded: boolean): void;
+		/** A row dragged or moved by the keys into another group: the value of the property grouped by. */
+		onset(cells: ReadonlyArray<{ row: string; field: Field; value: Value | null }>): void;
+		/** A row dragged or moved by the keys: its place among the rows, after `after` (null: first). */
+		onplace(row: string, after: string | null): void;
+		/** A sort stands (the member's own included): a row keeps its place, a grouped row still changes its group. */
+		sorted: boolean;
+		/** *New*: the owner makes the row and answers its id; the list focuses its line once it shows. */
+		onadd(group: Group | null): string | null;
+		/** A press on a line, Enter. */
+		onopen(row: string): void;
+		/** The row's menu: its ⋯, a right click, the menu key. */
+		rowEntries(row: string): MenuEntry[];
+		onretry(row: string, prop: string): void;
+		ongiveup(row: string, prop: string): void;
+		/** The row the focus is in: the owner keeps it shown though a filter or a sort would move it. */
+		onhold(row: string | null): void;
+	}
+
+	let {
+		database,
+		view,
+		rows,
+		groups,
+		total,
+		words,
+		readonly = false,
+		unstored,
+		folded,
+		onfold,
+		onset,
+		onplace,
+		sorted,
+		onadd,
+		onopen,
+		rowEntries,
+		onretry,
+		ongiveup,
+		onhold
+	}: Props = $props();
+
+	let root = $state<HTMLElement | undefined>(undefined);
+	let body = $state<HTMLElement | undefined>(undefined);
+
+	// ---- What is drawn ---------------------------------------------------------------------------------------------
+
+	const fields = $derived(rowFields(database, view));
+	const titleField = $derived(fieldOf(database, TITLE) as Field);
+	const groupField = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
+	const cache: LineCache = new Map();
+	const lines = $derived(viewLines(rows, groups, folded, { add: !readonly, groupFoot: false, foot: false }, cache));
+	const keyIndex = $derived(new Map(lines.map((line, i) => [line.key, i])));
+
+	// ---- The one Tab stop ------------------------------------------------------------------------------------------
+
+	/** The line that takes Tab, by its key, and its place, kept for when its line is gone. */
+	let active = $state<{ key: string; index: number }>({ key: '', index: 0 });
+	const at = $derived.by(() => {
+		if (lines.length === 0) return -1;
+		return keyIndex.get(active.key) ?? Math.min(Math.max(active.index, 0), lines.length - 1);
+	});
+	const activeKey = $derived(lines[at]?.key ?? '');
+	/** Whether the focus is in the list. */
+	let inside = $state(false);
+
+	const win = new LinesWindow<Line>({
+		lines: () => lines,
+		estimate: (line) => LINE_HEIGHT[line.kind],
+		pinned: () => (at >= 0 ? [at] : []),
+		layout: () => fields.map((f) => f.id).join(','),
+		host: () => root,
+		body: () => body,
+		lineHeight: LINE_HEIGHT.row
+	});
+	const items = $derived(win.items);
+
+	onMount(() => win.attach());
+
+	/** The element of line `key` that takes the focus. */
+	function lineEl(key: string): HTMLElement | null {
+		return body?.querySelector<HTMLElement>(`[data-line="${CSS.escape(key)}"]`) ?? null;
+	}
+
+	/** Make line `index` the Tab stop, draw it, focus it. */
+	function focusLine(index: number): void {
+		const line = lines[index];
+		if (line === undefined) return;
+		active = { key: line.key, index };
+		flushSync();
+		lineEl(line.key)?.focus();
+	}
+
+	/** Focus the line of `row`, drawing it and scrolling to it; false when it is not in this list. */
+	export function focusRow(row: string): boolean {
+		const index = lines.findIndex((l) => l.kind === 'row' && l.row.id === row);
+		if (index < 0) return false;
+		focusLine(index);
+		lineEl(lines[index].key)?.scrollIntoView({ block: 'nearest' });
+		return true;
+	}
+
+	// ---- The row held ----------------------------------------------------------------------------------------------
+
+	const holdRow = $derived.by(() => {
+		const line = inside ? lines[at] : undefined;
+		return line?.kind === 'row' ? line.row.id : null;
+	});
+	let held: string | null = null;
+	$effect(() => {
+		const row = holdRow;
+		if (row === held) return;
+		held = row;
+		untrack(() => onhold(row));
+	});
+
+	// A value's links are Tab stops on the line that is the list's stop alone.
+	$effect(() => {
+		void items;
+		const stop = activeKey;
+		for (const a of body?.querySelectorAll<HTMLElement>('[data-list-row] a[href]') ?? []) {
+			a.tabIndex = a.closest<HTMLElement>('[data-line]')?.dataset.line === stop ? 0 : -1;
+		}
+	});
+
+	// ---- Rows made, moved and focused once drawn -------------------------------------------------------------------
+
+	/** A row to focus once its line is drawn: in `group` when given, or on that group's heading when folded. */
+	let pending = $state<{ row: string; group?: string | null } | null>(null);
+	$effect(() => {
+		const p = pending;
+		if (p === null) return;
+		let found: number | undefined;
+		if (p.group === undefined) {
+			const i = lines.findIndex((l) => l.kind === 'row' && l.row.id === p.row);
+			found = i < 0 ? undefined : i;
+		} else {
+			const key = p.group === null ? `r:${p.row}` : `g:${p.group}:r:${p.row}`;
+			found = keyIndex.get(key) ?? (p.group !== null && folded.has(p.group) ? keyIndex.get(`h:${p.group}`) : undefined);
+		}
+		if (found === undefined) return;
+		const index = found;
+		untrack(() => (pending = null));
+		void tick().then(() => focusLine(index));
+	});
+
+	function add(group: Group | null): void {
+		if (readonly) return;
+		const id = onadd(group);
+		if (id !== null) pending = { row: id };
+	}
+
+	/** What the live region says. */
+	let said = $state('');
+	function say(text: string): void {
+		// The same words twice are said twice: the region is emptied first.
+		said = '';
+		void tick().then(() => (said = text));
+	}
+
+	const moveScope = $derived<MoveScope>({ rows, groups, field: groupField, sorted });
+	/** Lines are dragged: not in the trash, nor where a sort stands and nothing is grouped. */
+	const movable = $derived(!readonly && (groups.length > 0 || !sorted));
+	/** The row being dragged and its group, once the drag has begun. */
+	let dragging = $state<{ row: Row; from: string | null } | null>(null);
+	/** What ends the drag under way. */
+	let endDrag: (() => void) | null = null;
+	onDestroy(() => endDrag?.());
+
+	/** Whether `row` of group `from` may land in group `to`. */
+	function takes(row: Row, from: string | null, to: string): boolean {
+		return groupField !== undefined && (to === from || movedValue(groupField, row, from ?? '', to) !== undefined);
+	}
+
+	/** Hand the owner what moving `row` from `from` to `to` at `index` writes; answers what came of it. */
+	function moveRow(row: Row, from: string | null, to: string | null, index: number | null): 'moved' | 'refused' | null {
+		const move = rowMove(moveScope, row, from, to, index);
+		if (move === null || move === 'refused') return move;
+		if (move.value !== undefined && groupField !== undefined) onset([{ row: row.id, field: groupField, value: move.value }]);
+		if (move.after !== undefined) onplace(row.id, move.after);
+		return 'moved';
+	}
+
+	/** A press on row line `line`: a drag past 5 px moves it, else it opens. */
+	function lineDown(event: PointerEvent, line: Line & { kind: 'row' }): void {
+		const el = root;
+		const b = body;
+		if (!movable || el === undefined || b === undefined) return;
+		endDrag?.();
+		const item = event.currentTarget as HTMLElement;
+		const { row, group: from } = line;
+		endDrag = dragItem<RowTarget | null>(event, {
+			ghost: row.title === '' ? words.untitled : row.title,
+			scroller: win.scroller,
+			locate: (_x, y) => {
+				if (dragging === null) dragging = { row, from };
+				return locateRow({ body: b, clip: el, inset: 0, lines, keyIndex, rows, groups, sorted, takes: (to) => takes(row, from, to) }, row, y);
+			},
+			drop: (target) => {
+				if (target !== null) moveRow(row, from, target.group, target.index);
+			},
+			click: () => onopen(row.id)
+		});
+		onDragEnd(() => {
+			dragging = null;
+			endDrag = null;
+		});
+		const index = keyIndex.get(line.key);
+		if (index !== undefined) active = { key: line.key, index };
+		const own = event.target instanceof Element ? event.target.closest('a, button') : null;
+		if (own === null) item.focus({ preventScroll: true });
+	}
+
+	/** A click on row line `line`: it opens where nothing drags it (a drag's own press opens it otherwise); a value's
+	 * link and a button answer their own. */
+	function lineClick(event: MouseEvent, line: Line & { kind: 'row' }): void {
+		if (movable || (event.target instanceof Element && event.target.closest('a, button') !== null)) return;
+		onopen(line.row.id);
+	}
+
+	/** Alt+↑ or ↓ on row line `line`: the row one place up or down, or into the next group. */
+	function keyMove(line: Line & { kind: 'row' }, dir: -1 | 1): void {
+		const step = rowStep(moveScope, line.row, line.group, dir);
+		if (step === null) return;
+		const done = moveRow(line.row, line.group, step.to, step.index);
+		if (done === 'refused' && groupField !== undefined) say(refusal(groupField, 'row'));
+		if (done !== 'moved') return;
+		pending = { row: line.row.id, group: step.to };
+		const group = step.to === null ? undefined : groups.find((g) => g.key === step.to);
+		if (group === undefined) say(m.db_row_moved_place({ n: (step.index ?? 0) + 1, count: rows.length }));
+		else if (step.to !== line.group) say(m.db_board_moved({ group: groupLabel(group, groupField, words) }));
+		else say(m.db_board_moved_place({ n: (step.index ?? 0) + 1, count: group.rows.length, group: groupLabel(group, groupField, words) }));
+	}
+
+	function openRowMenu(row: string, anchor: HTMLElement | { x: number; y: number }): void {
+		const entries = rowEntries(row);
+		if (entries.length > 0) openMenu(anchor, entries);
+	}
+
+	// ---- Events of the list ----------------------------------------------------------------------------------------
+
+	function onKeydown(event: KeyboardEvent): void {
+		const el = event.target;
+		if (!(el instanceof HTMLElement) || !el.hasAttribute('data-line') || body?.contains(el) !== true) return;
+		if (event.isComposing || event.keyCode === 229) return;
+		const index = keyIndex.get(el.dataset.line ?? '');
+		const line = index === undefined ? undefined : lines[index];
+		if (index === undefined || line === undefined) return;
+		const altGraph = event.getModifierState('AltGraph');
+		if (event.altKey && !altGraph && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+			event.preventDefault();
+			if (line.kind === 'row' && movable) keyMove(line, event.key === 'ArrowUp' ? -1 : 1);
+			return;
+		}
+		if (event.altKey || event.ctrlKey || event.metaKey) return;
+		if (line.kind === 'row' && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+			event.preventDefault();
+			openRowMenu(line.row.id, el);
+			return;
+		}
+		if (event.shiftKey) return;
+		const last = lines.length - 1;
+		let to: number | undefined;
+		switch (event.key) {
+			case 'ArrowUp':
+				to = Math.max(0, index - 1);
+				break;
+			case 'ArrowDown':
+				to = Math.min(last, index + 1);
+				break;
+			case 'Home':
+				to = 0;
+				break;
+			case 'End':
+				to = last;
+				break;
+			case 'PageUp':
+				to = Math.max(0, index - win.pageLines);
+				break;
+			case 'PageDown':
+				to = Math.min(last, index + win.pageLines);
+				break;
+			case 'Enter':
+			case ' ':
+				if (line.kind === 'row' && event.key === 'Enter') onopen(line.row.id);
+				else if (line.kind === 'head') onfold(line.group.key, !line.folded);
+				else if (line.kind === 'add') add(line.group);
+				else return;
+				event.preventDefault();
+				return;
+			default:
+				return;
+		}
+		event.preventDefault();
+		focusLine(to);
+	}
+
+	function onFocusin(event: FocusEvent): void {
+		inside = true;
+		const key = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-line]')?.dataset.line : undefined;
+		const index = key === undefined ? undefined : keyIndex.get(key);
+		if (key !== undefined && index !== undefined && key !== activeKey) active = { key, index };
+	}
+
+	function onFocusout(event: FocusEvent): void {
+		const to = event.relatedTarget;
+		if (!(to instanceof Node) || root?.contains(to) !== true) inside = false;
+	}
+
+	function onContextmenu(event: MouseEvent): void {
+		const line = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-list-row]') : null;
+		if (line === null || body?.contains(line) !== true) return;
+		event.preventDefault();
+		openRowMenu(line.dataset.row ?? '', { x: event.clientX, y: event.clientY });
+	}
+
+	const label = $derived(view.name === '' ? kindLabel(view.kind) : view.name);
+</script>
+
+<div class="dbl" bind:this={root}>
+	<div
+		bind:this={body}
+		class="body"
+		role="grid"
+		aria-label={label}
+		aria-rowcount={lines.length}
+		aria-colcount={1}
+		aria-readonly="true"
+		tabindex="-1"
+		data-database-list
+		onkeydown={onKeydown}
+		onfocusin={onFocusin}
+		onfocusout={onFocusout}
+		oncontextmenu={onContextmenu}
+	>
+		{#each items as item (item.key)}
+			{#if item.kind === 'gap'}
+				<div class="gap" style:height={`${item.height}px`} aria-hidden="true"></div>
+			{:else}
+				{@const line = item.line}
+				{@const mine = item.key === activeKey}
+				{@const refuses = dragging !== null && line.kind === 'head' && groupField !== undefined && !takes(dragging.row, dragging.from, line.group.key)}
+				<div
+					class="ln"
+					role="none"
+					data-chunk={item.chunk}
+					data-key={item.key}
+					data-refuses={refuses ? '' : undefined}
+					title={refuses && groupField !== undefined ? refusal(groupField, 'row') : undefined}
+				>
+					{#if line.kind === 'row'}
+						<ListLine
+							{line}
+							index={item.index + 1}
+							{fields}
+							{titleField}
+							{words}
+							faults={faultsOf(unstored, database, line.row.id)}
+							active={mine}
+							onpointerdown={(event) => lineDown(event, line)}
+							onclick={(event) => lineClick(event, line)}
+							onmenu={(anchor) => openRowMenu(line.row.id, anchor)}
+							onretry={(prop) => onretry(line.row.id, prop)}
+							ongiveup={(prop) => ongiveup(line.row.id, prop)}
+						/>
+					{:else if line.kind === 'head'}
+						<GroupHead {line} field={groupField} {words} index={item.index + 1} span={1} active={mine} {onfold} gutter={false} />
+					{:else if line.kind === 'add' || line.kind === 'empty'}
+						<div role="row" class="tr" aria-rowindex={item.index + 1}>
+							<div role="gridcell" class="nc" class:empty={line.kind === 'empty'} tabindex={mine ? 0 : -1} data-line={line.key}>
+								{#if line.kind === 'empty'}
+									{total > 0 ? m.db_rows_no_match() : m.db_rows_none()}
+								{:else}
+									{@const group = line.group}
+									<button
+										type="button"
+										class="add"
+										tabindex="-1"
+										aria-label={group === null ? m.db_new() : m.db_new_in({ name: groupLabel(group, groupField, words) })}
+										onclick={() => add(group)}>+ {m.db_new()}</button
+									>
+								{/if}
+							</div>
+						</div>
+					{/if}
+				</div>
+			{/if}
+		{/each}
+	</div>
+	<div class="sr-only" aria-live="polite" data-list-said>{said}</div>
+</div>
+
+<style>
+	/* offidia's list (db-view-list.css, db-base.css). */
+	.dbl {
+		font-size: 14px;
+		min-width: 0;
+	}
+
+	.body {
+		position: relative;
+		overflow-anchor: none;
+		padding: 4px 0;
+		outline: none;
+	}
+
+	.gap {
+		width: 1px;
+	}
+
+	/* A row dragged over a group's heading: the group it lands in; one that takes no row is crossed by a dashed edge, not
+	 * by a colour alone, and its title says why. */
+	.ln:global([data-drop-on]) :global(.ghc) {
+		background: var(--hover);
+	}
+
+	.ln[data-refuses]:global([data-drop-on]) :global(.ghc) {
+		background: none;
+		outline: 2px dashed var(--line);
+		outline-offset: -2px;
+		cursor: not-allowed;
+	}
+
+	.body :global(.ghc) {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 12px 0 4px;
+		font-weight: 500;
+		outline: none;
+		border-radius: 4px;
+	}
+
+	.body :global(.ghc:focus) {
+		box-shadow: inset 0 0 0 2px var(--accent);
+	}
+
+	.body :global(.ghc .tg) {
+		display: inline-grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		padding: 0;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--faint);
+		cursor: pointer;
+	}
+
+	.body :global(.ghc .tg:hover) {
+		background: var(--hover);
+		color: var(--fg);
+	}
+
+	.body :global(.ghc .gl.faint),
+	.body :global(.ghc .cnt) {
+		color: var(--faint);
+	}
+
+	.body :global(.ghc .cnt) {
+		font-size: 13px;
+		font-weight: 400;
+	}
+
+	.nc {
+		outline: none;
+		border-radius: 4px;
+	}
+
+	.nc:focus {
+		box-shadow: inset 0 0 0 2px var(--accent);
+	}
+
+	.nc.empty {
+		padding: 14px 6px;
+		color: var(--faint);
+	}
+
+	.add {
+		border: 0;
+		background: none;
+		color: var(--faint);
+		padding: 6px;
+		cursor: pointer;
+		border-radius: 4px;
+		user-select: none;
+		font: inherit;
+		width: 100%;
+		text-align: left;
+	}
+
+	.add:hover {
+		background: var(--hover);
+		color: var(--muted);
+	}
+
+	@media print {
+		.body :global(.ghc .tg),
+		.add {
+			display: none !important;
+		}
+	}
+</style>

@@ -437,8 +437,8 @@ describe('what the board says', () => {
 			['b', new Map<string, { fault: string | null }>([['st', { fault: null }]])]
 		]);
 		const { root, calls } = makeBoard({ unstored });
-		expect(card(root, 'o1', 'b').querySelector('[data-card-fault]')).toBeNull();
-		const mark = card(root, 'o1', 'a').querySelector('[data-card-fault]') as HTMLButtonElement;
+		expect(card(root, 'o1', 'b').querySelector('[data-row-fault]')).toBeNull();
+		const mark = card(root, 'o1', 'a').querySelector('[data-row-fault]') as HTMLButtonElement;
 		expect(mark.getAttribute('aria-label')).toBe('Not saved');
 		expect(mark.querySelector('svg')).not.toBeNull();
 		mark.click();

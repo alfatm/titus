@@ -1,8 +1,9 @@
 <!--
-	A row of the table (offidia's `tableView` row): the handle in a gutter that stays put when the table scrolls sideways,
-	then a cell a column, the value as `CellValue` reads it, *Open* over the title, a number to the right. A cell whose
-	edit was not stored wears a mark, its words tied to the cell for a screen reader. Presses and keys are the table's:
-	it listens on the grid, so a row holds no handler of its own but those of its buttons.
+	A row of the table (offidia's `tableView` row): the handle in a gutter that stays put when the table scrolls sideways
+	(dragged, it moves the row; pressed, it opens the row's menu), then a cell a column, the value as `CellValue` reads
+	it, *Open* over the title, a number to the right. A cell whose edit was not stored wears a mark, its words tied to the
+	cell for a screen reader. Presses and keys are the table's: it listens on the grid, so a row holds no handler of its
+	own but those of its buttons.
 -->
 <script lang="ts">
 	import { TriangleAlert } from '@lucide/svelte';
@@ -24,7 +25,9 @@
 		faults,
 		readonly,
 		idBase,
+		movable,
 		onrowmenu,
+		onhandle,
 		onopen,
 		onfault
 	}: {
@@ -42,7 +45,10 @@
 		readonly: boolean;
 		/** A prefix for the ids that tie a fault's words to its cell. */
 		idBase: string;
+		/** The handle drags the row; a press on it without a drag still opens the row's menu (the table's). */
+		movable: boolean;
 		onrowmenu: (row: string, anchor: HTMLElement) => void;
+		onhandle: (event: PointerEvent) => void;
 		onopen: (row: string) => void;
 		onfault: (row: string, prop: string, anchor: HTMLElement) => void;
 	} = $props();
@@ -57,8 +63,9 @@
 			class="rh"
 			tabindex="-1"
 			aria-hidden="true"
-			title={m.db_row_menu()}
-			onclick={(event) => onrowmenu(row.id, event.currentTarget)}>⋮⋮</button
+			title={movable ? m.db_row_handle() : m.db_row_menu()}
+			onpointerdown={movable ? onhandle : undefined}
+			onclick={movable ? undefined : (event) => onrowmenu(row.id, event.currentTarget)}>⋮⋮</button
 		>
 	</div>
 	{#each columns as c, i (c.field.id)}

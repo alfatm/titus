@@ -1,9 +1,9 @@
-// A pointer drag of an item of a database's view (offidia's `dbDrag`, db-drag.js): a board's card now, a table's or a
-// list's row later. Past 5 px the words of the item follow the pointer, `locate` says at each move where it would
-// land, the line it draws and the element it marks; letting go drops it there. Let go within 5 px, it is a press
-// (`click`). A touch begins the drag only after a long press, so a swipe still scrolls. Escape, the browser taking the
-// pointer over (`pointercancel`) and the function answered drop nothing. Near the edges of `scroller` and `across` the
-// view scrolls by itself, and the place is located again as it does.
+// A pointer drag of an item of a database's view (offidia's `dbDrag`, db-drag.js): a board's card, a table's row by
+// its handle, a list's row, a table's column by its header. Past 5 px the words of the item follow the pointer,
+// `locate` says at each move where it would land, the line it draws and the element it marks; letting go drops it
+// there. Let go within 5 px, it is a press (`click`). A touch begins the drag only after a long press, so a swipe still
+// scrolls. Escape, the browser taking the pointer over (`pointercancel`) and the function answered drop nothing. Near
+// the edges of `scroller` and `across` the view scrolls by itself, and the place is located again as it does.
 
 export interface DragSpec<T> {
 	/** The words that follow the pointer. */
@@ -214,4 +214,15 @@ export function dragItem<T>(event: PointerEvent, spec: DragSpec<T>): () => void 
 		}, LONG_PRESS_MS);
 	}
 	return end;
+}
+
+/** Call `done` once, when the drag begun now ends, however it ends: let go, cancelled, Escape. */
+export function onDragEnd(done: () => void): void {
+	const types = ['pointerup', 'pointercancel', 'keydown'] as const;
+	const end = (event: Event): void => {
+		if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+		for (const type of types) window.removeEventListener(type, end, true);
+		done();
+	};
+	for (const type of types) window.addEventListener(type, end, true);
 }
