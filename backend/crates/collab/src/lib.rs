@@ -34,6 +34,9 @@ mod check_tests;
 mod copy;
 #[cfg(test)]
 mod copy_tests;
+mod depth;
+#[cfg(test)]
+mod depth_tests;
 mod fill;
 mod header;
 #[cfg(test)]

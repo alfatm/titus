@@ -1,0 +1,549 @@
+// Changes to a database's properties and views (D-052, D-054). Every change is one transaction with the `LOCAL` origin,
+// so it is one undo step of this member's (D-006) and never another's; a change that changes nothing writes nothing.
+// A property, an option or a view deleted is marked, never removed (as a block, D-011): the values stay in the rows and
+// the views keep pointing at it, so an undo brings all of it back. Order is a fractional key with a random tail, as
+// blocks have it, so two members placing at one spot at once keep both; keys that are invalid or twins are re-keyed
+// first, the same on every client. A database showing no view of its own writes its table the first time a member
+// changes it, under the id it is read under (`defaultViewId`).
+
+import * as Y from 'yjs';
+
+import { drawKeys, rekeyed } from '#lib/editor/model/order';
+import type { Keyed } from '#lib/editor/model/order';
+import { LOCAL } from '#lib/editor/model/page';
+import { COLOR_NAMES } from '#lib/editor/model/schema';
+import { calcsFor } from './calc';
+import { cleanFilter, cleanSorts } from './filter';
+import { GROUPED_TYPES } from './group';
+import { defaultViewId, liveEntries, readDatabase } from './read';
+import {
+	NAME_MAX,
+	OPTIONS_MAX,
+	OPTION_TYPES,
+	PROPERTIES_MAX,
+	STATUS_GROUPS,
+	TITLE,
+	VIEWS_MAX,
+	WIDTH_MAX,
+	WIDTH_MIN,
+	fieldOf,
+	newId
+} from './types';
+import type { Calc, Column, Database, Filter, NumberFormat, PropertyType, Sort, StatusGroup, View, ViewKind } from './types';
+
+type YEntry = Y.Map<unknown>;
+
+/** The names of a new status's three options, in the member's language. */
+export type StatusNames = Readonly<Record<StatusGroup, string>>;
+
+/** offidia's colours of a new status's options (`statusDefault`); `todo`'s is the default one. */
+const STATUS_COLORS: Readonly<Record<StatusGroup, string | undefined>> = { todo: undefined, doing: 'blue', done: 'green' };
+
+function cut(name: string): string {
+	return name.slice(0, NAME_MAX);
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+	return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+/** Set `key` of `map` to `value`, or delete it for undefined; false when it already is so. */
+function put(map: YEntry, key: string, value: unknown): boolean {
+	const was = map.get(key);
+	if (value === undefined ? !map.has(key) : was === value) return false;
+	if (value === undefined) map.delete(key);
+	else map.set(key, value);
+	return true;
+}
+
+/** A child map of `parent` under `key`, made when absent. */
+function child(parent: YEntry, key: string): YEntry {
+	const was = parent.get(key);
+	if (was instanceof Y.Map) return was as YEntry;
+	const made = new Y.Map<unknown>();
+	parent.set(key, made);
+	return made;
+}
+
+/**
+ * The key for an entry placed after `after` among `others` (live, in order, the entry itself left out): `null` first,
+ * undefined last; undefined when `after` is not among them. Invalid and twin keys of `others` are re-keyed by `write`.
+ */
+function keyAfter(others: Keyed[], after: string | null | undefined, write: (id: string, pos: string) => void): string | undefined {
+	rekeyed(others, write);
+	let i = others.length;
+	if (after === null) i = 0;
+	else if (after !== undefined) {
+		const at = others.findIndex((e) => e.id === after);
+		if (at < 0) return undefined;
+		i = at + 1;
+	}
+	return drawKeys(i > 0 ? others[i - 1].pos : null, i < others.length ? others[i].pos : null, 1)[0];
+}
+
+/** Whether `id` already stands right after `after` (null: first) in `order`. */
+function standsAfter(order: readonly string[], id: string, after: string | null): boolean {
+	const at = order.indexOf(id);
+	return after === null ? at === 0 : at > 0 && order[at - 1] === after;
+}
+
+export class DatabaseEdit {
+	private readonly doc: Y.Doc;
+	private readonly props: Y.Map<unknown>;
+	private readonly views: Y.Map<unknown>;
+
+	constructor(doc: Y.Doc) {
+		this.doc = doc;
+		this.props = doc.getMap('props');
+		this.views = doc.getMap('views');
+	}
+
+	/** Run `fn` as one local transaction; its answer is the method's. */
+	private write<T>(fn: () => T): T {
+		let out: T | undefined;
+		this.doc.transact(() => {
+			out = fn();
+		}, LOCAL);
+		return out as T;
+	}
+
+	private live(root: unknown, id: string): YEntry | undefined {
+		if (!(root instanceof Y.Map)) return undefined;
+		const entry = root.get(id);
+		return entry instanceof Y.Map && entry.get('deleted') !== true ? (entry as YEntry) : undefined;
+	}
+
+	private property(id: string): YEntry | undefined {
+		return id === TITLE ? undefined : this.live(this.props, id);
+	}
+
+	private option(propId: string, optionId: string): YEntry | undefined {
+		const prop = this.property(propId);
+		return prop === undefined ? undefined : this.live(prop.get('options'), optionId);
+	}
+
+	/** Place entry `id` of `root` after `after` (null: first); false when it stands there already or `after` is none. */
+	private move(root: unknown, id: string, after: string | null): boolean {
+		const entries = liveEntries(root).filter((e) => !(root === this.props && e.id === TITLE));
+		const entry = entries.find((e) => e.id === id);
+		if (entry === undefined || after === id) return false;
+		if (standsAfter(entries.map((e) => e.id), id, after)) return false;
+		const others = entries.filter((e) => e.id !== id);
+		if (after !== null && !others.some((e) => e.id === after)) return false;
+		return this.write(() => {
+			const key = keyAfter(others, after, (eid, pos) => others.find((e) => e.id === eid)?.map.set('pos', pos));
+			if (key === undefined) return false;
+			entry.map.set('pos', key);
+			return true;
+		});
+	}
+
+	private writeOptions(prop: YEntry, names: StatusNames): void {
+		const options = child(prop, 'options');
+		const keys = drawKeys(null, null, STATUS_GROUPS.length);
+		STATUS_GROUPS.forEach((group, i) => {
+			const option = new Y.Map<unknown>();
+			options.set(newId(), option);
+			option.set('name', cut(names[group]));
+			option.set('pos', keys[i]);
+			option.set('group', group);
+			const color = STATUS_COLORS[group];
+			if (color !== undefined) option.set('color', color);
+		});
+	}
+
+	// ---- properties ----
+
+	/** A new property of `type` named `name`, after the property `after` (absent: last); a status starts with three
+	 * options named by `statusNames`. Its id; null past `PROPERTIES_MAX` or when `after` is none. */
+	addProperty(input: { type: PropertyType; name: string; after?: string; statusNames?: StatusNames }): string | null {
+		const entries = this.placeable(input.after);
+		if (entries === null) return null;
+		return this.write(() => {
+			const { id, prop } = this.insertProperty(entries, input.after, input.type, input.name);
+			if (input.type === 'status' && input.statusNames !== undefined) this.writeOptions(prop, input.statusNames);
+			return id;
+		});
+	}
+
+	/** The live properties a new one is placed among; null past `PROPERTIES_MAX` or when `after` is none of them. */
+	private placeable(after: string | undefined): ReturnType<typeof liveEntries> | null {
+		const entries = liveEntries(this.props).filter((e) => e.id !== TITLE);
+		if (entries.length >= PROPERTIES_MAX) return null;
+		return after !== undefined && !entries.some((e) => e.id === after) ? null : entries;
+	}
+
+	/** Write a new property among `entries` after `after`. Call inside `write`. */
+	private insertProperty(
+		entries: ReturnType<typeof liveEntries>,
+		after: string | undefined,
+		type: PropertyType,
+		name: string
+	): { id: string; prop: YEntry } {
+		const key = keyAfter(entries, after, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
+		const id = newId();
+		const prop = new Y.Map<unknown>();
+		this.props.set(id, prop);
+		prop.set('name', cut(name));
+		prop.set('type', type);
+		prop.set('pos', key);
+		return { id, prop };
+	}
+
+	/** Rename property `id`, or the title's column (`title`). */
+	renameProperty(id: string, name: string): boolean {
+		const next = cut(name);
+		if (id === TITLE) {
+			if (readDatabase(this.doc).titleName === next) return false;
+			return this.write(() => {
+				const entry = child(this.props, TITLE);
+				put(entry, 'deleted', undefined);
+				put(entry, 'name', next);
+				return true;
+			});
+		}
+		const prop = this.property(id);
+		if (prop === undefined || prop.get('name') === next) return false;
+		return this.write(() => put(prop, 'name', next));
+	}
+
+	/** Change property `id`'s type. No row is written (D-052): values the new type cannot read show empty and are
+	 * kept, and so are its options and format, so changing back brings all back. A status with no option left gets
+	 * three named by `statusNames`. */
+	setType(id: string, type: PropertyType, statusNames?: StatusNames): boolean {
+		const prop = this.property(id);
+		if (prop === undefined || prop.get('type') === type) return false;
+		return this.write(() => {
+			prop.set('type', type);
+			if (type === 'status' && statusNames !== undefined && liveEntries(prop.get('options')).length === 0) this.writeOptions(prop, statusNames);
+			return true;
+		});
+	}
+
+	/** Set a number's format; null: plain. */
+	setFormat(id: string, format: NumberFormat | null): boolean {
+		const prop = this.property(id);
+		if (prop === undefined || (prop.get('format') ?? null) === format) return false;
+		return this.write(() => put(prop, 'format', format ?? undefined));
+	}
+
+	/** Delete property `id`: marked, its values left in the rows and the views left pointing at it. */
+	deleteProperty(id: string): boolean {
+		const prop = this.property(id);
+		if (prop === undefined) return false;
+		return this.write(() => put(prop, 'deleted', true));
+	}
+
+	/** A copy of property `id` named `name` right after it: its type, format and live options (their ids kept, as
+	 * they are the property's own), no values. Its id; null when there is none or past `PROPERTIES_MAX`. */
+	duplicateProperty(id: string, name: string): string | null {
+		const source = this.property(id);
+		const entries = this.placeable(id);
+		if (source === undefined || entries === null) return null;
+		return this.write(() => {
+			const { id: added, prop: copy } = this.insertProperty(entries, id, source.get('type') as PropertyType, name);
+			const format = source.get('format');
+			if (format !== undefined) copy.set('format', format);
+			const live = liveEntries(source.get('options'));
+			if (live.length === 0) return added;
+			const options = child(copy, 'options');
+			for (const { id: oid, map } of live) {
+				const option = new Y.Map<unknown>();
+				options.set(oid, option);
+				for (const key of ['name', 'pos', 'color', 'group']) {
+					const v = map.get(key);
+					if (v !== undefined) option.set(key, v);
+				}
+			}
+			return added;
+		});
+	}
+
+	/** Place property `id` after `after` (null: first). */
+	moveProperty(id: string, after: string | null): boolean {
+		return id !== TITLE && this.move(this.props, id, after);
+	}
+
+	// ---- options ----
+
+	/** A new option of property `propId` at the end of its options; a status's in `group` (absent: `todo`). Its id;
+	 * null when the property keeps no options or past `OPTIONS_MAX`. */
+	addOption(propId: string, name: string, color?: string, group?: StatusGroup): string | null {
+		const prop = this.property(propId);
+		if (prop === undefined || !OPTION_TYPES.has(prop.get('type') as PropertyType)) return null;
+		const entries = liveEntries(prop.get('options'));
+		if (entries.length >= OPTIONS_MAX) return null;
+		return this.write(() => {
+			const key = keyAfter(entries, undefined, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
+			const id = newId();
+			const option = new Y.Map<unknown>();
+			child(prop, 'options').set(id, option);
+			option.set('name', cut(name));
+			option.set('pos', key);
+			if (color !== undefined && COLOR_NAMES.includes(color)) option.set('color', color);
+			if (prop.get('type') === 'status') option.set('group', group ?? 'todo');
+			return id;
+		});
+	}
+
+	renameOption(propId: string, optionId: string, name: string): boolean {
+		const option = this.option(propId, optionId);
+		if (option === undefined || option.get('name') === cut(name)) return false;
+		return this.write(() => put(option, 'name', cut(name)));
+	}
+
+	/** Set an option's colour, a name of the editor's colours; null: the default one. */
+	recolorOption(propId: string, optionId: string, color: string | null): boolean {
+		const option = this.option(propId, optionId);
+		if (option === undefined || (color !== null && !COLOR_NAMES.includes(color))) return false;
+		if ((option.get('color') ?? null) === color) return false;
+		return this.write(() => put(option, 'color', color ?? undefined));
+	}
+
+	moveOption(propId: string, optionId: string, after: string | null): boolean {
+		const prop = this.property(propId);
+		return prop !== undefined && this.move(prop.get('options'), optionId, after);
+	}
+
+	setOptionGroup(propId: string, optionId: string, group: StatusGroup): boolean {
+		const option = this.option(propId, optionId);
+		if (option === undefined || option.get('group') === group) return false;
+		return this.write(() => put(option, 'group', group));
+	}
+
+	/** Delete an option: marked; the rows keep its id, read as no value until an undo brings it back. */
+	deleteOption(propId: string, optionId: string): boolean {
+		const option = this.option(propId, optionId);
+		if (option === undefined) return false;
+		return this.write(() => put(option, 'deleted', true));
+	}
+
+	// ---- views ----
+
+	/** View `viewId`'s entry, written first when it is the table read while no view stands. Call inside `write`. */
+	private viewEntry(viewId: string): YEntry | undefined {
+		const own = this.live(this.views, viewId);
+		if (own !== undefined) return own;
+		if (liveEntries(this.views).length > 0 || viewId !== defaultViewId(this.views)) return undefined;
+		const made = new Y.Map<unknown>();
+		this.views.set(viewId, made);
+		made.set('kind', 'table');
+		made.set('name', '');
+		made.set('pos', drawKeys(null, null, 1)[0]);
+		return made;
+	}
+
+	/** The database as read now, and view `viewId` of it. */
+	private shown(viewId: string): { database: Database; view: View } | undefined {
+		const database = readDatabase(this.doc);
+		const view = database.views.find((v) => v.id === viewId);
+		return view === undefined ? undefined : { database, view };
+	}
+
+	/** A new view of `kind` named `name` after the view `after` (absent: last). The table shown while no view stands is
+	 * written first, so it stays. Its id; null past `VIEWS_MAX` or when `after` is none. */
+	addView(kind: ViewKind, name: string, after?: string): string | null {
+		const database = readDatabase(this.doc);
+		if (database.views.length >= VIEWS_MAX) return null;
+		if (after !== undefined && !database.views.some((v) => v.id === after)) return null;
+		return this.write(() => {
+			const first = database.views[0];
+			if (liveEntries(this.views).length === 0) this.viewEntry(first.id);
+			const entries = liveEntries(this.views);
+			const key = keyAfter(entries, after, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
+			const id = newId();
+			const view = new Y.Map<unknown>();
+			this.views.set(id, view);
+			view.set('kind', kind);
+			view.set('name', cut(name));
+			view.set('pos', key);
+			return id;
+		});
+	}
+
+	renameView(viewId: string, name: string): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || shown.view.name === cut(name)) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'name', cut(name));
+		});
+	}
+
+	setKind(viewId: string, kind: ViewKind): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || shown.view.kind === kind) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'kind', kind);
+		});
+	}
+
+	/** A copy of view `viewId` named `name` right after it, every setting with it. Its id; null when there is none or
+	 * past `VIEWS_MAX`. */
+	duplicateView(viewId: string, name: string): string | null {
+		const shown = this.shown(viewId);
+		if (shown === undefined || shown.database.views.length >= VIEWS_MAX) return null;
+		return this.write(() => {
+			const source = this.viewEntry(viewId);
+			if (source === undefined) return null;
+			const entries = liveEntries(this.views);
+			const key = keyAfter(entries, viewId, (eid, pos) => entries.find((e) => e.id === eid)?.map.set('pos', pos));
+			const id = newId();
+			const view = new Y.Map<unknown>();
+			this.views.set(id, view);
+			source.forEach((value: unknown, k: string) => {
+				if (k === 'pos' || k === 'name' || k === 'cols') return;
+				view.set(k, value);
+			});
+			view.set('name', cut(name));
+			view.set('pos', key);
+			const cols = source.get('cols');
+			if (cols instanceof Y.Map) {
+				const copy = child(view, 'cols');
+				cols.forEach((settings: unknown, prop: string) => {
+					if (!(settings instanceof Y.Map)) return;
+					const c = new Y.Map<unknown>();
+					copy.set(prop, c);
+					settings.forEach((v: unknown, k: string) => c.set(k, v));
+				});
+			}
+			return id;
+		});
+	}
+
+	moveView(viewId: string, after: string | null): boolean {
+		return this.move(this.views, viewId, after);
+	}
+
+	/** Delete a view: marked. With none left standing, the database shows its table again. */
+	deleteView(viewId: string): boolean {
+		const view = this.live(this.views, viewId);
+		if (view === undefined) return false;
+		return this.write(() => put(view, 'deleted', true));
+	}
+
+	// ---- columns ----
+
+	/** Change the settings of column `prop` of view `viewId` by `fn`, when `differs` says the view shows otherwise. */
+	private column(
+		viewId: string,
+		prop: string,
+		differs: (c: Column) => boolean,
+		fn: (settings: YEntry) => boolean
+	): boolean {
+		const shown = this.shown(viewId);
+		const column = shown?.view.columns.find((c) => c.prop === prop);
+		if (column === undefined || !differs(column)) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && fn(child(child(view, 'cols'), prop));
+		});
+	}
+
+	/** Place column `prop` of view `viewId` after column `after` (null: first), in this view alone. */
+	moveColumn(viewId: string, prop: string, after: string | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined) return false;
+		const order = shown.view.columns.map((c) => c.prop);
+		if (!order.includes(prop) || after === prop || (after !== null && !order.includes(after))) return false;
+		if (standsAfter(order, prop, after)) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			if (view === undefined) return false;
+			const cols = child(view, 'cols');
+			const props = new Map(liveEntries(this.props).map((e) => [e.id, e.pos]));
+			const keyOf = (id: string): string => {
+				const s = cols.get(id);
+				const own = s instanceof Y.Map ? s.get('pos') : undefined;
+				return typeof own === 'string' && own !== '' ? own : id === TITLE ? '' : (props.get(id) ?? '');
+			};
+			const others: Keyed[] = order.filter((id) => id !== prop).map((id) => ({ id, pos: keyOf(id) }));
+			const key = keyAfter(others, after, (id, pos) => child(cols, id).set('pos', pos));
+			if (key === undefined) return false;
+			child(cols, prop).set('pos', key);
+			return true;
+		});
+	}
+
+	/** Hide or show column `prop` in view `viewId`; the title always shows. */
+	setHidden(viewId: string, prop: string, hidden: boolean): boolean {
+		if (prop === TITLE) return false;
+		return this.column(viewId, prop, (c) => c.hidden !== hidden, (s) => put(s, 'hidden', hidden ? true : undefined));
+	}
+
+	/** Set column `prop`'s width in pixels, kept within 60 to 1200; null: the default one. */
+	setWidth(viewId: string, prop: string, width: number | null): boolean {
+		const next = width === null || !Number.isFinite(width) ? undefined : Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, Math.round(width)));
+		return this.column(viewId, prop, (c) => c.width !== next, (s) => put(s, 'width', next));
+	}
+
+	setWrap(viewId: string, prop: string, wrap: boolean): boolean {
+		return this.column(viewId, prop, (c) => c.wrap !== wrap, (s) => put(s, 'wrap', wrap ? true : undefined));
+	}
+
+	/** Set column `prop`'s calculation, one its type takes; null: none. */
+	setCalc(viewId: string, prop: string, calc: Calc | null): boolean {
+		const field = fieldOf(readDatabase(this.doc), prop);
+		if (field === undefined || (calc !== null && !calcsFor(field).includes(calc))) return false;
+		return this.column(viewId, prop, (c) => (c.calc ?? null) !== calc, (s) => put(s, 'calc', calc ?? undefined));
+	}
+
+	// ---- grouping, filters, sorts ----
+
+	/** Group view `viewId` by property `prop`, one of a type grouped by; null: by nothing (a board still falls back to
+	 * its first status, then select). */
+	setGroup(viewId: string, prop: string | null): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined) return false;
+		if (prop !== null) {
+			const p = shown.database.properties.find((x) => x.id === prop);
+			if (p === undefined || !GROUPED_TYPES.has(p.type)) return false;
+		}
+		const stored = this.live(this.views, viewId)?.get('group');
+		if ((stored ?? null) === prop) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'group', prop ?? undefined);
+		});
+	}
+
+	setHideEmpty(viewId: string, hideEmpty: boolean): boolean {
+		const shown = this.shown(viewId);
+		if (shown === undefined || shown.view.hideEmpty === hideEmpty) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			return view !== undefined && put(view, 'hideEmpty', hideEmpty ? true : undefined);
+		});
+	}
+
+	/** *Save for everyone* (D-054): view `viewId`'s filters and sorts replaced by the member's, kept within the shape's
+	 * limits, as one edit; nothing written when they are the view's already. */
+	saveFilters(viewId: string, filter: Filter | null, sorts: readonly Sort[]): boolean {
+		if (this.shown(viewId) === undefined) return false;
+		const nextFilter = cleanFilter(filter, null);
+		const nextSorts = cleanSorts(sorts, null);
+		const own = this.live(this.views, viewId);
+		const storedFilter = own?.get('filter');
+		const storedSorts = own?.get('sorts');
+		const same = sameJson(storedFilter ?? null, nextFilter) && sameJson(Array.isArray(storedSorts) ? storedSorts : [], nextSorts);
+		if (same) return false;
+		return this.write(() => {
+			const view = this.viewEntry(viewId);
+			if (view === undefined) return false;
+			if (nextFilter === null) view.delete('filter');
+			else view.set('filter', nextFilter);
+			if (nextSorts.length === 0) view.delete('sorts');
+			else view.set('sorts', nextSorts);
+			return true;
+		});
+	}
+}
+
+/** The undo of a database's properties and views: this member's own changes only (D-006), each its own step. */
+export function databaseUndo(doc: Y.Doc): Y.UndoManager {
+	return new Y.UndoManager([doc.getMap('props'), doc.getMap('views')], {
+		trackedOrigins: new Set<unknown>([LOCAL]),
+		captureTimeout: 0
+	});
+}

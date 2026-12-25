@@ -1,0 +1,195 @@
+// CSV of a database (D-053). Export writes a view's shown columns in its order (RFC 4180, CRLF, a BOM for spreadsheet
+// programs), each cell as it reads back in; a cell a spreadsheet would run as a formula is written after an apostrophe.
+// Import takes a table already read (`import/csv.ts` reads the text): the first row names the properties, the column
+// named as the title (else the first) becomes the titles, a column named as a property of the database fills it, and
+// any other becomes a new property of a guessed type, offidia's guesses (db-csv.js). Following the rules of an import
+// (D-051), whatever does not fit is listed with its reason, never dropped unsaid.
+
+import { dateText } from '#lib/editor/model/date';
+import { COLOR_NAMES } from '#lib/editor/model/schema';
+import { NO, YES, momentOf, numberIn, parseValue, rowValue, typedNumber } from './values';
+import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, fieldOf, newId } from './types';
+import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
+
+/** A cell's text as it reads back in: a checkbox `Yes`/`No`, a number as it is stored, a date as stored with a
+ * range's end after an arrow, options and people by name, a moment as the server sent it. */
+function csvText(field: Field, row: Row, words: Words): string {
+	const moment = momentOf(field, row);
+	if (moment !== undefined) return moment;
+	const v = rowValue(field, row);
+	if (field.type === 'checkbox') return v === undefined ? 'No' : 'Yes';
+	if (v === undefined) return '';
+	if ('text' in v) return v.text;
+	if ('number' in v) return String(v.number);
+	if ('check' in v) return 'Yes';
+	if ('options' in v) {
+		const names = new Map(field.options.map((o) => [o.id, o.name]));
+		return v.options.map((id) => names.get(id) ?? '').join(', ');
+	}
+	if ('date' in v) return v.end === undefined ? dateText(v.date) : `${dateText(v.date)} → ${dateText(v.end)}`;
+	return v.people.map((id) => words.member(id)).join(', ');
+}
+
+/** One cell of the file: after an apostrophe when it starts as a formula and is no number, quoted when it holds a
+ * quote, a comma or a line break. */
+function csvCell(text: string): string {
+	const safe = /^[=+\-@]/.test(text) && numberIn(text) === undefined ? `'${text}` : text;
+	return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
+/** A cell without the apostrophe `csvCell` defused it with, so a phone (`+7 900…`) comes back as it was. */
+function csvPlain(text: string): string {
+	return /^'[=+\-@]/.test(text) ? text.slice(1) : text;
+}
+
+/** `rows` as a CSV of `view`'s shown columns in its order, the first line their names (the title's is
+ * `database.titleName`, which the caller fills with its word when empty). */
+export function toCsv(rows: readonly Row[], view: View, database: Database, words: Words): string {
+	const fields = view.columns
+		.filter((c) => !c.hidden)
+		.map((c) => fieldOf(database, c.prop))
+		.filter((f): f is Field => f !== undefined);
+	const lines = [fields.map((f) => csvCell(f.name)), ...rows.map((row) => fields.map((f) => csvCell(csvText(f, row, words))))];
+	return `﻿${lines.map((cells) => cells.join(',')).join('\r\n')}`;
+}
+
+/** Why a cell of an import fits nowhere. */
+export type LeftWhy =
+	/** The text is no value of its column's type. */
+	| 'unreadable'
+	/** The column is a property no member writes (created, edited). */
+	| 'computed'
+	/** A column past `PROPERTIES_MAX` properties. */
+	| 'too_many_properties'
+	/** A new option past `OPTIONS_MAX` of its property. */
+	| 'too_many_options'
+	/** A column's name past `NAME_MAX`: the property takes it cut. */
+	| 'name_cut';
+
+/** A cell that fits nowhere: its row in the table (0 the names), its column, its text, the reason. */
+export interface Left {
+	row: number;
+	column: number;
+	text: string;
+	why: LeftWhy;
+}
+
+export interface CsvImport {
+	/** The new properties, ids drawn, options with them. */
+	properties: Property[];
+	/** New options of the database's own properties. */
+	options: Array<{ prop: string; option: Option }>;
+	/** For a new database: the name of the title's column. */
+	titleName: string | null;
+	rows: Array<{ title: string; values: Map<string, Value> }>;
+	left: Left[];
+}
+
+const TITLE_NAMES = /^(?:name|title|название|имя|заголовок)$/i;
+const DAY_LIKE = String.raw`(?:\d{4}[-./]\d{1,2}[-./]\d{1,2}|\d{1,2}\.\d{1,2}\.\d{4})(?:[T ]\d{1,2}:\d{2})?`;
+const DATE_LIKE = new RegExp(`^${DAY_LIKE}(?:\\s*→\\s*${DAY_LIKE})?$`);
+
+/** offidia's `inferType`, the first wave's types: numbers, ticks, dates written as digits, links, addresses, short
+ * comma lists, few repeated words; else text. */
+export function guessType(cells: readonly string[]): PropertyType {
+	const xs = cells.map((c) => c.trim()).filter((c) => c !== '');
+	if (xs.length === 0) return 'text';
+	if (xs.every((v) => typedNumber(v) !== undefined)) return 'number';
+	if (xs.every((v) => YES.test(v) || NO.test(v))) return 'checkbox';
+	if (xs.every((v) => DATE_LIKE.test(v))) return 'date';
+	if (xs.every((v) => /^https?:\/\/\S+$/i.test(v))) return 'url';
+	if (xs.every((v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))) return 'email';
+	const parts = xs.flatMap((v) => v.split(/\s*,\s*/));
+	if (xs.some((v) => /,\s/.test(v)) && parts.every((s) => s.length <= 30) && new Set(parts).size <= Math.max(12, xs.length)) {
+		return 'multi_select';
+	}
+	const distinct = new Set(xs);
+	if (xs.length >= 3 && distinct.size <= Math.max(2, Math.min(20, Math.ceil(xs.length / 2))) && xs.every((v) => v.length <= 40)) {
+		return 'select';
+	}
+	return 'text';
+}
+
+/** A column of the import: the property it fills (a working copy whose options grow), whether it is new, or why it
+ * fills none. */
+type Target = { property: Property; fresh: boolean } | { why: 'computed' | 'too_many_properties' };
+
+/**
+ * A table read from a CSV as rows of `database` (null: of a new one). See the file's head for the rules; the
+ * caller makes the new properties and options, then the rows, and tells the member what `left` lists.
+ */
+export function fromCsv(table: readonly string[][], database: Database | null, words: ReadWords): CsvImport {
+	const out: CsvImport = { properties: [], options: [], titleName: null, rows: [], left: [] };
+	if (table.length === 0) return out;
+	const [head, ...body] = table.map((cells) => cells.map(csvPlain));
+	const own = database?.properties ?? [];
+	let titleCol = head.findIndex((h) =>
+		database !== null && database.titleName !== '' ? h.trim().toLocaleLowerCase() === database.titleName.toLocaleLowerCase() : false
+	);
+	if (titleCol < 0) titleCol = head.findIndex((h) => TITLE_NAMES.test(h.trim()));
+	if (titleCol < 0) titleCol = 0;
+	if (database === null) out.titleName = (head[titleCol] ?? '').trim().slice(0, NAME_MAX);
+	const used = new Set<string>();
+	const targets = new Map<number, Target>();
+	head.forEach((raw, col) => {
+		if (col === titleCol) return;
+		const name = raw.trim();
+		if (name.length > NAME_MAX) out.left.push({ row: 0, column: col, text: raw, why: 'name_cut' });
+		const cut = name.slice(0, NAME_MAX);
+		const match =
+			own.find((p) => !used.has(p.id) && p.name === cut) ??
+			own.find((p) => !used.has(p.id) && p.name.toLocaleLowerCase() === cut.toLocaleLowerCase());
+		if (match !== undefined) {
+			used.add(match.id);
+			targets.set(col, COMPUTED_TYPES.has(match.type) ? { why: 'computed' } : { property: { ...match, options: [...match.options] }, fresh: false });
+			return;
+		}
+		if (own.length + out.properties.length >= PROPERTIES_MAX) {
+			targets.set(col, { why: 'too_many_properties' });
+			return;
+		}
+		const property: Property = { id: newId(), name: cut, type: guessType(body.map((r) => r[col] ?? '')), options: [] };
+		out.properties.push(property);
+		targets.set(col, { property, fresh: true });
+	});
+	body.forEach((cells, i) => {
+		const row = i + 1;
+		const values = new Map<string, Value>();
+		for (const [col, target] of targets) {
+			const text = cells[col] ?? '';
+			if (text.trim() === '') continue;
+			if (!('property' in target)) {
+				out.left.push({ row, column: col, text, why: target.why });
+				continue;
+			}
+			const value = cellValue(target.property, target.fresh, text, words, out);
+			if (value === 'unreadable' || value === 'too_many_options') out.left.push({ row, column: col, text, why: value });
+			else if (value !== null) values.set(target.property.id, value);
+		}
+		out.rows.push({ title: (cells[titleCol] ?? '').trim(), values });
+	});
+	return out;
+}
+
+/** One cell as a value of `property`, making the options it names that the property has not, within its limit. */
+function cellValue(
+	property: Property,
+	fresh: boolean,
+	text: string,
+	words: ReadWords,
+	out: CsvImport
+): Value | null | 'unreadable' | 'too_many_options' {
+	const parsed = parseValue(property, text, words);
+	if (parsed === 'unreadable') return parsed;
+	if (parsed.newOptions.length === 0) return parsed.value;
+	if (!OPTION_TYPES.has(property.type) || property.options.length + parsed.newOptions.length > OPTIONS_MAX) return 'too_many_options';
+	const ids = parsed.value !== null && 'options' in parsed.value ? [...parsed.value.options] : [];
+	for (const name of parsed.newOptions) {
+		const option: Option = { id: newId(), name: name.slice(0, NAME_MAX), color: COLOR_NAMES[property.options.length % COLOR_NAMES.length] };
+		if (property.type === 'status') option.group = 'todo';
+		property.options.push(option);
+		if (!fresh) out.options.push({ prop: property.id, option });
+		ids.push(option.id);
+	}
+	return { options: property.type === 'multi_select' ? ids : ids.slice(0, 1) };
+}

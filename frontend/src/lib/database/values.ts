@@ -1,0 +1,355 @@
+// A row's values (D-052): what a stored value is, what a property's type reads of it, the cell as plain text, and
+// typed or pasted text read back into a value. A value says its own kind, so a property whose type changed reads
+// what its new type can (text and its kin, a whole number in a text, a number as text, options by id) and shows
+// anything else as empty while the row keeps it. Dates are wall clocks (D-044) and stay text; a row's created and
+// edited moments are moments, said in the reader's day.
+
+import { dateLabel, parseDate } from '#lib/editor/date-words';
+import { validDate } from '#lib/editor/model/date';
+import {
+	COMPUTED_TYPES,
+	OPTION_TYPES,
+	PEOPLE_MAX,
+	TEXT_MAX,
+	VALUE_OPTIONS_MAX,
+	validId
+} from './types';
+import type { Field, NumberFormat, Property, PropertyType, ReadWords, Row, Value, Words } from './types';
+
+/** A member's id as the server writes one; it reads no other spelling (`model::values`). */
+const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const NUMBER_RE = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+
+/** The kinds of value, by the key that names each. */
+export type ValueKind = 'text' | 'number' | 'check' | 'options' | 'date' | 'people';
+
+/** The kind a type writes; undefined for the row's own facts (created, edited). */
+export function kindOf(type: PropertyType | 'title'): ValueKind | undefined {
+	switch (type) {
+		case 'text':
+		case 'url':
+		case 'email':
+		case 'phone':
+			return 'text';
+		case 'number':
+			return 'number';
+		case 'checkbox':
+			return 'check';
+		case 'select':
+		case 'multi_select':
+		case 'status':
+			return 'options';
+		case 'date':
+			return 'date';
+		case 'person':
+			return 'people';
+		default:
+			return undefined;
+	}
+}
+
+/** An array of 1 to `max` distinct strings each passing `ok`; undefined otherwise. */
+function idList(raw: unknown, max: number, ok: (s: string) => boolean): string[] | undefined {
+	if (!Array.isArray(raw) || raw.length === 0 || raw.length > max) return undefined;
+	if (!raw.every((x): x is string => typeof x === 'string' && ok(x))) return undefined;
+	return new Set(raw).size === raw.length ? [...raw] : undefined;
+}
+
+/** Whether a text is within `TEXT_MAX`, counted in characters as the server counts them, not in UTF-16 units. */
+function textFits(text: string): boolean {
+	return text.length <= TEXT_MAX || (text.length <= 2 * TEXT_MAX && [...text].length <= TEXT_MAX);
+}
+
+/** A stored value as the shape allows it (one kind's keys, within the limits, not empty); undefined for anything else. */
+export function readValue(raw: unknown): Value | undefined {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+	const o = raw as Record<string, unknown>;
+	const keys = Object.keys(o);
+	if (keys.length === 1) {
+		const [key] = keys;
+		const v = o[key];
+		switch (key) {
+			case 'text':
+				return typeof v === 'string' && v !== '' && textFits(v) ? { text: v } : undefined;
+			case 'number':
+				return typeof v === 'number' && Number.isFinite(v) ? { number: v } : undefined;
+			case 'check':
+				return v === true ? { check: true } : undefined;
+			case 'options': {
+				const ids = idList(v, VALUE_OPTIONS_MAX, validId);
+				return ids === undefined ? undefined : { options: ids };
+			}
+			case 'people': {
+				const ids = idList(v, PEOPLE_MAX, (s) => MEMBER_ID.test(s));
+				return ids === undefined ? undefined : { people: ids };
+			}
+		}
+	}
+	if (keys.includes('date') && keys.every((k) => k === 'date' || k === 'end')) {
+		const date = validDate(o.date);
+		if (date === undefined) return undefined;
+		if (!keys.includes('end')) return { date };
+		const end = validDate(o.end);
+		return end === undefined ? undefined : { date, end };
+	}
+	return undefined;
+}
+
+/** Whether two values are the same (absent counts as one value). */
+export function sameValue(a: Value | undefined, b: Value | undefined): boolean {
+	if (a === undefined || b === undefined) return a === b;
+	return canonical(a) === canonical(b);
+}
+
+function canonical(v: Value): string {
+	if ('date' in v) return JSON.stringify([v.date, v.end ?? null]);
+	return JSON.stringify(v);
+}
+
+/** `text` as a number when the whole of it is one (no thousands marks, no units); undefined otherwise. */
+export function numberIn(text: string): number | undefined {
+	const s = text.trim();
+	if (!NUMBER_RE.test(s)) return undefined;
+	const n = Number(s);
+	return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * What `property`'s type reads of `value`: text, url, e-mail and phone read one another; a number reads a text that
+ * is wholly one number; a text reads a number; select, multi-select and status read options by id, those of this
+ * property that stand (a select or a status the first of them); anything else reads as nothing.
+ */
+export function valueFor(property: Field, value: Value | undefined): Value | undefined {
+	if (value === undefined) return undefined;
+	switch (kindOf(property.type)) {
+		case 'text':
+			if ('text' in value) return value;
+			if ('number' in value) return { text: String(value.number) };
+			return undefined;
+		case 'number':
+			if ('number' in value) return value;
+			if ('text' in value) {
+				const n = numberIn(value.text);
+				return n === undefined ? undefined : { number: n };
+			}
+			return undefined;
+		case 'check':
+			return 'check' in value ? value : undefined;
+		case 'options': {
+			if (!('options' in value)) return undefined;
+			const live = new Set(property.options.map((o) => o.id));
+			const ids = value.options.filter((id) => live.has(id));
+			if (ids.length === 0) return undefined;
+			return { options: property.type === 'multi_select' ? ids : [ids[0]] };
+		}
+		case 'date':
+			return 'date' in value ? value : undefined;
+		case 'people':
+			return 'people' in value ? value : undefined;
+		default:
+			return undefined;
+	}
+}
+
+/**
+ * What to store when an editor hands `next` for a cell whose row holds `stored`: an editor is given only what the type
+ * reads, so the ids of a multi-select's deleted options, which the row keeps unseen (D-052), are put back after the
+ * chosen ones, as many as fit; an undo of the option's deletion then finds them. Anything else is stored as handed.
+ */
+export function toStore(property: Field, stored: Value | undefined, next: Value | null): Value | null {
+	if (property.type !== 'multi_select' || stored === undefined || !('options' in stored)) return next;
+	if (next !== null && !('options' in next)) return next;
+	const live = new Set(property.options.map((o) => o.id));
+	const chosen = next === null ? [] : next.options;
+	const unseen = stored.options.filter((id) => !live.has(id) && !chosen.includes(id));
+	const options = [...chosen, ...unseen].slice(0, VALUE_OPTIONS_MAX);
+	return options.length === 0 ? null : { options };
+}
+
+/** What `field` holds for `row`: the title as a text, the creator or last editor as people, a stored value as its
+ * type reads it. The created and edited moments are no value: `momentOf`. */
+export function rowValue(field: Field, row: Row): Value | undefined {
+	switch (field.type) {
+		case 'title':
+			return row.title === '' ? undefined : { text: row.title };
+		case 'created_by':
+			return row.createdBy === '' ? undefined : { people: [row.createdBy] };
+		case 'edited_by':
+			return row.editedBy === '' ? undefined : { people: [row.editedBy] };
+		case 'created_at':
+		case 'edited_at':
+			return undefined;
+		default:
+			return valueFor(field, row.values.get(field.id));
+	}
+}
+
+/** The moment `field` holds for `row` (created or edited), as the server sent it; undefined for other fields. */
+export function momentOf(field: Field, row: Row): string | undefined {
+	if (field.type === 'created_at') return row.createdAt === '' ? undefined : row.createdAt;
+	if (field.type === 'edited_at') return row.editedAt === '' ? undefined : row.editedAt;
+	return undefined;
+}
+
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+
+/** The reader's own day (`YYYY-MM-DD`) of a moment, in this browser's time zone; undefined for no moment. */
+export function momentDay(moment: string): string | undefined {
+	const at = new Date(moment);
+	if (Number.isNaN(at.getTime())) return undefined;
+	return `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}`;
+}
+
+/** A number as its format writes it in `locale`: plain as it is, `comma` with the language's grouping, `percent`
+ * with a `%` after; every digit it holds is shown, never rounded to the language's three. */
+export function formatNumber(n: number, format: NumberFormat | undefined, locale: string): string {
+	if (format === undefined) return String(n);
+	const grouped = n.toLocaleString(locale, { maximumFractionDigits: 20 });
+	return format === 'percent' ? `${grouped}%` : grouped;
+}
+
+/** A date value as the editor says a date (D-044), a range's end after an arrow. */
+export function formatDate(value: { date: string; end?: string }, words: Words): string {
+	const start = dateLabel(value.date, words.now, words.locale);
+	return value.end === undefined ? start : `${start} → ${dateLabel(value.end, words.now, words.locale)}`;
+}
+
+/** A moment as the reader's date and time in `locale`. */
+export function formatMoment(moment: string, locale: string): string {
+	const at = new Date(moment);
+	return Number.isNaN(at.getTime()) ? '' : at.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** The names of options `ids` names, of `field`'s, in the value's order. */
+function optionNames(field: Field, ids: readonly string[]): string[] {
+	const byId = new Map(field.options.map((o) => [o.id, o.name]));
+	return ids.map((id) => byId.get(id) ?? '');
+}
+
+/** The cell as plain text: what search reads, a CSV's cell, the order of text. Empty for no value. */
+export function shown(property: Field, row: Row, words: Words): string {
+	const moment = momentOf(property, row);
+	if (moment !== undefined) return formatMoment(moment, words.locale);
+	const v = rowValue(property, row);
+	if (v === undefined) return '';
+	if ('text' in v) return v.text;
+	if ('number' in v) return formatNumber(v.number, property.format, words.locale);
+	if ('check' in v) return '✓';
+	if ('options' in v) return optionNames(property, v.options).join(', ');
+	if ('date' in v) return formatDate(v, words);
+	return v.people.map((id) => words.member(id)).join(', ');
+}
+
+/** What `parseValue` answers: the value (null clears), and the names of options to make for it. */
+export interface Parsed {
+	value: Value | null;
+	/** Names no option of the property bears: the caller makes each and adds its id to the value. */
+	newOptions: string[];
+}
+
+/** A number as people type it: spaces, a currency sign and a trailing `%` left out; `1,234.5` with its thousands
+ * marks, `1,5` with a decimal comma. */
+export function typedNumber(text: string): number | undefined {
+	let s = text.replace(/\s/g, '').replace(/^[$€£₽₩]|[$€£₽₩]$/g, '');
+	if (s.endsWith('%')) s = s.slice(0, -1);
+	if (/^[-+]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+	else if (/^[-+]?\d+,\d+$/.test(s)) s = s.replace(',', '.');
+	return numberIn(s);
+}
+
+/** A ticked box as typed or exported (`Yes` is what a CSV export writes). */
+export const YES = /^(?:yes|true|y|1|x|✓|✔|checked|да|д)$/i;
+/** An unticked box as typed or exported. */
+export const NO = /^(?:no|false|n|0|unchecked|нет|н)$/i;
+
+/** One day typed: `2026-12-25`, `2026.12.25`, `2026/12/25`, `25.12.2026`, each with an optional `HH:MM`, or words
+ * (`tomorrow`, `25 декабря`) as the editor reads them. */
+function typedDay(part: string, words: Words): string | undefined {
+	const s = part.trim();
+	const iso = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T ](\d{1,2}):(\d{2}))?$/.exec(s);
+	if (iso !== null) {
+		const time = iso[4] === undefined ? '' : `T${pad2(Number(iso[4]))}:${iso[5]}`;
+		return validDate(`${iso[1]}-${pad2(Number(iso[2]))}-${pad2(Number(iso[3]))}${time}`);
+	}
+	const dotted = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?: (\d{1,2}):(\d{2}))?$/.exec(s);
+	if (dotted !== null) {
+		const time = dotted[4] === undefined ? '' : `T${pad2(Number(dotted[4]))}:${dotted[5]}`;
+		return validDate(`${dotted[3]}-${pad2(Number(dotted[2]))}-${pad2(Number(dotted[1]))}${time}`);
+	}
+	return parseDate(s, words.now, words.locale);
+}
+
+/** A date or a range typed: two days joined by `→`, or by a dash with spaces around it; an end before its start
+ * swaps with it. */
+function typedDate(text: string, words: Words): Value | undefined {
+	const parts = text.split(/\s*→\s*|\s+[-–—]\s+/);
+	if (parts.length > 2) return undefined;
+	const start = typedDay(parts[0], words);
+	if (start === undefined) return undefined;
+	if (parts.length === 1) return { date: start };
+	const end = typedDay(parts[1], words);
+	if (end === undefined) return undefined;
+	return end < start ? { date: end, end: start } : { date: start, end };
+}
+
+/** The option of `property` named `name`: the same name, else the same name in another case. */
+function optionNamed(property: Property, name: string): string | undefined {
+	const exact = property.options.find((o) => o.name === name);
+	if (exact !== undefined) return exact.id;
+	const lower = name.toLocaleLowerCase();
+	return property.options.find((o) => o.name.toLocaleLowerCase() === lower)?.id;
+}
+
+/**
+ * Typed or pasted text, or a CSV's cell, as `property`'s value. Blank text clears. Options are found by name; names
+ * no option bears come back in `newOptions`, a multi-select's split at commas. People are found by name or id.
+ * `'unreadable'` when the text is no value of the type (a word in a number, a day that does not exist, a name of
+ * nobody, past a limit) or the type is the row's own fact: nothing is written then, and the caller keeps the text.
+ */
+export function parseValue(property: Property, text: string, words: ReadWords): Parsed | 'unreadable' {
+	const t = text.trim();
+	if (t === '') return { value: null, newOptions: [] };
+	if (COMPUTED_TYPES.has(property.type)) return 'unreadable';
+	switch (property.type) {
+		case 'text':
+		case 'url':
+		case 'email':
+		case 'phone':
+			return textFits(t) ? { value: { text: t }, newOptions: [] } : 'unreadable';
+		case 'number': {
+			const n = typedNumber(t);
+			return n === undefined ? 'unreadable' : { value: { number: n }, newOptions: [] };
+		}
+		case 'checkbox':
+			if (YES.test(t)) return { value: { check: true }, newOptions: [] };
+			return NO.test(t) ? { value: null, newOptions: [] } : 'unreadable';
+		case 'date': {
+			const v = typedDate(t, words);
+			return v === undefined ? 'unreadable' : { value: v, newOptions: [] };
+		}
+		case 'person': {
+			const ids: string[] = [];
+			for (const name of t.split(/\s*,\s*/).filter((s) => s !== '')) {
+				const lower = name.toLowerCase();
+				const id = MEMBER_ID.test(lower) ? lower : words.memberNamed(name);
+				if (id === undefined) return 'unreadable';
+				if (!ids.includes(id)) ids.push(id);
+			}
+			return ids.length > PEOPLE_MAX ? 'unreadable' : { value: { people: ids }, newOptions: [] };
+		}
+		default:
+			break;
+	}
+	if (!OPTION_TYPES.has(property.type)) return 'unreadable';
+	const names = property.type === 'multi_select' ? t.split(/\s*,\s*/).filter((s) => s !== '') : [t];
+	const ids: string[] = [];
+	const fresh: string[] = [];
+	for (const name of names) {
+		const id = optionNamed(property, name);
+		if (id === undefined) {
+			if (!fresh.includes(name)) fresh.push(name);
+		} else if (!ids.includes(id)) ids.push(id);
+	}
+	if (ids.length + fresh.length > VALUE_OPTIONS_MAX) return 'unreadable';
+	return { value: ids.length === 0 ? null : { options: ids }, newOptions: fresh };
+}

@@ -1,0 +1,217 @@
+// Every word and mark the database model is shown with (D-053), offidia's words (db-core.js, db-filter-sort.js,
+// db-calc.js) in the member's language. The model keeps keys (a type, an operator, a calculation); only this file turns
+// them into words, so a menu, a chip and a footer say one thing the same way.
+
+import type { LucideIcon } from '@lucide/svelte';
+import {
+	AtSign,
+	Calendar,
+	CircleChevronDown,
+	CircleDotDashed,
+	Clock,
+	ClockArrowUp,
+	Hash,
+	Link,
+	List,
+	Phone,
+	SquareCheck,
+	SquareKanban,
+	Table,
+	TextAlignStart,
+	Type,
+	User,
+	UserPen,
+	Users
+} from '@lucide/svelte';
+
+import * as m from '#lib/paraglide/messages.js';
+import type { StatusNames } from '../edit';
+import { opKind } from '../filter';
+import type { Calc, Field, PropertyType, ReadWords, StatusGroup, ViewKind } from '../types';
+
+const TYPE_WORDS: Readonly<Record<PropertyType | 'title', () => string>> = {
+	title: m.db_type_title,
+	text: m.db_type_text,
+	number: m.db_type_number,
+	checkbox: m.db_type_checkbox,
+	select: m.db_type_select,
+	multi_select: m.db_type_multi_select,
+	status: m.db_type_status,
+	date: m.db_type_date,
+	person: m.db_type_person,
+	url: m.db_type_url,
+	email: m.db_type_email,
+	phone: m.db_type_phone,
+	created_at: m.db_type_created_at,
+	created_by: m.db_type_created_by,
+	edited_at: m.db_type_edited_at,
+	edited_by: m.db_type_edited_by
+};
+
+/** offidia's icons of the types (`DB_TYPES`). */
+const TYPE_ICONS: Readonly<Record<PropertyType | 'title', LucideIcon>> = {
+	title: Type,
+	text: TextAlignStart,
+	number: Hash,
+	checkbox: SquareCheck,
+	select: CircleChevronDown,
+	multi_select: List,
+	status: CircleDotDashed,
+	date: Calendar,
+	person: Users,
+	url: Link,
+	email: AtSign,
+	phone: Phone,
+	created_at: Clock,
+	created_by: User,
+	edited_at: ClockArrowUp,
+	edited_by: UserPen
+};
+
+/** The name of a type, the title's included. */
+export function typeLabel(type: PropertyType | 'title'): string {
+	return TYPE_WORDS[type]();
+}
+
+/** The mark of a type, the title's included. */
+export function typeIcon(type: PropertyType | 'title'): LucideIcon {
+	return TYPE_ICONS[type];
+}
+
+const KIND_WORDS: Readonly<Record<ViewKind, () => string>> = {
+	table: m.db_kind_table,
+	board: m.db_kind_board,
+	list: m.db_kind_list
+};
+
+/** offidia's icons of the views (`VIEW_TYPES`). */
+const KIND_ICONS: Readonly<Record<ViewKind, LucideIcon>> = { table: Table, board: SquareKanban, list: List };
+
+/** The name of a kind of view: what a view with no name of its own shows. */
+export function kindLabel(kind: ViewKind): string {
+	return KIND_WORDS[kind]();
+}
+
+export function kindIcon(kind: ViewKind): LucideIcon {
+	return KIND_ICONS[kind];
+}
+
+/** The words of the operators that are words; a number's are marks, as offidia writes them. */
+const OPERATOR_WORDS: Readonly<Record<string, () => string>> = {
+	contains: m.db_op_contains,
+	not_contains: m.db_op_not_contains,
+	is: m.db_op_is,
+	is_not: m.db_op_is_not,
+	starts: m.db_op_starts,
+	empty: m.db_op_empty,
+	not_empty: m.db_op_not_empty,
+	has: m.db_op_contains,
+	has_not: m.db_op_not_contains,
+	before: m.db_op_before,
+	after: m.db_op_after,
+	on_before: m.db_op_on_before,
+	on_after: m.db_op_on_after,
+	checked: m.db_op_checked,
+	unchecked: m.db_op_unchecked
+};
+
+const NUMBER_MARKS: Readonly<Record<string, string>> = { eq: '=', ne: '≠', gt: '>', lt: '<', ge: '≥', le: '≤' };
+
+/** Operator `is` as the family of `field`'s type words it; an operator the family has no word for, as stored. */
+export function operatorLabel(field: Field, is: string): string {
+	if (opKind(field.type) === 'number') {
+		const mark = NUMBER_MARKS[is];
+		if (mark !== undefined) return mark;
+	}
+	const word = OPERATOR_WORDS[is];
+	return word === undefined ? is : word();
+}
+
+const RELATIVE_WORDS: Readonly<Record<string, () => string>> = {
+	today: m.db_rel_today,
+	yesterday: m.db_rel_yesterday,
+	tomorrow: m.db_rel_tomorrow,
+	one_week_ago: m.db_rel_one_week_ago,
+	one_week_from_now: m.db_rel_one_week_from_now,
+	one_month_ago: m.db_rel_one_month_ago,
+	one_month_from_now: m.db_rel_one_month_from_now,
+	one_year_ago: m.db_rel_one_year_ago,
+	one_year_from_now: m.db_rel_one_year_from_now
+};
+
+/** A relative day of a date condition (`DATE_RELATIVE`) in words; any other word as it is. */
+export function relativeLabel(word: string): string {
+	const said = Object.hasOwn(RELATIVE_WORDS, word) ? RELATIVE_WORDS[word] : undefined;
+	return said === undefined ? word : said();
+}
+
+/** offidia's words of a calculation: the menu's, and the footer's short one beside the figure. */
+const CALC_WORDS: Readonly<Record<Calc, readonly [() => string, () => string]>> = {
+	count_all: [m.db_calc_count_all, m.db_calc_count_all_short],
+	count_values: [m.db_calc_count_values, m.db_calc_count_values_short],
+	unique: [m.db_calc_unique, m.db_calc_unique_short],
+	empty: [m.db_calc_empty, m.db_calc_empty_short],
+	not_empty: [m.db_calc_not_empty, m.db_calc_not_empty_short],
+	percent_empty: [m.db_calc_percent_empty, m.db_calc_empty_short],
+	percent_not_empty: [m.db_calc_percent_not_empty, m.db_calc_not_empty_short],
+	sum: [m.db_calc_sum, m.db_calc_sum],
+	average: [m.db_calc_average, m.db_calc_average],
+	median: [m.db_calc_median, m.db_calc_median],
+	min: [m.db_calc_min, m.db_calc_min],
+	max: [m.db_calc_max, m.db_calc_max],
+	range: [m.db_calc_range, m.db_calc_range],
+	earliest: [m.db_calc_earliest, m.db_calc_earliest_short],
+	latest: [m.db_calc_latest, m.db_calc_latest_short],
+	date_range: [m.db_calc_date_range, m.db_calc_date_range_short],
+	checked: [m.db_calc_checked, m.db_calc_checked_short],
+	unchecked: [m.db_calc_unchecked, m.db_calc_unchecked_short],
+	percent_checked: [m.db_calc_percent_checked, m.db_calc_checked_short],
+	percent_unchecked: [m.db_calc_percent_unchecked, m.db_calc_unchecked_short]
+};
+
+export function calcLabel(calc: Calc): { full: string; short: string } {
+	const [full, short] = CALC_WORDS[calc];
+	return { full: full(), short: short() };
+}
+
+const GROUP_WORDS: Readonly<Record<StatusGroup, () => string>> = {
+	todo: m.db_group_todo,
+	doing: m.db_group_doing,
+	done: m.db_group_done
+};
+
+/** The name of a status's group. */
+export function statusGroupLabel(group: StatusGroup): string {
+	return GROUP_WORDS[group]();
+}
+
+/** The names a new status's three options get, in the member's language (offidia's `statusDefault`). */
+export function statusNames(): StatusNames {
+	return { todo: m.db_status_todo(), doing: m.db_status_doing(), done: m.db_status_done() };
+}
+
+/** What a field is called: its name; the title's word, or the type's, when it has none. */
+export function fieldName(field: Field): string {
+	return field.name.trim() === '' ? typeLabel(field.type) : field.name;
+}
+
+/** Words and names for the model. `memberNamed` finds a name whole, case aside; a name two members bear finds nobody. */
+export function wordsOf(members: readonly { id: string; name: string }[], now: Date, locale: string): ReadWords {
+	const names = new Map(members.map((one) => [one.id, one.name]));
+	const byName = new Map<string, string | null>();
+	for (const one of members) {
+		const key = one.name.trim().toLocaleLowerCase(locale);
+		if (key === '') continue;
+		byName.set(key, byName.has(key) ? null : one.id);
+	}
+	return {
+		member: (id) => {
+			const name = names.get(id);
+			return name === undefined || name.trim() === '' ? m.db_member_unknown() : name;
+		},
+		memberNamed: (name) => byName.get(name.trim().toLocaleLowerCase(locale)) ?? undefined,
+		now,
+		locale,
+		untitled: m.editor_ph_title()
+	};
+}

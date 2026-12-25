@@ -1,0 +1,29 @@
+<!--
+	The editor a cell's field takes, at the cell `anchor`: the field over the cell for a title, a text, a URL, an e-mail,
+	a phone or a number; the option picker for a select, a multi-select or a status; the person picker; the date picker.
+	A checkbox has none (the owner ticks it), nor has a computed type. The owner mounts it while the cell is edited and
+	stores what `ask.set` hands; `ondeleted` tells it of an option deleted from the picker, for its undo.
+-->
+<script lang="ts">
+	import type { CellAsk } from './cell-ask';
+	import CellInput from './CellInput.svelte';
+	import DatePicker from './DatePicker.svelte';
+	import OptionPicker from './OptionPicker.svelte';
+	import PersonPicker from './PersonPicker.svelte';
+
+	let {
+		ask,
+		anchor,
+		ondeleted
+	}: { ask: CellAsk; anchor: HTMLElement; ondeleted?: (name: string) => void } = $props();
+</script>
+
+{#if ask.field.type === 'title' || ask.field.type === 'text' || ask.field.type === 'url' || ask.field.type === 'email' || ask.field.type === 'phone' || ask.field.type === 'number'}
+	<CellInput {ask} {anchor} />
+{:else if ask.field.type === 'select' || ask.field.type === 'multi_select' || ask.field.type === 'status'}
+	<OptionPicker {ask} {anchor} {ondeleted} />
+{:else if ask.field.type === 'person'}
+	<PersonPicker {ask} {anchor} />
+{:else if ask.field.type === 'date'}
+	<DatePicker {ask} {anchor} />
+{/if}
