@@ -10,7 +10,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from '#lib/api/generated';
-import { isSection } from '#lib/ui/menu';
+import { isRow, isSection } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 
 const gotoStub = vi.hoisted(() => vi.fn());
@@ -146,7 +146,7 @@ const bodiesFor = (path: string): Array<Record<string, unknown>> =>
 	);
 const stored = (): string[] => JSON.parse(localStorage.getItem('titus:expanded') ?? '[]');
 const entryLabels = (entries: MenuEntry[]): string[] =>
-	entries.map((one) => (isSection(one) ? one.section : one.label));
+	entries.map((one) => (isSection(one) ? one.section : isRow(one) ? one.label : one.note));
 
 describe('PageTree', () => {
 	// Compiling `PageTree` and the test wrapper is most of the first test's cost; a hook pays it once, with
@@ -465,17 +465,17 @@ describe('PageTree', () => {
 			'Export…',
 			'Move to trash'
 		]);
-		const dangers = menuState.entries.filter((one) => !isSection(one) && one.danger);
+		const dangers = menuState.entries.filter((one) => isRow(one) && one.danger);
 		expect(entryLabels(dangers)).toEqual(['Move to trash']);
 
 		const addInside = menuState.entries[0];
-		if (addInside === undefined || isSection(addInside)) throw new Error('the first entry is no row');
+		if (addInside === undefined || !isRow(addInside)) throw new Error('the first entry is no row');
 		addInside.action?.();
 		await testing.waitFor(() => expect(gotoStub).toHaveBeenCalledWith('/p/fresh'));
 		expect(bodiesFor('/page/create')).toEqual([{ parent_id: 't1', after_id: 'k2' }]);
 
 		const openTab = menuState.entries[8];
-		if (openTab === undefined || isSection(openTab)) throw new Error('the ninth entry is no row');
+		if (openTab === undefined || !isRow(openTab)) throw new Error('the ninth entry is no row');
 		const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		openTab.action?.();
 		expect(openSpy).toHaveBeenCalledWith('/p/t1', '_blank', 'noopener');
@@ -563,7 +563,7 @@ describe('PageTree', () => {
 		]);
 
 		const copy = menuState.entries[7];
-		if (copy === undefined || isSection(copy)) throw new Error('the eighth entry is no row');
+		if (copy === undefined || !isRow(copy)) throw new Error('the eighth entry is no row');
 		copy.action?.();
 		expect(copyTextStub).toHaveBeenCalledTimes(1);
 		expect(copyTextStub).toHaveBeenCalledWith(`${location.origin}/p/t1`, 'Copied link to page.');
@@ -578,7 +578,7 @@ describe('PageTree', () => {
 		const { menuState } = await import('#lib/ui/menu-state.svelte');
 		await testing.fireEvent.click(testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' }));
 		const duplicate = menuState.entries[1];
-		if (duplicate === undefined || isSection(duplicate)) throw new Error('the second entry is no row');
+		if (duplicate === undefined || !isRow(duplicate)) throw new Error('the second entry is no row');
 		expect(duplicate.label).toBe('Duplicate');
 		duplicate.action?.();
 	}
@@ -669,7 +669,7 @@ describe('PageTree', () => {
 				testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' })
 			);
 			const trash = menuState.entries[menuState.entries.length - 1];
-			if (trash === undefined || isSection(trash)) throw new Error('the last entry is no row');
+			if (trash === undefined || !isRow(trash)) throw new Error('the last entry is no row');
 			trash.action?.();
 		};
 
@@ -757,7 +757,7 @@ describe('PageTree', () => {
 		const { menuState } = await import('#lib/ui/menu-state.svelte');
 		await testing.fireEvent.click(testing.getByRole(rowById(view, 't2'), 'button', { name: 'Page menu' }));
 		const trash = menuState.entries[menuState.entries.length - 1];
-		if (trash === undefined || isSection(trash)) throw new Error('the last entry is no row');
+		if (trash === undefined || !isRow(trash)) throw new Error('the last entry is no row');
 		trash.action?.();
 		await testing.waitFor(() => expect(toastStub).toHaveBeenCalledTimes(1));
 		const undo = (toastStub.mock.calls[0] as unknown as [string, { action: { run: () => void } }])[1];
@@ -861,7 +861,7 @@ describe('PageTree', () => {
 		const { menuState } = await import('#lib/ui/menu-state.svelte');
 		await testing.fireEvent.click(testing.getByRole(rowById(view, 't1'), 'button', { name: 'Page menu' }));
 		const trash = menuState.entries[menuState.entries.length - 1];
-		if (trash === undefined || isSection(trash)) throw new Error('the last entry is no row');
+		if (trash === undefined || !isRow(trash)) throw new Error('the last entry is no row');
 		trash.action?.();
 
 		await testing.waitFor(() => expect(bodiesFor('/page/delete')).toEqual([{ id: 't1' }]));
@@ -880,7 +880,7 @@ describe('PageTree', () => {
 		const { menuState } = await import('#lib/ui/menu-state.svelte');
 		await testing.fireEvent.click(testing.getByRole(rowById(view, 't1'), 'button', { name: 'Page menu' }));
 		const trash = menuState.entries[menuState.entries.length - 1];
-		if (trash === undefined || isSection(trash)) throw new Error('the last entry is no row');
+		if (trash === undefined || !isRow(trash)) throw new Error('the last entry is no row');
 		trash.action?.();
 
 		await testing.waitFor(() => expect(bodiesFor('/page/delete')).toEqual([{ id: 't1' }]));
@@ -938,8 +938,8 @@ describe('PageTree', () => {
 			await testing.fireEvent.click(
 				testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' })
 			);
-			const entry = menuState.entries.find((one) => !isSection(one) && one.label === label);
-			if (entry === undefined || isSection(entry)) throw new Error(`no ${label} entry`);
+			const entry = menuState.entries.find((one) => isRow(one) && one.label === label);
+			if (entry === undefined || !isRow(entry)) throw new Error(`no ${label} entry`);
 			return entry;
 		};
 

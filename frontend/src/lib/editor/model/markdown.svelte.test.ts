@@ -296,6 +296,9 @@ describe('what a picture, a file or a title says beside its address, as Markdown
 		// PDF falling to a paragraph that loses its address.
 		const equation: BlockView = { id: 'eq', type: 'equation', pos: 'a', indent: 0, text: 'x_1^2 *y*' };
 		expect(blocksToMarkdown([equation], 'Untitled', () => null, links)).toBe('$$\nx_1^2 *y*\n$$');
+		// Catches: an empty equation block written as two `$$` lines, which read back as no block at all.
+		const empty: BlockView = { ...equation, id: 'e0', text: '' };
+		expect(blocksToMarkdown([empty, { id: 'p', type: 'p', pos: 'b', indent: 0, html: 'a' }], 'Untitled', () => null, links)).toBe('a');
 		for (const type of ['video', 'audio', 'pdf'] as const) {
 			const card: BlockView = { id: type, type, pos: 'a', indent: 0, src: 'https://x.y/f', name: 'f', html: 'c' };
 			expect(blocksToMarkdown([card], 'Untitled', () => null, links)).toBe('[f](https://x.y/f)\n\nc');

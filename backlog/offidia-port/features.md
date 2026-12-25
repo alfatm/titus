@@ -78,7 +78,7 @@ panel reads it back as versions (D-019).
 | file (v1) | block-media.js (file part) | ~100 | done: upload, card, download, replace, caption, drop from the desktop, paste | yes: upload and download |
 | simple table (v1) | block-table.js, block-table-sel.js | 433+270 | done — the block, typing and inline marks in its cells, keys, handles and menus with colours, header toggles, column widths, the `+` bars, cell ranges with their keys, menu and clipboard (D-031); export follows | no (needs a mergeable text per cell) |
 | toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | done: both read what they show when drawn, the headings from the page, the path from the tree (D-038) | no |
-| Mermaid, block equations, synced, button, columns, database (bookmark, video, audio, PDF and embed done: D-041, D-043) | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
+| Mermaid, synced, button, columns, database (bookmark, video, audio, PDF, embed and block equation done: D-040, D-041, D-043) | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
 
 ## 2. Inline formatting (feature level; the keys are in the editor-keys inventory)
 
@@ -113,7 +113,7 @@ shown.
 |---|---|---|
 | Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | done (Sub-page and Page link are the *Pages* section) |
 | Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | done: Image, Video, Audio, File and PDF (slash rows, the picker, upload; drop and paste; D-041); Web bookmark and Embed (the address asked in a field at the block; D-043) |
-| Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3, Table, Table of contents, Breadcrumb and Inline equation (D-040) done; the rest → catalogue |
+| Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3, Table, Table of contents, Breadcrumb, Block equation and Inline equation (D-040) done; the rest → catalogue |
 | Databases | Table / Board / List / Gallery / Calendar / Timeline / Chart / Form view · Full-page database · CSV import · Linked view | later → catalogue |
 
 ## 4. Page header bar and page chrome
@@ -126,7 +126,7 @@ shown.
 | save / connection status | app-mode-save.js, sync-progress.js | 201+198 | done in Titus's own form: a status line above the title (connecting, saved, saving, offline, signed-out, gone, refused; LivePageView) | done |
 | Edit / Done mode button | app-mode-save.js | (in 201) | not planned: Titus is always live and editable; offidia needs the mode to gain write access to its file | — |
 | ☆ favourite star in the topbar | view-shell.js `favBtn`, favorites.js | ~10 | done: the star before the ⋯ while a page is open, filled while the page is a favourite, the ⋯'s own look and state (`aria-pressed`), disabled until the list answers (Shell.svelte, favorites.svelte.ts); sub-pages under a favourite and the Library stars left | yes (see §6) |
-| **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: the font tiles, Small text, Full width and Lock page at its top (D-039), Comments (offidia's View comments, with how many threads are open; D-035), Version history, Name current version and the Copy/Download-as-Markdown rows (the ☆ sits beside the ⋯ as its own button); the rest missing | history: yes; the rest: no |
+| **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: the font tiles, Small text, Full width and Lock page at its top (D-039), Comments (offidia's View comments, with how many threads are open; D-035), Version history, Name current version and the Copy/Download-as-Markdown rows (the ☆ sits beside the ⋯ as its own button), and the footer stats: words, characters, blocks, reading time, the selection's, created and last edited by; the rest missing | history: yes; the rest: no |
 | title | view-page.js, edit-keys.js `titleKeydown` | ~20 | done (Title.svelte; co-edited, D-014) | done |
 | page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: emoji and coloured Lucide page icons; image icons and custom emoji missing | emoji: no; image icons: yes (upload) |
 | hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | partial: Add icon, Add cover (D-039), Add comment (D-035) and Backlinks N (D-034); tags missing | no |
@@ -215,7 +215,7 @@ Outside edit mode, offidia shows only items 8–10.
 |---|---|---|---|
 | floating button bottom-right: ✨ AI chat (Ctrl+J) | ai-chat-panel.js | — | not planned → catalogue |
 | sidebar panels: Inbox, Search, Library, To-dos | see §5 | partial: Search, Library and the Inbox (D-036) stand in the sidebar; To-dos later | Search v1; the others later or the owner decides |
-| page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar (D-034) and the page discussion box (D-035) are done; the rest missing | the rest → catalogue |
+| page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar (D-034), the page discussion box (D-035) and the stats in `⋯` are done; the zoom missing | the rest → catalogue |
 | live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | done (D-038) | — |
 | toasts ("Link copied") | ui-dialog.js | done | comes with the menu kit |
 
@@ -252,7 +252,7 @@ Outside edit mode, offidia shows only items 8–10.
 - Databases (db-*.js, ~9,000 lines) → catalogue
 - Comments (comments.js 403) → catalogue; a block's comments done (D-035)
 - Page templates (page-templates.js 347) → catalogue
-- Media beyond image and file; Mermaid; block equations; synced blocks; buttons; columns → catalogue
+- Media beyond image and file; Mermaid; synced blocks; buttons; columns → catalogue
 - Page look: zoom (view-page-look.js 481) → catalogue; cover, font, small text, full width and lock done (D-039)
 - Tags, To-dos, Reminders and Inbox → catalogue
 - People and mentions of people (people.js 292) → catalogue

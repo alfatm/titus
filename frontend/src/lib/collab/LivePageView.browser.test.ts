@@ -20,7 +20,7 @@ import { focusAt } from '#lib/editor/editor-test-utils';
 import { emojiFavicon } from '#lib/ui/favicon';
 import { ICON_HEX } from '#lib/ui/page-icon';
 import MenuHost from '#lib/ui/MenuHost.svelte';
-import { isSection } from '#lib/ui/menu';
+import { isNote, isRow } from '#lib/ui/menu';
 import type { MenuItemData } from '#lib/ui/menu';
 import { closeExport, exportDialog } from '#lib/export/export-dialog.svelte';
 import { pageMenu } from '#lib/shell/page-menu.svelte';
@@ -1197,7 +1197,7 @@ describe('the open page', () => {
 		// page, or offered before the document has arrived.
 		const v = mountView({ roomTitle: 'Room title' });
 		await tick();
-		const rows = (): MenuItemData[] => (pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one));
+		const rows = (): MenuItemData[] => (pageMenu.entries?.() ?? []).filter(isRow);
 		const exportRow = (): MenuItemData | undefined => rows().find((row) => row.label === m.tree_export());
 		expect(exportRow()?.disabled).toBe(true);
 		const socket = v.last();
@@ -1225,12 +1225,100 @@ describe('the open page', () => {
 		closeExport();
 	});
 
+	it('the ⋯ ends with how long the page is, and who made and last edited it, read as it opens', async () => {
+		// Mutation caught: the lines not at the foot, offered before the document has arrived, or read once instead of at
+		// each open (an edit since not counted); the title or a block left out of the count; the creation or the last
+		// edit not told from the tree.
+		const v = mountView({ roomTitle: 'Plan', roomBlocks: [{ id: 'b-1', text: 'one two' }, { id: 'b-2', text: 'three' }] });
+		const row = pageRow('Plan', 'Bea');
+		v.client.setQueryData(api.pagesservice.tree.queryKey(), [row]);
+		await tick();
+		const notes = (): string[] => (pageMenu.entries?.() ?? []).flatMap((one) => (isNote(one) ? [one.note] : []));
+		expect(notes()).toEqual([]);
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		const entries = pageMenu.entries?.() ?? [];
+		expect(entries.slice(-5).every(isNote)).toBe(true);
+		expect(entries.filter(isNote)).toHaveLength(5);
+		const now = new Date();
+		expect(notes()).toEqual([
+			`${m.page_stats_words({ count: 4, shown: '4' })} · ${m.page_stats_blocks({ count: 2, shown: '2' })}`,
+			m.page_stats_chars({ count: 16, shown: '16', bare: '15' }),
+			m.page_stats_read_short(),
+			m.page_stats_created({ time: versionStamp(row.created_at, now, getLocale()), name: 'U' }),
+			m.page_last_edited({ time: versionStamp(row.edited_at, now, getLocale()), name: 'Bea' })
+		]);
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(v.room));
+		const html = (peer.getMap('blocks').get('b-2') as Y.Map<unknown>).get('html') as Y.Text;
+		html.insert(5, ' four');
+		socket.serverSend(editFrame(Y.encodeStateAsUpdate(peer, Y.encodeStateVector(v.room))));
+		await expect.poll(() => notes()[0]).toContain(m.page_stats_words({ count: 5, shown: '5' }));
+	});
+
+	it('the ⋯ tells the selection first: words selected in a block, or whole blocks selected as the ⋯ is pressed', async () => {
+		// Mutation caught: the selection left out or put under the page's lines; words selected outside the page's text
+		// counted; a block selection, which ends as the press takes the focus, lost before the menu is built.
+		const v = mountView({ roomTitle: 'Plan', roomBlocks: [{ id: 'b-1', text: 'one two' }, { id: 'b-2', text: 'three' }] });
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		const text = (id: string): HTMLElement | null => v.container.querySelector<HTMLElement>(`.blk[data-id="${id}"] .txt`);
+		await expect.poll(() => text('b-1'), { timeout: 5000 }).not.toBeNull();
+		const notes = (): string[] => (pageMenu.entries?.() ?? []).flatMap((one) => (isNote(one) ? [one.note] : []));
+		const words = text('b-1') as HTMLElement;
+		const range = document.createRange();
+		range.setStart(words.firstChild as Text, 4);
+		range.setEnd(words.firstChild as Text, 7);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(range);
+		const selectedTwo = m.page_stats_selected({
+			stats: `${m.page_stats_words({ count: 1, shown: '1' })} · ${m.page_stats_chars({ count: 3, shown: '3', bare: '3' })}`
+		});
+		expect(notes()[0]).toBe(selectedTwo);
+		expect(notes()).toHaveLength(4); // the tree holds no row here: no creation nor last edit
+		// words selected in the status line above the page are not the page's
+		const outside = document.createRange();
+		outside.selectNodeContents(v.status());
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(outside);
+		expect(notes()).toHaveLength(3);
+		document.getSelection()?.removeAllRanges();
+
+		const more = document.createElement('button');
+		more.setAttribute('data-page-more', '');
+		more.textContent = '⋯';
+		document.body.append(more);
+		const user = userEvent.setup();
+		try {
+			await focusAt(user, text('b-2') as HTMLElement, 0);
+			await user.keyboard('{Escape}');
+			await expect.poll(() => v.container.querySelector('.blk[data-id="b-2"]')?.hasAttribute('data-selected')).toBe(true);
+			await user.click(more);
+			// the press took the focus and ended the selection; the menu built after it still tells it
+			await expect.poll(() => v.container.querySelector('.blk[data-selected]')).toBeNull();
+			expect(notes()[0]).toBe(
+				m.page_stats_selected({
+					stats: [
+						m.page_stats_words({ count: 1, shown: '1' }),
+						m.page_stats_chars({ count: 5, shown: '5', bare: '5' }),
+						m.page_stats_blocks({ count: 1, shown: '1' })
+					].join(' · ')
+				})
+			);
+		} finally {
+			more.remove();
+		}
+	});
+
 	it('the ⋯ opens with the page’s look: a pick writes it, the page shows it, and the menu stands again with its tick', async () => {
 		// Mutation caught: the look rows offered below the others or before the document has arrived; a pick that writes
 		// nothing, or closes the menu instead of standing it again with the new tick.
 		const v = mountView({ roomTitle: 'Room title' });
 		await tick();
-		const rows = (): MenuItemData[] => (pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one));
+		const rows = (): MenuItemData[] => (pageMenu.entries?.() ?? []).filter(isRow);
 		expect(rows()[0]?.disabled).toBe(true);
 		const socket = v.last();
 		socket.serverOpen();
@@ -1244,7 +1332,7 @@ describe('the open page', () => {
 		serif.action?.();
 		await tick();
 		expect(v.container.querySelector('.page')?.getAttribute('data-font')).toBe('serif');
-		const shown = menuState.entries.filter((one): one is MenuItemData => !isSection(one));
+		const shown = menuState.entries.filter(isRow);
 		expect(shown.find((row) => row.label === m.page_font_serif())?.checked).toBe(true);
 		expect(shown.find((row) => row.label === m.page_font_default())?.checked).toBe(false);
 		rows().find((row) => row.label === m.page_full_width())?.action?.();
@@ -1275,7 +1363,7 @@ describe('the open page', () => {
 		socket.serverSend(editFrame(Y.encodeStateAsUpdate(peer, Y.encodeStateVector(v.room))));
 		await expect.poll(() => v.title()?.getAttribute('contenteditable')).toBe('false');
 		expect(v.title()?.textContent).toBe('Room title typed');
-		const rows = (pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one));
+		const rows = (pageMenu.entries?.() ?? []).filter(isRow);
 		expect(rows[0]?.label).toBe(m.page_lock());
 		expect(rows[0]?.checked).toBe(true);
 		expect(rows.some((row) => row.label === m.page_small_text() || row.tile !== undefined)).toBe(false);
@@ -1328,7 +1416,7 @@ describe('the open page', () => {
 		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
 		expect(pageLock.badge).toBeNull();
 		const lockRowNow = (): MenuItemData | undefined =>
-			(pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one)).find((one) => one.label === m.page_lock());
+			(pageMenu.entries?.() ?? []).filter(isRow).find((one) => one.label === m.page_lock());
 		const lockRow = lockRowNow() as MenuItemData;
 		openMenu({ x: 10, y: 10 }, pageMenu.entries?.() ?? []);
 		lockRow.action?.();

@@ -180,7 +180,7 @@ sections 1.1 to 1.11 unless noted.
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
 | TeX to MathML converter | tex-mathml.js (whole, 213) | No-library converter: scripts, `\frac \binom \sqrt[n]`, Greek, operators, relations, arrows, big operators with limits, `\left…\right`, accents, `\text \mathrm \mathbf \mathbb \mathcal`, matrix/pmatrix/bmatrix/vmatrix/cases/aligned/array; unknown commands shown in red. | none | present: Temml converts in its place (D-040) | yes |
-| Block equation | block-equation.js:100-136 | `{type:'equation', tex}` with a TeX edit popover. | none | partial: the type is stored, copied, moved, searched and seeded, its TeX the block's plain text; not drawn yet [later] | yes |
+| Block equation | block-equation.js:100-136 | `{type:'equation', tex}` with a TeX edit popover. | none | present (D-040): its TeX the block's plain text, drawn as a displayed formula, edited in the inline equation's popover; no *Edit equation* row in the block menu | yes |
 | Inline equation | block-equation.js:1-99 | `<span data-tex>` inside text; `$$…$$` while typing, Ctrl+Shift+E turns the selection into TeX; click to edit. | none | present (D-040) | yes |
 
 ## 5. Media (`block-media.js`, `block-image*.js`, `drop-files.js`, 1 189 lines)
@@ -285,7 +285,7 @@ sections 1.1 to 1.11 unless noted.
 | Small text, full width | view-page-look.js:392-405 | Per-page toggles. | none | done (D-039) | yes |
 | Page lock | view-page-look.js:28-48 | "Prevent accidental edits"; locked pages refuse typing, buttons and drops until unlocked. | none (a page field) | done: a soft guard, anyone may unlock (D-039) | yes |
 | Customize page | view-page-look.js:406-420 | Backlinks collapsed/expanded/hidden; top-of-page comments shown/hidden. | none | missing | yes once backlinks/comments exist |
-| Page statistics | view-page-look.js:434-481 | Words, blocks, characters (with/without spaces, CJK-aware), rows/views/properties for databases, reading time, selection stats, created time and by, last edited by. | yes for authors/times (Postgres, journal) | missing [unlisted] | yes |
+| Page statistics | view-page-look.js:434-481 | Words, blocks, characters (with/without spaces, CJK-aware), rows/views/properties for databases, reading time, selection stats, created time and by, last edited by. | yes for authors/times (Postgres, journal) | done at the ⋯'s foot: words, characters with and without spaces, blocks, reading time (words of any alphabet, ideographs apart), the selection's first, and who made and last edited the page, when, as the tree tells it; databases are not in v1 | yes |
 | Viewer zoom | view-page-look.js:342-391 | Per-browser page zoom 25-150 %. | none | missing [unlisted] | yes |
 | Emoji picker | emoji.js (whole, 417), twemoji.js, twemoji-data.js | Categories, search in four languages, recent, random, Twemoji images so emoji look the same on every OS. | none | missing (callout and tree show the raw emoji; no picker) | yes |
 | Line icons (Lucide) | page-icons.js (whole, 249), icon-pack-data.js | The full Lucide set as page/callout/document icons, `icon:name[:colour]`, searchable, any text colour; Notion's built-in icons mapped to the nearest. | none: the tree's copy keeps 64 bytes (D-021) | missing | yes (Titus already ships `@lucide/svelte`) |

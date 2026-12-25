@@ -141,15 +141,37 @@ describe('pasted Markdown as blocks', () => {
 		expect(html('$a\\$b$')).toBe('<span data-tex="">a\\$b</span>');
 	});
 
-	it('a displayed formula over lines is one paragraph holding one equation, its line breaks kept', () => {
-		// Catches: the `$$` lines left as text paragraphs; the inner line break dropped; an unclosed `$$` eating the page.
+	it('a displayed formula over lines is one equation block, its line breaks kept', () => {
+		// Catches: the `$$` lines left as text paragraphs, or read as a paragraph holding an equation; the inner line
+		// break dropped; an unclosed `$$` eating the page.
 		expect(markdownToBlocks('$$\na\nb\n$$\nafter')).toEqual([
-			{ type: 'p', indent: 0, html: '<span data-tex="">a<br>b</span>' },
+			{ type: 'equation', indent: 0, text: 'a\nb' },
 			{ type: 'p', indent: 0, html: 'after' }
 		]);
 		expect(shape(markdownToBlocks('$$\nx'))).toEqual([
 			['p', '$$', 0],
 			['p', 'x', 0]
+		]);
+	});
+
+	it('LaTeX\'s `\\[…\\]` is an equation block, on one line or over several', () => {
+		// Catches: `\[` read as an escaped bracket and the formula left as text; a closer inside the line taken for the
+		// end (text after it eaten into the TeX); an unclosed `\[` eating the page.
+		expect(markdownToBlocks('\\[x^2\\]')).toEqual([{ type: 'equation', indent: 0, text: 'x^2' }]);
+		expect(markdownToBlocks('\\[\n\\sum_i a_i\n\\]')).toEqual([{ type: 'equation', indent: 0, text: '\\sum_i a_i' }]);
+		expect(shape(markdownToBlocks('\\[a\\] b'))).toEqual([['p', '[a] b', 0]]);
+		expect(shape(markdownToBlocks('\\[\nx'))).toEqual([
+			['p', '[', 0],
+			['p', 'x', 0]
+		]);
+	});
+
+	it('an equation block comes back from the exporter as it went', () => {
+		// Catches: the block's `$$` lines read back as a paragraph, or its TeX changed by the trip (a `\` or `*` lost
+		// to the escapes, a line break dropped).
+		const view: BlockView = { id: 'a', type: 'equation', pos: 'a', indent: 0, text: '\\frac{a}{b}*c\nd' };
+		expect(markdownToBlocks(blocksToMarkdown([view], 'Untitled', () => null))).toEqual([
+			{ type: 'equation', indent: 0, text: '\\frac{a}{b}*c\nd' }
 		]);
 	});
 

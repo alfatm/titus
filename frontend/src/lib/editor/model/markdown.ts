@@ -4,7 +4,8 @@
 // `mdLineEsc` that follows is what keeps a line's start from reading as a heading, a list or a fence.
 // A table is a GFM pipe table (D-031), as offidia's `md` writes it: no header column, colours or widths.
 // An equation (D-040) is `$TeX$` by pandoc's rule, its line breaks spaces, or `$$TeX$$` where `$…$` would not read
-// back; a `$` of the text takes a backslash only where a reader would take it for a formula's.
+// back; a `$` of the text takes a backslash only where a reader would take it for a formula's. An equation block is its
+// TeX between two `$$` lines, which `paste-markdown.ts` reads back as one.
 // An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where they say; without
 // them the stored links are written as they stand, which only the clipboard wants.
 
@@ -276,7 +277,8 @@ export function blocksToMarkdown(
 				line = '---';
 				break;
 			case 'equation':
-				line = '$$\n' + (b.text ?? '') + '\n$$';
+				// an empty one writes nothing: `$$` around nothing reads back as no block
+				line = (b.text ?? '').trim() === '' ? null : '$$\n' + (b.text ?? '') + '\n$$';
 				break;
 			case 'image':
 			case 'file':

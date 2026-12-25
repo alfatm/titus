@@ -3,7 +3,7 @@
 // the table lives here, away from both menus, so their imports stay one-way.
 
 import type { LucideIcon } from '@lucide/svelte';
-import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Radical, Route, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
+import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { lastCodeLang } from './code-lang';
@@ -13,7 +13,7 @@ import type { BlockType, BlockView } from './model/schema';
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
 export type SlashKind =
 	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation';
+	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'inlineEquation';
 
 export interface SlashItem {
 	kind: SlashKind;
@@ -76,10 +76,20 @@ export const BREADCRUMB_ITEM: SlashItem = {
 	keywords: 'breadcrumb path parents location навигация путь родитель хлебные крошки'
 };
 
-/** *Advanced blocks*' row after the breadcrumb (offidia's *Inline equation*, D-040): no block, but an equation inside
- * the text, its editor opening empty where the `/` was. In no list above. */
-export const EQUATION_ITEM: SlashItem = {
+/** *Advanced blocks*' row after the breadcrumb (offidia's *Block equation*, D-040): an equation block, its editor
+ * opening at once. The last row of the turn list too: a text turns into one and back, its plain text kept. */
+export const EQUATION_BLOCK_ITEM: SlashItem = {
 	kind: 'equation',
+	label: () => m.slash_equation_block(),
+	hint: () => m.slash_equation_block_hint(),
+	icon: Sigma,
+	keywords: 'math tex latex formula equation block display формула уравнение матем блок'
+};
+
+/** *Advanced blocks*' row after the block equation (offidia's *Inline equation*, D-040): no block, but an equation
+ * inside the text, its editor opening empty where the `/` was. In no list above. */
+export const EQUATION_ITEM: SlashItem = {
+	kind: 'inlineEquation',
 	label: () => m.slash_equation(),
 	hint: () => m.slash_equation_hint(),
 	icon: Radical,
@@ -89,14 +99,19 @@ export const EQUATION_ITEM: SlashItem = {
 export const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };
 
 /** offidia's turn list (ui-block-menu.js:7-9, ui-color.js:72): the basic kinds but the divider, then the toggle
- * headings. */
-export const TURN_ITEMS: readonly SlashItem[] = [...BASIC_ITEMS.filter((item) => item.kind !== 'divider'), ...ADVANCED_ITEMS];
+ * headings, then the equation block (D-040). */
+export const TURN_ITEMS: readonly SlashItem[] = [
+	...BASIC_ITEMS.filter((item) => item.kind !== 'divider'),
+	...ADVANCED_ITEMS,
+	EQUATION_BLOCK_ITEM
+];
 
-/** The kind a block is, as the turn list names it: a heading carrying `toggle` is its toggle heading; a type no
- * menu turns into (image, file, page) is undefined. */
+/** The kind a block is, as the turn list names it: a heading carrying `toggle` is its toggle heading, an equation
+ * block its row; a type no menu turns into (image, file, page) is undefined. */
 export function kindOf(view: BlockView): SlashKind | undefined {
 	const heading = view.type === 'h1' || view.type === 'h2' || view.type === 'h3';
 	if (heading && view.toggle === true) return ('t' + view.type) as SlashKind;
+	if (view.type === 'equation') return 'equation';
 	const kinds: readonly string[] = BASIC_ITEMS.map((item) => item.kind);
 	return kinds.includes(view.type) ? (view.type as SlashKind) : undefined;
 }
@@ -109,7 +124,7 @@ export function convertTo(model: PageModel, id: string, kind: SlashKind): void {
 		model.set(id, { toggle: true, open: true });
 		return;
 	}
-	if (kind === 'equation') return; // no block: the slash menu opens an equation's editor in the text instead
+	if (kind === 'inlineEquation') return; // no block: the slash menu opens an equation's editor in the text instead
 	model.convert(id, kind);
 	const view = model.block(id);
 	const toggled = view !== undefined && view.toggle === true;

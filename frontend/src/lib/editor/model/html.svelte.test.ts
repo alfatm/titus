@@ -118,11 +118,20 @@ describe('what an exported block says beside its text, as HTML', () => {
 		expect(blocksToHtml([{ ...picture, html: '<br>' }], 'Untitled', () => null, links)).toBe(img);
 	});
 
-	it('an equation writes its TeX, and the media are written as a file is, caption and all', () => {
-		// Catches: an equation written as an empty paragraph (its text is under `text`, not `html`) or unescaped; a
-		// video, an audio or a PDF falling to a paragraph that loses its address.
+	it('an equation block writes its displayed MathML, its source where it does not parse, nothing when empty; the media are written as a file is, caption and all', async () => {
+		// Catches: an equation block written as its bare TeX, as an inline formula (no `display="block"`), or without
+		// its TeX annotation (a paste back would not read it); a TeX that does not parse dropped or left unescaped; an
+		// empty one written as an empty paragraph; a video, an audio or a PDF falling to a paragraph that loses its address.
+		await loadTex();
 		const equation: BlockView = { id: 'eq', type: 'equation', pos: 'a', indent: 0, text: 'a<b' };
-		expect(blocksToHtml([equation], 'Untitled', () => null, links)).toBe('<p>a&lt;b</p>');
+		const out = blocksToHtml([equation], 'Untitled', () => null, links);
+		expect(out).toMatch(/^<p><math[^>]*display="block"[^>]*>[\s\S]*<\/math><\/p>$/);
+		expect(out).toContain('<annotation encoding="application/x-tex">a&lt;b</annotation>');
+		expect(blocksToHtml([equation], 'Untitled', () => null)).toBe(out);
+		expect(blocksToHtml([{ ...equation, text: '\\frac{<' }], 'Untitled', () => null, links)).toBe(
+			'<p class="tex-source">\\frac{&lt;</p>'
+		);
+		expect(blocksToHtml([{ ...equation, text: ' ' }], 'Untitled', () => null, links)).toBe('');
 		for (const type of ['video', 'audio', 'pdf'] as const) {
 			const card: BlockView = { id: type, type, pos: 'a', indent: 0, src: 'https://x.y/f', name: 'f', html: 'c' };
 			expect(blocksToHtml([card], 'Untitled', () => null, links)).toBe('<a href="https://x.y/f">f</a><p>c</p>');

@@ -4,6 +4,7 @@
 // edit, so it is bound by D-022's 1 MiB: measured as one table before the step and refused whole past it.
 
 import { BLOCKS_MIME, readBlocks } from './block-clipboard';
+import { texSpanHtml } from './math-chip';
 import { filterMarks } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
 import { escHtml, tableHtml } from './model/html';
@@ -54,9 +55,14 @@ interface ClipBlock {
 	table?: TableData;
 }
 
-/** A block's one cell: its `html`; a code block's text escaped. */
+/** A block's one cell: its `html`; a code block's text escaped; an equation block's TeX an equation inside the cell
+ * (D-040). */
 function blockCell(b: ClipBlock): string {
 	if (b.type === 'code') return escHtml(b.text ?? htmlToText(b.html ?? ''));
+	if (b.type === 'equation') {
+		const tex = (b.text ?? htmlToText(b.html ?? '')).trim();
+		return tex === '' ? '' : texSpanHtml(tex);
+	}
 	return b.html ?? '';
 }
 

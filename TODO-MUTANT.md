@@ -1656,6 +1656,52 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/page-cover.browser.test.ts › the cover's motion › a peer's cover unfolds from nothing, a change fades in from .3, a removal folds away; opening plays nothing: drop the `was === next` return in `follow`; call `unfold(el, true)` for a change; set `drawn` at once on removal.
 - frontend/src/lib/editor/page-cover.browser.test.ts › the cover's motion › under reduced motion the cover comes and goes without motion: drop `reducedMotion()` from `follow`.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a lock arriving while the cover's picker stands and its upload runs: the editor made afresh writes nothing after it: drop `uploadRun = null` from `PageCover`'s `onDestroy`; drop the `{#key locked}` around the editor.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts words between spaces, characters with and without spaces, line breaks and zero widths as nothing: count `\n` in `chars`, keep `​`, count by UTF-16 unit.
+- frontend/src/lib/editor/stats.svelte.test.ts › reads words of any alphabet at 220 a minute and ideographs at 500: `WORD` back to ASCII `\w`; ideographs not replaced before the word count; the apostrophe tail dropped.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts the title, rich text, code, cells, captions and a file’s name; nothing a block only draws: drop the title from `pageText`, the table or the caption branch, or `name` for a file.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts the blocks inside a closed toggle as any others: read only the open rows.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts an equation as one word and one character, inside text and as a block: drop `equationsAsOne`; count an empty equation block; keep the text's own ``.
+- frontend/src/lib/editor/stats.svelte.test.ts › reads the words a range selects: drop the `.blk` newline, the `br` swap, the `[data-tex]` swap or the button removal in `rangeText`.
+- frontend/src/lib/editor/stats.svelte.test.ts › tells words and blocks, characters and the reading time, each a plain note: swap two lines; `minutes < 1` to `minutes < 0.5`; blocks counted as text lines.
+- frontend/src/lib/editor/stats.svelte.test.ts › writes the numbers as the locale writes them, and rounds the minutes: `String(value)` for `n`; `Math.floor` for `Math.round`.
+- frontend/src/lib/editor/stats.svelte.test.ts › puts the selection first, with its blocks when whole blocks are selected: push the selection last; drop `blocks > 0`; drop the `trim()` check.
+- frontend/src/lib/editor/stats.svelte.test.ts › tells who made the page and who edited it last, when, only as far as the tree tells it: swap `created` and `edited`; drop a `!== null` guard.
+- frontend/src/lib/editor/stats.svelte.test.ts › take the right plural for one, a few and many: make `few` or `many` equal `*` in `ru.json`.
+- frontend/src/lib/ui/menu.test.ts › puts notes under their block’s rows, counts them in no row index, and keeps the order around them: drop the `isNote` branch in `menuBlocks`; drop `current.notes.length > 0`.
+- frontend/src/lib/ui/menu.test.ts › isNote and isRow read the entry by its shape: `isRow` as `!isSection`.
+- frontend/src/lib/ui/menu-state.svelte.test.ts › the arrows and Enter skip a note: `rowsOf` filtering `!isSection`.
+- frontend/src/lib/ui/MenuHost.browser.test.ts › draws notes as plain lines under the rows, the menu’s description, which no key stops at: drop `aria-describedby`; draw a note through `menuRow`; draw the notes before the rows.
+- frontend/src/lib/ui/MenuHost.browser.test.ts › names no description when the menu holds no note: `aria-describedby` set to `''`.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › the ⋯ ends with how long the page is, and who made and last edited it, read as it opens: rank below 20; no `live.ready` guard; entries built once at mount; `created`/`edited` passed as null.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › the ⋯ tells the selection first: drop the `pressed` snapshot; drop the `.blocks, [data-edit="title"]` scope.
+- frontend/src/lib/editor/EquationBlock.browser.test.ts › shows its TeX as a displayed formula, a hint when empty, and its source in the danger colour when it does not parse: call `drawMath(node)` without `display`; drop the empty hint; write the bad TeX back as what parsed.
+- frontend/src/lib/editor/EquationBlock.browser.test.ts › is drawn read-only, and a click there opens nothing: register the block opener or keep `onclick` when read-only; show the hint read-only.
+- frontend/src/lib/editor/EquationBlock.browser.test.ts › in the history, a changed equation stands struck as it was and marked as it is, each whole: drop the `<del>` arm; leave the new one outside `<ins>`; let `plainText` answer '' for an equation.
+- frontend/src/lib/editor/EquationBlock.browser.test.ts › opens on a click; Enter saves one undo step, Escape puts it back, an empty save leaves the block empty: save on Escape; write the save outside `undo.structural`; remove the block or turn it on an empty save; open the field empty.
+- frontend/src/lib/editor/EquationBlock.browser.test.ts › Backspace after it selects it, and Enter over the selected block opens its editor: drop `equation` from `SELECTED_FIRST`; drop the selection's Enter arm for an equation block; select nothing when the editor closes by a key.
+- frontend/src/lib/editor/EquationBlock.browser.test.ts › saves what was typed when a lock arrives meanwhile: return early from `finishBlock` when not by a key.
+- frontend/src/lib/editor/EquationBlock.browser.test.ts › stays open, saying so, when a peer deletes the block meanwhile: drop the `gone` check in `finishBlock`; set `gone` only once.
+- frontend/src/lib/editor/EquationBlock.browser.test.ts › `$$` alone in a paragraph and Enter make an empty equation block, one undo step, and open its editor: keep `$$` as the TeX; split the step in two; skip `openTexBlock`; turn a paragraph holding more than `$$`.
+- frontend/src/lib/editor/slash.browser.test.ts › *Block equation* turns the empty paragraph into an equation block and opens its editor at once, a paragraph waiting under it: drop `equation` from `CARETLESS`; skip `openTexBlock`; map the row to `inlineEquation`.
+- frontend/src/lib/editor/slash.svelte.test.ts › an empty query shows Basic blocks …, the block equation and the inline equation …: put `EQUATION_BLOCK_ITEM` after `EQUATION_ITEM`, or leave it out.
+- frontend/src/lib/editor/slash.svelte.test.ts › both equations are found by their words in either language: empty the block row's keywords.
+- frontend/src/lib/editor/block-menu.svelte.test.ts › Block equation turns a text into an equation block, its plain text kept, and Text turns it back; the block is checked as itself: drop `EQUATION_BLOCK_ITEM` from `TURN_ITEMS`; drop the `equation` arm of `kindOf`; skip `stripFormatting` into an equation.
+- frontend/src/lib/editor/paste-markdown.svelte.test.ts › a displayed formula over lines is one equation block, its line breaks kept: emit a paragraph holding an equation from `displayMath`.
+- frontend/src/lib/editor/paste-markdown.svelte.test.ts › LaTeX's `\[…\]` is an equation block, on one line or over several: drop the `\[` pair from `DISPLAY_MARKS`; accept a closer mid-line.
+- frontend/src/lib/editor/paste-markdown.svelte.test.ts › an equation block comes back from the exporter as it went: trim the TeX's inner line break; write the block without its `$$` lines.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › an equation writes its TeX between `$$` lines …: write `$$\n\n$$` for an empty block.
+- frontend/src/lib/editor/model/html.svelte.test.ts › an equation block writes its displayed MathML, its source where it does not parse, nothing when empty …: call `texMarkup(tex, false)`; write the bare TeX; write `<p></p>` for an empty one; leave the source unescaped.
+- frontend/src/lib/editor/paste-html.browser.test.ts › a Wikipedia display formula is one equation block, its rendered picture no image block: wrap a displayed formula in a paragraph again.
+- frontend/src/lib/editor/paste-html.browser.test.ts › a displayed formula inside a sentence stands as an equation block between the two halves: drop the `data-tex-block` arm of the walk.
+- frontend/src/lib/editor/table-clip.browser.test.ts › an equation block on the clipboard is an equation in its cell, and so is one pasted at a cell's caret: drop the `equation` arm of `blockCell` or of `blockInline`.
+- frontend/src/lib/editor/text-marks.svelte.test.ts › reads an equation block as its TeX, its `text`: ask `plainText` for `code` alone.
+- frontend/src/lib/editor/turn-page.svelte.test.ts › takes an equation block’s first line of TeX: ask `pageTitleOf` for `code` alone.
+- frontend/src/lib/editor/block-mention.browser.test.ts › an equation block as the target is labelled with its TeX: ask `blockLabel` for `code` alone.
+- frontend/src/lib/history/compare.svelte.test.ts › a changed equation block's base text is its TeX, for the preview to strike whole: ask `plainText` for `code` alone.
+- frontend/src/lib/export/archive.svelte.test.ts › an HTML export writes an equation block as its displayed MathML: write the block as its TeX in `blockHtml`.
+- frontend/src/lib/editor/TexPopover.svelte (`open`): drop the `gone` branch, so the popover moves to the clicked equation and what was typed goes.
+- frontend/src/lib/editor/block-actions.ts (`planTurn`): ask the caret to the end of a block turned into an equation, instead of its editor.
+- frontend/src/lib/editor/stats.ts (`rangeText`): leave `[data-eq]` as it stands, so a selected equation block counts its TeX's words, an empty one its hint's.
 - frontend/src/lib/editor/media/embed-url.test.ts › embedInfo › rewrites offidia's services to their embed addresses: frame YouTube at `youtube.com/watch`; drop `start` from the YouTube address.
 - frontend/src/lib/editor/media/embed-url.test.ts › embedInfo › RuTube, VK Video and Yandex Maps go to their documented embed addresses: drop the `p` key from RuTube; drop `hash` from VK; drop the `oid`/`ol=biz` of a Yandex organisation.
 - frontend/src/lib/editor/media/embed-url.test.ts › embedInfo › a Google Maps embed address is kept as it stands only on a map's path, never on the redirector's: drop the path test beside `output === 'embed'` in `googleMaps`.

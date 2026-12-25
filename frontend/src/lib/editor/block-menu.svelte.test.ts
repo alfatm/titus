@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { isSection } from '#lib/ui/menu';
+import { isRow, isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import type { ActionCtx } from './block-actions';
 import { actionRows, blockMenuEntries, currentKind, turnRows } from './block-menu';
@@ -51,22 +51,22 @@ function page(): {
 }
 
 /** The entries' shape as one list: section titles and row labels alike. */
-const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : entry.label));
+const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : isRow(entry) ? entry.label : entry.note));
 /** The row drawn with `label`, or a failure naming it. */
 function rowOf(entries: MenuEntry[], label: string): MenuItemData {
 	for (const entry of entries) {
-		if (!isSection(entry) && entry.label === label) return entry;
+		if (isRow(entry) && entry.label === label) return entry;
 	}
 	throw new Error(`no row ${label}`);
 }
 const TURN_LABELS = [
 	'Text', 'Heading 1', 'Heading 2', 'Heading 3', 'Bulleted list', 'Numbered list', 'To-do list',
-	'Toggle list', 'Quote', 'Callout', 'Code', 'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3'
+	'Toggle list', 'Quote', 'Callout', 'Code', 'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3', 'Block equation'
 ];
 const NAMES = ['Gray', 'Brown', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Pink', 'Red'];
 
 describe('the menu', () => {
-	it('its entries are Delete, Duplicate, Move up, Move down, Color, Copy link to block, then the Turn into section and its fourteen rows', () => {
+	it('its entries are Delete, Duplicate, Move up, Move down, Color, Copy link to block, then the Turn into section and its fifteen rows', () => {
 		// Mutation caught: the divider in the turn list; a colour section head missing; the order changed.
 		const { ctx, ids } = page();
 		const entries = blockMenuEntries(ctx, [ids[0]], 'P', null);
@@ -101,7 +101,7 @@ describe('the menu', () => {
 		// Mutation caught: the toggle heading read as its plain heading.
 		const { ctx, ids } = page();
 		const checked = (entries: MenuEntry[]): string[] =>
-			entries.filter((entry) => !isSection(entry) && entry.checked === true).map((entry) => (isSection(entry) ? '' : entry.label));
+			entries.filter((entry) => isRow(entry) && entry.checked === true).map((entry) => (isRow(entry) ? entry.label : ''));
 		const rows = (current: ReturnType<typeof currentKind>): MenuEntry[] => turnRows(current, () => {}).map((row) => row.item);
 		expect(checked(rows(currentKind(ctx, [ids[0]])))).toEqual(['Text']);
 
@@ -113,6 +113,26 @@ describe('the menu', () => {
 		expect(rowOf(onToggle, 'Heading 2').checked).toBe(false);
 
 		expect(currentKind(ctx, [ids[0], ids[1]])).toBeUndefined();
+	});
+
+	it('Block equation turns a text into an equation block, its plain text kept, and Text turns it back; the block is checked as itself', () => {
+		// Mutation caught: the equation block missing from the turn list, or unchecked over one; the text's tags or an
+		// equation's span kept in the block's TeX; the TeX lost on the way back; a turn taking more than one undo step.
+		const { model, undo, ctx } = page();
+		const [a, b] = model.insert({}, [
+			{ type: 'p', indent: 0, html: '<b>area</b> = r^2' },
+			{ type: 'p', indent: 0, html: '<span data-tex="">\\pi r^2</span>' }
+		]);
+		rowOf(blockMenuEntries(ctx, [a], 'P', null), 'Block equation').action?.();
+		expect(model.block(a)).toMatchObject({ type: 'equation', text: 'area = r^2' });
+		rowOf(blockMenuEntries(ctx, [b], 'P', null), 'Block equation').action?.();
+		expect(model.block(b)).toMatchObject({ type: 'equation', text: '\\pi r^2' });
+		expect(rowOf(blockMenuEntries(ctx, [b], 'P', null), 'Block equation').checked).toBe(true);
+
+		rowOf(blockMenuEntries(ctx, [b], 'P', null), 'Text').action?.();
+		expect(model.block(b)).toMatchObject({ type: 'p', html: '\\pi r^2' });
+		undo.undo();
+		expect(model.block(b)).toMatchObject({ type: 'equation', text: '\\pi r^2' });
 	});
 
 	it('the rows run their plans: Delete takes the subtree in one undo step, Red paints, Heading 1 turns', () => {
@@ -164,10 +184,10 @@ describe('the menu', () => {
 		expect(undo.undo()).toBeUndefined();
 	});
 
-	it('the rows enter a slash filter by their words: "turn" finds the fourteen turn rows, "удалить" only Delete', () => {
+	it('the rows enter a slash filter by their words: "turn" finds the fifteen turn rows, "удалить" only Delete', () => {
 		// Mutation caught: the words missing (the filters of G3C and G3D would not find the rows).
 		const turn = slashMenu('turn', [{ title: 'T', rows: turnRows(undefined, () => {}) }]);
-		expect(turn.length).toBe(14);
+		expect(turn.length).toBe(15);
 
 		const { ctx, ids } = page();
 		const rows = Object.values(actionRows(ctx, [ids[0]], 'P', null));

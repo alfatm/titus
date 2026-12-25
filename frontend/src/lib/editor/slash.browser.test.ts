@@ -284,6 +284,30 @@ describe('the slash menu', () => {
 		await pinned(ed, user, was, [['h1', '', 0]], [a, 0]);
 	});
 
+	it('*Block equation* turns the empty paragraph into an equation block and opens its editor at once, a paragraph waiting under it', async () => {
+		// Mutation caught: the row opening an inline equation, or making no block; the editor not opening; no paragraph
+		// left to write on after the block; the `/query` kept in the block.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('/display');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Block equation']);
+		await user.keyboard('{Enter}');
+		const field = (): HTMLTextAreaElement | null => document.querySelector('[data-texpop] textarea');
+		await expect.poll(() => field()?.value).toBe('');
+		expect(ed.model.blocks().map((b) => [b.type, b.html ?? b.text ?? ''])).toEqual([
+			['equation', ''],
+			['p', '']
+		]);
+		await user.keyboard('a^2{Enter}');
+		await expect.poll(() => ed.model.block(a)?.text).toBe('a^2');
+	});
+
 	it('*Inline equation* cuts the `/query` and opens an empty equation editor at the caret; nothing is written until something is typed', async () => {
 		// Mutation caught: the query left in; an empty equation written on the pick (Escape leaving `<span data-tex>`);
 		// the equation not landing at the caret where the `/` was.
@@ -294,7 +318,7 @@ describe('the slash menu', () => {
 		const user = userEvent.setup();
 		await tick();
 		await focusAt(user, ed.txt(a), 1);
-		await user.keyboard('/latex');
+		await user.keyboard('/inline');
 		await opened();
 		await user.keyboard('{Enter}');
 		const field = (): HTMLTextAreaElement | null => document.querySelector('[data-texpop] textarea');
@@ -304,7 +328,7 @@ describe('the slash menu', () => {
 		await expect.poll(() => field()).toBeNull();
 		expect(ed.model.block(a)?.html).toBe('ab');
 		await focusAt(user, ed.txt(a), 1);
-		await user.keyboard('/latex');
+		await user.keyboard('/inline');
 		await opened();
 		await user.keyboard('{Enter}');
 		await expect.poll(() => field()?.value).toBe('');
@@ -661,7 +685,7 @@ describe('the slash menu', () => {
 	});
 
 	describe('the actions rows', () => {
-		/** The *Turn into* menu's fourteen rows, `TURN_ITEMS` order. */
+		/** The *Turn into* menu's fifteen rows, `TURN_ITEMS` order. */
 		const TURN_LABELS = [
 			'Text',
 			'Heading 1',
@@ -676,7 +700,8 @@ describe('the slash menu', () => {
 			'Code',
 			'Toggle heading 1',
 			'Toggle heading 2',
-			'Toggle heading 3'
+			'Toggle heading 3',
+			'Block equation'
 		];
 
 		it('/dup Enter duplicates the block with its child: the cut is inside the step, the caret at the copy’s end', async () => {

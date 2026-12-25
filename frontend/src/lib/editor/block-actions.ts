@@ -9,6 +9,7 @@ import { copyText } from '#lib/ui/clipboard';
 import { caretInside, caretOffset, codeCaretOffset } from './caret';
 import { convertTo, kindOf } from './kinds';
 import type { SlashKind } from './kinds';
+import { openTexBlock } from './math-chip';
 import type { PageModel } from './model/page';
 import { TEXT_TYPES } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
@@ -230,7 +231,8 @@ export function planMoveRange(ctx: ActionCtx, heads: readonly string[], dir: 1 |
 }
 
 /** Turn each block into `kind` (offidia's `turnInto` and `turnIntoToggleHeading`): one already of that kind
- * is skipped, and when none is left no step is recorded. With one block turned the caret goes to its end. */
+ * is skipped, and when none is left no step is recorded. With one block turned the caret goes to its end, or, an
+ * equation block having no caret, its editor opens (D-040). */
 export function planTurn(ctx: ActionCtx, ids: readonly string[], kind: SlashKind): Plan | null {
 	const turned = ids.filter((id) => {
 		const view = ctx.model.block(id);
@@ -243,6 +245,10 @@ export function planTurn(ctx: ActionCtx, ids: readonly string[], kind: SlashKind
 		},
 		then: () => {
 			if (turned.length !== 1) return null;
+			if (kind === 'equation') {
+				void openTexBlock(turned[0]);
+				return null;
+			}
 			return { key: turned[0], at: 'end' };
 		}
 	};

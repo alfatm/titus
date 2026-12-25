@@ -283,10 +283,12 @@ const DEPS: RunDeps = {
 	download
 };
 
-/** Whether a page read for the export holds an equation, in a block's text or a table's cell. */
+/** Whether a page read for the export holds an equation: an equation block, or one in a block's text or a table's
+ * cell. */
 function holdsTex(page: ReadPage): boolean {
 	return page.blocks.some(
 		(block) =>
+			(block.type === 'equation' && (block.text ?? '').trim() !== '') ||
 			(block.html ?? '').includes('data-tex') ||
 			(block.table?.rows ?? []).some((row) => row.cells.some((cell) => cell.html.includes('data-tex')))
 	);

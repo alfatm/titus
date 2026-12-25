@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
-import { isSection } from '#lib/ui/menu';
+import { isRow } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 import { toast } from '#lib/ui/toast.svelte';
 import type { ActionCtx } from './block-actions';
@@ -174,7 +174,7 @@ function heldCreate(p: { ctx: ActionCtx }): {
 
 /** The rows' labels, the section headings left out. */
 const labels = (entries: MenuEntry[]): string[] =>
-	entries.filter((entry) => !isSection(entry)).map((entry) => (isSection(entry) ? '' : entry.label));
+	entries.filter((entry) => isRow(entry)).map((entry) => (isRow(entry) ? entry.label : ''));
 
 const view = (over: Partial<BlockView> & Pick<BlockView, 'type'>): BlockView => ({
 	id: 'x',
@@ -188,6 +188,11 @@ describe('the title', () => {
 		// Mutations caught: the HTML kept in the title; a code block's whole text taken.
 		expect(pageTitleOf(view({ type: 'p', html: '  Plan <b>A</b> now ' }))).toBe('Plan A now');
 		expect(pageTitleOf(view({ type: 'code', text: 'first line\nsecond' }))).toBe('first line');
+	});
+
+	it('takes an equation block’s first line of TeX', () => {
+		// Mutation caught: an equation block read from its `html`, which it does not keep (an empty title).
+		expect(pageTitleOf(view({ type: 'equation', text: 'e^{i\\pi}\n+ 1' }))).toBe('e^{i\\pi}');
 	});
 });
 

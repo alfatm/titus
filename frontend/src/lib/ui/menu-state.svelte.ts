@@ -6,7 +6,7 @@
  * press that closed the menu, and the start of each new press. A keyboard menu leaves focus where it
  * was and takes its keys from `menuKeydown`.
  */
-import { isSection } from './menu';
+import { isRow } from './menu';
 import type { MenuAnchor, MenuEntry, MenuItemData, MenuOptions } from './menu';
 
 class MenuState {
@@ -42,9 +42,9 @@ let onClose: (() => void) | null = null;
 /** Whether an open keyboard menu answers `menuKeydown`. */
 let keysLive = false;
 
-/** The rows of `entries`, sections left out: what `active` indexes. */
+/** The rows of `entries`, sections and notes left out: what `active` indexes. */
 function rowsOf(entries: MenuEntry[]): MenuItemData[] {
-	return entries.filter((entry): entry is MenuItemData => !isSection(entry));
+	return entries.filter(isRow);
 }
 
 /** The open menu is gone: its keys stop and its `onClose` runs, once. */

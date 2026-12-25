@@ -547,6 +547,45 @@ describe('the menu kit', () => {
 		expect(rows[1]?.querySelector('.sr-only')).toBeNull();
 		expect(rows[2]?.querySelector('.sr-only')?.textContent).toBe(m.menu_checked());
 	});
+
+	it('draws notes as plain lines under the rows, the menu’s description, which no key stops at', async () => {
+		// Mutation caught: a note drawn as a row (a key stops at it, Enter picks it); the notes not named as the menu's
+		// description, so a screen reader never reads them; a note drawn above the rows of its block.
+		mountHost();
+		const ran: string[] = [];
+		const button = makeAnchor(
+			'anchor',
+			[{ label: 'Row', action: () => ran.push('Row') }, { note: '12 words · 3 blocks' }, { note: 'Less than a minute to read' }],
+			'left:80px;top:80px'
+		);
+		const user = userEvent.setup();
+		await user.click(button);
+		const box = await openedBox();
+		expect(itemEls(box).map((row) => row.textContent?.trim())).toEqual(['Row']);
+		const notes = [...box.querySelectorAll<HTMLElement>('.notes .note')];
+		expect(notes.map((one) => one.textContent)).toEqual(['12 words · 3 blocks', 'Less than a minute to read']);
+		const described = (box.getAttribute('aria-describedby') ?? '').split(' ');
+		expect(described.map((one) => document.getElementById(one)?.textContent)).toEqual([
+			'12 words · 3 blocksLess than a minute to read'
+		]);
+		const row = itemEls(box)[0] as HTMLElement;
+		expect(row.compareDocumentPosition(notes[0] as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		await user.keyboard('{ArrowDown}');
+		expect(row.hasAttribute('data-highlighted')).toBe(true);
+		await user.keyboard('{Enter}');
+		await closedAgain();
+		expect(ran).toEqual(['Row']);
+	});
+
+	it('names no description when the menu holds no note', async () => {
+		// Mutation caught: an empty description named on every menu.
+		mountHost();
+		const button = makeAnchor('anchor', [{ label: 'Row' }], 'left:80px;top:80px');
+		const user = userEvent.setup();
+		await user.click(button);
+		const box = await openedBox();
+		expect(box.hasAttribute('aria-describedby')).toBe(false);
+	});
 });
 
 describe('the keyboard mode', () => {
