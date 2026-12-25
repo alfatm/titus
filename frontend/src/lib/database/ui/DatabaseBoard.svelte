@@ -34,10 +34,12 @@
 	import { TITLE, fieldOf } from '../types';
 	import type { Database, Field, Row, Value, View, Words } from '../types';
 	import BoardCard from './board/BoardCard.svelte';
-	import { PAGE, cardFields, groupName, placeAfter, refusal } from './board/board';
+	import { PAGE, cardFields, placeAfter, refusal } from './board/board';
 	import { dragItem } from './drag-items';
+	import { groupLabel } from './group-label';
 	import { fieldName, kindLabel } from './labels';
 	import OptionPill from './OptionPill.svelte';
+	import { scrollerOf } from './scroller';
 
 	interface Props {
 		database: Database;
@@ -122,7 +124,7 @@
 			const items = cards.map((r) => cardKey(group.key, r.id));
 			if (left > 0) items.push(moreKey(group.key));
 			if (!readonly) items.push(newKey(group.key));
-			return { group, name: groupName(f, group, words), cards, left, items };
+			return { group, name: groupLabel(group, f, words), cards, left, items };
 		});
 	});
 
@@ -170,6 +172,15 @@
 		el.focus();
 	});
 
+	// A value's link is reached by Tab from the card focused alone: the board is one Tab stop.
+	$effect(() => {
+		void columns;
+		const at = stop;
+		for (const a of board?.querySelectorAll<HTMLElement>('[data-board-card] a[href]') ?? []) {
+			a.tabIndex = a.closest<HTMLElement>('[data-item]')?.dataset.item === at ? 0 : -1;
+		}
+	});
+
 	/** Whether a card of column `from` can be dropped into column `to`. */
 	function takes(row: Row, from: string, to: string): boolean {
 		return field !== undefined && (from === to || movedValue(field, row, from, to) !== undefined);
@@ -207,15 +218,6 @@
 			if (after !== undefined) onplace(row.id, after);
 		}
 		return true;
-	}
-
-	/** The nearest element that scrolls up and down around the board. */
-	function scrollerOf(el: HTMLElement): HTMLElement | null {
-		for (let at = el.parentElement; at !== null; at = at.parentElement) {
-			const overflow = getComputedStyle(at).overflowY;
-			if ((overflow === 'auto' || overflow === 'scroll') && at.scrollHeight > at.clientHeight) return at;
-		}
-		return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : null;
 	}
 
 	/** Forget the drag at its end, however it ends: let go, cancelled, Escape. */
@@ -417,7 +419,7 @@
 	</div>
 {:else}
 	{#if empty}
-		<p class="empty" data-board-empty>{total === 0 ? m.db_board_rows_none() : m.db_board_rows_unmatched()}</p>
+		<p class="empty" data-board-empty>{total === 0 ? m.db_rows_none() : m.db_rows_no_match()}</p>
 	{/if}
 	<div
 		class="board"
@@ -493,12 +495,12 @@
 						class="add"
 						tabindex={stop === item ? 0 : -1}
 						data-item={item}
-						aria-label={m.db_board_new_in({ name: column.name })}
+						aria-label={m.db_new_in({ name: column.name })}
 						onclick={() => {
 							active = item;
 							onadd(column.group);
 						}}
-						onkeydown={(event) => itemKey(event, ci, column.items.indexOf(item), null)}><Plus size={14} aria-hidden="true" />{m.db_board_new()}</button
+						onkeydown={(event) => itemKey(event, ci, column.items.indexOf(item), null)}><Plus size={14} aria-hidden="true" />{m.db_new()}</button
 					>
 				{/if}
 			</section>

@@ -31,7 +31,8 @@ const STAGE: Property = {
 };
 const NOTE: Property = { id: 'note', name: 'Note', type: 'text', options: [] };
 const DUE: Property = { id: 'due', name: 'Due', type: 'date', options: [] };
-const DB: Database = { titleName: 'Name', properties: [STAGE, NOTE, DUE], views: [] };
+const SITE: Property = { id: 'site', name: 'Site', type: 'url', options: [] };
+const DB: Database = { titleName: 'Name', properties: [STAGE, NOTE, DUE, SITE], views: [] };
 
 function boardView(over: Partial<View> = {}): View {
 	return {
@@ -337,6 +338,26 @@ describe('the board from the keyboard', () => {
 		key('F10', { shiftKey: true });
 		expect(menuState.entries).toEqual([expect.objectContaining({ label: 'Open a' })]);
 		await tick();
+	});
+
+	// Mutation: every card's link a Tab stop of its own, or the focused card's link out of Tab's reach.
+	it('reaches a value\'s link by Tab from the card focused alone', () => {
+		const site = (id: string): Row => row(id, { st: { options: ['o1'] }, site: { text: `https://example.com/${id}` } });
+		const view = boardView({ columns: ['title', 'site'].map((prop) => ({ prop, hidden: false, wrap: false })) });
+		const { root } = makeBoard({ rows: [site('a'), site('b')], view });
+		const stops = (): string[] =>
+			Array.from(root.querySelectorAll<HTMLElement>('a[href]'))
+				.filter((a) => a.tabIndex === 0)
+				.map((a) => a.closest<HTMLElement>('[data-row]')?.dataset.row ?? '');
+		expect(root.querySelectorAll('a[href]')).toHaveLength(2);
+		// The board's stop is the first column's *New*: no card's.
+		expect(stops()).toEqual([]);
+		focusCard('a');
+		flushSync();
+		expect(stops()).toEqual(['a']);
+		focusCard('b');
+		flushSync();
+		expect(stops()).toEqual(['b']);
 	});
 
 	// Mutation: Alt+arrow not moving the card, the focus lost with it, the move not said, or up and down moving it

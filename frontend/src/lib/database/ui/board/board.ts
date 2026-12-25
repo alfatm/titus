@@ -1,33 +1,16 @@
-// What a board (D-053) works out beside its drawing: a column's name in words, why a column takes no card, the
-// properties a card shows, and where among all the rows a card dropped behind another lands.
+// What a board (D-053) works out beside its drawing: why a column takes no card, the properties a card
+// shows, and where among all the rows a card dropped behind another lands.
 
 import * as m from '#lib/paraglide/messages.js';
-import { monthLabel } from '../../group';
 import type { Group } from '../../group';
 import { byPosition } from '../../sort';
 import { TITLE, fieldOf } from '../../types';
-import type { Database, Field, Row, View, Words } from '../../types';
+import type { Database, Field, Row, View } from '../../types';
 import { momentOf, rowValue } from '../../values';
 import { fieldName } from '../labels';
 
 /** The cards a column draws at first, and the more each *Show more* adds. */
 export const PAGE = 100;
-
-/** A column's name in words: its option's, *No …*, ticked or not, its month, its member. */
-export function groupName(field: Field, group: Group, words: Words): string {
-	switch (group.of.kind) {
-		case 'none':
-			return m.db_board_no_value({ name: fieldName(field) });
-		case 'option':
-			return group.of.option.name;
-		case 'check':
-			return group.of.checked ? m.db_checked() : m.db_unchecked();
-		case 'month':
-			return monthLabel(group.of.month, words.locale);
-		case 'member':
-			return words.member(group.of.member);
-	}
-}
 
 /** Why no card can be dropped into a column of `field` (`movedValue` says nothing for it). */
 export function refusal(field: Field): string {

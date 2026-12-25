@@ -104,7 +104,7 @@
 									<span class="fw">{f.fault}</span>
 									<span class="fa">
 										<button type="button" aria-label={m.db_board_retry_named({ name: f.name })} onclick={() => onretry(f.prop)}
-											>{m.db_board_retry()}</button
+											>{m.db_cell_retry()}</button
 										>
 										<button
 											type="button"
@@ -112,7 +112,7 @@
 											onclick={() => {
 												faultOpen = false;
 												ongiveup(f.prop);
-											}}>{m.db_board_give_up()}</button
+											}}>{m.db_cell_giveup()}</button
 										>
 									</span>
 								</li>

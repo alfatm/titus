@@ -2501,3 +2501,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/ui/board/board.browser.test.ts › asks for a property to group by when the view has none: offer the choice on a locked database, or not offer it where one can group.
 - frontend/src/lib/database/ui/board/board.browser.test.ts › makes a row in a column from New, locked too: hand another column's group to `onadd`, or drop *New* from a locked database.
 - frontend/src/lib/database/ui/board/board.browser.test.ts › only opens cards in the trash: drag, move by keys, offer *New* or the card's menu in the trash, or not open a card there.
+- frontend/src/lib/database/ui/board/board.browser.test.ts › reaches a value's link by Tab from the card focused alone: leave the links' own Tab stops, or take every link out of Tab's reach.

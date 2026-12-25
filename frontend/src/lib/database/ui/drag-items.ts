@@ -9,9 +9,9 @@ export interface DragSpec<T> {
 	/** The words that follow the pointer. */
 	ghost: string;
 	/** Scrolled by itself near its top and bottom. */
-	scroller?: HTMLElement | null;
+	scroller?: Element | null;
 	/** Scrolled by itself near its left and right. */
-	across?: HTMLElement | null;
+	across?: Element | null;
 	/** Where the item would land at the point: the target, the line to draw (its box in the window), the element to
 	 * mark (it wears `data-drop-on`); null: nowhere. */
 	locate(x: number, y: number): { target: T; line?: DOMRect; mark?: Element } | null;
@@ -33,7 +33,7 @@ const SPEED_MAX = 40;
 const OWN_PRESS = 'a, button, input, textarea, select, [contenteditable="true"]';
 
 /** The box of what scrolls as the pointer sees it: the window, for the document itself. */
-function viewBox(el: HTMLElement): DOMRect {
+function viewBox(el: Element): DOMRect {
 	return el === document.scrollingElement ? new DOMRect(0, 0, window.innerWidth, window.innerHeight) : el.getBoundingClientRect();
 }
 
