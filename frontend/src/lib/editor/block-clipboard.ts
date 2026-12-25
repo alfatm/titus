@@ -18,24 +18,26 @@ import { htmlToText, sanitizeInline } from './model/sanitize';
 import { BLOCK_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock, TableData } from './model/schema';
 import { tableFits } from './model/table';
+import type { MentionPage } from './page-ops';
 
 /** Titus's own clipboard type: `{ "titus": 1, "blocks": BlockData[] }`. */
 export const BLOCKS_MIME = 'application/x-titus-blocks+json';
 
 /** Write the blocks `heads` stand for (each with its subtree) to `dt`: Titus's own JSON first, then
- * Markdown for other apps, then HTML; a page mention is named by `titleOf` in both. */
+ * Markdown for other apps, then HTML; a page mention is named by `titleOf` in both, a breadcrumb writes `trail`. */
 export function writeBlocks(
 	dt: DataTransfer,
 	model: PageModel,
 	heads: readonly string[],
-	titleOf: PageTitleOf
+	titleOf: PageTitleOf,
+	trail: readonly MentionPage[]
 ): void {
 	dt.setData(BLOCKS_MIME, JSON.stringify({ titus: 1, blocks: model.blockData(heads) }));
 	const views = members(model, heads)
 		.map((id) => model.block(id))
 		.filter((v): v is BlockView => v !== undefined);
-	dt.setData('text/plain', blocksToMarkdown(views, m.editor_ph_title(), titleOf));
-	dt.setData('text/html', blocksToHtml(views, m.editor_ph_title(), titleOf));
+	dt.setData('text/plain', blocksToMarkdown(views, m.editor_ph_title(), titleOf, undefined, trail));
+	dt.setData('text/html', blocksToHtml(views, m.editor_ph_title(), titleOf, undefined, trail));
 }
 
 /** Whether `v` is a plain object (not null, not an array). */

@@ -62,6 +62,7 @@
 	import { members, planDelete, planDuplicate, planIndent, planMoveRange, planTurn, runPlan } from './block-actions';
 	import { isCommandKey, openSelectionCommand } from './block-command';
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
+	import { crumbsOf } from './breadcrumb';
 	import { BlockSelection } from './block-select.svelte';
 	import { caretOffset, setCaret } from './caret';
 	import { domRange, followRange, lightPending, storedText } from './comment-range';
@@ -950,7 +951,8 @@
 		if (!selection.active) return;
 		event.preventDefault();
 		const dt = event.clipboardData;
-		if (dt !== null) writeBlocks(dt, model, selection.heads(), titleOf);
+		const trail = crumbsOf(nav.ops?.trail?.(pageId), pageId, model.title(), model.icon());
+		if (dt !== null) writeBlocks(dt, model, selection.heads(), titleOf, trail);
 	}
 
 	/** offidia's `bindSink` cut (:58-62): the same write, then the Backspace path — one step that keeps
@@ -959,7 +961,8 @@
 		if (!selection.active) return;
 		event.preventDefault();
 		const dt = event.clipboardData;
-		if (dt !== null) writeBlocks(dt, model, selection.heads(), titleOf);
+		const trail = crumbsOf(nav.ops?.trail?.(pageId), pageId, model.title(), model.icon());
+		if (dt !== null) writeBlocks(dt, model, selection.heads(), titleOf, trail);
 		const before: Restore = { selection: [...selection.ids] };
 		const firsts = selection.heads();
 		selection.clear();

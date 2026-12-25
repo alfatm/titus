@@ -26,9 +26,9 @@ function rowOf(entries: MenuEntry[], label: string): MenuItemData {
 const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3'];
 
 describe('the block rows', () => {
-	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, the table and the table of contents, then Color with the nineteen colour rows', () => {
-		// Mutation caught: a section missing; the rows' order changed; the table of contents left out of Advanced
-		// blocks or placed before the table.
+	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, the table, the table of contents and the breadcrumb, then Color with the nineteen colour rows', () => {
+		// Mutation caught: a section missing; the rows' order changed; the table of contents or the breadcrumb left out
+		// of Advanced blocks, or out of offidia's order (the table, the table of contents, the breadcrumb).
 		expect(shown(slashEntries('', () => {}, () => {}, () => {}))).toEqual([
 			'Basic blocks',
 			'Text',
@@ -49,6 +49,7 @@ describe('the block rows', () => {
 			'Toggle heading 3',
 			'Table',
 			'Table of contents',
+			'Breadcrumb',
 			'Color',
 			'Default',
 			'Gray',

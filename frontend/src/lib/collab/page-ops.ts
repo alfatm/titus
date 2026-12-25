@@ -1,8 +1,9 @@
 // The live page's answers to the editor's `PageOps` (D-022): the plain `tree()` call for the pages to move
 // between — never through the query cache, as in `pageCheck` — `createBlocks` for the write into the
 // target page's room, each moved block naming its own page and id (`from`), `create` for the child page
-// *Turn into page* asks for, the tree query's cache for the page mentions and the member list's for a person's chip
-// (`pages`/`people`/`watchPages`, which never call the API themselves but to fill an empty or old cache). A page the
+// *Turn into page* asks for, the tree query's cache for the page mentions and a breadcrumb's path and the member
+// list's for a person's chip (`pages`/`trail`/`people`/`watchPages`, which never call the API themselves but to fill
+// an empty or old cache). A page the
 // call made or renamed is a change to the tree, so the tree query
 // is invalidated after it. The block chips' answers (`block`/`watchBlocks`, D-034) are this page's own
 // `BlockRefs` over `resolveBlocks`, asked again on each fresh tree answer. A member picked in the text is handed to
@@ -15,6 +16,7 @@ import { RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
 import { hashKey } from '@tanstack/svelte-query';
 import type { AppendResult, MentionPage, MentionPerson, PageOps, PageTarget } from '#lib/editor/page-ops';
+import { crumbTrail } from '#lib/shell/breadcrumbs';
 import { ancestorIds, lastChildId, treeRows } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
 import { BlockRefs } from './block-refs';
@@ -81,6 +83,20 @@ function mentionPages(): MentionPage[] | undefined {
 			.map((id) => titles.get(id) ?? '')
 			.join(' / ')
 	}));
+}
+
+/** Page `pageId`'s path in the tree query's cached answer, as a breadcrumb shows it: its ancestors root first, then
+ * itself, each with the titles of the crumbs before it as its path; [] when the tree does not hold it; `undefined`
+ * while the cache holds no answer (`cachedAnswer`). */
+function mentionTrail(pageId: string): MentionPage[] | undefined {
+	const cached = cachedAnswer(api.pagesservice.tree.queryOptions());
+	if (cached === undefined) return undefined;
+	const titles: string[] = [];
+	return crumbTrail(toTreePages(cached), pageId).map((page) => {
+		const path = titles.join(' / ');
+		titles.push(page.title);
+		return { id: page.id, title: page.title, icon: page.icon ?? null, path };
+	});
 }
 
 /** Call `cb` on every change to the cache entry of one of `keys`, or — `fresh` — only when a fetch answered. */
@@ -154,6 +170,7 @@ export function livePageOps(openId: string, tells?: Pick<MentionTells, 'tell'>):
 			}
 		},
 		pages: mentionPages,
+		trail: mentionTrail,
 		watchPages: (cb): (() => void) =>
 			watchQueries([api.pagesservice.tree.queryKey(), api.membersservice.list.queryKey()], cb, false),
 		people: mentionPeople,

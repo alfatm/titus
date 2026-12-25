@@ -8,6 +8,7 @@
 
 import type { ExportLinks } from './export-links';
 import { relinkHtml } from './export-links';
+import type { MentionPage } from '../page-ops';
 import { tocEntries } from '../toc';
 import type { BlockView, TableView } from './schema';
 
@@ -116,13 +117,29 @@ function tocMarkdown(blocks: readonly BlockView[]): string | null {
 	return entries.map((one) => '  '.repeat(one.depth) + '- ' + mdLineEsc(mdEsc(one.text), true)).join('\n');
 }
 
+/** A breadcrumb as offidia's `md` writes it: the crumbs of `trail` joined by ` / `, each ancestor a link to its page
+ * (through `links.page` when given) and the page itself, last, plain text; each title escaped, `untitled` for an
+ * empty one. Null for an empty trail. */
+function breadcrumbMarkdown(trail: readonly MentionPage[], untitled: string, links: ExportLinks | undefined): string | null {
+	if (trail.length === 0) return null;
+	const crumbs = trail.map((crumb, i) => {
+		const name = mdEsc(crumb.title === '' ? untitled : crumb.title);
+		if (i === trail.length - 1) return name;
+		const href = links === undefined ? `/p/${crumb.id}` : links.page(crumb.id);
+		return `[${name}](${href})`;
+	});
+	return mdLineEsc(crumbs.join(' / '));
+}
+
 /** The block lines of offidia's `blocksToMarkdown`, for Titus's types. Exported for the clipboard
- * (`block-clipboard.ts`), which writes a selection's blocks as Markdown beside its own JSON, and passes no `links`. */
+ * (`block-clipboard.ts`), which writes a selection's blocks as Markdown beside its own JSON, and passes no `links`.
+ * `trail` is the open page's path, the page last, as a breadcrumb writes it. */
 export function blocksToMarkdown(
 	blocks: readonly BlockView[],
 	untitled: string,
 	titleOf: PageTitleOf,
-	links?: ExportLinks
+	links?: ExportLinks,
+	trail: readonly MentionPage[] = []
 ): string {
 	// The shallowest block sets the margin: its pad is empty, a deeper one indents two spaces a level.
 	const base = blocks.length === 0 ? 0 : Math.min(...blocks.map((one) => one.indent));
@@ -185,6 +202,9 @@ export function blocksToMarkdown(
 			case 'toc':
 				line = tocMarkdown(blocks);
 				break;
+			case 'breadcrumb':
+				line = breadcrumbMarkdown(trail, untitled, links);
+				break;
 			default:
 				line = pad + mdLineEsc(t); // `p`
 		}
@@ -202,9 +222,11 @@ export function pageToMarkdown(
 	blocks: readonly BlockView[],
 	untitled: string,
 	titleOf: PageTitleOf,
-	links?: ExportLinks
+	links?: ExportLinks,
+	trail: readonly MentionPage[] = []
 ): string {
-	return '# ' + (title === '' ? untitled : title) + '\n\n' + blocksToMarkdown(blocks, untitled, titleOf, links) + '\n';
+	const body = blocksToMarkdown(blocks, untitled, titleOf, links, trail);
+	return '# ' + (title === '' ? untitled : title) + '\n\n' + body + '\n';
 }
 
 /** A Windows device name, alone or before an extension: no file on Windows may be called so. */

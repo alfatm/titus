@@ -567,3 +567,40 @@ backlinks list stored on each target, as Anytype's (a second copy to keep in ste
 links in the edit's own transaction (D-018's reason: every keystroke would rewrite rows under the edit lock);
 answering a block the index has not read yet as gone (a link just typed to a block just made would draw as missing
 for a few seconds).
+
+## D-038. A table of contents and a breadcrumb are blocks that read what they show (2026-12-25)
+
+**Problem:** a page wants blocks that show other content: a table of contents listing its headings, and a
+breadcrumb showing where it sits in the tree. What they show changes whenever someone types a heading or renames or
+moves a page, often someone who never touched the block.
+
+**Decision:** Derived (the editor behaves as offidia's). Both are blocks, made from the slash menu's *Advanced
+blocks*. Each stores only its type and reads what it shows when it is drawn: the table of contents the page's own
+headings, the breadcrumb the page tree. A copy or a download writes what they show at that moment.
+
+| Block | What it shows | When it changes |
+|---|---|---|
+| Table of contents | the page's headings with text, levels 1 to 3, those under a closed toggle among them, indented by level; *The page's headings show here.* when there is none | as a heading is typed, turned or removed, by anyone |
+| Breadcrumb | the page's parents from the top down, each a link, then the page itself | a parent renamed or moved: with the tree's next answer; the page's own title or icon: at once |
+
+| What happens | What the people see |
+|---|---|
+| A click on an entry of the table of contents | the heading is shown and the caret goes to its start; closed toggles above it open, one shared edit that Ctrl+Z takes back |
+| The same in the trash or in a version of the history | the heading is scrolled to and flashed; nothing opens |
+| Ctrl+click or a middle click on an entry or a crumb | the address opens in a new tab |
+| A version of the history | the table of contents lists that version's headings |
+| The trash, a version, no tree answer yet, a top-level page | the breadcrumb shows the page alone, under the title its document holds |
+| The block moved to another page | it shows that page's headings or path |
+| A copy pasted in another app, a Markdown or HTML download | frozen text; a copy of the table of contents alone holds no list (it lists the headings copied with it) |
+| The history's compare | never marks the block itself; the headings carry their own marks |
+| Search, a comment on words | neither block is searched or takes a comment on words; a comment on the whole block works |
+| Backspace after one, Delete before one | selects it first, as a table; a second key deletes it |
+
+**Why:** a block that reads what it shows writes nothing when a heading or a page changes: no write without an author,
+no history step nobody made, no conflict between two tabs both refreshing it. It is offidia's and Notion's form. The
+cost is in the second table: a breadcrumb in a version or the trash shows the page alone, a copy freezes, the
+compare never marks the block, and a click that opens folds is a shared edit.
+
+**Rejected:** storing the entries in the block (every heading edit would write the table of contents too, by
+whoever typed, into the history and against every other tab); a side outline panel as the only form, as AFFiNE and
+Outline have it (not verified), since offidia's and Notion's form is a block.

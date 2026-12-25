@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { workspaceLinks } from './export-links';
 import { blocksToHtml, pageToHtml, tableHtml } from './html';
 import type { BlockView, TableView } from './schema';
+import type { MentionPage } from '../page-ops';
 
 describe('the page as HTML, exported with the workspace’s links', () => {
 	const ORIGIN = 'https://titus.example';
@@ -111,6 +112,28 @@ describe('the page as HTML', () => {
 		);
 		const lone: BlockView[] = [{ id: 'c', type: 'toc', pos: 'a', indent: 0 }];
 		expect(blocksToHtml(lone, 'Untitled', () => null)).toBe('');
+	});
+
+	it('writes a breadcrumb as one `<p>`: ancestors linked through the export’s links, the page as text, escaped', () => {
+		// Catches: the page itself written as a link; a link written for the clipboard (no `links`); a title written
+		// raw (`<b>` typed as text would become markup); an empty title left empty; an icon written; an empty `<p>` for
+		// an empty trail; the trail left out of `pageToHtml`.
+		const crumb: BlockView[] = [{ id: 'bc', type: 'breadcrumb', pos: 'a', indent: 0 }];
+		const trail: MentionPage[] = [
+			{ id: 'a', title: 'A <b>', icon: '🌿', path: '' },
+			{ id: 'e', title: '', icon: null, path: 'A <b>' },
+			{ id: 'me', title: 'Me & you', icon: null, path: 'A <b> / ' }
+		];
+		expect(blocksToHtml(crumb, 'Untitled', () => null, undefined, trail)).toBe(
+			'<p>A &lt;b&gt; / Untitled / Me &amp; you</p>'
+		);
+		const links = workspaceLinks('https://titus.example', 'Picture');
+		const linked =
+			'<p><a href="https://titus.example/p/a">A &lt;b&gt;</a> / <a href="https://titus.example/p/e">Untitled</a> / ' +
+			'Me &amp; you</p>';
+		expect(blocksToHtml(crumb, 'Untitled', () => null, links, trail)).toBe(linked);
+		expect(pageToHtml('Me', crumb, 'Untitled', () => null, 'en', links, trail)).toContain(`<h1>Me</h1>${linked}`);
+		expect(blocksToHtml(crumb, 'Untitled', () => null)).toBe('');
 	});
 
 	it('keeps a block chip as its stored anchor', () => {

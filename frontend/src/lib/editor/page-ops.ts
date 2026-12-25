@@ -61,6 +61,10 @@ export interface PageOps {
 	pages(): MentionPage[] | undefined;
 	/** Call `cb` whenever the tree query's or the member list's cached answer changes; answers the unsubscribe. */
 	watchPages(cb: () => void): () => void;
+	/** Page `pageId`'s path from the tree query's cache: its ancestors root first, then itself, each as a mention shows
+	 * it; [] when the tree does not hold the page (trashed, deleted); undefined while the cache holds no answer.
+	 * Synchronous; `watchPages` tells its changes. An editor given none draws a breadcrumb of the page alone. */
+	trail?(pageId: string): MentionPage[] | undefined;
 	/** Every member, in the member list's order, from its query's cache; undefined while the cache holds no answer. An
 	 * editor given none lists no people and draws every person's chip with its stored text. Synchronous. */
 	people?(): MentionPerson[] | undefined;

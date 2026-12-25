@@ -31,6 +31,13 @@ describe('blockText', () => {
 		expect(blockText(toc)).toBe('');
 		expect(inPageHits([toc], 'hidden')).toEqual([]);
 	});
+
+	it('a breadcrumb is not searched', () => {
+		// Mutation caught: the hidden text a paragraph turned into a breadcrumb keeps searched, a hit on nothing shown.
+		const crumb: BlockView = { id: 'b', type: 'breadcrumb', pos: '', indent: 0, html: 'hidden words' };
+		expect(blockText(crumb)).toBe('');
+		expect(inPageHits([crumb], 'hidden')).toEqual([]);
+	});
 });
 
 describe('fold', () => {

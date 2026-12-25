@@ -38,6 +38,7 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { blockIdOf } from '#lib/editor/block-link';
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
+	import { crumbsOf } from '#lib/editor/breadcrumb';
 	import { workspaceLinks } from '#lib/editor/model/export-links';
 	import { pageToHtml } from '#lib/editor/model/html';
 	import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
@@ -313,7 +314,8 @@
 	/** The open page as Markdown, read at the click, its links leading to this workspace (D-037). */
 	function markdown(): string {
 		const links = workspaceLinks(location.origin, m.export_picture());
-		return pageToMarkdown(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, links);
+		const trail = crumbsOf(ops.trail?.(id), id, live.model.title(), live.model.icon());
+		return pageToMarkdown(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, links, trail);
 	}
 
 	/** *Copy as Markdown* (offidia's `moreMenuPageX` row). */
@@ -332,7 +334,8 @@
 	 * workspace (D-037), on the same anchor. */
 	function downloadHtml(): void {
 		const links = workspaceLinks(location.origin, m.export_picture());
-		const text = pageToHtml(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, getLocale(), links);
+		const trail = crumbsOf(ops.trail?.(id), id, live.model.title(), live.model.icon());
+		const text = pageToHtml(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, getLocale(), links, trail);
 		download(new Blob([text], { type: 'text/html;charset=utf-8' }), exportName(live.model.title(), m.editor_ph_title()) + '.html');
 	}
 

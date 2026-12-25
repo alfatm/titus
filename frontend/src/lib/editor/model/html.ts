@@ -8,6 +8,7 @@
 // are not written. An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where
 // they say; without them the stored links are written as they stand, which only the clipboard wants.
 
+import type { MentionPage } from '../page-ops';
 import { tocEntries } from '../toc';
 import { filterMarks } from './comment-marks';
 import type { ExportLinks } from './export-links';
@@ -76,16 +77,32 @@ function tocHtml(blocks: readonly BlockView[]): string {
 		.join('');
 }
 
+/** A breadcrumb as offidia writes it: one `<p>` of the crumbs of `trail` joined by ` / `, each title escaped,
+ * `untitled` for an empty one, no icon (a picture icon is no text). With `links` each ancestor is a link to
+ * `links.page`; the page itself, last, is plain text; the clipboard (no `links`) writes them all as text. `''` for an
+ * empty trail. */
+function breadcrumbHtml(trail: readonly MentionPage[], untitled: string, links: ExportLinks | undefined): string {
+	if (trail.length === 0) return '';
+	const crumbs = trail.map((crumb, i) => {
+		const name = escHtml(crumb.title === '' ? untitled : crumb.title);
+		if (links === undefined || i === trail.length - 1) return name;
+		return `<a href="${escHtml(links.page(crumb.id))}">${name}</a>`;
+	});
+	return `<p>${crumbs.join(' / ')}</p>`;
+}
+
 /** The blocks as HTML: each block one element — the list kinds as `<li>` with one `<ul>`/`<ol>` per
  * run — the inline HTML as `exported` writes it, only the code's text and the attributes escaped. A
  * sub-page is a link to `#p/<id>` — to `links.page` when given — under the title `titleOf` answers, `untitled` when
  * it knows none. With `links`, a picture or a file leads to `links.file` and a picture that does not show is written
- * as a file is, reading its name or `links.picture`; null writes nothing. The clipboard passes no `links`. */
+ * as a file is, reading its name or `links.picture`; null writes nothing. The clipboard passes no `links`. `trail` is
+ * the open page's path, the page last, as a breadcrumb writes it. */
 export function blocksToHtml(
 	blocks: readonly BlockView[],
 	untitled: string,
 	titleOf: PageTitleOf,
-	links?: ExportLinks
+	links?: ExportLinks,
+	trail: readonly MentionPage[] = []
 ): string {
 	let out = '';
 	let list: 'ul' | 'ol' | null = null;
@@ -144,6 +161,9 @@ export function blocksToHtml(
 			case 'toc':
 				out += tocHtml(blocks);
 				break;
+			case 'breadcrumb':
+				out += breadcrumbHtml(trail, untitled, links);
+				break;
 			default:
 				out += `<p>${html}</p>`;
 		}
@@ -161,7 +181,8 @@ export function pageToHtml(
 	untitled: string,
 	titleOf: PageTitleOf,
 	lang: string,
-	links?: ExportLinks
+	links?: ExportLinks,
+	trail: readonly MentionPage[] = []
 ): string {
 	const head = escHtml(title === '' ? untitled : title);
 	return (
@@ -172,6 +193,6 @@ export function pageToHtml(
 		`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}` +
 		`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
 		`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}</style>` +
-		`</head><body><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf, links)}</body></html>`
+		`</head><body><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
 	);
 }
