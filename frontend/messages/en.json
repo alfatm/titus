@@ -383,7 +383,7 @@
 	"slash_table_hint": "Simple table with free rows and columns",
 	"slash_toc": "Table of contents",
 	"slash_toc_hint": "Links to the headings on this page",
-	"toc_empty": "Add a heading, and it shows here.",
+	"toc_empty": "The page's headings show here.",
 	"slash_image": "Image",
 	"slash_image_hint": "Upload a picture",
 	"slash_file": "File",

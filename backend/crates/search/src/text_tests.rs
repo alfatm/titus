@@ -162,8 +162,7 @@ fn reader_doc() -> Doc {
 }
 
 /// Mutation this catches: a deleted block indexed; the hidden `html` of a divider, a page or a table of contents
-/// indexed; an
-/// unknown type skipped; a control character (NUL) kept; the cap gone; a live block that shows no text left out (a
+/// indexed; an unknown type skipped; a control character (NUL) kept; the cap gone; a live block that shows no text left out (a
 /// link to it would read as gone).
 #[test]
 fn blocks_hold_what_a_reader_sees() -> erris::Result<()> {
