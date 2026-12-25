@@ -176,6 +176,10 @@ impl DatabasesServiceService for Databases {
                 let message = format!("the values pass the limit of {limit} bytes on one edit");
                 return Err(error_and_message(ErrorCode::value_invalid, message)).narrow();
             }
+            collab::ValuesSet::TooMany => {
+                let message = format!("page {id} would hold more than {VALUES_MAX} values");
+                return Err(error_and_message(ErrorCode::value_invalid, message)).narrow();
+            }
         }
         // The copy rode with the edit, in its own transaction: the row read now already holds it.
         let rows = answered(pages::databases::rows_in_order(&self.pool, database, &[id]).await)?;

@@ -4,13 +4,13 @@
 //! properties and views: the root maps `props` and `views`, written with its first edit as the web client reads them.
 
 use erris::prelude::*;
-use model::values::Value;
+use model::values::{VALUES_MAX, Value};
 use serde_json::{Map, Number, Value as Json};
 use std::collections::HashMap;
 use std::sync::Arc;
 use yrs::types::map::MapPrelim;
 use yrs::updates::decoder::Decode;
-use yrs::{Any, Doc, Map as _, OffsetKind, Options, Out, ReadTxn, Text, Transact, Update};
+use yrs::{Any, Doc, Map as _, MapRef, OffsetKind, Options, Out, ReadTxn, Text, Transact, Update};
 
 /// The root map of a row's document that holds its values, the name the web editor gives it.
 const VALUES_ROOT: &str = "values";
@@ -109,11 +109,27 @@ pub(crate) enum SetValues {
     Unchanged,
     /// The page is locked (D-039): nothing is written into it from outside.
     Locked,
+    /// The row would hold more than [`VALUES_MAX`] values, which its copy does not carry: a value would drop out of
+    /// what every reader is answered.
+    TooMany,
 }
 
 /// The editor's names (`page.ts`): the root map of page-wide fields and its `locked`.
 const PAGE: &str = "page";
 const LOCKED: &str = "locked";
+
+/// Whether the copy carries the entry `out` under `key`.
+fn is_value(key: &str, out: &Out) -> bool {
+    match out {
+        Out::Any(any) => json_of(any).is_some_and(|json| model::values::read(key, &json).is_some()),
+        _ => false,
+    }
+}
+
+/// Whether the row holds a value the copy carries under `key`.
+fn holds_value<R: ReadTxn>(root: &MapRef, txn: &R, key: &str) -> bool {
+    root.get(txn, key).is_some_and(|out| is_value(key, &out))
+}
 
 /// The edit that makes the document holding `current` (a whole state as a Yjs v1 update) hold `values`: each property
 /// set to its value, written as the web editor writes one, or cleared (`None`), its entry removed. A property already
@@ -152,6 +168,14 @@ pub(crate) fn values_update(current: &[u8], values: &[(String, Option<Value>)]) 
     let locked = matches!(page.get(&txn, LOCKED), Some(Out::Any(Any::Bool(true))));
     if locked {
         return Ok(SetValues::Locked);
+    }
+    // A row its editor already brought past the limit still takes a clear and a value in another's place.
+    let held = root.iter(&txn).filter(|(key, out)| is_value(key, out)).count();
+    let added = changes.iter().filter(|(key, wanted)| wanted.is_some() && !holds_value(&root, &txn, key)).count();
+    let cleared = changes.iter().filter(|(key, wanted)| wanted.is_none() && holds_value(&root, &txn, key)).count();
+    let after = held.saturating_add(added).saturating_sub(cleared);
+    if added > cleared && after > VALUES_MAX {
+        return Ok(SetValues::TooMany);
     }
     for (key, wanted) in changes {
         match wanted {

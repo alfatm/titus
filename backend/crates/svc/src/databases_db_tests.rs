@@ -439,6 +439,29 @@ async fn a_copy_keeps_the_mark_and_the_values_and_meets_the_limit() -> erris::Re
     Ok(())
 }
 
+/// A database holding as many rows as one may refuses one more by the name the client words, whether it is made as a
+/// row or as a page.
+///
+/// Mutations: the refusal answered as a failure of the server.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_full_database_refuses_a_row_by_name() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = Signed::new(pool, "db-full").await?;
+    let base = ann.database(None).await?;
+    let fill = "INSERT INTO pages (id, parent_id, position, title, created_by)
+        SELECT gen_random_uuid(), $1, 'd' || lpad(n::text, 4, '0'), '', $2 FROM generate_series(0, $3 - 1) AS n";
+    let rows = i32::try_from(pages::databases::ROWS_MAX).wrap_report("the limit fits")?;
+    sqlx::query(fill).bind(base.0).bind(ann.user.0).bind(rows).execute(pool).await?;
+
+    let row = json!({ "database_id": base.0, "rows": [{ "id": PageId::generate().0 }] });
+    be::eq!(ann.refused(CREATE_ROWS, row).await?, "database_full", "a row")?;
+    let page = json!({ "parent_id": base.0 });
+    be::eq!(ann.refused("/v1/api/pages/page/create", page).await?, "database_full", "a page made there")?;
+    Ok(())
+}
+
 /// The rows a session on a database's page hears of next; none when it stays quiet for five seconds.
 async fn next_rows(session: &mut collab::Session<journal::PgJournal<s3store::S3Store>>) -> Option<Vec<PageId>> {
     let deadline = std::time::Duration::from_secs(5);

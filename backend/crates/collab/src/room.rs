@@ -236,6 +236,8 @@ pub enum ValuesSet {
     Locked,
     /// The edit would pass the limit on one edit: nothing stored, nobody told.
     TooLarge { limit: usize },
+    /// The row would hold more values than a row may ([`model::values::VALUES_MAX`]): nothing stored, nobody told.
+    TooMany,
 }
 
 /// How [`Rooms::fill_template`] ended.
@@ -1146,6 +1148,10 @@ impl<J: Journal> Room<J> {
             TrackedResult::Ok(SetValues::Locked) => {
                 unfinished.armed = false;
                 Ok(ValuesSet::Locked)
+            }
+            TrackedResult::Ok(SetValues::TooMany) => {
+                unfinished.armed = false;
+                Ok(ValuesSet::TooMany)
             }
             TrackedResult::Ok(SetValues::Edit(update)) => {
                 // The client's limit, as for every write the server makes for a member; bound to a local, as the

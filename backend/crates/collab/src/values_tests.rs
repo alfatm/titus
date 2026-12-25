@@ -8,7 +8,7 @@ use crate::values::{NewDatabase, NewOption, NewProperty, NewRowPage, NewView};
 use erris::be;
 use erris::prelude::*;
 use model::id::{PageId, UserId};
-use model::values::Value;
+use model::values::{VALUES_MAX, Value};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -389,6 +389,50 @@ async fn values_set_through_the_room_write_only_what_changed() -> erris::Result<
     let calm = set(vec![("p2", Some(Value::Number(4.0)))]).await?;
     be::eq!(calm, ValuesSet::Unchanged, "and answers a call that changes nothing calmly")?;
     be::eq!(journal.values(page).len(), 4, "neither wrote anything but the lock")?;
+    Ok(())
+}
+
+/// A row never comes past the values its copy carries: one more is refused with nothing stored, while a value in
+/// another's place, and one set as another is cleared, are written; a clear in a row already past the limit too.
+///
+/// Mutations: the values counted in the call alone (one drops out of the copy unsaid), a replaced value counted as a
+/// new one, a clear not counted, the limit off by one, a row past the limit refusing a clear.
+#[tokio::test(start_paused = true)]
+async fn a_row_is_not_set_past_the_values_its_copy_carries() -> erris::Result<()> {
+    let (journal, rooms) = rooms();
+    let page = PageId::generate();
+    let user = UserId::generate();
+    let wrote = |value: &str| Some(Value::Text(value.to_owned()));
+    let set = |values: Vec<(String, Option<Value>)>| rooms.set_values(page, user, values);
+    let id = |number: usize| format!("p{number:03}");
+    let count = || {
+        let last = journal.values(page).pop().flatten().flatten();
+        last.and_then(|copy| copy.as_object().map(serde_json::Map::len))
+    };
+
+    let full = set((0..VALUES_MAX).map(|number| (id(number), wrote("a"))).collect()).await?;
+    be::eq!(full, ValuesSet::Written, "a row holds as many as the limit")?;
+    let more = set(vec![("a-first".to_owned(), wrote("b"))]).await?;
+    be::eq!(more, ValuesSet::TooMany, "and not one more")?;
+    be::eq!(journal.values(page).len(), 1, "nothing is stored")?;
+    let other = set(vec![(id(0), wrote("b"))]).await?;
+    be::eq!(other, ValuesSet::Written, "a value takes another's place")?;
+    let swapped = set(vec![("a-first".to_owned(), wrote("b")), (id(1), None)]).await?;
+    be::eq!(swapped, ValuesSet::Written, "one is set as another is cleared")?;
+    be::eq!(count(), Some(VALUES_MAX), "and the copy carries them all")?;
+
+    // Past the limit, as only the row's own editor can bring it.
+    let session = rooms.join(page, UserId::generate()).await;
+    let session = be::ok!(session, "a member opens the row")?;
+    let client = Row::new(61);
+    for key in ["y1", "y2"] {
+        let took = session.edit(client.set(key, &[text("c")])).await;
+        be::sure!(took.is_ok(), "the member sets {key}")?;
+    }
+    let cleared = set(vec![(id(2), None)]).await?;
+    be::eq!(cleared, ValuesSet::Written, "a row past the limit takes a clear")?;
+    let still = set(vec![(id(2), wrote("d"))]).await?;
+    be::eq!(still, ValuesSet::TooMany, "and no new value while it is past it")?;
     Ok(())
 }
 
