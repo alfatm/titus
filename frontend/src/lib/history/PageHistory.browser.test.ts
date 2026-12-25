@@ -190,4 +190,33 @@ describe("the page's history entry points", () => {
 			m.history_blocked_trashed()
 		);
 	});
+
+	it('a reconnect attempt after offline keeps naming off until the page is joined again', async () => {
+		// Catches: the status read alone (the naming row turns on for each attempt and off again with the
+		// next `offline`); the first `connecting` of a page just opened blocking the row.
+		// `svelte/internal/client` ships no types; `proxy` is what the `$state` macro compiles to.
+		// @ts-expect-error untyped internal module
+		const { proxy } = (await import('svelte/internal/client')) as { proxy: <T>(value: T) => T };
+		const live = proxy({
+			title: 'Plan',
+			status: { kind: 'connecting' } as CollabStatus,
+			model: new PageModel(new Y.Doc()),
+			saved: () => Promise.resolve(true)
+		});
+		app = mount(PageHistory, { target: document.body, props: { id: 'p1', live, api: fakeApi(vi.fn()) } });
+		await tick();
+		expect(offeredRows()[1]?.disabled).toBe(false);
+		live.status = { kind: 'offline', retryInMs: 1000 };
+		await tick();
+		expect(offeredRows()[1]?.disabled).toBe(true);
+		live.status = { kind: 'connecting' };
+		await tick();
+		expect(offeredRows()[1]?.disabled).toBe(true);
+		live.status = { kind: 'synced' };
+		await tick();
+		expect(offeredRows()[1]?.disabled).toBe(false);
+		live.status = { kind: 'connecting' };
+		await tick();
+		expect(offeredRows()[1]?.disabled).toBe(false);
+	});
 });

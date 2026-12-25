@@ -151,14 +151,68 @@ export function placeThreads(blocks: readonly BlockView[], threads: readonly Thr
 	});
 }
 
+/** The words a paste is about to replace: the selection inside one editable, block `id`'s text or its cell `cell`
+ * (row, column), and the threads whose marks keep characters in that editable outside the selection. */
+export interface Replacing {
+	id: string;
+	cell?: readonly [row: string, col: string];
+	outside: ReadonlySet<string>;
+}
+
+/** What a paste now replaces: the document's one non-collapsed selection, inside one editable of `root`
+ * (`[data-edit]`, a cell's carrying `data-table`, `data-row`, `data-col`); null for a caret, a selection across
+ * editables or none. A mark counts as outside when any character of it is. */
+export function replacedWords(root: HTMLElement): Replacing | null {
+	const sel = document.getSelection();
+	if (sel === null || sel.rangeCount !== 1) return null;
+	const range = sel.getRangeAt(0);
+	if (range.collapsed) return null;
+	const at = range.commonAncestorContainer;
+	const el = (at instanceof Element ? at : at.parentElement)?.closest<HTMLElement>('[data-edit]') ?? null;
+	if (el === null || !root.contains(el) || !el.isContentEditable) return null;
+	const outside = new Set<string>();
+	for (const mark of el.querySelectorAll<HTMLElement>('[data-comment]')) {
+		const thread = mark.getAttribute('data-comment') ?? '';
+		const walker = document.createTreeWalker(mark, NodeFilter.SHOW_TEXT);
+		for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+			const length = node.textContent?.length ?? 0;
+			if (length === 0) continue;
+			const inside = range.comparePoint(node, 0) === 0 && range.comparePoint(node, length) === 0;
+			if (!inside) {
+				outside.add(thread);
+				break;
+			}
+		}
+	}
+	const table = el.getAttribute('data-table');
+	const row = el.getAttribute('data-row');
+	const col = el.getAttribute('data-col');
+	if (table !== null && row !== null && col !== null) return { id: table, cell: [row, col], outside };
+	return { id: el.getAttribute('data-edit') ?? '', outside };
+}
+
 /** What a paste into this page may keep of its marks: a thread of this page no mark of which stands in `model` now
- * (its text was cut). Counted once, when called: the marks of one paste stand or fall together. */
-export function pasteMarks(model: PageModel, threads: PageComments['threads']): MarkFilter {
+ * (its text was cut), or whose marks all stand inside the words the paste replaces (`replacing`): they leave as the
+ * paste comes in, so its copy may keep them. A mark never stands in two places after a paste. Counted once, when
+ * called: the marks of one paste stand or fall together. */
+export function pasteMarks(
+	model: PageModel,
+	threads: PageComments['threads'],
+	replacing: Replacing | null = null
+): MarkFilter {
 	const standing = new Set<string>();
+	/** The marks of `html`, unless it is the replaced editable's: there only those with words outside the selection. */
+	const stand = (html: string, here: boolean): void => {
+		for (const thread of marksOf(html)) if (!here || replacing?.outside.has(thread) === true) standing.add(thread);
+	};
 	for (const block of model.blocks()) {
-		for (const thread of marksOf(block.html ?? '')) standing.add(thread);
+		const mine = replacing !== null && replacing.id === block.id;
+		stand(block.html ?? '', mine && replacing.cell === undefined);
 		for (const row of block.table?.rows ?? []) {
-			for (const cell of row.cells) for (const thread of marksOf(cell.html)) standing.add(thread);
+			for (const cell of row.cells) {
+				const here = mine && replacing.cell?.[0] === row.id && replacing.cell[1] === cell.col;
+				stand(cell.html, here);
+			}
 		}
 	}
 	const free = new Set<string>();

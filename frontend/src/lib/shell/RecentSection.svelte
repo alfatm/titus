@@ -24,7 +24,7 @@
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { openLibrary } from './library-dialog.svelte';
 	import { openRowMenu } from './row-menu';
-	import { openSectionMenu, RECENT_READ, sideSections } from './side-sections.svelte';
+	import { openSectionMenu, sectionMenuOpenAt, RECENT_READ, sideSections } from './side-sections.svelte';
 	import type { SectionKey } from './side-sections.svelte';
 
 	/** The sections the head menu's moves walk, as the sidebar shows them; mounted alone, the ones not hidden. */
@@ -58,6 +58,9 @@
 	// in step from then on.
 	let folded = $state(readStoredFold());
 
+	/** The head's `⋯`: it says `aria-expanded` while the menu it opened stands. */
+	let menuButton: HTMLButtonElement | null = $state(null);
+
 	// The member's recent pages, as many as the server answers: "N more" counts the rest, and the Library
 	// reads the same answer.
 	const recent = createQuery(() => api.recentservice.list.queryOptions({ limit: RECENT_READ }));
@@ -89,6 +92,7 @@
 			type="button"
 			class="sl-name"
 			aria-expanded={!folded}
+			title={folded ? m.tree_expand() : m.tree_collapse()}
 			onclick={() => {
 				folded = !folded;
 				storeFold(folded);
@@ -111,6 +115,8 @@
 				title={m.side_section_menu()}
 				aria-label={m.side_section_menu()}
 				aria-haspopup="menu"
+				aria-expanded={sectionMenuOpenAt(menuButton)}
+				bind:this={menuButton}
 				onclick={(event) => openSectionMenu(event.currentTarget, 'recent', shownKeys)}
 			>
 				<Ellipsis size={16} />
@@ -210,6 +216,18 @@
 	.side-label:focus-within .sl-a {
 		opacity: 1;
 		pointer-events: auto;
+	}
+
+	/* While the section's own menu is open, focus sits in the menu and the pointer may be gone: its `⋯`
+	   stays shown and lit, as a page row's does. */
+	.side-label:has(.sl-a [aria-expanded='true']) .sl-a {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.sl-a button[aria-expanded='true'] {
+		background: var(--press);
+		color: var(--fg);
 	}
 
 	@media (hover: none) {

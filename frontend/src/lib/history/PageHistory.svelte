@@ -16,6 +16,7 @@
 	import HistoryPanel from './HistoryPanel.svelte';
 	import { historyApi, writeBlocked } from './history';
 	import type { HistoryApi } from './history';
+	import type { CollabStatus } from '#lib/collab/provider';
 
 	let {
 		id,
@@ -33,8 +34,14 @@
 	let open = $state(false);
 	let nameRequested = $state(false);
 	const apple = isApplePlatform();
+	/** The last status that was no reconnect attempt: a `connecting` after a stop reads as that stop. */
+	let settled = $state.raw<CollabStatus | null>(null);
+	$effect(() => {
+		const status = live.status;
+		if (status.kind !== 'connecting') settled = status;
+	});
 	// Naming and restoring are off while the page sits in the trash or the tab cannot reach the server.
-	const blocked = $derived(writeBlocked(live.status));
+	const blocked = $derived(writeBlocked(live.status, settled));
 
 	/** The page's ⋯ entries (offidia's `moreMenuPageX`). */
 	function entries(): MenuEntry[] {

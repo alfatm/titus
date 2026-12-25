@@ -87,7 +87,7 @@
 	import { registerNewPage } from './new-page';
 	import RenamePopover from './RenamePopover.svelte';
 	import { registerRowMenu } from './row-menu';
-	import { openSectionMenu, sideSections } from './side-sections.svelte';
+	import { openSectionMenu, sectionMenuOpenAt, sideSections } from './side-sections.svelte';
 	import type { SectionKey } from './side-sections.svelte';
 	import {
 		CLICK_GUARD_MS,
@@ -450,6 +450,9 @@
 	/** Which page the menu was opened for, and at which anchor; null until a menu is opened here. */
 	let menuFor: { id: string; anchor: MenuAnchor; inTree: boolean } | null = $state.raw(null);
 
+	/** The head's `⋯`: it says `aria-expanded` while the menu it opened stands. */
+	let menuButton: HTMLButtonElement | null = $state(null);
+
 	/**
 	 * The row's `⋯` and the right-click both open the page's menu through here: the store gets the
 	 * menu, and this component remembers the page — its `⋯` stands lit while the menu is open, and
@@ -778,6 +781,8 @@
 			title={m.side_section_menu()}
 			aria-label={m.side_section_menu()}
 			aria-haspopup="menu"
+			aria-expanded={sectionMenuOpenAt(menuButton)}
+			bind:this={menuButton}
 			onclick={(event) => openSectionMenu(event.currentTarget, 'pages', shownKeys)}
 		>
 			<Ellipsis size={16} />
@@ -934,6 +939,18 @@
 	.side-label:focus-within .sl-a {
 		opacity: 1;
 		pointer-events: auto;
+	}
+
+	/* While the section's own menu is open, focus sits in the menu and the pointer may be gone: its `⋯`
+	   stays shown and lit, as a page row's does. */
+	.side-label:has(.sl-a [aria-expanded='true']) .sl-a {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.sl-a button[aria-expanded='true'] {
+		background: var(--press);
+		color: var(--fg);
 	}
 
 	@media (hover: none) {

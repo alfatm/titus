@@ -19,7 +19,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/Title.svelte:53: history's native title tooltip cannot draw SVG page icons, so Lucide marks are omitted.
 - frontend/src/lib/ui/EmojiPicker.browser.test.ts:1: keyboard navigation and persistence across picker remounts are not covered by a browser test.
 - frontend/src/lib/ui/icon-index.ts:10: the lazy index of 2,197 icon loaders is a 390 kB chunk, fetched by the first named icon a page or row draws; a generated name→file manifest could shrink it.
-- frontend/src/lib/ui/EmojiPicker.svelte:150: opening the Icons tab mounts and requests up to 300 separate icon chunks even when most cells are outside the scroll viewport.
 - frontend/src/lib/shell/sidebar-peek.browser.test.ts:1: the tests do not exercise pointer exit from the window, cancellation of an edge dwell, or a resize across the breakpoint while a peek is pending.
 - backend/crates/svc/src/members_db_tests.rs:15: the list test does not pin the id tie-break for members whose names fold equally.
 - frontend/src/lib/shell/MembersDialog.browser.test.ts:1: no test holds the members request open to pin the loading text or checks that no request is sent while the dialog is closed.
@@ -43,7 +42,6 @@ removed in the commit that fixes them.
   unmounts without awaiting (`void unmount(app)`), and `open()` waits on `expect.poll`'s default timeout (about 1s).
 - frontend/src/lib/history/HistoryPanel.svelte:231: `preventDefault` alone holds the panel shut on Escape in Chromium — a run without `stopPropagation` stayed green, so that line is redundancy. Both stay because the contract names both; a later lane may drop one.
 - frontend/src/lib/history/HistoryPanel.svelte:168: the contract's catch "the row matched by `seq`" is only half findable — matching on the loaded row's own `seq` is indistinguishable from `first_seq` (the row still carries it); only the match on the answer's grown `seq` fails a test, and that one is caught.
-- frontend/src/lib/history/history.ts `writeBlocked`: null for `connecting`, so the note and the write buttons flip with each reconnect attempt.
 - frontend/src/lib/history/HistoryPanel.browser.test.ts, PageHistory.browser.test.ts, PageEditor.readonly.browser.test.ts, keys-chords.browser.test.ts: run together, 1 run of 4 ended with every test green but `Errors 5 errors` (unhandled, outside tests; load about 5). The text was not captured; the next 3 runs were clean.
 - frontend/src/lib/shell/PageTree.svelte:195,253: the menu's places and the *Move to…* picker are built when the menu
   opens and sent when a row is picked — a sibling moved or trashed by another member in between sends the place the
@@ -91,17 +89,10 @@ removed in the commit that fixes them.
 - backend/crates/search/src/query.rs:302 `PAGES`: a reversed sort keeps the fixed `s.edited DESC, s.id` tie-break,
   so pages tied on the sorted column (one folded title, one moment) answer in the same order either way — the
   list does not flip whole. The lane's contract prescribes this `ORDER BY` exactly, so it stands by design.
-- frontend/src/lib/editor/PageIcon.svelte:69,80: the head renders `model.icon()` as stored — `icon()`'s own note says a peer's value is
-  not trusted by renders, yet only *local* writes refuse control characters, so a peer's 64-byte string of them stands in the head.
-- frontend/src/lib/editor/PageIcon.svelte:55,71,90: one `open` state feeds the two mutually exclusive popovers — a peer setting the icon
-  while the *Add icon* picker stands swaps the branch, and the icon's popover mounts already open with nobody having clicked it.
 - frontend/src/lib/editor/caret.ts:16: caret offsets are UTF-16 units, so an emoji takes two of them — the 🔥 a
-  `:fire:` becomes leaves the caret at 4 in `a 🔥`, not 3 (the ES1 brief's prose miscounted); `setCaret` steps past a
-  surrogate pair, but `assist.ts`'s own `pointAt` does not.
 - frontend/src/lib/editor/media/uploads.svelte.test.ts:182: "a later start supersedes" covers only the later upload landing first; the earlier replace landing first, and two `fill` starts on one block, have no test (with the `current` check dropped the earlier replace would write its file into the block).
 - frontend/src/lib/editor/emoji-menu.ts:95: the rows' names, hints and nameless labels are `EMOJI_DATA`'s English words in either UI language — the ported data keeps English words only (`emoji-data.ts`'s head), so the *Эмодзи* menu lists English names.
 - frontend/src/lib/shell/RecentSection.svelte:60: a later refetch that fails keeps the earlier answer on the wall — `isError` does not clear `data` — so "hidden when it failed" holds only for a first load that never answered; whether a stale Recent should be pulled down is the owner's call.
-- frontend/src/lib/shell/RecentSection.svelte:71: the fold head carries no title, where offidia's and PageTree's `.tw` name the fold on hover — a mouse reader gets no hint that clicking the section's head folds it.
 - frontend/src/lib/editor/media/ImageBlock.svelte:132: the align icons are `AlignStartHorizontal`/`AlignCenterHorizontal`/`AlignEndHorizontal` — this lucide version has no `AlignLeft`/`AlignCenter`/`AlignRight` (renamed upstream); offidia's own glyph is three bars with the middle one shifted, which none of these draws.
 - frontend/src/lib/editor/media/FileBlock.svelte:68: an asset block with no stored `name` saves under the localized placeholder (*Untitled file*, *Файл без названия*) — offidia falls back to `nameOfUrl(src)` and its type label instead; Titus has no name to read off an `asset:` src, so the download of an unnamed asset gets the placeholder words as its file name.
 - frontend/src/lib/editor/media/drop.ts:89: a read-only editor (the history preview) leaves `dropEffect` alone so it cannot overrule the live editor's `copy` while both are mounted; no test holds it, since Chromium's constructed `DataTransfer` ignores `dropEffect` writes outside a real drag.
@@ -150,7 +141,6 @@ removed in the commit that fixes them.
 - frontend/scripts/compile-i18n.mjs:19: the strategy is a second literal copy of the one in `vite.config.ts`, kept in step by hand and comment only — a change to one alone quietly splits what is tested from what ships.
 - frontend/src/lib/editor/motion.ts `playRows`: rows slide by their top only — offidia's dx slide (motion.js:302, 314) is out per the contract, so a row that moved sideways alone (an indent change with no vertical shift) jumps; its far-off-screen gates (|dy| over 1.5 viewports, off-screen at both ends, motion.js:304-305) are out too, so a far move slides unseen.
 - frontend/src/lib/editor/PageEditor.svelte FLIP effects: a keystroke that wraps text moves the rows in the DOM before the snapshot is taken, so that shift jumps (offidia's `moPageShift` measures before its own change and would slide it) — kept deliberately, so typing never dances the page.
-- frontend/src/lib/shell/Shell.svelte `onPointerMove`: offidia's `SP.block` (view-shell.js:123) is not ported — with the new slide, a pointer moving over the toggle right after a collapse peeks the sidebar while it is still sliding out.
 - frontend/src/lib/editor/keys-rows.browser.test.ts:1: the composition test mounts the whole Shell with no fetch stub, so its run logs ECONNREFUSED proxy errors.
 - frontend/src/lib/collab/LivePageView.svelte faviconHref: no test pins the tab icon the open page sets (an emoji at once, a named icon once drawn, none for an unknown name).
 - backend/crates/collab/src/revert_tests.rs:728: the table restore tests do not merge a concurrent cell edit in both update orders or exercise a newly created target cell colliding with a peer's creation.
@@ -158,15 +148,12 @@ removed in the commit that fixes them.
 - backend/crates/collab/src/copy.rs:165: a text is copied as its string: formatting attributes or embeds on a `Y.Text` (the editor writes none) would be flattened or lost, where `revert_update` replaces such a text whole.
 - frontend/src/lib/shell/PageTree.svelte:478: no test pins that the tree does not drag while *Recently edited* stands.
 - frontend/src/lib/shell/side-sections.svelte.ts:32: Recent reads at most fifty pages (the server's limit), so its "N more" and *Show All* stop at the fiftieth page.
-- frontend/src/lib/shell/side-sections.svelte.ts:245: the section's `⋯` does not stay lit (`aria-expanded`) while its menu is open, as offidia's `sl-menu` does; the head's buttons hide once focus moves into the menu.
-- frontend/src/lib/editor/block-clipboard.ts readBlocks: no paste is refused past 1 MiB (D-031's row); a large table pasted from the JSON stalls the provider (`refused`) — the guard belongs in the paste paths of `Block.svelte` and `PageEditor.svelte`.
 - frontend/src/lib/editor/table-cell.ts:99: every mounted cell of a table is verified (its DOM serialised and compared) on each change of that table, a cost that grows with the table; a change could name the cells it touched.
 - backend/crates/svc/src/page_copy.rs:56: the subtree is read before the transaction; a page under the original moved, trashed or added meanwhile is copied as it stood at the read (`place_copies` re-checks only the original).
 - frontend/src/lib/editor/paste-markdown.ts:155: a pipe table's `:` alignment marks are read and dropped (a table column has no alignment).
 - backend/crates/svc/src/pages.rs:354: a width of `NaN` cannot arrive over JSON, so the finiteness check has no test.
 - backend/crates/collab/src/append.rs:301: cell HTML is written as the client sent it, unsanitised, as every block's `html` already is; the editor's `writeTable` sanitises on its own write, and the reader sanitises before the DOM.
-- frontend/src/lib/editor/paste-blocks.ts:29: the size checks see the pasted text or blocks alone, against the limit less a 16 KiB slack; a paste between the two (a few KiB under 1 MiB, plus the joined block's diff, positions and the step's deletions) can still make an update the provider refuses (`refused`), and the page stops saving until reload.
-- frontend/src/lib/editor/paste-blocks.ts:40: the trial inserts the whole paste into a throwaway page, and a foreign paste runs it twice (`pasteForeign`'s check, then `pasteBlocksAt`'s own), so a large table (1000 × 60) builds its Yjs structure two or three times before it lands or is refused.
+- frontend/src/lib/editor/Block.svelte (`pasteForeign`): the browser's own one-line paste into a text block, and any paste into a caption, are checked on the clipboard's plain text alone; the HTML the browser types (a page's copy keeps its bold and its links' addresses) can be larger, so a text a few KiB under 1 MiB with formatting can still make an update the provider refuses (`refused`), and the page stops saving until reload.
 - frontend/src/lib/editor/table-cell.ts:138: the corner bar at the row limit records an undo step holding only the column it added and marked deleted again; its Ctrl+Z changes nothing on screen.
 - frontend/src/lib/editor/format-bar.svelte.ts:147: the bar hiding over a cell whose row or column another member deleted under the selection has no test.
 - frontend/src/lib/editor/assist.ts:84: `textStep` answering false when the cell's row or column is gone (nothing written, no step) has no test.
@@ -194,7 +181,6 @@ removed in the commit that fixes them.
 - backend/crates/search/src/index.rs:115: swapping the `coalesce` order of the author (segment before `edits`) is caught by no test; it is equivalent while one edit never stands in both places (the seal deletes the rows in the transaction that records the segment), so only a planted impossible state could tell them apart.
 - backend/crates/svc/src/pages_db_tests.rs:577: `edited_by` on the wire is tested through `tree` only; `get`, `search`, `create`, `restore` and the rest reach it through the same `to_wire`, untested each.
 - frontend/src/lib/collab/title-select.ts:9: a request whose navigation is cancelled (the leave confirm declined) stands for up to 30 s; opening that page by hand within them selects its title.
-- frontend/src/lib/collab/LivePageView.svelte:162: the line's `now` is taken when the tree answers, not when it is read, so a page left open across New Year shows an edit of the old year without its year until the next answer.
 - frontend/src/lib/editor/PageEditor.svelte:801: the line's look (12px, `--faint`, its margins) has no test; a style rule dropped or changed passes every test.
 - backend/crates/collab/src/header_tests.rs:218: the room test proves the title copy and the fan-out but not the edit's author: the collab test journal drops the author (`test_journal.rs` is outside the lane); the svc test `header_set_writes_one_edit_and_answers_the_new_copies` checks the author through the database instead.
 - frontend/src/lib/editor/Block.svelte:449: the to-do box's pop has no test of its own through the editor (checking a box → one `scale: 0.6` animation, unchecking → none); only `popIn` itself is tested.
@@ -259,9 +245,8 @@ removed in the commit that fixes them.
 - backend/crates/model/src/inline.rs (`marks_of`): a mark is read as the server writes it (`data-comment="…"`, the name lower case after whitespace); the editor's `markOf` also takes a single-quoted or unquoted value, an upper-case name, a `/` before it and an unclosed tag. A forged text marked those ways brings no thread along, and its mark stands unlit in the target.
 - backend/crates/journal/src/pg.rs (`append_in`): a move into a page whose `pages` row is gone is refused only when it has a thread to take; with none it is stored, as before.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_THREADS`): no index holds `block_id`, so a move reads the source page's threads once per moved block: about a second for 5 000 blocks off a page of 3 000 threads. An index on `(page_id, block_id)` can come with the next migration.
-- frontend/src/lib/editor/Block.svelte (`pasteForeign`): a caption keeps the browser's own paste, so a page's copy of commented words pasted into a caption puts their mark there a second time (the sanitiser keeps it); dragging selected text with Ctrl can do the same in any block.
+- frontend/src/lib/editor/Block.svelte: dragging selected commented words with Ctrl (a copy by drop) can put their mark a second time in any block (the sanitiser keeps it).
 - frontend/src/lib/editor/PageEditor.svelte (`writeMarked`): a copy across several blocks is the browser's own and leaves every mark out, so such words cut and pasted lose their thread; a copy inside one editable keeps it.
-- frontend/src/lib/editor/PageEditor.svelte (`writeMarked`): marked words copied and pasted over themselves (the selection replaced by the paste) lose their mark: the words still stand when the paste asks `pasteMarks`.
 - frontend/src/lib/editor/PageEditor.svelte (`cutSelection`): the cut of commented words is deleted by `execCommand('delete')` after a `beforeinput` of `deleteByCut` the editor sends itself; its `input` reads `deleteContentBackward`, not the browser's `deleteByCut`.
 - frontend/src/lib/editor/PageEditor.svelte (`markAnchor`): an open thread hanging only on a link or a chip (the click is the link's) cannot be opened at its words; it is reached from *Comments* alone.
 - frontend/src/lib/editor/comments.ts (`pasteMarks`): before the page's comments are read, or when that read fails, a paste keeps no mark: words cut and pasted then lose their place in the thread, which still stands on its block.
@@ -271,13 +256,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/comment-range.ts (`followRange`): words that still read the same at their old place are kept there, so a peer who puts the same words in front of them (`ab` before `abab`) moves the comment onto the copy that now stands at the old offsets.
 - frontend/src/lib/editor/comment-range.ts (`lightPending`): the `comment-pending` highlight is the document's, by name; two editors on one screen (none today) would share it.
 - frontend/src/lib/collab/LivePageView.svelte (the trash): a page trashed without any version shows no editor, so neither its block threads nor its discussion can be read, and *Comments* in the ⋯ stays disabled.
-- frontend/src/lib/collab/CommentsPanel.svelte (`where`): a thread about a text is titled by its quote, the words it was made on; when they have changed since, the panel does not say which words it stands on now (offidia reads them off the marks), and a resolved one, which no light shows, cannot be told from its words at all.
 - frontend/src/lib/editor/CommentCompose.svelte (`submit`): a write whose answer is lost (the network drops after the server stored it) is refused, and the text sent again makes a second thread or comment.
-- backend/crates/pages/src/inbox.rs:163: *Mark all as read* bounds by the moment an entry was told, so two entries told in one instant and stored in the other order can be read unseen; it also reads the entries hidden by a deleted comment or a page in the trash, which a restore then brings back read.
 - backend/crates/pages/src/inbox.rs:186: a write whose answer is lost and which is sent again makes a second comment, and so a second entry for every member it tells.
 - backend/crates/journal/src/comment_edits_db_tests.rs:482: nothing in a comment's edit can refuse after its entries are written, so the refused append that leaves no entry holds whichever transaction they are in; only the row standing at all pins them to the edit.
 - backend/crates/pages/src/inbox.rs:163: a page purged by hand in the database deletes its entries comment by comment while *Mark all as read* locks them by id: one of the two can be refused as a deadlock; nothing is lost, and either can be tried again.
-- frontend/src/lib/editor/mention.ts (`mentionEntries`), mention-chip.ts (`decoratePerson`): a member whose provider sent an empty name lists as an empty row and shows as a bare `@`.
 - frontend/src/lib/collab/page-ops.ts (`mentionPeople`): the member list is asked again past five minutes only when a chip is drawn or the `@` list read; a page left alone shows names as old as its last paint.
 - frontend/src/lib/editor/inline-color.ts, assist.ts (`toggleInline`): colour or bold over a person's chip is not tested; the sanitiser puts the colour outside the chip, but a format the browser writes inside its `contenteditable="false"` span is unchecked.
 - backend/crates/search/src/index.rs:89: that the mark's row lock orders two writers of one page, so a name that came or went is said by exactly one of them, is reasoned, not tested: no test runs two reindexes of one page at once.
@@ -298,10 +280,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/mention-tells.ts:147: a member picked again while the page's last try is under way is named in the closing toast if that try fails, and not tried once more.
 - backend/crates/pages/src/inbox.rs:77: an entry of a block shows while the index holds the name anywhere in the block, so a second chip of the same member in that block, kept after the first is taken out, keeps it shown.
 - backend/crates/svc/src/inbox.rs:80: `tell` tells only the member picked; the index's read tells them again a few seconds later, so an open tab asks for its Inbox twice per pick.
-- frontend/src/lib/collab/LivePageView.svelte:426: a thread on a block the page holds but no row draws (`revealBlock` false) opens no popover, the block's row being absent, yet its entries are read.
-- frontend/src/lib/collab/LivePageView.svelte:426: a page that takes longer than the jump's 30 s to show drops the jump silently; the entry stays unread and the member lands on the page without its thread.
-- frontend/src/lib/editor/block-jump.svelte.ts:30: one jump at a time: a search hit or a block link chosen before the page an Inbox entry opens has shown takes the jump's place, and the entry stays unread; the same holds for the 30 s the page has to show.
-- frontend/src/lib/collab/LivePageView.svelte:392: an entry about a page's text opened while that very page is open reveals its block twice, once for the Inbox's ask and once for the hash's, which comes after the first was taken.
 - frontend/src/lib/shell/InboxButton.svelte:87: a narrow sidebar closing at a row's press, a middle-button press, and the two-line excerpt have no browser test.
 - frontend/src/lib/export/zip.test.ts:1: no test opens the archive with a real unzip tool; the fields are checked against APPNOTE, and an archive was opened once by hand with `unzip`, `bsdtar` and Python's `zipfile`.
 - frontend/src/lib/export/archive.svelte.ts: in Markdown a link to a block of a page in the archive lands at the top of that page's file: Markdown has no anchors (D-037).
@@ -328,11 +306,19 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/link.ts (`unnestLink`): splitting a link leaves an empty formatting tag (`<b></b>`) in a remnant that kept other characters; the sanitiser's handling of it is not pinned.
 - frontend/src/lib/editor/model/export-links.ts linkTarget: a typed address naming its page's id in upper case is not taken for a page of the export (ids are compared as written), so it leads to the workspace and its block carries no id.
 - frontend/src/lib/shell/sidebar-resize.browser.test.ts: a release outside the window is pinned only by a spy on `setPointerCapture`; no test lets a real pointer go outside the frame.
-- frontend/src/lib/collab/LivePageView.svelte:569: the trash banner's *Restore* button prints under a trashed page's status line, which no longer prints.
-- frontend/src/lib/collab/comment-drafts.svelte.ts:91: two tabs of one page do not hear each other's drafts (no `storage` event is read): a reply sent in one tab still shows in the other, and its next keystroke there keeps it again.
 - frontend/src/lib/collab/comment-drafts.svelte.ts:72: a draft of a thread or a comment deleted since, or of a page purged, stays in `localStorage` for good, unseen; nothing sweeps them.
 - frontend/src/lib/editor/TableBlock.svelte: the ContextMenu key and Shift+F10 open the cell's or the range's menu from their prevented keydown; a browser that still sends the key's `contextmenu` event after it opens the cell's menu again, as a pointer menu at the event's point (only Chromium is tested).
-- frontend/src/lib/editor/Block.svelte:400: a one-line paste into a text block (the browser's own, or a marked one by `insertHTML`) is written as a keystroke, so it joins the block's running typing step: one Ctrl+Z takes back the paste with the characters typed just before it (a cell's paste is a step of its own).
+- backend/crates/pages/src/inbox.rs:278: *Mark all as read* bounds by the moment an entry was told, so two entries told in one instant and stored in the other order can be read unseen.
+- frontend/src/lib/editor/block-jump.svelte.ts:30: one jump at a time: a search hit or a block link chosen before the page an Inbox entry opens has shown takes the jump's place, and the entry stays unread.
+- frontend/src/lib/collab/comment-drafts.svelte.ts:108: while any comment field of a tab holds the focus, every change another tab makes to the page's drafts waits, not only the focused field's: the field a member is not in catches up only once the focus leaves.
+- frontend/src/lib/collab/LivePageView.svelte:384: a search hit on the open page (which changes no address) followed by the address typed by hand naming the same block reveals nothing: the hash is taken for the one that follows the jump already made.
+- frontend/src/lib/collab/CommentsPanel.svelte (`markedWords`): a thread's words are read off the first block that holds its mark; a mark a split carried into two blocks is titled by the first block's piece alone.
+- frontend/src/lib/ui/IconMark.svelte: a page icon read from the server (the tree, Favorites, Recent, search, links, mention
+  chips) still draws as stored, so a peer's plain word stands in the sidebar; the document's copy goes through `drawableIcon`
+  (`ui/page-icon.ts`), but the check cannot sit in IconMark while MenuHost draws its letter marks (`A`) through it — MenuHost
+  needs its own text branch first.
+  `:fire:` becomes leaves the caret at 4 in `a 🔥`, not 3 (the ES1 brief's prose miscounted); `setCaret` steps past a
+  surrogate pair, but `assist.ts`'s own `pointAt` does not.
 - frontend/src/lib/editor/rubber.ts:144: the rubber band selects with `keepFocus` but scrolls the focus row into view on every move (offidia passes `scroll: false`, select-blocks.js:402), fighting the band's own autoscroll.
 - frontend/src/lib/editor/Gutter.svelte:237: an editor destroyed during a `+` press or its band keeps the band's window listeners, its box and `sel-dragging` on the body until the next mouseup or Escape.
 - frontend/src/lib/editor/PageEditor.svelte:1082: a Ctrl/⌘+click on a page mention chip still opens it in this tab, where a link to the same page by its web address now opens in a new one.

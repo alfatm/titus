@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { iconNames, searchIcons } from './icon-index';
-import { iconValue, loadIcon, parseIcon } from './page-icon';
+import { EMOJI_DATA } from './emoji-data';
+import { drawableIcon, iconValue, loadIcon, parseIcon } from './page-icon';
 
 describe('page icon values', () => {
 	it('parses icon spellings with a known colour', () => {
@@ -11,6 +12,15 @@ describe('page icon values', () => {
 		for (const value of ['icon:File-Text', 'icon:file-text:teal', 'icon:', '🙂']) {
 			expect(parseIcon(value)).toBeNull();
 		}
+	});
+
+	it('lets emoji and icon values through and nothing else', () => {
+		// Mutation: a check that lets control characters or plain words through (they stand in the head
+		// and the sidebar), or one that refuses an emoji the picker offers — a flag, a keycap, a skin tone,
+		// a joined sequence.
+		for (const [emoji] of EMOJI_DATA) expect(drawableIcon(emoji), emoji).toBe(emoji);
+		for (const one of ['🇫🇷', '1️⃣', '👍🏽', '👩‍💻', '🏳️‍🌈', 'icon:rocket:red']) expect(drawableIcon(one)).toBe(one);
+		for (const junk of ['\u0001\u0002', 'hello', '12', '#', '🔥 hot', '', null, undefined]) expect(drawableIcon(junk)).toBeNull();
 	});
 
 	it('round trips values within the document limit', () => {

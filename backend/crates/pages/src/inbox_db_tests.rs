@@ -233,6 +233,65 @@ async fn a_deleted_comment_and_a_trashed_page_are_neither_shown_nor_counted() ->
     Ok(())
 }
 
+/// Ann's entries, told one after the other: of a reply Ben then deletes, of a reply on a page under a parent sent to
+/// the trash, of a reply on a page sent to the trash by its own mark, of Ben's pick of her in a block whose name is
+/// then taken out, and last of a reply that stands. *Mark all as read* through the last reads it alone; the pages
+/// restored and the name back, the three show again, unread, and the deleted comment's entry is unread still.
+///
+/// Mutation this catches: *Mark all as read* not kept to what the Inbox shows (`i.id IN (SELECT id FROM standing)`
+/// dropped: all five read, and a restore brings them back read).
+#[tokio::test]
+#[ignore = "database"]
+async fn mark_all_as_read_reads_only_what_is_shown() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let here = page(pool, ann).await?;
+    let thread = be::ok!(comments::create(pool, ann, here, None, "start").await, "Ann's thread")?;
+    let deleted = last_of(&be::ok!(comments::reply(pool, ben, thread.id, "deleted").await, "Ben replies")?)?;
+    let parent = page(pool, ann).await?;
+    let child = be::ok!(pages::create(pool, ann, Some(parent), None).await, "a child page")?;
+    let below = be::ok!(comments::create(pool, ann, child.id, None, "below").await, "Ann's thread below")?;
+    let under = last_of(&be::ok!(comments::reply(pool, ben, below.id, "under").await, "Ben replies below")?)?;
+    let own = page(pool, ann).await?;
+    let apart = be::ok!(comments::create(pool, ann, own, None, "apart").await, "Ann's thread apart")?;
+    let trashed = last_of(&be::ok!(comments::reply(pool, ben, apart.id, "trashed").await, "Ben replies apart")?)?;
+    indexed(pool, here, "blk-1", "Ann", &[ann]).await?;
+    be::ok!(inbox::tell_on_block(pool, ben, here, "blk-1", ann).await, "Ben picks Ann")?;
+    let shown = last_of(&be::ok!(comments::reply(pool, ben, thread.id, "shown").await, "Ben replies again")?)?;
+
+    be::ok!(comments::delete(pool, ben, deleted).await, "Ben deletes his first reply")?;
+    be::ok!(pages::trash(pool, parent, ben).await, "the parent goes to the trash")?;
+    be::ok!(pages::trash(pool, own, ben).await, "the page apart goes to the trash")?;
+    indexed(pool, here, "blk-1", "nobody", &[]).await?;
+    let last = entry_of(pool, ann, shown).await?;
+    let read = be::ok!(inbox::read_through(pool, ann, last.id).await, "Ann marks all as read")?;
+    be::eq!(read.unread, 0, "nothing shown is left unread")?;
+    be::eq!(told(pool, ann).await?, vec![(shown, false, true)], "the one shown is read")?;
+
+    be::ok!(pages::restore(pool, parent).await, "the parent comes back")?;
+    be::ok!(pages::restore(pool, own).await, "the page apart comes back")?;
+    indexed(pool, here, "blk-1", "Ann", &[ann]).await?;
+    let (shown_now, unread) = abouts(pool, ann).await?;
+    be::eq!(unread, 3, "the three hidden come back unread")?;
+    let unread_ones = vec![
+        "block Some(\"blk-1\")".to_owned(),
+        format!("comment {trashed}"),
+        format!("comment {under}"),
+        format!("comment {shown}"),
+    ];
+    be::eq!(shown_now, unread_ones, "the three unread first, then the one read")?;
+    let kept: Option<bool> =
+        sqlx::query_scalar("SELECT read_at IS NULL FROM inbox WHERE comment_id = $1 AND user_id = $2")
+            .bind(deleted.0)
+            .bind(ann.0)
+            .fetch_optional(pool)
+            .await?;
+    be::eq!(kept, Some(true), "the deleted comment's entry is unread still")?;
+    Ok(())
+}
+
 /// Ben's threads one and two, Ann replying in both, Cid in the first: Ben's reply in the first reads his entries of
 /// it, not those of the second; Ann's entry of Cid's reply stays unread.
 ///

@@ -180,6 +180,24 @@ describe('the sidebar sections’ menu', () => {
 		expect(menuRow(m.tree_move_down())?.hasAttribute('data-disabled')).toBe(false);
 	});
 
+	it('while a section’s menu is open its ⋯ stays shown and says so, and lets go when the menu closes', async () => {
+		// Mutation: no `aria-expanded` on the head’s ⋯ (a screen reader is not told the menu is out); the
+		// head’s buttons hidden once the pointer and the focus have gone into the menu, as before; the mark
+		// left on after the menu closed, or set on every section’s ⋯ at once.
+		mountShell();
+		for (const name of [m.side_section_favorites(), m.side_section_recent(), m.tree_section_pages()]) {
+			await openSectionMenuOf(name);
+			const dots = head(name)!.querySelector<HTMLElement>(`button[aria-label="${m.side_section_menu()}"]`)!;
+			await expect.poll(() => dots.getAttribute('aria-expanded')).toBe('true');
+			expect(getComputedStyle(dots.parentElement!).opacity).toBe('1');
+			const others = [...container!.querySelectorAll<HTMLElement>(`.side-label button[aria-label="${m.side_section_menu()}"]`)];
+			expect(others.filter((one) => one.getAttribute('aria-expanded') === 'true')).toEqual([dots]);
+			closeMenu();
+			await expect.poll(() => dots.getAttribute('aria-expanded')).toBe('false');
+			await expect.poll(() => getComputedStyle(dots.parentElement!).opacity).toBe('0');
+		}
+	});
+
 	it('Show 5 on Pages draws five top-level rows and “2 more”, which opens the Library on Pages', async () => {
 		// Mutation: the limit not applied to the tree (seven rows), the count of the rest wrong, the row
 		// missing, or opening the Library on the tab it last showed rather than on Pages.

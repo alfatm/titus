@@ -6,7 +6,8 @@
 //!
 //! An entry only points at its comment: the text, the author, the thread's page and the names are read through it
 //! at each read, so an edit, a delete and a move need no repair here. A deleted comment and a page in the trash are
-//! neither shown nor counted; their entries stay, and a restore brings them back as they were.
+//! neither shown, counted nor read by *Mark all as read*; their entries stay, and a restore brings them back as they
+//! were.
 //!
 //! An entry of a block is written at the pick, the only moment that has an author and an intent, and shown through the
 //! search index: while the block's text, as the index last read it, still names the member. It therefore appears a few
@@ -72,16 +73,12 @@ pub const SHOWN: i64 = 50;
 /// The longest excerpt of an entry's text, in characters.
 pub const EXCERPT_CHARS: usize = 300;
 
-/// `member`'s Inbox: its number and its rows are of one moment, read by one statement, both kinds of entry together.
-/// An entry of a comment stands while its comment does; one of a block while the search index holds the member's name
-/// in that block, so it follows the page's text by the few seconds the index takes to read it.
-///
-/// The read entries are cut to [`SHOWN`] in each kind before the two are put in one order: what was ever read only
-/// grows, and one sort over both kinds would walk all of it at every read.
-pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
-    let mut conn = pool.acquire().await?;
-    let excerpt_chars = i32::try_from(EXCERPT_CHARS).unwrap_or(i32::MAX);
-    let rows = sqlx::query(
+/// The entries of member `$1` the Inbox shows, as the start of a statement: `visible`, the pages that stand outside the
+/// trash, and `standing`, the member's entries whose comment stands undeleted on such a page, or whose block's text, as
+/// the index last read it, still names them on such a page. [`list`] shows these and [`read_through`] reads only these,
+/// so an entry hidden now is never read unseen and a restore brings it back as it was.
+macro_rules! standing {
+    () => {
         "WITH RECURSIVE visible AS (
              SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
              UNION ALL
@@ -100,7 +97,22 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
              JOIN block_people b ON b.page_id = i.page_id AND b.block_id = i.block_id AND b.member_id = i.user_id
              JOIN visible v ON v.id = i.page_id
              WHERE i.user_id = $1 AND i.page_id IS NOT NULL
-         ),
+         )"
+    };
+}
+
+/// `member`'s Inbox: its number and its rows are of one moment, read by one statement, both kinds of entry together.
+/// An entry of a comment stands while its comment does; one of a block while the search index holds the member's name
+/// in that block, so it follows the page's text by the few seconds the index takes to read it.
+///
+/// The read entries are cut to [`SHOWN`] in each kind before the two are put in one order: what was ever read only
+/// grows, and one sort over both kinds would walk all of it at every read.
+pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
+    let mut conn = pool.acquire().await?;
+    let excerpt_chars = i32::try_from(EXCERPT_CHARS).unwrap_or(i32::MAX);
+    let rows = sqlx::query(concat!(
+        standing!(),
+        ",
          unread_arm AS (
              SELECT id, mention, created_at, false AS is_read, count(*) OVER () AS unread
              FROM standing
@@ -140,7 +152,7 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
          JOIN pages p ON p.id = coalesce(t.page_id, i.page_id)
          JOIN users a ON a.id = coalesce(c.author, i.author)
          ORDER BY s.is_read, s.created_at DESC, s.id",
-    )
+    ))
     .bind(member.0)
     .bind(SHOWN)
     .bind(excerpt_chars)
@@ -260,18 +272,23 @@ pub async fn read_block(pool: &PgPool, member: UserId, page: PageId, block: &str
     list(pool, member).await
 }
 
-/// Read every entry of `member` told no later than their entry `through`; an entry that is not theirs reads nothing.
+/// Read every entry of `member` told no later than their entry `through` that [`list`] shows now; an entry that is
+/// not theirs reads nothing. One hidden by a deleted comment, by a page in the trash (its own or an ancestor's) or by
+/// a name gone from its block stays as it is, so a restore brings it back unread.
 pub async fn read_through(pool: &PgPool, member: UserId, through: Uuid) -> erris::Result<Inbox> {
-    sqlx::query(
-        "UPDATE inbox SET read_at = clock_timestamp()
+    sqlx::query(concat!(
+        standing!(),
+        "
+         UPDATE inbox SET read_at = clock_timestamp()
          WHERE id IN (
              SELECT i.id FROM inbox i
              WHERE i.user_id = $1 AND i.read_at IS NULL
+               AND i.id IN (SELECT id FROM standing)
                AND i.created_at <= (SELECT b.created_at FROM inbox b WHERE b.id = $2 AND b.user_id = $1)
              ORDER BY i.id
-             FOR UPDATE
+             FOR UPDATE OF i
          )",
-    )
+    ))
     .bind(member.0)
     .bind(through)
     .execute(pool)
