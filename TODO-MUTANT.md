@@ -1568,6 +1568,69 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/slash.svelte.test.ts › the inline equation is found by its words in either language: drop `EQUATION_ITEM`'s keywords.
 - frontend/src/lib/editor/table-keys.browser.test.ts › Ctrl+Shift+E over a cell's words makes them an equation of the cell, and Enter on it opens its editor: drop the Ctrl+Shift+E and `selectedChip` branches in `table-keys.ts`.
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts › lists the equation key and the `$$…$$` typed: drop either equation row from `shortcuts.ts`.
+- backend/crates/linkpreview/src/rule_tests.rs › each_class_is_refused_and_its_neighbour_admitted: drop a block from `public_v4`'s list; widen or narrow a prefix by one bit; read a mapped, NAT64 or 6to4 address from the wrong bits; drop the `2000::/3` test or `2001::/23`.
+- backend/crates/linkpreview/src/rule_tests.rs › only_the_web_ports_are_admitted: `is_web_port` answering `true`, or dropping 80 or 443.
+- backend/crates/linkpreview/src/html_tests.rs › og_then_twitter_then_the_page_s_own: put `<title>` before `og:title` in `Sink::found`; keep the last `og:title`; read `twitter:` before `og:`; take a second `<title>`.
+- backend/crates/linkpreview/src/html_tests.rs › the_icon_the_base_and_what_is_no_markup: match `rel` as a substring; keep a blank `content`; drop the `script` raw-data state.
+- backend/crates/linkpreview/src/html_tests.rs › a_title_cut_at_the_bound_is_kept: drop the open title in `Sink::found`.
+- backend/crates/linkpreview/src/html_tests.rs › the_charset_from_the_header_a_bom_then_a_meta: ignore the header's charset; drop either `<meta>` form from the prescan; take the header over a BOM.
+- backend/crates/linkpreview/src/oembed_tests.rs › youtube_and_vimeo_addresses: drop a YouTube host; accept an id outside 6 to 20 characters; take `vimeo.com/<name>` for a video.
+- backend/crates/linkpreview/src/oembed_tests.rs › the_oembed_address_carries_the_page: append the page to the query unencoded.
+- backend/crates/linkpreview/src/oembed_tests.rs › what_an_answer_says: take a number as a title; fail on a body that is no JSON.
+- backend/crates/linkpreview/src/read_tests.rs › a_page_gives_its_texts_and_pictures: drop `line` (keep the white space); resolve the picture against the page and not `<base>`; keep the claim's parameters.
+- backend/crates/linkpreview/src/read_tests.rs › nothing_of_the_install_or_the_member_is_sent: drop `.referer(false)`; turn a cookie store on; another user agent.
+- backend/crates/linkpreview/src/read_tests.rs › five_redirects_are_followed_and_no_more: `<` for `<=` in the hop loop, or `MAX_REDIRECTS` of 6; resolve the last page's addresses against the first address.
+- backend/crates/linkpreview/src/read_tests.rs › a_redirect_is_checked_as_the_first_address: check only the first address (move `check` out of the hop loop); let the client follow redirects itself.
+- backend/crates/linkpreview/src/read_tests.rs › the_address_itself_is_checked: drop the literal-host arm of `check`; answer the resolver's `Refused` as unreadable; drop the port or the credentials test.
+- backend/crates/linkpreview/src/read_tests.rs › bounds_cut_the_page_and_drop_the_pictures: read the page whole; `Past::Cut` for pictures; let a picture's timeout fail the read.
+- backend/crates/linkpreview/src/read_tests.rs › a_late_answer_is_unreadable: drop the `answer_by` timeout.
+- backend/crates/linkpreview/src/read_tests.rs › what_gives_no_preview_is_unreadable: accept any content type as a page; read a 404's body; answer a preview with no title, description or picture.
+- backend/crates/linkpreview/src/read_tests.rs › the_favicon_and_the_charset: drop the `/favicon.ico` fallback; decode without the header's charset.
+- backend/crates/linkpreview/src/read_tests.rs › a_video_is_read_through_its_oembed_address: skip the oEmbed address; take the title, not the author, as the description.
+- backend/crates/linkpreview/src/read_tests.rs › reads_take_turns: drop the member's semaphore or the server's; key the members' turns by nothing; drop `Seat`'s removal.
+- backend/crates/svc/src/asset_store_tests.rs › an_icon_is_told_by_its_header: drop the image count check of the ICO arm; leave `image/x-icon` out of `IMAGE_TYPES`.
+- backend/crates/svc/src/links_db_tests.rs › a_preview_keeps_the_page_s_picture: keep a picture whatever `media_type` says; answer `asset:<id>` without `keep`.
+- backend/crates/svc/src/links_db_tests.rs › each_refusal_answers_its_code: read with `reader` `None` ignored; swap `link_refused` and `link_unreadable`.
+- backend/crates/server/src/config_tests.rs › link_previews_are_on_unless_turned_off: default `false`; `other => true` in the switch.
+- backend/crates/linkpreview/src/html.rs (`run`): drop the look at the clock between chunks → `a_tag_of_very_many_attributes_does_not_hold_the_reader`.
+- backend/crates/svc/src/links.rs (`keep`): answer the store's failure instead of leaving the picture out → `a_picture_that_cannot_be_kept_leaves_the_texts`.
+- backend/crates/svc/src/links_db_tests.rs › no_picture_past_the_upload_bound_is_kept: drop `fits`.
+- backend/crates/svc/src/asset_store_tests.rs › an_icon_is_told_by_its_header: take any count but 0 (an MP4 of a 256-byte `ftyp` box).
+- backend/crates/linkpreview/src/read_tests.rs › a_picture_at_a_refused_address_is_never_asked: drop `check` from the pictures' reads.
+- backend/crates/linkpreview/src/read_tests.rs › a_title_holds_no_control_characters: keep the control characters or the direction marks in `line`.
+- frontend/src/lib/editor/media/files.test.ts › makes a video, an audio and a PDF every browser plays its player, and leaves the rest files: make any `video/` or `audio/` type a player; keep the type's parameters and case.
+- frontend/src/lib/editor/media/files.test.ts › reads the player a file is shown as from its name's last extension, case ignored: compare the extension case-sensitively; add `mov` to the video extensions.
+- frontend/src/lib/editor/media/src.test.ts › plays an uploaded file or an `https` address, and nothing else: answer `mediaUrl` as it stands in `playUrl`.
+- frontend/src/lib/editor/media/pdf.test.ts › takes bytes that begin `%PDF-` and nothing else: check four bytes; search the magic anywhere in the file.
+- frontend/src/lib/editor/media/pdf.test.ts › types a PDF's bytes `application/pdf`, whatever the server served them as, with the session: keep the served blob's type; read with `credentials: 'omit'`.
+- frontend/src/lib/editor/media/pdf.test.ts › answers `not-pdf` for other bytes, `failed` for a refusal and for no answer: drop the magic check; read a 404's body as the file; let a network error throw.
+- frontend/src/lib/editor/media/pdf.test.ts › rejects once its signal aborts, so a block that went writes nothing: answer `failed` for an aborted read.
+- frontend/src/lib/editor/model/page.svelte.test.ts › showAs › turns a file into a player and back in one write, its file, name, size and caption kept: go through `convert`; write the type and the fields in two transactions.
+- frontend/src/lib/editor/model/page.svelte.test.ts › showAs › drops a PDF's height with the PDF, and writes nothing for another type, the same type or a removed block: keep `height` on a file; let a picture or a paragraph become a player; answer true for the type the block has.
+- frontend/src/lib/editor/media/menu-rows.svelte.test.ts › a video, an audio and a PDF carry Caption, Download, Replace and Show as a file, under their own titles: leave the players out of `mediaRows`; drop *Show as a file*; title a video's section *File*.
+- frontend/src/lib/editor/media/menu-rows.svelte.test.ts › Show as a file is one step that keeps the file and the caption, and one undo brings the player back: run the row through `convert`; write it outside `structural`.
+- frontend/src/lib/editor/media/menu-rows.svelte.test.ts › a file its name says is a video, an audio or a PDF offers to be shown as one; any other file does not: offer the rows by the block type alone; offer a video over a `data:` address; refuse a remote PDF.
+- frontend/src/lib/editor/media/menu-rows.svelte.test.ts › Replace on a video offers videos and lands a video over this block: leave the picker's accept `''` and the upload's kind `file`.
+- frontend/src/lib/editor/media/insert.svelte.test.ts › makes a video, an audio and a PDF their players, a QuickTime video a file, and each upload lands in its own: leave `kindOfFile` at picture-or-file; start the upload with the kind `file`.
+- frontend/src/lib/editor/slash.svelte.test.ts › Media holds Image, Video, Audio, File and PDF in offidia's order, each running its kind, found by its Russian words: drop or reorder a player row; wire a row to another kind; leave out the Russian keywords.
+- frontend/src/lib/editor/slash.browser.test.ts › /vid Enter turns the empty paragraph into a video and opens the picker for videos; /pdf for PDFs: wire the player rows to the file kind; leave the picker's accept `''`.
+- frontend/src/lib/editor/model/html.svelte.test.ts › a video or an audio whose file the archive carries is its player at that file, then its link; a PDF a link: write the player for a file the archive does not carry; write a PDF as a player; leave the address unescaped.
+- frontend/src/lib/export/archive.svelte.test.ts › packs a video's, an audio's and a PDF's file, and tells the page which files it carries: leave the players out of the packed types; pack a web address; answer `carried` for another page's file.
+- frontend/src/lib/editor/media/PlayerBlock.browser.test.ts › a video plays the served file in the browser's own player: controls, metadata only, inline: put the raw `asset:` into `src`; drop `preload="metadata"`; drop `playsinline`.
+- frontend/src/lib/editor/media/PlayerBlock.browser.test.ts › an audio shows its file's name above the player, and *Untitled file* for none: drop the name line; draw an empty name empty.
+- frontend/src/lib/editor/media/PlayerBlock.browser.test.ts › a src no player reads says so and draws no player: a plain http address, a picture's data, a script: use `mediaUrl` for the player.
+- frontend/src/lib/editor/media/PlayerBlock.browser.test.ts › a file that does not play gives way to the note, with a Download that saves it under its name: leave the player's `error` unheard; drop the note's Download.
+- frontend/src/lib/editor/media/PlayerBlock.browser.test.ts › the player is the same element through a caption typed, a name changed by a peer and another block typed in: wrap the player in `{#key view}`; rebuild its `src` per render.
+- frontend/src/lib/editor/media/PlayerBlock.browser.test.ts › an empty video offers *Add a video*: the picker asks for videos and the upload fills the block: leave the picker's accept `''`; start the upload as a `file`.
+- frontend/src/lib/editor/media/PlayerBlock.browser.test.ts › read-only, the player plays and its tools are Download alone: draw Replace or Caption read-only; hide the player read-only.
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › an uploaded PDF shows in a frame from a `blob:` address of bytes read with the session, the card under it: point the frame at `/v1/assets/<id>`; drop the card.
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › bytes that are no PDF, a web address and a browser with no viewer leave the card alone: skip the magic check; frame a web PDF; ignore `pdfViewerEnabled`.
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › a file that does not load says so with a Download, and is read once: draw a refusal as an empty frame; reset the story when the frame goes (a read loop).
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › the block going revokes the address it showed: drop the `revokeObjectURL` in the effect's cleanup.
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › the edge from the keyboard: ↓ one step taller, ↑ back, End to the most, each press one undo step: drop the separator's `onkeydown`; write outside `structural`; leave the height unclamped.
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › a drag of the edge writes the height once, on release; Escape takes it back: write the model on every move; keep the drag after Escape.
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › read-only, the frame shows with no edge to drag: draw the edge read-only.
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › a file that comes back is read again: leave `read` standing when its address is revoked.
 - frontend/src/lib/editor/cover.test.ts › a random cover is always one of the 16 gradients, never a plain colour: draw from the colours too in `randomCover`; drop the `Math.min` clamp.
 - frontend/src/lib/editor/cover.test.ts › every preset has offidia's background, and a cover that is no preset has none: drop a preset from `PRESETS`; read a picture as a preset in `coverBackground`.
 - frontend/src/lib/editor/model/page.svelte.test.ts › the cover › stores a cover and its position under offidia's names, the middle and a preset's position as absent: write `coverPos` at 50 or beside a preset in `setLook`.

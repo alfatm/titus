@@ -53,7 +53,9 @@
 	`width`, placed left, centre or right, with the dark tool pill on hover (add, download, replace).
 	A `file` block is offidia's file card, `media/FileBlock.svelte`: the icon its extension picks, the name,
 	the size, and Download or Open.
-	Both show the block's own shared text as a caption under what they draw, once it has text or once the
+	A `video` and an `audio` block are the browser's own player, `media/PlayerBlock.svelte`, and a `pdf` block the
+	browser's viewer over the file card, `media/PdfBlock.svelte` (D-041).
+	All of them show the block's own shared text as a caption under what they draw, once it has text or once the
 	person asks for one (`media/caption.svelte.ts`, D-026): the caption is the block's `.txt` editable, so it
 	edits, undoes and searches like a paragraph's text, and an empty one asked for closes when it is left.
 
@@ -94,6 +96,8 @@
 	import { closeCaption, openCaption, openCaptions } from './media/caption.svelte';
 	import FileBlock from './media/FileBlock.svelte';
 	import ImageBlock from './media/ImageBlock.svelte';
+	import PdfBlock from './media/PdfBlock.svelte';
+	import PlayerBlock from './media/PlayerBlock.svelte';
 	import { insertFiles } from './media/insert';
 	import type { FilePlace } from './media/insert';
 	import { popIn } from './motion';
@@ -237,9 +241,12 @@
 		toggle: m.editor_ph_toggle,
 		quote: m.editor_ph_quote,
 		callout: m.editor_ph_callout,
-		// the caption these two types show their shared text in (D-026)
+		// the caption the media types show their shared text in (D-026)
 		image: m.editor_ph_caption,
-		file: m.editor_ph_caption
+		file: m.editor_ph_caption,
+		video: m.editor_ph_caption,
+		audio: m.editor_ph_caption,
+		pdf: m.editor_ph_caption
 	};
 
 	/** A fresh tree answer bumps this; `pages` below reads it, so the page link row repaints with it —
@@ -863,6 +870,31 @@
 				onCaption={readonly ? undefined : () => openCaption(nav, id)}
 			/>
 		</div>
+	{:else if view.type === 'video' || view.type === 'audio'}
+		<div class="body">
+			<PlayerBlock
+				{model}
+				{undo}
+				{id}
+				{view}
+				kind={view.type}
+				{readonly}
+				caption={showCaption ? text : undefined}
+				onCaption={readonly ? undefined : () => openCaption(nav, id)}
+			/>
+		</div>
+	{:else if view.type === 'pdf'}
+		<div class="body">
+			<PdfBlock
+				{model}
+				{undo}
+				{id}
+				{view}
+				{readonly}
+				caption={showCaption ? text : undefined}
+				onCaption={readonly ? undefined : () => openCaption(nav, id)}
+			/>
+		</div>
 	{:else if view.type === 'table' && view.table !== undefined}
 		<div class="body"><TableBlock {model} {undo} {id} table={view.table} {readonly} diff={tableDiff} cell={cellText} /></div>
 	{:else if view.type === 'page'}
@@ -1421,6 +1453,9 @@
 
 	.blk[data-type='image'] .body,
 	.blk[data-type='file'] .body,
+	.blk[data-type='video'] .body,
+	.blk[data-type='audio'] .body,
+	.blk[data-type='pdf'] .body,
 	.blk[data-type='page'] .body,
 	.blk[data-type='table'] .body,
 	.blk[data-type='toc'] .body {

@@ -8,7 +8,8 @@
 	sits the block's own shared text as its caption (D-026), the editable `Block.svelte` owns and hands in
 	as `caption`; *Caption* is the card's ask for one. A caption the block holds stays under *Add a file* or the
 	unreadable note too, read and edited there, with no *Caption* to ask for one. `readonly` shows the card and
-	its caption alone.
+	its caption alone. A PDF block (D-041) draws its card here too, `kind` `pdf`: its picker offers PDFs, its upload
+	lands in a PDF block, and its empty block offers *Add a PDF*.
 -->
 <script lang="ts">
 	import {
@@ -30,7 +31,7 @@
 	import type { PageModel } from '../model/page';
 	import type { BlockView } from '../model/schema';
 	import type { PageUndo } from '../model/undo';
-	import { fileShape, fmtBytes, unnamedFile } from './files';
+	import { ACCEPT, fileShape, fmtBytes, unnamedFile } from './files';
 	import type { FileShape } from './files';
 	import { pickFile } from './pick';
 	import { isRemote, mediaUrl } from './src';
@@ -39,11 +40,13 @@
 	import type { UploadMode } from './uploads.svelte';
 	import UploadNote from './UploadNote.svelte';
 
-	let { model, undo, id, view, readonly = false, caption, onCaption }: {
+	let { model, undo, id, view, kind = 'file', readonly = false, caption, onCaption }: {
 		model: PageModel;
 		undo: PageUndo;
 		id: string;
 		view: BlockView;
+		/** The block's type: a file, or a PDF whose card this is. */
+		kind?: 'file' | 'pdf';
 		readonly?: boolean;
 		/** The block's caption editable, handed in by `Block.svelte` for as long as one is shown (D-026). */
 		caption?: Snippet;
@@ -85,15 +88,15 @@
 		[view.size === undefined ? '' : fmtBytes(view.size), host].filter((piece) => piece !== '').join(' · ')
 	);
 	/** The card's mark, capitalised as Svelte wants a component reference. */
-	const Icon = $derived(ICON[fileShape(name)]);
+	const Icon = $derived(ICON[kind === 'pdf' ? 'pdf' : fileShape(name)]);
 
 	/** Offer the person a file, then send it for this block: `fill` while it shows none, `replace` over the
 	 * one it shows — read when the picker answers, so *Choose another* after a failed replace replaces. */
 	async function choose(): Promise<void> {
-		const file = await pickFile('');
+		const file = await pickFile(ACCEPT[kind]);
 		if (file === null) return;
 		const mode: UploadMode = view.src === undefined ? 'fill' : 'replace';
-		await uploads.start({ model, undo }, id, 'file', file, mode, uploadAsset);
+		await uploads.start({ model, undo }, id, kind, file, mode, uploadAsset);
 	}
 
 	/** The press on the button never moves the caret (as the code block's language button does). */
@@ -132,7 +135,7 @@
 	{#if phase === undefined && !readonly}
 		<button class="media-add" type="button" onclick={choose}>
 			<Paperclip size={14} />
-			<span>{m.media_add_file()}</span>
+			<span>{kind === 'pdf' ? m.media_add_pdf() : m.media_add_file()}</span>
 		</button>
 	{/if}
 	{@render bareCaption()}

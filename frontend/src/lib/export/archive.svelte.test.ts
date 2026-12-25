@@ -26,7 +26,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const tp = (id: string, title: string, parentId: string | null = null): TreePage => ({ id, title, parentId });
 
 let blockCount = 0;
-function media(type: 'image' | 'file', src: string, name = ''): BlockView {
+function media(type: 'image' | 'file' | 'video' | 'audio' | 'pdf', src: string, name = ''): BlockView {
 	blockCount += 1;
 	return { id: `blk-${blockCount}`, type, pos: `a${blockCount}`, indent: 0, src, name };
 }
@@ -537,3 +537,32 @@ describe('the run', () => {
 	});
 });
 
+describe('the players in the archive (D-041)', () => {
+	it('packs a video\'s, an audio\'s and a PDF\'s file, and tells the page which files it carries', () => {
+		// Catches: the players left out of the packed types (the archive would link their files at the workspace); a
+		// web address packed; `carried` answering for a file another page's folder holds.
+		const pages: ReadPage[] = [
+			{
+				id: 'P1',
+				title: 'P1',
+				blocks: [
+					media('video', `asset:${A1}`, 'talk.mp4'),
+					media('audio', `asset:${A2}`, 'song.mp3'),
+					media('pdf', `asset:${A3}`, 'doc.pdf'),
+					media('video', 'https://example.com/v.mp4')
+				]
+			}
+		];
+		expect(wantedFiles(pages)).toEqual([
+			{ src: `asset:${A1}`, pageId: 'P1' },
+			{ src: `asset:${A2}`, pageId: 'P1' },
+			{ src: `asset:${A3}`, pageId: 'P1' }
+		]);
+		const placed = placePages([tp('A', 'A'), tp('B', 'B', 'A')], 'A', true, 'html', UNTITLED);
+		const [a, b] = placed;
+		const fetched: Fetched[] = [{ src: `asset:${A1}`, pageId: 'A', path: 'A/talk.mp4', data: new Blob(['x']) }];
+		expect(archiveLinks(ORIGIN, a!, placed, fetched, 'Picture').carried?.(`asset:${A1}`)).toBe(true);
+		expect(archiveLinks(ORIGIN, a!, placed, fetched, 'Picture').carried?.(`asset:${A2}`)).toBe(false);
+		expect(archiveLinks(ORIGIN, b!, placed, fetched, 'Picture').carried?.(`asset:${A1}`)).toBe(false);
+	});
+});

@@ -689,6 +689,24 @@ export class PageModel {
 		}, LOCAL);
 	}
 
+	/** Shows a file block as a player or a player as a file (D-041): the type alone changes, in one transaction, between
+	 * `file`, `video`, `audio` and `pdf`; the file, its name and size and the caption stay, a PDF's `height` goes with
+	 * the PDF. Answers whether it wrote: false for a block that is not live, is none of the four, or already has `type`. */
+	showAs(id: string, type: 'file' | 'video' | 'audio' | 'pdf'): boolean {
+		let written = false;
+		this.doc.transact(() => {
+			const m = this.live(id);
+			if (m === undefined) return;
+			const from = blockType(m);
+			const shown = from === 'file' || from === 'video' || from === 'audio' || from === 'pdf';
+			if (!shown || from === type) return;
+			m.set('type', type);
+			if (type !== 'pdf') m.delete('height');
+			written = true;
+		}, LOCAL);
+		return written;
+	}
+
 	/** Whether the block may be indented (`delta` 1) or outdented (-1), offidia's `canShift`
 	 * (edit-block-ops.js:41-52) without columns: indent only to at most the previous block's depth plus one,
 	 * at most `MAX_INDENT`; outdent only while indented. */

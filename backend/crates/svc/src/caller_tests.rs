@@ -71,6 +71,7 @@ pub(crate) fn closed_state(public_url: &str) -> erris::Result<State> {
         public_url: public_url.to_string(),
         rooms: closed_rooms(&pool)?,
         assets: closed_assets()?,
+        links: None,
         sockets: crate::SocketTimings::default(),
         stopping: watch::channel(false).1,
         sockets_live: TaskTracker::new(),

@@ -112,7 +112,7 @@ shown.
 | section | items | Titus |
 |---|---|---|
 | Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | done (Sub-page and Page link are the *Pages* section) |
-| Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | Image and File done (slash rows, the picker, upload; paste); the rest → catalogue |
+| Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | Image, Video, Audio, File and PDF done (slash rows, the picker, upload; drop and paste; D-041); the rest → catalogue |
 | Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3, Table, Table of contents, Breadcrumb and Inline equation (D-040) done; the rest → catalogue |
 | Databases | Table / Board / List / Gallery / Calendar / Timeline / Chart / Form view · Full-page database · CSV import · Linked view | later → catalogue |
 

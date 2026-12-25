@@ -1404,3 +1404,40 @@ describe('the new blocks', () => {
 		}
 	});
 });
+
+describe('showAs', () => {
+	const src = 'asset:' + 'd'.repeat(64);
+
+	it('turns a file into a player and back in one write, its file, name, size and caption kept', () => {
+		// Mutations caught: `showAs` going through `convert` (the file, its name and size dropped with the old type's
+		// fields); the type and the fields written in two transactions (a peer would see an empty player between).
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [{ type: 'file', indent: 1, html: 'the <b>talk</b>', src, name: 'talk.mp4', size: 9 }]);
+		let writes = 0;
+		doc.on('afterTransaction', () => writes++);
+		expect(model.showAs(id, 'video')).toBe(true);
+		expect(writes).toBe(1);
+		expect(model.block(id)).toMatchObject({ type: 'video', indent: 1, src, name: 'talk.mp4', size: 9 });
+		expect(model.block(id)?.html).toBe('the <b>talk</b>');
+		expect(model.showAs(id, 'file')).toBe(true);
+		expect(model.block(id)).toMatchObject({ type: 'file', src, name: 'talk.mp4', size: 9 });
+	});
+
+	it('drops a PDF\'s height with the PDF, and writes nothing for another type, the same type or a removed block', () => {
+		// Mutations caught: the height kept on a file (an unseen field a later *Show as a PDF* would bring back as if
+		// set); a picture or a paragraph turned into a player; a change to the type the block has recorded as a write.
+		const { model } = freshPage();
+		const [pdf] = model.insert({}, [{ type: 'pdf', indent: 0, src, name: 'a.pdf', height: 900 }]);
+		expect(model.showAs(pdf, 'file')).toBe(true);
+		expect(model.block(pdf)?.height).toBeUndefined();
+		const [image] = model.insert({}, [{ type: 'image', indent: 0, src }]);
+		expect(model.showAs(image, 'video')).toBe(false);
+		expect(model.block(image)?.type).toBe('image');
+		const [para] = model.insert({}, [p('x')]);
+		expect(model.showAs(para, 'pdf')).toBe(false);
+		const [video] = model.insert({}, [{ type: 'video', indent: 0, src }]);
+		expect(model.showAs(video, 'video')).toBe(false);
+		model.remove([video]);
+		expect(model.showAs(video, 'file')).toBe(false);
+	});
+});

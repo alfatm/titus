@@ -299,6 +299,22 @@ fn the_debug_of_a_config_never_shows_the_s3_secret() -> erris::Result<()> {
     Ok(())
 }
 
+/// Link previews are on unless turned off, and the switch is two words. Mutation: the default `false` (bookmarks
+/// would read nothing on an install that never chose so), or `other => true` (a misspelled `flase` would leave the
+/// server asking addresses the operator meant to stop).
+#[test]
+fn link_previews_are_on_unless_turned_off() -> erris::Result<()> {
+    let config = be::ok!(Config::from_vars(&vars(&[])), "the required set is enough")?;
+    be::sure!(config.link_previews, "on by default")?;
+    let config = be::ok!(Config::from_vars(&vars(&[("TITUS_LINK_PREVIEWS", "false")])), "`false` turns them off")?;
+    be::sure!(!config.link_previews, "off when told")?;
+    for bad in ["no", "FALSE", "0", ""] {
+        let report = be::err!(Config::from_vars(&vars(&[("TITUS_LINK_PREVIEWS", bad)])), "{bad:?} is no switch")?;
+        be::contains!(&report.to_string(), "TITUS_LINK_PREVIEWS", "the refusal names the variable")?;
+    }
+    Ok(())
+}
+
 /// The upload bound is a whole number of mebibytes inside the documented span, and its bytes are mebibytes:
 /// unset reads 50 of them, the span's top reads a gibibyte, and a value outside the span is refused by name.
 ///

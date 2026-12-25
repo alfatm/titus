@@ -431,3 +431,34 @@ describe('comment marks in the export', () => {
 		expect(blocksToHtml(blocks.slice(0, 1), 'Untitled', () => null)).toBe(`<p>a ${eq('x^2')} b</p>`);
 	});
 });
+
+describe('a video, an audio and a PDF as HTML (D-041)', () => {
+	it('a video or an audio whose file the archive carries is its player at that file, then its link; a PDF a link', () => {
+		// Catches: the player written for a file the archive does not carry (a `<video>` at the workspace's address,
+		// which plays nowhere outside it, or at a remote one); a PDF written as a player; the address unescaped.
+		const carried = new Set(['asset:v', 'asset:a', 'asset:p']);
+		const links = {
+			...workspaceLinks('https://titus.example', 'Picture'),
+			file: (src: string) => (carried.has(src) ? `files/${src.slice(6)}&1` : 'https://titus.example/v1/assets/x'),
+			carried: (src: string) => carried.has(src)
+		};
+		const block = (type: 'video' | 'audio' | 'pdf', src: string): BlockView => ({
+			id: type,
+			type,
+			pos: 'a',
+			indent: 0,
+			src,
+			name: 'n'
+		});
+		expect(blocksToHtml([block('video', 'asset:v')], 'Untitled', () => null, links)).toBe(
+			'<video controls preload="metadata" src="files/v&amp;1"></video><p><a href="files/v&amp;1">n</a></p>'
+		);
+		expect(blocksToHtml([block('audio', 'asset:a')], 'Untitled', () => null, links)).toBe(
+			'<audio controls preload="metadata" src="files/a&amp;1"></audio><p><a href="files/a&amp;1">n</a></p>'
+		);
+		expect(blocksToHtml([block('pdf', 'asset:p')], 'Untitled', () => null, links)).toBe('<a href="files/p&amp;1">n</a>');
+		expect(blocksToHtml([block('video', 'asset:elsewhere')], 'Untitled', () => null, links)).toBe(
+			'<a href="https://titus.example/v1/assets/x">n</a>'
+		);
+	});
+});
