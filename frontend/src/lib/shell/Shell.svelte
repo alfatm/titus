@@ -44,6 +44,7 @@
 	import ShortcutHelp from './ShortcutHelp.svelte';
 	import TrashDialog from './TrashDialog.svelte';
 	import { favoritesQuery, setFavorite } from './favorites.svelte';
+	import { inboxPanel } from './inbox.svelte';
 	import { newPageFromKeys } from './new-page';
 	import { pageMenu } from './page-menu.svelte';
 	import { PEEK_EDGE, PEEK_IN_MS, PEEK_OUT_MS, sidebar } from './sidebar.svelte';
@@ -121,7 +122,7 @@
 		peekOut = setTimeout(() => {
 			peekOut = undefined;
 			if (!sidebar.peeking) return;
-			if (menuState.open || document.body.classList.contains('side-resizing')) peekLater();
+			if (menuState.open || inboxPanel.open || document.body.classList.contains('side-resizing')) peekLater();
 			else sidebar.setPeeking(false);
 		}, PEEK_OUT_MS);
 	}

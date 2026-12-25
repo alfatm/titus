@@ -139,8 +139,8 @@ shown.
 
 | feature | offidia file(s) | lines | Titus status | server? |
 |---|---|---|---|---|
-| **head row**: Inbox button (top-left, beside the toggle) and **New ▾** (new page; new database; new AI chat) | view-shell.js, `openSideNewMenu` | ~30 | missing | new page: no |
-| **Inbox**: collects only date reminders (`<time data-remind>` in any page). Badge with the due count; sections *Due* and *Upcoming*; *Mark all as seen*; a due banner over the page; tree rows marked. No mentions, no comments. Seen state is kept in this browser | mention-date.js `openReminderList` and the remind code | ~120 of 298 | missing; PRODUCT puts reminders and the inbox later | yes (reminders per member) |
+| **head row**: Inbox button (top-left, beside the toggle) and **New ▾** (new page; new database; new AI chat) | view-shell.js, `openSideNewMenu` | ~30 | partial: the Inbox button stands at the head (D-036); *New ▾* missing | new page: no |
+| **Inbox**: collects only date reminders (`<time data-remind>` in any page). Badge with the due count; sections *Due* and *Upcoming*; *Mark all as seen*; a due banner over the page; tree rows marked. No mentions, no comments. Seen state is kept in this browser | mention-date.js `openReminderList` and the remind code | ~120 of 298 | partial (D-036): unlike offidia, the Inbox holds replies in one's threads and mentions, each member's own on the server, with its number, *New* and *Earlier*, and *Mark all as read*; date reminders, the banner and the tree's marks later | yes (reminders per member) |
 | **Search** item ("Search · Ctrl+P") | view-shell.js | 1 | done (Sidebar.svelte) | yes |
 | **Search dialog** (Ctrl+P): all words must match; scope (titles + text / titles / this page); location (under a page); type; date edited or created; sort; `#tag` filters; highlighted snippets; jump to the block; recent pages while the query is empty | search.js | 269 | done (search/), except kind and tags, which v1 does not have | **yes**: search over titles and text (PRODUCT v1) |
 | **Library** item and dialog: Favorites / Recent / Pages tabs; filter by title; sort default / recently edited / name; star toggles; add hidden sections back | library.js | 80 | done: the sidebar's *Library* button and the dialog — tabs with counts, the title filter with marked words, the three sorts, the star toggling without opening the page, the path and day line, the *Add to sidebar* / *Hide from sidebar* pin for the tab's section, and the section heads' ↗ and "N more" rows opening it on their tab (Sidebar.svelte, LibraryDialog.svelte, library.ts, library-dialog.svelte.ts) | favourites: yes |
@@ -214,7 +214,7 @@ Outside edit mode, offidia shows only items 8–10.
 | widget | offidia file(s) | Titus status | plan |
 |---|---|---|---|
 | floating button bottom-right: ✨ AI chat (Ctrl+J) | ai-chat-panel.js | — | not planned → catalogue |
-| sidebar panels: Inbox, Search, Library, To-dos | see §5 | partial: Search and Library stand in the sidebar; Inbox and To-dos later | Search v1; the others later or the owner decides |
+| sidebar panels: Inbox, Search, Library, To-dos | see §5 | partial: Search, Library and the Inbox (D-036) stand in the sidebar; To-dos later | Search v1; the others later or the owner decides |
 | page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar (D-034) and the page discussion box (D-035) are done; the rest missing | the rest → catalogue |
 | live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | missing | small; v1 if the owner wants them |
 | toasts ("Link copied") | ui-dialog.js | done | comes with the menu kit |

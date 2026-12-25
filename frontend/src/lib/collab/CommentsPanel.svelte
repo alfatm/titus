@@ -6,7 +6,8 @@
 	text was deleted*, where they can still be read and answered. Above each thread a button says where it stands and
 	leads there; a thread whose place is gone shows its quote instead. A thread shows as it does everywhere
 	(`CommentThread.svelte`), without its own quote; a resolve or a reopen moves it to the other tab and leaves the panel
-	open. Without writes (a page in the trash) the threads are read only.
+	open. Without writes (a page in the trash) the threads are read only. Opened at a thread (the Inbox leads to a
+	resolved one, or one whose text was deleted, here), it shows that thread's tab, the thread in view and flashed.
 
 	The places follow the page while the panel stands open. The popover has no trigger, its open state the host's alone
 	(as `CommentPopover`): the ⋯ menu that opened it is closing, so it takes the focus itself, on its current tab, and
@@ -14,7 +15,7 @@
 	an edit under way, else closes.
 -->
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { FileText, Highlighter, MessageSquare } from '@lucide/svelte';
 	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
 
@@ -27,6 +28,7 @@
 	import type { PageModel } from '#lib/editor/model/page';
 	import type { BlockView } from '#lib/editor/model/schema';
 	import type { MentionPage } from '#lib/editor/page-ops';
+	import { FLASH_KEYFRAMES, FLASH_MS } from '#lib/editor/reveal';
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 
 	let {
@@ -38,7 +40,8 @@
 		drafts,
 		pages,
 		onclose,
-		ongo
+		ongo,
+		at = null
 	}: {
 		open: boolean;
 		/** The page shown: where the threads stand is read from it. */
@@ -54,6 +57,8 @@
 		onclose: () => void;
 		/** A thread's place asked for; the panel has closed first. */
 		ongo: (at: PlacedThread['at'], thread: ThreadView) => void;
+		/** The thread to show as the panel opens: its tab, its entry scrolled into view and flashed. */
+		at?: string | null;
 	} = $props();
 
 	type Tab = 'open' | 'resolved';
@@ -71,17 +76,36 @@
 	/** The threads on screen, by id. */
 	const boxes: Record<string, CommentThread | undefined> = {};
 
-	// Each opening shows *Open*, the stamps against that moment, and no edit under way (its draft is kept).
+	/** The thread to show once the panel stands open; null: none. */
+	let showAt: string | null = null;
+
+	// Each opening shows *Open*, or the tab of the thread it opens at, the stamps against that moment, and no edit under
+	// way (its draft is kept).
 	let wasOpen = false;
 	$effect.pre(() => {
 		const opened = open;
 		if (opened === wasOpen) return;
 		wasOpen = opened;
 		if (!opened) return;
-		tab = 'open';
+		const asked = untrack(() => at);
+		const thread = asked === null ? undefined : untrack(() => threads.find((one) => one.id === asked));
+		tab = thread !== undefined && thread.resolved !== null ? 'resolved' : 'open';
+		showAt = thread === undefined ? null : thread.id;
 		editing = null;
 		now = new Date();
 	});
+
+	/** The panel stands open: the thread it opened at scrolls into view and flashes, past the focus its tab took. */
+	function onOpened(opened: boolean): void {
+		const id = showAt;
+		showAt = null;
+		if (!opened || id === null) return;
+		const box = document.querySelector(`.comments-panel [data-thread="${CSS.escape(id)}"]`)?.closest<HTMLElement>('.cm-entry');
+		if (box === null || box === undefined) return;
+		box.scrollIntoView({ block: 'center' });
+		const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		if (!reduced) box.animate(FLASH_KEYFRAMES, { duration: FLASH_MS, easing: 'ease-out' });
+	}
 
 	// The places follow the page while the panel stands open; the watch is taken back on close.
 	$effect(() => {
@@ -186,7 +210,7 @@
 
 <!-- The open state is the host's alone: a getter binding, so the kit's own close never leaves the prop overridden
      here and the next opening opens it again. -->
-<Popover bind:open={() => open, () => {}} onOpenChange={(next) => !next && onclose()}>
+<Popover bind:open={() => open, () => {}} onOpenChange={(next) => !next && onclose()} onOpenChangeComplete={onOpened}>
 	{#if open}
 		<PopoverContent
 			class="comments-panel"

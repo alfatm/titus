@@ -1,7 +1,7 @@
 <!--
 	@component
 	The left column, as offidia's sidebar: its own tone edged by a hairline, a head row at the top that stands where the
-	fixed sidebar button of `Shell.svelte` sits, a scrolling middle that holds the page tree, and the workspace name
+	fixed sidebar button of `Shell.svelte` sits and holds the member's Inbox (D-036), a scrolling middle that holds the page tree, and the workspace name
 	at the bottom, over a hairline of its own.
 
 	The middle holds the three sections in this browser's order (`side-sections.svelte.ts`), a hidden one
@@ -47,6 +47,7 @@
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
 	import Tip from '#lib/ui/Tip.svelte';
 	import FavoritesSection from './FavoritesSection.svelte';
+	import InboxButton from './InboxButton.svelte';
 	import PageTree from './PageTree.svelte';
 	import RecentSection from './RecentSection.svelte';
 	import { favoritesQuery } from './favorites.svelte';
@@ -320,7 +321,7 @@
 	style={`--side-w: ${shownWidth}px`}
 	bind:this={asideEl}
 >
-	<div class="side-header"></div>
+	<div class="side-header"><InboxButton /></div>
 	<button type="button" class="side-btn" onclick={() => openSearch()}>
 		<span class="si" aria-hidden="true"><Search size={17} /></span>
 		<span class="sl">{m.search_open()}</span>
@@ -502,10 +503,13 @@
 		}
 	}
 
-	/* The head row: 46px, with the left 46px kept clear for the sidebar button that floats over it. */
+	/* The head row: 46px, with the left 46px kept clear for the sidebar button that floats over it; the Inbox's button
+	   stands right after that. */
 	.side-header {
 		height: 46px;
 		flex: none;
+		display: flex;
+		align-items: center;
 		padding: 0 8px 0 46px;
 	}
 

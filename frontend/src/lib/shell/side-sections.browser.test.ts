@@ -137,6 +137,7 @@ describe('the sidebar sections’ menu', () => {
 			if (path.endsWith('/api/pages/favorites')) return envelope({ data: FAVS });
 			if (path.endsWith('/api/pages/recent')) return envelope({ data: RECENT });
 			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
 			return envelope({ data: [] });
 		});
 	});

@@ -55,6 +55,7 @@ describe('sidebar peek and narrow window', () => {
 			const data = path.endsWith('/api/pages/tree') ? [parent, child]
 				: path.endsWith('/api/pages/favorites') ? [parent]
 				: path.endsWith('/api/pages/recent') ? [{ page: parent, opened_at: '2026-01-01T00:00:00Z' }]
+				: path.endsWith('/api/pages/inbox') ? { unread: 0, entries: [] }
 				: [];
 			return { ok: true, status: 200, json: async () => ({ data }) } as Response;
 		});

@@ -373,6 +373,7 @@ describe('Shell topbar star', () => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/favorites')) return envelope({ data: [treePage('p1', null), treePage('p2', null)] });
 			if (path.endsWith('/page/favorite/set')) return envelope({ data: [] });
+			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
 			throw new Error(`unexpected wire call: ${path}`);
 		});
 		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
@@ -407,6 +408,7 @@ describe('Shell topbar star', () => {
 		fetchStub.mockImplementation(async (url: unknown) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/favorites')) return envelope({ data: [] });
+			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
 			throw new Error(`unexpected wire call: ${path}`);
 		});
 		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });
@@ -428,6 +430,7 @@ describe('Shell scroll box', () => {
 		fetchStub.mockImplementation(async (url: unknown) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/favorites')) return envelope({ data: [] });
+			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
 			throw new Error(`unexpected wire call: ${path}`);
 		});
 		const { container } = render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });

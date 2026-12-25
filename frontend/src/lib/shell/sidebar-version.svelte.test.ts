@@ -37,7 +37,9 @@ describe('Sidebar version title', () => {
 		fetchStub.mockImplementation(async (url: unknown) =>
 			String(url).endsWith('/v1/api/instance/info')
 				? envelope({ data: { version: '0.1.0' } })
-				: envelope({ data: [] })
+				: String(url).endsWith('/v1/api/pages/inbox')
+					? envelope({ data: { unread: 0, entries: [] } })
+					: envelope({ data: [] })
 		);
 		const view = renderSidebar();
 

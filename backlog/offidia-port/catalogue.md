@@ -219,12 +219,12 @@ sections 1.1 to 1.11 unless noted.
 | Comments panel | comments.js:340-403 | Open and resolved tabs, go to location; count in the page menu. | none | done (D-035); unlike offidia, the threads of a deleted block or text are kept and shown, under *The text was deleted*, where they can still be answered | yes |
 | Authors | comments.js:4 | offidia comments are personal notes with no author (only imported ones carry `by`). | yes: author = member id, shown with name/avatar; mentions or notifications would need more | done (D-035): the author's name on every comment, only the author edits or deletes it; the avatar, mentions and notifications missing | yes (multi-user needs authors) |
 
-## 8. People and members (`people.js`, 332 lines)
+## 8. People and members (`people.js`, 292 lines)
 
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
 | People list | people.js:1-88 | `doc.people` of `{id, name, avatar, email, notion}` filled by imports; avatars or initials. | yes: replaced by the members table (note 3) | partial: members exist, `whoami` only | partly: the list itself comes from OIDC |
-| @-mention of a person | people.js:89-143 | `<span data-person>` chip showing the current name. | yes: member list API | missing [unlisted] | yes |
+| @-mention of a person | people.js:89-143 | `<span data-person>` chip showing the current name. | yes: member list API | done (D-036): in a comment and in a page's text, showing the member's current name; a member named in a comment finds it in their Inbox | yes |
 | Members dialog: rename | people.js:241-292 | Edit names of imported people (Notion withholds guests' names); shows each person's uses. | none | missing | n/a: names come from the identity provider at sign-in |
 | Merge people across documents | people.js:189-240 | Remaps person ids when importing another offidia document. | none | missing | partly: only for the offidia importer |
 
@@ -236,7 +236,7 @@ sections 1.1 to 1.11 unless noted.
 | Date mention | mention-date.js:1-107, 269-298 | `@today`, `@tomorrow`, `@2026-12-25`, natural phrases in four languages (day after tomorrow, Dec 25, tomorrow 15:00); stored as `<time data-date>`, shown relative (today, tomorrow). | none | missing [unlisted] | yes |
 | Date chip popover | mention-date.js:108-167 | Calendar, time, reminder choice, delete. | none | missing [unlisted] | yes |
 | Reminders | mention-date.js:164-268 | `data-remind` offsets (on the day 9 AM, 1/2 days or 1 week before, at time, N minutes/hours before); due ones raise an in-app banner, sidebar Inbox with dot markers, optional browser notifications; seen-state kept per browser. | yes: cross-page index of date chips; per-member seen state and recipient (whose reminder?) | missing [later: "reminders and the inbox"] | yes (needs the recipient decided) |
-| Reminder inbox | mention-date.js:212-268 | Due and upcoming lists, mark all as seen, go to the chip. | yes, as above | missing [later] | yes |
+| Reminder inbox | mention-date.js:212-268 | Due and upcoming lists, mark all as seen, go to the chip. | yes, as above | missing [later]: the Inbox stands (D-036), without reminders | yes |
 | Backlinks | backlinks.js (whole, 50), view-page-look.js:406-420 | Pages linking to this one, collapsed button with count / expanded / hidden per page. | cross-page: link index | missing [unlisted] | yes |
 | Date picker | ui-datetime.js (whole, 131) | Shared calendar popover (month navigation, today, clear) used by chips and database dates. | none | missing | yes |
 

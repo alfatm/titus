@@ -373,3 +373,7 @@ removed in the commit that fixes them.
 - backend/crates/pages/src/inbox.rs:202: a pick whose call is lost (the tab dies within the second after it) tells nobody, and the writer is not told who was not; the client's retry is not built here.
 - backend/crates/pages/src/inbox.rs:77: an entry of a block shows while the index holds the name anywhere in the block, so a second chip of the same member in that block, kept after the first is taken out, keeps it shown.
 - backend/crates/svc/src/inbox.rs:80: `tell` tells only the member picked; the index's read tells them again a few seconds later, so an open tab asks for its Inbox twice per pick.
+- frontend/src/lib/collab/LivePageView.svelte:426: a thread on a block the page holds but no row draws (`revealBlock` false) opens no popover, the block's row being absent, yet its entries are read.
+- frontend/src/lib/collab/LivePageView.svelte:426: a page that takes longer than the jump's 30 s to show drops the jump silently; the entry stays unread and the member lands on the page without its thread.
+- frontend/src/lib/shell/InboxButton.svelte:87: an entry with no thread (a page's text names the member) opens its block and is never read by that, and its words say "named you" with no word for where; both wait for the page's kind of entry.
+- frontend/src/lib/shell/InboxButton.svelte:87: a narrow sidebar closing at a row's press, a middle-button press, and the two-line excerpt have no browser test.

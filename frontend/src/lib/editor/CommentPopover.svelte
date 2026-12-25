@@ -6,7 +6,8 @@
 	words it was made on above its comments.
 
 	Opened at a thread's words (a click on them), it shows that thread alone, under the words, and leaves the focus
-	in the text: a click into its reply field takes it, and Escape from there gives the caret back to the words.
+	in the text: a click into its reply field takes it, and Escape from there gives the caret back to the words. Opened
+	at a thread from the Inbox, it shows it alone as well, at its words or its block, with its reply field focused.
 
 	Opened on selected words, it is one field for a new thread on them, under them, focused; made, it shows the thread
 	with its reply field focused. A refused send keeps the text, as every field's.
@@ -41,12 +42,14 @@
 		onclose
 	}: {
 		/** The block whose comments stand open and where; null: closed. `thread`: opened at that thread's words,
-		 * shown alone, under them, the focus left in the text. `text`: a new thread on selected words, the one field
-		 * sending through it, no thread listed. */
+		 * shown alone, under them, the focus left in the text — unless `focus`, which puts it in the thread's reply
+		 * field once it shows. `text`: a new thread on selected words, the one field sending through it, no thread
+		 * listed. */
 		target: {
 			blockId: string;
 			anchor: SdkAnchor;
 			thread?: string;
+			focus?: boolean;
 			text?: (body: string) => Promise<TextCommentResult>;
 		} | null;
 		/** The block's threads, the oldest first, resolved ones included; at the words, that one thread. */
@@ -111,6 +114,13 @@
 		if (newest === undefined) return;
 		focusNewThread = false;
 		void tick().then(() => boxes[newest.id]?.focusReply());
+	});
+
+	// Opened at a thread to answer it: it takes the focus as one's own comment on selected words does, below.
+	$effect.pre(() => {
+		const held = target;
+		if (held === null || held.focus !== true || held.thread === undefined) return;
+		focusThread = held.thread;
 	});
 
 	// One's own comment on selected words: once its thread shows here, its reply field has the focus.
