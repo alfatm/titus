@@ -407,7 +407,7 @@ export const TasksListInputSchema = z.object({
   mine: z.boolean(),
   /** Only those on this page and the pages under it; absent: every page. */
   page_id: UUIDSchema.nullish(),
-  /** How many to answer at most, 1 to 500. */
+  /** How many to answer at most, 1 to 5000. */
   limit: z.number().int(),
 })
 

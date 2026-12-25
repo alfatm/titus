@@ -22,10 +22,12 @@ export interface ResultRow {
 	title: SnippetPart[];
 	/** The ancestors' titles, root first, joined by ' / '; '' for a top-level page or one the tree lacks. */
 	path: string;
-	/** The first found block's snippet, or null when only the title matched. */
+	/** The first hit's snippet — a block's or a comment's —, or null when only the title matched. */
 	snippet: SnippetPart[] | null;
-	/** The first found block's id, or null. */
+	/** The first hit's block — for a comment, the one its thread stands on —, or null. */
 	blockId: string | null;
+	/** The first hit's thread when it is a comment (D-035): the row opens it; null for a block. */
+	threadId: string | null;
 	/** The hit's last edit as the search answered it; null for a Recent row, which has none. */
 	editedAt: string | null;
 	/** The page's creation, as the tree holds it. */
@@ -64,7 +66,8 @@ export function pathOf(tree: readonly Page[], id: string, untitled: string): str
 /** The rows of a search answer, in its order. */
 export function resultRows(answer: PageSearchResult, tree: readonly Page[], untitled: string): ResultRow[] {
 	return answer.pages.map((hit) => {
-		// offidia shows one block per row (search.js:228): the first found is the one with the most words.
+		// offidia shows one block per row (search.js:228): the first found is the one with the most words, a block or a
+		// comment.
 		const first = hit.blocks[0];
 		const title: SnippetPart[] =
 			hit.title_parts.length > 0 ? hit.title_parts : [{ text: untitled, hit: false }];
@@ -74,7 +77,8 @@ export function resultRows(answer: PageSearchResult, tree: readonly Page[], unti
 			title,
 			path: pathOf(tree, hit.page.id, untitled),
 			snippet: first ? first.snippet : null,
-			blockId: first ? first.block_id : null,
+			blockId: first?.block_id ?? null,
+			threadId: first?.thread_id ?? null,
 			editedAt: hit.edited_at,
 			createdAt: hit.page.created_at,
 			tags: hit.tags.slice(0, ROW_TAGS)
@@ -113,6 +117,7 @@ export function emptyQueryRows(
 		path: pathOf(tree, one.page.id, untitled),
 		snippet: null,
 		blockId: null,
+		threadId: null,
 		editedAt: null,
 		createdAt: one.page.created_at,
 		tags: (listedTags.get(one.page.id) ?? []).slice(0, ROW_TAGS)

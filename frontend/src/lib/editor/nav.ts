@@ -49,8 +49,8 @@ export interface EditorNav {
 		/** Whether a comment can be written now. */
 		writable(): boolean;
 		/** Open block `id`'s comments, ready to write when `writable`. Closed by a key, the caret or the block
-		 * selection goes back to `before`. */
-		open(id: string, before: Restore): void;
+		 * selection goes back to `before`, or the focus to `back` (the badge the keyboard opened them from). */
+		open(id: string, before: Restore, back?: HTMLElement): void;
 		/** Ask for a new thread on the selected words `target`, lit while it is written. Closed by a key, the words
 		 * are selected again. */
 		openText(target: SelectedText): void;

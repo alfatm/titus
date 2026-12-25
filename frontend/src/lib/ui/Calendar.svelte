@@ -2,7 +2,8 @@
 	A month's calendar to pick a day from (offidia's `.dc-grid`, D-044): a heading with the month and year between `‹`
 	and `›`, the weekdays, and six weeks of days, the week starting on Monday unless the language is English, where it
 	starts on Sunday. Today wears a ring, the chosen day is filled. From the keyboard the days are one stop: the arrows
-	walk days and weeks, Home and End go to the week's ends, PageUp and PageDown a month back and on, Enter or Space picks.
+	walk days and weeks, Home and End go to the week's ends, PageUp and PageDown a month back and on, with Shift a year,
+	Enter or Space picks.
 	A day is a stored date's `YYYY-MM-DD`; today is this browser's.
 -->
 <script lang="ts">
@@ -104,8 +105,9 @@
 			ArrowDown: () => plus(focus, 7),
 			Home: () => plus(focus, -weekday),
 			End: () => plus(focus, 6 - weekday),
-			PageUp: () => plus(focus, -1, true),
-			PageDown: () => plus(focus, 1, true)
+			// with Shift a year (the grid pattern's and offidia's), the day kept within the month as a month's step keeps it
+			PageUp: () => plus(focus, event.shiftKey ? -12 : -1, true),
+			PageDown: () => plus(focus, event.shiftKey ? 12 : 1, true)
 		};
 		const move = moves[event.key];
 		if (move !== undefined) {

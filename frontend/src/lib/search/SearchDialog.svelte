@@ -7,7 +7,8 @@
 	under *All pages* (offidia's two heads) — but only while the filter bar rests: with any control
 	moved the empty query shows the server's listing alone, since the window cannot filter Recent.
 	A hit naming a block asks for the jump to it (offidia's
-	`if (id !== S.pageId || !block) go(id)`), which the page's view carries out.
+	`if (id !== S.pageId || !block) go(id)`), which the page's view carries out. A hit in a comment (D-035) wears the
+	comments' glyph and opens its thread, as an Inbox entry does.
 
 	Tags (D-047, offidia's search.js:17-32): `#name`, `#"two words"` and `-#name` in the query are taken out of its words
 	and sent as the tags a page must wear or must not; a `#` with no name yet narrows nothing, and more than ten of a kind
@@ -17,7 +18,8 @@
 	A third scope, *In current page* — offered only while a page is open — searches the open
 	document's own blocks in the browser (offidia's in-page hits, search.js:174-179): every word
 	in one block, the block's snippet as the row, and the row asks for the jump to its block on
-	the page already open, with no navigation.
+	the page already open, with no navigation. The comments the page's view has loaded follow its blocks, as offidia's
+	`commentsOf` does; such a row opens its thread.
 
 	A modal from `@ui-sdk/svelte/dialog`, not the menu kit's popup: a modal makes everything outside it
 	inert, the kit's one popup included, and the results sit inside the dialog as in offidia. The rows
@@ -33,7 +35,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { createQuery, keepPreviousData } from '@tanstack/svelte-query';
-	import { FileText } from '@lucide/svelte';
+	import { FileText, MessageSquare } from '@lucide/svelte';
 	import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/svelte/dialog';
 	import { tick } from 'svelte';
 	import { api } from '#lib/api';
@@ -43,7 +45,9 @@
 	import TagPill from '#lib/editor/TagPill.svelte';
 	import { wornTags } from '#lib/editor/model/tag';
 	import { datesInWords } from '#lib/editor/date-text';
+	import { commentsOptions } from '#lib/collab/comments.svelte';
 	import { openDocument } from '#lib/collab/open-document.svelte';
+	import { requestThreadJump } from '#lib/collab/thread-jump.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
@@ -55,7 +59,7 @@
 	import PlacePicker from './PlacePicker.svelte';
 	import TagPicker from './TagPicker.svelte';
 	import { tagQuery, toggleTag } from './tag-query';
-	import { inPageHits } from './in-page';
+	import { inPageCommentHits, inPageHits } from './in-page';
 	import { emptyQueryRows, moreCount, resultRows, SEARCH_DEBOUNCE_MS, SEARCH_LIMIT, stepActive } from './search';
 	import type { ResultRow } from './search';
 
@@ -147,21 +151,40 @@
 	// hits, search.js:174-178): the rows of the third scope, each a block with its marked snippet.
 	const pageModel = $derived(filters.scope === 'page' ? openDocument.model : null);
 	const pageHits = $derived(pageModel === null ? [] : inPageHits(pageModel.blocks(), debounced));
+	// The open page's comments as its view loaded them: read from the cache, never asked for here.
+	const pageComments = createQuery(() => ({ ...commentsOptions(openDocument.id ?? ''), enabled: false }));
+	const commentHits = $derived(pageModel === null ? [] : inPageCommentHits(pageComments.data ?? [], debounced));
 	/** A piece of a block's text as a row shows it: each whole stored date in the reader's words (D-044). A page's title
 	 * holds no date, and stays as it is. */
 	const inWords = (text: string): string => datesInWords(text, new Date(), getLocale());
 	const inPageRows: ResultRow[] = $derived(
-		pageHits.slice(0, SEARCH_LIMIT).map((one) => ({
-			id: one.blockId,
-			icon: null, // a block of the open page, not a page: its row wears the `¶` mark
-			title: one.snippet,
-			path: '',
-			snippet: null,
-			blockId: one.blockId,
-			editedAt: null,
-			createdAt: '',
-			tags: []
-		}))
+		[
+			...pageHits.map((one) => ({
+				id: one.blockId,
+				icon: null, // a block of the open page, not a page: its row wears the `¶` mark
+				title: one.snippet,
+				path: '',
+				snippet: null,
+				blockId: one.blockId,
+				threadId: null,
+				editedAt: null,
+				createdAt: '',
+				tags: []
+			})),
+			// A comment of the open page: its row wears the comments' glyph.
+			...commentHits.map((one) => ({
+				id: one.commentId,
+				icon: null,
+				title: one.snippet,
+				path: '',
+				snippet: null,
+				blockId: null,
+				threadId: one.threadId,
+				editedAt: null,
+				createdAt: '',
+				tags: []
+			}))
+		].slice(0, SEARCH_LIMIT)
 	);
 	const rows: ResultRow[] = $derived(
 		pageModel !== null
@@ -284,7 +307,15 @@
 		if (filters.scope === 'page') {
 			const pageId = openDocument.id;
 			const blockId = row.blockId;
-			if (pageId !== null && blockId !== null) requestBlockJump(pageId, blockId);
+			if (pageId !== null && row.threadId !== null) requestThreadJump(pageId, row.threadId);
+			else if (pageId !== null && blockId !== null) requestBlockJump(pageId, blockId);
+			return;
+		}
+		// A comment opens its thread wherever it stands now, as an Inbox entry does; its page is gone to as a plain
+		// row's is, and the page already open takes the jump where it stands.
+		if (row.threadId !== null) {
+			requestThreadJump(row.id, row.threadId);
+			void goto(`/p/${row.id}`);
 			return;
 		}
 		if (row.blockId !== null) requestBlockJump(row.id, row.blockId);
@@ -451,7 +482,7 @@
 					onmousemove={() => (active = i)}
 					onclick={() => choose(i)}
 				>
-					<span class="ri">{#if pageModel !== null}¶{:else if drawableIcon(row.icon) !== null}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
+					<span class="ri">{#if pageModel !== null && row.threadId !== null}<MessageSquare size={16} />{:else if pageModel !== null}¶{:else if drawableIcon(row.icon) !== null}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
 					<div class="rb">
 						{#each row.title as part, j (j)}
 							{@const text = pageModel !== null ? inWords(part.text) : part.text}
@@ -460,7 +491,7 @@
 						{#if row.path}<small class="rp">{row.path}</small>{/if}
 						{#if row.snippet}
 							<small class="rs">
-								{#each row.snippet as part, j (j)}
+								{#if row.threadId !== null}<span class="rc" title={m.search_comment()}><MessageSquare size={12} /></span>{/if}{#each row.snippet as part, j (j)}
 									{#if part.hit}<mark>{inWords(part.text)}</mark>{:else}{inWords(part.text)}{/if}
 								{/each}
 							</small>
@@ -503,6 +534,13 @@
 		flex-wrap: wrap;
 		gap: 3px;
 		margin-top: 3px;
+	}
+
+	/* A comment's snippet opens with the comments' glyph, on the line of its words (offidia writes 💬 there). */
+	.rc {
+		display: inline-flex;
+		vertical-align: -2px;
+		margin-right: 4px;
 	}
 
 	/* The direction button wears the bar's own control (popups.css:464 — the same height, border

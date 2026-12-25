@@ -53,3 +53,19 @@ fn words_split_dedupe_and_refuse_long_queries() -> erris::Result<()> {
 fn like_escape_makes_wildcards_literal() {
     assert_eq!(query::like_escape(r"100%_a\b"), r"100\%\_a\\b");
 }
+
+/// A comment's text as a hit shows it: each mention of a member named becomes `@` and the name, every time it stands;
+/// a mention of a member not named, and text merely like a mention, stay as written.
+///
+/// Mutation this catches: only the first mention replaced; a mention of an unknown member dropped or blanked; the `@`
+/// left out of the name.
+#[test]
+fn a_comment_shows_its_mentions_by_name() -> erris::Result<()> {
+    let ann = model::id::UserId::generate();
+    let ghost = model::id::UserId::generate();
+    let names = std::collections::HashMap::from([(ann, "Ann".to_owned())]);
+    let body = format!("@[{ann}] and @[{ghost}] and @[{ann}] and @[nobody]");
+    let shown = query::with_names(&body, &names);
+    be::eq!(shown, format!("@Ann and @[{ghost}] and @Ann and @[nobody]"), "each known mention by name")?;
+    Ok(())
+}

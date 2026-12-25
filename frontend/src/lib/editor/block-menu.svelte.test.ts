@@ -11,6 +11,7 @@ import { isRow, isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import type { ActionCtx } from './block-actions';
 import { actionRows, blockMenuEntries, currentKind, turnRows } from './block-menu';
+import { setTexBlockOpener } from './math-chip';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
 import type { Restore } from './model/undo';
@@ -133,6 +134,23 @@ describe('the menu', () => {
 		expect(model.block(b)).toMatchObject({ type: 'p', html: '\\pi r^2' });
 		undo.undo();
 		expect(model.block(b)).toMatchObject({ type: 'equation', text: '\\pi r^2' });
+	});
+
+	it('over one equation block Edit equation stands before Turn into and opens its editor; over text, none', async () => {
+		// Mutation caught: the row missing (offidia's registered extra); shown over another type or over a selection of two;
+		// its action opening nothing, or another block's editor.
+		const { ctx, model, ids } = page();
+		const [eq] = model.insert({ after: ids[3] }, [{ type: 'equation', indent: 0, text: 'x^2' }]);
+		const opened: string[] = [];
+		const stop = setTexBlockOpener(eq, () => opened.push(eq) > 0);
+		const entries = blockMenuEntries(ctx, [eq], 'P', null);
+		const names = shown(entries);
+		expect(names.indexOf('Edit the equation')).toBe(names.indexOf('Turn into') - 1);
+		rowOf(entries, 'Edit the equation').action?.();
+		await expect.poll(() => opened).toEqual([eq]);
+		expect(shown(blockMenuEntries(ctx, [ids[0]], 'P', null))).not.toContain('Edit the equation');
+		expect(shown(blockMenuEntries(ctx, [eq, ids[0]], 'P', null))).not.toContain('Edit the equation');
+		stop();
 	});
 
 	it('the rows run their plans: Delete takes the subtree in one undo step, Red paints, Heading 1 turns', () => {

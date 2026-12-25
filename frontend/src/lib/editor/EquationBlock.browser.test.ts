@@ -152,6 +152,23 @@ describe('the editor of an equation block', () => {
 		expect(h.model.block(a)?.text).toBe('x');
 	});
 
+	it('redraws as its TeX is typed, storing nothing until the save, and Escape draws it as stored again', async () => {
+		// Mutation caught: the block keeping its stored drawing while its editor is open; the typed TeX stored before the
+		// save; the draft left drawn after Escape.
+		const user = userEvent.setup();
+		const h = await page([{ type: 'equation', indent: 0, text: 'x' }]);
+		const [a] = h.ids;
+		const tex = (): string => eqOf(h.container, a).querySelector('.tex')?.textContent ?? '';
+		await user.click(eqOf(h.container, a));
+		await expect.poll(() => popover() !== null).toBe(true);
+		await user.keyboard('{Control>}a{/Control}y^2');
+		await expect.poll(tex).toBe('y^2');
+		expect(h.model.block(a)?.text).toBe('x');
+		await user.keyboard('{Escape}');
+		await expect.poll(tex).toBe('x');
+		expect(h.model.block(a)?.text).toBe('x');
+	});
+
 	it('Backspace after it selects it, and Enter over the selected block opens its editor', async () => {
 		// Mutation caught: the block deleted by the first Backspace (not one that selects first); Enter over the
 		// selection putting a caret nowhere instead of opening the editor.
