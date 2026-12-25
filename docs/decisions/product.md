@@ -684,6 +684,21 @@ server and loads none of them to draw a list.
 | Refused | a block that is gone or no to-do, a page in the trash, a locked page (D-039): the list is no place to notice a lock from |
 | Already so | answered, nothing written |
 
+The member meets the list on the Tasks page:
+
+| What | Behaviour |
+|---|---|
+| Where | *Tasks* in the sidebar under *Library*, at `/tasks`; the topbar says *Tasks* |
+| Shown | *Mine* or *All* (this browser remembers; *All* at first), and *Open* or *Done* |
+| Open ones | under Overdue, Today, Next 7 days, Later, No date, cut by this browser's day and moving when it changes; an empty section left out. Ticked ones: one list |
+| A row | a tick box, the text, its day in words (danger colour once gone by, as a date in the page), the people it names, the page's icon and title; the day is said once, beside the text and not in it, every other date of the text in words |
+| Opening a row | the page at the block; with a modifier or the middle button, in a new tab |
+| A tick | at once; the row stays where it stands, struck, until the list is asked again, so a wrong click is taken back in place; a refusal puts it back and says why |
+| More than are shown | *Show more*, 100 more at a time up to the 500 a list answers; how many there are in all |
+| Nothing | a sentence saying how a task is made |
+| Fresh | asked again when the tab is looked at, and every 30 s while it is visible |
+| Keys | the arrows, Home and End walk the rows, Space ticks, Enter opens |
+
 **Why:** the to-do in the text is already the task: its text, its date, its people and its tick travel through copy,
 move, undo, restore and two members editing at once with nothing to keep in step. The search index (D-018) already reads
 every page's text behind the edits, so it keeps each to-do's tick and first date, and one read of it answers a list. A
@@ -695,4 +710,6 @@ case, not a language's alphabet; ticking from the list loads the page into the s
 **Rejected:** a table of tasks written beside the pages (two stores to keep in step through every edit, undo and restore,
 and a second truth for the tick); reading every page's document for each list (a load per page per request); a tick
 written into the index alone (the page would not hold it, and the next read of the page would take it back); letting the
-list tick a locked page (the lock is against accidents, and a list click is the easiest one).
+list tick a locked page (the lock is against accidents, and a list click is the easiest one); a ticked row leaving the
+list at once, as offidia's does (a wrong click would send the to-do out of sight); offidia's grouping by page (a day
+answers "what now", and the page stands on every row).

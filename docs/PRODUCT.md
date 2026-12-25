@@ -36,6 +36,7 @@ Where two of them disagree, the earlier one wins.
 | export of a page, with its sub-pages and files if asked, to Markdown, HTML or PDF (print), from the page or from the tree | |
 | the sidebar: Favorites (each member's own), Recent (each member's own), the Library; a page always open for editing (D-015) | |
 | an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036) | |
+| *Tasks* in the sidebar: every to-do of the workspace in one list, whose it is and by when, ticked from there (D-046) | |
 | a page's look: its font, small text, full width and cover, and a lock against accidental edits (D-039) | |
 | English and Russian | the other languages of offidia |
 

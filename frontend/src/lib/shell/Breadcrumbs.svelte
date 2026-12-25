@@ -9,7 +9,7 @@
 	last two; the `…` opens the menu kit's menu listing the hidden pages, root-most first, each going to its
 	page. The tree query is read here itself — the cache the sidebar's tree fills serves it too — so
 	nothing shows while no page is open, until the query has answered, or when the open page is not in
-	the tree: no flicker of a lone title.
+	the tree: no flicker of a lone title. The Tasks page (D-046) is one crumb, *Tasks*.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
@@ -22,6 +22,7 @@
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import type { MenuEntry } from '#lib/ui/menu';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import { tasksView } from '#lib/tasks/tasks.svelte';
 	import { crumbTrail, foldTrail } from './breadcrumbs';
 	import type { TreePage } from './page-tree';
 
@@ -61,7 +62,11 @@
 	}
 </script>
 
-{#if folded !== null}
+{#if tasksView.shown}
+	<nav class="crumbs" aria-label={m.shell_breadcrumbs()}>
+		<span class="crumb"><span class="tt" aria-current="page">{m.tasks_title()}</span></span>
+	</nav>
+{:else if folded !== null}
 	<nav class="crumbs" aria-label={m.shell_breadcrumbs()}>
 		{#each folded.head as page, index (page.id)}
 			{@const last = folded.hidden.length === 0 && index === folded.head.length - 1}
