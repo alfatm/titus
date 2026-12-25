@@ -65,6 +65,9 @@ mod recent_db_tests;
 mod session;
 #[cfg(test)]
 mod session_db_tests;
+mod tasks;
+#[cfg(test)]
+mod tasks_db_tests;
 
 use axum::Router;
 use axum::extract::{Request, State as StateExtractor};
@@ -85,6 +88,7 @@ use generated_api::generated::{
     pages_service_router,
     recent_service_router,
     session_service_router,
+    tasks_service_router,
 };
 use sqlx::PgPool;
 use std::sync::Arc;
@@ -138,6 +142,7 @@ pub fn router(state: State) -> Router {
         .merge(favorites_service_router(favorites::Favorites::new(state.pool.clone())))
         .merge(comments_service_router(comments::Comments::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(inbox_service_router(inbox::Inbox::new(state.pool.clone(), Arc::clone(&state.rooms))))
+        .merge(tasks_service_router(tasks::Tasks::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(session_service_router(session::Session))
         .merge(asset_service_router(assets::AssetsApi::new(
             state.pool.clone(),

@@ -1,0 +1,93 @@
+"""
+The tasks of the workspace (D-046): the to-dos of every page, read from the search index, and ticked as an edit of
+their page. A task is a to-do block with some text on a page outside the trash; its day is the first date in its text,
+and it is the task of the members its text names. Nothing is stored beside the pages.
+"""
+type TasksService @service @version(n: 1) @auth(require: session) {
+    "The open or the ticked tasks, as the search index last read the pages, a few seconds behind the typing. Open ones by day, the earliest first, a day before the same day's hours, those with no day last; ticked ones the latest edited page first; then by page title and place in the page. A `pageId` that names no page: `not_found`; a `limit` outside 1 to 500: `limit_out_of_range`."
+    list(input: TasksListInput!): TaskList!
+        @query
+        @rpc(path: "/api/tasks")
+        @throws(codes: ["not_found", "limit_out_of_range"])
+
+    "Tick a to-do or untick it, as one edit of its page by the caller, which the page's history, undo and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`."
+    setDone(input: TaskDoneSetInput!): TaskDone!
+        @mutation
+        @rpc(path: "/api/tasks/done/set")
+        @throws(codes: ["not_found", "page_trashed", "page_locked"])
+}
+
+"Which tasks to list."
+input TasksListInput {
+    "The ticked ones; false: the open ones."
+    done: Boolean!
+
+    "Only those whose text names the caller."
+    mine: Boolean!
+
+    "Only those on this page and the pages under it; absent: every page."
+    pageId: UUID
+
+    "How many to answer at most, 1 to 500."
+    limit: Int!
+}
+
+"""The tasks asked for."""
+type TaskList {
+    "How many there are in all; more than `tasks` holds when the limit cut the list."
+    total: Int!
+
+    "The tasks, in the list's order, at most `limit` of them."
+    tasks: [Task!]!
+}
+
+"""One to-do."""
+type Task {
+    "The page the to-do is on."
+    pageId: UUID!
+
+    "The page's title, as the tree shows it."
+    pageTitle: String!
+
+    "The page's icon; absent: none."
+    pageIcon: String
+
+    "The to-do's block, by its id in the page."
+    blockId: String!
+
+    "The start of its text, at most 300 characters; dates in it stand as the text holds them."
+    text: String!
+
+    "Whether it is ticked."
+    done: Boolean!
+
+    "Its day: the first date in its text, as the text holds it, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, a wall clock's words; absent: none."
+    due: String
+
+    "The members its text names, each once, by name."
+    people: [CommentAuthor!]!
+}
+
+"Which to-do to tick."
+input TaskDoneSetInput {
+    "The page the to-do is on."
+    pageId: UUID!
+
+    "The to-do's block, by its id in the page."
+    blockId: String!
+
+    "Ticked; false: not ticked."
+    done: Boolean!
+}
+
+"""The to-do as it now reads."""
+type TaskDone {
+    "The page the to-do is on."
+    pageId: UUID!
+
+    "The to-do's block."
+    blockId: String!
+
+    "Whether it is ticked."
+    done: Boolean!
+}

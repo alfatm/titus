@@ -151,3 +151,6 @@ removed in the commit that fixes them.
 - backend/crates/server/src/reminders.rs:61: a failed round (a warning, the next tick tries again) is not covered by a test: nothing in the suite makes `remind_due` fail.
 - backend/crates/search/src/index.rs:172: a reminder new to the page is measured against the page's last edit, not the edit that brought it: a reminder the index had not read yet when the server stopped, whose page is edited after the restart more than two minutes past its moment before the index reads it, is never told.
 - backend/crates/model/src/inline.rs:115: `data-at` is checked against the date only within the span of time zones (UTC−12 to UTC+14), not against the setter's zone: a peer may move a reminder by up to a day and still have it told.
+- backend/crates/svc/src/tasks.rs:103: the trash is read before the room writes, outside its lock, as a header's is: a page sent to the trash between the two takes the tick.
+- backend/crates/svc/src/tasks.rs:130: a tick put into the index may be overwritten by an indexer's read of the page made just before the tick was stored; the list then shows the old tick until the indexer reads the page again (the mark stays behind the head, so it does).
+- backend/crates/svc/src/tasks.rs:130: the warning when the index is not told of a tick is not covered by a test: nothing in the suite makes that update fail.

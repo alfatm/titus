@@ -18,6 +18,8 @@
 //!   ([`Rooms::append`]);
 //! - a comment on selected text takes the same edit lock and store path: its mark is computed under the lock, and
 //!   its thread rides to the journal with the edit ([`Rooms::comment_text`]);
+//! - a to-do ticked from the list of tasks takes the same edit lock and store path: whether its block stands, is a
+//!   to-do and its page is unlocked is read from the document under the lock ([`Rooms::set_checked`]);
 //! - an update this room cannot apply cleanly (it errors, or leaves the document waiting for updates the journal
 //!   does not hold) was never stored, and an append that fails leaves storage unknown: both close the room for
 //!   everyone ([`Room::close`]), so the next join reloads the page from the journal — the one thing still trusted;
@@ -56,6 +58,7 @@
 //! session ever entered), so no append of a closed room is in flight when its successor loads.
 
 use crate::append::Append;
+use crate::check::Check;
 use crate::header::Header;
 use crate::mark::{Marked, TextComment};
 use erris::tracked::TrackedResult;
@@ -199,6 +202,20 @@ pub enum Commented {
     TooLarge { limit: usize },
 }
 
+/// How [`Rooms::set_checked`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum Checked {
+    /// The tick was stored as one edit and sent to everyone on the page.
+    Written,
+    /// The to-do already read so: nothing stored, nobody told.
+    Unchanged,
+    /// No block under that id, a deleted one, or one that is no to-do: nothing stored, nobody told.
+    Gone,
+    /// The page is locked (D-039): nothing stored, nobody told.
+    Locked,
+}
+
 /// How opening a room went wrong, for a [`Rooms::join`] that fails; it rides inside the returned report.
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -328,6 +345,23 @@ impl<J: Journal> Rooms<J> {
             // The bytes are a client's, so the client's limit refused them: nothing stored, the room goes on.
             Err(Refusal::TooLarge { limit }) => TrackedResult::Ok(Appended::TooLarge { limit }),
             Err(refusal) => TrackedResult::Err(erris::report!("page {page}: the header was refused: {refusal}")),
+        }
+    }
+
+    /// Ticks the to-do `block` of `page`, or unticks it, as one edit authored by `user`, exactly as
+    /// [`Rooms::set_header`] writes a header: the page's room — loaded for this when nobody has the page open —
+    /// reads, under its edit lock and from the document it holds at that instant, whether the block stands and is a
+    /// to-do and whether the page is locked, stores the edit through [`Journal::append`] and sends it to everyone on
+    /// the page. The client's limit on one edit applies. A failure to store closes the room, as for an edit.
+    pub async fn set_checked(&self, page: PageId, user: UserId, block: String, done: bool) -> erris::Result<Checked> {
+        let session = self.join(page, user).await?;
+        let checked = session.set_checked(block, done).await;
+        drop(session);
+        match checked {
+            Ok(outcome) => TrackedResult::Ok(outcome),
+            // Storage unknown: as for an edit, the room closed and the report names why.
+            Err(Refusal::NotStored(report)) => TrackedResult::Err(report),
+            Err(refusal) => TrackedResult::Err(erris::report!("page {page}: the tick was refused: {refusal}")),
         }
     }
 
@@ -923,8 +957,67 @@ impl<J: Journal> Room<J> {
         }
     }
 
-    /// Apply, store, tell — the one path every edit rides, a client's, a restore, a server's write and a comment's
-    /// mark, under the edit lock its caller holds: the difference is only what the edit is filed as.
+    /// The whole life of one tick, in its own task, as [`Room::store_write`] runs a write: the block, its type and the
+    /// page's lock are read from the document under the same edit lock, and the edit rides the one store path under
+    /// the client's limit. A block that is gone, a page that is locked, a tick already standing and an edit that
+    /// cannot be computed store nothing, tell nobody, and leave the document untouched and the room open.
+    async fn store_check(
+        self: Arc<Self>,
+        conn: ConnId,
+        user: UserId,
+        mine: Arc<AtomicBool>,
+        block: String,
+        done: bool,
+    ) -> Result<Checked, Refusal> {
+        let _edit = self.edit_lock.lock().await;
+        // Enough may have happened while the lock was waited for: this session closed, or the room with it.
+        let live = self.live(&mine);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
+        // The page as the room holds it at this instant — the very document the tick's edit will apply to.
+        let current = {
+            let doc = self.doc.lock();
+            let txn = doc.transact();
+            txn.encode_state_as_update_v1(&StateVector::default())
+        };
+        let checked = crate::check::check_update(&current, &block, done);
+        match checked {
+            TrackedResult::Err(report) => {
+                unfinished.armed = false;
+                tracing::error!(page = %self.page, error = %report, "a tick could not be computed; nothing was stored");
+                Err(Refusal::Malformed)
+            }
+            TrackedResult::Ok(Check::Unchanged) => {
+                unfinished.armed = false;
+                Ok(Checked::Unchanged)
+            }
+            TrackedResult::Ok(Check::Gone) => {
+                unfinished.armed = false;
+                Ok(Checked::Gone)
+            }
+            TrackedResult::Ok(Check::Locked) => {
+                unfinished.armed = false;
+                Ok(Checked::Locked)
+            }
+            TrackedResult::Ok(Check::Edit(update)) => {
+                // The client's limit, as for every write the server makes for a member; bound to a local, as the
+                // crate's rule.
+                let limit = self.limits.max_update_bytes;
+                let past = update.len() > limit;
+                if past {
+                    unfinished.armed = false;
+                    return Err(Refusal::TooLarge { limit });
+                }
+                self.apply_and_store(conn, user, update, Filed::default(), &mut unfinished).await?;
+                Ok(Checked::Written)
+            }
+        }
+    }
+
+    /// Apply, store, tell — the one path every edit rides, a client's, a restore, a server's write, a comment's
+    /// mark and a tick, under the edit lock its caller holds: the difference is only what the edit is filed as.
     async fn apply_and_store(
         &self,
         conn: ConnId,
@@ -1600,6 +1693,30 @@ impl<J: Journal> Session<J> {
         let task = tokio::spawn(async move {
             let _inflight = inflight;
             task_room.store_write(conn, user, mine, write).await
+        });
+        let done = task.await;
+        match done {
+            Ok(answer) => answer,
+            // The task died mid-write and closed the room on its way, under the edit lock; or the runtime is
+            // going down and it never ran. Either way there is no answer to give but that nothing is known.
+            Err(_) => Err(Refusal::Closed),
+        }
+    }
+
+    /// Runs a tick in a task of its own, as [`Session::write`] runs a write: dropping this future stops none of it.
+    async fn set_checked(&self, block: String, done: bool) -> Result<Checked, Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let inflight = EditGuard::new(Arc::clone(&self.room));
+        let task_room = Arc::clone(&self.room);
+        let mine = Arc::clone(&self.closed);
+        let conn = self.conn;
+        let user = self.user;
+        let task = tokio::spawn(async move {
+            let _inflight = inflight;
+            task_room.store_check(conn, user, mine, block, done).await
         });
         let done = task.await;
         match done {

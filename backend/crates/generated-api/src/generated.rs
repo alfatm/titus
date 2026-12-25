@@ -602,3 +602,41 @@ async fn session_service_whoami<S: SessionServiceService>(::axum::extract::State
     let result = service.whoami(&ctx).await;
     Ok(Rt::respond(result))
 }
+
+/// The tasks of the workspace (D-046): the to-dos of every page, read from the search index, and ticked as an edit of
+/// their page. A task is a to-do block with some text on a page outside the trash; its day is the first date in its text,
+/// and it is the task of the members its text names. Nothing is stored beside the pages.
+#[::async_trait::async_trait]
+pub trait TasksServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// The open or the ticked tasks, as the search index last read the pages, a few seconds behind the typing. Open ones by day, the earliest first, a day before the same day's hours, those with no day last; ticked ones the latest edited page first; then by page title and place in the page. A `pageId` that names no page: `not_found`; a `limit` outside 1 to 500: `limit_out_of_range`.
+    async fn list(&self, ctx: &Self::Ctx, input: TasksListInput) -> Result<::treat::ApiResponse<TaskList>, ::treat::ApiError<TasksServiceListCodes>>;
+
+    /// Tick a to-do or untick it, as one edit of its page by the caller, which the page's history, undo and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`.
+    async fn set_done(&self, ctx: &Self::Ctx, input: TaskDoneSetInput) -> Result<::treat::ApiResponse<TaskDone>, ::treat::ApiError<TasksServiceSetDoneCodes>>;
+}
+
+/// Axum router for the `TasksService` service.
+pub fn tasks_service_router<S: TasksServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/tasks", ::axum::routing::post(tasks_service_list::<S>))
+        .route("/v1/api/tasks/done/set", ::axum::routing::post(tasks_service_set_done::<S>))
+        .with_state(service)
+}
+
+async fn tasks_service_list<S: TasksServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.list(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn tasks_service_set_done<S: TasksServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_done(&ctx, input).await;
+    Ok(Rt::respond(result))
+}

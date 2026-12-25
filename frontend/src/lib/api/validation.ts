@@ -31,7 +31,7 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_locked', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -379,6 +379,28 @@ export const RecentListInputSchema = z.object({
   limit: z.number().int().nullish(),
 })
 
+/** Which to-do to tick. */
+export const TaskDoneSetInputSchema = z.object({
+  /** The page the to-do is on. */
+  page_id: UUIDSchema,
+  /** The to-do's block, by its id in the page. */
+  block_id: z.string(),
+  /** Ticked; false: not ticked. */
+  done: z.boolean(),
+})
+
+/** Which tasks to list. */
+export const TasksListInputSchema = z.object({
+  /** The ticked ones; false: the open ones. */
+  done: z.boolean(),
+  /** Only those whose text names the caller. */
+  mine: z.boolean(),
+  /** Only those on this page and the pages under it; absent: every page. */
+  page_id: UUIDSchema.nullish(),
+  /** How many to answer at most, 1 to 500. */
+  limit: z.number().int(),
+})
+
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/assets/asset/create': AssetCreateInputSchema,
@@ -411,6 +433,8 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/header/set': PageHeaderSetInputSchema,
   '/v1/api/pages/page/place/set': PageSetPlaceInputSchema,
   '/v1/api/pages/recent': RecentListInputSchema,
+  '/v1/api/tasks': TasksListInputSchema,
+  '/v1/api/tasks/done/set': TaskDoneSetInputSchema,
 }
 
 /**
