@@ -20,11 +20,12 @@ export type BlockType =
 	| 'file'
 	| 'page'
 	| 'table'
-	| 'toc';
+	| 'toc'
+	| 'breadcrumb';
 
 /** Every value of `BlockType`, to check a type read from a peer's data. */
 export const BLOCK_TYPES: ReadonlySet<string> = new Set<BlockType>([
-	'p', 'h1', 'h2', 'h3', 'bullet', 'number', 'todo', 'toggle', 'quote', 'callout', 'code', 'divider', 'image', 'file', 'page', 'table', 'toc'
+	'p', 'h1', 'h2', 'h3', 'bullet', 'number', 'todo', 'toggle', 'quote', 'callout', 'code', 'divider', 'image', 'file', 'page', 'table', 'toc', 'breadcrumb'
 ]);
 
 /** Types whose text is inline HTML (offidia's TEXT_TYPES, core-model.js:2). */
@@ -46,7 +47,7 @@ export const CAPTIONED: ReadonlySet<BlockType> = new Set(['image', 'file']);
 
 /** Types that Backspace at the start of the block after, or Delete at the end of the block before, selects instead of
  * deleting (offidia's registered kinds, edit-keys.js:209-213, 234): a second key deletes them. */
-export const SELECTED_FIRST: ReadonlySet<BlockType> = new Set(['table', 'toc']);
+export const SELECTED_FIRST: ReadonlySet<BlockType> = new Set(['table', 'toc', 'breadcrumb']);
 
 /** The colour names of offidia's core-sanitize.js:4. `x` is a text colour, `x_bg` a background one. */
 export const COLOR_NAMES: readonly string[] = [

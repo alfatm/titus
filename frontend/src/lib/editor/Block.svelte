@@ -63,6 +63,9 @@
 
 	A `toc` block is `TocBlock.svelte`: the page's headings as links, following every change to them.
 
+	A `breadcrumb` block is `BreadcrumbBlock.svelte`: the page's path, its ancestors as links from the tree's
+	answer, re-read with each fresh answer as the page row is, and the page itself named by its own document.
+
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
 	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
@@ -99,6 +102,7 @@
 	import { closeMentionIn } from './mention';
 	import { pasteBlockMention } from './block-mention';
 	import BlockRefs from './BlockRefs.svelte';
+	import BreadcrumbBlock from './BreadcrumbBlock.svelte';
 	import CommentBadge from './CommentBadge.svelte';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
@@ -232,6 +236,11 @@
 	const pages = $derived.by(() => {
 		void pagesTick;
 		return nav.ops?.pages();
+	});
+	/** The open page's path from the same answer, re-read with it; a breadcrumb draws it. */
+	const trail = $derived.by(() => {
+		void pagesTick;
+		return nav.ops?.trail?.(nav.pageId);
 	});
 
 	const isCode = $derived(view.type === 'code');
@@ -739,6 +748,8 @@
 		<div class="body"><PageLinkBlock pageId={view.page} {pages} /></div>
 	{:else if view.type === 'toc'}
 		<div class="body"><TocBlock {model} {undo} {readonly} /></div>
+	{:else if view.type === 'breadcrumb'}
+		<div class="body"><BreadcrumbBlock {model} pageId={nav.pageId} {trail} /></div>
 	{:else}
 		{@render text()}
 	{/if}

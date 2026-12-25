@@ -25,15 +25,31 @@ pub struct BlockText {
 
 /// The block types the editor knows — `BLOCK_TYPES` of `schema.ts`. A type outside these reads as a
 /// paragraph, as the editor's `isRich` reads it.
-const KNOWN_TYPES: [&str; 17] = [
-    "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "image",
-    "file", "page", "table", "toc",
+const KNOWN_TYPES: [&str; 18] = [
+    "p",
+    "h1",
+    "h2",
+    "h3",
+    "bullet",
+    "number",
+    "todo",
+    "toggle",
+    "quote",
+    "callout",
+    "code",
+    "divider",
+    "image",
+    "file",
+    "page",
+    "table",
+    "toc",
+    "breadcrumb",
 ];
 
 /// The types whose kept `html` shows text to a reader: the rich types of `TEXT_TYPES` and `code`, whose
 /// tagless HTML with `<br>` is text too, and `image`, whose kept `html` is its caption (D-026). `divider`,
-/// `page` and `toc` keep an `html` out of sight (D-011), and `file` shows its `name` before the caption its
-/// own `html` holds.
+/// `page`, `toc` and `breadcrumb` keep an `html` out of sight (D-011), and `file` shows its `name` before the
+/// caption its own `html` holds.
 pub(crate) const TEXT_TYPES: [&str; 12] =
     ["p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "image"];
 

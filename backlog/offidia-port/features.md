@@ -77,7 +77,7 @@ panel reads it back as versions (D-019).
 | image (v1) | block-image.js, block-image-tools.js, drop-files.js | 119+179+50 | done: upload, align, download, replace, caption, drop from the desktop, paste, resize, full screen | yes: upload, S3 assets, serving |
 | file (v1) | block-media.js (file part) | ~100 | done: upload, card, download, replace, caption, drop from the desktop, paste | yes: upload and download |
 | simple table (v1) | block-table.js, block-table-sel.js | 433+270 | done — the block, typing and inline marks in its cells, keys, handles and menus with colours, header toggles, column widths, the `+` bars, cell ranges with their keys, menu and clipboard (D-031); export follows | no (needs a mergeable text per cell) |
-| toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | missing | no |
+| toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | done: both read what they show when drawn, the headings from the page, the path from the tree (D-038) | no |
 | bookmark, video, audio, PDF, embed, Mermaid, equations, synced, button, columns, database | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
 
 ## 2. Inline formatting (feature level; the keys are in the editor-keys inventory)
@@ -100,8 +100,8 @@ editor-keys inventory.
 | menu | offidia file(s) | lines | what it holds in offidia | Titus status | server? |
 |---|---|---|---|---|---|
 | menu kit (keyboard nav, sections, submenus, filter, placement), popover, dialog, custom select and date inputs | ui-menu.js, ui-dialog.js, ui-select.js, ui-datetime.js | 150+78+71+131 | — | partial: the menu (sections, a submenu in place, placement, keys, a keyboard mode that leaves the caret in the editor, a refill in place, No results); a popover and modal dialogs come with the lanes that need them (the emoji picker and page icon; the trash, Library, search and history panels); custom select and date inputs missing | no |
-| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the `/` trigger, the block items with hints and keywords, the filter, convert-or-insert, colour rows | partial: Basic blocks, toggle headings, colours, the media rows (Image and File done — each opens the picker at once) and the page rows (Sub-page and Link to page done), ranked filtering, keys, the block actions; templates missing | sub-page: no |
-| gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done but the drop onto a sidebar page | no |
+| slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the `/` trigger, the block items with hints and keywords, the filter, convert-or-insert, colour rows | partial: Basic blocks, toggle headings, the table, the table of contents and the breadcrumb, colours, the media rows (Image and File done — each opens the picker at once) and the page rows (Sub-page and Link to page done), ranked filtering, keys, the block actions; templates missing | sub-page: no |
+| gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done, the drop onto a sidebar page among it | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Comment (where comments can be written, D-035), Copy link to block, Move to, Turn into page, Turn into, and the picture's, the file's and the code's rows | Move to and Turn into page: yes (they write into another page's document) |
 | format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | partial: Turn into ▾, B, I, U, S, code, highlight, link, comment (D-035) and colour ▾ done (FormatBar.svelte, format-bar.svelte.ts, inline-color.ts, link.ts, LinkCard.svelte); math missing | no |
 | code language menu; callout emoji | ui-page-menu.js (first part) | ~40 | language list; emoji picker | done: the code language menu, and the emoji picker on the callout's icon | no |
@@ -113,7 +113,7 @@ shown.
 |---|---|---|
 | Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | done (Sub-page and Page link are the *Pages* section) |
 | Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | Image and File done (slash rows, the picker, upload; paste); the rest → catalogue |
-| Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3 (Table and TOC are v1-sized; the rest → catalogue) |
+| Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3, Table, Table of contents and Breadcrumb done; the rest → catalogue |
 | Databases | Table / Board / List / Gallery / Calendar / Timeline / Chart / Form view · Full-page database · CSV import · Linked view | later → catalogue |
 
 ## 4. Page header bar and page chrome
@@ -216,7 +216,7 @@ Outside edit mode, offidia shows only items 8–10.
 | floating button bottom-right: ✨ AI chat (Ctrl+J) | ai-chat-panel.js | — | not planned → catalogue |
 | sidebar panels: Inbox, Search, Library, To-dos | see §5 | partial: Search, Library and the Inbox (D-036) stand in the sidebar; To-dos later | Search v1; the others later or the owner decides |
 | page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar (D-034) and the page discussion box (D-035) are done; the rest missing | the rest → catalogue |
-| live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | missing | small; v1 if the owner wants them |
+| live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | done (D-038) | — |
 | toasts ("Link copied") | ui-dialog.js | done | comes with the menu kit |
 
 ## 8. History UI (v1)

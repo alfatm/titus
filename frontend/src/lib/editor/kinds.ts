@@ -3,7 +3,7 @@
 // the table lives here, away from both menus, so their imports stay one-way.
 
 import type { LucideIcon } from '@lucide/svelte';
-import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
+import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Route, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { lastCodeLang } from './code-lang';
@@ -13,7 +13,7 @@ import type { BlockType, BlockView } from './model/schema';
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
 export type SlashKind =
 	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3' | 'table' | 'toc';
+	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb';
 
 export interface SlashItem {
 	kind: SlashKind;
@@ -65,6 +65,15 @@ export const TOC_ITEM: SlashItem = {
 	hint: () => m.slash_toc_hint(),
 	icon: TableOfContents,
 	keywords: 'toc table of contents outline contents headings оглавление содержание заголовки'
+};
+
+/** *Advanced blocks*' row after the table of contents (offidia's slash row 31): the page's path. In no list above. */
+export const BREADCRUMB_ITEM: SlashItem = {
+	kind: 'breadcrumb',
+	label: () => m.slash_breadcrumb(),
+	hint: () => m.slash_breadcrumb_hint(),
+	icon: Route,
+	keywords: 'breadcrumb path parents location навигация путь родитель хлебные крошки'
 };
 
 export const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };

@@ -4,6 +4,7 @@
 
 import { api } from '#lib/api';
 import type { Page } from '#lib/api/generated';
+import { crumbsOf, trailOf } from '#lib/editor/breadcrumb';
 import type { ExportLinks } from '#lib/editor/model/export-links';
 import { workspaceLinks } from '#lib/editor/model/export-links';
 import { pageToHtml } from '#lib/editor/model/html';
@@ -431,10 +432,12 @@ export async function runExport(
 		return { kind: 'failed', pages: failedPages, files: failedFiles };
 	}
 
-	const write = (page: ReadPage, links: ExportLinks): string =>
-		format === 'md'
-			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links)
-			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links);
+	const write = (page: ReadPage, links: ExportLinks): string => {
+		const trail = crumbsOf(trailOf(pages, page.id), page.id, page.title, null);
+		return format === 'md'
+			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links, trail)
+			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, trail);
+	};
 	const [root] = placed;
 	const [rootPage] = readPages;
 	if (root === undefined || rootPage === undefined) return { kind: 'gone' };

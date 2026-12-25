@@ -260,6 +260,22 @@ fn a_table_of_contents_is_written_with_its_type_alone() -> erris::Result<()> {
     Ok(())
 }
 
+/// offidia's breadcrumb is written as the block it is: its type and nothing else, no text and no grid.
+///
+/// Mutation this catches: `breadcrumb` left out of the type list — offidia's demo loses its breadcrumb to the skip
+/// count; a field or a text invented for a block that stores only its type.
+#[test]
+fn a_breadcrumb_is_written_with_its_type_alone() -> erris::Result<()> {
+    let blocks =
+        written(json!([{ "id": "b-x", "type": "breadcrumb" }]), &no_dictionary(), &HashMap::new(), &BTreeMap::new())?;
+    let out = be::some!(blocks.first(), "a breadcrumb is a block Titus shows")?;
+    be::eq!(out.id.as_str(), "b-x", "offidia's block id is the key")?;
+    be::eq!(&out.fields, &vec![("type".to_owned(), Any::from("breadcrumb"))], "the type, and no other field")?;
+    be::eq!(out.html.as_str(), "", "no text")?;
+    be::sure!(out.table.is_none(), "no grid")?;
+    Ok(())
+}
+
 /// Mutation this catches: untranslated cells, misplaced colours or widths, missing padding, or strings
 /// instead of texts.
 #[test]

@@ -18,9 +18,9 @@
 // in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
 // the colour rows (`color.ts`), the block actions, the media rows and the page rows (sub-page and
-// page link), the table (D-031) and the table of contents are in. The rows left out come from the lanes that
-// bring them: bookmark, video, audio, PDF, embed, columns, breadcrumb, equations, templates, button, synced
-// block and the databases wait for after the first version.
+// page link), the table (D-031), the table of contents and the breadcrumb are in. The rows left out come from the
+// lanes that bring them: bookmark, video, audio, PDF, embed, columns, equations, templates, button, synced block
+// and the databases wait for after the first version.
 
 import { FilePlus, FileSymlink, Image, Paperclip, Repeat } from '@lucide/svelte';
 import type { LucideIcon } from '@lucide/svelte';
@@ -35,7 +35,7 @@ import { planDelete, planDuplicate, runPlan } from './block-actions';
 import { ACTION_WORDS, actionItem, currentKind, turnRows } from './block-menu';
 import { caretOffset } from './caret';
 import { colorSection } from './color';
-import { ADVANCED_ITEMS, BASIC_ITEMS, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
+import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
 import type { MediaKind } from './media/files';
@@ -275,7 +275,7 @@ function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSec
 	});
 	return [
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
-		{ title: m.slash_section_advanced(), rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM].map(row) }
+		{ title: m.slash_section_advanced(), rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM, BREADCRUMB_ITEM].map(row) }
 	];
 }
 
@@ -346,7 +346,7 @@ function paintSlash(color: string, state: SlashState): void {
 }
 
 /** Blocks that take no caret: converted, and a paragraph after them takes the caret. */
-const CARETLESS: ReadonlySet<SlashKind> = new Set(['divider', 'toc']);
+const CARETLESS: ReadonlySet<SlashKind> = new Set(['divider', 'toc', 'breadcrumb']);
 
 /** offidia's `applySlash` (ui-slash.js:82-119) for the kinds Titus has: one undo step. A table is inserted, never
  * converted into (D-031): in an empty paragraph's place (the paragraph removed in the same step), else right after

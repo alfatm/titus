@@ -195,6 +195,34 @@ describe('livePageOps', () => {
 		expect(asked).toBe(1);
 	});
 
+	it('trail reads the cached tree: the ancestors root first, then the page, each with its path', async () => {
+		// Mutations caught: a fetch per read (every breadcrumb drawn would ask the server); the order reversed; a
+		// crumb's path taken from the wrong crumbs; a page the tree lacks answered as undefined (a breadcrumb would wait
+		// for ever) or as a path; no answer read as an empty trail.
+		let asked = 0;
+		const pages = [
+			{ id: 'C', parent_id: 'B', title: 'Leaf', position: 'a', icon: '🍃' },
+			{ id: 'X', title: 'Other', position: 'b' },
+			{ id: 'B', parent_id: 'R', title: 'Branch', position: 'a' },
+			{ id: 'R', title: 'Root', position: 'a', icon: '🌿' }
+		];
+		const ops = await opsOver(async (input) => {
+			expect(String(input)).toBe('/v1/api/pages/tree');
+			asked += 1;
+			return jsonResponse({ data: pages });
+		}, T);
+		expect(ops.trail?.('C')).toBeUndefined();
+		await vi.waitFor(() => expect(ops.trail?.('C')).toBeDefined());
+		expect(ops.trail?.('C')).toEqual([
+			{ id: 'R', title: 'Root', icon: '🌿', path: '' },
+			{ id: 'B', title: 'Branch', icon: null, path: 'Root' },
+			{ id: 'C', title: 'Leaf', icon: '🍃', path: 'Root / Branch' }
+		]);
+		expect(ops.trail?.('X')).toEqual([{ id: 'X', title: 'Other', icon: null, path: '' }]);
+		expect(ops.trail?.('gone')).toEqual([]);
+		expect(asked).toBe(1);
+	});
+
 	it('the member list wakes the chips’ watcher', async () => {
 		// Mutations caught: `watchPages` deaf to the member list's answer (a chip would keep its stored name until the
 		// tree answered again); `people()` not mapping the answer (the e-mail left undefined, the order changed); the

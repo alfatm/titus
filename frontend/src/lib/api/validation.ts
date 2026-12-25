@@ -177,7 +177,7 @@ export const PageBacklinksInputSchema = z.object({
 
 /** One block as the editor stores it. */
 export const PageBlockInputSchema = z.object({
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, image, file or page. */
   type: z.string(),
   /** The depth, 0 to 8. */
   indent: z.number().int(),

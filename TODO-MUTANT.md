@@ -1109,6 +1109,22 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/collab/src/mark_tests.rs › a_cell_is_marked_and_what_is_gone_is_told_apart: drop `"toc"` from `NO_COMMENT`.
 - backend/crates/seed/src/doc_tests.rs › a_table_of_contents_is_written_with_its_type_alone: drop `"toc"` from the seed's `BLOCK_TYPES`; copy a field the toc does not carry.
 - backend/crates/seed/src/seed_db_tests.rs › a_full_run_fills_an_empty_database_with_offidias_demo: drop `"toc"` from the seed's `BLOCK_TYPES` (29 skipped).
+- frontend/src/lib/editor/breadcrumb.svelte.test.ts › the crumbs end at the page as its document names it: keep the tree's title or icon for the page itself; drop or reorder the ancestors; answer [] for an undefined, empty or foreign trail.
+- frontend/src/lib/collab/page-ops.svelte.test.ts › trail reads the cached tree: fetch the tree on every read; reverse the order; take a crumb's path from the wrong crumbs; answer undefined (or a path) for a page the tree lacks; answer [] while no answer is cached.
+- frontend/src/lib/editor/breadcrumb.browser.test.ts › the path follows a rename and a move: draw the trail once (drop the `pagesTick` read in `trail`); draw the page itself as a link; take the page's crumb from the tree's title.
+- frontend/src/lib/editor/breadcrumb.browser.test.ts › the page's own title follows the typing: drop the title's `observe`; drop the `observeIcon` subscription; draw an empty title empty.
+- frontend/src/lib/editor/breadcrumb.browser.test.ts › with no ops the page stands alone: draw nothing, or a loading state, when `trail` is undefined.
+- frontend/src/lib/editor/breadcrumb.browser.test.ts › Backspace after a breadcrumb selects it: drop `breadcrumb` from `SELECTED_FIRST`.
+- frontend/src/lib/editor/slash.svelte.test.ts › an empty query shows Basic blocks … the breadcrumb …: drop `BREADCRUMB_ITEM` from Advanced blocks; place it before the table of contents.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › exports a page holding every block type, exactly: drop the breadcrumb case (written as a `p`); drop `trail` on its way from `pageToMarkdown` to `blocksToMarkdown`; write a line for an empty trail.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › a breadcrumb writes its ancestors as links…: link the page itself; ignore `links.page`; drop `mdEsc` or `mdLineEsc`; leave an empty title empty; reverse the order.
+- frontend/src/lib/editor/model/html.svelte.test.ts › writes a breadcrumb as one `<p>`…: link the page itself; link crumbs without `links`; drop `escHtml`; write the icon; write `<p></p>` for an empty trail; drop `trail` in `pageToHtml`.
+- frontend/src/lib/search/in-page.test.ts › a breadcrumb is not searched: drop `breadcrumb` from `NO_TEXT`.
+- backend/crates/svc/src/pages_tests.rs › a_breadcrumb_converts_with_its_type_alone: drop `"breadcrumb"` from `BLOCK_TYPES`; match types by prefix.
+- backend/crates/search/src/text_tests.rs › blocks_hold_what_a_reader_sees: put `"breadcrumb"` in `TEXT_TYPES`; drop it from `KNOWN_TYPES` (indexed as a paragraph).
+- backend/crates/collab/src/mark_tests.rs › a_cell_is_marked_and_what_is_gone_is_told_apart: drop `"breadcrumb"` from `NO_COMMENT`.
+- backend/crates/seed/src/doc_tests.rs › a_breadcrumb_is_written_with_its_type_alone: drop `"breadcrumb"` from the seed's `BLOCK_TYPES`; copy a field the breadcrumb does not carry.
+- backend/crates/seed/src/seed_db_tests.rs › a_full_run_fills_an_empty_database_with_offidias_demo: drop `"breadcrumb"` from the seed's `BLOCK_TYPES` (27 skipped).
 - frontend/src/lib/export/archive.svelte.test.ts › the run › a file still uploading, or whose upload failed, is a file not read: skip a block without a `src`; ask only with the files box on; take an empty picture block for a failure.
 - frontend/src/lib/export/export-dialog.browser.test.ts › a shell that goes away mid-run takes the export with it: drop the abort, or `closeExport`, from `onDestroy`.
 - frontend/src/lib/editor/model/export-links.svelte.test.ts › an address without the workspace’s origin gets it, and a page is a page however it is named: relink only `#p/`; drop the block's id; prefix `//site` with the origin.
@@ -1116,3 +1132,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/model/markdown.svelte.test.ts › brackets and stars in a title or a file’s name are escaped: drop `mdEsc` from the page's title, the sub-page's or the file's name.
 - frontend/src/lib/editor/model/html.svelte.test.ts › a caption follows its picture, and stands alone when there is no source: drop the caption; write it only beside a source; write an empty one.
 - frontend/src/lib/editor/model/html.svelte.test.ts › a to-do keeps its box and a callout its icon, in an export alone: ignore `checked`; write either without `links`.
+- frontend/src/lib/export/archive.svelte.test.ts › the run › a breadcrumb writes the path of the page it is in: hand the renderers no trail, or the root's for every page; name the page by the tree.
