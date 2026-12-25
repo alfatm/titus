@@ -4,8 +4,46 @@
  * and the standalone document's head. Each test names in a comment the mutation it catches.
  */
 import { describe, expect, it } from 'vitest';
+import { workspaceLinks } from './export-links';
 import { blocksToHtml, pageToHtml, tableHtml } from './html';
 import type { BlockView, TableView } from './schema';
+
+describe('the page as HTML, exported with the workspace’s links', () => {
+	const ORIGIN = 'https://titus.example';
+	const P = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+	const ID = 'cd'.repeat(32);
+
+	it('with links, pictures and sub-pages survive', () => {
+		// Catches: a cell's HTML skipped by the relink (its mention left at `#p/`); an uploaded picture written as
+		// `<img>` (broken outside the app); an `https` picture turned into a link; a file left at `asset:`; a refused
+		// `src` still writing an element; the sub-page left at `#p/<id>`; `links` reaching no further than `blocksToHtml`.
+		const table: TableView = {
+			cols: [{ id: 'c1' }],
+			rows: [{ id: 'r1', cells: [{ col: 'c1', html: `<a href="#p/${P}" data-page="${P}">Cell</a>` }] }]
+		};
+		const blocks: BlockView[] = [
+			{ id: 'im1', type: 'image', pos: 'a', indent: 0, src: `asset:${ID}`, name: 'a<b' },
+			{ id: 'im2', type: 'image', pos: 'b', indent: 0, src: `asset:${ID}` },
+			{ id: 'im3', type: 'image', pos: 'c', indent: 0, src: 'https://x.y/pic.png', name: 'pic' },
+			{ id: 'im4', type: 'image', pos: 'd', indent: 0, src: 'javascript:x', name: 'refused' },
+			{ id: 'fl1', type: 'file', pos: 'e', indent: 0, src: `asset:${ID}`, name: 'doc.pdf' },
+			{ id: 'pg1', type: 'page', pos: 'f', indent: 0, page: P },
+			{ id: 't', type: 'table', pos: 'g', indent: 0, html: '', table }
+		];
+		const links = workspaceLinks(ORIGIN, 'Picture');
+		const asset = `${ORIGIN}/v1/assets/${ID}`;
+		const body =
+			`<a href="${asset}">a&lt;b</a><a href="${asset}">Picture</a><img src="https://x.y/pic.png" alt="pic">` +
+			`<a href="${asset}">doc.pdf</a><p><a href="${ORIGIN}/p/${P}">Child</a></p>` +
+			`<table><tbody><tr><td><a href="${ORIGIN}/p/${P}">Cell</a></td></tr></tbody></table>`;
+		expect(blocksToHtml(blocks, 'Untitled', () => 'Child', links)).toBe(body);
+		expect(pageToHtml('T', blocks, 'Untitled', () => 'Child', 'en', links)).toContain(`<h1>T</h1>${body}</body>`);
+		// Read inside the app (`shown`), the uploaded picture is a picture again.
+		expect(blocksToHtml(blocks.slice(0, 1), 'Untitled', () => null, workspaceLinks(ORIGIN, 'Picture', true))).toBe(
+			`<img src="${asset}" alt="a&lt;b">`
+		);
+	});
+});
 
 describe('the page as HTML', () => {
 	it('escapes a title wearing markup in `<title>` and `<h1>`', () => {

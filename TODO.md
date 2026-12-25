@@ -68,7 +68,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/markdown.ts:23: the list branch of `mdLineEsc` is unreachable — `inlineMarkdown` always
   puts a backslash before `[` and `]`, so a list item's text can never start as `/^\[[ xX]?\]\s/` the way offidia's
   conditionally escaped text could; the branch is the as-is port the contract asks for.
-- frontend/src/lib/editor/model/markdown.ts:114,117: an `image`'s and a `file`'s `name` goes into the link unescaped —
+- frontend/src/lib/editor/model/markdown.ts:86,90,91: an `image`'s and a `file`'s `name` goes into the link unescaped —
   a name holding `[`, `]` or `(` breaks the exported line (offidia's `htmlToText` names escape nothing either).
 - frontend/src/lib/shell/Sidebar.svelte:262: `aria-valuenow` reads `sidebar.width`, which a live drag leaves at its
   pre-drag value — while the pointer runs, the separator tells assistive tech the width the release will take, not the
@@ -388,3 +388,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/zip.ts:74: a time after 2107, the DOS form's last year, wraps the year field instead of being held at 2107-12-31.
 - frontend/src/lib/export/zip.ts:66: two paths differing only in case or Unicode normalisation (`A.md`, `a.md`) both go in and overwrite each other when unzipped on Windows or macOS; only an exact repeat is refused.
 - frontend/src/lib/export/zip.test.ts:1: no test opens the archive with a real unzip tool; the fields are checked against APPNOTE, and an archive was opened once by hand with `unzip`, `bsdtar` and Python's `zipfile`.
+- frontend/src/lib/export/ExportDialog.svelte:53: the dialog closing when its page leaves the tree, and *Cancel* aborting a read under way, have no browser test.
+- frontend/src/lib/export/read-page.svelte.ts:37: edits still unsent in another member's tab (offline, or the last half second) are not in the export; the dialog says so (D-037).
+- frontend/src/lib/collab/LivePageView.svelte:314: *Copy as Markdown* now writes the workspace's addresses (D-037): pasted back into Titus, a mention or a sub-page link is a web link to `<origin>/p/…` that opens in a new tab, where `#p/…` opened in this one.
+- frontend/src/lib/editor/model/export-links.ts:36: an `http(s)` picture on the workspace's own origin is taken for the workspace's (written as a link outside the app), whatever path it names.

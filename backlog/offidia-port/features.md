@@ -174,7 +174,7 @@ Order in edit mode:
 | 7 | Add to / Remove from favorites | `toggleFav` | ☆/★ | done: the row after *Move to…*, *Add* or *Remove* by the favourites list, disabled while it has not answered (PageTree.svelte) | yes (favourites) |
 | 8 | Copy link | `pageUrl` | copies `…#p/<id>` | done | no |
 | 9 | Open in new tab | `window.open` | | done | no |
-| 10 | Export… | `openExportDialog(id)` | Markdown / HTML / PDF of the page, optionally with sub-pages | done: one page to Markdown, HTML, or print (*Save as PDF* in the dialog); the dialog itself and sub-pages wait | one page: no |
+| 10 | Export… | `openExportDialog(id)` | Markdown / HTML / PDF of the page, optionally with sub-pages | partial: *Export…* in the row menu (and so in Favorites and Recent) opens the dialog: one page, Markdown or HTML, read as it stands, its pages, pictures and files linked to the workspace (D-037); sub-pages and PDF in the dialog wait | one page: no |
 | 11 | Save as page template | trash-template-history-common.js `pageMenuTplX` | | later → catalogue | — |
 | 12 | Set as start page | `S.doc.home = id` | the page opened at start (hidden for the current start page) | not planned — `/` opens the latest Recent page (owner's choice, D-033): a start page set by one member would change it for everyone in a shared workspace | — |
 | 13 | Delete (to the trash, danger) | `deletePage` | no confirmation; the trash keeps it | done | done |
@@ -265,8 +265,8 @@ Outside edit mode, offidia shows only items 8–10.
 
 | status | rows |
 |---|---|
-| done | 54 |
-| partial | 18 |
+| done | 53 |
+| partial | 19 |
 | missing | 23 |
 | later / not planned / refused / → catalogue | 11 |
 

@@ -139,6 +139,7 @@
 	"tree_page_menu": "Page menu",
 	"tree_copy_link": "Copy link",
 	"tree_open_new_tab": "Open in new tab",
+	"tree_export": "Export…",
 	"tree_move_to_trash": "Move to trash",
 	"tree_move_up": "Move up",
 	"tree_move_down": "Move down",
@@ -559,5 +560,19 @@
 	"history_restore_failed": "Could not restore the version.",
 	"history_blocked_trashed": "This page is in the trash: its history can be read but not changed.",
 
-	"menu_no_results": "No results"
+	"menu_no_results": "No results",
+
+	"export_title": "Export “{title}”",
+	"export_format": "Format",
+	"export_markdown": "Markdown",
+	"export_html": "HTML",
+	"export_note_one": "The page as one file. Its pictures and files are not in it: links to them, and to other pages, open in this workspace for its members.",
+	"export_note_now": "Each page as saved at the moment you export: edits still unsaved in someone's tab are not in it.",
+	"export_cancel": "Cancel",
+	"export_run": "Export",
+	"export_running": "Exporting…",
+	"export_retry": "Try again",
+	"export_failed_pages": "Nothing was exported. Could not read: {names}.",
+	"export_picture": "Picture",
+	"toast_exported": "Exported {name}"
 }

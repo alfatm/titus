@@ -139,6 +139,7 @@
 	"tree_page_menu": "Меню страницы",
 	"tree_copy_link": "Копировать ссылку",
 	"tree_open_new_tab": "Открыть в новой вкладке",
+	"tree_export": "Экспорт…",
 	"tree_move_to_trash": "Переместить в корзину",
 	"tree_move_up": "Переместить выше",
 	"tree_move_down": "Переместить ниже",
@@ -559,5 +560,19 @@
 	"history_restore_failed": "Не удалось восстановить версию.",
 	"history_blocked_trashed": "Страница в корзине: её историю можно читать, но не менять.",
 
-	"menu_no_results": "Ничего не найдено"
+	"menu_no_results": "Ничего не найдено",
+
+	"export_title": "Экспорт «{title}»",
+	"export_format": "Формат",
+	"export_markdown": "Markdown",
+	"export_html": "HTML",
+	"export_note_one": "Страница одним файлом. Картинок и файлов в нём нет: ссылки на них и на другие страницы открываются в этом пространстве для его участников.",
+	"export_note_now": "Каждая страница — как она сохранена в момент экспорта: правки, ещё не сохранённые в чьей-то вкладке, в него не попадут.",
+	"export_cancel": "Отмена",
+	"export_run": "Экспортировать",
+	"export_running": "Экспорт…",
+	"export_retry": "Повторить",
+	"export_failed_pages": "Ничего не экспортировано. Не удалось прочитать: {names}.",
+	"export_picture": "Картинка",
+	"toast_exported": "Экспортировано: {name}"
 }

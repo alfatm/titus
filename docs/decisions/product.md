@@ -528,3 +528,35 @@ by any other way tells nobody, and the call can be lost if the tab dies within t
 **Rejected:** new names found in the text after the typing pauses (an undo, a restore, a copy or a move would call
 again, and the author would be guessed); telling once per member, page and block, ever (a table is one block, so a
 second `@Ann` in another row a week later would be silent).
+
+## D-037. *Export…* writes pages as they stand, and an archive whole or not at all (2026-12-25)
+
+**Problem:** offidia's page menu exports a page, with its sub-pages if asked, as Markdown, HTML or PDF. In Titus a
+page that is not open lives on the server, its pictures are uploaded files that open only for a signed-in member
+(D-025), and its links name pages by id (D-034): written as they are stored, none of them works outside the app.
+
+**Decision:** offidia's dialog; the owner's rule that a failure is shown, never a file that silently lacks something.
+
+| What | The export |
+|---|---|
+| Where | *Export…* in a page's row menu in the tree, Favorites and Recent |
+| Formats | Markdown, HTML |
+| Which pages | the page |
+| How fresh | the page open in this tab as the tab holds it; every other at its newest stored edit, so every edit acknowledged before the press; edits unsent in another tab are not in it, and the dialog says so |
+| Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; an `http(s)` picture stays a picture at its address |
+| Links | to a page or block: the workspace's address |
+| Names | the title, made safe for every system's files |
+
+**Why:** the browser renders the pages because it already holds the renderers the open page uses, so a page exports
+the same from the tree as from its own menu; the server only reads documents, as the history already does. A page
+is read at its newest stored edit because every acknowledged edit is stored (D-008): no reader can see more.
+Addresses into the workspace keep a link alive for a member, where offidia, with no server, wrote the title as text.
+An uploaded picture is a link and not a picture, because the session's cookie is `SameSite=Lax`: it travels with a
+link a member presses, never with an `<img>` in a file opened from disk, which would show a broken picture.
+An archive missing a page looks complete, so one failure stops the whole export. The cost: every page not open is
+one replay of its history on the server; a large tree is read for seconds while the member waits; the archive is held
+in the browser until it is saved; a picture on two pages is stored twice.
+
+**Rejected:** the server writing the files (the renderers twice, in TypeScript and Rust); a zip library (a stored zip
+is a page of code); an archive with the pages that could be read and a list of the rest (it passes for complete
+once the list is overlooked); links to pages outside the export as plain text (offidia's, which had no server).

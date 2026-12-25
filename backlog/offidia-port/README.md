@@ -39,7 +39,7 @@ hold the detail.
 
 | # | Lane | Status |
 |---|---|---|
-| 10 | The page row `⋯` menu and the breadcrumbs | done, except *Export…*; *Set as start page* not planned (D-033) |
+| 10 | The page row `⋯` menu and the breadcrumbs | done: *Export…* exports one page (Markdown, HTML; sub-pages and PDF in its dialog wait); *Set as start page* not planned (D-033) |
 | 11 | Dragging pages in the tree | done, with the drop into the body as a sub-page block |
 | 12 | The trash with restore | done, with the read-only trashed page (D-028) |
 | 13 | The icon and emoji picker | done for emoji and coloured Lucide page icons; image icons are left |

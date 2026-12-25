@@ -38,8 +38,10 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { blockIdOf } from '#lib/editor/block-link';
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
+	import { workspaceLinks } from '#lib/editor/model/export-links';
 	import { pageToHtml } from '#lib/editor/model/html';
-	import { markdownFileName, pageToMarkdown } from '#lib/editor/model/markdown';
+	import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
+	import { download } from '#lib/export/download';
 	import { placeThreads } from '#lib/editor/comments';
 	import type { PageComments, PlacedThread, ThreadView } from '#lib/editor/comments';
 	import { PageUndo } from '#lib/editor/model/undo';
@@ -308,9 +310,10 @@
 		return here === undefined ? null : here.title;
 	}
 
-	/** The open page as Markdown, read at the click. */
+	/** The open page as Markdown, read at the click, its links leading to this workspace (D-037). */
 	function markdown(): string {
-		return pageToMarkdown(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf);
+		const links = workspaceLinks(location.origin, m.export_picture());
+		return pageToMarkdown(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, links);
 	}
 
 	/** *Copy as Markdown* (offidia's `moreMenuPageX` row). */
@@ -319,28 +322,18 @@
 		void copyText(text, m.toast_markdown_copied());
 	}
 
-	/** Hand `text` to a temporary anchor as a one-file `Blob` of `type`, named `name`, and revoke it. */
-	function download(text: string, type: string, name: string): void {
-		const blob = new Blob([text], { type });
-		const url = URL.createObjectURL(blob);
-		const link = document.createElement('a');
-		link.href = url;
-		link.download = name;
-		document.body.append(link);
-		link.click();
-		link.remove();
-		URL.revokeObjectURL(url);
-	}
-
 	/** *Download as Markdown*: the text in a one-file `Blob`, handed to a temporary anchor and revoked. */
 	function downloadMarkdown(): void {
-		download(markdown(), 'text/markdown;charset=utf-8', markdownFileName(live.model.title(), m.editor_ph_title()) + '.md');
+		const blob = new Blob([markdown()], { type: 'text/markdown;charset=utf-8' });
+		download(blob, exportName(live.model.title(), m.editor_ph_title()) + '.md');
 	}
 
-	/** *Download as HTML*: the page as a standalone document, in the current language, on the same anchor. */
+	/** *Download as HTML*: the page as a standalone document, in the current language, its links leading to this
+	 * workspace (D-037), on the same anchor. */
 	function downloadHtml(): void {
-		const text = pageToHtml(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, getLocale());
-		download(text, 'text/html;charset=utf-8', markdownFileName(live.model.title(), m.editor_ph_title()) + '.html');
+		const links = workspaceLinks(location.origin, m.export_picture());
+		const text = pageToHtml(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, getLocale(), links);
+		download(new Blob([text], { type: 'text/html;charset=utf-8' }), exportName(live.model.title(), m.editor_ph_title()) + '.html');
 	}
 
 	/** *Print or save as PDF…*: the browser's own dialog does the saving. */

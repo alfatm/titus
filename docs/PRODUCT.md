@@ -33,7 +33,7 @@ Where two of them disagree, the earlier one wins.
 | live co-editing with the others' cursors | the AI chat |
 | history of every page: who changed what and when, compare, restore | imports from other tools |
 | search over titles and text | dates and reminders |
-| export of a page to Markdown | |
+| export of a page to Markdown and HTML, from the page or from the tree | |
 | the sidebar: Favorites (each member's own), Recent (each member's own), the Library; a page always open for editing (D-015) | |
 | an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036) | |
 | English and Russian | the other languages of offidia |
