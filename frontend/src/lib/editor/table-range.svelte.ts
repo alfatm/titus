@@ -8,7 +8,7 @@
 import { Eraser, Palette } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
-import { isSection } from '#lib/ui/menu';
+import { isRow } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 import { menuKeydown, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 import { colorEntries } from './color';
@@ -149,7 +149,7 @@ export function takeMenuKeyEcho(): boolean {
  * keyboard menu of its own at the same place, as the range menu's Cell colour does. */
 export function keyboardEntries(entries: MenuEntry[]): MenuEntry[] {
 	return entries.map((entry) => {
-		if (isSection(entry) || entry.submenu === undefined) return entry;
+		if (!isRow(entry) || entry.submenu === undefined) return entry;
 		const { submenu, ...row } = entry;
 		return {
 			...row,

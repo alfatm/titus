@@ -13,7 +13,7 @@ import { mount, tick, unmount } from 'svelte';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
-import { isSection } from '#lib/ui/menu';
+import { isRow } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import type { ActionCtx } from './block-actions';
 import { blockMenuEntries } from './block-menu';
@@ -60,7 +60,7 @@ function readonlyPage(): { container: HTMLElement; app: ReturnType<typeof mount>
 /** A menu row drawn with `label`, or null. */
 function menuRow(entries: MenuEntry[], label: string): MenuItemData | null {
 	for (const entry of entries) {
-		if (!isSection(entry) && entry.label === label) return entry;
+		if (isRow(entry) && entry.label === label) return entry;
 	}
 	return null;
 }

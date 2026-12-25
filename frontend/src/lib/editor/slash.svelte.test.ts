@@ -6,19 +6,19 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { isSection } from '#lib/ui/menu';
+import { isRow, isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import { slashEntries, slashMenu, matchRank, normalQuery, rankRows } from './slash';
 import type { SlashAction, SlashKind, SlashRow, SlashSection } from './slash';
 
 /** The entries' shape as one list: section titles and row labels alike. */
-const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : entry.label));
+const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : isRow(entry) ? entry.label : entry.note));
 /** The rows' labels, sections left out. */
-const labels = (entries: MenuEntry[]): string[] => entries.flatMap((entry) => (isSection(entry) ? [] : [entry.label]));
+const labels = (entries: MenuEntry[]): string[] => entries.flatMap((entry) => (isRow(entry) ? [entry.label] : []));
 /** The row drawn with `label`, or a failure naming it. */
 function rowOf(entries: MenuEntry[], label: string): MenuItemData {
 	for (const entry of entries) {
-		if (!isSection(entry) && entry.label === label) return entry;
+		if (isRow(entry) && entry.label === label) return entry;
 	}
 	throw new Error(`no row ${label}`);
 }

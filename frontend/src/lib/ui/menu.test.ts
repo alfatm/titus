@@ -3,7 +3,7 @@
  * the mutation it catches.
  */
 import { describe, expect, it } from 'vitest';
-import { isSection, menuBlocks, sdkAnchor, shortcutLabel, tileRuns } from './menu';
+import { isNote, isRow, isSection, menuBlocks, sdkAnchor, shortcutLabel, tileRuns } from './menu';
 import type { MenuEntry } from './menu';
 
 describe('menuBlocks', () => {
@@ -56,6 +56,32 @@ describe('menuBlocks', () => {
 		// Mutation: a heading read as a row (or the other way round).
 		expect(isSection({ section: 'Heading' })).toBe(true);
 		expect(isSection({ label: 'Row' })).toBe(false);
+	});
+
+	it('puts notes under their block’s rows, counts them in no row index, and keeps the order around them', () => {
+		// Mutation caught: a note made a row (a key would stop at it, `active` would name it); a note numbered among the
+		// rows; a row after a note drawn above it in the same block.
+		const entries: MenuEntry[] = [{ label: 'a' }, { note: 'one' }, { note: 'two' }, { label: 'b' }, { section: 'S' }, { note: 'three' }];
+
+		const blocks = menuBlocks(entries);
+		expect(blocks.map((block) => [block.heading, block.rows.map((row) => row.item.label), block.notes])).toEqual([
+			[null, ['a'], ['one', 'two']],
+			[null, ['b'], []],
+			['S', [], ['three']]
+		]);
+		expect(blocks.flatMap((block) => block.rows).map((row) => [row.index, row.order])).toEqual([
+			[0, 0],
+			[1, 3]
+		]);
+	});
+
+	it('isNote and isRow read the entry by its shape', () => {
+		// Mutation caught: a note or a heading read as a row to pick.
+		expect(isNote({ note: 'Words' })).toBe(true);
+		expect(isNote({ label: 'Row' })).toBe(false);
+		expect(isRow({ label: 'Row' })).toBe(true);
+		expect(isRow({ note: 'Words' })).toBe(false);
+		expect(isRow({ section: 'Heading' })).toBe(false);
 	});
 });
 

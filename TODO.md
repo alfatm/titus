@@ -129,3 +129,6 @@ removed in the commit that fixes them.
 - backend/crates/linkpreview/src/fetch.rs (`client`): "no proxy from the environment" rests on `no_proxy()` alone; no test pins it, since a test cannot set `HTTPS_PROXY` without `set_var`.
 - backend/crates/linkpreview/src/fetch.rs (`get`): the client asks for no compression, but a site that compresses anyway gives bytes the tokenizer cannot read, and the page reads as unreadable.
 - backend/crates/linkpreview/src/lib.rs (`read`): the wait for a turn counts in the 10 s, so a read that waited long has less of its 5 s for the page; and the tokenizer, off the runtime, runs to its end after a read timed out (at most 1 MiB).
+- frontend/src/lib/collab/LivePageView.svelte (`pressed`): a block selection is kept for the ⋯ only through a press on `[data-page-more]`; Tab to the ⋯ and Enter ends the selection first, and the menu then tells no selection.
+- frontend/src/lib/collab/LivePageView.svelte (`selectedNow`): words selected across the title and the first block are not counted (their common ancestor is the page, outside both scopes).
+- frontend/src/lib/editor/stats.ts (`blockText`): a link to a page counts none of the title it shows, and only a `file` block counts its name; a bookmark's title and description are not counted until bookmarks are drawn.
