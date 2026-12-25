@@ -2,7 +2,7 @@
 //! document read that refuses a history with a hole in it, and the per-block text a reader sees. Plain
 //! `#[test]`s — nothing here needs a database.
 
-use crate::text::{BODY_MAX_CHARS, BlockText, blocks, document, html_to_text};
+use crate::text::{BODY_MAX_CHARS, BlockText, VALUES_ID, blocks, document, html_to_text, values};
 use erris::be;
 use erris::prelude::*;
 use yrs::updates::decoder::Decode;
@@ -342,5 +342,73 @@ fn document_refuses_what_the_journal_could_not_hold() -> erris::Result<()> {
     let read = whole.get_or_insert_text("t");
     let seen = read.get_string(&whole.transact());
     be::eq!(seen, "xy", "the two updates together are the page")?;
+    Ok(())
+}
+
+/// A plain JSON object as a row's value holds one.
+fn object(pairs: &[(&str, yrs::Any)]) -> yrs::Any {
+    let map: std::collections::HashMap<String, yrs::Any> =
+        pairs.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect();
+    yrs::Any::from(map)
+}
+
+/// The text values of a row are one entry under `=values`: by the property's id, control characters read as spaces,
+/// empty ones dropped, joined by line breaks; a value of another kind, or with a field beside its text, says nothing;
+/// a database block says no text of its own, as a page block.
+///
+/// Mutation this catches: the values not read; a number, an option or a malformed value read as text; the order of
+/// the map's iteration kept instead of the ids'; a control character (a NUL PostgreSQL refuses) kept; an empty value
+/// joined in; a database block's hidden `html` read as text.
+#[test]
+fn a_rows_text_values_read_as_one_entry() -> erris::Result<()> {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let held = doc.get_or_insert_map("values");
+    let mut txn = doc.transact_mut();
+    page(&root, &mut txn, "d", "a0", Some("database"), "hidden");
+    held.insert(&mut txn, "p2", object(&[("text", yrs::Any::from("second\u{0}line"))]));
+    held.insert(&mut txn, "p1", object(&[("text", yrs::Any::from("  first  "))]));
+    held.insert(&mut txn, "p3", object(&[("text", yrs::Any::from("   "))]));
+    held.insert(&mut txn, "p4", object(&[("number", yrs::Any::from(7.0_f64))]));
+    held.insert(&mut txn, "p5", object(&[("text", yrs::Any::from("odd")), ("number", yrs::Any::from(1.0_f64))]));
+    held.insert(&mut txn, "p6", object(&[("options", yrs::Any::from(vec!["o1"]))]));
+    drop(txn);
+    let entry = be::some!(values(&doc), "a row with text values has an entry")?;
+    be::eq!(
+        entry,
+        BlockText { id: VALUES_ID.to_owned(), pos: String::new(), body: "first\nsecond line".to_owned() },
+        "the text values in the ids' order, cleaned, joined by line breaks"
+    )?;
+    let database = be::some!(blocks(&doc).into_iter().next(), "the database block stands")?;
+    be::eq!(database.body, String::new(), "a database block shows no text of its own")?;
+    Ok(())
+}
+
+/// A page without text values has no entry, and its document gains no `values` map by being read; a long text is
+/// cut as a block's body.
+///
+/// Mutation this catches: an empty entry written for every page; the map created by the read (`get_or_insert_map`);
+/// the body left uncut.
+#[test]
+fn values_without_text_give_no_entry_and_a_long_one_is_cut() -> erris::Result<()> {
+    let page_only = Doc::new();
+    be::none!(values(&page_only), "a page that is no row has no entry")?;
+    let created = page_only.transact().get_map("values").is_some();
+    be::sure!(!created, "and gains no values map")?;
+
+    let doc = Doc::new();
+    let held = doc.get_or_insert_map("values");
+    let mut txn = doc.transact_mut();
+    held.insert(&mut txn, "p1", object(&[("check", yrs::Any::Bool(true))]));
+    drop(txn);
+    be::none!(values(&doc), "a row with no text value has no entry")?;
+
+    let long = Doc::new();
+    let held = long.get_or_insert_map("values");
+    let mut txn = long.transact_mut();
+    held.insert(&mut txn, "p1", object(&[("text", yrs::Any::from("é".repeat(BODY_MAX_CHARS + 5)))]));
+    drop(txn);
+    let entry = be::some!(values(&long), "a long text has an entry")?;
+    be::eq!(entry.body.chars().count(), BODY_MAX_CHARS, "cut at the block's limit, in characters")?;
     Ok(())
 }

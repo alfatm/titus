@@ -3,6 +3,11 @@
 //! blocks of the copied set re-pointed at their copies. Deleted blocks and the history stay behind, and so do the
 //! comments with their marks in the text (D-035): the discussion is the original's, and a copy's block moved back
 //! into it would otherwise light a thread in two places.
+//!
+//! A database's properties and views, and a row's values (D-052), go with the copy as they stand, under their own
+//! ids: a database and its rows are copied as separate pages, each naming the other's ids, so an id drawn anew would
+//! leave every row's value under a property its copy no longer has. A property, an option or a view marked deleted
+//! stays behind, as a deleted block does.
 
 use erris::prelude::*;
 use model::inline::strip_marks;
@@ -72,8 +77,13 @@ pub(crate) const LOCKED: &str = "locked";
 const DELETED: &str = "deleted";
 /// A block's shared text: inline HTML, or a code block's escaped text.
 const HTML: &str = "html";
-/// A sub-page block's field naming the page it opens.
+/// A sub-page block's field naming the page it opens; a database block's too.
 const SUB_PAGE: &str = "page";
+/// The roots of a database's document (its properties, its views) and of a row's (its values), D-052: the client's
+/// names (`database/`).
+const PROPS: &str = "props";
+const VIEWS: &str = "views";
+const VALUES: &str = "values";
 
 /// What a copy needs to know of an original before any copy is built.
 #[derive(Debug)]
@@ -163,9 +173,10 @@ pub(crate) fn load_original(source: &[u8]) -> erris::Result<Doc> {
 /// The copy of the document `source` (a whole state as one Yjs v1 update, as [`crate::state_at`] answers).
 ///
 /// Refuses, writing nothing, a state that does not decode, does not apply or is left waiting for updates, a
-/// page-wide field that is not a plain value, and a block holding a value the copy cannot carry (a text under
-/// another key than `html`, an array). A table's rows and columns, nested maps, are copied with their cells,
-/// those marked deleted left behind (D-031).
+/// page-wide field or a row's value that is not a plain value, a block holding a value the copy cannot carry (a
+/// text under another key than `html`, an array), and a property or a view holding one (anything but plain values
+/// and maps). A table's rows and columns, nested maps, are copied with their cells, those marked deleted left behind
+/// (D-031); so are a property's options and a view's columns.
 pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> {
     // 1. The original, whole, or nothing: the same refusals as `append_update`.
     let original = load_original(source)?;
@@ -179,6 +190,14 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
     let copy_title = copy.get_or_insert_text(TITLE);
     let copy_page = copy.get_or_insert_map(PAGE);
     let copy_blocks = copy.get_or_insert_map(BLOCKS);
+    // A database's and a row's roots, read only where the original holds them: a page without them gains none.
+    let mut database_roots: Vec<(&str, MapRef, MapRef)> = Vec::new();
+    for name in [PROPS, VIEWS, VALUES] {
+        let held = original.transact().get_map(name);
+        if let Some(source) = held {
+            database_roots.push((name, source, copy.get_or_insert_map(name)));
+        }
+    }
 
     let read = original.transact();
     let mut written = false;
@@ -229,9 +248,16 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
             copy_block(&block, &read, &entry, &mut txn, spec, id)?;
             written = true;
         }
+
+        // 6. A database's properties and views and a row's values, as they stand under their own ids.
+        for (name, source, target) in &database_roots {
+            let maps = *name != VALUES;
+            let carried = copy_database_root(source, &read, target, &mut txn, name, maps)?;
+            written |= carried;
+        }
     }
 
-    // 6. The copy's whole state, read after the write transaction is dropped; nothing written answers none.
+    // 7. The copy's whole state, read after the write transaction is dropped; nothing written answers none.
     let reread = copy.transact();
     let update = written.then(|| reread.encode_state_as_update_v1(&StateVector::default()));
     let title = copy_title.get_string(&reread);
@@ -240,6 +266,41 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
         _ => None,
     };
     Ok(Copied { update, title, icon })
+}
+
+/// Copies the root `name` of a database's or a row's document (`props`, `views`, `values`) into `target`, and says
+/// whether it wrote anything: every entry under its own id, a plain value as it is (a row's value is one), and where
+/// `maps` allows them a map with its fields and the maps nested in it (a property's options, a view's columns) by the
+/// same rule; an entry or a nested map marked deleted stays behind. A text, an array or any other shared type, and a
+/// map where `maps` allows none, refuses the copy, naming the root and the key, as a page-wide field the copy cannot
+/// carry does.
+fn copy_database_root<T: ReadTxn>(
+    source: &MapRef,
+    read: &T,
+    target: &MapRef,
+    txn: &mut TransactionMut<'_>,
+    name: &str,
+    maps: bool,
+) -> erris::Result<bool> {
+    let mut written = false;
+    for (key, value) in source.iter(read) {
+        match value {
+            Out::Any(held) => {
+                target.insert(txn, key, held);
+            }
+            Out::YMap(nested) if maps => {
+                if is_deleted(&nested, read) {
+                    continue;
+                }
+                let inner = target.insert(txn, key, MapPrelim::default());
+                let path = format!("{name}.{key}");
+                copy_database_root(&nested, read, &inner, txn, &path, maps)?;
+            }
+            _ => return Err(erris::report!("{name:?} holds under {key:?} a value a copy cannot carry")),
+        }
+        written = true;
+    }
+    Ok(written)
 }
 
 /// Whether a block, a row or a column holds the `deleted: true` mark.

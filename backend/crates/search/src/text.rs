@@ -4,6 +4,9 @@
 //! A page's text lives only in its document — a history of Yjs updates — so the index reads that history the
 //! same way the editor does: the `blocks` map, each block read through its type, hidden text left out. What
 //! the editor shows, this says; what it hides, this never indexes.
+//!
+//! A row of a database (D-052) says the text of its values too, read from its `values` map: search finds a row by
+//! them. They are no block: nothing links from them, names a member in them or ticks them, and nothing jumps to them.
 
 use erris::prelude::*;
 use yrs::updates::decoder::Decode;
@@ -11,6 +14,10 @@ use yrs::{Any, Doc, GetString, Map, MapRef, Out, ReadTxn, Transact, Update};
 
 /// The longest text of one block the index keeps, in characters.
 pub const BODY_MAX_CHARS: usize = 20_000;
+
+/// The id the text of a row's values stands under in the index: no block can have it, since a block's id holds no
+/// `=` (`model::link::is_block_id`).
+pub const VALUES_ID: &str = "=values";
 
 /// One block's text as the index keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +32,7 @@ pub struct BlockText {
 
 /// The block types the editor knows — `BLOCK_TYPES` of `schema.ts`. A type outside these reads as a
 /// paragraph, as the editor's `isRich` reads it.
-const KNOWN_TYPES: [&str; 24] = [
+const KNOWN_TYPES: [&str; 25] = [
     "p",
     "h1",
     "h2",
@@ -41,6 +48,7 @@ const KNOWN_TYPES: [&str; 24] = [
     "image",
     "file",
     "page",
+    "database",
     "table",
     "toc",
     "breadcrumb",
@@ -54,8 +62,8 @@ const KNOWN_TYPES: [&str; 24] = [
 
 /// The types whose kept `html` shows text to a reader: the rich types of `TEXT_TYPES`, `code` and `equation`, whose
 /// tagless HTML with `<br>` is text too, and `image`, whose kept `html` is its caption (D-026). `divider`,
-/// `page`, `toc` and `breadcrumb` keep an `html` out of sight (D-011); the types of [`CARD_TYPES`] show fields of
-/// their own beside the caption their `html` holds.
+/// `page`, `database`, `toc` and `breadcrumb` keep an `html` out of sight (D-011); the types of [`CARD_TYPES`] show
+/// fields of their own beside the caption their `html` holds.
 pub(crate) const TEXT_TYPES: [&str; 13] =
     ["p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "equation", "image"];
 
@@ -213,7 +221,7 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
                 _other => String::new(),
             }
         } else {
-            // `divider` and `page`: their kept `html` is text out of sight (D-011).
+            // `divider`, `page` and `database`: their kept `html` is text out of sight (D-011).
             String::new()
         };
         let cleaned: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
@@ -227,6 +235,40 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     }
     found.sort_by(|a, b| (&a.pos, &a.id).cmp(&(&b.pos, &b.id)));
     found
+}
+
+/// The text of a row's values (D-052) as one entry of the index under [`VALUES_ID`], first in the page: every value of
+/// the text kind (`{"text": …}`, nothing beside it) in the order of its property's id, its control characters read as
+/// spaces, trimmed, those left empty dropped, joined by line breaks, and cut as a block's body. `None` when the
+/// document holds no such value, or no `values` map: a page that is no row has no such entry. The map is read, never
+/// created.
+pub fn values(doc: &Doc) -> Option<BlockText> {
+    let txn = doc.transact();
+    let root = txn.get_map("values")?;
+    let mut texts: Vec<(String, String)> = Vec::new();
+    for (key, value) in root.iter(&txn) {
+        let Out::Any(Any::Map(fields)) = value else {
+            continue;
+        };
+        let Some(Any::String(text)) = fields.get("text") else {
+            continue;
+        };
+        if fields.len() != 1 {
+            continue;
+        }
+        let cleaned: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        let trimmed = cleaned.trim();
+        if !trimmed.is_empty() {
+            texts.push((key.to_owned(), trimmed.to_owned()));
+        }
+    }
+    if texts.is_empty() {
+        return None;
+    }
+    texts.sort();
+    let joined = texts.into_iter().map(|(_key, text)| text).collect::<Vec<_>>().join("\n");
+    let body: String = joined.chars().take(BODY_MAX_CHARS).collect();
+    Some(BlockText { id: VALUES_ID.to_owned(), pos: String::new(), body })
 }
 
 /// A card's text: the fields [`card_fields`] names for `kind`, then its caption's text (D-026); the parts that are

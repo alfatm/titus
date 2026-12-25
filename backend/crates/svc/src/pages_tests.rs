@@ -502,3 +502,22 @@ fn a_column_and_its_share_are_kept_and_malformed_ones_refused() -> erris::Result
     }
     Ok(())
 }
+
+/// A database block (D-052) reaches the room with the database it opens, and one naming none is refused with its
+/// place, while a sub-page block keeps what it was admitted with.
+///
+/// Mutation this catches: `database` left out of the editor's types (a page holding one could not be moved or copied
+/// to); its `page` not passed on; a database block with no `page` admitted (it would show nothing).
+#[test]
+fn a_database_block_converts_with_its_database_and_needs_one() -> erris::Result<()> {
+    let database = uuid::Uuid::from_u128(0xdb);
+    let block = one_block(PageBlockInput { page: Some(database), ..plain_block("database") })?;
+    be::eq!(block.kind.as_str(), "database", "database is a type the editor knows")?;
+    let page = block.fields.iter().find(|(key, _)| key == "page").map(|(_, value)| value.clone());
+    be::eq!(page, Some(collab::Field::Text(database.to_string())), "the database it opens")?;
+    let refused = blocks_of(&[plain_block("p"), plain_block("database")]);
+    let refusal = be::some!(refused.err(), "a database block naming no database is refused")?;
+    be::contains!(&refusal, "block 2", "naming its place")?;
+    be::ok!(one_block(plain_block("page")), "a sub-page block is admitted as before")?;
+    Ok(())
+}

@@ -63,11 +63,12 @@ const CELLS: &str = "cells";
 /// The block types whose own text takes no comment: code and an equation, whose text is plain, the blocks whose `html`
 /// is a caption or out of sight, and a table, whose text is in its cells. Any other type, an unknown one among them,
 /// reads as rich text.
-const NO_COMMENT: [&str; 14] = [
+const NO_COMMENT: [&str; 15] = [
     "code",
     "image",
     "file",
     "page",
+    "database",
     "divider",
     "table",
     "toc",

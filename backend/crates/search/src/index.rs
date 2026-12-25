@@ -12,6 +12,9 @@
 //! transaction after the mark is written, whose row lock makes two writers of one page wait for each other: each
 //! compares against what the one before it left, so a name that came or went is told by exactly one of them.
 //!
+//! A row's values (D-052) give one more entry, first in the page, under `text::VALUES_ID`: found by search, and no
+//! block for links, people, tasks or reminders, none of which read it.
+//!
 //! The page's tags (D-047) are read from the same document and replace the old ones in the same transaction.
 //!
 //! The to-dos and the reminders of the dates in the text (D-045) are read and written the same way. Whether a reminder
@@ -32,7 +35,7 @@ use uuid::Uuid;
 pub struct Reindexed {
     /// The journal head read before the page was loaded: the mark now standing for the page.
     pub seq: i64,
-    /// How many block rows the page now has.
+    /// How many block rows the page now has, the entry of a row's values among them.
     pub blocks: usize,
     /// How many link rows the page now has.
     pub links: usize,
@@ -62,7 +65,8 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
     let Head { seq, edited_ms, edited_by } = head_of(pool, page).await?;
     let updates = journal.load(page).await?;
     let doc = text::document(&updates)?;
-    let blocks = text::blocks(&doc);
+    let values = text::values(&doc);
+    let blocks: Vec<text::BlockText> = values.into_iter().chain(text::blocks(&doc)).collect();
     let count = blocks.len();
     let mut ids: Vec<String> = Vec::with_capacity(count);
     let mut positions: Vec<String> = Vec::with_capacity(count);

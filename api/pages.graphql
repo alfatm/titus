@@ -99,7 +99,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/trash")
         @throws(codes: [])
 
-    "Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit."
+    "Pages whose title, text, tags or comments hold every word of the query, in the order asked. A row of a database holds in its text the text of its values too. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit."
     search(input: PageSearchInput!): PageSearchResult!
         @query
         @rpc(path: "/api/pages/search")
@@ -216,7 +216,7 @@ type PageTag {
 
 """A block or a comment a search found words in."""
 type BlockHit {
-    "The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion."
+    "The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion, and for the text of a row's values, which stands above its blocks."
     blockId: String
 
     "For a comment, its thread: open it to show the comment; absent for a block."
@@ -352,7 +352,7 @@ input PageBlocksCreateInput {
 
 "One block as the editor stores it."
 input PageBlockInput {
-    "The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page."
+    "The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file, page or database."
     type: String!
     "The depth, 0 to 8."
     indent: Int!
@@ -370,7 +370,7 @@ input PageBlockInput {
     src: String
     name: String
     align: String
-    "The id of the page a page block opens."
+    "The id of the page a page block opens, or of the database a database block shows: required for a database block."
     page: UUID
     size: Float
     width: Float

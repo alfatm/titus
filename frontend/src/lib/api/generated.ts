@@ -21,7 +21,7 @@ export interface AssetCreateInput {
 
 /** A block or a comment a search found words in. */
 export interface BlockHit {
-  /** The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion. */
+  /** The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion, and for the text of a row's values, which stands above its blocks. */
   block_id?: string | null
   /** For a comment, its thread: open it to show the comment; absent for a block. */
   thread_id?: string | null
@@ -398,7 +398,7 @@ export interface PageBacklinksInput {
 
 /** One block as the editor stores it. */
 export interface PageBlockInput {
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file, page or database. */
   type: string
   /** The depth, 0 to 8. */
   indent: number
@@ -416,7 +416,7 @@ export interface PageBlockInput {
   src?: string | null
   name?: string | null
   align?: string | null
-  /** The id of the page a page block opens. */
+  /** The id of the page a page block opens, or of the database a database block shows: required for a database block. */
   page?: string | null
   size?: number | null
   width?: number | null
@@ -1699,7 +1699,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. A template comes back as a template. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/restore', input, options),
-    /** Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit. */
+    /** Pages whose title, text, tags or comments hold every word of the query, in the order asked. A row of a database holds in its text the text of its values too. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit. */
     search: (input: PageSearchInput, options?: RpcCallOptions): globalThis.Promise<PageSearchResult> =>
       client.call<PageSearchResult>('/v1/api/pages/search', input, options),
     /** Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones. */
