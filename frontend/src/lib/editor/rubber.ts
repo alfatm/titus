@@ -1,10 +1,11 @@
 // Mouse selection over the rows (offidia's select-blocks.js:305-463): the rubber band drawn from a
 // press on the page's own area or on the gutter's `+` (`startRubberBand`), the text drag that leaves
 // its block for another and becomes a block selection of the spanned rows (`watchTextDrag`), and the
-// autoscroll near the scroller's edge the two share (`autoScrollAt`). `PageEditor` starts the band and
+// autoscroll near the scroller's edge every drag shares (`drag-scroll.ts`). `PageEditor` starts the band and
 // the text drag from its mousedown; `Gutter` starts the band from a `+` press that moved ≥ 5px.
 
 import type { BlockSelection } from './block-select.svelte';
+import { autoScrollAt, scrollerBox, stopAutoScroll } from './drag-scroll';
 import { rowNear, rowsInBand } from './gutter';
 import { partBoxes, rowBox } from './rows';
 
@@ -26,49 +27,6 @@ export function findScroller(el: Element): Element {
 		if (oy === 'auto' || oy === 'scroll') return node;
 	}
 	return document.scrollingElement ?? document.documentElement;
-}
-
-/** The scroller's visible box in viewport coordinates: the element's own box, or the viewport when the
- * document itself scrolls — its rect runs past the viewport and its top already carries the scroll. */
-function scrollerBox(sc: Element): { top: number; bottom: number } {
-	if (sc === document.documentElement) return { top: 0, bottom: window.innerHeight };
-	const r = sc.getBoundingClientRect();
-	return { top: r.top, bottom: r.bottom };
-}
-
-/** The autoscroll in flight (offidia's `AS`, :447): one loop at a time, shared by the band and the text
- * drag — the speed per frame, the callback that re-picks the rows under the pointer, the scroller. */
-const AS = { v: 0, raf: 0, cb: null as null | (() => void), sc: null as null | Element };
-
-/** Within 48px of the scroller's top or bottom edge the scroller moves by a third of the distance, at
- * most 40px a frame (offidia's `autoScrollAt`, :448-456); the callback re-picks the rows as it goes. */
-function autoScrollAt(y: number, cb: () => void, sc: Element): void {
-	const r = scrollerBox(sc);
-	const edge = 48;
-	const v = y < r.top + edge ? -(r.top + edge - y) / 3 : y > r.bottom - edge ? (y - r.bottom + edge) / 3 : 0;
-	AS.v = Math.max(-40, Math.min(40, Math.round(v)));
-	AS.cb = cb;
-	AS.sc = sc;
-	if (AS.v !== 0 && AS.raf === 0) AS.raf = requestAnimationFrame(stepAutoScroll);
-}
-
-function stepAutoScroll(): void {
-	AS.raf = 0;
-	if (AS.v === 0 || AS.sc === null) return;
-	const before = AS.sc.scrollTop;
-	AS.sc.scrollTop += AS.v;
-	if (AS.sc.scrollTop !== before && AS.cb !== null) AS.cb();
-	AS.raf = requestAnimationFrame(stepAutoScroll);
-}
-
-/** The loop ends — on release, on Escape, and when the pointer leaves the edge zone (offidia's
- * `stopAutoScroll`, :462); a move outside the zone sets the speed to 0 and the frame stops itself. */
-function stopAutoScroll(): void {
-	AS.v = 0;
-	AS.cb = null;
-	AS.sc = null;
-	cancelAnimationFrame(AS.raf);
-	AS.raf = 0;
 }
 
 /** The click that follows a band drag is no click (offidia's swallow, :437-440): it must not open the
@@ -141,7 +99,7 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 
 	const up = (): void => {
 		done();
-		stopAutoScroll();
+		stopAutoScroll(update);
 		if (box === null) {
 			// released without the band: an ordinary click — a selection standing at the press clears
 			if (had) selection.clear();
@@ -156,7 +114,7 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 	const key = (ev: KeyboardEvent): void => {
 		if (ev.key !== 'Escape') return;
 		done();
-		stopAutoScroll();
+		stopAutoScroll(update);
 		if (box === null) return; // before the move the press was no drag: the click stands
 		ev.preventDefault();
 		ev.stopPropagation();
@@ -180,7 +138,7 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 	return () => {
 		if (ended) return;
 		done();
-		stopAutoScroll();
+		stopAutoScroll(update);
 		box?.remove();
 		box = null;
 		document.body.classList.remove('sel-dragging');
@@ -192,8 +150,10 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
  * the drag leaves its block; the body wears `sel-dragging` (no user-select) and the gutter hides until
  * the release, where the sink takes the focus. Back inside the press row the block selection clears and
  * the browser's text selection resumes — the drag stops picking rows for the rest of its flight. Escape
- * ends the picking and the autoscroll too; the editor's own Escape rule answers the selection. */
-export function watchTextDrag(id: string, hooks: DragHooks, scroller: Element): void {
+ * ends the picking and the autoscroll too; the editor's own Escape rule answers the selection. Answers the drag's end
+ * for an editor destroyed while it runs: the listeners, the autoscroll and `sel-dragging` go, the selection is left
+ * alone; once the drag has ended it does nothing. */
+export function watchTextDrag(id: string, hooks: DragHooks, scroller: Element): () => void {
 	const selection = hooks.selection;
 	let active = false;
 	let returned = false;
@@ -233,7 +193,7 @@ export function watchTextDrag(id: string, hooks: DragHooks, scroller: Element): 
 
 	const stop = (): void => {
 		done();
-		stopAutoScroll();
+		stopAutoScroll(update);
 		if (!active) return;
 		document.body.classList.remove('sel-dragging');
 		if (selection.active) selection.select([...selection.ids]); // the sink takes the focus (:328)
@@ -242,10 +202,12 @@ export function watchTextDrag(id: string, hooks: DragHooks, scroller: Element): 
 	const key = (ev: KeyboardEvent): void => {
 		if (ev.key !== 'Escape') return;
 		returned = true;
-		stopAutoScroll();
+		stopAutoScroll(update);
 	};
 
+	let ended = false;
 	const done = (): void => {
+		ended = true;
 		window.removeEventListener('mousemove', move);
 		window.removeEventListener('mouseup', stop);
 		window.removeEventListener('keydown', key, true);
@@ -254,4 +216,10 @@ export function watchTextDrag(id: string, hooks: DragHooks, scroller: Element): 
 	window.addEventListener('mousemove', move);
 	window.addEventListener('mouseup', stop);
 	window.addEventListener('keydown', key, true);
+	return () => {
+		if (ended) return;
+		done();
+		stopAutoScroll(update);
+		document.body.classList.remove('sel-dragging');
+	};
 }

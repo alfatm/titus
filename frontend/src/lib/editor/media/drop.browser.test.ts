@@ -251,6 +251,53 @@ describe('file drop', () => {
 		expect(mocks.uploadAsset).not.toHaveBeenCalled();
 	});
 
+	it('near the scroller’s bottom edge runs the page on, the line following the rows, and stops with the drag', async () => {
+		// Mutation caught: no autoscroll for files dragged from the desktop; the line left standing where it was drawn
+		// while the rows run on under it; the run outliving the drop, the drag leaving the window or the editor.
+		for (const end of ['drop', 'leave', 'destroy'] as const) {
+			const doc = new Y.Doc();
+			const model = new PageModel(doc);
+			const ids = model.insert({}, Array.from({ length: 40 }, (_, i) => ({ type: 'p' as const, html: `R${i}`, indent: 0 })));
+			const undo = new PageUndo(model);
+			const scroller = document.createElement('div');
+			scroller.style.cssText = 'height:400px;overflow-y:auto';
+			document.body.append(scroller);
+			let app: ReturnType<typeof mount> | null = mount(PageEditor, { target: scroller, props: { model, undo, pageId: 'page-1' } });
+			try {
+				await tick();
+				const row = scroller.querySelector<HTMLElement>('.blk[data-id]')?.getBoundingClientRect();
+				if (row === undefined) throw new Error('no row');
+				const x = row.left + row.width / 2;
+				const y = scroller.getBoundingClientRect().bottom - 4;
+				const first = document.elementFromPoint(x, y)?.closest<HTMLElement>('.blk[data-id]')?.dataset.id ?? '';
+				const dt = fileTransfer();
+				window.dispatchEvent(drag('dragover', dt, x, y));
+				const line = document.querySelector<HTMLElement>('.drop-line');
+				const top0 = line?.style.top;
+				await expect.poll(() => scroller.scrollTop, { timeout: 3000 }).toBeGreaterThan(300);
+				await expect.poll(() => line?.style.top).not.toBe(top0);
+				if (end === 'drop') window.dispatchEvent(drag('drop', dt, x, y));
+				else if (end === 'leave') window.dispatchEvent(new DragEvent('dragleave', { bubbles: true, dataTransfer: dt, relatedTarget: null }));
+				else {
+					await unmount(app);
+					app = null;
+				}
+				const stopped = scroller.scrollTop;
+				await new Promise((resolve) => setTimeout(resolve, 150));
+				expect(scroller.scrollTop).toBe(stopped);
+				expect(document.querySelector('.drop-line')).toBeNull();
+				if (end === 'drop') {
+					await expect.poll(() => model.blocks().findIndex((b) => b.type === 'image')).toBeGreaterThan(ids.indexOf(first) + 5);
+				}
+			} finally {
+				if (app !== null) await unmount(app);
+				undo.destroy();
+				doc.destroy();
+				scroller.remove();
+			}
+		}
+	});
+
 	it('a dragover carrying only text is not prevented', async () => {
 		// Mutation: every drag prevented — a text drop would land in an editable break.
 		const ed = page();

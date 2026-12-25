@@ -203,6 +203,53 @@ describe('the editor body seam', () => {
 		expect(ed.model.blocks().map((b) => b.page ?? b.id)).toEqual([ed.ids[0]]);
 	});
 
+	it('near the scroller’s bottom edge runs the page on, the place following the rows, and stops with the drag', async () => {
+		// Mutation caught: no autoscroll for a page dragged from the sidebar; the place not read again as the page runs
+		// (the page block lands by the row first under the pointer); the run outliving the drop, the drag's end (Escape,
+		// leaving the body) or the editor.
+		for (const end of ['drop', 'clear', 'destroy'] as const) {
+			doc = new Y.Doc();
+			const model = new PageModel(doc);
+			const ids = model.insert({}, Array.from({ length: 40 }, (_, i) => ({ type: 'p' as const, html: `R${i}`, indent: 0 })));
+			undo = new PageUndo(model);
+			container = document.createElement('div');
+			container.style.cssText = 'height:400px;overflow-y:auto';
+			document.body.append(container);
+			app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'open', ops } });
+			await tick();
+			const seam = bodyDrop();
+			if (seam === null) throw new Error('no seam');
+			const box = container.getBoundingClientRect();
+			const x = point(ids[0]).x;
+			const y = box.bottom - 4;
+			const first = document.elementFromPoint(x, y)?.closest<HTMLElement>('.blk[data-id]')?.dataset.id ?? '';
+			expect(seam.over(x, y, 'child')).toBe(true);
+			const scroller = container;
+			await expect.poll(() => scroller.scrollTop, { timeout: 3000 }).toBeGreaterThan(300);
+			if (end === 'drop') expect(seam.drop('child')).toBe(true);
+			else if (end === 'clear') seam.clear();
+			else {
+				await unmount(app);
+				app = null;
+			}
+			const stopped = scroller.scrollTop;
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			expect(scroller.scrollTop).toBe(stopped);
+			expect(document.querySelector('.drop-line')).toBeNull();
+			const at = model.blocks().findIndex((b) => b.page === 'child');
+			if (end === 'drop') expect(at).toBeGreaterThan(ids.indexOf(first) + 5);
+			else expect(at).toBe(-1);
+			if (app !== null) await unmount(app);
+			app = null;
+			undo.destroy();
+			undo = null;
+			doc.destroy();
+			doc = null;
+			container.remove();
+			container = null;
+		}
+	});
+
 	it('unregisters when the editor is unmounted', async () => {
 		// Mutation caught: a destroyed editor remaining registered.
 		editor();

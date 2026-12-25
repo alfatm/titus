@@ -1740,6 +1740,22 @@ describe('columns (D-049)', () => {
 		expect(read(model)).toEqual(['top', 'a1', 'b1', 'a1', [['c0', 'end'], ['c1']]]);
 	});
 
+	it('moves a full-width block one step up into a row to the bottom of its last column, below that one’s subtree', () => {
+		// Mutation caught: the block swapped with the last column's last block (landing above it); its position kept but
+		// its column not written (it stays full width); a block of another column moved up taken for a full-width one.
+		const { model, id } = rowPage([['a1'], ['b1', 'b2']]);
+		model.insert({ after: id('b2') }, [{ ...p('kid'), indent: 1 }]);
+		model.moveBy(id('end'), -1);
+		expect(read(model)).toEqual(['top', [['a1'], ['b1', 'b2', 'kid', 'end']]]);
+		expect(model.blocks().map((b) => [b.html, b.indent])).toEqual([
+			['top', 0], ['a1', 0], ['b1', 0], ['b2', 0], ['kid', 1], ['end', 0]
+		]);
+		model.moveBy(id('end'), -1); // inside the column it walks as ever: past b2 and its child
+		expect(read(model)).toEqual(['top', [['a1'], ['b1', 'end', 'b2', 'kid']]]);
+		model.moveBy(id('b1'), -1); // a column's first block passes the column before: still the old step
+		expect(read(model)).toEqual(['top', [['b1', 'a1'], ['end', 'b2', 'kid']]]);
+	});
+
 	it('gives a row new shares in one undo step, a share of 1 stored as none', () => {
 		// Mutation caught: shares written block by block (several steps), on a column's first block only (a later block
 		// keeping its old share), or a 1 stored.

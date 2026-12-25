@@ -1054,7 +1054,9 @@ export class PageModel {
 	/**
 	 * Move a block and its subtree one row up or down, past the neighbour block with its whole subtree
 	 * (offidia's `moveBlockBy` / `moveChunk`, edit-block-ops.js:76-94); at an edge, nothing happens. A block at depth 0
-	 * takes the column of the neighbour it passes (D-049): it walks page order, into and out of columns.
+	 * takes the column of the neighbour it passes (D-049): it walks page order, into and out of columns. A full-width
+	 * block moved up into a row of columns stays where it stands in page order and joins the row's last column, at its
+	 * bottom.
 	 */
 	moveBy(id: string, delta: 1 | -1): void {
 		this.doc.transact(() => {
@@ -1071,8 +1073,9 @@ export class PageModel {
 				let j = i - 1;
 				while (j >= 0 && order[j].indent > ind) j--;
 				if (j < 0) return;
-				this.reposition(chunk, j > 0 ? order[j - 1].pos : null, order[j].pos);
 				passed = order[j].id;
+				const into = ind === 0 && places.get(id) == null && places.get(passed) != null;
+				if (!into) this.reposition(chunk, j > 0 ? order[j - 1].pos : null, order[j].pos);
 			} else {
 				// the row below: the block after the subtree, and its whole subtree too
 				if (end >= order.length) return;
