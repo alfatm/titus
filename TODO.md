@@ -3,15 +3,13 @@
 One line per hole a lane, a critic or the lead found and left: `- <file:line>: <the hole>`. Fixed holes are
 removed in the commit that fixes them.
 
-- frontend/src/lib/editor/model/page.ts:191: remembered crossing cells remain in memory for the lifetime of the model and are scanned on every non-local transaction, even after their creation has synced.
-- frontend/src/lib/editor/model/page.ts:207: a crossing cell's repair holds for two first typists only: with three (or a third typing into the losing text) the middle one's text is lost, since only this tab's own made texts are remembered; fix by remembering every crossing text this tab wrote into and re-adding only its own characters (D-031 records the limit).
-- frontend/src/lib/editor/model/page.ts:207: after a repair the losing typist's next Ctrl+Z takes back the step before their typing (usually the row or column they added): their typing step now changes nothing and yjs skips it; the repair could be tracked as their typing instead.
-- frontend/src/lib/editor/model/table.ts:284: duplicating a row or column copies raw width or colour fields, so malformed peer data containing a shared Yjs type there can attempt to integrate that type twice.
+- frontend/src/lib/editor/model/page.ts (`repairCrossings`): every cell text a tab wrote into stays watched while it stands, and each transaction that deletes anything checks them all: which cell can still lose is written nowhere, and a peer offline since before a crossing cell's making can send its rival at any time, so no moment proves the watch unneeded.
+- frontend/src/lib/editor/model/page.ts (`repairCrossings`): a typist who closes the tab before hearing that their crossing cell lost leaves what they typed there in the history only: no tab still open can tell those characters are nobody's to put back without the peers' presence (awareness) or a timer (D-031 records it).
+- frontend/src/lib/editor/model/page.ts (`ownDeleted`): a character of this tab's that a peer deleted in the very update that also brings the rival crossing cell comes back with the repair: the deletion and the loss arrive as one transaction, which Yjs does not tell apart.
 - frontend/src/lib/editor/model/table-cells.svelte.test.ts:1: the cell suite does not cover duplication at row or column limits, copying deleted entries, or malformed peer cell maps.
 - frontend/src/lib/editor/text-sync.browser.test.ts:55: the five prescribed tests do not exercise format-input undo isolation, composition, removed targets, or a non-block TextTarget.
 - frontend/src/lib/editor/caret.ts:193: mapping by string diff cannot distinguish edits at repeated equal characters, so a peer's edit can move the caret to the wrong equal character.
 - frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
-- frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
 - backend/crates/seed/src/doc_tests.rs:249: the table tests do not pin link rewriting, width bounds, malformed individual rows or cells, or the empty-grid minimum column.
 - backend/crates/pages/src/copy_db_tests.rs:34: the subtree test checks the root and trashed refusal, but does not coordinate a concurrent trash between the standing check and walk, so it does not pin their shared snapshot.
 - backend/crates/pages/src/copy.rs:60: `place_copies` trusts `below` to name a previously inserted copy as parent; a malformed caller can insert under an existing unrelated page.
@@ -45,14 +43,6 @@ removed in the commit that fixes them.
   next typed character joined the bold). A placement that survives without the holder would retire it.
 - frontend/src/lib/editor/assist.ts:178: no test types `x*it*`, so offidia's `len` (the `i` rule's match taking the
   character before the opening `*`) is pinned by nothing — dropping the `- 1` deletes the `x` along with the marks.
-- frontend/src/lib/editor/model/markdown.ts:23: the list branch of `mdLineEsc` is unreachable — `inlineMarkdown` always
-  puts a backslash before `[` and `]`, so a list item's text can never start as `/^\[[ xX]?\]\s/` the way offidia's
-  conditionally escaped text could; the branch is the as-is port the contract asks for.
-- frontend/src/lib/editor/model/page.ts:418: `attachAsset` writes the `src` it is given as it stands — it never runs
-  it through `mediaUrl`, so a caller (the M5+ lanes) can store a `javascript:` or a relative `src`; the model trusts
-  plain fields and the renders filter, but the upload path holds the helper right beside it and does not use it.
-- frontend/src/lib/editor/model/page.ts:420: `attachAsset` writes a `size` as given — 0, a negative or a non-finite
-  one is stored, where `set` would delete the key and `numField` reads it back as none (the card shows no size).
 - frontend/src/lib/editor/code-lang.ts:43: a `lang` outside `CODE_LANGS` (the model admits any `[\w#+.-]` word — a
   peer's `mermaid`, say) leaves the menu with no row marked current and no row naming it; the button shows it, only
   a pick of plain text takes it away.
@@ -135,7 +125,6 @@ removed in the commit that fixes them.
 - backend/crates/search/src/refs.rs: a backlinks entry whose source page is purged between the two reads is skipped, but `total` and `pages` still count it (as search's `total` does).
 - backend/crates/svc/src/pages.rs (`resolve_blocks`): a block id holding a NUL reaches PostgreSQL, which refuses it, so the whole call answers `internal_error` instead of `gone` for that reference; no client sends one.
 - backend/crates/svc/src/pages.rs (`from_of`): `from` is trusted as the browser sends it; a member can file a forward from any page and block id, the forward of a block that was never moved included, so a link to a block deleted there follows to the forged target.
-- frontend/src/lib/editor/move-to.ts (`moveBlocks`): when the ids `heads`/`members` read do not line up one for one with `blockData`'s blocks, the move sends no `from` at all and files no forward, silently.
 - backend/crates/journal/src/pg.rs (`SET_FORWARDS`): its `ORDER BY`, which keeps two moves of the same blocks at once from deadlocking, has no test.
 - frontend/src/lib/editor/PageEditor.svelte (`onPageAuxClick`): not checked whether a middle click over a chip on Linux still pastes the primary selection into the editable around it; the handler prevents only the `auxclick`.
 - backend/crates/search/src/refs.rs:220 (the walk): for the seconds the index still holds a moved block at its old place, `resolveBlocks` answers `live` there, so a jump from its old address toasts missing until the index reads the source page again.

@@ -283,7 +283,8 @@ export class TableEdit {
 
 	/** A copy of the row right below it (before the next live row), under a fresh id: a new `Y.Text` per column
 	 * entry, deleted ones included, holding the source cell's string (`''` when missing), the row's colour and its
-	 * `colors` entries. Its id, or `''` at `TABLE_MAX_ROWS` live rows. */
+	 * `colors` entries, each only as the reader takes a colour (a peer's shared type there is left out). Its id, or `''`
+	 * at `TABLE_MAX_ROWS` live rows. */
 	duplicateRow(row: string): string {
 		const pair = maps(this.block);
 		const source = this.live('rows', row);
@@ -291,7 +292,7 @@ export class TableEdit {
 		const id = this.addRow({ after: row });
 		if (id === '') return '';
 		const copy = pair.rows.get(id)!;
-		if (source.has('color')) copy.set('color', source.get('color'));
+		colorInto(copy, 'color', source.get('color'));
 		const fromCells = source.get('cells'), toCells = copy.get('cells');
 		if (fromCells instanceof Y.Map && toCells instanceof Y.Map) {
 			pair.cols.forEach((_col, colId) => {
@@ -302,15 +303,15 @@ export class TableEdit {
 		const fromColors = source.get('colors'), toColors = copy.get('colors');
 		if (fromColors instanceof Y.Map && toColors instanceof Y.Map) {
 			fromColors.forEach((color, colId) => {
-				if (typeof color === 'string') toColors.set(colId, color);
+				colorInto(toColors, colId, color);
 			});
 		}
 		return id;
 	}
 
 	/** A copy of the column right after it: its width and colour, and in every row entry, deleted ones included, a
-	 * new `Y.Text` holding the source cell's string and the source's `colors` entry. Its id, or `''` at
-	 * `TABLE_MAX_COLS` live columns. */
+	 * new `Y.Text` holding the source cell's string and the source's `colors` entry; the width and the colours only as
+	 * the reader takes them (a peer's shared type there is left out). Its id, or `''` at `TABLE_MAX_COLS` live columns. */
 	duplicateCol(col: string): string {
 		const pair = maps(this.block);
 		const source = this.live('cols', col);
@@ -318,7 +319,9 @@ export class TableEdit {
 		const id = this.addCol({ after: col });
 		if (id === '') return '';
 		const copy = pair.cols.get(id)!;
-		for (const key of ['width', 'color']) if (source.has(key)) copy.set(key, source.get(key));
+		const width = widthOf(source.get('width'));
+		if (width !== undefined) copy.set('width', Math.round(width));
+		colorInto(copy, 'color', source.get('color'));
 		pair.rows.forEach((row) => {
 			if (!(row instanceof Y.Map)) return;
 			const cells = row.get('cells'), colors = row.get('colors');
@@ -326,10 +329,7 @@ export class TableEdit {
 				const from = cells.get(col), to = cells.get(id);
 				if (from instanceof Y.Text && to instanceof Y.Text) to.insert(0, from.toString());
 			}
-			if (colors instanceof Y.Map && colors.has(col)) {
-				const color = colors.get(col);
-				if (typeof color === 'string') colors.set(id, color);
-			}
+			if (colors instanceof Y.Map && colors.has(col)) colorInto(colors, id, colors.get(col));
 		});
 		return id;
 	}

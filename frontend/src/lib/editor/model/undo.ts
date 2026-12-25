@@ -8,7 +8,7 @@
 import * as Y from 'yjs';
 
 import { LOCAL } from './page';
-import type { PageModel } from './page';
+import type { PageModel, Readded } from './page';
 
 /** What to restore after an undo or redo: a caret in a block or cell, a selection, or nothing. */
 export type Restore = { caret: { id: string; offset: number; cell?: [row: string, col: string] } } | { selection: string[] } | null;
@@ -27,6 +27,7 @@ export class PageUndo {
 	/** Whether the open transaction was started by `run` or `structural` here: only transactions that did
 	 * not come through `PageUndo` are changes made straight through the model. */
 	private inside = false;
+	private readonly stopReadded: () => void;
 	/** A change made straight through the model is a step of its own: it closes the typing run before it,
 	 * and the typing after it starts afresh (`run` and `structural` stop the capture themselves). */
 	private readonly onBeforeTransaction = (tr: Y.Transaction): void => {
@@ -45,6 +46,7 @@ export class PageUndo {
 			}
 		);
 		this.model.doc.on('beforeTransaction', this.onBeforeTransaction);
+		this.stopReadded = model.onReadded((moves) => this.credit(moves));
 		this.um.on('stack-item-added', (event) => {
 			if (event.type === 'undo' && this.um.undoStack.length > 200) this.um.undoStack.shift();
 			if (this.pending !== null && event.origin === LOCAL) {
@@ -123,6 +125,29 @@ export class PageUndo {
 		return popped(this.um.redo());
 	}
 
+	/** A crossing cell's repair (D-031) put copies of this person's characters in the text that won: each copy joins
+	 * the step that typed the character it replaces, so their Ctrl+Z takes back that typing, not the step before it
+	 * (the typing's own characters are deleted, and a step that changes nothing is skipped). */
+	private credit(moves: readonly Readded[]): void {
+		for (const step of this.um.undoStack) {
+			const extra = Y.createDeleteSet();
+			for (const move of moves) {
+				const runs: Array<{ clock: number; len: number }> = [];
+				let k = 0;
+				for (const run of move.from) {
+					for (let i = 0; i < run.len; i++, k++) {
+						if (!Y.isDeleted(step.insertions, Y.createID(run.client, run.clock + i))) continue;
+						const last = runs.at(-1);
+						if (last !== undefined && last.clock + last.len === move.clock + k) last.len++;
+						else runs.push({ clock: move.clock + k, len: 1 });
+					}
+				}
+				if (runs.length > 0) extra.clients.set(move.client, [...(extra.clients.get(move.client) ?? []), ...runs]);
+			}
+			if (extra.clients.size > 0) step.insertions = Y.mergeDeleteSets([step.insertions, extra]);
+		}
+	}
+
 	canUndo(): boolean {
 		return this.um.undoStack.length > 0;
 	}
@@ -133,6 +158,7 @@ export class PageUndo {
 
 	destroy(): void {
 		this.model.doc.off('beforeTransaction', this.onBeforeTransaction);
+		this.stopReadded();
 		this.um.destroy();
 	}
 }

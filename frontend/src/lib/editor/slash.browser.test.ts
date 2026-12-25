@@ -24,7 +24,7 @@ import type { PageOps } from './page-ops';
 
 /** The media seams, mocked for the *Media* rows (the file's other tests never touch them): the picker answers
  * this PNG, the upload resolves to `MOCK_SRC`. */
-const MOCK_SRC = 'asset:' + 'p'.repeat(64);
+const MOCK_SRC = 'asset:' + 'e'.repeat(64);
 const pickMock = vi.hoisted(() => vi.fn(async () => new File(['x'], 'p.png', { type: 'image/png' })));
 vi.mock('./media/pick', () => ({ pickFile: pickMock }));
 vi.mock('./media/upload', () => ({

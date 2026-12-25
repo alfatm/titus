@@ -261,6 +261,17 @@ describe('the move', () => {
 		expect(calls[0]?.from).toEqual([b, c, d]); // the same length and order as the blocks sent
 	});
 
+	it('a move named by a child before its head, an id twice and an unknown one still names every block it sends', async () => {
+		// Mutations caught: the forwards read apart from the walk that took the blocks and dropped whole when the two
+		// disagree (`from` absent: no link to a moved block follows it); a forward per named id instead of per block.
+		const p = page();
+		const { calls } = appendOps(p, { ok: true, count: 3 });
+		const [, b, c, d] = p.ids;
+		await moveBlocks(p.ctx, [c, 'nope', d, b, c], target('T', 'Target'), null);
+		expect(calls[0]?.blocks.map((data) => data.html)).toEqual(['B', 'C', 'D']);
+		expect(calls[0]?.from).toEqual([b, c, d]);
+	});
+
 	it('keeps the source and names the failure when the answer says failed', async () => {
 		// Mutations caught: `failed` read as success — the source removed under a moved toast.
 		const p = page();

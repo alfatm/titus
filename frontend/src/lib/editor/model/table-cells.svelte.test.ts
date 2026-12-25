@@ -43,6 +43,33 @@ function crossing() {
 	return { ...peers, row, col };
 }
 
+type Peer = { doc: Y.Doc; model: PageModel };
+/** `n` documents of one page holding one table. */
+function many(n: number): Peer[] {
+	const docs = Array.from({ length: n }, () => freshPage());
+	docs[0].model.insert({}, [{ type: 'table', indent: 0, table: { cols: [{}, {}], rows: [{ cells: [] }, { cells: [] }] } }]);
+	for (const peer of docs.slice(1)) syncInto(docs[0].doc, peer.doc);
+	return docs;
+}
+/** The first adds a row while the second adds a column, and everyone hears of both: the crossing cell is missing. */
+function crossingOf(docs: Peer[]): { id: string; row: string; col: string } {
+	const id = docs[0].model.blocks()[0].id;
+	let row = '', col = '';
+	docs[0].model.editTable(id, (t) => { row = t.addRow({}); });
+	docs[1].model.editTable(id, (t) => { col = t.addCol({}); });
+	settle(docs);
+	return { id, row, col };
+}
+/** Every document hears of every other until none has anything new (a repair is news of its own). */
+function settle(docs: Peer[]): void {
+	for (let round = 0; round < 20; round++) {
+		for (const from of docs) for (const into of docs) if (from !== into) syncInto(from.doc, into.doc);
+		const vectors = docs.map((peer) => Y.encodeStateVector(peer.doc).join(','));
+		if (new Set(vectors).size === 1) return;
+	}
+	throw new Error('the documents never settled');
+}
+
 describe('table cells', () => {
 	// Mutation: replace the cell text on each write rather than applying a diff.
 	it('two people typing in one cell merge by character', () => {
@@ -72,7 +99,8 @@ describe('table cells', () => {
 		undo.destroy();
 	});
 
-	// Mutation: omit the repair, snapshot too late, or track creation/repair in undo.
+	// Mutation: omit the repair, read the lost characters too late (after Yjs collected them), track the making in
+	// undo, or leave the re-added copy out of its typist's step (each undo would then leave the loser's text standing).
 	it("two first inputs into one crossing cell both stay, the dropped one after the winner's", () => {
 		const { a, b, id, row, col } = crossing();
 		const ua = new PageUndo(a.model), ub = new PageUndo(b.model);
@@ -84,7 +112,6 @@ describe('table cells', () => {
 		const result = cell(a.doc, id, row, col).toString();
 		expect(['aabb', 'bbaa']).toContain(result);
 		expect(cell(b.doc, id, row, col).toString()).toBe(result);
-		const loser = at._item?.deleted ? 'aa' : 'bb';
 		expect(at._item?.deleted !== bt._item?.deleted).toBe(true);
 		both(a.doc, b.doc);
 		expect(cell(a.doc, id, row, col).toString()).toBe(result);
@@ -94,10 +121,80 @@ describe('table cells', () => {
 		both(a.doc, b.doc);
 		for (const peer of [a, b]) {
 			expect(cell(peer.doc, id, row, col)).toBeInstanceOf(Y.Text);
-			expect(cell(peer.doc, id, row, col).toString()).toBe(loser);
+			expect(cell(peer.doc, id, row, col).toString()).toBe('');
 		}
 		ua.destroy();
 		ub.destroy();
+	});
+
+	// Mutation: re-add the whole lost text instead of this tab's own characters (a character would stand twice), watch
+	// only the texts this tab made (a third typist's characters, or a repaired copy that loses again, would be lost),
+	// or re-add characters deleted before the loss.
+	it('three and four people making one crossing cell at once keep every character once, in any order of delivery', () => {
+		const POOL = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+		let seed = 7;
+		const random = (n: number): number => {
+			seed = (seed * 1103515245 + 12345) % 2147483648;
+			return seed % n;
+		};
+		const scenarios: Array<(docs: Peer[], type: (i: number) => void, give: (from: number, to: number) => void) => void> = [
+			// the one in the middle: A learns of B's making, B of C's, and only then A's repair reaches B
+			(_docs, _type, give) => { give(1, 0); give(2, 1); give(0, 1); },
+			// a third typing into the text that loses: C hears of A's cell alone and types into it
+			(_docs, type, give) => { give(0, 2); type(2); give(1, 2); type(2); give(1, 0); type(0); }
+		];
+		for (let k = 0; k < 40; k++) {
+			scenarios.push((docs, type, give) => {
+				for (let step = 0; step < 14; step++) {
+					if (random(3) === 0) type(random(docs.length));
+					else give(random(docs.length), random(docs.length));
+				}
+			});
+		}
+		for (const size of [3, 4]) {
+			for (const scenario of scenarios) {
+				const docs = many(size);
+				const { id, row, col } = crossingOf(docs);
+				let next = 0;
+				const typed: string[] = [];
+				const type = (i: number): void => {
+					const ch = POOL.charAt(next++);
+					typed.push(ch);
+					docs[i].model.setCell(id, row, col, (docs[i].model.cell(id, row, col) ?? '') + ch);
+				};
+				docs.forEach((_doc, i) => type(i)); // every one makes the cell before hearing of the others
+				scenario(docs, type, (from, to) => { if (from !== to) syncInto(docs[from].doc, docs[to].doc); });
+				settle(docs);
+				const texts = docs.map((peer) => peer.model.cell(id, row, col) ?? '');
+				expect(new Set(texts).size).toBe(1);
+				expect([...texts[0]].sort().join('')).toBe([...typed].sort().join(''));
+			}
+		}
+	});
+
+	// Mutation: the repair left to `CROSSING` alone (the loser's Ctrl+Z skips their dead typing and takes the row away),
+	// or credited to the wrong step.
+	it("the losing typist's Ctrl+Z takes back their own typing first, and the next one the row they added", () => {
+		const peers = setup({ cols: [{}, {}], rows: [{ cells: [] }, { cells: [] }] });
+		const loser = peers.a.doc.clientID < peers.b.doc.clientID ? peers.a : peers.b;
+		const winner = loser === peers.a ? peers.b : peers.a;
+		const ul = new PageUndo(loser.model);
+		let row = '', col = '';
+		ul.structural(null, () => loser.model.editTable(peers.id, (t) => { row = t.addRow({}); }));
+		winner.model.editTable(peers.id, (t) => { col = t.addCol({}); });
+		both(loser.doc, winner.doc);
+		const typed = { caret: { id: peers.id, offset: 0, cell: [row, col] as [string, string] } };
+		ul.typingCell(peers.id, row, col, 'LL', typed);
+		winner.model.setCell(peers.id, row, col, 'WW');
+		both(loser.doc, winner.doc);
+		both(loser.doc, winner.doc);
+		expect(loser.model.cell(peers.id, row, col)).toBe('WWLL');
+		expect(ul.undo()).toEqual(typed);
+		expect(loser.model.cell(peers.id, row, col)).toBe('WW');
+		expect(grid(loser.model, peers.id).rows.map((r) => r.id)).toContain(row);
+		ul.undo();
+		expect(grid(loser.model, peers.id).rows.map((r) => r.id)).not.toContain(row);
+		ul.destroy();
 	});
 
 	// Mutation: allow typing into hidden rows or columns.
@@ -150,6 +247,32 @@ describe('table cells', () => {
 		a.model.setCell(id, copiedRow, col, 'row copy');
 		a.model.setCell(id, row, copiedCol, 'col copy');
 		expect(cell(a.doc, id, row, col).toString()).toBe('one');
+	});
+
+	// Mutation: copy the raw `width` or `color` value (a peer's shared type would be set under a second key: Yjs refuses a
+	// type integrated twice, and the duplicate fails), or drop a plain colour or width with the broken ones.
+	it("duplicating a row or a column leaves a peer's shared type out of its width and colours, and still stands", () => {
+		const { a, b, id } = setup({ cols: [{ width: 300 }, {}], rows: [{ cells: [{ html: 'one' }, { html: 'two' }] }, { cells: [] }] });
+		const view = grid(a.model, id), row = view.rows[0].id, col = view.cols[0].id, plain = view.cols[1].id;
+		a.doc.transact(() => {
+			entries(a.doc, id, 'rows').get(row)!.set('color', new Y.Map());
+			entries(a.doc, id, 'cols').get(col)!.set('color', new Y.Map());
+			entries(a.doc, id, 'cols').get(plain)!.set('width', new Y.Array());
+			(entries(a.doc, id, 'rows').get(row)!.get('colors') as Y.Map<unknown>).set(col, new Y.Map());
+			(entries(a.doc, id, 'rows').get(row)!.get('colors') as Y.Map<unknown>).set(plain, 'blue');
+		}, REMOTE);
+		let copiedRow = '', copiedCol = '', copiedPlain = '';
+		a.model.editTable(id, (t) => { copiedRow = t.duplicateRow(row); copiedCol = t.duplicateCol(col); copiedPlain = t.duplicateCol(plain); });
+		expect([copiedRow, copiedCol, copiedPlain]).not.toContain('');
+		both(a.doc, b.doc);
+		for (const peer of [a, b]) {
+			const now = grid(peer.model, id);
+			const copy = now.rows.find((r) => r.id === copiedRow)!;
+			expect(copy.color).toBeUndefined();
+			expect(copy.cells.map((c) => [c.html, c.color])).toEqual([['one', undefined], ['one', undefined], ['two', 'blue'], ['two', 'blue']]);
+			expect(now.cols.find((c) => c.id === copiedCol)).toEqual({ id: copiedCol, width: 300 });
+			expect(now.cols.find((c) => c.id === copiedPlain)).toEqual({ id: copiedPlain });
+		}
 	});
 
 	// Mutation: clear by replacing the text, discarding a concurrent insertion.

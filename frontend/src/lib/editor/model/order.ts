@@ -15,16 +15,18 @@ export function validKey(pos: string): boolean {
 /** The 62 characters a fractional key is made of, and the tail a freshly drawn key gets on top of them. */
 const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 
-/** Three base62 characters from the CSPRNG, the last never `0` (a key may not end in one). */
+/** The length of a freshly drawn key's random tail: two keys drawn at one place at one moment share one about once in
+ * 62^6 (some 5.7 × 10^10) draws. */
+const TAIL = 6;
+
+/** `TAIL` base62 characters from the CSPRNG, the last never `0` (a key may not end in one). */
 function randomTail(): string {
-	const bytes = new Uint8Array(3);
+	const bytes = new Uint8Array(TAIL);
 	crypto.getRandomValues(bytes);
-	const last = bytes[2] % BASE62.length;
-	return (
-		BASE62.charAt(bytes[0] % BASE62.length) +
-		BASE62.charAt(bytes[1] % BASE62.length) +
-		BASE62.charAt(last === 0 ? 1 : last)
-	);
+	return Array.from(bytes, (b, i) => {
+		const digit = b % BASE62.length;
+		return BASE62.charAt(i === TAIL - 1 && digit === 0 ? 1 : digit);
+	}).join('');
 }
 
 /**
