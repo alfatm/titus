@@ -30,7 +30,14 @@ import { requestThreadJump, threadJump } from './thread-jump.svelte';
 
 const fetchStub = vi.hoisted(() => vi.fn());
 
-vi.mock('$app/navigation', () => ({ beforeNavigate: () => {}, goto: vi.fn(async () => {}) }));
+// The view's own `beforeNavigate` listener, for a test to say how an address was reached.
+const nav = vi.hoisted(() => ({ before: ((_navigation: unknown): void => {}) as (navigation: unknown) => void }));
+vi.mock('$app/navigation', () => ({
+	beforeNavigate: (listener: (navigation: unknown) => void) => {
+		nav.before = listener;
+	},
+	goto: vi.fn(async () => {})
+}));
 vi.mock('#lib/ui/toast.svelte', () => ({ toast: vi.fn() }));
 // The real reveal, watched: how often a block is revealed shows, and one test makes a block's row missing.
 vi.mock('#lib/editor/reveal', async (importOriginal) => {
@@ -468,6 +475,9 @@ describe('the way to a comment, whatever the page does', () => {
 
 		requestBlockJump('abc-123', NAMED, true);
 		await expect.poll(() => blockReads(), { timeout: 5000 }).toEqual([{ page_id: 'abc-123', block_id: NAMED }]);
+		// the Inbox goes to the block's address after its jump
+		const url = (hash: string): URL => new URL(`http://localhost/p/abc-123${hash}`);
+		nav.before({ type: 'goto', willUnload: false, from: { url: url('') }, to: { url: url(`#${NAMED}`) }, cancel: () => {} });
 		v.setHash(`#${NAMED}`);
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		expect(blockJump.pending).toBeNull();

@@ -284,6 +284,49 @@ describe('page mentions', () => {
 		expect(chip?.textContent).toBe('Gone page'); // its stored text stays
 	});
 
+	it('a chip whose tree is not known any more shows its stored text and nothing of the old answer', async () => {
+		// Mutations caught: an earlier `missing` class, `title` or icon left on with no tree answer; the last live title
+		// kept on screen once the page is unknown or missing (the live DOM no longer knowing the stored text); the
+		// decoration and the stored form disagreeing, so a keystroke re-renders the block under the caret.
+		let pages: MentionPage[] | undefined = [{ id: 'p9', title: 'Plan Nine', icon: '🌿', path: '' }];
+		const { ops, fire } = mentionOps(() => pages);
+		const h = await pageWith('See <a href="#p/p9" data-page="p9">Old name</a>.', ops);
+		const chip = h.txt(h.a).querySelector<HTMLElement>('a[data-page]') as HTMLElement;
+		await expect.poll(() => chip.textContent).toBe('Plan Nine');
+		expect(chip.getAttribute('data-icon')).toBe('🌿');
+		pages = [];
+		fire();
+		await expect.poll(() => chip.classList.contains('missing')).toBe(true);
+		expect(chip.textContent).toBe('Old name');
+		pages = undefined; // the cache emptied
+		fire();
+		await expect.poll(() => chip.classList.contains('missing')).toBe(false);
+		expect(chip.hasAttribute('title')).toBe(false);
+		expect(chip.hasAttribute('data-icon')).toBe(false);
+		expect(chip.textContent).toBe('Old name');
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), (h.txt(h.a).textContent ?? '').length);
+		await user.keyboard('!');
+		await expect.poll(() => h.model.block(h.a)?.html).toContain('Old name</a>.!');
+		expect(h.txt(h.a).contains(chip)).toBe(true); // the DOM was not rewritten
+	});
+
+	it('a pick whose page list went away meanwhile still puts the chip of the row picked in', async () => {
+		// Mutation caught: the pick doing nothing when the tree's cache emptied while the menu stood (the typed `[[pla`
+		// silently stays).
+		let pages: MentionPage[] | undefined = [{ id: 'p1', title: 'Plan', icon: null, path: '' }];
+		const { ops } = mentionOps(() => pages);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('{[}{[}pla');
+		await opened();
+		expect(rowLabels()).toEqual(['Plan']);
+		pages = undefined; // evicted while the menu stands
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe('<a href="#p/p1" data-page="p1">Plan</a> ');
+	});
+
 	it('a plain click on a chip opens it at once, with no card', async () => {
 		// Mutation caught: the chip branch of `onPageClick` dropped (the card would stand and nothing
 		// would open); the card standing beside the open page (the two are exclusive).

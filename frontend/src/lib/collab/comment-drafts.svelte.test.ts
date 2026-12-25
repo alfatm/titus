@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { commentDrafts, PageDrafts } from './comment-drafts.svelte';
+import { commentDrafts, KEEP_DAYS, PageDrafts } from './comment-drafts.svelte';
 
 /** The keys this browser holds, sorted. */
 function keys(): string[] {
@@ -177,6 +177,7 @@ describe('comment drafts', () => {
 		expect(here.get('page')).toBe('mine');
 
 		const box = focusedField();
+		box.value = 'mine'; // the field shows its draft
 		there.delete('page');
 		heard('ada', 'p1', 'page');
 		expect(here.get('page')).toBe('mine');
@@ -184,15 +185,60 @@ describe('comment drafts', () => {
 		box.blur();
 		await settled();
 		expect(here.get('page')).toBe('mine, typed on');
+		here.close();
+	});
 
-		box.focus();
+	it("a focused field holds back the other tab's change to its own draft only", async () => {
+		// Mutations caught: every change of the page's drafts held while any field holds the focus (a field the member is
+		// not in catching up only once the focus leaves); the focused field's own change taken under the caret; a field
+		// focused and not typed in yet not told by its text.
+		const here = commentDrafts('ada', 'p1');
+		const there = commentDrafts('ada', 'p1');
+		there.close();
+		const box = focusedField();
+		here.set('page', 'mine'); // typed in the focused field
+		there.set('page', 'theirs');
+		heard('ada', 'p1', 'page');
 		there.set('thread:t1', 'from there');
 		heard('ada', 'p1', 'thread:t1');
-		expect(here.get('thread:t1')).toBeUndefined();
-		box.blur();
-		await settled();
+		expect(here.get('page')).toBe('mine');
+		expect(here.get('thread:t1')).toBe('from there'); // at once
+
+		const other = focusedField(); // another field, not typed in yet, showing the reply's draft
+		other.value = 'from there';
+		there.set('thread:t1', 'from there, on');
+		heard('ada', 'p1', 'thread:t1');
+		there.set('edit:c1', 'an edit');
+		heard('ada', 'p1', 'edit:c1');
 		expect(here.get('thread:t1')).toBe('from there');
+		expect(here.get('edit:c1')).toBe('an edit');
+		other.blur();
+		await settled();
+		expect(here.get('thread:t1')).toBe('from there, on');
+		expect(here.get('page')).toBe('theirs'); // nothing typed here since its change
 		here.close();
+	});
+
+	it(`a draft not typed in for ${KEEP_DAYS} days goes at the next read, whoever's; one with no moment stays`, () => {
+		// Mutations caught: old drafts never swept (a deleted thread's or a purged page's draft kept for good); only the
+		// reader's own swept; a draft with no moment taken for an old one; a fresh one swept; no moment written on `set`.
+		const day = 24 * 60 * 60_000;
+		const put = (key: string, at?: number): void =>
+			localStorage.setItem(`titus:comment-draft:${key}`, JSON.stringify({ body: 'x', mentions: [], at }));
+		put('ada:p9:thread:t9', Date.now() - (KEEP_DAYS + 1) * day);
+		put('ben:p8:page', Date.now() - (KEEP_DAYS + 1) * day);
+		put('ben:p8:thread:t8', Date.now() - (KEEP_DAYS - 1) * day);
+		put('ada:p7:page');
+		const drafts = commentDrafts('ada', 'p1');
+		drafts.set('page', 'fresh');
+		expect(keys()).toEqual([
+			'titus:comment-draft:ada:p1:page',
+			'titus:comment-draft:ada:p7:page',
+			'titus:comment-draft:ben:p8:thread:t8'
+		]);
+		const kept = JSON.parse(localStorage.getItem('titus:comment-draft:ada:p1:page') ?? '{}') as { at?: number };
+		expect(typeof kept.at).toBe('number');
+		drafts.close();
 	});
 
 	it('a page left hears the other tabs no more', () => {

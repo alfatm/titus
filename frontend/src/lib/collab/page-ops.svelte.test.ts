@@ -175,9 +175,9 @@ describe('livePageOps', () => {
 		expect(await refused.createChild()).toBe(null);
 	});
 
-	it('pages: a tree that cannot be read is not asked again by the notice of its own failure', async () => {
-		// Mutation caught: every read of an empty cache starting a fetch — the watcher a failure wakes reads the pages
-		// again, and a failing server is asked without end.
+	it('pages: a tree that cannot be read wakes nobody, and is not asked again', async () => {
+		// Mutations caught: the watcher woken by the read's start or its failure (every chip repainted for nothing); every
+		// read of an empty cache starting a fetch (a failing server asked without end).
 		let asked = 0;
 		const ops = await opsOver(async () => {
 			asked += 1;
@@ -190,9 +190,39 @@ describe('livePageOps', () => {
 		});
 		expect(ops.pages()).toBeUndefined();
 		await new Promise((resolve) => setTimeout(resolve, 100));
+		ops.pages();
 		stop();
-		expect(notices).toBeGreaterThan(0);
+		expect(notices).toBe(0);
 		expect(asked).toBe(1);
+	});
+
+	it('watchPages wakes when the tree’s answer changed, not when the same answer comes again', async () => {
+		// Mutation caught: every event of the tree query waking the chips and an open mention menu (a refetch bringing the
+		// same pages, an observer joining, a read starting).
+		let title = 'One';
+		let asked = 0;
+		const ops = await opsOver(async () => {
+			asked += 1;
+			return jsonResponse({ data: [{ id: 'R', title, position: 'a' }] });
+		}, T);
+		const { queryClient } = await import('#lib/api/query-client');
+		const { api } = await import('#lib/api');
+		const fetchTree = () => queryClient.fetchQuery({ ...api.pagesservice.tree.queryOptions(), staleTime: 0 });
+		let notices = 0;
+		const stop = ops.watchPages(() => {
+			notices += 1;
+		});
+		expect(ops.pages()).toBeUndefined();
+		await vi.waitFor(() => expect(ops.pages()).toBeDefined());
+		expect(notices).toBe(1);
+		await fetchTree();
+		expect(asked).toBe(2);
+		expect(notices).toBe(1);
+		title = 'Two';
+		await fetchTree();
+		expect(notices).toBe(2);
+		expect(ops.pages()?.[0]?.title).toBe('Two');
+		stop();
 	});
 
 	it('trail reads the cached tree: the ancestors root first, then the page, each with its path', async () => {

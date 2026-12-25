@@ -15,8 +15,15 @@
  *
  * Two tabs of one page hear each other (the `storage` event): a draft sent or cancelled in one goes from the other, and
  * one typed there shows here, in a field opened later or one open without the focus. What a member is typing is never
- * lost to it: while a comment field holds the focus here, the other tab's changes wait until it lets the focus go, and
- * a field typed in here since the other tab's change keeps its text, the storage then holding this tab's.
+ * lost to it: while a comment field holds the focus here, the other tab's change to that field's draft waits until it
+ * lets the focus go, the page's other drafts following at once, and a field typed in here since the other tab's change
+ * keeps its text, the storage then holding this tab's. The field holding the focus is the one last typed in while it
+ * held it; one not typed in yet is told by its text, and every draft that reads the same waits with it.
+ *
+ * A draft is kept with the moment it was last typed in; one not typed in for `KEEP_DAYS` days is removed, whoever's it
+ * is, the next time a page's drafts are read (a draft kept without a moment counts as new). A draft of a thread or a
+ * comment no longer on the page stays: the page's answer cannot tell a thread deleted from one whose block moved to
+ * another page, where the draft follows it.
  *
  * A `localStorage` that throws is one that holds nothing and will not write: the drafts live in the map, for the page
  * while it stands open.
@@ -29,6 +36,10 @@ import type { Labelled } from '#lib/editor/comment-mentions';
 
 const STORAGE_PREFIX = 'titus:comment-draft:';
 
+/** How long a draft not typed in is kept. */
+export const KEEP_DAYS = 90;
+const KEEP_MS = KEEP_DAYS * 24 * 60 * 60_000;
+
 /** The fields named by an id of their own, which follow it to another page: a reply's and an edit's. */
 const FOLLOWS = /^(?:thread|edit):/;
 
@@ -39,6 +50,8 @@ const FIELD = '.cm-input';
 interface Kept {
 	body: string;
 	mentions: Labelled[];
+	/** `Date.now()` when it was last typed in; absent in a draft kept before the moment was. */
+	at?: number;
 }
 
 function isLabelled(value: unknown): value is Labelled {
@@ -61,6 +74,20 @@ function readKept(raw: string): string | undefined {
 	return toText(kept.body, kept.mentions.filter(isLabelled));
 }
 
+/** Whether the kept `raw` was last typed in more than `KEEP_MS` before `now`; one of no known shape or with no moment
+ * is not. */
+function tooOld(raw: string, now: number): boolean {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch {
+		return false;
+	}
+	if (typeof parsed !== 'object' || parsed === null) return false;
+	const at = (parsed as Record<string, unknown>).at;
+	return typeof at === 'number' && now - at > KEEP_MS;
+}
+
 /** Every key under `prefix` with its value; none when the storage throws. */
 function keptUnder(prefix: string): [string, string][] {
 	try {
@@ -79,7 +106,7 @@ function keptUnder(prefix: string): [string, string][] {
 
 function keep(key: string, text: string): void {
 	const body = toBody(text);
-	const kept: Kept = { body, mentions: mentionedIn(body) };
+	const kept: Kept = { body, mentions: mentionedIn(body), at: Date.now() };
 	try {
 		localStorage.setItem(key, JSON.stringify(kept));
 	} catch {
@@ -104,9 +131,9 @@ function keptNow(key: string): string | null | undefined {
 	}
 }
 
-/** Whether a comment field of this tab holds the focus. */
-function typingHere(): boolean {
-	return (document.activeElement?.closest(FIELD) ?? null) !== null;
+/** The comment field of this tab that holds the focus; null when none does. */
+function fieldHere(): HTMLTextAreaElement | null {
+	return document.activeElement?.closest<HTMLTextAreaElement>(FIELD) ?? null;
 }
 
 /** The drafts of one member on one page, written through to `localStorage` as they change. */
@@ -117,6 +144,8 @@ class CommentDrafts extends SvelteMap<string, string> {
 	/** What another tab kept in a field, waiting while a field here holds the focus: the kept value, null once taken
 	 * out there. */
 	readonly #heard = new Map<string, string | null>();
+	/** The field last typed in here, and the text box it was typed in. */
+	#typed: { field: string; box: Element } | null = null;
 	#closed = false;
 
 	constructor(memberId: string, pageId: string) {
@@ -125,6 +154,8 @@ class CommentDrafts extends SvelteMap<string, string> {
 		this.#prefix = `${memberPrefix}${pageId}:`;
 		const own = new Map<string, string>();
 		const moved = new Map<string, string>();
+		const now = Date.now();
+		for (const [key, raw] of keptUnder(STORAGE_PREFIX)) if (tooOld(raw, now)) unkeep(key);
 		for (const [key, raw] of keptUnder(memberPrefix)) {
 			const rest = key.slice(memberPrefix.length);
 			const cut = rest.indexOf(':');
@@ -168,11 +199,22 @@ class CommentDrafts extends SvelteMap<string, string> {
 		if (this.#heard.size > 0) setTimeout(() => this.#take(), 0);
 	};
 
-	/** What the other tabs kept, taken into the map while no field here holds the focus. A field whose kept value is
-	 * no longer theirs was typed in here since: it keeps its text. */
+	/** Whether `field` is the one holding the focus here: the one last typed in while its box held it, else any whose
+	 * text reads as the focused box's. */
+	#held(field: string): boolean {
+		const box = fieldHere();
+		if (box === null) return false;
+		if (this.#typed !== null && this.#typed.box === box) return this.#typed.field === field;
+		return (super.get(field) ?? '') === box.value;
+	}
+
+	/** What the other tabs kept, taken into the map, but for the field holding the focus here, which waits. A field
+	 * whose kept value is no longer theirs was typed in here since: it keeps its text. */
 	#take(): void {
-		if (this.#closed || typingHere()) return;
+		if (this.#closed) return;
 		for (const [field, value] of this.#heard) {
+			if (this.#held(field)) continue;
+			this.#heard.delete(field);
 			const now = keptNow(this.#prefix + field);
 			if (now !== value) continue;
 			if (value === null) {
@@ -182,10 +224,11 @@ class CommentDrafts extends SvelteMap<string, string> {
 			const text = readKept(value);
 			if (text !== undefined) super.set(field, text);
 		}
-		this.#heard.clear();
 	}
 
 	override set(field: string, text: string): this {
+		const box = fieldHere();
+		if (box !== null) this.#typed = { field, box };
 		super.set(field, text);
 		keep(this.#prefix + field, text);
 		this.#forgetElsewhere(field);
@@ -193,6 +236,8 @@ class CommentDrafts extends SvelteMap<string, string> {
 	}
 
 	override delete(field: string): boolean {
+		const box = fieldHere();
+		if (box !== null) this.#typed = { field, box };
 		const had = super.delete(field);
 		unkeep(this.#prefix + field);
 		this.#forgetElsewhere(field);
