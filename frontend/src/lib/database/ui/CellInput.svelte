@@ -4,11 +4,12 @@
 	the others hold one line. What stands is written when it closes by Enter, Tab or the focus leaving, never by Escape;
 	an unchanged value writes nothing. A number that is none, or a text past its limit, is neither written nor lost: the
 	field stays open on what was typed, the words saying what is wrong beside it and tied to it for a screen reader. Until
-	the member types, the field follows the row, so a peer's change shows. A key of an input method's composition is the
+	the member types, the field follows the row, so a peer's change shows. Taken down while it stands (the view left, the
+	row gone), it writes what was typed when that is a value. A key of an input method's composition is the
 	composition's, never ours.
 -->
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { sameValue } from '../values';
@@ -28,6 +29,8 @@
 	let wrong = $state<'number' | 'long' | null>(null);
 	/** Whether the member typed: until then the field follows the row. */
 	let typed = false;
+	/** What was typed last, kept beyond the field itself. */
+	let last = '';
 	/** Closed once: the close that unmounts the field must not write a second time on its blur. */
 	let done = false;
 	let box = $state({ left: 0, top: 0, width: 0, height: 0 });
@@ -89,6 +92,13 @@
 		ask.close(to);
 	}
 
+	onDestroy(() => {
+		if (done || !typed) return;
+		done = true;
+		const left = typedCell(ask.field, last, ask.words);
+		if (!('wrong' in left) && !sameValue(left.value ?? undefined, ask.value)) ask.set(left.value);
+	});
+
 	function onKeydown(event: KeyboardEvent): void {
 		if (event.isComposing || event.keyCode === 229) return;
 		if (event.key === 'Escape') {
@@ -109,6 +119,7 @@
 
 	function onInput(): void {
 		typed = true;
+		last = field?.value ?? '';
 		wrong = null;
 		grow();
 	}

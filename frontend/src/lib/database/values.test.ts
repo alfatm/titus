@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ALICE, BOB, prop, row, words } from './test-rows';
-import { parseValue, readValue, rowValue, sameValue, shown, valueFor } from './values';
+import { parseValue, readValue, rowValue, sameValue, shown, toStore, valueFor } from './values';
 import type { Property } from './types';
 
 const status: Property = prop('st', 'status', {
@@ -93,6 +93,21 @@ describe('valueFor', () => {
 		const r = row('r', {}, { title: 'Hello', createdBy: BOB });
 		expect(rowValue({ id: 'title', name: '', type: 'title', options: [] }, r)).toEqual({ text: 'Hello' });
 		expect(rowValue(prop('cb', 'created_by'), r)).toEqual({ people: [BOB] });
+	});
+});
+
+describe('toStore', () => {
+	// Mutation: the ids of deleted options dropped by a pick or a clearing, so undoing the deletion brings nothing back;
+	// a live option taken off put back; the value past its limit.
+	it('keeps the deleted options a row holds unseen', () => {
+		const stored = { options: ['gone', 't1', 't2'] };
+		expect(toStore(tags, stored, { options: ['t2'] })).toEqual({ options: ['t2', 'gone'] });
+		expect(toStore(tags, stored, null)).toEqual({ options: ['gone'] });
+		expect(toStore(tags, { options: ['t1'] }, null)).toBeNull();
+		expect(toStore(tags, undefined, { options: ['t1'] })).toEqual({ options: ['t1'] });
+		expect(toStore(status, { options: ['gone'] }, { options: ['o1'] })).toEqual({ options: ['o1'] });
+		const full = Array.from({ length: 99 }, (_, i) => `gone${i}`);
+		expect(toStore(tags, { options: full }, { options: ['t1', 't2'] })).toEqual({ options: ['t1', 't2', ...full.slice(0, 98)] });
 	});
 });
 

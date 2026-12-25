@@ -151,6 +151,21 @@ export function valueFor(property: Field, value: Value | undefined): Value | und
 	}
 }
 
+/**
+ * What to store when an editor hands `next` for a cell whose row holds `stored`: an editor is given only what the type
+ * reads, so the ids of a multi-select's deleted options, which the row keeps unseen (D-052), are put back after the
+ * chosen ones, as many as fit; an undo of the option's deletion then finds them. Anything else is stored as handed.
+ */
+export function toStore(property: Field, stored: Value | undefined, next: Value | null): Value | null {
+	if (property.type !== 'multi_select' || stored === undefined || !('options' in stored)) return next;
+	if (next !== null && !('options' in next)) return next;
+	const live = new Set(property.options.map((o) => o.id));
+	const chosen = next === null ? [] : next.options;
+	const unseen = stored.options.filter((id) => !live.has(id) && !chosen.includes(id));
+	const options = [...chosen, ...unseen].slice(0, VALUE_OPTIONS_MAX);
+	return options.length === 0 ? null : { options };
+}
+
 /** What `field` holds for `row`: the title as a text, the creator or last editor as people, a stored value as its
  * type reads it. The created and edited moments are no value: `momentOf`. */
 export function rowValue(field: Field, row: Row): Value | undefined {

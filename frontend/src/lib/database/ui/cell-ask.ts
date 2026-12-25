@@ -17,7 +17,7 @@ export interface CellAsk {
 	words: ReadWords;
 	members: readonly { id: string; name: string }[];
 	edit: DatabaseEdit | null; // null: options cannot be made or changed here (a locked database)
-	set(value: Value | null): void; // one change, null clears; never called for no change
+	set(value: Value | null): void; // one change, null clears; never called for no change; stored through `toStore`
 	close(to: 'stay' | 'next' | 'back' | 'down'): void; // Tab, Shift+Tab, Enter; Escape is 'stay' with nothing written
 }
 

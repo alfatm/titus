@@ -4,7 +4,7 @@
 	*Clear*. Each change is one `set` and the popover stays: an end before the start swaps with it, a time added to a
 	range is added to both ends. With an end, the calendar sets the start or the end, as chosen above it. What is typed
 	and is no date is neither written nor lost: it stays in the field, the words saying what is wrong tied to it. Escape
-	or a press outside closes it.
+	closes it and drops what is typed; a press outside writes that first, and stays when it is no date.
 -->
 <script lang="ts">
 	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
@@ -88,8 +88,16 @@
 
 <Popover
 	bind:open={() => true, () => {}}
-	onOpenChange={(next) => {
-		if (!next) shut();
+	onOpenChange={(next, details) => {
+		if (next) return;
+		if (details.reason !== 'escape-key' && typed.trim() !== '') {
+			apply();
+			if (wrong) {
+				details.cancel();
+				return;
+			}
+		}
+		shut();
 	}}
 >
 	<PopoverContent class="db-datepop" {anchor} side="bottom" align="start" sideOffset={4} initialFocus={() => field} aria-label={fieldName(ask.field)}>

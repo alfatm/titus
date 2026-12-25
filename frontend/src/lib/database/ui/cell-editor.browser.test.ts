@@ -193,6 +193,19 @@ describe('the field over a cell', () => {
 		expect(owner.closes).toEqual(['next']);
 	});
 
+	it('writes what was typed when it is taken down', async () => {
+		// Mutation: the field unmounted with what was typed in it, neither written nor said (the view left mid-word); or
+		// written after Escape gave it up.
+		const owner = await open(plain('text'), { text: 'old' });
+		await userEvent.keyboard('new');
+		await dropAll();
+		expect(owner.sets).toEqual([{ text: 'new' }]);
+		const other = await open(plain('text'), { text: 'old' });
+		await userEvent.keyboard('new{Escape}');
+		await dropAll();
+		expect(other.sets).toEqual([]);
+	});
+
 	it('takes a line break in a text with Shift+Enter', async () => {
 		// Mutation caught: Shift+Enter closing a text, or a text cell made one line.
 		const owner = await open(plain('text'), undefined);
@@ -316,6 +329,23 @@ describe('the date picker', () => {
 		await userEvent.keyboard('{Control>}a{/Control}tomorrow{Enter}');
 		expect(owner.sets.at(-1)).toEqual({ date: '2026-12-26' });
 		expect(owner.closes).toEqual([]);
+	});
+});
+
+describe('a date typed and left by a press outside', () => {
+	it('is written; a word that is none keeps the picker open', async () => {
+		// Mutation: a typed date dropped by the press that closes the picker, or a word that is none lost with it.
+		const owner = await open(plain('date'), undefined);
+		await userEvent.keyboard('25.12.2026');
+		await userEvent.click(document.body, { position: { x: 5, y: 5 } });
+		expect(owner.sets).toEqual([{ date: '2026-12-25' }]);
+		expect(owner.closes).toEqual(['stay']);
+		await dropAll();
+		const other = await open(plain('date'), undefined);
+		await userEvent.keyboard('nonsense');
+		await userEvent.click(document.body, { position: { x: 5, y: 5 } });
+		expect(other.closes).toEqual([]);
+		expect(document.querySelector('[data-date-picker] [role="alert"]')).not.toBeNull();
 	});
 });
 
