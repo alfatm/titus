@@ -32,6 +32,7 @@
 	} from './math-chip';
 	import type { TexBlockRequest, TexRequest } from './math-chip';
 	import { mapIndex, textOffsetOfHtmlIndex } from './model/caret-map';
+	import { sanitizeInline } from './model/sanitize';
 
 	/** The equation being edited inside a text; null while the popover hides or stands over a block. */
 	let req = $state<TexRequest | null>(null);
@@ -165,7 +166,7 @@
 		const offset = textOffsetOfHtmlIndex(html, start);
 		if (next !== html) {
 			textStep(ctx, offset, () => {
-				ctx.el.innerHTML = next;
+				ctx.el.innerHTML = sanitizeInline(next); // the stored text may be a peer's own, past the sanitiser
 			});
 		}
 		if (!byKey) return;

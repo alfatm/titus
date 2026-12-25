@@ -218,6 +218,22 @@ describe('the editor of an equation', () => {
 		await expect.poll(() => h.model.block(h.a)?.html).toBe(`a ${eq('y<br>z')} b`);
 	});
 
+	it('never puts raw markup of a peer into the page with a save', async () => {
+		// Mutation caught: the stored text written into the live page as it is; a picture a peer's program stored past
+		// the sanitiser would load there and run its handler.
+		const h = await page(`a ${eq('x')} b`);
+		const text = (h.doc.getMap('blocks').get(h.a) as Y.Map<unknown>).get('html') as Y.Text;
+		text.insert(text.length, '<img src="data:," onerror="window.peerRanTex = true">');
+		const user = userEvent.setup();
+		await user.click(chips(h.txt(h.a))[0] as HTMLElement);
+		await expect.poll(() => popover()).not.toBe(null);
+		await user.fill(field(), 'y');
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`a ${eq('y')} b`);
+		await new Promise((done) => setTimeout(done, 100));
+		expect(Reflect.get(window, 'peerRanTex')).toBe(undefined);
+	});
+
 	it('saves on a press outside it', async () => {
 		// Mutation caught: an outside press dropping what was typed, or leaving the popover open.
 		const user = userEvent.setup();
