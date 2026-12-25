@@ -1,5 +1,5 @@
-//! The plain text of a page, what it links to, whom it names, its to-dos and the reminders of its dates, as the search
-//! index keeps them: a per-block plain-text copy of every page, derived from the journal.
+//! The plain text of a page, what it links to, whom it names, its to-dos, the reminders of its dates and its tags, as
+//! the search index keeps them: a per-block plain-text copy of every page, derived from the journal.
 //!
 //! The index is written behind the edits and never inside an edit's transaction: an edit is acknowledged
 //! once the journal has it, and nothing about search may refuse, delay or fail one ([`text`] says what a
@@ -37,6 +37,11 @@ mod refs_db_tests;
 pub mod snippet;
 #[cfg(test)]
 mod snippet_tests;
+pub mod tags;
+#[cfg(test)]
+mod tags_db_tests;
+#[cfg(test)]
+mod tags_tests;
 pub mod tasks;
 #[cfg(test)]
 mod tasks_db_tests;

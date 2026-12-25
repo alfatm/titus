@@ -62,6 +62,9 @@ pub struct OffidiaPage {
     /// Where the cover's picture stands, top to bottom, in percent.
     #[serde(default, rename = "coverPos")]
     pub cover_pos: Option<serde_json::Value>,
+    /// The tags the page wears: a list of names.
+    #[serde(default)]
+    pub tags: Option<serde_json::Value>,
     #[serde(default)]
     pub blocks: Vec<Block>,
     /// A page that is a database: its columns and views. Left for the databases wave.

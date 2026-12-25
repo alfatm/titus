@@ -43,6 +43,7 @@ use generated_api::generated::{
     PageSearchResult,
     PageSearchSort,
     PageSetPlaceInput,
+    PageTag,
     PagesServiceBacklinksCodes,
     PagesServiceCreateBlocksCodes,
     PagesServiceCreateCodes,
@@ -55,6 +56,7 @@ use generated_api::generated::{
     PagesServiceService,
     PagesServiceSetHeaderCodes,
     PagesServiceSetPlaceCodes,
+    PagesServiceTagsCodes,
     PagesServiceTrashCodes,
     PagesServiceTreeCodes,
     SnippetPart,
@@ -319,9 +321,23 @@ impl PagesServiceService for Pages {
             until_ms,
             order,
             reverse: input.reverse.unwrap_or(false),
+            tags: input.tags.clone().unwrap_or_default(),
+            without_tags: input.without_tags.clone().unwrap_or_default(),
         };
         let found = answered(search::query::search(&self.pool, &ask).await)?;
         Ok(success(answered(found_to_wire(found))?))
+    }
+
+    async fn tags(&self, _ctx: &Caller) -> Result<ApiResponse<Vec<PageTag>>, ApiError<PagesServiceTagsCodes>> {
+        let worn = answered(search::tags::workspace(&self.pool).await)?;
+        let wire = worn
+            .into_iter()
+            .map(|tag| {
+                let count = i32::try_from(tag.count).wrap_report("a tag's count does not fit the wire's Int")?;
+                erris::Result::Ok(PageTag { name: tag.name, count })
+            })
+            .collect::<erris::Result<Vec<PageTag>>>();
+        Ok(success(answered(wire)?))
     }
 
     async fn backlinks(
@@ -659,6 +675,12 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
                 format!("a search answers 1 to 50 pages, not {limit}"),
             );
         }
+        Some(search::query::Error::TooManyTags) => {
+            return error_and_message(
+                ErrorCode::too_many_tags,
+                "a search names at most 10 tags to wear and 10 not to wear",
+            );
+        }
         None => {}
     }
     // A read of the links index naming too many blocks answers the same limit code.
@@ -758,6 +780,7 @@ fn found_to_wire(found: search::query::Found) -> erris::Result<PageSearchResult>
             title_parts: hit.title_parts.into_iter().map(part_to_wire).collect(),
             blocks,
             edited_at: iso_utc(hit.edited_at_ms)?,
+            tags: hit.tags,
         });
     }
     let total = i32::try_from(found.total).wrap_report("the total does not fit the wire's Int")?;

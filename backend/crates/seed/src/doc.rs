@@ -290,7 +290,8 @@ fn table_of(block: &Block, reading: &Reading<'_>, id: &str) -> erris::Result<Tab
 /// How offidia draws the page, as the page's own fields Titus keeps under `page` (D-039): `font` when it is `serif`
 /// or `mono`, `smallText` and `fullWidth` when set, a `cover` that is one of offidia's presets with its `coverPos`.
 /// A cover that is a picture names a file of offidia's and is left out with its place; `locked` stays behind, as a
-/// lock against accidents is no part of a demo.
+/// lock against accidents is no part of a demo. The tags it wears go as Titus keeps them (D-047): one `tag:<key>` a tag
+/// holding its clean name, the first of a key in offidia's order, at most fifty; a name that is no string goes.
 pub fn page_look(page: &OffidiaPage) -> Vec<(String, Any)> {
     let mut look: Vec<(String, Any)> = Vec::new();
     let font = page.font.as_ref().and_then(serde_json::Value::as_str).filter(|font| ["serif", "mono"].contains(font));
@@ -309,6 +310,17 @@ pub fn page_look(page: &OffidiaPage) -> Vec<(String, Any)> {
         let place = page.cover_pos.as_ref().and_then(number);
         if let Some(place) = place {
             look.push(("coverPos".to_string(), place));
+        }
+    }
+    let names = page.tags.as_ref().and_then(serde_json::Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut keys: Vec<String> = Vec::new();
+    for name in names.iter().filter_map(serde_json::Value::as_str) {
+        let name = model::tag::clean(name);
+        let key = name.to_lowercase();
+        let fresh = !key.is_empty() && !keys.contains(&key) && keys.len() < model::tag::TAGS_PER_PAGE;
+        if fresh {
+            look.push((format!("{}{key}", model::tag::KEY_PREFIX), Any::from(name)));
+            keys.push(key);
         }
     }
     look

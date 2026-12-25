@@ -48,6 +48,9 @@ enum ErrorCode {
     "Refused because a search holds more than two hundred characters or more than ten words."
     query_too_long @message(text: "search too long")
 
+    "Refused because a search names more than ten tags to wear, or more than ten not to wear."
+    too_many_tags @message(text: "too many tags")
+
     "Refused because a search asked for fewer than one page or more than fifty, a read named more than a hundred blocks, or a list of tasks asked for fewer than one or more than five hundred."
     limit_out_of_range @message(text: "limit out of range")
 

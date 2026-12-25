@@ -35,7 +35,8 @@ function hit(
 		blocks: blockIds.map((blockId, i) => ({
 			block_id: blockId,
 			snippet: [{ text: `snip ${i}`, hit: false }]
-		}))
+		})),
+		tags: []
 	};
 }
 
