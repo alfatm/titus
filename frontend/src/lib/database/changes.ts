@@ -34,6 +34,11 @@ export class CellChanges {
 		this.redos.length = 0;
 	}
 
+	/** Forget what could be redone: a step of another kind was made (a change of properties or views). */
+	clearRedo(): void {
+		this.redos.length = 0;
+	}
+
 	canUndo(): boolean {
 		return this.undos.length > 0;
 	}
