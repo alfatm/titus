@@ -435,6 +435,24 @@ describe("the page's comments panel", () => {
 		expect(entry(other)?.querySelector('.cm-was')?.textContent).toBe(m.comments_quote_was({ quote: 'settled then' }));
 	});
 
+	it('a thread whose mark a split carried into the next blocks is named by all its words, in page order', async () => {
+		// Mutations caught: the title read off the first block alone (the words after the split lost); the pieces of
+		// two blocks joined without a space, or in another order; the *was* line shown for words that only split.
+		const v = mountView({
+			roomTitle: 'Plan',
+			roomBlocks: [
+				{ id: 'a', text: `see <span data-comment="${MARK}">the first</span>` },
+				{ id: 'b', text: `<span data-comment="${MARK}">half and <b>the</b></span>` },
+				{ id: 'c', text: `<span data-comment="${MARK}">rest</span> here` }
+			]
+		});
+		seedThreads(v, [wire(MARK, 'a', 'about these words', { quote: 'the first half and the rest' })]);
+		await joined(v);
+		await openPanel();
+		await expect.poll(() => goTo(MARK)?.textContent?.trim()).toBe('“the first half and the rest”');
+		expect(entry(MARK)?.querySelector('.cm-was')).toBeNull();
+	});
+
 	it('resolved and reopened, a thread changes tabs', async () => {
 		// Mutation caught: the panel closing on one's own resolve, as the popover does; the counts read once.
 		const v = mountView({ roomTitle: 'Plan', roomBlocks: [{ id: 'a', text: 'first' }] });

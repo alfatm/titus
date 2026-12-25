@@ -67,8 +67,18 @@
 	import { caretOffset, setCaret } from './caret';
 	import { domRange, followRange, lightPending, storedText } from './comment-range';
 	import type { SelectedText, StoredRange } from './comment-range';
-	import { blockThreads, isCommentKey, openCount, openTexts, pasteMarks, replacedWords, threadOf } from './comments';
-	import { markedEditable, rangeHtml } from './mark-clip';
+	import {
+		blockThreads,
+		cutThreads,
+		isCommentKey,
+		openCount,
+		openTexts,
+		pasteMarks,
+		rememberCut,
+		replacedWords,
+		threadOf
+	} from './comments';
+	import { acrossClip, markedAcross, markedEditable, rangeHtml } from './mark-clip';
 	import type { CommentRange, PageComments, TextCommentResult } from './comments';
 	import { bar } from './format-bar.svelte';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
@@ -76,6 +86,7 @@
 	import { openHref } from './link';
 	import { fileDrop } from './media/drop';
 	import { playRows, snapshotRows } from './motion';
+	import { marksOf } from './model/comment-marks';
 	import type { PageTitleOf } from './model/markdown';
 	import type { BlockData, PageModel } from './model/page';
 	import type { BlockRefSource, PageOps } from './page-ops';
@@ -493,8 +504,10 @@
 			textWatchers.add(cb);
 			return () => textWatchers.delete(cb);
 		},
-		// a paste over commented words frees the marks wholly inside the words it replaces (`replacedWords`)
-		pasteMarks: () => pasteMarks(model, comments?.threads ?? new Map(), root === null ? null : replacedWords(root))
+		// a paste over commented words frees the marks wholly inside the words it replaces (`replacedWords`); the threads
+		// this tab's last cut took are known before the page's comments are read (`cutThreads`)
+		pasteMarks: () =>
+			pasteMarks(model, comments?.threads ?? new Map(), root === null ? null : replacedWords(root), cutThreads(pageId))
 	};
 
 	/** Open thread `threadId` alone in row `blockId`, at its words or else the row, its reply field focused as after a
@@ -1012,7 +1025,7 @@
 		const ids = [...selection.ids];
 		// which marks may stay is asked once, before the page changes (D-035); the blocks go after the selected ones,
 		// which stay, so no words are replaced
-		const keep = comments === undefined ? undefined : pasteMarks(model, comments.threads);
+		const keep = comments === undefined ? undefined : pasteMarks(model, comments.threads, null, cutThreads(pageId));
 		const own = readBlocks(event.clipboardData, keep);
 		let data: readonly BlockData[] | null = own;
 		if (data === null || data.length === 0) {
@@ -1134,31 +1147,61 @@
 
 	/** A copy or a cut from any editable of the page: the lit words lose their yellow until the browser has written
 	 * the copied text's computed styles into its HTML, which it does after the event. Else the yellow would land in
-	 * another app, or come back on a paste as a colour. A copy or a cut of commented words inside one editable of a page
-	 * that can change, not answered already (the selection's sink answers its own), is written here instead
-	 * (`writeMarked`). */
+	 * another app, or come back on a paste as a colour. A copy or a cut of commented words, inside one editable of a page
+	 * that can change or across several, not answered already (the selection's sink answers its own), is written here
+	 * instead (`writeMarked`). Whoever wrote a cut, the threads of the marks it put on the clipboard are noted
+	 * (`rememberCut`): a paste may keep them before the page's comments are read. */
 	function onPageCopy(event: ClipboardEvent): void {
 		const page = root;
 		if (page === null) return;
-		if (!readonly && !event.defaultPrevented && writeMarked(event)) return;
+		const written = !readonly && !event.defaultPrevented && writeMarked(event);
+		if (event.type === 'cut' && !readonly) {
+			const dt = event.clipboardData;
+			rememberCut(pageId, dt === null ? [] : clipMarks(dt));
+		}
+		if (written) return;
 		page.setAttribute('data-copying', '');
 		setTimeout(() => page.removeAttribute('data-copying'), 0);
 	}
 
+	/** The threads of the marks on the clipboard `dt`: in its HTML, and in the blocks it holds. */
+	function clipMarks(dt: DataTransfer): string[] {
+		const out = marksOf(dt.getData('text/html'));
+		for (const block of readBlocks(dt, () => true) ?? []) {
+			out.push(...marksOf(block.html));
+			for (const row of block.table?.rows ?? []) for (const cell of row.cells) out.push(...marksOf(cell.html));
+		}
+		return out;
+	}
+
 	/** A copy or a cut of commented words (`mark-clip.ts`): the clipboard gets their HTML with the mark and their
 	 * formatting, and the selection's text; a cut then deletes the selection through the editable's own input path,
-	 * one undo step of its own. False: not commented words in one editable, the browser's. */
+	 * one undo step of its own. Words selected across several editables go as a paragraph per editable, a line each
+	 * in the text; their cut deletes what the browser's own cut deletes, the part in the editable the selection began
+	 * in. False: no commented words, or the page's editables do not hold the selection: the browser's. */
 	function writeMarked(event: ClipboardEvent): boolean {
 		const dt = event.clipboardData;
 		const sel = document.getSelection();
 		if (dt === null || sel === null || sel.rangeCount !== 1 || root === null) return false;
 		const range = sel.getRangeAt(0);
 		const el = markedEditable(range);
-		if (el === null || !root.contains(el) || !el.isContentEditable) return false;
-		dt.setData('text/html', rangeHtml(el, range));
-		dt.setData('text/plain', sel.toString());
+		if (el !== null) {
+			if (!root.contains(el) || !el.isContentEditable) return false;
+			dt.setData('text/html', rangeHtml(el, range));
+			dt.setData('text/plain', sel.toString());
+			event.preventDefault();
+			if (event.type === 'cut') cutSelection(el);
+			return true;
+		}
+		const across = markedAcross(root, range);
+		const anchor = sel.anchorNode;
+		const from = across?.find((one) => anchor !== null && one.contains(anchor)) ?? across?.[0];
+		if (across === null || from === undefined) return false;
+		const clip = acrossClip(across, range);
+		dt.setData('text/html', clip.html);
+		dt.setData('text/plain', clip.text);
 		event.preventDefault();
-		if (event.type === 'cut') cutSelection(el);
+		if (event.type === 'cut') cutSelection(from);
 		return true;
 	}
 
