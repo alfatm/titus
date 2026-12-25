@@ -3,14 +3,17 @@
 // box, and over the page's own empty area below it (`overDropArea`), the block drag's line shows where they land —
 // `dropOn` over the rendered rows, the drag's start taken as the pointer, so the depth follows the row above, and
 // beside a block or at a row's edge or gap a new column (D-049) — and the drop writes one block per file there through
-// `insertFiles` (images as image blocks, the rest as file blocks). A drag without files — text, a link, the block
-// drag — is left entirely alone. A locked page (D-039) takes no file: the drop says so in a toast and writes nothing.
+// `insertFiles` (images as image blocks, the rest as file blocks). Near the scroller's top or bottom edge the page runs
+// on under the drag, and the line follows the rows under the pointer (`drag-scroll.ts`). A drag without files — text, a
+// link, the block drag — is left entirely alone. A locked page (D-039) takes no file: the drop says so in a toast and writes nothing.
 
 import { dropAt } from '../block-actions';
+import { autoScrollAt, stopAutoScroll } from '../drag-scroll';
 import { dropOn } from '../gutter';
 import type { Drop } from '../gutter';
 import type { PageModel } from '../model/page';
 import type { PageUndo } from '../model/undo';
+import { findScroller } from '../rubber';
 import { drawLine, dropParts } from '../rows';
 import { insertFiles } from './insert';
 import * as m from '#lib/paraglide/messages.js';
@@ -46,6 +49,8 @@ export function fileDrop(
 ): { update(o: FileDropOptions): void; destroy(): void } {
 	let opts = options;
 	let line: HTMLElement | null = null;
+	/** Where the file drag's pointer last stood over the rows, read again as the page runs on under it. */
+	let last: { x: number; y: number } | null = null;
 
 	const blocksBox = (): HTMLElement | null => node.querySelector<HTMLElement>(':scope > .blocks');
 
@@ -75,8 +80,16 @@ export function fileDrop(
 	}
 
 	function removeLine(): void {
+		stopAutoScroll(again);
+		last = null;
 		if (line !== null) line.remove();
 		line = null;
+	}
+
+	/** The page ran on under the still pointer: the line is drawn again over the rows now under it. */
+	function again(): void {
+		const box = blocksBox();
+		if (box !== null && last !== null) showLine(targetAt(box, last.x, last.y));
 	}
 
 	function onDragOver(event: DragEvent): void {
@@ -94,10 +107,14 @@ export function fileDrop(
 			event.preventDefault();
 			dt.dropEffect = 'copy';
 			showLine(targetAt(box, event.clientX, event.clientY));
+			last = { x: event.clientX, y: event.clientY };
+			autoScrollAt(event.clientY, again, findScroller(box));
 			return;
 		}
 		event.preventDefault();
 		dt.dropEffect = 'none';
+		stopAutoScroll(again);
+		last = null;
 		hideLine();
 	}
 

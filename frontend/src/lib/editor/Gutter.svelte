@@ -14,7 +14,9 @@
 	a press that moved drags the block with its whole subtree between the rows — the ghost, the drop line and
 	the drop itself are `beginDrag`/`dragTo`/`endDrag` here, the geometry in `gutter.ts`'s `dropOn`; Escape
 	or a pointercancel takes it back, and the distance dragged sideways sets the depth. Beside a block, or at a row's
-	edge or gap, the line stands upright and the drop makes a new column there (D-049).
+	edge or gap, the line stands upright and the drop makes a new column there (D-049). Near the scroller's top or
+	bottom edge the page runs on under the drag, a block's or a sidebar page's, and the line follows the rows under the
+	pointer (`drag-scroll.ts`); the running ends with the drag.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -24,11 +26,12 @@
 	import { closeMenu, openMenu } from '#lib/ui/menu-state.svelte';
 	import { afterSubtree, dropAt, heads, members, restoreAt } from './block-actions';
 	import { blockMenuEntries } from './block-menu';
+	import { autoScrollAt, stopAutoScroll } from './drag-scroll';
 	import { anchorOf, dropOn, rowAt } from './gutter';
 	import type { Drop } from './gutter';
-	import { holdsRow, placesOf } from './model/columns';
+	import { columnsOf, holdsRow, isRow, placesOf } from './model/columns';
 	import { overDropArea } from './media/drop';
-	import type { PageModel, Place } from './model/page';
+	import type { ColumnPlace, PageModel, Place } from './model/page';
 	import { htmlToText } from './model/sanitize';
 	import type { PageUndo, Restore } from './model/undo';
 	import { anyInFlight, moveBlocks } from './move-to';
@@ -65,11 +68,20 @@
 	let pinned = $state(false);
 	let handle = $state<HTMLButtonElement | null>(null);
 
-	/** The sidebar drag's place and line live until the drop or cancellation. */
+	/** The sidebar drag's place and line live until the drop or cancellation; `bodyAt` is where its pointer last stood,
+	 * read again as the page runs on under it. */
 	let bodyTarget: { id: string; target: Drop } | null = null;
 	let bodyLine: HTMLElement | null = null;
+	let bodyAt: { x: number; y: number; id: string } | null = null;
+
+	/** The page ran on under the sidebar drag's still pointer: its place and line are read again. */
+	function bodyAgain(): void {
+		if (bodyAt !== null) overBody(bodyAt.x, bodyAt.y, bodyAt.id);
+	}
 
 	function clearBody(): void {
+		stopAutoScroll(bodyAgain);
+		bodyAt = null;
 		bodyTarget = null;
 		bodyLine?.remove();
 		bodyLine = null;
@@ -100,6 +112,8 @@
 			document.body.append(bodyLine);
 		}
 		drawLine(bodyLine, target.line);
+		bodyAt = { x, y, id };
+		autoScrollAt(y, bodyAgain, findScroller(box));
 		return true;
 	}
 
@@ -122,6 +136,7 @@
 			: active === undefined ? null : restoreAt({ model, undo, nav }, active);
 		const place = target.place;
 		if ('beside' in place) {
+			if (own !== undefined && columnInPlace(ids, place)) return true;
 			undo.structural(before, () => {
 				if (own === undefined) model.newColumn(place, { insert: [{ type: 'page', indent: 0, page: id }] });
 				else model.newColumn(place, { move: ids });
@@ -136,9 +151,6 @@
 			} else {
 				model.move(ids, at, target.indent - own.indent);
 			}
-			const opener = target.after === null ? undefined : model.block(target.after);
-			const closed = opener !== undefined && (opener.type === 'toggle' || opener.toggle === true) && opener.open !== true;
-			if (closed && target.indent > opener.indent) model.set(opener.id, { open: true });
 		});
 		return true;
 	}
@@ -178,6 +190,23 @@
 		if (at.after !== undefined) return at.after === prev && same(prev);
 		if (at.before === undefined) return next === undefined && same(undefined);
 		return at.before === next && (at.col === null ? same(undefined) : same(next));
+	}
+
+	/** Whether a new column at `at` of the blocks `ids` leaves the page as it is: they are the whole of one column of a
+	 * row, and the place stands right beside it, on the side of the column next to it (D-049: dropped where it stands,
+	 * nothing is written and the typing run stays open). */
+	function columnInPlace(ids: readonly string[], at: ColumnPlace): boolean {
+		const set = new Set(ids);
+		for (const part of columnsOf(model.blocks())) {
+			if (!isRow(part)) continue;
+			const k = part.cols.findIndex((c) => c.blocks.some((b) => set.has(b.id)));
+			if (k < 0) continue;
+			const own = part.cols[k].blocks;
+			if (own.length !== set.size || own.some((b) => !set.has(b.id))) return false;
+			const next = at.side === 'left' ? part.cols[k + 1] : part.cols[k - 1];
+			return next !== undefined && next.blocks.some((b) => b.id === at.beside);
+		}
+		return false;
 	}
 
 	/** offidia's `onScrollerMove` (ui-gutter.js:37-47) without the mode and lock rules: the row under the pointer, in
@@ -378,6 +407,12 @@
 		/** The carried rows hold two or more columns of one row: they land at full width only. */
 		whole: boolean;
 		target: Drop | { page: string } | null;
+		/** The scroller the drag runs the page on in, where the pointer last stood, and the read of the drop again as
+		 * the page runs on under it. */
+		scroller: Element;
+		x: number;
+		y: number;
+		again: () => void;
 	}
 	let drag: DragState | null = null;
 
@@ -423,6 +458,9 @@
 		document.body.classList.add('block-dragging');
 		for (const row of dragRows) row.setAttribute('data-dragging', '');
 		pinned = true;
+		const again = (): void => {
+			if (drag !== null) dragTo(drag.x, drag.y);
+		};
 		drag = {
 			ids,
 			headIndent,
@@ -435,15 +473,22 @@
 			rows: dragRows,
 			treeRow: null,
 			whole: holdsRow(order, ids),
-			target: null
+			target: null,
+			scroller: findScroller(box),
+			x: x0,
+			y: 0,
+			again
 		};
 	}
 
-	/** Every move: the ghost follows the pointer; sidebar rows take precedence over the body drop line. */
+	/** Every move, and every frame the page runs on under a pointer near the scroller's top or bottom edge: the ghost
+	 * follows the pointer; sidebar rows take precedence over the body drop line, which follows the rows under it. */
 	function dragTo(x: number, y: number): void {
 		const state = drag;
 		const box = blocks;
 		if (state === null || box === null) return;
+		state.x = x;
+		state.y = y;
 		state.ghost.style.left = `${x + 12}px`;
 		state.ghost.style.top = `${y + 8}px`;
 		const hit = document.elementFromPoint(x, y);
@@ -456,6 +501,7 @@
 		if (treeRow !== null) {
 			state.target = { page: treeRow.dataset.id ?? '' };
 			state.line.hidden = true;
+			stopAutoScroll(state.again);
 			return;
 		}
 		const rect = box.getBoundingClientRect();
@@ -464,6 +510,7 @@
 		const target = 'beside' in found.place ? found : landed(found, state.rise, rect);
 		state.target = target;
 		drawLine(state.line, target.line);
+		autoScrollAt(y, state.again, state.scroller);
 	}
 
 	/** The drop at the depth the first head lands at: one shift moves every carried row, so each head's subtree keeps
@@ -485,6 +532,7 @@
 		const state = drag;
 		if (state === null) return;
 		drag = null;
+		stopAutoScroll(state.again);
 		state.ghost.remove();
 		state.line.remove();
 		state.treeRow?.classList.remove('block-drop');
@@ -512,6 +560,7 @@
 		const anchor = anchorOf(place);
 		if (anchor !== undefined && (model.block(anchor) === undefined || ids.includes(anchor))) return;
 		if ('beside' in place) {
+			if (columnInPlace(ids, place)) return;
 			let moved: string[] = [];
 			undo.structural(before, () => {
 				moved = model.newColumn(place, { move: ids });

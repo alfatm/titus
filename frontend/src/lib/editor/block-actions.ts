@@ -11,6 +11,7 @@ import { convertTo, kindOf } from './kinds';
 import type { SlashKind } from './kinds';
 import { openTexBlock } from './math-chip';
 import type { LinePlace } from './gutter';
+import { placesOf } from './model/columns';
 import type { PageModel, Place } from './model/page';
 import { TEXT_TYPES } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
@@ -220,7 +221,8 @@ export function oneRun(model: PageModel, heads: readonly string[]): boolean {
  * edit-block-ops.js:76-89): only when the covered rows form ONE contiguous run of the page; the run goes
  * above the previous sibling's whole subtree or below the next one's, as `moveChunk` does, in ONE
  * `model.move` transaction inside the step; null at the page's edge or for a selection that is not one run
- * (offidia's `ranges.length === 1` check). One head alone is `planMove(ctx, head, dir, null)`. `then` leaves
+ * (offidia's `ranges.length === 1` check). A run whose full-width edge meets a row of columns enters it as `moveBy`
+ * does: at the bottom of its last column going up, at the top of its first going down (D-049). One head alone is `planMove(ctx, head, dir, null)`. `then` leaves
  * the caret alone. */
 export function planMoveRange(ctx: ActionCtx, heads: readonly string[], dir: 1 | -1): Plan | null {
 	if (heads.length === 0) return null;
@@ -230,19 +232,21 @@ export function planMoveRange(ctx: ActionCtx, heads: readonly string[], dir: 1 |
 	const i = ctx.model.index(heads[0]);
 	const ids = members(ctx.model, heads);
 	const ind = order[i].indent;
+	const places = placesOf(order);
+	const enters = (edge: string, next: string): boolean => ind === 0 && places.get(edge) == null && places.get(next) != null;
 	let at: { before?: string; after?: string };
 	if (dir < 0) {
 		// the row above: the nearest preceding block at the run's depth or shallower (as `canMoveBy`)
 		let j = i - 1;
 		while (j >= 0 && order[j].indent > ind) j--;
 		if (j < 0) return null;
-		at = { before: order[j].id };
+		at = enters(heads[0], order[j].id) ? { after: order[i - 1].id } : { before: order[j].id };
 	} else {
 		// below the next block's whole subtree (as `moveBy`), in its column; at the page's end nothing moves
 		const end = ctx.model.subtreeEnd(heads[heads.length - 1]);
 		if (end >= order.length) return null;
 		const nEnd = ctx.model.subtreeEnd(order[end].id);
-		at = { after: order[nEnd - 1].id };
+		at = enters(heads[heads.length - 1], order[end].id) ? { before: order[end].id } : { after: order[nEnd - 1].id };
 	}
 	return {
 		run: () => ctx.model.move(ids, at),

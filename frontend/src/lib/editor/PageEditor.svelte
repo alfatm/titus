@@ -489,14 +489,15 @@
 
 	/** The row ↑ (`dir` -1) or ↓ (1) reaches from row `id` with the caret at `x` (D-049): within a column, the row
 	 * above or below in it; past a column's first or last row, the row before or after the row of columns; entering a
-	 * row of columns, the column under `x`, its last row from below, its first from above. A narrow window stacks the
-	 * columns, and the page order is walked there (undefined). Null: nothing that way. */
+	 * row of columns, the column under `x`, its last row from below, its first from above — from the title too, which
+	 * stands above the first part. A narrow window stacks the columns, and the page order is walked there (undefined).
+	 * Null: nothing that way. */
 	function vertical(id: string, dir: -1 | 1, x: number | null): string | null | undefined {
-		const at = locate(id);
+		const at = id === 'title' && dir > 0 ? { part: -1, col: -1, at: 0 } : locate(id);
 		if (at === undefined) return undefined;
 		const parts = layout.parts;
 		const here = parts[at.part];
-		if (!('row' in here)) {
+		if (here !== undefined && !('row' in here)) {
 			if (stacked(colBoxes(here.id))) return undefined;
 			const next = here.cols[at.col].rows[at.at + dir];
 			if (next !== undefined) return next.view.id;
@@ -1202,6 +1203,11 @@
 	/** What the band and the text drag read from the editor, and the gutter they hide as they begin. */
 	const dragHooks: DragHooks = { selection, blocks: () => blocksEl, hideGutter: () => gutter?.hide() };
 
+	/** Ends the band or the text drag the last press began, or does nothing once it has ended: an editor destroyed
+	 * while one runs takes its window listeners, its box, its autoscroll and `sel-dragging` with it. */
+	let endPageDrag: (() => void) | null = null;
+	onDestroy(() => endPageDrag?.());
+
 	/** A primary press on the page (offidia's `onScrollerMouseDown`, :200-244). Shift+click on a block
 	 * row selects the rows from the caret's block — or, a selection standing, its anchor — to the
 	 * clicked one, the press prevented so the sink keeps the focus; inside the caret's own block the
@@ -1222,11 +1228,11 @@
 			const editable = target.closest<HTMLElement>('[contenteditable="true"], [contenteditable="plaintext-only"]');
 			if (editable !== null) {
 				// The text drag: the title has no row — there the browser's selection stands.
-				if (id !== null) watchTextDrag(id, dragHooks, findScroller(target));
+				if (id !== null) endPageDrag = watchTextDrag(id, dragHooks, findScroller(target));
 				return;
 			}
 			if (target.closest(NO_RUBBER) === null) {
-				startRubberBand(event, dragHooks, findScroller(target));
+				endPageDrag = startRubberBand(event, dragHooks, findScroller(target));
 			}
 			return;
 		}
