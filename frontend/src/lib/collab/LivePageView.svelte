@@ -29,6 +29,9 @@
 	badge then offers to lock again until it is clicked or another page opens.
 	The ⋯'s foot tells how long the page is, read as it opens: words, characters, blocks and reading time, the selection's
 	first when something is selected, and who made the page and last edited it, when, as the tree tells it.
+	A row of a database, and a page under one (D-052), reads its last edit and who made it from `places`, and rejoins
+	after a restore elsewhere once `places`, asked again on each fresh tree answer while the banner stands, says it
+	stands again.
 	A page of a template (D-050) reads its last edit and the pages around it from `templates`, says above its title that
 	it is a template, with *Use*, and offers no *Save as template*; any other page offers it in the ⋯. A blank page shows
 	the templates' hint under its line while it is live, unlocked and no template's.
@@ -88,7 +91,9 @@
 	import { openTitle } from './open-title.svelte';
 	import { takeTitleSelect } from './title-select';
 	import { dropThreadJump, holdThreadJump, takeThreadJump, threadJump } from './thread-jump.svelte';
-	import { lastEditedLine, lastEditOf } from './last-edited';
+	import { editOf, lastEditedLine, lastEditOf } from './last-edited';
+	import { placeOutside } from '#lib/shell/places.svelte';
+	import type { PlaceAnswer } from '#lib/shell/places.svelte';
 	import { leaveBlocked, LivePage } from './live-page.svelte';
 	import type { CollabStatus } from './provider';
 	import type { LivePageDeps } from './live-page.svelte';
@@ -195,27 +200,46 @@
 	const templates = createQuery(() => templatesOptions());
 	/** The template this page stands in, itself or above it; null for a page of no template. */
 	const template = $derived(templateOf(templates.data, id));
+	/** Whether the tree held this page at some answer while this view stood: a page of the tree, never asked of
+	 * `places`, in the trash or not. */
+	let seenInTree = false;
+	/** This page as `places` answers it while neither the tree nor the templates hold it: a row of a database, a page
+	 * under one (D-052); undefined for a page one of them holds or held here, and while nothing is known. */
+	const placed = $derived.by(() => {
+		if (tree.data?.some((one) => one.id === id) === true) seenInTree = true;
+		return seenInTree ? undefined : placeOutside(id, tree.data, templates.data);
+	});
 	/** When the current gone stop came, 0 while the status is anything else. */
 	let goneAt = 0;
+	/** `placed` as it stood when the current gone stop came: an answer from before it may not know the trash yet. */
+	let goneFrom: PlaceAnswer = undefined;
 
 	$effect(() => {
 		if (live.status.kind !== 'gone') {
 			goneAt = 0;
 			return;
 		}
-		if (goneAt === 0) goneAt = Date.now();
+		const place = placed;
+		if (goneAt === 0) {
+			goneAt = Date.now();
+			goneFrom = place;
+		}
 		if (!trashBanner) return;
 		const inTree = tree.data !== undefined && tree.dataUpdatedAt >= goneAt && tree.data.some((one) => one.id === id);
 		const inTemplates =
 			templates.data !== undefined && templates.dataUpdatedAt >= goneAt && templates.data.some((one) => one.id === id);
-		if (!inTree && !inTemplates) return;
+		// a row: a fresh answer of `places` that it stands
+		const inPlaces = place !== undefined && place !== null && place !== goneFrom && place.standing;
+		if (!inTree && !inTemplates && !inPlaces) return;
 		goneAt = Number.POSITIVE_INFINITY; // this stop rejoins once; the next gone stop starts afresh
 		live.reconnect();
 	});
 
-	// The line under the title: the tree's last edit of this page (D-032), or the templates' for a template's page; null
-	// while neither holds the page.
-	const lastEdit = $derived(lastEditOf(tree.data, id) ?? lastEditOf(templates.data, id));
+	// The line under the title: the tree's last edit of this page (D-032), the templates' for a template's page, or the
+	// one `places` answers for a row standing; null while none holds the page.
+	const lastEdit = $derived(
+		lastEditOf(tree.data, id) ?? lastEditOf(templates.data, id) ?? (placed?.standing === true ? editOf(placed.page) : null)
+	);
 	/** The present day the line words its moment against: read when the view opens and again at each local
 	 * midnight, so a page left open into a new day or a new year does not go on wording it against the old one. */
 	let today = $state(new Date());
@@ -445,12 +469,13 @@
 		tells.retry();
 	});
 
-	/** The page's title as the cached tree knows it, null for a page the cache does not hold. */
+	/** The page's title as the cached tree knows it, or `ops.page` for a page it leaves out (a row, D-052); null for a
+	 * page neither knows. */
 	function titleOf(pageId: string): string | null {
 		const pages = queryClient.getQueryData<Page[]>(api.pagesservice.tree.queryKey());
 		if (pages === undefined) return null;
 		const here = pages.find((one) => one.id === pageId);
-		return here === undefined ? null : here.title;
+		return here === undefined ? (ops.page?.(pageId)?.title ?? null) : here.title;
 	}
 
 	/** The open page as Markdown, read at the click, its links leading to this workspace (D-037). */
@@ -562,7 +587,7 @@
 		if (!live.ready) return [];
 		const press = pressed;
 		const recent = press !== null && Date.now() - press.at < 1500 ? press.selected : null;
-		const page = tree.data?.find((one) => one.id === id);
+		const page = tree.data?.find((one) => one.id === id) ?? (placed?.standing === true ? placed.page : undefined);
 		return statsNotes({
 			title: live.model.title(),
 			blocks: live.model.blocks(),

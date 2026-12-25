@@ -20,7 +20,8 @@ export interface ResultRow {
 	icon: string | null;
 	/** The title in parts; an untitled page is one unmarked part, the *Untitled* text. */
 	title: SnippetPart[];
-	/** The ancestors' titles, root first, joined by ' / '; '' for a top-level page or one the tree lacks. */
+	/** The ancestors' titles, root first, joined by ' / '; '' for a top-level page or one the pages handed in lack (the
+	 * tree's, with a row of a database where it stands, D-052). */
 	path: string;
 	/** The first hit's snippet — a block's or a comment's —, or null when only the title matched. */
 	snippet: SnippetPart[] | null;

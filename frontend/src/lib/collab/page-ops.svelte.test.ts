@@ -253,6 +253,37 @@ describe('livePageOps', () => {
 		expect(asked).toBe(1);
 	});
 
+	it('a row of a database: `page` and `trail` from `places`, a template’s page gone, no database to move to', async () => {
+		// Mutations caught: a database offered to *Move to* (the server refuses blocks there); a row read as gone (the
+		// tree stops at its database); its trail drawn without the database; a template's page named on an ordinary
+		// page; `places` asked before the tree and the templates answered, or asked twice for one row.
+		const R = '6c8d2f3e-0b45-4a71-9e32-1f7c8d9eab12';
+		const tree = [
+			{ id: 'D', title: 'Tasks', position: 'a', database: true },
+			{ id: 'P', title: 'Plain', position: 'b' }
+		];
+		const templates = [{ id: 'TP', title: 'Tpl', position: 'a', template: true }];
+		const asked: unknown[] = [];
+		const ops = await opsOver(async (input, init) => {
+			const url = String(input);
+			if (url.endsWith('/api/pages/places')) {
+				asked.push(JSON.parse(String(init?.body)));
+				const row = { id: R, parent_id: 'D', title: 'Row', position: 'a', icon: '📌' };
+				return jsonResponse({ data: [{ page: row, standing: true, above: [tree[0]] }] });
+			}
+			return jsonResponse({ data: url.endsWith('/api/pages/templates') ? templates : tree });
+		}, T);
+		expect((await ops.targets()).map((one) => one.id)).toEqual(['P']);
+		expect(ops.page?.(R)).toBeUndefined();
+		await vi.waitFor(() => expect(ops.page?.(R)).toEqual({ id: R, title: 'Row', icon: '📌', path: 'Tasks' }));
+		expect(ops.trail?.(R)).toEqual([
+			{ id: 'D', title: 'Tasks', icon: null, path: '' },
+			{ id: R, title: 'Row', icon: '📌', path: 'Tasks' }
+		]);
+		expect(ops.page?.('TP')).toBeNull();
+		expect(asked).toEqual([{ ids: [R] }]);
+	});
+
 	it('the member list wakes the chips’ watcher', async () => {
 		// Mutations caught: `watchPages` deaf to the member list's answer (a chip would keep its stored name until the
 		// tree answered again); `people()` not mapping the answer (the e-mail left undefined, the order changed); the

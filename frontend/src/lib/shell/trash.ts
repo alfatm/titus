@@ -17,9 +17,9 @@ export function trashRows(items: readonly TrashedPage[], query: string, untitled
 	});
 }
 
-/** Where the page stood, for the row's second line: the parent's title when the parent stands in `tree`
- * (`untitled` when empty), `inTrash` when the parent is in `items`, `topLevel` when it has no parent or the
- * parent is in neither. */
+/** Where the page stood, for the row's second line: the parent's title when the parent stands in `tree` — the tree's
+ * pages, with a row of a database where it stands (D-052) — (`untitled` when empty), `inTrash` when the parent is in
+ * `items`, `topLevel` when it has no parent or the parent is in neither. */
 export function trashFrom(
 	item: TrashedPage,
 	tree: readonly { id: string; title: string }[],

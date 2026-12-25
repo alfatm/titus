@@ -1,8 +1,8 @@
 <!--
 	The row a `page` block draws (offidia's `view-page.js:255-261`): the linked page's icon and current
-	title as a link that opens the page. While the tree has not answered (no `ops`, or no cached answer)
-	it reads muted *Loading…*; a page the tree no longer holds (trashed or deleted) reads muted and
-	struck through — its address stays, since D-028 shows a trashed page's banner. A plain left click
+	title as a link that opens the page. While the page is not known yet (no `ops`, no cached tree answer, a row of a
+	database not answered yet) it reads muted *Loading…*; a page that no longer stands (trashed or deleted) reads muted
+	and struck through — its address stays, since D-028 shows a trashed page's banner. A plain left click
 	opens the page in this tab (`openHref`); any modified or middle click is left to the browser, so it
 	opens a new one.
 -->
@@ -15,10 +15,9 @@
 	import { openHref } from './link';
 	import type { MentionPage } from './page-ops';
 
-	let { pageId, pages }: { pageId: string | undefined; pages: MentionPage[] | undefined } = $props();
-
-	/** The linked page as the tree's answer knows it; null while `pages` holds no such id. */
-	const page = $derived(pages === undefined ? undefined : pages.find((one) => one.id === pageId));
+	/** `page`: the linked page as the tree or `ops.page` knows it (`pageNamed`); null once it is known not to stand,
+	 * undefined while not known. */
+	let { pageId, page }: { pageId: string | undefined; page: MentionPage | null | undefined } = $props();
 
 	/** A plain left click opens the page in this tab (offidia's `location.hash`); a chord or a middle
 	 * click is the browser's (a new tab). Without an id there is nothing to open. */
@@ -30,9 +29,9 @@
 	}
 </script>
 
-{#if pages === undefined}
+{#if page === undefined}
 	<span class="plink loading"><FileText />{m.page_block_loading()}</span>
-{:else if page !== undefined}
+{:else if page !== null}
 	<a class="plink" href={'/p/' + pageId} onclick={onClick}>
 		{#if drawableIcon(page.icon) !== null}<span class="icon"><IconMark value={page.icon} size={18} /></span>{:else}<FileText />{/if}
 		<span class="label">{page.title === '' ? m.editor_ph_title() : page.title}</span>

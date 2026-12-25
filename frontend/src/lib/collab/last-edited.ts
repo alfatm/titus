@@ -16,7 +16,11 @@ export interface LastEdit {
 export function lastEditOf(pages: readonly Page[] | undefined, id: string): LastEdit | null {
 	if (pages === undefined) return null;
 	const page = pages.find((one) => one.id === id);
-	if (page === undefined) return null;
+	return page === undefined ? null : editOf(page);
+}
+
+/** The last edit of `page` as its copy tells it: one a page outside the tree (`places`) answers too. */
+export function editOf(page: Page): LastEdit {
 	return { at: page.edited_at, by: page.edited_by.name };
 }
 

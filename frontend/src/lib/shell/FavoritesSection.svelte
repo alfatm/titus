@@ -3,7 +3,8 @@
 	The sidebar's Favorites section (D-015, offidia's `fav`): the member's favourites, in the member's own
 	order, kept on the server — every one shows up to the *Show* limit, the open page included (it is a
 	favourite of its own, not a duplicate of the tree's row). A row's title and icon come from the tree's
-	answer when the tree holds the page, and from the favourites answer otherwise, so a rename shows at once.
+	answer when the tree holds the page, from `places` for a row of a database or a page under one (D-052),
+	and from the favourites answer otherwise, so a rename shows at once.
 
 	Dragging a row reorders it, offidia's `onFavPointerDown`: a left press that travels 5px starts the drag,
 	the drop line follows the pointer where offidia places it, `Escape` and a cancelled press end it with
@@ -28,12 +29,15 @@
 	import { createQuery } from '@tanstack/svelte-query';
 	import { ArrowUpRight, ChevronDown, Ellipsis, FileText } from '@lucide/svelte';
 	import { api } from '#lib/api';
+	import type { Page } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import { dropAfter, favoritesQuery, placeFavorite } from './favorites.svelte';
 	import { openLibrary } from './library-dialog.svelte';
+	import { placeOutside } from './places.svelte';
 	import { openRowMenu } from './row-menu';
+	import { templatesOptions } from '#lib/templates/actions';
 	import { openSectionMenu, sectionMenuOpenAt, sideSections } from './side-sections.svelte';
 	import type { SectionKey } from './side-sections.svelte';
 	import { CLICK_GUARD_MS, DRAG_START_PX } from './tree-drag';
@@ -75,12 +79,22 @@
 	// The member's favourites, and the tree — the same two answers `PageTree` reads.
 	const favs = createQuery(() => favoritesQuery());
 	const tree = createQuery(() => api.pagesservice.tree.queryOptions());
+	// The templates, read from the cache the shell keeps and never asked from here: a page of theirs is no row to
+	// ask `places` about.
+	const templates = createQuery(() => ({ ...templatesOptions(), enabled: false }));
 
-	// The favourites' order, every row's title and icon from the tree when the tree holds the page.
+	/** Page `id` as `places` answers it while it stands outside the tree and the templates; undefined otherwise. */
+	function placed(id: string): Page | undefined {
+		const place = placeOutside(id, tree.data, templates.data);
+		return place !== undefined && place !== null && place.standing ? place.page : undefined;
+	}
+
+	// The favourites' order, every row's title and icon from the tree when the tree holds the page, from `places` for a
+	// row of a database.
 	const rows = $derived.by(() => {
 		const held = tree.data ?? [];
 		return (favs.data ?? []).map((one) => {
-			const source = held.find((t) => t.id === one.id) ?? one;
+			const source = held.find((t) => t.id === one.id) ?? placed(one.id) ?? one;
 			return { id: one.id, title: source.title, icon: source.icon ?? null };
 		});
 	});
