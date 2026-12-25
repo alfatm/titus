@@ -157,6 +157,21 @@ describe('the code language menu', () => {
 		await tick();
 		expect(menuBox()).toBeNull();
 	});
+
+	it('in a read-only editor the language reads as plain text: no button, no pointer, no hover ground', async () => {
+		// Mutation caught: the read-only block keeping the clickable look (a `button` with `cursor: pointer` and
+		// the hover ground) while the click answers nothing.
+		const ed = readonlyPage();
+		roOpen.push(ed);
+		await tick();
+		const lang = ed.container.querySelector<HTMLElement>(`.blk[data-id="${ids.code}"] .lang`);
+		if (lang === null) throw new Error('no language label');
+		expect(lang.tagName).toBe('SPAN');
+		expect(lang.textContent).toBe(m.editor_code_plain());
+		await userEvent.hover(lang);
+		expect(getComputedStyle(lang).cursor).toBe('auto');
+		expect(getComputedStyle(lang).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+	});
 });
 
 const LAST_LANG = 'titus:lastCodeLang';

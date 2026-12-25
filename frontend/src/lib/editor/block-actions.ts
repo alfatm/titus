@@ -186,6 +186,15 @@ export function planMove(ctx: ActionCtx, id: string, dir: 1 | -1, caret: number 
 	};
 }
 
+/** Whether the rows `heads` cover (each with its subtree) stand side by side, no row of the page between them:
+ * the selection `planMoveRange` moves. One live head is one run. */
+export function oneRun(model: PageModel, heads: readonly string[]): boolean {
+	const i = model.index(heads[0] ?? '');
+	const k = model.index(heads[heads.length - 1] ?? '');
+	if (i < 0 || k < 0) return false;
+	return model.subtreeEnd(heads[heads.length - 1]) - i === members(model, heads).length;
+}
+
 /** Move the selection's blocks one row up or down (offidia's `moveSelection` → `moveChunk`,
  * edit-block-ops.js:76-89): only when the covered rows form ONE contiguous run of the page; the run goes
  * above the previous sibling's whole subtree or below the next one's, as `moveChunk` does, in ONE
@@ -195,11 +204,9 @@ export function planMove(ctx: ActionCtx, id: string, dir: 1 | -1, caret: number 
 export function planMoveRange(ctx: ActionCtx, heads: readonly string[], dir: 1 | -1): Plan | null {
 	if (heads.length === 0) return null;
 	if (heads.length === 1) return planMove(ctx, heads[0], dir, null);
+	if (!oneRun(ctx.model, heads)) return null;
 	const order = ctx.model.blocks();
 	const i = ctx.model.index(heads[0]);
-	const k = ctx.model.index(heads[heads.length - 1]);
-	// one run: the covered rows stand side by side, no row of the page between them
-	if (i < 0 || k < 0 || k - i + 1 !== members(ctx.model, heads).length) return null;
 	const ids = members(ctx.model, heads);
 	const ind = order[i].indent;
 	let at: { before?: string };

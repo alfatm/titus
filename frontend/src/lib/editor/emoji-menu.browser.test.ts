@@ -127,6 +127,27 @@ describe('the emoji menu', () => {
 		await closedMenu();
 	});
 
+	it('a `:` at the start of a line a Shift+Enter made opens the menu as at the block’s start', async () => {
+		// Mutation caught: the line start read as the block text's start alone — a stored break stands as a
+		// `<br>`, which counts nothing in the plain text, so `a` stands right before the `:` there and the menu
+		// would stay shut.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'a<br>b', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		const second = ed.txt(a).querySelector('br')?.nextSibling;
+		if (second === null || second === undefined) throw new Error('no second line');
+		document.getSelection()?.collapse(second, 0);
+		await user.keyboard(':fi');
+		await opened();
+		expect(rowLabels()).toContain(':fire:');
+		await user.keyboard('{Escape}');
+		await closedMenu();
+	});
+
 	it("a peer's change to the block closes the menu", async () => {
 		// Mutation caught: `closeEmojiIn` not called from the observer.
 		const { ed, user, a } = await emptyP();

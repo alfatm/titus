@@ -1,7 +1,7 @@
 /**
  * Files dropped from the desktop in real Chromium (`media/drop.ts` over the editor from
  * `editor-test-utils.ts`): the line over the blocks and the drop putting the image block where the line
- * showed, the read-only page taking the drop prevented and inserting nothing, a drop outside the editor
+ * showed, the page's empty area below the last block taking it at the page's end, the read-only page taking the drop prevented and inserting nothing, a drop outside the editor
  * prevented, and a text drag left alone. The page is `a` p "A", `b` p "B"; the uploader and the limit are
  * mocked (`./upload`). Each test names in a comment the mutation it catches.
  */
@@ -89,6 +89,41 @@ describe('file drop', () => {
 			])
 		);
 		expect(document.querySelector('.drop-line')).toBeNull();
+	});
+
+	it('a drop in the page’s empty area below the last block puts the image after it, the line shown there; one over the title inserts nothing', async () => {
+		// Mutations caught: the "over" test kept to the rows' box (the drop below them prevented and lost); the area
+		// reaching up over the title.
+		const ed = page();
+		await tick();
+		const pageEl = document.querySelector<HTMLElement>('.page')!;
+		const rows = pageEl.querySelector<HTMLElement>(':scope > .blocks')!.getBoundingClientRect();
+		const area = pageEl.getBoundingClientRect();
+		const x = area.left + 4; // the page's left padding, outside the rows' box
+		const y = rows.bottom + 40;
+		expect(y).toBeLessThan(area.bottom);
+		const dt = fileTransfer();
+		window.dispatchEvent(drag('dragover', dt, x, y));
+		const line = document.querySelector<HTMLElement>('.drop-line');
+		expect(line?.hidden).toBe(false);
+		const last = ed.txt(ed.ids.b).closest<HTMLElement>('.blk')!.getBoundingClientRect();
+		expect(parseFloat(line?.style.top ?? '')).toBeGreaterThanOrEqual(last.bottom);
+
+		const title = pageEl.querySelector<HTMLElement>('.page-head')!.getBoundingClientRect();
+		const off = drag('drop', fileTransfer(), title.left + title.width / 2, title.top + title.height / 2);
+		window.dispatchEvent(off);
+		expect(off.defaultPrevented).toBe(true);
+		await settled();
+		expect(mocks.uploadAsset).not.toHaveBeenCalled();
+
+		window.dispatchEvent(drag('drop', dt, x, y));
+		await vi.waitFor(() =>
+			expect(shape(ed.model)).toEqual([
+				['p', 'A', 0],
+				['p', 'B', 0],
+				['image', '', 0]
+			])
+		);
 	});
 
 	it('a read-only page takes the drop prevented and inserts no block', async () => {

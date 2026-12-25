@@ -137,6 +137,33 @@ describe('the menu', () => {
 		expect(model.block(a)?.type).toBe('p');
 	});
 
+	it('Move down and Move up over a selection move all its blocks, the last head’s subtree with them, in one step', () => {
+		// Mutations caught: the rows moving `ids[0]` alone; the one-run check counting the last head without its
+		// subtree (a selection ending on a parent would move nothing); the move not one undo step.
+		const { model, undo, ctx, ids } = page();
+		const [a, b] = ids;
+		const before: Restore = { selection: [a, b, ids[2]] };
+		const entries = blockMenuEntries(ctx, [a, b], 'P', before);
+		expect(rowOf(entries, 'Move down').disabled).toBeUndefined();
+		rowOf(entries, 'Move down').action?.();
+		expect(model.blocks().map((v) => v.html)).toEqual(['D', 'A', 'B', 'C']);
+		rowOf(blockMenuEntries(ctx, [a, b], 'P', before), 'Move up').action?.();
+		expect(model.blocks().map((v) => v.html)).toEqual(['A', 'B', 'C', 'D']);
+		undo.undo();
+		expect(model.blocks().map((v) => v.html)).toEqual(['D', 'A', 'B', 'C']);
+	});
+
+	it('over a selection that is not one run Move up and Move down stand disabled and move nothing', () => {
+		// Mutation caught: the rows left enabled over a broken selection, or their action moving a part of it.
+		const { model, undo, ctx, ids } = page();
+		const entries = blockMenuEntries(ctx, [ids[0], ids[3]], 'P', { selection: [ids[0], ids[3]] });
+		expect(rowOf(entries, 'Move up').disabled).toBe(true);
+		expect(rowOf(entries, 'Move down').disabled).toBe(true);
+		rowOf(entries, 'Move down').action?.();
+		expect(model.blocks().map((v) => v.html)).toEqual(['A', 'B', 'C', 'D']);
+		expect(undo.undo()).toBeUndefined();
+	});
+
 	it('the rows enter a slash filter by their words: "turn" finds the fourteen turn rows, "удалить" only Delete', () => {
 		// Mutation caught: the words missing (the filters of G3C and G3D would not find the rows).
 		const turn = slashMenu('turn', [{ title: 'T', rows: turnRows(undefined, () => {}) }]);

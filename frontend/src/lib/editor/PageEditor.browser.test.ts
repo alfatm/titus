@@ -787,6 +787,35 @@ describe('undo and redo', () => {
 		expect(ed.container.querySelector(`.blk[data-id="${kid}"]`)).not.toBeNull();
 	});
 
+	it('the marker closing over a caret in the hidden child sends it to the end of the toggle’s text; a caret left in sight stays', async () => {
+		// Mutations caught: the caret left in the hidden child (it is lost with the row); the caret moved even when
+		// it stays visible (a press with the caret in the toggle's own text would jump it to the end).
+		const ed = setup();
+		const user = userEvent.setup();
+		const [toggle, kid] = ed.model.insert({}, [
+			{ type: 'toggle', html: 'head', open: true, indent: 0 },
+			{ type: 'p', html: 'kid', indent: 1 }
+		]);
+		await tick();
+		await user.click(ed.txt(kid));
+		setCaret(ed.txt(kid), 1);
+		await user.click(ed.blk(toggle).querySelector('.marker') as HTMLElement);
+		await tick();
+		expect(ed.model.block(toggle)?.open).toBeUndefined();
+		expect(document.activeElement).toBe(ed.txt(toggle));
+		expect(caretOffset(ed.txt(toggle))).toBe(4);
+
+		setCaret(ed.txt(toggle), 2);
+		await user.click(ed.blk(toggle).querySelector('.marker') as HTMLElement);
+		await tick();
+		expect(ed.model.block(toggle)?.open).toBe(true);
+		expect(caretOffset(ed.txt(toggle))).toBe(2);
+		await user.click(ed.blk(toggle).querySelector('.marker') as HTMLElement);
+		await tick();
+		expect(ed.model.block(toggle)?.open).toBeUndefined();
+		expect(caretOffset(ed.txt(toggle))).toBe(2);
+	});
+
 	it('Ctrl+Y redoes, Meta+Z undoes, and the native historyUndo input is routed', async () => {
 		// Mutation caught, one per branch: the `y` routing dropped (Ctrl+Y does nothing), `metaKey`
 		// dropped (on Mac nothing undoes), or the `onBeforeInput` guard dropped (the editable’s own
