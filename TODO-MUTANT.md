@@ -854,6 +854,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/journal/src/comment_edits_db_tests.rs › typing_after_a_comment_counts_its_pause_from_the_last_typing: move `last_at` in `JOIN_VERSION`; clear `closed` in it; leave `last_seq` unmoved.
 - backend/crates/journal/src/comment_edits_db_tests.rs › the_thread_and_its_comment_stand_only_with_the_edit: insert the thread or its comment outside the edit's transaction, or swallow a refused insert.
 - backend/crates/journal/src/comment_edits_db_tests.rs › a_name_given_by_an_older_number_covers_the_comments_edit: leave the comment's edit outside the version (`JOIN_VERSION` setting nothing).
+- backend/crates/journal/src/comment_edits_db_tests.rs › a_name_answers_its_own_version_when_a_comment_lands_behind_it: answer the name by a second read of the version ending at the number the update returned.
 - backend/crates/journal/src/comment_edits_db_tests.rs › a_seal_names_its_last_edit_that_is_no_comments: drop `AND NOT comment` from the seal's lateral read, or make it an inner join (a run of comments refused).
 - backend/crates/journal/src/comment_edits_db_tests.rs › the_page_reads_and_restores_through_a_comments_edit: skip comments' edits in `EDITS_OF`, or refuse a comment's number as a restore's source.
 - backend/crates/search/src/index_db_tests.rs › a_comments_edit_leaves_last_edited_alone: drop `AND NOT comment` from `HEAD_OF`, or set `indexed_seq` to the last edit that is no comment's.

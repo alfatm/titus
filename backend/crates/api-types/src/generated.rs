@@ -665,15 +665,15 @@ pub struct PageTableRowInput {
 /// One version: a run of consecutive edits of the page.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct PageVersion {
-    /// The number of its last edit: what names it to `version/get`. The newest version grows while people edit, and its number with it, until it is named or a pause closes it.
+    /// The number of its last edit: what names it to `version/get`. The newest version grows while people edit, until it is named or a pause closes it; a comment on selected text still moves its number after that, and every older number inside a version goes on naming it.
     pub seq: i32,
     /// The number of its first edit.
     pub first_seq: i32,
     /// When its first edit was stored, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
     pub started_at: String,
-    /// When its last edit was stored, in the same form.
+    /// When its last edit that changed the page was stored, in the same form; a comment on selected text changes nothing.
     pub ended_at: String,
-    /// Everyone who made an edit in it, in the order of their first edit in it.
+    /// Everyone who changed the page in it, in the order of their first edit in it.
     pub authors: Vec<PageAuthor>,
     /// The edit whose page this version restored, when it is a restore.
     #[serde(default, skip_serializing_if = "Option::is_none")]

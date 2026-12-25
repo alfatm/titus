@@ -4,8 +4,8 @@
 //! write is unconditional: `indexed_seq` is a lower bound on what the rows hold, and a lower bound
 //! overwritten by another lower bound is still one. Two writers of one page (the server's indexer and a
 //! maintainer's rebuild) may land in any order; the later head simply leaves the page stale for the next
-//! sweep. The mark names the head edit's time and author together, read in one statement, so the two
-//! always describe the same edit.
+//! sweep. The mark names the time and the author of the page's last edit that is not a comment's (D-035)
+//! together, read in one statement, so the two always describe the same edit.
 //!
 //! A page's links (`links`) are read from the same document as its blocks and stand and fall with their rows in
 //! the same transaction.
@@ -167,8 +167,8 @@ const HEAD_OF: &str = "
     WHERE h.page_id = $1
 ";
 
-/// The mark for the page: the head just read, the time of that edit and its author, both NULL when the page
-/// has no edit. Unconditional — see the module doc for why no compare belongs here.
+/// The mark for the page: the head just read, the time and the author of the page's last edit that is not a
+/// comment's, both NULL when it has none. Unconditional — see the module doc for why no compare belongs here.
 const UPSERT_MARK: &str = "
     INSERT INTO search_pages (page_id, indexed_seq, edited_at, edited_by)
     VALUES ($1, $2, to_timestamp($3::bigint / 1000.0), $4)

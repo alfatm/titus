@@ -429,3 +429,45 @@ async fn the_page_reads_and_restores_through_a_comments_edit() -> erris::Result<
     )?;
     Ok(())
 }
+
+/// A comment lands right behind a name: a trigger of the test's own moves the named version's end by one the moment
+/// the name is written, as a comment's edit committed just after it does. The answer is still the version named, with
+/// its name; read back by its old end, it would be the version before it, or none.
+///
+/// Mutation this catches: the answer read by a second statement that looks the version up by the end the first one
+/// returned.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_name_answers_its_own_version_when_a_comment_lands_behind_it() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = member(pool).await?;
+    let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
+    let page = PageId::generate();
+    be::ok!(journal.append(page, ana, &blob(1, 4), EditMeta::default()).await, "an edit answers")?;
+    age(pool, page, 30, 30).await?;
+    be::ok!(journal.append(page, ana, &blob(2, 4), EditMeta::default()).await, "an edit opens a second version")?;
+    sqlx::query(
+        "CREATE FUNCTION comment_behind() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+         UPDATE versions SET last_seq = last_seq + 1 WHERE page_id = NEW.page_id AND first_seq = NEW.first_seq; \
+         RETURN NULL; END $$",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER comment_behind AFTER UPDATE OF name ON versions FOR EACH ROW EXECUTE FUNCTION comment_behind()",
+    )
+    .execute(pool)
+    .await?;
+
+    let answer = be::ok!(journal.name_version(page, 2, Some("Draft"), ana).await, "the name answers")?;
+    let named = be::some!(answer, "the history holds edit 2")?;
+    be::eq!(named.first_seq, 2, "the version answered is the one named")?;
+    be::eq!(named.name.map(|name| name.text).as_deref(), Some("Draft"), "with the name it was given")?;
+    let ends: i64 = sqlx::query_scalar("SELECT last_seq FROM versions WHERE page_id = $1 AND first_seq = 2")
+        .bind(page.0)
+        .fetch_one(pool)
+        .await?;
+    be::eq!(ends, 3, "and its end did move behind the name")?;
+    Ok(())
+}

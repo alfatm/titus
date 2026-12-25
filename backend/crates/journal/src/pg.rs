@@ -86,9 +86,10 @@ pub struct Version {
     pub last_seq: i64,
     /// When its first edit was stored, in milliseconds since the Unix epoch.
     pub first_at_ms: i64,
-    /// When its last edit was stored, in milliseconds since the Unix epoch.
+    /// When its last edit that changed the page was stored, in milliseconds since the Unix epoch: a comment's edit
+    /// (D-035) moves `last_seq` alone.
     pub last_at_ms: i64,
-    /// Everyone who made an edit in it, in the order of their first edit in it.
+    /// Everyone who changed the page in it, in the order of their first edit in it.
     pub authors: Vec<VersionAuthor>,
     /// The edit whose page this version restored, when it is a restore (D-020).
     pub restored_from: Option<i64>,
@@ -246,6 +247,11 @@ impl<S: ObjectStore> PgJournal<S> {
     pub async fn versions(&self, page: PageId, before: Option<i64>, limit: i64) -> erris::Result<Vec<Version>> {
         let rows: Vec<VersionRow> =
             sqlx::query_as(VERSIONS_OF).bind(page.0).bind(before).bind(limit).fetch_all(&self.pool).await?;
+        self.listed(page, rows).await
+    }
+
+    /// The versions the `rows` of `page` hold, in their order, each member with the name they have today.
+    async fn listed(&self, page: PageId, rows: Vec<VersionRow>) -> erris::Result<Vec<Version>> {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -310,27 +316,16 @@ impl<S: ObjectStore> PgJournal<S> {
         name: Option<&str>,
         by: UserId,
     ) -> erris::Result<Option<Version>> {
-        let last: Option<i64> = sqlx::query_scalar(NAME_VERSION)
+        let named: Option<VersionRow> = sqlx::query_as(NAME_VERSION)
             .bind(page.0)
             .bind(seq)
             .bind(name)
             .bind(by.0)
             .fetch_optional(&self.pool)
             .await?;
-        let Some(last) = last else {
-            return Ok(None);
-        };
-        // The version the update named ends at `last`; the list reads it as the newest version ending before
-        // `last + 1`, and the runs partition the history, so that newest one is the version just named.
-        let before = last.checked_add(1).ok_or_report(format_args!(
-            "page {page}: the version ending at edit {last} is at the last number bigint holds"
-        ))?;
-        let found = self.versions(page, Some(before), 1).await?;
-        let version = found
-            .into_iter()
-            .next()
-            .ok_or_report(format_args!("page {page}: the version ending at edit {last} the name just wrote is gone"))?;
-        Ok(Some(version))
+        let rows: Vec<VersionRow> = named.into_iter().collect();
+        let versions = self.listed(page, rows).await?;
+        Ok(versions.into_iter().next())
     }
 
     /// The page's segment index and unsealed rows as of one snapshot, and the history they describe: every
@@ -665,7 +660,9 @@ const OPEN_VERSION: &str = "
 ";
 
 /// Gives the version holding edit `$2` the name `$3` by `$4`, or clears it when `$3` is NULL; a name closes the
-/// version, a clear leaves `closed` as it is. Answers the version's last edit, or no row.
+/// version, a clear leaves `closed` as it is. Answers the version's row as `VERSIONS_OF` reads one, or no row: read
+/// back by a second statement, the version could have moved its end over a comment's edit in between
+/// (`JOIN_VERSION`) and another one would answer.
 ///
 /// A name and an edit racing for the same row are serialised by the row lock: a name that commits first makes
 /// `EXTEND_VERSION` find the version closed (the edit opens a new one); an edit that commits first is inside
@@ -677,7 +674,11 @@ const NAME_VERSION: &str = "
         named_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END,
         closed   = closed OR $3::text IS NOT NULL
     WHERE page_id = $1 AND first_seq <= $2 AND last_seq >= $2
-    RETURNING last_seq
+    RETURNING first_seq, last_seq,
+              (floor(extract(epoch FROM first_at) * 1000))::bigint,
+              (floor(extract(epoch FROM last_at) * 1000))::bigint,
+              authors, restored_from, name, named_by,
+              (floor(extract(epoch FROM named_at) * 1000))::bigint
 ";
 
 /// The page's versions, newest first: the runs' bounds, their times in milliseconds since the epoch, the
