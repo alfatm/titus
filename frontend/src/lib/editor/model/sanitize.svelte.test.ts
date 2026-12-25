@@ -335,3 +335,57 @@ describe("a person's chip", () => {
 		}
 	});
 });
+
+describe('an equation (D-040)', () => {
+	const U = '11111111-1111-4111-8111-111111111111';
+	const P = 'abcdef33-3333-4333-8333-333333333333';
+	/** TeX `x` as Titus stores it. */
+	const eq = (x: string): string => `<span data-tex="">${x}</span>`;
+
+	it('the equation is kept as its TeX in text, nothing else on it and nothing inside it', () => {
+		// Catches: the class, style, contenteditable or a value of `data-tex` kept; a tag nested inside kept (a bold
+		// inside the TeX); a line break lost or turned into a space; the TeX's `<` stored unescaped; an empty equation
+		// kept; a second pass that changes the first's output.
+		const cases: Array<[string, string]> = [
+			[eq('x^2'), eq('x^2')],
+			['a<span data-tex="" class="m" style="color: red" contenteditable="false">x^2</span>b', `a${eq('x^2')}b`],
+			[`<span data-tex=""><b>x</b><i>y</i></span>`, eq('xy')],
+			[eq('a<br>b'), eq('a<br>b')],
+			[eq('a&lt;b'), eq('a&lt;b')],
+			['a<span data-tex=""></span>b', 'ab']
+		];
+		for (const [html, want] of cases) {
+			const once = sanitizeInline(html);
+			expect(once, html).toBe(want);
+			expect(sanitizeInline(once), `second pass of ${html}`).toBe(once);
+		}
+	});
+
+	it("offidia's `data-tex=\"X\"` becomes an equation whose text is X, its drawn content dropped", () => {
+		// Catches: the attribute's TeX dropped for the drawing inside (`drawn`); the attribute kept with its value.
+		expect(sanitizeInline('<span data-tex="\\frac{a}{b}"><i>drawn</i></span>')).toBe(eq('\\frac{a}{b}'));
+	});
+
+	it('a mark and a colour stand outside the equation, and a person on its span goes', () => {
+		// Catches: the comment or colour kept on the equation's own span (inside the one unit); the equation unwrapped
+		// for the colour; a person's id kept beside the TeX.
+		const cases: Array<[string, string]> = [
+			[
+				`<span data-tex="" data-color="red" data-comment="${U}">x</span>`,
+				`<span data-comment="${U}"><span data-color="red">${eq('x')}</span></span>`
+			],
+			[`<b><span data-tex="">x</span></b>`, `<b>${eq('x')}</b>`],
+			[`<span data-tex="" data-person="${P}">x</span>`, eq('x')]
+		];
+		for (const [html, out] of cases) {
+			const once = sanitizeInline(html);
+			expect(once, html).toBe(out);
+			expect(sanitizeInline(once), `second pass of ${html}`).toBe(once);
+		}
+	});
+
+	it('the plain text of an equation is its TeX', () => {
+		// Catches: the equation's text dropped from the plain-text bridge (search and the clipboard's plain text).
+		expect(htmlToText(`a ${eq('x^2')} b`)).toBe('a x^2 b');
+	});
+});

@@ -49,6 +49,7 @@
 <style>
 	/* offidia's backlinks.css, whole but for the fixed (customize: open) head Titus has no setting for. */
 	.backlinks {
+		font-family: var(--font); /* the app's own, whatever the page's (D-039) */
 		margin: -10px 0 16px;
 		font-size: 14px;
 	}

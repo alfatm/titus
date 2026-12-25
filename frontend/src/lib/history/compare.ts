@@ -7,9 +7,8 @@
 import { diffBlocks, diffTable, tableSame } from '#lib/editor/model/diff';
 import type { DiffMark, TableDiff, TitleDiff } from '#lib/editor/model/diff';
 import type { PageModel } from '#lib/editor/model/page';
-import { htmlToText, sanitizeInline } from '#lib/editor/model/sanitize';
 import type { TableView } from '#lib/editor/model/schema';
-import { plainText } from '#lib/editor/text-marks';
+import { plainText, unitText } from '#lib/editor/text-marks';
 import { versionModel } from './version-doc';
 
 export interface Compared {
@@ -22,7 +21,7 @@ export interface Compared {
 	/** For each `chg` block of `model` whose text differs from the base's: the base's text (`plainText`). */
 	before: Map<string, string>;
 	/** For each `chg` table of `model` whose rows, columns or cells differ from the base's: what changed, each
-	 * changed cell's value the base's text (`htmlToText(sanitizeInline(html))`) instead of its HTML. A removed row or
+	 * changed cell's value the base's text (`unitText`, an equation one unit) instead of its HTML. A removed row or
 	 * column is written back into `model`'s table (`revive`); one the table no longer holds is left out. */
 	tables: Map<string, TableDiff>;
 }
@@ -41,7 +40,7 @@ function compareTable(model: PageModel, id: string, after: TableView, before: Ta
 			}
 		}
 	});
-	for (const [key, html] of diff.cells) diff.cells.set(key, htmlToText(sanitizeInline(html)));
+	for (const [key, html] of diff.cells) diff.cells.set(key, unitText(html));
 	return diff;
 }
 

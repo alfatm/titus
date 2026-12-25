@@ -9,6 +9,7 @@ import { blocksToHtml, EXPORT_STYLE, linkedBlocks, pageToHtml, tableHtml } from 
 import type { BlockView, TableView } from './schema';
 import { COLOR_NAMES } from './schema';
 import type { MentionPage } from '../page-ops';
+import { loadTex } from '../tex';
 
 describe('the page as HTML, exported with the workspace’s links', () => {
 	const ORIGIN = 'https://titus.example';
@@ -251,6 +252,22 @@ describe('the page as HTML', () => {
 		expect(doc.endsWith('<h1>T</h1></body></html>')).toBe(true);
 	});
 
+	it('wears the page\'s font and small text on its body, and the style draws them, the title kept at its size', () => {
+		// Catches: the look not written (the file in the default font whatever the page wears), the width or the lock
+		// written as if they were the reader's, or the style missing a rule.
+		const doc = pageToHtml('T', [], 'Untitled', () => null, 'en', undefined, [], {
+			font: 'serif',
+			smallText: true,
+			fullWidth: true,
+			locked: true
+		});
+		expect(doc).toContain('<body data-font="serif" data-small><h1>T</h1>');
+		expect(pageToHtml('T', [], 'Untitled', () => null, 'en')).toContain('<body><h1>T</h1>');
+		expect(EXPORT_STYLE).toContain('[data-font=serif]{font-family:Lyon-Text, Georgia');
+		expect(EXPORT_STYLE).toContain('[data-font=mono]{font-family:ui-monospace');
+		expect(EXPORT_STYLE).toContain('[data-small]{font-size:14px}[data-small]>h1:first-child{font-size:32px}');
+	});
+
 	it('the page\'s style is the shared one', () => {
 		// Catches: the file written with a style of its own, apart from the print's; the page break between printed
 		// pages dropped from the shared style.
@@ -369,5 +386,23 @@ describe('comment marks in the export', () => {
 		expect(out).toBe('<p>Ask <b>@Ann</b>!</p><table><tbody><tr><td>to @Ann</td></tr></tbody></table>');
 		expect(out).not.toContain('data-person');
 		expect(out).not.toContain(P);
+	});
+
+	it('an equation exports as its MathML, its source where the TeX does not parse, and stays stored in the clipboard', async () => {
+		// Catches: the stored span written into the file (a bare TeX in another app); the MathML without its annotation;
+		// a TeX that does not parse dropped or written as Temml's red markup; the clipboard's HTML (no links) turned to
+		// MathML, which a paste back into Titus would not read as an equation.
+		await loadTex();
+		const eq = (tex: string): string => `<span data-tex="">${tex}</span>`;
+		const blocks: BlockView[] = [
+			{ id: 'p', type: 'p', pos: 'a', indent: 0, html: `a ${eq('x^2')} b` },
+			{ id: 'q', type: 'p', pos: 'b', indent: 0, html: eq('\\frac{&lt;') }
+		];
+		const out = blocksToHtml(blocks, 'Untitled', () => null, workspaceLinks('https://titus.example', 'Picture'));
+		expect(out).toContain('<annotation encoding="application/x-tex">x^2</annotation>');
+		expect(out).toMatch(/^<p>a <math[^>]*>.*<\/math> b<\/p>/);
+		expect(out).toContain('<p><span class="tex-source">\\frac{&lt;</span></p>');
+		expect(out).not.toContain('data-tex');
+		expect(blocksToHtml(blocks.slice(0, 1), 'Untitled', () => null)).toBe(`<p>a ${eq('x^2')} b</p>`);
 	});
 });

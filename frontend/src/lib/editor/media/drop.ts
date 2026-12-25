@@ -3,13 +3,16 @@
 // box, and over the page's own empty area below it (`overDropArea`), the block drag's line shows where they land —
 // `dropTarget` over the rendered rows, the drag's start taken as the pointer, so the depth follows the row above — and
 // the drop writes one block per file there through `insertFiles` (images as image blocks, the rest as file
-// blocks). A drag without files — text, a link, the block drag — is left entirely alone.
+// blocks). A drag without files — text, a link, the block drag — is left entirely alone. A locked page (D-039) takes
+// no file: the drop says so in a toast and writes nothing.
 
 import { dropTarget } from '../gutter';
 import type { DropRow } from '../gutter';
 import type { PageModel } from '../model/page';
 import type { PageUndo } from '../model/undo';
 import { insertFiles } from './insert';
+import * as m from '#lib/paraglide/messages.js';
+import { toast } from '#lib/ui/toast.svelte';
 
 /** Whether the point (x, y) stands where a drop lands in page `page`: over the rows' box `box`, or in the page's own
  * empty area below the last row — its padding, between the page's left and right edges (offidia takes a file
@@ -30,6 +33,8 @@ export interface FileDropOptions {
 	model: PageModel;
 	undo: PageUndo;
 	readonly: boolean;
+	/** The page is locked (D-039): read-only, and a drop onto it says so. */
+	locked?: boolean;
 }
 
 /** Svelte action on the editor's `.page` root. */
@@ -120,7 +125,12 @@ export function fileDrop(
 		event.preventDefault();
 		removeLine();
 		const box = blocksBox();
-		if (box === null || opts.readonly || !inside(box, event)) return;
+		if (box === null || !inside(box, event)) return;
+		if (opts.locked === true) {
+			toast(m.toast_page_locked());
+			return;
+		}
+		if (opts.readonly) return;
 		const target = dropTarget(rowsOf(box), box.getBoundingClientRect(), event.clientX, event.clientY, event.clientX);
 		const { model, undo } = opts;
 		const place = { at: target.before === null ? {} : { before: target.before }, indent: target.indent };

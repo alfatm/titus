@@ -13,6 +13,7 @@ import { typeExt, unnamedStem } from '#lib/editor/media/files';
 import { assetIdOf, mediaUrl } from '#lib/editor/media/src';
 import type { MentionPage } from '#lib/editor/page-ops';
 import { uploads } from '#lib/editor/media/uploads.svelte';
+import { loadTex } from '#lib/editor/tex';
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { TreePage } from '#lib/shell/page-tree';
@@ -266,6 +267,15 @@ const DEPS: RunDeps = {
 	},
 	download
 };
+
+/** Whether a page read for the export holds an equation, in a block's text or a table's cell. */
+function holdsTex(page: ReadPage): boolean {
+	return page.blocks.some(
+		(block) =>
+			(block.html ?? '').includes('data-tex') ||
+			(block.table?.rows ?? []).some((row) => row.cells.some((cell) => cell.html.includes('data-tex')))
+	);
+}
 
 /** `work` over every item, `AT_ONCE` at a time; `work` never throws. */
 async function eachLimited<T>(items: readonly T[], work: (item: T, index: number) => Promise<void>): Promise<void> {
@@ -532,6 +542,9 @@ export async function runExport(
 	const [root] = placed;
 	const [rootPage] = readPages;
 	if (root === undefined || rootPage === undefined) return { kind: 'gone' };
+	// An equation is written as its MathML, so the library comes first; a load that fails writes the sources, and the
+	// export goes on (D-040).
+	if (format !== 'md' && readPages.some(holdsTex)) await loadTex().catch(() => undefined);
 	if (format === 'pdf') {
 		// Read inside the app, where an uploaded picture loads with the session.
 		const links = workspaceLinks(origin, picture, true);
@@ -548,7 +561,7 @@ export async function runExport(
 	const write = (page: ReadPage, links: ExportLinks): string =>
 		format === 'md'
 			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links, pathOf(page))
-			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, pathOf(page));
+			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, pathOf(page), page.look);
 	// Markdown has no anchors: a link to a block lands at its page's top there.
 	const anchors =
 		format === 'html'

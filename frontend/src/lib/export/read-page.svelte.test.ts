@@ -58,7 +58,7 @@ describe('a page as an export reads it', () => {
 		const get = vi.fn(async () => stored(pageDoc('Stored', 'old'), 3));
 		const model = new PageModel(pageDoc('Live', 'typed just now'));
 		const read = await readPage(ID, undefined, deps({ list, get }, { id: ID, model }));
-		expect(read).toEqual({ id: ID, title: 'Live', blocks: model.blocks() });
+		expect(read).toEqual({ id: ID, title: 'Live', blocks: model.blocks(), look: {} });
 		expect(read.blocks[0]?.html).toBe('typed just now');
 		expect(list).not.toHaveBeenCalled();
 		expect(get).not.toHaveBeenCalled();
@@ -77,6 +77,18 @@ describe('a page as an export reads it', () => {
 		expect(read.id).toBe(ID);
 		expect(read.title).toBe('Plan');
 		expect(read.blocks.map((one) => [one.type, one.html])).toEqual([['p', 'Body']]);
+	});
+
+	it('carries the page\'s look, the open page\'s and a stored one\'s alike', async () => {
+		// Catches: the look left out of the read (the export written in the default font whatever the page wears).
+		const open = new PageModel(pageDoc('Live', 'x'));
+		open.setLook({ font: 'serif', smallText: true });
+		const live = await readPage(ID, undefined, deps({ list: vi.fn(), get: vi.fn() }, { id: ID, model: open }));
+		expect(live.look).toEqual({ font: 'serif', smallText: true });
+		const doc = pageDoc('Plan', 'Body');
+		doc.getMap('page').set('font', 'mono');
+		const read = await readPage(ID, undefined, deps({ list: async () => versions(2), get: async () => stored(doc, 2) }));
+		expect(read.look).toEqual({ font: 'mono' });
 	});
 
 	it('a page with no edit reads as untitled and empty', async () => {

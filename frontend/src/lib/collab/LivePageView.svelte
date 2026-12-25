@@ -23,10 +23,14 @@
 	member's Inbox the room tells of asks the Inbox again.
 	The page's history opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown* and *Export…* rows, while this view stands; *Export…* is the tree's dialog on this page.
+	The page's look and lock (D-039) head the ⋯: three font tiles, *Small text*, *Full width* and *Lock page*, the menu
+	standing again in place with the new ticks. A locked page shows only *Lock page*; its editor is drawn locked, made
+	afresh at each lock and unlock where the scroll stood, and the topbar's badge says so, a click on it unlocking; the
+	badge then offers to lock again until it is clicked or another page opens.
 -->
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { Copy, MessageSquare, Upload } from '@lucide/svelte';
+	import { ALargeSmall, Copy, Lock, MessageSquare, MoveHorizontal, Upload } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 
@@ -39,6 +43,7 @@
 	import { blockJump, dropBlockJump, holdBlockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import { crumbsOf } from '#lib/editor/breadcrumb';
 	import { workspaceLinks } from '#lib/editor/model/export-links';
+	import { SERIF_STACK } from '#lib/editor/model/html';
 	import { pageToMarkdown } from '#lib/editor/model/markdown';
 	import { openExport } from '#lib/export/export-dialog.svelte';
 	import { placeThreads } from '#lib/editor/comments';
@@ -48,7 +53,8 @@
 	import { FLASH_KEYFRAMES, FLASH_MS, revealBlock } from '#lib/editor/reveal';
 	import PageHistory from '#lib/history/PageHistory.svelte';
 	import { inboxOptions, readBlock, readThread } from '#lib/shell/inbox.svelte';
-	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
+	import { offerPageMenu, reopenPageMenu } from '#lib/shell/page-menu.svelte';
+	import { showLockBadge } from '#lib/shell/page-lock.svelte';
 	import { useMember } from '#lib/session/session.svelte';
 	import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
 	import { copyText } from '#lib/ui/clipboard';
@@ -299,13 +305,96 @@
 	// The offer stands while this view lives, at rank 5: before the export rows, as offidia's *View comments*.
 	const releaseCommentsMenu = offerPageMenu(commentsEntries, 5);
 
+	/** Whether the page is locked (D-039): its editor is drawn locked, made afresh when this changes. */
+	const locked = $derived(live.look.locked === true);
+
+	/** A look row's change, then the menu again in place with the new ticks (offidia's `openMoreMenu(anchor)`). */
+	function changeLook(change: () => void): () => void {
+		return () => {
+			change();
+			reopenPageMenu();
+		};
+	}
+
+	/** The ⋯ rows of the page's look and lock (offidia's `pageLookItems` and its font tiles): disabled until the document
+	 * has arrived and while the page is gone; on a locked page only the lock, as offidia hides the rest. */
+	function lookEntries(): MenuEntry[] {
+		const off = !live.ready || live.status.kind === 'gone';
+		const look = live.look;
+		const lockRow: MenuEntry = {
+			label: m.page_lock(),
+			icon: Lock,
+			hint: m.page_lock_hint(),
+			checked: look.locked === true,
+			disabled: off,
+			action: changeLook(() => live.model.setLocked(look.locked !== true))
+		};
+		if (look.locked === true) return [lockRow];
+		const font = (value: 'serif' | 'mono' | null, label: string, style?: string): MenuEntry => ({
+			label,
+			tile: { style },
+			checked: (look.font ?? null) === value,
+			disabled: off,
+			action: changeLook(() => live.model.setLook({ font: value }))
+		});
+		return [
+			font(null, m.page_font_default()),
+			font('serif', m.page_font_serif(), `font-family: ${SERIF_STACK}`),
+			font('mono', m.page_font_mono(), 'font-family: var(--mono)'),
+			{
+				label: m.page_small_text(),
+				icon: ALargeSmall,
+				checked: look.smallText === true,
+				disabled: off,
+				action: changeLook(() => live.model.setLook({ smallText: look.smallText !== true }))
+			},
+			{
+				label: m.page_full_width(),
+				icon: MoveHorizontal,
+				checked: look.fullWidth === true,
+				disabled: off,
+				action: changeLook(() => live.model.setLook({ fullWidth: look.fullWidth !== true }))
+			},
+			lockRow
+		];
+	}
+
+	// The offer stands while this view lives, at rank 1: above everything else in the ⋯, as offidia's.
+	const releaseLookMenu = offerPageMenu(lookEntries, 1);
+
+	/** The page was unlocked from the topbar's badge: the badge offers to lock it again until it is clicked or another
+	 * page opens. A lock from anywhere ends the offer. */
+	let relock = $state(false);
+	$effect(() => {
+		if (locked) relock = false;
+	});
+	// The badge stands while the page is locked or the offer to lock again stands; this view's own, taken back with it.
+	$effect(() => {
+		if (!live.ready || (!locked && !relock)) return;
+		const again = !locked;
+		return showLockBadge({
+			relock: again,
+			click: () => {
+				relock = !again;
+				live.model.setLocked(again);
+			}
+		});
+	});
+
+	/** Show block `blockId` of the live page: through its editor, which on a locked page opens the folds for this
+	 * reader alone, writing nothing (D-039). */
+	function reveal(blockId: string): boolean {
+		return editor !== undefined ? editor.reveal(blockId) : revealBlock(document, live.model, live.undo, blockId);
+	}
+
 	/** A thread's place, from the panel: a block revealed and flashed; the page's open discussion scrolled to and
 	 * flashed; the title, for a resolved thread of the page, which the discussion does not show. */
 	function goToThread(at: PlacedThread['at'], thread: ThreadView): void {
 		const model = shownModel;
 		const undo = shownUndo;
 		if (at.kind === 'block') {
-			if (model !== null && undo !== null) revealBlock(document, model, undo, at.blockId);
+			if (model === live.model && editor !== undefined) editor.reveal(at.blockId);
+			else if (model !== null && undo !== null) revealBlock(document, model, undo, at.blockId);
 			return;
 		}
 		if (at.kind !== 'page') return;
@@ -430,7 +519,7 @@
 			const { pageId, blockId, told } = jump;
 			if (blockIdOf(hash) !== blockId) hashFollows = blockId;
 			void tick().then(() => {
-				const shown = revealBlock(document, live.model, live.undo, blockId);
+				const shown = reveal(blockId);
 				if (shown) {
 					if (told) void readBlock(client, pageId, blockId);
 					return;
@@ -497,7 +586,7 @@
 		const open = thread.resolved === null;
 		let shown = false;
 		if (open && at.kind === 'block') {
-			shown = revealBlock(document, live.model, live.undo, at.blockId);
+			shown = reveal(at.blockId);
 			if (shown) editor?.openThread(at.blockId, threadId);
 		} else if (open && at.kind === 'page') {
 			goToThread(at, thread);
@@ -512,6 +601,19 @@
 
 	/** The live editor's entry, where the title is looked for. */
 	let entryEl = $state<HTMLDivElement | null>(null);
+
+	/** Where the scroller stood as the editor is made afresh for a lock or an unlock: put back once it shows. */
+	let scrollAt: { el: Element; top: number } | null = null;
+	$effect.pre(() => {
+		void locked;
+		const el = untrack(() => entryEl?.closest('.scroller') ?? null);
+		scrollAt = el === null ? null : { el, top: el.scrollTop };
+	});
+	$effect(() => {
+		void locked;
+		const at = scrollAt;
+		if (at !== null) at.el.scrollTop = at.top;
+	});
 
 	// A page just made (`title-select.ts`): once its document shows, the title takes the focus with all of its
 	// text selected, so typing names the page (offidia's `go(id, { focusTitle: 'select' })`).
@@ -541,6 +643,7 @@
 		releaseSignedIn();
 		releaseMdMenu();
 		releaseCommentsMenu();
+		releaseLookMenu();
 		// Let the id go only if it is still this view's own: a new id mounts its view before the old one is
 		// destroyed, and that view's claim must stand. The document goes with it, by the same rule.
 		if (openTitle.id === id) openTitle.id = null;
@@ -621,7 +724,7 @@
 	{/if}
 </svelte:head>
 
-<p class="status" data-status-line>
+<p class="status" class:wide={live.look.fullWidth === true} data-status-line>
 	<span>{#if !alarm}{statusLine(live.status)}{/if}</span>
 	<span role="status">{#if alarm && trashBanner}{trashBannerText}{:else if alarm}{statusLine(live.status)}{/if}</span>
 	{#if live.status.kind === 'signed-out'}
@@ -650,7 +753,9 @@
 
 {#if live.ready}
 	<div class="page-entry" bind:this={entryEl}>
-		<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} />
+		{#key locked}
+			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} {locked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} />
+		{/key}
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">
@@ -683,6 +788,15 @@
 		color: var(--faint);
 		font-size: 13.5px;
 		font-family: var(--font);
+	}
+
+	/* A page at full width (D-039): the line stands over the page's own edge, as the page does. */
+	@media (min-width: 761px) {
+		.status.wide {
+			max-width: none;
+			padding-left: 96px;
+			padding-right: 96px;
+		}
 	}
 
 	/* What this tab's connection is doing is no part of the page on paper, nor is the trash's way back. */

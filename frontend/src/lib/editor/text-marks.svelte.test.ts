@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { markText, plainText } from './text-marks';
+import { markText, plainText, unitText } from './text-marks';
 import type { BlockView } from './model/schema';
 
 describe('markText', () => {
@@ -59,3 +59,37 @@ describe('plainText', () => {
 		expect(plainText(file)).toBe('notes');
 	});
 });
+
+describe('an equation in the marks (D-040)', () => {
+	/** TeX `x` as Titus stores it. */
+	const eq = (x: string): string => `<span data-tex="">${x}</span>`;
+	/** `html` drawn as a read-only block, marked against the version before holding `was`. */
+	function marked(html: string, was: string): string {
+		const root = document.createElement('div');
+		root.innerHTML = html;
+		markText(root, unitText(was));
+		return root.innerHTML;
+	}
+
+	it('a changed equation is one unit: the old one struck whole, the new one marked whole', () => {
+		// Catches: the TeX diffed character by character (`x^<del>2</del><ins>3</ins>` cutting into the equation); the
+		// old equation put back as its bare TeX instead of an equation; the new one left unmarked.
+		expect(marked(`a ${eq('x^3')} b`, `a ${eq('x^2')} b`)).toBe(
+			`a <del class="d-del">${eq('x^2')}</del><ins class="d-ins">${eq('x^3')}</ins> b`
+		);
+	});
+
+	it('an equation that stayed is left as it is, the text around it marked as before', () => {
+		// Catches: an unchanged equation marked; the offsets after an equation counted by its TeX's length (the
+		// insertion marked one character off).
+		expect(marked(`a ${eq('xyz')} bc`, `a ${eq('xyz')} b`)).toBe(`a ${eq('xyz')} b<ins class="d-ins">c</ins>`);
+		expect(marked('ab', `a${eq('q')}b`)).toBe(`a<del class="d-del">${eq('q')}</del>b`);
+	});
+
+	it("an equation's text is its TeX between two markers, which the text itself is stripped of", () => {
+		// Catches: an equation read as bare text (its change then diffed inside it); a marker typed into the text
+		// taken for an equation's edge.
+		expect(unitText(`a ${eq('x')}\ue000`)).toBe('a \ue000x\ue001');
+	});
+});
+

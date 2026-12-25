@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { MenuEntry } from '#lib/ui/menu';
-import { offerPageMenu, pageMenu } from './page-menu.svelte';
+import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
+import { offerPageMenu, pageMenu, reopenPageMenu } from './page-menu.svelte';
 
 describe('the page menu seam', () => {
 	it('concatenates two offers by rank and takes each back alone', () => {
@@ -38,5 +39,21 @@ describe('the page menu seam', () => {
 		expect(pageMenu.entries?.()).toEqual([{ label: 'First' }, { label: 'Second' }]);
 		releaseFirst();
 		releaseSecond();
+	});
+
+	it('stands the menu again at its anchor with entries built afresh, shown at once', () => {
+		// Catches: the reopen reusing the entries built at the first open (the tick a look row changed not shown), another
+		// anchor, or the opening stagger played again (no refill).
+		let ticked = false;
+		const release = offerPageMenu(() => [{ label: 'Small text', checked: ticked }], 1);
+		const anchor = { x: 40, y: 20 };
+		openMenu(anchor, pageMenu.entries?.() ?? []);
+		const fills = menuState.fills;
+		ticked = true;
+		reopenPageMenu();
+		expect(menuState.anchor).toBe(anchor);
+		expect(menuState.entries).toEqual([{ label: 'Small text', checked: true }]);
+		expect(menuState.fills).toBe(fills + 1);
+		release();
 	});
 });

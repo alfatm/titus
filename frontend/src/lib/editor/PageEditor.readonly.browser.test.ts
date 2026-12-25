@@ -2,17 +2,18 @@
  * The editor's read-only mode in real Chromium (see `vitest.config.ts`): the history panel draws a
  * version with the page editor itself, and nothing it shows may answer a click or a key; the live
  * editor's dialog guard rides here too. Mounted the way `PageEditor.browser.test.ts` mounts, with a
- * `pageId`, kept in its own file so the read-only page never shares a mount with the editable one.
- * Each test names the mutation it catches.
+ * `pageId`, kept in its own file so the read-only page never shares a mount with the editable one. A locked page
+ * (D-039) is drawn read-only too, with its toggles this reader's own, and the page's look rides the root, the
+ * preview's own included. Each test names the mutation it catches.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { mount, tick, unmount } from 'svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import PageEditor from './PageEditor.svelte';
-import { PageModel } from './model/page';
+import { LOCK, PageModel } from './model/page';
 import { PageUndo } from './model/undo';
 
 /** The page the tests share: a title, a `p`, an unchecked `todo`, a closed `toggle` with an indented
@@ -290,5 +291,145 @@ describe('the read-only editor', () => {
 		expect((ed.blk(ids['todo']!).querySelector('input') as HTMLInputElement).disabled).toBe(false);
 		expect((ed.blk(ids['toggle']!).querySelector('button.marker') as HTMLButtonElement).disabled).toBe(false);
 		expect(ed.container.querySelector(`.blk[data-id="${ids['child']}"]`)).toBeNull();
+	});
+});
+
+describe('the locked editor', () => {
+	const lockedPage = (ids: Record<string, string>) =>
+		setup(false, (model) => Object.assign(ids, shapePage(model)), () => ({ locked: true }));
+
+	it('draws no editable, no gutter, no format bar; its toggles start as stored and open for this reader alone', async () => {
+		// Catches: the locked page drawn editable; every toggle drawn open as in the preview (the page's own state
+		// lost); the marker disabled, or writing `open` into the page.
+		const ids: Record<string, string> = {};
+		const ed = lockedPage(ids);
+		await tick();
+		expect(ed.title().getAttribute('contenteditable')).toBe('false');
+		for (const id of [ids['p']!, ids['toggle']!, ids['code']!]) {
+			expect(ed.txt(id).getAttribute('contenteditable')).toBe('false');
+		}
+		expect(ed.container.querySelector('.gutter')).toBeNull();
+		expect(ed.container.querySelector('.sel-sink')).toBeNull();
+		expect(ed.container.querySelector('.fmtbar')).toBeNull();
+		expect((ed.blk(ids['todo']!).querySelector('input') as HTMLInputElement).disabled).toBe(true);
+		expect(ed.container.querySelector(`.blk[data-id="${ids['child']}"]`)).toBeNull();
+		let updates = 0;
+		ed.doc.on('update', () => {
+			updates += 1;
+		});
+		const marker = ed.blk(ids['toggle']!).querySelector('button.marker') as HTMLButtonElement;
+		expect(marker.disabled).toBe(false);
+		expect(marker.getAttribute('aria-expanded')).toBe('false');
+		marker.click();
+		await tick();
+		expect(ed.container.querySelector(`.blk[data-id="${ids['child']}"]`)).not.toBeNull();
+		expect(marker.getAttribute('aria-expanded')).toBe('true');
+		marker.click();
+		await tick();
+		expect(ed.container.querySelector(`.blk[data-id="${ids['child']}"]`)).toBeNull();
+		expect(updates).toBe(0);
+		expect(ed.model.block(ids['toggle']!)?.open).not.toBe(true);
+	});
+
+	it('answers no key, not the undo chord nor the toggle-all chord', async () => {
+		// Catches: the window keys left on for a locked page (Ctrl+Z takes back a step, Ctrl+Alt+T writes every fold).
+		const ids: Record<string, string> = {};
+		const ed = lockedPage(ids);
+		await tick();
+		ed.model.insert({}, [{ type: 'p', html: 'Added', indent: 0 }]);
+		const withAdded = ed.model.blocks().length;
+		key('keydown', document.body, { key: 'z', ctrlKey: true });
+		key('keydown', document.body, { key: 't', code: 'KeyT', ctrlKey: true, altKey: true });
+		await tick();
+		expect(ed.model.blocks()).toHaveLength(withAdded);
+		expect(ed.model.block(ids['toggle']!)?.open).not.toBe(true);
+	});
+
+	it('reveals a block under a closed toggle by opening it for this reader alone', async () => {
+		// Catches: a jump on a locked page opening the fold in the page (a write), or not opening it at all.
+		const ids: Record<string, string> = {};
+		const ed = lockedPage(ids);
+		await tick();
+		let updates = 0;
+		ed.doc.on('update', () => {
+			updates += 1;
+		});
+		const shown = (ed.app as unknown as { reveal: (id: string) => boolean }).reveal(ids['child']!);
+		expect(shown).toBe(true);
+		expect(ed.container.querySelector(`.blk[data-id="${ids['child']}"]`)).not.toBeNull();
+		expect(updates).toBe(0);
+	});
+});
+
+describe('a lock arriving mid-edit', () => {
+	it('takes the focus out first, so an open composition hands over its text', async () => {
+		// Catches: the editor replaced with the editable still focused, the composed characters never read.
+		const ids: Record<string, string> = {};
+		const ed = setup(false, (model) => Object.assign(ids, shapePage(model)));
+		const user = userEvent.setup();
+		const node = ed.txt(ids['p']!);
+		await user.click(node);
+		node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+		(node.firstChild as Text).appendData('한');
+		ed.doc.transact(() => ed.doc.getMap('page').set('locked', true), LOCK);
+		expect(ed.model.block(ids['p']!)?.html).toBe('Body한');
+	});
+});
+
+describe('the page look', () => {
+	it('rides the root from the page, a peer’s change included: the font, the small text, the full width', async () => {
+		// Catches: an attribute not written, the look read once and never again, the small text reaching the title, or
+		// the serif face not given.
+		const ids: Record<string, string> = {};
+		const ed = setup(false, (model) => Object.assign(ids, shapePage(model)));
+		await tick();
+		const root = ed.container.querySelector<HTMLElement>('.page') as HTMLElement;
+		expect(root.hasAttribute('data-font')).toBe(false);
+		const titleSize = getComputedStyle(ed.title()).fontSize;
+		ed.doc.transact(() => {
+			const fields = ed.doc.getMap('page');
+			fields.set('font', 'serif');
+			fields.set('smallText', true);
+			fields.set('fullWidth', true);
+		}, LOCK);
+		await tick();
+		expect(root.getAttribute('data-font')).toBe('serif');
+		expect(root.hasAttribute('data-small')).toBe(true);
+		expect(root.hasAttribute('data-wide')).toBe(true);
+		expect(getComputedStyle(root).fontFamily).toContain('Georgia');
+		expect(getComputedStyle(ed.txt(ids['p']!)).fontSize).toBe('14px');
+		expect(getComputedStyle(ed.title()).fontSize).toBe(titleSize);
+		// code keeps its monospace (the app's `--mono`, which this file's mount does not load, given here)
+		root.style.setProperty('--mono', 'monospace');
+		expect(getComputedStyle(ed.txt(ids['code']!)).fontFamily).toBe('monospace');
+		ed.model.setLook({ font: 'mono', smallText: false });
+		await tick();
+		expect(root.getAttribute('data-font')).toBe('mono');
+		expect(root.hasAttribute('data-small')).toBe(false);
+	});
+
+	it('takes the window’s width less 96px at each side, and a narrow window keeps today’s column', async () => {
+		// Catches: the width rule missing, or applied on a narrow window too.
+		const ed = setup(false, (model) => model.setLook({ fullWidth: true }));
+		await tick();
+		const root = ed.container.querySelector<HTMLElement>('.page') as HTMLElement;
+		const before = { width: window.innerWidth, height: window.innerHeight };
+		try {
+			await page.viewport(1200, 800);
+			await expect.poll(() => getComputedStyle(root).maxWidth).toBe('none');
+			expect(getComputedStyle(root).paddingLeft).toBe('96px');
+			await page.viewport(600, 800);
+			await expect.poll(() => getComputedStyle(root).maxWidth).toBe('780px');
+			expect(getComputedStyle(root).paddingLeft).toBe('72px');
+		} finally {
+			await page.viewport(before.width, before.height);
+		}
+	});
+
+	it('is the preview’s own: a version draws the look it held', async () => {
+		// Catches: the look read from somewhere else than the editor's own model.
+		const ed = setup(true, (model) => model.setLook({ font: 'mono' }));
+		await tick();
+		expect(ed.container.querySelector('.page')?.getAttribute('data-font')).toBe('mono');
 	});
 });

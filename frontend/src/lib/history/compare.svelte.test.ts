@@ -237,4 +237,25 @@ describe('comment marks', () => {
 		expect(compared.tables.size).toBe(0);
 		compared.model.doc.destroy();
 	});
+
+	it("a changed cell's base text keeps its equation as one unit", () => {
+		// Catches: the base cell read as bare text (`x^2`), so the marks diff inside the equation of the version shown.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		const [id = ''] = model.insert({}, [{ type: 'table', indent: 0 }]);
+		const grid = model.block(id)?.table;
+		const [r0 = ''] = grid?.rows.map((r) => r.id) ?? [];
+		const [c0 = ''] = grid?.cols.map((c) => c.id) ?? [];
+		model.setCell(id, r0, c0, 'a <span data-tex="">x^2</span>');
+		const baseUpdate = encodeDoc(doc);
+		model.setCell(id, r0, c0, 'a <span data-tex="">x^3</span>');
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+
+		const compared = compareModel(versionUpdate, baseUpdate);
+		expect(compared.tables.get(id)?.cells.get(`${r0}:${c0}`)).toBe('a \ue000x^2\ue001');
+		compared.model.doc.destroy();
+	});
 });
+

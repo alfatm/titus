@@ -613,3 +613,90 @@ the compare never marks the block, and a click that opens folds is a shared edit
 **Rejected:** storing the entries in the block (every heading edit would write the table of contents too, by
 whoever typed, into the history and against every other tab); a side outline panel as the only form, as AFFiNE and
 Outline have it (not verified), since offidia's and Notion's form is a block.
+
+## D-039. A page's look is the page's own, and its lock is against accidents (2026-12-25)
+
+**Problem:** a page wants a look of its own (a font, smaller text, the full width of the window) and a way to keep
+a finished page from being changed by a stray key or drop. Both could be stored for each reader or for the page,
+and the lock could be a right the server enforces or a guard in the editor.
+
+**Decision:** Derived (the editor behaves as offidia's). The look and the lock are fields of the page, kept in its
+document under offidia's names, so every reader, a copy, a version and a restore carry them. They sit at the top of
+the page's ⋯ menu, which stays open in place after a pick.
+
+| Row of the ⋯ menu | What it does | Ctrl+Z |
+|---|---|---|
+| Default, Serif, Mono (three tiles) | the page's font; Default writes nothing | one step |
+| Small text | the page's text at 14 px | one step |
+| Full width | the page as wide as the window, on a wide screen | one step |
+| Lock page | the page locked; while locked, it is the menu's only look row | never a step |
+
+| On a locked page | What happens |
+|---|---|
+| Typing, paste, the gutter, the format bar, the icon picker | none of them: the page reads as a version does |
+| A drop of files | refused with *The page is locked.* |
+| Opening a toggle, a click in the table of contents | works for this reader alone and writes nothing |
+| Comments | in full: add, answer, resolve |
+| A link | opens on a plain click |
+| Restoring a version | disabled, with *Unlock the page to restore a version.* |
+| The lock arriving while someone types | what they typed stays; the editor leaves the text |
+| The topbar | *🔒 Locked* beside the star; a click unlocks and turns it to *Lock again* until clicked or another page is opened |
+| An HTML or PDF export | drawn in the page's font and text size |
+
+**Why:** a look chosen for a page is part of how the page reads, so it belongs to the page, as in offidia and Notion.
+The lock guards against accidents, not against people: anyone who may edit may unlock, so a right in the server
+would protect nothing D-002 does not already decide, and would add a refusal to every write. Keeping the lock out of
+Ctrl+Z means an undo after typing never unlocks a page, and an undo after locking never drops the lock while the
+page looks finished. The cost: a reader who wants another font changes it for everyone, and a lock stops nobody
+who means to edit.
+
+**Rejected:** the look stored for each reader (the page would read differently for each, and a copy or an export
+would lose it); the lock as a right the server refuses writes for (D-002: every member may edit every page); the lock
+as an undo step (Ctrl+Z after locking would unlock without a word).
+
+## D-040. An equation is its TeX, stored as text (2026-12-25)
+
+**Problem:** members write formulas inside sentences, and paste them from pages and Markdown that already hold them.
+A formula has to be drawn well, read aloud by a screen reader, copied out with its source, merged when two people
+type in the same text, and compared in the history, without letting a peer's formula run anything or hang the page.
+
+**Decision:** an equation inside text is one unit whose stored form is its TeX as plain text in a marked span, with
+nothing inside it and marks and colours outside it. The editor draws it as MathML made by the Temml library, which
+is loaded only when a page first shows an equation and served by the app with its fonts. Exports and print write the
+same MathML.
+
+| What the member does | What happens |
+|---|---|
+| Types `$$x^2$$` | the second `$$` makes the equation and the caret lands after it; empty TeX or a line break stays text |
+| Ctrl+Shift+E or the √x button over a selection in one text | the selected text becomes the TeX and the editor opens; over one equation, it opens that one |
+| Ctrl+Shift+E with no selection, or *Inline equation* in the slash menu | an empty editor opens at the caret; nothing is written until something is typed |
+| Clicks an equation, or presses Enter with it selected | its editor opens: a TeX field, a live preview, *Done* |
+| In the editor: Enter or a press outside / Shift+Enter / Escape | saves / a new line / puts it back; saving it empty removes it; each is one undo step |
+| A peer deletes the equation while it is open | the editor stays open and says so; saving puts it back at the end of the text; when the whole text is gone, the editor stays open to copy from |
+| TeX that does not parse | shown as its source in the danger colour, the reason as its title |
+| Arrows, Backspace, Delete, Home, End, a double click beside it | as beside a person's chip: the equation moves and goes whole |
+| Copies or cuts it | the equation whole or not at all; the HTML holds the stored span, the plain text the TeX; a paste inside Titus gives it back |
+| Pastes a page holding KaTeX, MathJax or Wikipedia formulas | equations, from their TeX; a displayed formula becomes a paragraph holding one |
+| Pastes or exports Markdown | `$TeX$`, read and written by pandoc's rule (`$…$` with no blank just inside and no digit after, or `$$…$$` within one line); a text `$` is escaped only where it would read back as a formula, so "from $5 to $10" stays text |
+| Opens the history | a changed equation is struck whole and the new one marked whole |
+| Types in code, the title or a comment | none of this happens there |
+
+**Why:**
+- TeX as text is what every source a member pastes from carries (KaTeX's and Wikipedia's annotations, Markdown,
+  offidia), what a member can read and fix, and what merges character by character like the rest of the text. A
+  drawing stored instead would be unreadable when it fails and would not merge.
+- MathML is the browser's own: one element per formula, read aloud by screen readers, printed and exported without
+  any stylesheet or font of ours, and pasted into other apps with its TeX annotation.
+- Temml writes only MathML, runs with links, classes and styles refused, and is bounded in macro expansion and size,
+  so a peer's formula draws nothing but a formula. Loading it on the first equation keeps every page without one as
+  light as before.
+- The cost: a library of about 170 KB (before compression) fetched on the first equation; MathML drawing differs slightly between
+  browsers; a TeX the library does not know shows as its source.
+
+**Rejected:**
+- KaTeX: it draws HTML with its own CSS and about sixty font files, which an export would have to carry, and its
+  MathML is a hidden copy beside the drawing rather than the drawing.
+- MathJax: heavier still, and its drawn form needs its runtime in every exported file.
+- offidia's own converter (about 200 lines): it knows a fraction of TeX, and every gap would be ours to fill.
+- Storing the drawn MathML, or the TeX in an attribute: the first does not merge and fails unreadable; the second
+  hides the TeX from search, the plain-text bridge and character-level merging.

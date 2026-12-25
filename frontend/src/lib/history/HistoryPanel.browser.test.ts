@@ -384,7 +384,7 @@ describe('naming and restoring', () => {
 	/** The panel with every call a spy; `get` answers any seq, the way H11c's test has it. */
 	async function openWrites(
 		versions: PageVersion[],
-		props: { blocked?: string | null; nameOnOpen?: boolean; saved?: () => Promise<boolean> } = {}
+		props: { blocked?: string | null; restoreLocked?: boolean; nameOnOpen?: boolean; saved?: () => Promise<boolean> } = {}
 	): Promise<{ setName: ReturnType<typeof vi.fn>; restore: ReturnType<typeof vi.fn> }> {
 		const get = vi.fn(async (input: { id: string; seq: number }) => ({
 			seq: input.seq,
@@ -585,6 +585,18 @@ describe('naming and restoring', () => {
 		await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
 		await expect.poll(() => toastStub.mock.calls.at(-1)?.[0]).toBe('Offline.');
 		expect(nameField()).toBeNull();
+	});
+
+	it('keeps the restore off on a locked page, its title saying to unlock first, and naming on', async () => {
+		// Catches: the lock ignored (a version restored over a page locked against accidents), the reason left unsaid,
+		// or naming stopped with it.
+		const vs = plainFixture();
+		await openWrites(vs, { restoreLocked: true });
+		expect(nameBtn()?.disabled).toBe(false);
+		await userEvent.click(rowEls()[1]!);
+		await expect.poll(() => restoreBtn() !== null).toBe(true);
+		expect(restoreBtn()?.disabled).toBe(true);
+		expect(restoreBtn()?.title).toBe(m.history_restore_locked());
 	});
 
 	it('gives the list the focus a saved name leaves, and leaves the page edit alone', async () => {

@@ -21,7 +21,8 @@
 	(`media/drop.ts`). Over a selection floats the format bar (`FormatBar.svelte`, offidia's
 	ui-format-toolbar.js), mounted unless the editor is readonly; a plain click on a link leaves the
 	caret and stands the link card under it, and Ctrl/⌘+click — a plain click in the preview — opens
-	the link (D-027, `LinkCard.svelte`); a plain click on a page mention chip opens it at once, no card.
+	the link (D-027, `LinkCard.svelte`); a plain click on a page mention chip opens it at once, no card. A plain click
+	on an equation opens its editor (`TexPopover.svelte`, D-040).
 
 	The block selection (`block-select.svelte.ts`, offidia's select-blocks.js) stands over the rows:
 	Escape or Ctrl+A in a block and Shift+click on a row select it and its neighbours; the covered
@@ -45,11 +46,16 @@
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
+	With `locked` it draws a locked page (D-039) as read-only, but each toggle opens and closes for this reader alone,
+	starting as stored and writing nothing, and the comments take their writes. The page's look (D-039), read from
+	its own model, rides the root as `data-font`, `data-small` and `data-wide`; a lock arriving while someone types
+	first takes the focus out of the page, so the editable hands over every character before it is replaced.
 	A read-only page can carry the history's marks of what a version changed (`marks`, `titleDiff`, `tables`)
 	and the characters changed inside a block.
 -->
 <script lang="ts">
 	import { flushSync, onDestroy, untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 	import type { Snippet } from 'svelte';
 
 	import Block from './Block.svelte';
@@ -58,7 +64,9 @@
 	import Gutter from './Gutter.svelte';
 	import LinkCard from './LinkCard.svelte';
 	import PageIcon from './PageIcon.svelte';
+	import TexPopover from './TexPopover.svelte';
 	import Title from './Title.svelte';
+	import { editableCtx } from './assist';
 	import { members, planDelete, planDuplicate, planIndent, planMoveRange, planTurn, runPlan } from './block-actions';
 	import { isCommandKey, openSelectionCommand } from './block-command';
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
@@ -78,14 +86,16 @@
 		replacedWords,
 		threadOf
 	} from './comments';
-	import { acrossClip, markedAcross, markedEditable, rangeHtml } from './mark-clip';
+	import { acrossClip, markedAcross, markedEditable, rangeHtml, wholeChips } from './mark-clip';
 	import type { CommentRange, PageComments, TextCommentResult } from './comments';
 	import { bar } from './format-bar.svelte';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
+	import { openChip } from './math-chip';
 	import { fileDrop } from './media/drop';
 	import { playRows, snapshotRows } from './motion';
+	import { SERIF_STACK } from './model/html';
 	import { marksOf } from './model/comment-marks';
 	import type { PageTitleOf } from './model/markdown';
 	import type { BlockData, PageModel } from './model/page';
@@ -99,6 +109,7 @@
 	import type { PageUndo, Restore } from './model/undo';
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
+	import { revealBlock, showRow } from './reveal';
 	import { findScroller, startRubberBand, watchTextDrag } from './rubber';
 	import type { DragHooks } from './rubber';
 	import { cellCaret, cellKey } from './table-cell';
@@ -111,6 +122,7 @@
 		undo,
 		pageId,
 		readonly = false,
+		locked = false,
 		ops = null,
 		marks,
 		titleDiff,
@@ -126,6 +138,9 @@
 		undo: PageUndo;
 		pageId: string;
 		readonly?: boolean;
+		/** A locked page (D-039): drawn read-only, its toggles this reader's own, its comments writable. Bound to the
+		 * initial value: the owner remounts the editor when the lock changes. */
+		locked?: boolean;
 		ops?: PageOps | null;
 		/** The history's marks of what a version changed, by block id (the read-only preview). */
 		marks?: ReadonlyMap<string, DiffMark>;
@@ -173,7 +188,47 @@
 		destroyed = true;
 	});
 
-	const rows = $derived(rowsOf(version, model, readonly));
+	/** Nothing of the page changes here: the history's preview, or a locked page. Bound to the initial props, like
+	 * `locked` itself. */
+	// svelte-ignore state_referenced_locally
+	const still = readonly || locked;
+
+	/** The toggles this reader opened or closed on a locked page, by block id; the others stand as stored. */
+	const readerOpen = new SvelteMap<string, boolean>();
+
+	/** Whether toggle `view` shows open: every one in the preview, this reader's own on a locked page, else as stored. */
+	function openOf(view: BlockView): boolean {
+		if (readonly) return true;
+		if (locked) return readerOpen.get(view.id) ?? view.open === true;
+		return view.open === true;
+	}
+
+	/** The editor of an equation, on a page that can change. */
+	let texPopover = $state<{ settle: () => void }>();
+
+	// The page's look (D-039), from this editor's own model: a version or the trash's page draws its own.
+	// svelte-ignore state_referenced_locally
+	let look = $state.raw(model.look());
+	// svelte-ignore state_referenced_locally
+	const stopLook = model.observeLook(() => {
+		look = model.look();
+		// A lock that arrives while someone types: the focus leaves the page now, before the editor is replaced, so the
+		// editable (a running composition included) hands over what it holds.
+		// An open equation is saved as a press outside it saves it.
+		if (look.locked === true && !still) {
+			texPopover?.settle();
+			leaveEditable();
+		}
+	});
+	onDestroy(stopLook);
+
+	/** Take the focus out of an editable of this page, which hands its text over on the way out. */
+	function leaveEditable(): void {
+		const active = document.activeElement;
+		if (active instanceof HTMLElement && active.isContentEditable && root !== null && root.contains(active)) active.blur();
+	}
+
+	const rows = $derived(rowsOf(version, model));
 
 	// offidia's FLIP around the list re-render (motion.js:274-317, kept by `motion.ts`): the row
 	// tops are measured while the DOM still stands as before, and replayed once the `each` caught
@@ -219,7 +274,7 @@
 	 * per indent level, reset by any block that is not a `number` (`view-page.js:118-127`). `_version` is
 	 * read only so the derived list re-runs on every change.
 	 */
-	function rowsOf(_version: number, page: PageModel, readonly: boolean): Array<{ view: BlockView; num: number }> {
+	function rowsOf(_version: number, page: PageModel): Array<{ view: BlockView; num: number }> {
 		const out: Array<{ view: BlockView; num: number }> = [];
 		const counters: number[] = [];
 		let hideBelow = -1;
@@ -232,10 +287,10 @@
 			counters.length = ind + 1;
 			counters[ind] = view.type === 'number' ? (counters[ind] ?? 0) + 1 : 0;
 			out.push({ view, num: counters[ind] });
-			if (readonly) continue; // offidia's read-only preview: every toggle shows its children
 			const headingToggle =
 				view.toggle === true && (view.type === 'h1' || view.type === 'h2' || view.type === 'h3');
-			if ((view.type === 'toggle' || headingToggle) && view.open !== true) hideBelow = ind;
+			// offidia's read-only preview: every toggle shows its children (`openOf`)
+			if ((view.type === 'toggle' || headingToggle) && !openOf(view)) hideBelow = ind;
 		}
 		return out;
 	}
@@ -269,6 +324,7 @@
 			if (node === undefined) return;
 			setCaret(node, at === 'end' ? (node.textContent ?? '').length : at);
 		},
+		reveal: (id: string): boolean => reveal(id),
 		get comments() {
 			return comments === undefined ? undefined : commentsNav;
 		}
@@ -510,6 +566,27 @@
 			pasteMarks(model, comments?.threads ?? new Map(), root === null ? null : replacedWords(root), cutThreads(pageId))
 	};
 
+	/** Show block `blockId`: scrolled to and flashed, the folds hiding it opened first — on a locked page for this
+	 * reader alone, writing nothing (D-039); in the preview every fold is open already. False when no row shows it. */
+	export function reveal(blockId: string): boolean {
+		const page = root;
+		if (page === null) return false;
+		if (readonly) return showRow(page, blockId);
+		if (!locked) return revealBlock(page, model, undo, blockId);
+		const blocks = model.blocks();
+		const at = model.index(blockId);
+		if (at < 0) return false;
+		let ind = blocks[at].indent;
+		for (let j = at - 1; j >= 0 && ind > 0; j--) {
+			const it = blocks[j];
+			if (it.indent >= ind) continue;
+			ind = it.indent;
+			if (!openOf(it)) readerOpen.set(it.id, true);
+		}
+		flushSync();
+		return showRow(page, blockId);
+	}
+
 	/** Open thread `threadId` alone in row `blockId`, at its words or else the row, its reply field focused as after a
 	 * comment on selected words was sent: the Inbox leads here. */
 	export function openThread(blockId: string, threadId: string): void {
@@ -628,7 +705,7 @@
 	]);
 
 	function onKeydown(event: KeyboardEvent): void {
-		if (readonly) return; // the preview's editor answers no key
+		if (still) return; // the preview's editor, and a locked page's, answers no key
 		if (event.isComposing) return;
 		// A key never reaches the live page while a modal dialog is open — even with focus fallen to
 		// `<body>` under the panel, the chord must not undo the page behind it. An open dialog marks
@@ -876,7 +953,7 @@
 	/** The native contenteditable undo of the same keys: prevented, and routed to the model instead, as
 	 * offidia's `beforeinput` guard does (events.js:20-25). */
 	function onBeforeInput(event: InputEvent): void {
-		if (readonly) return;
+		if (still) return;
 		// The same guard as `onKeydown`: an open modal dialog keeps its page's undo to itself.
 		const openDialog = document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]');
 		if (openDialog !== null) return;
@@ -907,7 +984,7 @@
 	 * A plain click needs no answer of its own: the sink's blur clears the selection and the click does
 	 * what it does today. */
 	function onPageMousedown(event: MouseEvent): void {
-		if (readonly || event.button !== 0) return;
+		if (still || event.button !== 0) return;
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		if (target.closest('.gutter')) return; // `+` starts the band past a 5px move; `⋮⋮` drags the block
@@ -1086,12 +1163,24 @@
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		cardLink = null;
+		// A plain click on an equation in a text that can change opens its editor (D-040), a link around it or not.
+		const plainClick = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+		const chip = !still && plainClick ? target.closest<HTMLElement>('span[data-tex]') : null;
+		const chipText = chip?.closest<HTMLElement>('.txt[data-edit]') ?? null;
+		if (chip !== null && chipText !== null && chipText.isContentEditable && root !== null && root.contains(chipText)) {
+			const ctx = editableCtx({ model, undo, nav }, chipText);
+			const opened = ctx !== null && openChip(ctx, chip);
+			if (opened) {
+				event.preventDefault();
+				return;
+			}
+		}
 		const a = target.closest<HTMLAnchorElement>('a[href]');
 		if (a !== null && a.closest('.txt') !== null) {
 			// A middle click is the browser's open-in-new-tab (`onPageAuxClick`), never the card.
 			if (event.button !== 0) return;
 			const href = a.getAttribute('href') ?? '';
-			if (readonly || event.ctrlKey || event.metaKey) {
+			if (still || event.ctrlKey || event.metaKey) {
 				event.preventDefault();
 				// Ctrl/⌘ opens a page of this workspace in a new tab, as any link; a plain read-only click in this one
 				if (href !== '') openHref(href, { newTab: event.ctrlKey || event.metaKey });
@@ -1121,7 +1210,7 @@
 		}
 		// The click below the last block: the page's own area (its padding below the rows), plain.
 		if (
-			readonly ||
+			still ||
 			event.button !== 0 ||
 			event.ctrlKey ||
 			event.metaKey ||
@@ -1147,15 +1236,15 @@
 
 	/** A copy or a cut from any editable of the page: the lit words lose their yellow until the browser has written
 	 * the copied text's computed styles into its HTML, which it does after the event. Else the yellow would land in
-	 * another app, or come back on a paste as a colour. A copy or a cut of commented words, inside one editable of a page
-	 * that can change or across several, not answered already (the selection's sink answers its own), is written here
-	 * instead (`writeMarked`). Whoever wrote a cut, the threads of the marks it put on the clipboard are noted
+	 * another app, or come back on a paste as a colour. A copy or a cut of commented words or of an equation, inside one
+	 * text or across several, not answered already (the selection's sink answers its own), is written here instead
+	 * (`writeMarked`); a page that cannot change answers a copy so too, and no cut. Whoever wrote a cut, the threads of the marks it put on the clipboard are noted
 	 * (`rememberCut`): a paste may keep them before the page's comments are read. */
 	function onPageCopy(event: ClipboardEvent): void {
 		const page = root;
 		if (page === null) return;
-		const written = !readonly && !event.defaultPrevented && writeMarked(event);
-		if (event.type === 'cut' && !readonly) {
+		const written = (!still || event.type === 'copy') && !event.defaultPrevented && writeMarked(event);
+		if (event.type === 'cut' && !still) {
 			const dt = event.clipboardData;
 			rememberCut(pageId, dt === null ? [] : clipMarks(dt));
 		}
@@ -1174,21 +1263,32 @@
 		return out;
 	}
 
-	/** A copy or a cut of commented words (`mark-clip.ts`): the clipboard gets their HTML with the mark and their
-	 * formatting, and the selection's text; a cut then deletes the selection through the editable's own input path,
-	 * one undo step of its own. Words selected across several editables go as a paragraph per editable, a line each
-	 * in the text; their cut deletes what the browser's own cut deletes, the part in the editable the selection began
-	 * in. False: no commented words, or the page's editables do not hold the selection: the browser's. */
+	/** A copy or a cut of commented words or of an equation (`mark-clip.ts`): the clipboard gets their HTML with the
+	 * mark, the equation's stored span and their formatting, and the selection's text, an equation's its TeX; a cut
+	 * then deletes the selection through the editable's own input path, one undo step of its own. Words selected
+	 * across several editables go as a paragraph per editable, a line each in the text; their cut deletes what the
+	 * browser's own cut deletes, the part in the editable the selection began in. False: no commented words and no
+	 * equation, or the page's editables do not hold the selection: the browser's. */
 	function writeMarked(event: ClipboardEvent): boolean {
 		const dt = event.clipboardData;
 		const sel = document.getSelection();
 		if (dt === null || sel === null || sel.rangeCount !== 1 || root === null) return false;
-		const range = sel.getRangeAt(0);
+		// an equation goes whole or not at all: the selection takes in one an end stands inside (D-040)
+		const asked = sel.getRangeAt(0);
+		const range = wholeChips(asked);
+		const take = (): void => {
+			if (range === asked) return;
+			sel.removeAllRanges();
+			sel.addRange(range);
+		};
 		const el = markedEditable(range);
 		if (el !== null) {
-			if (!root.contains(el) || !el.isContentEditable) return false;
-			dt.setData('text/html', rangeHtml(el, range));
-			dt.setData('text/plain', sel.toString());
+			if (!root.contains(el) || (event.type === 'cut' && !el.isContentEditable)) return false;
+			const html = rangeHtml(el, range);
+			take();
+			// an equation's TeX is its text, which the selection's own text (what the screen shows) leaves out
+			dt.setData('text/html', html);
+			dt.setData('text/plain', html.includes('data-tex') ? htmlToText(html) : sel.toString());
 			event.preventDefault();
 			if (event.type === 'cut') cutSelection(el);
 			return true;
@@ -1197,6 +1297,7 @@
 		const anchor = sel.anchorNode;
 		const from = across?.find((one) => anchor !== null && one.contains(anchor)) ?? across?.[0];
 		if (across === null || from === undefined) return false;
+		take();
 		const clip = acrossClip(across, range);
 		dt.setData('text/html', clip.html);
 		dt.setData('text/plain', clip.text);
@@ -1243,22 +1344,22 @@
 <!-- svelte-ignore a11y_no_static_element_interactions: the listeners over the page are how the link
      rule (D-027), the caret rule and the Shift+click block selection share one gate; every row keeps
      its own keys. -->
-<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
+<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly: still, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} style:--page-serif={SERIF_STACK}>
 	<div class="page-head">
-		<PageIcon {model} {undo} {readonly} tools={headTools} />
-		<Title {model} {undo} {readonly} diff={titleDiff} />
+		<PageIcon {model} {undo} {readonly} {locked} tools={headTools} />
+		<Title {model} {undo} readonly={still} diff={titleDiff} />
 		{#if meta}<p class="page-meta" data-page-meta>{meta}</p>{/if}
 		{@render headEnd?.()}
 	</div>
 	<div class="blocks" bind:this={blocksEl}>
-		{#if !readonly}
+		{#if !still}
 			<Gutter bind:this={gutter} {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 		{/if}
 		{#each rows as row (row.view.id)}
-			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} commentCount={openCount(comments?.threads.get(row.view.id))} />
+			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} readonly={still} open={locked ? openOf(row.view) : undefined} onToggle={locked ? () => readerOpen.set(row.view.id, !openOf(row.view)) : undefined} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} commentCount={openCount(comments?.threads.get(row.view.id))} />
 		{/each}
 	</div>
-	{#if !readonly}
+	{#if !still}
 		<!-- svelte-ignore a11y_label_has_associated_control: the sink is the selection's focus holder,
 		     hidden from assistive tech on purpose (offidia's sink wears the same attributes). -->
 		<textarea
@@ -1278,6 +1379,9 @@
 	{/if}
 </div>
 <!-- Outside the page: a field inside it would send its `beforeinput` to the page's own. -->
+{#if !still}
+	<TexPopover bind:this={texPopover} />
+{/if}
 {#if comments !== undefined}
 	<CommentPopover
 		target={commentTarget}
@@ -1297,6 +1401,29 @@
 		padding: 64px 72px 40vh;
 		font-family: var(--font);
 		color: var(--fg);
+	}
+
+	/* offidia's page look (page-look.css, D-039): the page's own font for the title, the text and the tables (code
+	   keeps its monospace); the blocks at 14px with the title as it is; the width of the window less 96px at each
+	   side, where a narrow window keeps the column it has. */
+	.page[data-font='serif'] {
+		font-family: var(--page-serif);
+	}
+
+	.page[data-font='mono'] {
+		font-family: var(--mono);
+	}
+
+	.page[data-small] .blocks {
+		font-size: 14px;
+	}
+
+	@media (min-width: 761px) {
+		.page[data-wide] {
+			max-width: none;
+			padding-left: 96px;
+			padding-right: 96px;
+		}
 	}
 
 	/* offidia's main.css:56 — the faint line under the title. */

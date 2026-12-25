@@ -4,7 +4,7 @@
 // so this module also answers the two questions the page route asks around it: what the provider's
 // `check()` should answer after an attempt that closed without opening, and whether a navigation
 // away must be stopped. `LivePageView.svelte` mounts it; the view reads `status`, `ready`, `title`,
-// `icon`, `commentsAsk`, which tells it when to read the page's comments (D-035), and `inboxAsk`, when to read the
+// `icon`, `look` (D-039), `commentsAsk`, which tells it when to read the page's comments (D-035), and `inboxAsk`, when to read the
 // member's Inbox (D-036); a comment on selected text
 // waits on `saved` for this tab's own edits to be stored.
 
@@ -13,6 +13,7 @@ import * as Y from 'yjs';
 import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
 import { PageModel } from '#lib/editor/model/page';
+import type { PageLook } from '#lib/editor/model/page';
 import { PageUndo } from '#lib/editor/model/undo';
 import { CollabProvider } from './provider';
 import type { CollabStatus, SocketLike } from './provider';
@@ -84,6 +85,8 @@ export class LivePage {
 	title = $state('');
 	/** The document's icon, or null while the page has none, kept live through the icon's observer. */
 	icon = $state<string | null>(null);
+	/** The page's look and lock (D-039), kept live through the look's observer. */
+	look = $state.raw<PageLook>({});
 	/** Grows each time this page's comments must be read (again): once this tab has joined the room, on every change a
 	 * member makes, and after each rejoin. 0 before the first join. */
 	commentsAsk = $state(0);
@@ -99,6 +102,7 @@ export class LivePage {
 		this.icon = this.model.icon();
 	};
 	private readonly stopIcon: () => void;
+	private readonly stopLook: () => void;
 	private readonly provider: CollabProvider;
 	private destroyed = false;
 	/** Who waits in `saved`, each answered once. */
@@ -116,6 +120,10 @@ export class LivePage {
 		this.titleText.observe(this.onTitle);
 		this.icon = this.model.icon();
 		this.stopIcon = this.model.observeIcon(this.onIcon);
+		this.look = this.model.look();
+		this.stopLook = this.model.observeLook(() => {
+			this.look = this.model.look();
+		});
 		this.provider = this.openProvider();
 	}
 
@@ -155,13 +163,14 @@ export class LivePage {
 		this.provider.resume();
 	}
 
-	/** Close the page: the provider is destroyed and the title and icon observers are removed. Idempotent. */
+	/** Close the page: the provider is destroyed and the title, icon and look observers are removed. Idempotent. */
 	destroy(): void {
 		if (this.destroyed) return;
 		this.destroyed = true;
 		this.provider.destroy();
 		this.titleText.unobserve(this.onTitle);
 		this.stopIcon();
+		this.stopLook();
 		this.answerWaiters(false);
 	}
 

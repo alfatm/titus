@@ -28,7 +28,7 @@ Where two of them disagree, the earlier one wins.
 | Holds | Leaves out, for a later wave |
 |---|---|
 | a page tree: create, rename, move, duplicate, trash, restore | databases and their views |
-| blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files, a table of contents, a breadcrumb | Mermaid diagrams, equations, synced blocks, buttons, embeds |
+| blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files, a table of contents, a breadcrumb; equations inside text | Mermaid diagrams, block equations, synced blocks, buttons, embeds |
 | links between pages; comments on pages and their blocks | page templates |
 | live co-editing with the others' cursors | the AI chat |
 | history of every page: who changed what and when, compare, restore | imports from other tools |
@@ -36,6 +36,7 @@ Where two of them disagree, the earlier one wins.
 | export of a page, with its sub-pages and files if asked, to Markdown, HTML or PDF (print), from the page or from the tree | |
 | the sidebar: Favorites (each member's own), Recent (each member's own), the Library; a page always open for editing (D-015) | |
 | an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036) | |
+| a page's look: its font, small text and full width, and a lock against accidental edits (D-039) | |
 | English and Russian | the other languages of offidia |
 
 Not carried over from offidia at all, because the server replaces them: saving into the HTML file, WebDAV, Dropbox
