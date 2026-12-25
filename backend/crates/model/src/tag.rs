@@ -76,8 +76,8 @@ mod tests {
 
     /// A clean name cleans to itself, so a name stored is found under the key it was stored by.
     ///
-    /// Mutation this catches: one run of `#`s taken and a second left behind a blank or a slash, which the next cleaning
-    /// takes.
+    /// Mutation this catches: one run of `#`s taken and a second left behind a blank or a slash, which the next
+    /// cleaning takes.
     #[test]
     fn a_clean_name_cleans_to_itself() -> std::result::Result<(), erris::Report> {
         for name in ["# #a", "#/#a", "/ # / a # / #b", "#\u{feff}#a"] {
