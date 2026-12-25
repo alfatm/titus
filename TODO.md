@@ -124,8 +124,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/ExportDialog.svelte:152: the dialog's words for `too-many`, `too-large`, `gone` and a thrown run have no browser test; the outcomes themselves are pinned in `archive.svelte.test.ts`.
 - frontend/src/lib/export/ExportDialog.svelte:65: the dialog closing when its page leaves the tree, and *Cancel* aborting a read under way, have no browser test.
 - frontend/src/lib/editor/model/export-links.ts:36: an `http(s)` picture on the workspace's own origin is taken for the workspace's (written as a link outside the app), whatever path it names.
-- frontend/src/lib/collab/LivePageView.svelte (`markdown`): *Copy as Markdown* hands the page's trail to the renderer for a
-  breadcrumb; no test pins the hand-over (a block copy's is pinned), only the renderer given a trail.
 - frontend/src/lib/export/archive.svelte.ts:473: the dialog's closing while a PDF's pictures load reaches `printHtml` through the run's signal; the browser test aborts `printHtml` itself, and no test closes the dialog mid-load.
 - frontend/src/lib/export/archive.svelte.ts:473: no test pins that a PDF fetches no file however *Include pictures and files* was left, nor that a PDF run names a failed picture once per page; `archive.svelte.test.ts` has no PDF case (the print needs a real frame).
 - frontend/src/lib/export/print.ts:12: *Save as PDF* was tried with the export style in Chromium alone (links between the pages kept, wide pictures, code and tables whole), never in Firefox or Safari, nor from the hidden frame itself.
@@ -153,6 +151,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/page.ts (`repairCrossings`): every cell text a tab wrote into stays watched while it stands, and each transaction that deletes anything checks them all: which cell can still lose is written nowhere, and a peer offline since before a crossing cell's making can send its rival at any time, so no moment proves the watch unneeded.
 - frontend/src/lib/editor/model/page.ts (`repairCrossings`): a typist who closes the tab before hearing that their crossing cell lost leaves what they typed there in the history only: no tab still open can tell those characters are nobody's to put back without the peers' presence (awareness) or a timer (D-031 records it).
 - frontend/src/lib/editor/model/page.ts (`ownDeleted`): a character of this tab's that a peer deleted in the very update that also brings the rival crossing cell comes back with the repair: the deletion and the loss arrive as one transaction, which Yjs does not tell apart.
+- frontend/src/lib/collab/LivePageView.svelte (`markdown`): *Copy as Markdown* hands the page's trail to the renderer for a
+  breadcrumb; no test pins the hand-over (a block copy's is pinned), only the renderer given a trail.
 - frontend/src/lib/editor/text-sync.ts (`sync`): a peer's change anywhere in a text collapses a selection standing in it
   to a caret (only the caret is mapped over the change): the words a member selected to format or replace lose their
   selection, and the format bar goes, while the peer types elsewhere in the same block.
