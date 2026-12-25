@@ -1,6 +1,6 @@
 // The keys that shape a block: Enter, Backspace, Delete and Tab splitting, merging and indenting, the
-// arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+↑↓, Ctrl+Alt+digit, Ctrl+Shift+digit and
-// Ctrl+Alt+T, the inline format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, the Backspace that takes back an
+// arrows across blocks, the chords Ctrl+Enter, Ctrl+D, Ctrl+Shift+M, Ctrl+Shift+↑↓, Ctrl+Alt+digit,
+// Ctrl+Shift+digit and Ctrl+Alt+T, the inline format keys Ctrl+E, Ctrl+Shift+S/X, Ctrl+Shift+H, the Backspace that takes back an
 // auto-replace, and, ahead of them all, the keys of an open slash menu — ported from offidia's `edit-keys.js`
 // (`onEnter` :113-174, `onBackspace` :190-223, `onDelete` :224-237, `onTab` :238-243, the chord dispatcher :46-84,
 // the inline keys :74-80, the Backspace hook :85, `arrowNav`/`arrowLR` :244-262).
@@ -22,6 +22,7 @@ import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { afterSubtree, planDuplicate, planMove, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import { isCommandKey, openBlockCommand } from './block-command';
+import { isCommentKey } from './comments';
 import { startLink } from './format-bar.svelte';
 import { closeSlashIn } from './slash';
 import { turnIntoPage } from './turn-page';
@@ -224,6 +225,7 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 		}
 		if (event.key === 'Enter') return onCtrlEnter(ctx, event, v);
 		if (event.key.toLowerCase() === 'd' && !event.shiftKey) return onDuplicate(ctx, event);
+		if (isCommentKey(event)) return onComment(ctx, event);
 		if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
 			return onMoveBy(ctx, event);
 		// offidia :74-80 — the inline format keys, every one of them prevented in a text block.
@@ -382,6 +384,16 @@ function onDuplicate(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	event.preventDefault();
 	const plan = planDuplicate(ctx, [ctx.id]);
 	if (plan !== null) runPlan(ctx, { caret: { id: ctx.id, offset: anchorOffset(ctx) } }, plan);
+	return true;
+}
+
+/** Ctrl+Shift+M opens the block's comments (D-035), in every kind of block and in a caption; with text selected it
+ * comments on the block. Where no comment can be written the key is the browser's. Escape gives the caret back. */
+function onComment(ctx: KeyCtx, event: KeyboardEvent): boolean {
+	const comments = ctx.nav.comments;
+	if (comments?.writable() !== true) return false;
+	event.preventDefault();
+	comments.open(ctx.id, restoreAt(ctx, ctx.id));
 	return true;
 }
 

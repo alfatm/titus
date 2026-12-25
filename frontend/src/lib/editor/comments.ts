@@ -106,3 +106,10 @@ export function linkParts(body: string): { text: string; href?: string }[] {
 	if (at < body.length) parts.push({ text: body.slice(at) });
 	return parts;
 }
+
+/** Ctrl+Shift+M or Cmd+Shift+M, on any layout: the key is read by its place (`KeyM`) or its letter; never with
+ * Alt. */
+export function isCommentKey(event: KeyboardEvent): boolean {
+	if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return false;
+	return event.code === 'KeyM' || event.key === 'm' || event.key === 'M';
+}

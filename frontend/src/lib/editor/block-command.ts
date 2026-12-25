@@ -1,14 +1,14 @@
 // offidia's block command (ui-block-command.js) over the caret's block until there is a block selection;
 // its rows are the block menu's actions (G3A), ranked by the slash menu's rule (D-017) under the filter
 // input (G3C's `menu-filter.ts`). *Turn into*, *Actions*, *Text color*, *Background color* — offidia's
-// order, without Comment, which comes with its lane; the picture and file rows (M13) and the code rows
-// ride in after *Actions* over a single one of them.
+// order; *Actions* holds *Comment* where comments can be written (D-035). The picture and file rows (M13)
+// and the code rows ride in after *Actions* over a single one of them.
 
 import * as m from '#lib/paraglide/messages.js';
 import { openFilterMenu } from '#lib/ui/menu-filter';
 import { planPaint, planTurn, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx, Plan } from './block-actions';
-import { actionRows, currentKind, turnRows } from './block-menu';
+import { actionRows, commentable, currentKind, turnRows } from './block-menu';
 import type { ActionRow } from './block-menu';
 import type { BlockSelection } from './block-select.svelte';
 import { codeRows } from './code-tools';
@@ -55,7 +55,15 @@ export function blockCommandSections(
 		},
 		{
 			title: m.block_section_actions(),
-			rows: [rows.delete, rows.duplicate, rows.up, rows.down, rows.link, ...(ops === null ? [] : [rows.moveto])]
+			rows: [
+				rows.delete,
+				rows.duplicate,
+				rows.up,
+				rows.down,
+				...(commentable(ctx) ? [rows.comment] : []),
+				rows.link,
+				...(ops === null ? [] : [rows.moveto])
+			]
 		},
 		...(mediaSection === undefined ? [] : [{ title: mediaSection, rows: media }]),
 		...(code.length === 0 ? [] : [{ title: m.code_section(), rows: code }]),

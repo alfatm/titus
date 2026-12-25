@@ -27,7 +27,7 @@ hold the detail.
 |---|---|---|
 | 1 | Menu kit: the UI SDK menu, popover, toast and tooltip in offidia's look and motion | done for the menu and the toast; a popover, custom select and date inputs come with the lanes that need them |
 | 2 | Slash menu: every item for the block types Titus has, filtering, colours | done |
-| 3 | The block gutter `+` and `⋮⋮`, the block menu, block colours shown | done; the block menu's *Comment* waits for comments |
+| 3 | The block gutter `+` and `⋮⋮`, the block menu, block colours shown | done; the block menu's *Comment* where comments can be written (D-035) |
 | 4 | Block selection: Esc, shift-click, the rubber band, the keys on a selection | done |
 | 5 | Block drag and drop: the drop line, nesting by horizontal distance, several blocks at once | done: one block with its subtree, several selected blocks at once, the drop on a sidebar page; the FLIP slide is left |
 | 6 | Format toolbar, links (Ctrl+K), text and background colour | done (D-027); comment and math wait for their features |

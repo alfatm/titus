@@ -1,8 +1,8 @@
 // The keys of a table cell, offidia's `tblKeydown` (`block-table.js:326-358`), and where a caret entering a table
 // lands. Moves of the caret record no step; a key that adds a row is one `structural` step anchored at the caret as
 // the key arrived (`cellCaret`). The inline-format chords (Ctrl/⌘+E, Shift+S, Shift+X, Shift+H) toggle in the cell
-// and Ctrl/⌘+K opens the bar's address field, as in a text block, each stored in the cell; Ctrl/⌘+D and Ctrl/⌘+Enter
-// do nothing. An open keyboard menu (the emoji or mention menu) takes its keys before the cell's own, as in a text
+// and Ctrl/⌘+K opens the bar's address field, as in a text block, each stored in the cell; Ctrl/⌘+Shift+M opens the
+// table's comments, Escape bringing the caret back to the cell; Ctrl/⌘+D and Ctrl/⌘+Enter do nothing. An open keyboard menu (the emoji or mention menu) takes its keys before the cell's own, as in a text
 // block. A Backspace right after an auto-replace in the cell takes it back, and any other key ends that chance.
 // Shift+arrow at the text's edge starts a range of cells (`table-range.svelte.ts`).
 
@@ -11,6 +11,7 @@ import { caretRect, focusAtX, onEdgeLine, targetEditable } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset, setCaret } from './caret';
+import { isCommentKey } from './comments';
 import { startLink } from './format-bar.svelte';
 import type { PageModel } from './model/page';
 import type { PageUndo } from './model/undo';
@@ -92,6 +93,14 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 		if (k === 'k' && !event.shiftKey) {
 			event.preventDefault();
 			startLink({ model, undo: ctx.undo, nav, blocks: el.closest<HTMLElement>('.blocks') });
+			return true;
+		}
+		// The table's comments (D-035); where none can be written the key is the browser's.
+		if (isCommentKey(event)) {
+			const comments = nav.comments;
+			if (comments?.writable() !== true) return false;
+			event.preventDefault();
+			comments.open(id, cellCaret(id));
 			return true;
 		}
 		if ((k === 'd' && !event.shiftKey) || event.key === 'Enter') {

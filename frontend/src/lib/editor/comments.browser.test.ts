@@ -1,7 +1,9 @@
 /**
  * The Chromium project (see `vitest.config.ts`): a block's comments (D-035) over the real editor — the badge `💬 N`
  * beside `↩ N`, the popover it opens, sending, a refused send, editing and deleting one's own comment, Escape, a long
- * discussion, and a page whose threads can only be read. The writes are stubs; the threads a `SvelteMap` the stubs
+ * discussion, and a page whose threads can only be read; then a comment started by Ctrl+Shift+M (in a block, a code
+ * block, a cell, over a block selection, on another layout), by Ctrl+/ and by the block menu, and the chord left
+ * alone where nothing can be written. The writes are stubs; the threads a `SvelteMap` the stubs
  * write to, as the page's query would. Each test names in a comment the mutation it catches.
  */
 import { userEvent } from 'vitest/browser';
@@ -12,10 +14,13 @@ import * as Y from 'yjs';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
+import MenuHost from '#lib/ui/MenuHost.svelte';
+import { closeMenu } from '#lib/ui/menu-state.svelte';
 import PageEditor from './PageEditor.svelte';
 import type { CommentOps, CommentResult, CommentView, ThreadView } from './comments';
 import { caretState, focusAt } from './editor-test-utils';
 import { PageModel } from './model/page';
+import type { NewBlock } from './model/schema';
 import { PageUndo } from './model/undo';
 import type { EditorNav } from './nav';
 import type { BlockRefSource } from './page-ops';
@@ -81,17 +86,20 @@ interface Page {
 	badge: (id: string) => HTMLElement | null;
 }
 
-/** A page with blocks `a` and `b`; `seed` names the threads by block; the file's own `afterEach` tears it down. */
+/** A page with blocks `a` and `b` (two paragraphs, or the first two of `options.blocks`); `seed` names the threads by block; the file's own `afterEach` tears it down. */
 async function pageWith(
 	seed: (a: string, b: string) => Array<[string, ThreadView[]]>,
-	options: { ops?: CommentOps | null; readonly?: boolean; refs?: boolean; text?: string } = {}
+	options: { ops?: CommentOps | null; readonly?: boolean; refs?: boolean; text?: string; blocks?: NewBlock[] } = {}
 ): Promise<Page> {
 	const doc = new Y.Doc();
 	const model = new PageModel(doc);
-	const [a, b] = model.insert({}, [
-		{ type: 'p', html: 'first', indent: 0 },
-		{ type: 'p', html: options.text ?? 'second', indent: 0 }
-	]);
+	const [a, b] = model.insert(
+		{},
+		options.blocks ?? [
+			{ type: 'p', html: 'first', indent: 0 },
+			{ type: 'p', html: options.text ?? 'second', indent: 0 }
+		]
+	);
 	const undo = new PageUndo(model);
 	const container = document.createElement('div');
 	document.body.append(container);
@@ -370,5 +378,174 @@ describe("a block's comments", () => {
 		expect(h.nav.comments?.writable()).toBe(false);
 		await user.keyboard('{Escape}');
 		await expect.poll(pop).toBeNull();
+	});
+});
+
+const COMMENT = '{Control>}{Shift>}m{/Shift}{/Control}';
+
+/** A keydown of Ctrl+Shift with `init` on `el`, as a layout's own letter sends it; answered as the editor answered it. */
+function chord(el: HTMLElement, init: KeyboardEventInit): KeyboardEvent {
+	const event = new KeyboardEvent('keydown', { ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true, ...init });
+	el.dispatchEvent(event);
+	return event;
+}
+
+/** The editable of block or cell `key`. */
+function editable(h: Page, key: string): HTMLElement {
+	const el = h.container.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`);
+	if (el === null) throw new Error(`no editable ${key}`);
+	return el;
+}
+
+const settle = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('a comment started from the keys and the menus', () => {
+	it("Ctrl+Shift+M opens the block's comments and Escape gives the caret back", async () => {
+		// Mutations caught: the chord unhandled in code; the caret at 0.
+		const ops = stubOps();
+		const h = await pageWith(() => [], {
+			ops,
+			blocks: [
+				{ type: 'p', html: 'first', indent: 0 },
+				{ type: 'code', text: 'let x = 1', indent: 0 }
+			]
+		});
+		const user = userEvent.setup();
+		for (const [id, at] of [
+			[h.a, 3],
+			[h.b, 4]
+		] as const) {
+			await focusAt(user, editable(h, id), at);
+			await user.keyboard(COMMENT);
+			await expect.poll(() => focusedField()?.placeholder).toBe(m.comments_add());
+			await user.keyboard(`about ${id}{Enter}`);
+			expect(ops.create).toHaveBeenLastCalledWith(id, `about ${id}`);
+			await user.keyboard('{Escape}');
+			await expect.poll(pop).toBeNull();
+			expect(caretState()).toEqual([id, at]);
+		}
+		expect(ops.create).toHaveBeenCalledTimes(2);
+	});
+
+	it('on another keyboard layout the chord is the same key', async () => {
+		// Mutation caught: the key read by its letter only.
+		const h = await pageWith(() => []);
+		const user = userEvent.setup();
+		await focusAt(user, editable(h, h.a), 1);
+		const withAlt = chord(editable(h, h.a), { code: 'KeyM', key: 'Ь', altKey: true });
+		await tick();
+		expect(withAlt.defaultPrevented).toBe(false);
+		expect(pop()).toBeNull();
+		const russian = chord(editable(h, h.a), { code: 'KeyM', key: 'Ь' });
+		expect(russian.defaultPrevented).toBe(true);
+		await expect.poll(pop).not.toBeNull();
+		await expect.poll(focusedField).not.toBeNull();
+	});
+
+	it('over a block selection it comments on the first block and the selection stands', async () => {
+		// Mutations caught: the sink's blur clearing the selection; the last block taken.
+		const ops = stubOps();
+		const h = await pageWith(() => [], { ops });
+		const user = userEvent.setup();
+		await focusAt(user, editable(h, h.a), 1);
+		h.nav.selection?.select([h.a, h.b]);
+		await tick();
+		const selected = (): number => h.container.querySelectorAll('[data-selected]').length;
+		expect(selected()).toBe(2);
+		await user.keyboard(COMMENT);
+		await expect.poll(focusedField).not.toBeNull();
+		await settle(50); // the sink's blur has had its turn
+		expect(selected()).toBe(2);
+		await user.keyboard('on both{Enter}');
+		expect(ops.create).toHaveBeenCalledWith(h.a, 'on both');
+		expect(selected()).toBe(2);
+		await user.keyboard('{Escape}');
+		await expect.poll(pop).toBeNull();
+		expect(selected()).toBe(2);
+		expect(document.activeElement?.classList.contains('sel-sink')).toBe(true);
+	});
+
+	it('in a table’s cell it comments on the table, and Escape returns to the cell', async () => {
+		// Mutations caught: the chord unhandled in a cell; the cell's caret lost.
+		const ops = stubOps();
+		const h = await pageWith(() => [], {
+			ops,
+			blocks: [
+				{ type: 'p', html: 'first', indent: 0 },
+				{ type: 'table', indent: 0, table: { cols: [{}, {}], rows: [{ cells: [{ html: 'ab' }, { html: 'cd' }] }] } }
+			]
+		});
+		const cell = h.container.querySelectorAll<HTMLElement>(`[data-table="${CSS.escape(h.b)}"]`)[1];
+		const key = cell.getAttribute('data-edit') as string;
+		const user = userEvent.setup();
+		await focusAt(user, cell, 1);
+		await user.keyboard(COMMENT);
+		await expect.poll(() => focusedField()?.placeholder).toBe(m.comments_add());
+		await user.keyboard('on the table{Enter}');
+		expect(ops.create).toHaveBeenCalledWith(h.b, 'on the table');
+		await user.keyboard('{Escape}');
+		await expect.poll(pop).toBeNull();
+		expect(document.activeElement).toBe(editable(h, key));
+		expect(caretState()).toEqual([key, 1]);
+	});
+
+	it('from Ctrl+/ and from the block menu the composer has the focus', async () => {
+		// Mutation caught: the closing menu taking the focus back.
+		const host = mount(MenuHost, { target: document.body });
+		try {
+			const h = await pageWith(() => []);
+			const user = userEvent.setup();
+			await focusAt(user, editable(h, h.b), 2);
+			await user.keyboard('{Control>}/{/Control}');
+			await expect.poll(() => document.activeElement?.classList.contains('menu-filter')).toBe(true);
+			await user.keyboard('comment');
+			await user.keyboard('{Enter}');
+			await expect.poll(() => focusedField()?.placeholder).toBe(m.comments_add());
+			await settle(300); // the menu has closed for good
+			expect(focusedField()).not.toBeNull();
+			expect(pop()?.contains(document.activeElement)).toBe(true);
+			await user.keyboard('{Escape}');
+			await expect.poll(pop).toBeNull();
+			expect(caretState()).toEqual([h.b, 2]);
+
+			const text = editable(h, h.a).getBoundingClientRect();
+			h.container
+				.querySelector<HTMLElement>('.page')
+				?.dispatchEvent(
+					new PointerEvent('pointermove', { clientX: text.left + 4, clientY: text.top + text.height / 2, bubbles: true })
+				);
+			const grip = h.container.querySelector<HTMLElement>('.gutter .grip') as HTMLElement;
+			await expect.poll(() => h.container.querySelector('.gutter')?.hasAttribute('hidden')).toBe(false);
+			await user.click(grip);
+			const row = (): HTMLElement | null =>
+				[...document.querySelectorAll<HTMLElement>('.menu[data-slot="menu-content"] .item')].find(
+					(one) => one.querySelector('.lb')?.firstChild?.textContent?.trim() === m.block_comment()
+				) ?? null;
+			await expect.poll(row).not.toBeNull();
+			await user.click(row() as HTMLElement);
+			await expect.poll(() => focusedField()?.placeholder).toBe(m.comments_add());
+			await settle(300);
+			expect(focusedField()).not.toBeNull();
+			expect(pop()?.contains(document.activeElement)).toBe(true);
+		} finally {
+			closeMenu();
+			void unmount(host);
+		}
+	});
+
+	it('where nothing can be written the chord is not taken', async () => {
+		// Mutation caught: the chord swallowed on a page gone to the trash.
+		const h = await pageWith(() => [], { ops: null });
+		expect(h.nav.comments?.writable()).toBe(false);
+		const user = userEvent.setup();
+		await focusAt(user, editable(h, h.a), 1);
+		const inBlock = chord(editable(h, h.a), { code: 'KeyM', key: 'M' });
+		expect(inBlock.defaultPrevented).toBe(false);
+		h.nav.selection?.select([h.a]);
+		await tick();
+		const overSelection = chord(document.activeElement as HTMLElement, { code: 'KeyM', key: 'M' });
+		expect(overSelection.defaultPrevented).toBe(false);
+		await tick();
+		expect(pop()).toBeNull();
 	});
 });

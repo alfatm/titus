@@ -60,7 +60,7 @@
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
 	import { BlockSelection } from './block-select.svelte';
 	import { caretOffset, setCaret } from './caret';
-	import { openCount } from './comments';
+	import { isCommentKey, openCount } from './comments';
 	import type { PageComments } from './comments';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
 	import type { SlashKind } from './kinds';
@@ -410,6 +410,7 @@
 	 * heads in one step that keeps the selection at its undo point; the arrows move the selection one
 	 * row, Shift+arrows stretch it from the anchor; Tab and Shift+Tab indent and outdent every head that
 	 * can shift; Ctrl/⌘+A takes every row, Ctrl/⌘+D duplicates the selection and selects the copies,
+	 * Ctrl/⌘+Shift+M opens the comments of the first head, the selection standing until they close,
 	 * Ctrl/⌘+Shift+arrows move the run one row, Ctrl/⌘+Alt+digit and Ctrl/⌘+Shift+digit turn every head,
 	 * Ctrl/⌘+Shift+9 turns the first head into a page, Ctrl/⌘+/ opens the
 	 * block command over the heads; a printable key is swallowed. Each changing chord is one undo step
@@ -471,6 +472,16 @@
 					}
 				}
 				selection.select(copies);
+				return true;
+			}
+			// Ctrl/⌘+Shift+M comments on the selection's first block (D-035); the selection stands while the
+			// comment is written. Where none can be written the key is the browser's.
+			if (isCommentKey(event)) {
+				const first = selection.heads()[0];
+				const comments = nav.comments;
+				if (comments?.writable() !== true || first === undefined) return false;
+				event.preventDefault();
+				comments.open(first, { selection: [...selection.ids] });
 				return true;
 			}
 			// offidia :111 — Ctrl/⌘+Shift+↑/↓ moves the selection's run one row; the selection stays on
