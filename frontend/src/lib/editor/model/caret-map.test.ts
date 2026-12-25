@@ -146,6 +146,9 @@ describe('a change as Yjs reports it', () => {
 		expect(mapIndex([{ insert: 'P' }], 2)).toBe(3);
 		expect(mapIndex([{ retain: 1 }, { delete: 1 }], 4)).toBe(3);
 		expect(mapIndex([{ retain: 1 }, { insert: 'ab' }], 1)).toBe(1);
+		// the start of a selection stays before the character it was before
+		expect(mapIndex([{ retain: 1 }, { insert: 'ab' }], 1, true)).toBe(3);
+		expect(mapIndex([{ retain: 2 }, { insert: 'ab' }], 1, true)).toBe(1);
 	});
 
 	it('answers nothing when a character next to the index was deleted', () => {

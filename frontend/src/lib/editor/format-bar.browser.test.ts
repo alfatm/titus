@@ -314,6 +314,22 @@ describe('the format bar', () => {
 		peer.destroy();
 	});
 
+	it("the bar stays over its words while a peer types elsewhere in the same block", async () => {
+		// Mutation caught: the redraw after a peer's change leaving a caret instead of the selection (the bar goes, and
+		// the next format touches nothing).
+		const { ed, a } = await selectBc();
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+		const words = document.getSelection()?.toString();
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
+		new PageModel(peer).setText(a, (ed.model.block(a)?.html ?? '') + ' from a peer');
+		syncInto(peer, ed.doc);
+		await new Promise((resolve) => setTimeout(resolve, 100)); // the bar closes a moment after its selection goes
+		expect(document.getSelection()?.toString()).toBe(words);
+		expect(fmtbar()).not.toBeNull();
+		peer.destroy();
+	});
+
 	it('a bar shown over fresh words is never seen at the place it stood before', async () => {
 		// Mutation caught: the bar painted with the last selection's `left` / `top` before `place` measured it (one
 		// frame at the old spot), instead of laid out unseen until placed over the new words.

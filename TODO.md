@@ -153,6 +153,3 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/page.ts (`ownDeleted`): a character of this tab's that a peer deleted in the very update that also brings the rival crossing cell comes back with the repair: the deletion and the loss arrive as one transaction, which Yjs does not tell apart.
 - frontend/src/lib/collab/LivePageView.svelte (`markdown`): *Copy as Markdown* hands the page's trail to the renderer for a
   breadcrumb; no test pins the hand-over (a block copy's is pinned), only the renderer given a trail.
-- frontend/src/lib/editor/text-sync.ts (`sync`): a peer's change anywhere in a text collapses a selection standing in it
-  to a caret (only the caret is mapped over the change): the words a member selected to format or replace lose their
-  selection, and the format bar goes, while the peer types elsewhere in the same block.

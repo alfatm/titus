@@ -147,6 +147,17 @@ describe('the breadcrumb block', () => {
 		}
 	});
 
+	it("words selected in the title stay selected when a peer's change lands in it", async () => {
+		// Mutation caught: only the title's caret put back after the redraw.
+		const { container, model } = await pageWith(CRUMB, 'one two', stubOps(() => []).ops);
+		const title = container.querySelector<HTMLElement>('.page-title') as HTMLElement;
+		const words = title.firstChild as Text;
+		document.getSelection()?.setBaseAndExtent(words, 7, words, 4);
+		model.setTitle('P one two');
+		expect(title.textContent).toBe('P one two');
+		expect(document.getSelection()?.toString()).toBe('two');
+	});
+
 	it("the page's own title follows the typing", async () => {
 		// Mutation caught: the last crumb read from the tree, so a title being typed shows only after the server's
 		// copy catches up; the icon not followed; an empty title drawn empty instead of *Untitled*.

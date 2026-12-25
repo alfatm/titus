@@ -1420,3 +1420,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/toc.browser.test.ts › Enter on a focused entry shows its heading; a Ctrl or middle click is left to the browser: drop the chord and button check from the entry's `onClick`.
 - frontend/src/lib/editor/breadcrumb.browser.test.ts › a real click on an ancestor, plain or with Ctrl, is left to the link: prevent a click inside the block's non-editable body in the page's press handling.
 - frontend/src/lib/editor/block-clipboard.browser.test.ts › a copied breadcrumb writes the page's path in the Markdown and the HTML: hand `writeBlocks` an empty trail on copy.
+- frontend/src/lib/editor/text-sync.browser.test.ts › a peer's change leaves the same words selected, in the direction they were selected: `putSelection` putting a caret back; `mapIndex` and `mapStartOffset` called without `start`; `backward` ignored.
+- frontend/src/lib/editor/text-sync.browser.test.ts › a selection running into another text keeps its end there …: the outside end dropped by `holdSelection`.
+- frontend/src/lib/editor/format-bar.browser.test.ts › the bar stays over its words while a peer types elsewhere in the same block; frontend/src/lib/editor/breadcrumb.browser.test.ts › words selected in the title stay selected …: `setCaret` in place of `putSelection`.

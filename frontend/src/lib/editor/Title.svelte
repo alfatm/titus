@@ -32,7 +32,7 @@
 	import { htmlToText } from './model/sanitize';
 	import { TEXT_TYPES } from './model/schema';
 	import { getEditorNav } from './nav';
-	import { caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
+	import { caretOffset, holdSelection, mapCaretOffset, mapStartOffset, offsetOf, putSelection, setCaret } from './caret';
 	import { arrowVertical } from './arrows';
 	import { clipTooLarge, refusePaste } from './paste-blocks';
 	import { markText } from './text-marks';
@@ -193,10 +193,9 @@
 		const next = titleText.toString();
 		const current = node.textContent ?? '';
 		if (current === next) return;
-		const keep = caretInside(node);
-		const offset = keep ? caretOffset(node) : 0;
+		const held = holdSelection(node, (at, offset) => offsetOf(node, at, offset));
 		node.textContent = next;
-		if (keep) setCaret(node, mapCaretOffset(current, next, offset));
+		if (held !== null) putSelection(node, held, (offset, start) => (start ? mapStartOffset : mapCaretOffset)(current, next, offset));
 	};
 	titleText.observe(onTitleChange);
 	onDestroy(() => titleText.unobserve(onTitleChange));
