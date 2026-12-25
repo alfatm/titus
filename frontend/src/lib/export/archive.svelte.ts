@@ -146,13 +146,16 @@ function carried(src: string): boolean {
 	return mediaUrl(src)?.startsWith('data:') ?? false;
 }
 
+/** The block types whose file the archive packs: a picture, a file, and the three players (D-041). */
+const PACKED: ReadonlySet<string> = new Set(['image', 'file', 'video', 'audio', 'pdf']);
+
 /** The files the pages point at, each once per page, in block order; `http(s)` and refused `src`s are not wanted. */
 export function wantedFiles(pages: readonly ReadPage[]): Wanted[] {
 	const wanted: Wanted[] = [];
 	for (const page of pages) {
 		const seen = new Set<string>();
 		for (const block of page.blocks) {
-			if (block.type !== 'image' && block.type !== 'file') continue;
+			if (!PACKED.has(block.type)) continue;
 			const src = block.src ?? '';
 			if (seen.has(src) || !carried(src)) continue;
 			seen.add(src);
@@ -172,7 +175,7 @@ export interface Fetched extends Wanted {
 const NAME_EXT = /^(.+)\.([A-Za-z0-9]{1,10})$/;
 
 /** The file's name in its page's folder: the block's `name` through `exportName`, its extension kept, when it has
- * one, and given the extension of its type (`typeExt`: png, jpg, gif, webp, avif, bmp, svg, pdf) when it has none — an
+ * one, and given the extension of its type (`typeExt`: the pictures, pdf, and the video and audio types) when it has none — an
  * unknown type adds nothing; a nameless file is `file-<first 8 hex of the id>` with the extension of its type, else
  * bin; a clash with a page's folder or another file numbered as `placePages` does. `taken` holds every name given in
  * the archive so far (`takenBy`), and gains this one. */
@@ -201,7 +204,7 @@ export function takenBy(placed: readonly Placed[]): Set<string> {
 /** The links of one page inside the archive: a page of the export by `relPath` from `me`; a block of one at its
  * `#<id>` in its page's file when `anchors` gives it one (by page, then block), else at that file's top; any other
  * page or block, and a file not in `fetched`, as `workspaceLinks(origin, picture)`. A picture the archive holds shows;
- * any other shows as `workspaceLinks` says. `me`'s own blocks of `anchors` carry their ids. */
+ * any other shows as `workspaceLinks` says; `carried` names the files the archive holds. `me`'s own blocks of `anchors` carry their ids. */
 export function archiveLinks(
 	origin: string,
 	me: Placed,
@@ -226,6 +229,7 @@ export function archiveLinks(
 			return to === undefined ? workspace.file(src) : relPath(me.path, to);
 		},
 		shows: (src) => mine.has(src) || workspace.shows(src),
+		carried: (src) => mine.has(src),
 		picture
 	};
 	return anchoredLinks(links, me.id, anchors.get(me.id) ?? new Map());

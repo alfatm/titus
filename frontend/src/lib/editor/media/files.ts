@@ -20,12 +20,75 @@ export const IMAGE_TYPES: ReadonlySet<string> = new Set([
 	'image/svg+xml'
 ]);
 
-export type MediaKind = 'image' | 'file';
+export type MediaKind = 'image' | 'file' | 'video' | 'audio' | 'pdf';
 
-/** The block a file becomes: `image` for a type in IMAGE_TYPES, else `file` (a HEIC photo is a file: no browser shows it). */
+/** The kinds a file is played or shown as on the page, besides a picture (D-041). */
+export type PlayedKind = 'video' | 'audio' | 'pdf';
+
+/** The types every browser the app supports plays or shows, by the block they make (D-041): a QuickTime or
+ * Matroska video, which only some play, stays a file. */
+const PLAYED_TYPES: Readonly<Record<string, PlayedKind>> = {
+	'video/mp4': 'video',
+	'video/webm': 'video',
+	'video/ogg': 'video',
+	'audio/mpeg': 'audio',
+	'audio/mp4': 'audio',
+	'audio/x-m4a': 'audio',
+	'audio/aac': 'audio',
+	'audio/ogg': 'audio',
+	'audio/opus': 'audio',
+	'audio/wav': 'audio',
+	'audio/x-wav': 'audio',
+	'audio/wave': 'audio',
+	'audio/webm': 'audio',
+	'audio/flac': 'audio',
+	'audio/x-flac': 'audio',
+	'application/pdf': 'pdf'
+};
+
+/** The extensions a file block's name is shown by as a player (D-041), as PLAYED_TYPES names their types. */
+const PLAYED_EXTS: Readonly<Record<string, PlayedKind>> = {
+	mp4: 'video',
+	m4v: 'video',
+	webm: 'video',
+	ogv: 'video',
+	mp3: 'audio',
+	m4a: 'audio',
+	aac: 'audio',
+	oga: 'audio',
+	ogg: 'audio',
+	opus: 'audio',
+	wav: 'audio',
+	flac: 'audio',
+	pdf: 'pdf'
+};
+
+/** What the system's picker offers for a block of each kind. */
+export const ACCEPT: Readonly<Record<MediaKind, string>> = {
+	image: 'image/*',
+	file: '',
+	video: 'video/*',
+	audio: 'audio/*',
+	pdf: 'application/pdf,.pdf'
+};
+
+/** `type` without its parameters, lower case. */
+function bareType(type: string): string {
+	return type.split(';')[0]?.trim().toLowerCase() ?? '';
+}
+
+/** The block a file becomes: `image` for a type in IMAGE_TYPES, `video`, `audio` or `pdf` for a type every browser
+ * plays (PLAYED_TYPES), else `file` (a HEIC photo, a QuickTime video: not every browser shows them). */
 export function kindOfFile(file: { type: string }): MediaKind {
-	const shown = IMAGE_TYPES.has(file.type);
-	return shown ? 'image' : 'file';
+	const type = bareType(file.type);
+	if (IMAGE_TYPES.has(type)) return 'image';
+	return PLAYED_TYPES[type] ?? 'file';
+}
+
+/** The player a file block named `name` can be shown as, by its extension, case ignored; undefined for any other. */
+export function playedKindOfName(name: string): PlayedKind | undefined {
+	const found = /\.(\w+)$/.exec(name.toLowerCase());
+	return found === null ? undefined : PLAYED_EXTS[found[1]];
 }
 
 /** The look of a file card, by the name's extension, case ignored (offidia's `fileIcon`). */
@@ -76,7 +139,8 @@ const SHAPE_BY_EXT: Readonly<Record<string, FileShape>> = {
 	heic: 'image'
 };
 
-/** The extension a file of a type is saved with: the picture types a block shows, and PDF. */
+/** The extension a file of a type is saved with: the picture types a block shows, PDF, and the video and audio types
+ * the server tells by their bytes (D-025). */
 const TYPE_EXT: Readonly<Record<string, string>> = {
 	'image/png': 'png',
 	'image/jpeg': 'jpg',
@@ -85,12 +149,21 @@ const TYPE_EXT: Readonly<Record<string, string>> = {
 	'image/avif': 'avif',
 	'image/bmp': 'bmp',
 	'image/svg+xml': 'svg',
-	'application/pdf': 'pdf'
+	'application/pdf': 'pdf',
+	'video/mp4': 'mp4',
+	'video/webm': 'webm',
+	'video/ogg': 'ogv',
+	'audio/mpeg': 'mp3',
+	'audio/mp4': 'm4a',
+	'audio/ogg': 'ogg',
+	'audio/wav': 'wav',
+	'audio/flac': 'flac',
+	'audio/aac': 'aac'
 };
 
 /** The extension of `type` (its parameters and case ignored) in TYPE_EXT; undefined for any other type. */
 export function typeExt(type: string): string | undefined {
-	return TYPE_EXT[type.split(';')[0]?.trim().toLowerCase() ?? ''];
+	return TYPE_EXT[bareType(type)];
 }
 
 const encoder = new TextEncoder();

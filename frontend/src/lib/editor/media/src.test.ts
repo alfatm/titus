@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { ASSET_PREFIX, assetIdOf, assetSrc, isRemote, mediaUrl } from './src';
+import { ASSET_PREFIX, assetIdOf, assetSrc, isRemote, mediaUrl, playUrl } from './src';
 
 const HEX64 = '0123456789abcdef'.repeat(4);
 
@@ -37,5 +37,19 @@ describe('mediaUrl', () => {
 		expect(isRemote('https://x.test')).toBe(true);
 		expect(isRemote(assetSrc(HEX64))).toBe(false);
 		expect(isRemote('data:image/png;base64,AA')).toBe(false);
+	});
+});
+
+describe('playUrl', () => {
+	it('plays an uploaded file or an `https` address, and nothing else', () => {
+		// the mutation: `playUrl` answering `mediaUrl` as it stands — a plain `http` address (which a secure page
+		// would not load) or a picture's `data:` would reach a player's `src`
+		expect(playUrl(assetSrc(HEX64))).toBe(`/v1/assets/${HEX64}`);
+		expect(playUrl('https://x.test/a.mp4')).toBe('https://x.test/a.mp4');
+		expect(playUrl('HTTPS://x.test/a.mp4')).toBe('HTTPS://x.test/a.mp4');
+		expect(playUrl('http://x.test/a.mp4')).toBeUndefined();
+		expect(playUrl('data:image/png;base64,AA')).toBeUndefined();
+		expect(playUrl('javascript:alert(1)')).toBeUndefined();
+		expect(playUrl(undefined)).toBeUndefined();
 	});
 });

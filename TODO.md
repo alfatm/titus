@@ -129,3 +129,7 @@ removed in the commit that fixes them.
 - backend/crates/linkpreview/src/fetch.rs (`client`): "no proxy from the environment" rests on `no_proxy()` alone; no test pins it, since a test cannot set `HTTPS_PROXY` without `set_var`.
 - backend/crates/linkpreview/src/fetch.rs (`get`): the client asks for no compression, but a site that compresses anyway gives bytes the tokenizer cannot read, and the page reads as unreadable.
 - backend/crates/linkpreview/src/lib.rs (`read`): the wait for a turn counts in the 10 s, so a read that waited long has less of its 5 s for the page; and the tokenizer, off the runtime, runs to its end after a read timed out (at most 1 MiB).
+- frontend/src/lib/editor/media/PdfBlock.svelte: a PDF's whole file is read into the tab before the frame shows it, held once as the read and once as the `Blob`; a 50 MB PDF costs that memory for as long as the block stands.
+- frontend/src/lib/editor/media/PdfBlock.svelte: a PDF block moved (Ctrl+Shift+↑↓, a drag) has its frame moved in the DOM, which reloads the viewer at its first page; a video or an audio keeps playing through a move.
+- frontend/src/lib/editor/media/files.ts (`kindOfFile`): a file dropped with no type (some systems give `.mp4` or `.pdf` none) stays a file; *Show as a video* then needs the block menu.
+- frontend/src/lib/editor/media/PlayerBlock.svelte: a video or an audio can hold an `https` address, but no form gives one: only a paste of Titus's own blocks or a seeded page brings one.

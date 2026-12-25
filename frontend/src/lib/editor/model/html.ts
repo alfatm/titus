@@ -71,8 +71,10 @@ export function tableHtml(table: TableView, links?: ExportLinks): string {
 	return out + '</tbody></table>';
 }
 
-/** An `image` or `file` block as HTML: without `links`, at its stored `src`; with them, at `links.file`, a picture
- * that does not show written as a link reading its name or `links.picture`, and `''` when `links.file` answers null. */
+/** A media block as HTML: without `links`, at its stored `src`; with them, at `links.file`, a picture that does not
+ * show written as a link reading its name or `links.picture`, and `''` when `links.file` answers null. A video, an
+ * audio and a PDF are a file's link (D-041); a video or an audio whose file the export carries (`links.carried`) is
+ * its `<video controls>` / `<audio controls>` at that file first, the link after it. */
 function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
 	const src = b.src ?? '';
 	const name = b.name ?? '';
@@ -82,7 +84,10 @@ function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
 		return `<img src="${escHtml(url)}" alt="${escHtml(name)}">`;
 	}
 	const label = b.type === 'image' && name === '' && links !== undefined ? links.picture : name;
-	return `<a href="${escHtml(url)}">${escHtml(label)}</a>`;
+	const link = `<a href="${escHtml(url)}">${escHtml(label)}</a>`;
+	const player = (b.type === 'video' || b.type === 'audio') && links?.carried?.(src) === true;
+	if (!player) return link;
+	return `<${b.type} controls preload="metadata" src="${escHtml(url)}"></${b.type}><p>${link}</p>`;
 }
 
 /** What an export writes in front of a block's text: a to-do's box, a callout's icon. The clipboard writes neither, as
@@ -168,8 +173,8 @@ function blockHtml(
 		case 'pdf':
 		case 'bookmark':
 		case 'embed':
-			// the caption, a paragraph of its own, written also when the source is not; the media and the web's
-			// cards as a file is, until they are drawn
+			// the caption, a paragraph of its own, written also when the source is not; a video, an audio and a PDF as a
+			// file is (D-041), the web's cards too until they are drawn
 			return mediaHtml(b, links) + (htmlToText(html).trim() === '' ? '' : `<p>${html}</p>`);
 		case 'page': {
 			// the title read like Markdown's: the placeholder stands for a known-empty one too

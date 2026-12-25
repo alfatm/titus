@@ -268,7 +268,7 @@ export function blocksToMarkdown(
 			case 'pdf':
 			case 'bookmark':
 			case 'embed':
-				// the media and the web's cards as a file is, until they are drawn
+				// a video, an audio and a PDF as a file is (D-041); the web's cards too, until they are drawn
 				line = mediaMarkdown(b, pad, links);
 				break;
 			case 'page': {
