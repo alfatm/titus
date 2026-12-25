@@ -10,9 +10,6 @@ import type { Tree, TreeNode } from './tree';
 import { findFile, findPage } from './tree';
 import type { ImportFile, ImportSkip } from './types';
 
-/** The extensions a link to a page carries: a link without one, or with one of these, that finds no page is no file. */
-const PAGE_EXTS: ReadonlySet<string> = new Set(['', 'md', 'markdown', 'txt', 'html', 'htm', 'csv', 'tsv']);
-
 let inert: Document | null = null;
 
 /** A detached `<div>` in the one inert document the rewrites happen in. */
@@ -44,7 +41,7 @@ function fileBlock(r: Relink, path: string, indent: number, name: string): NewBl
 }
 
 /** Inline HTML with its relative links read: a page's a mention (its key added to the page's order), a file's its words
- * with the file's path added to `files`, anything else its words (a file's path that names nothing `missing`). */
+ * with the file's path added to `files`, anything else its words, the path `missing`. */
 function relinkHtml(html: string, r: Relink, files: string[]): string {
 	if (!html.includes('<a ')) return html;
 	const d = box();
@@ -64,7 +61,11 @@ function relinkHtml(html: string, r: Relink, files: string[]): string {
 		}
 		const file = findFile(r.tree, r.node.dir, href, false);
 		if (file !== undefined) files.push(file);
-		else if (!PAGE_EXTS.has(extOf(importPath(r.node.dir, href)))) missingFile(r, importPath(r.node.dir, href));
+		else {
+			// its address goes with the link, so it is said; a saved web page's links without an extension lead to its site
+			const path = importPath(r.node.dir, href);
+			if (r.node.kind === 'md' || extOf(path) !== '') missingFile(r, path);
+		}
 		a.replaceWith(...Array.from(a.childNodes));
 	}
 	return changed ? d.innerHTML : html;

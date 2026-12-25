@@ -334,7 +334,7 @@ describe('readImport', () => {
 
 	it('keeps a CSV past the table limits: the rows that fit, a line saying so, the CSV as a file', async () => {
 		// catches: rows past 1 000, columns past 60 or rows past one update's size dropped unsaid (or sent, and refused);
-		// the CSV itself not carried as a file block
+		// the CSV itself not carried as a file block; the line's figures counting the header, or not in the member's words
 		const long = ['a;b', ...Array.from({ length: 1100 }, (_, i) => `${i};x`)].join('\n');
 		const wide = Array.from({ length: 3 }, () => Array.from({ length: 61 }, (_, i) => `c${i}`).join('\t')).join('\n');
 		const heavy = ['text', ...Array.from({ length: 20 }, (_, i) => `${i}${'z'.repeat(100_000)}`)].join('\n');
@@ -342,10 +342,10 @@ describe('readImport', () => {
 		const blocksOf = (key: string) => pageOf(plan, key)?.blocks ?? [];
 		expect(blocksOf('long').map((b) => b.type)).toEqual(['table', 'p', 'file']);
 		expect(blocksOf('long')[0]?.table?.rows.length).toBe(1000);
-		expect(blocksOf('long')[1]?.html).toBe('<i>⋯ 1000 / 1101</i>');
+		expect(blocksOf('long')[1]?.html).toBe('<i>The first 999 of 1100 rows; the whole table is the file below.</i>');
 		expect(blocksOf('long')[2]).toEqual({ type: 'file', indent: 0, src: fileRef('long.csv'), name: 'long.csv' });
 		expect(blocksOf('wide')[0]?.table?.cols.length).toBe(60);
-		expect(blocksOf('wide')[1]?.html).toBe('<i>⋯ 3 / 3 × 60 / 61</i>');
+		expect(blocksOf('wide')[1]?.html).toBe('<i>The first 2 of 2 rows and 60 of 61 columns; the whole table is the file below.</i>');
 		const held = blocksOf('heavy')[0]?.table?.rows.length ?? 0;
 		// the most rows that fit: one row more would pass one update
 		const rowsOf = (n: number) =>
@@ -355,7 +355,7 @@ describe('readImport', () => {
 		expect(blocksOf('heavy')[0]?.table?.rows).toEqual(rowsOf(held));
 		expect(pasteTooLarge([{ type: 'table', indent: 0, table: { hrow: true, cols: [{}], rows: rowsOf(held) } }])).toBe(false);
 		expect(pasteTooLarge([{ type: 'table', indent: 0, table: { hrow: true, cols: [{}], rows: rowsOf(held + 1) } }])).toBe(true);
-		expect(blocksOf('heavy')[1]?.html).toBe(`<i>⋯ ${held} / 21</i>`);
+		expect(blocksOf('heavy')[1]?.html).toBe(`<i>The first ${held - 1} of 20 rows; the whole table is the file below.</i>`);
 		expect([...plan.files.keys()].sort()).toEqual(['heavy.csv', 'long.csv', 'wide.tsv']);
 	});
 

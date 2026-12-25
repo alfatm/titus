@@ -81,6 +81,10 @@ describe('resizing the sidebar', () => {
 		// to size this frame like one, and the width shows when the answer lands.
 		await page.viewport(1280, 800);
 		await expect.poll(() => window.innerWidth).toBe(1280);
+		// The browser says `resize` with its next frame, which a loaded machine draws late: until then the store takes the
+		// window for a narrow one, where opening and closing are not stored.
+		window.dispatchEvent(new Event('resize'));
+		expect(sidebar.narrow).toBe(false);
 		localStorage.clear();
 		fetchStub.mockReset();
 		fetchStub.mockImplementation(async (url: unknown) => {

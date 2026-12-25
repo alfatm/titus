@@ -4,6 +4,7 @@
 import { pasteTooLarge } from '#lib/editor/paste-blocks';
 import type { NewBlock, TableData } from '#lib/editor/model/schema';
 import { TABLE_MAX_COLS, TABLE_MAX_ROWS } from '#lib/editor/model/schema';
+import * as m from '#lib/paraglide/messages.js';
 import { baseOf, escHtml, fileRef, mentionHtml } from './links';
 
 /** The cell separator of a `.csv`: the most frequent of `,` `;` and a tab outside quotes on the first line (Excel
@@ -69,7 +70,8 @@ function cellHtml(text: string): string {
  * A CSV's rows as a page's blocks: a table, its first row the header, every row as wide as the widest (at most
  * `TABLE_MAX_COLS` columns), its first cell a mention of the page `linkOf(row)` names, if any. When the rows pass the
  * table's limits (`TABLE_MAX_COLS`, `TABLE_MAX_ROWS`) or one update's size (`PASTE_MAX_BYTES`), the table holds the
- * first rows and columns that fit, a paragraph after it says how many of how many, and a file block carries the CSV at
+ * first rows and columns that fit, a paragraph after it says in the member's language how many rows of how many (the
+ * header not counted) and, when cut, columns, and a file block carries the CSV at
  * `path` whole; `cut` says so. No rows: no block.
  */
 export function csvBlocks(
@@ -108,7 +110,8 @@ export function csvBlocks(
 	const cut = fit < rows.length || cols < width;
 	const blocks: NewBlock[] = fit > 0 ? [tableOf(fit)] : [];
 	if (cut) {
-		const said = `⋯ ${fit} / ${rows.length}` + (cols < width ? ` × ${cols} / ${width}` : '');
+		const counted = { kept: Math.max(0, fit - 1), all: rows.length - 1 };
+		const said = cols < width ? m.import_csv_cut_wide({ ...counted, cols, width }) : m.import_csv_cut(counted);
 		blocks.push({ type: 'p', indent: 0, html: `<i>${escHtml(said)}</i>` });
 		blocks.push({ type: 'file', indent: 0, src: fileRef(path), name: baseOf(path) });
 	}
