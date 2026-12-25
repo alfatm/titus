@@ -7,7 +7,8 @@
 	Ctrl+Shift+L switches the appearance. offidia takes Ctrl+Alt+L for the same flip as well, because Edge hands
 	Ctrl+Shift+L to its own search-and-paste, so that one goes in with it. Ctrl+P (or Ctrl+K) opens the search
 	dialog. Ctrl+[ and Ctrl+] walk the visit history wherever the focus is, and Ctrl+Shift+U opens the open page's
-	parent — the tree query answers it from the cache. Ctrl+Alt+N makes a new page as the sidebar's `+` does, and
+	parent — the tree query answers it from the cache, `places` for a row of a database or a page under one (D-052),
+	which the breadcrumbs have asked already. Ctrl+Alt+N makes a new page as the sidebar's `+` does, and
 	Ctrl+Alt+Shift+N opens the page shown in a new window.
 
 	A hidden sidebar stays mounted, as offidia's does: the page tree keeps its scroll and what is expanded in it.
@@ -55,6 +56,7 @@
 	import { newPageFromKeys } from './new-page';
 	import { pageMenu } from './page-menu.svelte';
 	import { pageLock } from './page-lock.svelte';
+	import { placeOutside } from './places.svelte';
 	import { PEEK_EDGE, PEEK_IN_MS, PEEK_OUT_MS, sidebar } from './sidebar.svelte';
 	import { closeShortcutHelp, openShortcutHelp, shortcutHelp } from './shortcut-help.svelte';
 
@@ -199,8 +201,9 @@
 	});
 
 	/**
-	 * The open page's parent, as the cached tree answer knows it: `null` when no page is open, the tree
-	 * has not answered yet, the page is not in it, or the page stands at the top level.
+	 * The open page's parent, as the cached tree answer knows it, or `places` for a page standing outside the tree and
+	 * the templates (a row: its database): `null` when no page is open, the tree has not answered yet, the page is
+	 * in none of them, or it stands at the top level.
 	 */
 	function openPageParentId(): string | null {
 		const id = openTitle.id;
@@ -208,8 +211,10 @@
 		const pages = queryClient.getQueryData<Page[]>(api.pagesservice.tree.queryKey());
 		if (pages === undefined) return null;
 		const here = pages.find((one) => one.id === id);
-		if (here === undefined) return null;
-		return here.parent_id ?? null;
+		if (here !== undefined) return here.parent_id ?? null;
+		const place = placeOutside(id, pages, templates.data);
+		if (place === undefined || place === null || !place.standing) return null;
+		return place.page.parent_id ?? null;
 	}
 
 	/** Ctrl+Shift+/ (offidia's shortcuts.js) opens and closes the shortcut help. It listens in the capture phase: the

@@ -9,7 +9,8 @@
 
 	While a tab's query is on its way the dialog shows nothing for it; a failed one says so, an empty
 	one says so, and words that leave no row say *No pages match*. Paths read against the tree's
-	answer: a page the tree lacks shows no path.
+	answer, and for a row of a database or a page under one (D-052) where `places` says it stands: a
+	page standing nowhere shows no path.
 
 	A modal from `@ui-sdk/svelte/dialog`, the trash dialog's shape: the backdrop and the content
 	portal outside this component, so the rules below are `:global`, keyed by the classes the parts
@@ -31,7 +32,9 @@
 	import { closeLibrary, libraryDialog } from './library-dialog.svelte';
 	import type { LibraryTab } from './library-dialog.svelte';
 	import { LIBRARY_MAX, libraryDay, libraryRows, pathOf, treeOrder } from './library';
+	import { withPlaces } from './places.svelte';
 	import { RECENT_READ, sideSections } from './side-sections.svelte';
+	import { templatesOptions } from '#lib/templates/actions';
 	import type { LibrarySort } from './library';
 
 	let input: HTMLInputElement | undefined = $state();
@@ -73,8 +76,9 @@
 	// The tab's pages and the count on its head, after the filter is ignored (offidia's `libPages`
 	// and its `small`): Favorites in their own order, Recent newest first, the tree unfolded.
 	const treePages = $derived(treeOrder(tree.data ?? []));
-	// The ids the tree holds: a row of a page the tree lacks shows no path.
-	const treeIds = $derived(new Set(treePages.map((one) => one.id)));
+	// The templates, read from the cache the shell keeps and never asked from here: a page of theirs is no row to
+	// ask `places` about.
+	const templates = createQuery(() => ({ ...templatesOptions(), enabled: false }));
 	const tabPages = $derived(
 		libraryDialog.tab === 'favorites'
 			? favorites.data ?? []
@@ -87,6 +91,12 @@
 		recent: recent.data?.length ?? 0,
 		pages: treePages.length
 	});
+	// The tree's pages with each of the tab's pages it leaves out, and those above it, where `places` says it stands;
+	// a row of a page standing nowhere shows no path.
+	const pathPages = $derived(
+		withPlaces(tree.data === undefined ? undefined : treePages, templates.data, tabPages.map((one) => one.id))
+	);
+	const pathIds = $derived(new Set(pathPages.map((one) => one.id)));
 	/** The tab's own query: what shows nothing while it is on its way, and its failure line. */
 	const tabQuery = $derived(
 		libraryDialog.tab === 'favorites' ? favorites : libraryDialog.tab === 'recent' ? recent : tree
@@ -113,13 +123,13 @@
 	const favIds = $derived(new Set((favorites.data ?? []).map((one) => one.id)));
 
 	/**
-	 * A row's second line: where it stands in the tree — no path for a page the tree lacks — and
+	 * A row's second line: where it stands — no path for a page standing nowhere — and
 	 * when it was last edited, offidia's `path · libDay`.
 	 */
 	function rowMeta(page: Page): string {
 		const parts: string[] = [];
-		if (treeIds.has(page.id)) {
-			parts.push(pathOf(treePages, page.id, m.editor_ph_title(), m.library_top()));
+		if (pathIds.has(page.id)) {
+			parts.push(pathOf(pathPages, page.id, m.editor_ph_title(), m.library_top()));
 		}
 		parts.push(libraryDay(page.edited_at, getLocale()));
 		return parts.join(' · ');

@@ -59,12 +59,18 @@ export interface PageOps {
 	/** Every standing page (the open one included), in the tree's order, from the tree query's cache; undefined while
 	 * the cache holds no answer. `path`: the ancestors' titles joined by ' / ', '' at the top level. Synchronous. */
 	pages(): MentionPage[] | undefined;
-	/** Call `cb` whenever the tree query's or the member list's cached answer changes; answers the unsubscribe. */
+	/** Call `cb` whenever the tree query's or the member list's cached answer changes, or an answer `page` reads;
+	 * answers the unsubscribe. */
 	watchPages(cb: () => void): () => void;
 	/** Page `pageId`'s path from the tree query's cache: its ancestors root first, then itself, each as a mention shows
 	 * it; [] when the tree does not hold the page (trashed, deleted); undefined while the cache holds no answer.
 	 * Synchronous; `watchPages` tells its changes. An editor given none draws a breadcrumb of the page alone. */
 	trail?(pageId: string): MentionPage[] | undefined;
+	/** Page `id` as a mention shows it, wherever it stands — a row of a database, a page under one, which `pages`
+	 * leaves out (D-052): null once it is known not to stand (in the trash, deleted), undefined while not known yet —
+	 * asking queues it. Read only where one page is looked up and `pages` lacks it (`pageNamed`); `watchPages` tells
+	 * its answers. Synchronous. An editor given none reads a page `pages` lacks as gone. */
+	page?(id: string): MentionPage | null | undefined;
 	/** Every member, in the member list's order, from its query's cache; undefined while the cache holds no answer. An
 	 * editor given none lists no people and draws every person's chip with its stored text. Synchronous. */
 	people?(): MentionPerson[] | undefined;
@@ -80,6 +86,28 @@ export interface PageOps {
 	block?(pageId: string, blockId: string): BlockLanding | undefined;
 	/** Call `cb` whenever an answer `block` reads changed; answers the unsubscribe. */
 	watchBlocks?(cb: () => void): () => void;
+}
+
+/** What looks one page up: `PageOps.page`. */
+export type PageLookup = (id: string) => MentionPage | null | undefined;
+
+/** `ops.page`, bound to `ops`; undefined when there is none. */
+export function lookupOf(ops: PageOps | null | undefined): PageLookup | undefined {
+	if (ops === null || ops === undefined || ops.page === undefined) return undefined;
+	return ops.page.bind(ops);
+}
+
+/** Page `id` as a mention, a page block or a copy names it: from `pages` (the tree's) when it holds it, else from
+ * `page` — null without one; undefined while `pages` is, or `page` does not know it yet. */
+export function pageNamed(
+	pages: readonly MentionPage[] | undefined,
+	id: string,
+	page: PageLookup | undefined
+): MentionPage | null | undefined {
+	if (pages === undefined) return undefined;
+	const held = pages.find((one) => one.id === id);
+	if (held !== undefined) return held;
+	return page === undefined ? null : page(id);
 }
 
 /** A block of another page that links to a block of the open one, as that block's counter lists it (D-034). */

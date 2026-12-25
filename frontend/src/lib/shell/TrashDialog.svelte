@@ -30,7 +30,9 @@
 	import { refreshFavorites } from './favorites.svelte';
 	import { restoredToast } from './restored-toast';
 	import { trashDialog } from './trash-dialog.svelte';
+	import { withPlaces } from './places.svelte';
 	import { trashFrom, trashRows } from './trash';
+	import { templatesOptions } from '#lib/templates/actions';
 
 	let input: HTMLInputElement | undefined = $state();
 	let query = $state('');
@@ -50,7 +52,23 @@
 		...api.pagesservice.tree.queryOptions(),
 		enabled: trashDialog.open
 	}));
+	// The templates, read from the cache the shell keeps and never asked from here: a page of theirs is no row to
+	// ask `places` about.
+	const templates = createQuery(() => ({ ...templatesOptions(), enabled: false }));
 	const restorePage = createMutation(() => api.pagesservice.restore.mutationOptions());
+
+	/** The pages a row's parent is named from: the tree's, and each parent the tree leaves out — a row of a database
+	 * (D-052) — where `places` says it stands. A parent in the trash is the trash's to name, and asks nothing. */
+	const parents = $derived.by(() => {
+		const items = trash.data ?? [];
+		const trashed = new Set(items.map((one) => one.page.id));
+		const ids: string[] = [];
+		for (const one of items) {
+			const parentId = one.page.parent_id;
+			if (typeof parentId === 'string' && !trashed.has(parentId)) ids.push(parentId);
+		}
+		return withPlaces(tree.data, templates.data, ids);
+	});
 
 	// Every open starts clean and asks again: a blank field, and the trash refetched — offidia's
 	// trash.js rebuilds its list on each open for the same reason.
@@ -70,7 +88,7 @@
 
 	/** Where the row's page stood, in the words the dialog owns. */
 	function rowFrom(item: TrashedPage): string {
-		return trashFrom(item, tree.data ?? [], trash.data ?? [], {
+		return trashFrom(item, parents, trash.data ?? [], {
 			untitled: m.editor_ph_title(),
 			inTrash: (title) => m.trash_from_in_trash({ title }),
 			topLevel: m.trash_from_top()

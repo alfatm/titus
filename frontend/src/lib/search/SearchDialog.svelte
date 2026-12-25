@@ -50,6 +50,8 @@
 	import { requestThreadJump } from '#lib/collab/thread-jump.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { withPlaces } from '#lib/shell/places.svelte';
+	import { templatesOptions } from '#lib/templates/actions';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import { closeSearch, searchDialog } from './search-dialog.svelte';
@@ -107,6 +109,9 @@
 		...api.pagesservice.tree.queryOptions(),
 		enabled: searchDialog.open
 	}));
+	// The templates, read from the cache the shell keeps and never asked from here: a page of theirs is no row to
+	// ask `places` about.
+	const templates = createQuery(() => ({ ...templatesOptions(), enabled: false }));
 	const search = createQuery(() => ({
 		...api.pagesservice.search.queryOptions(searchInput(debounced, filters, new Date(stamp))),
 		// The in-page scope searches the open document in the browser: the server is not asked.
@@ -142,9 +147,17 @@
 	// Recent stands only while the bar rests: the server's window cannot filter the Recent list,
 	// and a Recent page outside the window would contradict the filter. With any control moved the
 	// empty query shows the server's listing alone, heads away.
+	// The tree's pages, with each found or Recent page the tree leaves out — a row of a database, a page under one
+	// (D-052) — and those above it, where `places` says it stands: what a row's path is read from.
+	const pathPages = $derived(
+		withPlaces(tree.data, templates.data, [
+			...(search.data?.pages ?? []).map((hit) => hit.page.id),
+			...(recent.data ?? []).map((one) => one.page.id)
+		])
+	);
 	const emptyRows = $derived(
 		empty && search.data && !filtersSet(filters)
-			? emptyQueryRows(recent.data ?? [], search.data, tree.data ?? [], m.editor_ph_title())
+			? emptyQueryRows(recent.data ?? [], search.data, pathPages, m.editor_ph_title())
 			: null
 	);
 	// The open page's own blocks holding every typed word, found in the browser (offidia's in-page
@@ -192,7 +205,7 @@
 			: emptyRows !== null
 				? emptyRows.rows
 				: search.data
-					? resultRows(search.data, tree.data ?? [], m.editor_ph_title())
+					? resultRows(search.data, pathPages, m.editor_ph_title())
 					: []
 	);
 	// How many rows, from the first, are Recent pages — and so where the *All pages* head sits.

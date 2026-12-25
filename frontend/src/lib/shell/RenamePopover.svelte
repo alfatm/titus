@@ -9,7 +9,7 @@
 
 	Every write is one `setHeader`: the page's room writes the title or the icon into the page's document
 	as one edit by the member (D-014), so a tab holding the page sees it as a peer's typing, and the tree
-	refetches. A failure says so in a toast — a title's toast names the typed title, so it is not lost, and
+	refetches; the copy `places` keeps of a page the tree leaves out (a row of a database, D-052) is the answer at once. A failure says so in a toast — a title's toast names the typed title, so it is not lost, and
 	offers *Try again* — since the popover has already closed.
 -->
 <script lang="ts">
@@ -24,6 +24,7 @@
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import type { SdkAnchor } from '#lib/ui/menu';
 	import { toast } from '#lib/ui/toast.svelte';
+	import { places } from './places.svelte';
 
 	/** The page being renamed, where the popover stands, and the title the field starts from; null: closed. */
 	let {
@@ -64,6 +65,7 @@
 	async function write(input: PageHeaderSetInput, failed: () => void): Promise<Page | null> {
 		try {
 			const page = await setHeader.mutateAsync(input);
+			places.put(page);
 			void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 			return page;
 		} catch (error) {
