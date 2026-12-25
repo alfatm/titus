@@ -511,7 +511,7 @@ pub struct PageBacklinksInput {
 /// One block as the editor stores it.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageBlockInput {
-    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, image, file or page.
+    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, image, file or page.
     #[serde(rename = "type")]
     pub r#type: String,
     /// The depth, 0 to 8.

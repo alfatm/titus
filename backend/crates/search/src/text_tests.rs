@@ -126,10 +126,10 @@ fn a_table_keeps_its_first_20000_characters() -> erris::Result<()> {
 }
 
 /// One page document as the editor's own writes make it: `blocks` entries with their `pos`, `type` and
-/// shared `html` — and the entries a reader never sees text of: a marked block, a divider's and a page's
-/// hidden `html`, a type the editor reads as a paragraph, a block with none, a blank, a control character,
-/// one over the cap, and a root entry that is no map at all. An empty-captioned `file` shows its name;
-/// captions of their own (D-026) are the next test's.
+/// shared `html` — and the entries a reader never sees text of: a marked block, a divider's, a page's and a
+/// table of contents' hidden `html`, a type the editor reads as a paragraph, a block with none, a blank, a
+/// control character, one over the cap, and a root entry that is no map at all. An empty-captioned `file` shows
+/// its name; captions of their own (D-026) are the next test's.
 fn reader_doc() -> Doc {
     let doc = Doc::new();
     // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of
@@ -155,12 +155,14 @@ fn reader_doc() -> Doc {
     page(&root, &mut txn, "b-div", "p8", Some("divider"), "hidden");
     page(&root, &mut txn, "b-page", "p9", Some("page"), "hidden");
     page(&root, &mut txn, "b-blank", "pA", Some("p"), "   ");
+    page(&root, &mut txn, "b-toc", "pB", Some("toc"), "hidden");
     root.insert(&mut txn, "junk", "not a block");
     drop(txn);
     doc
 }
 
-/// Mutation this catches: a deleted block indexed; the hidden `html` of a divider or a page indexed; an
+/// Mutation this catches: a deleted block indexed; the hidden `html` of a divider, a page or a table of contents
+/// indexed; an
 /// unknown type skipped; a control character (NUL) kept; the cap gone; a live block that shows no text left out (a
 /// link to it would read as gone).
 #[test]
@@ -178,6 +180,7 @@ fn blocks_hold_what_a_reader_sees() -> erris::Result<()> {
         BlockText { id: "b-div".to_owned(), pos: "p8".to_owned(), body: String::new() },
         BlockText { id: "b-page".to_owned(), pos: "p9".to_owned(), body: String::new() },
         BlockText { id: "b-blank".to_owned(), pos: "pA".to_owned(), body: String::new() },
+        BlockText { id: "b-toc".to_owned(), pos: "pB".to_owned(), body: String::new() },
     ];
     be::eq!(found, wanted, "the blocks a reader sees, in `(pos, id)` order")?;
     Ok(())

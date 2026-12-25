@@ -42,6 +42,12 @@ export function revealBlock(root: ParentNode, model: PageModel, undo: PageUndo, 
 	// One step for the whole opening: no empty step when nothing hid the block.
 	if (opened.length > 0) undo.structural(null, () => opened.forEach((id) => model.set(id, { open: true })));
 	flushSync();
+	return showRow(root, blockId);
+}
+
+/** Scroll block `blockId`'s row under `root` to the middle and flash it (reduced motion: only the scroll). Opens
+ * nothing and writes nothing. False when no row under `root` shows it. */
+export function showRow(root: ParentNode, blockId: string): boolean {
 	const row = root.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(blockId)}"]`);
 	if (row === null) return false;
 	row.scrollIntoView({ block: 'center' });

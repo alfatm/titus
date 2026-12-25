@@ -26,8 +26,9 @@ function rowOf(entries: MenuEntry[], label: string): MenuItemData {
 const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3'];
 
 describe('the block rows', () => {
-	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings and the table, then Color with the nineteen colour rows', () => {
-		// Mutation caught: a section missing; the rows' order changed.
+	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, the table and the table of contents, then Color with the nineteen colour rows', () => {
+		// Mutation caught: a section missing; the rows' order changed; the table of contents left out of Advanced
+		// blocks or placed before the table.
 		expect(shown(slashEntries('', () => {}, () => {}, () => {}))).toEqual([
 			'Basic blocks',
 			'Text',
@@ -47,6 +48,7 @@ describe('the block rows', () => {
 			'Toggle heading 2',
 			'Toggle heading 3',
 			'Table',
+			'Table of contents',
 			'Color',
 			'Default',
 			'Gray',
@@ -77,8 +79,9 @@ describe('the block rows', () => {
 	it('a query matches the labels, the keywords and the kinds — trimmed and lower-cased, flat, no sections', () => {
 		// Mutation caught: no trim or lower-case; the keywords or the kind left out of the haystack; the
 		// sections kept while filtering; D2's aliases missing.
-		expect(labels(slashEntries('head', () => {}, () => {}, () => {}))).toEqual(HEADINGS);
-		expect(labels(slashEntries('заголов', () => {}, () => {}, () => {}))).toEqual(HEADINGS);
+		// The table of contents lists headings, so its keywords match them too: after the headings, by its rank.
+		expect(labels(slashEntries('head', () => {}, () => {}, () => {}))).toEqual([...HEADINGS, 'Table of contents']);
+		expect(labels(slashEntries('заголов', () => {}, () => {}, () => {}))).toEqual([...HEADINGS, 'Table of contents']);
 		expect(labels(slashEntries('  LIST ', () => {}, () => {}, () => {}))).toEqual([
 			'Bulleted list',
 			'Numbered list',
@@ -248,13 +251,15 @@ describe('ranking', () => {
 	});
 
 	it('slashEntries under a query: the rows typed out first, the substring hit last', () => {
-		// Mutation caught: the fixed order kept (Divider would be third).
+		// Mutation caught: the fixed order kept (Divider would be third). The table of contents comes by its kind,
+		// `toc`, a word that starts with the query.
 		expect(labels(slashEntries('to', () => {}, () => {}, () => {}))).toEqual([
 			'To-do list',
 			'Toggle list',
 			'Toggle heading 1',
 			'Toggle heading 2',
 			'Toggle heading 3',
+			'Table of contents',
 			'Divider',
 			'Turn into'
 		]);

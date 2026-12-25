@@ -287,6 +287,28 @@ fn a_table_converts_to_the_grid_the_room_writes() -> erris::Result<()> {
     Ok(())
 }
 
+/// A table of contents reaches the room with its type alone: `blocks_of` takes a `toc` with no grid and no field,
+/// and refuses a type one letter past it.
+///
+/// Mutation this catches: `toc` left out of the editor's types — *Move to* and a block dropped on a page fail
+/// with "failed" for a page holding a table of contents; the type check loosened to a prefix.
+#[test]
+fn a_table_of_contents_converts_with_its_type_alone() -> erris::Result<()> {
+    let toc = PageBlockInput { r#type: "toc".to_owned(), table: None, ..table_block(grid_of(Vec::new(), Vec::new())) };
+    let blocks = match blocks_of(&[toc]) {
+        std::result::Result::Ok(blocks) => blocks,
+        std::result::Result::Err(refusal) => return Err(erris::report!(refusal)),
+    };
+    let block = be::some!(blocks.first(), "the table of contents")?;
+    be::eq!(block.kind.as_str(), "toc", "its type")?;
+    be::sure!(block.fields.is_empty(), "no field")?;
+    be::sure!(block.table.is_none(), "no grid")?;
+    let tocx =
+        PageBlockInput { r#type: "tocx".to_owned(), table: None, ..table_block(grid_of(Vec::new(), Vec::new())) };
+    be::sure!(blocks_of(&[tocx]).is_err(), "an unknown type is refused")?;
+    Ok(())
+}
+
 /// `blocks_of` refuses a table the editor could not hold, each limit beside its edge admitted: 1001 rows
 /// refused and 1000 kept; a column 1200.5 px wide refused and 1200 kept; 59.5 px refused and 60 kept; a column
 /// colour and a row colour the editor does not know refused.

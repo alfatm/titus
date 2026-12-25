@@ -13,7 +13,7 @@ describe('the page as Markdown', () => {
 		// two list items parted by a blank line; a non-exportable `blob:` image or `data:` file still
 		// emitting a line; the unknown sub-page named by its raw id; `1. ` written as the block's own
 		// number; the checked and unchecked to-do boxes traded; the iconless callout's default missing;
-		// the code fence without its language.
+		// the code fence without its language; the table of contents not nested by its headings' levels.
 		const blocks: BlockView[] = [
 			{ id: 'h1', type: 'h1', pos: 'a', indent: 0, html: 'Heading <b>one</b>' },
 			{ id: 'h2', type: 'h2', pos: 'b', indent: 0, html: 'Heading two' },
@@ -36,7 +36,8 @@ describe('the page as Markdown', () => {
 			{ id: 'fl2', type: 'file', pos: 's', indent: 0, src: 'data:x', name: 'dropped' },
 			{ id: 'pg1', type: 'page', pos: 't', indent: 0, page: 'sub-1' },
 			{ id: 'pg2', type: 'page', pos: 'u', indent: 0, page: 'gone' },
-			{ id: 'p2', type: 'p', pos: 'v', indent: 2, html: 'deep' }
+			{ id: 'p2', type: 'p', pos: 'v', indent: 2, html: 'deep' },
+			{ id: 'tc', type: 'toc', pos: 'w', indent: 0 }
 		];
 		const titleOf = (id: string): string | null => (id === 'sub-1' ? 'Child page' : null);
 
@@ -76,12 +77,28 @@ describe('the page as Markdown', () => {
 			'',
 			'[Untitled](/p/gone)',
 			'',
-			'    deep'
+			'    deep',
+			'',
+			'- Heading one',
+			'  - Heading two',
+			'    - Heading three'
 		].join('\n');
 		expect(pageToMarkdown('Plan', blocks, 'Untitled', titleOf)).toBe('# Plan\n\n' + body + '\n');
 
 		// An empty page: the title's placeholder, and nothing between the head and the final newline.
 		expect(pageToMarkdown('', [], 'Untitled', () => null)).toBe('# Untitled\n\n\n');
+	});
+
+	it('a table of contents lists the headings of the blocks exported, and none leaves no line', () => {
+		// Catches: the toc reading the whole page instead of the exported blocks (a copy of a selection would list
+		// headings it does not hold); an empty list line or a stray blank line for a toc with no heading; the
+		// heading's text written unescaped (`*` would turn into emphasis).
+		const toc: BlockView = { id: 'tc', type: 'toc', pos: 'b', indent: 0 };
+		const selection: BlockView[] = [{ id: 'h', type: 'h2', pos: 'a', indent: 0, html: 'Only 2*3' }, toc];
+		expect(blocksToMarkdown(selection, 'Untitled', () => null)).toBe('## Only 2\\*3\n\n- Only 2\\*3');
+		expect(pageToMarkdown('T', [toc], 'Untitled', () => null)).toBe('# T\n\n\n');
+		const alone: BlockView[] = [{ id: 'p', type: 'p', pos: 'a', indent: 0, html: 'x' }, toc];
+		expect(blocksToMarkdown(alone, 'Untitled', () => null)).toBe('x');
 	});
 
 	it("turns inline HTML by offidia's rules", () => {

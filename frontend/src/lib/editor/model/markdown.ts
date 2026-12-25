@@ -4,6 +4,7 @@
 // `mdLineEsc` that follows is what keeps a line's start from reading as a heading, a list or a fence.
 // A table is a GFM pipe table (D-031), as offidia's `md` writes it: no header column, colours or widths.
 
+import { tocEntries } from '../toc';
 import type { BlockView, TableView } from './schema';
 
 /** What the page's links read: a sub-page block's title by page id, null when unknown. */
@@ -81,6 +82,14 @@ export function tableMarkdown(table: TableView): string | null {
 	return [head, line(table.cols.map(() => '---')), ...body].join('\n');
 }
 
+/** A table of contents as offidia's `md` writes it: the headings of `blocks` (the blocks exported, so a copy of a
+ * selection lists that selection's headings) as a nested list; null when there is none. */
+function tocMarkdown(blocks: readonly BlockView[]): string | null {
+	const entries = tocEntries(blocks);
+	if (entries.length === 0) return null;
+	return entries.map((one) => '  '.repeat(one.depth) + '- ' + mdLineEsc(mdEsc(one.text), true)).join('\n');
+}
+
 /** The block lines of offidia's `blocksToMarkdown`, for Titus's types. Exported for the clipboard
  * (`block-clipboard.ts`), which writes a selection's blocks as Markdown beside its own JSON. */
 export function blocksToMarkdown(blocks: readonly BlockView[], untitled: string, titleOf: PageTitleOf): string {
@@ -142,6 +151,9 @@ export function blocksToMarkdown(blocks: readonly BlockView[], untitled: string,
 			}
 			case 'table':
 				line = b.table === undefined ? null : tableMarkdown(b.table);
+				break;
+			case 'toc':
+				line = tocMarkdown(blocks);
 				break;
 			default:
 				line = pad + mdLineEsc(t); // `p`

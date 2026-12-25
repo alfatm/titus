@@ -24,6 +24,13 @@ describe('blockText', () => {
 		expect(blockText({ id: 'i', type: 'image', pos: '', indent: 0 })).toBe('');
 		expect(blockText({ id: 'g', type: 'page', pos: '', indent: 0 })).toBe('');
 	});
+
+	it('a table of contents is not searched', () => {
+		// Mutation caught: the hidden text a paragraph turned into a toc keeps searched, a hit on nothing shown.
+		const toc: BlockView = { id: 't', type: 'toc', pos: '', indent: 0, html: 'hidden words' };
+		expect(blockText(toc)).toBe('');
+		expect(inPageHits([toc], 'hidden')).toEqual([]);
+	});
 });
 
 describe('fold', () => {

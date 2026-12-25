@@ -339,10 +339,10 @@ impl PagesServiceService for Pages {
     }
 }
 
-/// The editor's sixteen block types.
-const BLOCK_TYPES: [&str; 16] = [
+/// The editor's block types.
+const BLOCK_TYPES: [&str; 17] = [
     "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "table",
-    "image", "file", "page",
+    "image", "file", "page", "toc",
 ];
 
 /// The editor's colour names, each with its background twin.

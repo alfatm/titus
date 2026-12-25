@@ -384,3 +384,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/block-jump.svelte.ts:30: one jump at a time: a search hit or a block link chosen before the page an Inbox entry opens has shown takes the jump's place, and the entry stays unread; the same holds for the 30 s the page has to show.
 - frontend/src/lib/collab/LivePageView.svelte:392: an entry about a page's text opened while that very page is open reveals its block twice, once for the Inbox's ask and once for the hash's, which comes after the first was taken.
 - frontend/src/lib/shell/InboxButton.svelte:87: a narrow sidebar closing at a row's press, a middle-button press, and the two-line excerpt have no browser test.
+- frontend/src/lib/search/in-page.ts:19: the in-page search skips an image's caption and a file's caption, which the server's index searches (`search/src/text.rs` `TEXT_TYPES`) — the two scopes disagree.
+- frontend/src/lib/editor/TocBlock.svelte:65: a toc with no heading reads "Add a heading, and it shows here." in a read-only page too (the trash, a version), where nobody can add one.
+- frontend/src/lib/editor/toc.browser.test.ts: a Ctrl / middle click on an entry left to the browser, Enter on a focused entry, the block's colour worn by its entries and the printed list have no browser test.

@@ -7,6 +7,7 @@
 // (D-031) is a `<table>` with `<th>` for its header cells and the colour a cell shows as `data-color`; its widths
 // are not written.
 
+import { tocEntries } from '../toc';
 import { filterMarks } from './comment-marks';
 import type { PageTitleOf } from './markdown';
 import type { BlockView, TableView } from './schema';
@@ -48,6 +49,14 @@ export function tableHtml(table: TableView): string {
 		out += '</tr>';
 	});
 	return out + '</tbody></table>';
+}
+
+/** A table of contents as offidia writes it: one `<p>` per heading of `blocks`, four `&nbsp;` in per level below the
+ * first, the text escaped; `''` when there is none. */
+function tocHtml(blocks: readonly BlockView[]): string {
+	return tocEntries(blocks)
+		.map((one) => `<p>${'&nbsp;'.repeat((one.level - 1) * 4)}${escHtml(one.text)}</p>`)
+		.join('');
 }
 
 /** The blocks as HTML: each block one element — the list kinds as `<li>` with one `<ul>`/`<ol>` per
@@ -108,6 +117,9 @@ export function blocksToHtml(blocks: readonly BlockView[], untitled: string, tit
 			}
 			case 'table':
 				out += b.table === undefined ? '' : tableHtml(b.table);
+				break;
+			case 'toc':
+				out += tocHtml(blocks);
 				break;
 			default:
 				out += `<p>${html}</p>`;
