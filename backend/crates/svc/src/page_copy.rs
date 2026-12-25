@@ -32,6 +32,7 @@ pub(crate) struct CopyLimits {
 
 /// The limits D-030 names: 200 pages, 64 MiB.
 pub(crate) const COPY_LIMITS: CopyLimits = CopyLimits { pages: COPY_MAX_PAGES, bytes: COPY_MAX_BYTES };
+
 /// How one copy is made: where its top copy stands, what it is titled, and whether it keeps the lock.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CopyAs<'a> {

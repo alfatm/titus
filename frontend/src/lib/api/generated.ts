@@ -1537,7 +1537,7 @@ export type CommentsServiceOperations = globalThis.ReturnType<typeof createComme
  */
 export function createFavoritesServiceOperations(client: RpcClient) {
   return {
-    /** The caller's favourite pages, in the caller's order. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored. */
+    /** The caller's favourite pages, in the caller's order. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored; a template, or a page under one, is left out while it is one. */
     list: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
       client.call<Page[]>('/v1/api/pages/favorites', {}, options),
     /** Mark the page as one of the caller's favourites (`favorite: true`), at the end of the list, or unmark it (`false`). Marking a favourite again, or unmarking a page that is none, changes nothing. A page in the trash cannot be marked, but can be unmarked. Answers the caller's list after the change, as `list` answers it. */
@@ -1586,7 +1586,7 @@ export type HistoryServiceOperations = globalThis.ReturnType<typeof createHistor
  */
 export function createInboxServiceOperations(client: RpcClient) {
   return {
-    /** The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted. */
+    /** The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, or in a template or under one, is neither shown nor counted. */
     list: (options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/inbox', {}, options),
     /** Read every entry of the caller's about the text of the block: the name in it and its reminders alike. A block they have no entry of changes nothing. */
@@ -1601,7 +1601,7 @@ export function createInboxServiceOperations(client: RpcClient) {
     /** Tell a member that the caller named them in the text of a block of a page. Called when a member is picked from the page's `@` list, and by nothing else: a name brought by an undo, a restore, a copy, a move or a paste tells nobody. The latest pick wins: an entry already standing for that member and block is unread again, by the caller, at this moment. Naming oneself tells nobody. The block need not be stored yet: the entry is shown while the page's text, as the search index last read it, holds the member's name in that block, a few seconds after the typing pauses. A page that is gone, or a member who does not exist: `not_found`; a page in the trash: `page_trashed`; a `blockId` no block can have: `comment_invalid`. */
     tell: (input: InboxTellInput, options?: RpcCallOptions): globalThis.Promise<InboxTold> =>
       client.call<InboxTold>('/v1/api/pages/block/mention/create', input, options),
-    /** The caller's next twenty reminders whose moment is still to come, on pages outside the trash, the soonest first. */
+    /** The caller's next twenty reminders whose moment is still to come, on pages outside the trash and outside templates, the soonest first. */
     upcoming: (options?: RpcCallOptions): globalThis.Promise<InboxReminder[]> =>
       client.call<InboxReminder[]>('/v1/api/pages/inbox/upcoming', {}, options),
   }
@@ -1731,7 +1731,7 @@ export type PagesServiceOperations = globalThis.ReturnType<typeof createPagesSer
  */
 export function createRecentServiceOperations(client: RpcClient) {
   return {
-    /** The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored. */
+    /** The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored; a template, or a page under one, is left out while it is one. */
     list: (input: RecentListInput, options?: RpcCallOptions): globalThis.Promise<RecentPage[]> =>
       client.call<RecentPage[]>('/v1/api/pages/recent', input, options),
   }
@@ -1755,7 +1755,7 @@ export type SessionServiceOperations = globalThis.ReturnType<typeof createSessio
 
 /**
  * The tasks of the workspace (D-046): the to-dos of every page, read from the search index, and ticked as an edit of
- * their page. A task is a to-do block with some text on a page outside the trash; its day is the first date in its text,
+ * their page. A task is a to-do block with some text on a page outside the trash and outside templates; its day is the first date in its text,
  * and it is the task of the members its text names. Nothing is stored beside the pages.
  */
 export function createTasksServiceOperations(client: RpcClient) {

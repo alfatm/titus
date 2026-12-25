@@ -3,7 +3,7 @@ Each member's Recent pages (D-015): the pages they opened, the latest first, the
 counts as opened when the member's editor connects to it; nothing here writes.
 """
 type RecentService @service @version(n: 1) @auth(require: session) {
-    "The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored."
+    "The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored; a template, or a page under one, is left out while it is one."
     list(input: RecentListInput!): [RecentPage!]!
         @query
         @rpc(path: "/api/pages/recent")
