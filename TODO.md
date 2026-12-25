@@ -120,3 +120,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/page-menu.svelte.ts (`reopenPageMenu`): the menu stands again after a look pick with the focus on its first row; a keyboard user loses the row they picked.
 - frontend/src/lib/history/HistoryPanel.svelte: a lock arriving while the restore confirmation is open only refuses at its confirm (with the toast); the open dialog does not close.
 - frontend/src/lib/shell/PageTree.svelte: offidia's tree *Delete* asks first on a locked page; Titus trashes a locked page without asking.
+- frontend/src/lib/editor/model/markdown.ts:1: a table cell's `|` is written `\|`, which a reader of the pipe table undoes before the TeX: an equation holding `|` in a cell round-trips as the same TeX only by that luck; nothing pins it.
+- frontend/src/lib/editor/caret.ts:60: `setCaret` and `pointAt` can put the caret inside an equation's (or a person's) light text at its edges; typing there writes into the chip. Only the equation popover's own caret placement steps around it.
+- frontend/src/lib/editor/model/sanitize.ts:1: a person's id on the same span as an equation is dropped (the equation wins); no source writes both, but a peer could.
+- frontend/src/lib/editor/PageEditor.svelte:1198: a copy the browser writes itself (no mark, no equation in a part it sees) of a selection spanning an equation in a way `markedEditable`/`markedAcross` miss writes the drawing's text, not the TeX.
+- frontend/src/lib/editor/TexPopover.svelte:1: a press outside saves but leaves the focus where the press put it; the caret does not return after the equation (Enter, Escape and Done return it).
+- frontend/src/lib/export/archive.svelte.ts:547: a failed load of the library writes each equation's source; no test pins the failed load (the library cannot be made to fail in the test projects without a module mock).

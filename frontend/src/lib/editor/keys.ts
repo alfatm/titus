@@ -19,6 +19,7 @@ import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { toast } from '#lib/ui/toast.svelte';
 import { arrowHorizontal, arrowVertical, caretRect } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
+import { openChip, selectedChip, texCommand } from './math-chip';
 import { afterSubtree, planDuplicate, planMove, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import { isCommandKey, openBlockCommand } from './block-command';
@@ -239,6 +240,13 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 				toggleInline(ctx, 'code');
 				return true;
 			}
+			// offidia's edit-keys.js:75 — Ctrl/Cmd+Shift+E: the selected words become an equation, or its editor opens
+			// (D-040).
+			if (k === 'e' && event.shiftKey) {
+				event.preventDefault();
+				texCommand(ctx);
+				return true;
+			}
 			if (event.shiftKey && (k === 's' || k === 'x')) {
 				event.preventDefault();
 				toggleInline(ctx, 's');
@@ -299,6 +307,13 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 			event.preventDefault();
 			return true;
 		}
+	}
+	// Enter over a selected equation opens its editor (D-040), splitting nothing.
+	const chip = event.key === 'Enter' && !event.shiftKey ? selectedChip(ctx.el) : null;
+	if (chip !== null) {
+		event.preventDefault();
+		openChip(ctx, chip);
+		return true;
 	}
 	switch (event.key) {
 		case 'Enter':

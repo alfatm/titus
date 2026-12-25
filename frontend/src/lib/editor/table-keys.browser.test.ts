@@ -196,6 +196,32 @@ describe('the keys of a table cell', () => {
 		expect(selected).toEqual([t]);
 	});
 
+	it('Ctrl+Shift+E over a cell\'s words makes them an equation of the cell, and Enter on it opens its editor', async () => {
+		// Mutation caught: the chord unhandled in a cell (falling to the page or the browser); the equation written
+		// into the block's own text instead of the cell's; Enter on a selected equation moving to the cell below.
+		const { ed, user, ids } = await page([tableBlock(data([['ab', 'c'], ['d', 'e']]))]);
+		const [t] = ids;
+		const el = cellEl(ed.container, keyAt(ed.model, t, 0, 0));
+		await focusAt(user, el, 0);
+		await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+		await user.keyboard('{Control>}{Shift>}e{/Shift}{/Control}');
+		await vi.waitFor(() => expect(grid(ed.model, t).rows[0].cells[0].html).toBe('<span data-tex="">ab</span>'));
+		const field = (): HTMLTextAreaElement | null => document.querySelector('[data-texpop] textarea');
+		expect(field()?.value).toBe('ab');
+		await user.keyboard('{Escape}');
+		await vi.waitFor(() => expect(field()).toBeNull());
+		const live = cellEl(ed.container, keyAt(ed.model, t, 0, 0));
+		const chip = live.querySelector('span[data-tex]') as HTMLElement;
+		const range = document.createRange();
+		range.selectNode(chip);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(range);
+		await user.keyboard('{Enter}');
+		await vi.waitFor(() => expect(field()?.value).toBe('ab'));
+		await user.keyboard('{Escape}');
+		expect(grid(ed.model, t).rows[1].cells[0].html).toBe('d');
+	});
+
 	it('Ctrl+D in a cell changes nothing', async () => {
 		// Mutation caught: the chord falling through to a block-level duplicate.
 		const { ed, user, ids } = await page([para('top'), tableBlock(data([['ab', 'b'], ['c', 'd']]))]);

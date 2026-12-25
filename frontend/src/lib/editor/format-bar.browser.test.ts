@@ -188,6 +188,23 @@ describe('the format bar', () => {
 		expect(shape(ed.model)).toEqual([['p', 'abcd', 0]]);
 	});
 
+	it('√x stands right after Code and turns the selection into an equation of its text, its editor open, as one undo step', async () => {
+		// Mutation caught: the button missing or out of its place after Code; the selection's text not taken as the
+		// TeX; the editor not opened on it; the change recorded with no step of its own (one undo taking more back).
+		const { ed, user, a } = await selectBc();
+		expect(btn('code').nextElementSibling?.getAttribute('data-fmt')).toBe('equation');
+		expect(btn('equation').getAttribute('title')).toContain(m.format_equation({ key: '' }).replace(/\(.*\)/, '').trim());
+		await user.click(btn('equation'));
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('a<span data-tex="">bc</span>d'));
+		const field = document.querySelector<HTMLTextAreaElement>('[data-texpop] textarea');
+		expect(field?.value).toBe('bc');
+		await user.keyboard('{Escape}');
+		await vi.waitFor(() => expect(document.querySelector('[data-texpop]')).toBeNull());
+		ed.undo.undo();
+		await tick();
+		expect(shape(ed.model)).toEqual([['p', 'abcd', 0]]);
+	});
+
 	it('Colour → Red wraps the selection, Default unwraps it, and a recolour never nests a span in another', async () => {
 		// Mutation caught: `liftOut` dropped (the blue span nested inside the red one), the default
 		// left the spans standing, or the colour never reached the model's html.

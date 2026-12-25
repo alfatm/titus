@@ -4,9 +4,11 @@
 // from its HTML step on (edit-paste.js:151-160). Titus's own blocks and files are read before this, by the callers
 // (`block-clipboard.ts`, `media/paste.ts`). What Titus's model has no place for lands as plain blocks, its text kept: a
 // table past the limits (each row one paragraph of tab-joined cells), a column list (its columns' blocks one after
-// another), a code block's caption (a paragraph below it). A formula lands as its source text (`formulasAsText`).
+// another), a code block's caption (a paragraph below it). A formula lands as an equation holding its TeX (D-040,
+// `formulasAsEquations`); a displayed one as a paragraph holding one, until block equations come.
 
 import { CODE_LANGS } from './code-lang';
+import { texOf, texSpanHtml } from './math-chip';
 import { filterBlock, serverId } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
 import { htmlToText, safeHref, sanitizeInline, textToHtml } from './model/sanitize';
@@ -228,12 +230,14 @@ function mathPart(el: Element): string {
 }
 
 /**
- * Every `<math>` and `<svg>` of `doc` turned into text before the walk. A formula is its `mathSource`, once: KaTeX,
- * MathJax and Wikipedia draw it a second time beside a hidden MathML, and that drawn copy (an `aria-hidden` sibling of
- * the `<math>`, or of the wrapper that holds nothing else) goes. A picture keeps its `<title>` or `aria-label` as its
- * text, unless it stands in a link or a button that has text of its own; else it goes, as do both elements' subtrees.
+ * Every `<math>` and `<svg>` of `doc` turned before the walk. A formula is an equation of its `mathSource`
+ * (`<span data-tex="">`, D-040), once: KaTeX, MathJax and Wikipedia draw it a second time beside a hidden MathML, and
+ * that drawn copy (an `aria-hidden` sibling of the `<math>`, or of the wrapper that holds nothing else) goes; a
+ * displayed one (`display="block"`) is a paragraph of its own holding the equation; one with no source goes. A picture
+ * keeps its `<title>` or `aria-label` as its text, unless it stands in a link or a button that has text of its own;
+ * else it goes, as do both elements' subtrees.
  */
-function formulasAsText(doc: Document): void {
+function formulasAsEquations(doc: Document): void {
 	for (const m of Array.from(doc.querySelectorAll('math'))) {
 		const wrapper = m.parentElement;
 		const alone = wrapper !== null && wrapper.textContent?.trim() === m.textContent?.trim();
@@ -243,7 +247,23 @@ function formulasAsText(doc: Document): void {
 			}
 		}
 	}
-	for (const m of Array.from(doc.querySelectorAll('math'))) m.replaceWith(mathSource(m));
+	for (const m of Array.from(doc.querySelectorAll('math'))) {
+		const source = mathSource(m);
+		if (source === '') {
+			m.remove();
+			continue;
+		}
+		const span = doc.createElement('span');
+		span.setAttribute('data-tex', '');
+		span.textContent = source;
+		if (m.getAttribute('display') !== 'block') {
+			m.replaceWith(span);
+			continue;
+		}
+		const p = doc.createElement('p');
+		p.append(span);
+		m.replaceWith(p);
+	}
 	for (const svg of Array.from(doc.querySelectorAll('svg'))) {
 		if (!svg.isConnected) continue; // inside an `<svg>` already replaced
 		const title = Array.from(svg.children).find((x) => x.localName === 'title')?.textContent ?? '';
@@ -256,8 +276,8 @@ function formulasAsText(doc: Document): void {
 
 /**
  * Inline nodes → HTML of allowed marks only (offidia's `inlineHtmlOf`, import-html-blocks.js:53-84,
- * without math spans and date chips): Notion's inline-code container is a code span of its text, its painted ground
- * no colour; sites that style with attributes
+ * without date chips): an equation (`span[data-tex]`, Titus's or offidia's form) is its TeX's equation; Notion's
+ * inline-code container is a code span of its text, its painted ground no colour; sites that style with attributes
  * rather than tags (Google Docs) are read from the `style` — and a `font-weight: normal` on a `<b>`
  * (Google Docs' outer shell) un-bold it. Every link goes through `safeHref`; a refused one leaves text. A
  * comment's mark (D-035) is written back around its content, outside the other marks, its `style` unread; a person's
@@ -286,6 +306,12 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 			// an image inside text is an emoji: only its short alt stands, as text (offidia :64)
 			const alt = (el.getAttribute('alt') ?? '').trim();
 			if (alt !== '' && [...alt].length <= 2) s += textToHtml(alt);
+			continue;
+		}
+		// an equation: its TeX, offidia's attribute or the span's text, and nothing the browser drew around it
+		if (tag === 'SPAN' && el.hasAttribute('data-tex')) {
+			const tex = (el.getAttribute('data-tex') ?? '').trim() || texOf(el).trim();
+			if (tex !== '') s += texSpanHtml(tex);
 			continue;
 		}
 		// a person's chip: the browser writes its drawn ground and look into a copy, none of which is the text's
@@ -367,12 +393,12 @@ function liftColor(inner: string): { html: string; color?: string } {
  * block carries onto the nearest of Titus's colours. A table is one table block (one past the limits lands one
  * row per paragraph, cells joined by a tab), its caption a paragraph above it. A figure's caption is its one
  * picture's, or a paragraph below several; a `.callout` box is a callout with its icon and children; offidia's
- * `.kids` box right after a block holds that block's children. A formula or a picture drawn in the page is
- * text (`formulasAsText`).
+ * `.kids` box right after a block holds that block's children. A formula is an equation, a picture drawn in the page
+ * its text (`formulasAsEquations`).
  */
 export function htmlToBlocks(html: string): NewBlock[] {
 	const doc = new DOMParser().parseFromString(html, 'text/html');
-	formulasAsText(doc);
+	formulasAsEquations(doc);
 	const out: NewBlock[] = [];
 	let buf: Node[] = []; // inline nodes not yet a paragraph
 

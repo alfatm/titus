@@ -1518,3 +1518,53 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/LivePageView.browser.test.ts › the ⋯ opens with the page’s look: a pick writes it, the page shows it, and the menu stands again with its tick: close the menu after a pick; tick the wrong tile; write the pick to no field.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a lock from a peer while someone types: the text kept, the editor drawn locked, the ⋯ down to Lock page: redraw the editor without taking the typed text; keep the look rows on a locked page.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › the badge stands while the page is locked; its click unlocks and offers to lock again, until clicked: drop the badge on unlock; let *Lock again* outlive the page; unlock without a click.
+- frontend/src/lib/editor/math-chip.browser.test.ts › shows MathML in its shadow root, its light text and the stored form staying the TeX: write the MathML into the span's own content; drop `contenteditable="false"`; pass `annotate: false` to Temml.
+- frontend/src/lib/editor/math-chip.browser.test.ts › shows a formula that does not parse as its source in the danger colour, the reason as its title: set `throwOnError: false`; drop the `title` on `.bad`; make `.bad` take `--muted`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › is drawn in a page that cannot change, with no editor and no unit: skip `decorateMath` when not editing; set `contenteditable` whatever `edit` says.
+- frontend/src/lib/editor/math-chip.browser.test.ts › turns the TeX between into an equation as the second $$ lands, one undo step, the caret after it: fire `inlineTex` on the first `$$`; keep the `$$` in the text; join the conversion to the typed step.
+- frontend/src/lib/editor/math-chip.browser.test.ts › leaves an empty $$ $$ as text, and keeps -> itself inside an open $$: drop the non-blank character from `inlineTex`'s pattern; drop the open-`$$` guard in `autoReplace`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › is plain text in a code block: drop the `code` guard from `inlineTex`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › Ctrl+Shift+E turns the selected words into an equation and opens it; Enter keeps it, the caret after: drop the Ctrl+Shift+E branch in `keys.ts`; skip `openChip` after the conversion; skip `caretAfterNth` on save.
+- frontend/src/lib/editor/math-chip.browser.test.ts › Ctrl+Shift+E with no selection opens it empty: nothing is written until something is typed and saved: write an empty span in `openFresh`; insert the fresh equation at the end instead of at `at`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › opens on a click; Shift+Enter is a new line, Enter saves, Escape puts it back, empty removes it: drop the click branch in `onPageClick`; save on Shift+Enter; save on Escape; keep an empty span on an empty save.
+- frontend/src/lib/editor/math-chip.browser.test.ts › saves on a press outside it: make the window `pointerdown` cancel instead of save.
+- frontend/src/lib/editor/math-chip.browser.test.ts › Enter over a selected equation opens it, splitting nothing: drop the `selectedChip` branch in `keys.ts`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › keeps what was typed when a peer deletes the equation meanwhile, and puts it back at the end of the text: close the popover on `lost`; save at the old offset instead of the end.
+- frontend/src/lib/editor/math-chip.browser.test.ts › follows a peer’s typing before the equation and saves into the same equation: drop the `mapIndex` in `follow`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › stays open, saying so, when the block it stood in is gone: close the popover on `gone`; let Enter close it while gone.
+- frontend/src/lib/editor/math-chip.browser.test.ts › End then a letter: as beside a person's chip: drop the U+200B before the MathML in `drawMath`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › <each other key case>: as beside a person's chip: drop `contenteditable="false"` from `decorateMath`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › a double click beside it selects the word beside it, not the TeX: drop `contenteditable="false"` from `decorateMath`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › a copy writes the stored span into the HTML and the TeX into the text, and a paste gives the equation back: drop `span[data-tex]` from `OWN` in `mark-clip.ts`; write `sel.toString()` as the plain text; flatten `span[data-tex]` in `inlineHtmlOf`.
+- frontend/src/lib/editor/math-chip.browser.test.ts › a cut takes the equation whole, as one undo step: return `range` unchanged from `wholeChips`.
+- frontend/src/lib/editor/tex.test.ts › answers a reason before the load, and MathML carrying its source after it: draw without checking `temml`; skip telling `waiting`; drop `annotate`; ignore `display`.
+- frontend/src/lib/editor/tex.test.ts › a formula that does not parse comes back as its reason, and one past the bounds is refused: set `throwOnError: false`; drop the `MAX_SOURCE` check; drop `maxExpand`.
+- frontend/src/lib/editor/tex.test.ts › a peer's link, class or style draws nothing of the kind: set `trust: true`.
+- frontend/src/lib/editor/tex.test.ts › the same source is drawn once: key the cache without the display mode; drop the cache.
+- frontend/src/lib/editor/model/sanitize.svelte.test.ts › the equation is kept as its TeX in text, nothing else on it and nothing inside it: keep the nested tags in the tex span; turn `<br>` into a space; keep an empty `data-tex` span.
+- frontend/src/lib/editor/model/sanitize.svelte.test.ts › offidia's `data-tex="X"` becomes an equation whose text is X, its drawn content dropped: read the span's text before its attribute.
+- frontend/src/lib/editor/model/sanitize.svelte.test.ts › a mark and a colour stand outside the equation, and a person on its span goes: push `data-tex` outside the colour layer; keep `data-person` beside `data-tex`.
+- frontend/src/lib/editor/model/sanitize.svelte.test.ts › the plain text of an equation is its TeX: drop the equation's text in `htmlToText`.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › an equation exports as `$TeX$`, its line breaks spaces, and as `$$TeX$$` where `$…$` would not read back: write the span's tag; keep the newline in `texMarkdown`; always write `$…$`.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › a `$` of the text takes a backslash only where a reader would pair it into a formula: escape every `$`; skip `settleDollars`.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › a paragraph starting with an open `$$` is guarded; one closing its own `$$` is not: drop `\$\$` from `mdLineEsc`; drop its lookahead.
+- frontend/src/lib/editor/paste-markdown.svelte.test.ts › reads `$…$` and `$$…$$` within a line as equations by pandoc's rule, and a price as text: drop `(?!\d)` or the blank guards from `MATH_RUN`; run `MATH_RUN` before the code spans.
+- frontend/src/lib/editor/paste-markdown.svelte.test.ts › a displayed formula over lines is one paragraph holding one equation, its line breaks kept: drop `displayMath` from `blockAt`; accept an unclosed `$$`.
+- frontend/src/lib/editor/paste-markdown.svelte.test.ts › an equation and a text `$` come back from the exporter as they went: skip `settleDollars`; let `mdEsc` escape the TeX.
+- frontend/src/lib/editor/paste-html.browser.test.ts › a displayed formula inside a sentence stands as its own paragraph between the two halves: ignore `display="block"` in `formulasAsEquations`.
+- frontend/src/lib/editor/paste-html.browser.test.ts › a formula with no source at all leaves nothing, no empty equation: drop the empty-source `m.remove()`.
+- frontend/src/lib/editor/paste-html.browser.test.ts › Titus's own equation comes back as it went, and offidia's `data-tex="…"` as an equation of that TeX: drop the `span[data-tex]` branch of `inlineHtmlOf`; read `texOf` before the attribute.
+- frontend/src/lib/editor/model/html.svelte.test.ts › an equation exports as its MathML, its source where the TeX does not parse, and stays stored in the clipboard: skip the equation pass in `exported`; write the error markup instead of `.tex-source`; run the pass without links.
+- frontend/src/lib/export/archive.svelte.test.ts › an HTML export waits for the formulas to load and writes their MathML: drop the `await loadTex()`; check only blocks' html in `holdsTex`.
+- frontend/src/lib/editor/text-marks.svelte.test.ts › a changed equation is one unit: the old one struck whole, the new one marked whole: walk into `span[data-tex]` in `markText`; write a struck equation as text.
+- frontend/src/lib/editor/text-marks.svelte.test.ts › an equation that stayed is left as it is, the text around it marked as before: count an equation by its TeX's length in `markText`.
+- frontend/src/lib/editor/text-marks.svelte.test.ts › an equation's text is its TeX between two markers, which the text itself is stripped of: drop the marker strip in `unitText`.
+- frontend/src/lib/history/compare.svelte.test.ts › a changed cell's base text keeps its equation as one unit: use `htmlToText` for cells instead of `unitText`.
+- frontend/src/lib/editor/mark-clip.browser.test.ts › a copy touching an equation is the editor's, and takes the equation whole or not at all: drop `span[data-tex]` from `OWN`; return `range` from `wholeChips`.
+- frontend/src/lib/editor/mark-clip.browser.test.ts › writes the stored span, nothing of how the editor draws it: skip `sanitizeInline` in `rangeHtml`.
+- frontend/src/lib/editor/comment-range.browser.test.ts › an equation is a chip: a comment takes it whole, by its TeX: drop `span[data-tex]` from `CHIP`.
+- frontend/src/lib/editor/format-bar.browser.test.ts › √x stands right after Code and turns the selection into an equation of its text, its editor open, as one undo step: move the button; skip `openChip` in `texCommand`.
+- frontend/src/lib/editor/slash.browser.test.ts › *Inline equation* cuts the `/query` and opens an empty equation editor at the caret; nothing is written until something is typed: leave the query in `applySlash`; write an empty span in `openFresh`.
+- frontend/src/lib/editor/slash.svelte.test.ts › the inline equation is found by its words in either language: drop `EQUATION_ITEM`'s keywords.
+- frontend/src/lib/editor/table-keys.browser.test.ts › Ctrl+Shift+E over a cell's words makes them an equation of the cell, and Enter on it opens its editor: drop the Ctrl+Shift+E and `selectedChip` branches in `table-keys.ts`.
+- frontend/src/lib/shell/ShortcutHelp.browser.test.ts › lists the equation key and the `$$…$$` typed: drop either equation row from `shortcuts.ts`.

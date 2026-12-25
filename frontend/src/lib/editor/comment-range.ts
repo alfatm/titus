@@ -26,16 +26,17 @@ type Unit = { ch: string; node: Text; at: number } | { chip: Element; key: strin
 /** What counts nothing: a line break, or the zero-width space the editor strips. */
 const NOTHING = /[\r\n\u200b]/g;
 
-/** Where a chip stands: a page or block mention, or a person's chip. */
-const CHIP = 'a[data-page], span[data-person]';
+/** Where a chip stands: a page or block mention, a person's chip, or an equation (D-040). */
+const CHIP = 'a[data-page], span[data-person], span[data-tex]';
 
-/** A chip: a page or block mention, or a person's chip, one unit whatever it shows. */
+/** A chip: a page or block mention, a person's chip or an equation, one unit whatever it shows. */
 function isChip(node: Node): node is Element {
 	return node instanceof Element && node.matches(CHIP);
 }
 
-/** What tells two chips apart: the page and the block they name, or the member; a page and a person never alike. */
+/** What tells two chips apart: the page and the block they name, the member, or the TeX; no two kinds ever alike. */
 function chipKey(chip: Element): string {
+	if (chip.hasAttribute('data-tex')) return `tex\u0000${chip.textContent ?? ''}`;
 	if (chip.tagName === 'SPAN') return `person\u0000${chip.getAttribute('data-person') ?? ''}`;
 	return `page\u0000${chip.getAttribute('data-page') ?? ''}\u0000${chip.getAttribute('data-block') ?? ''}`;
 }

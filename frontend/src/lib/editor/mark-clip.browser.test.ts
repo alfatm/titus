@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { markedEditable, markedPaste, rangeHtml } from './mark-clip';
+import { markedEditable, markedPaste, rangeHtml, wholeChips } from './mark-clip';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const V = '22222222-2222-4222-8222-222222222222';
@@ -83,3 +83,34 @@ describe('commented words on the clipboard', () => {
 		expect(markedPaste(html, (t) => t === U)).toBe(`${mk('<b>x</b>y')}z`);
 	});
 });
+
+describe('an equation on the clipboard (D-040)', () => {
+	const eq = (tex: string): string => `<span data-tex="">${tex}</span>`;
+
+	it('a copy touching an equation is the editor\'s, and takes the equation whole or not at all', () => {
+		// Mutations caught: a copy over an equation left to the browser (its drawn look written, not the stored span);
+		// a range ending inside the equation's TeX not grown to take it whole (half a TeX on the clipboard); a range
+		// beside it grown.
+		const el = editable(`ab ${eq('xyz')} cd`);
+		el.querySelector('span[data-tex]')?.setAttribute('contenteditable', 'false');
+		expect(markedEditable(chars(el, 0, 8))).toBe(el);
+		expect(markedEditable(chars(el, 0, 2))).toBeNull();
+		const half = chars(el, 1, 4); // `b xy|z`: the end inside the TeX
+		const whole = wholeChips(half);
+		expect(rangeHtml(el, whole)).toBe(`b ${eq('xyz')}`);
+		const beside = chars(el, 0, 2);
+		expect(wholeChips(beside)).toBe(beside);
+	});
+
+	it('writes the stored span, nothing of how the editor draws it', () => {
+		// Mutations caught: the `contenteditable` or a class the editor puts on the equation written to the clipboard.
+		const el = editable(`a<b>${eq('x<br>y')}</b>`);
+		const chip = el.querySelector('span[data-tex]') as HTMLElement;
+		chip.setAttribute('contenteditable', 'false');
+		chip.className = 'drawn';
+		const range = document.createRange();
+		range.selectNodeContents(el);
+		expect(rangeHtml(el, range)).toBe(`a<b>${eq('x<br>y')}</b>`);
+	});
+});
+

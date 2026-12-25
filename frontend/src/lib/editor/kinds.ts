@@ -3,7 +3,7 @@
 // the table lives here, away from both menus, so their imports stay one-way.
 
 import type { LucideIcon } from '@lucide/svelte';
-import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Route, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
+import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Radical, Route, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { lastCodeLang } from './code-lang';
@@ -13,7 +13,7 @@ import type { BlockType, BlockView } from './model/schema';
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
 export type SlashKind =
 	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb';
+	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation';
 
 export interface SlashItem {
 	kind: SlashKind;
@@ -76,6 +76,16 @@ export const BREADCRUMB_ITEM: SlashItem = {
 	keywords: 'breadcrumb path parents location навигация путь родитель хлебные крошки'
 };
 
+/** *Advanced blocks*' row after the breadcrumb (offidia's *Inline equation*, D-040): no block, but an equation inside
+ * the text, its editor opening empty where the `/` was. In no list above. */
+export const EQUATION_ITEM: SlashItem = {
+	kind: 'equation',
+	label: () => m.slash_equation(),
+	hint: () => m.slash_equation_hint(),
+	icon: Radical,
+	keywords: 'math tex latex formula equation формула уравнение матем'
+};
+
 export const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };
 
 /** offidia's turn list (ui-block-menu.js:7-9, ui-color.js:72): the basic kinds but the divider, then the toggle
@@ -99,6 +109,7 @@ export function convertTo(model: PageModel, id: string, kind: SlashKind): void {
 		model.set(id, { toggle: true, open: true });
 		return;
 	}
+	if (kind === 'equation') return; // no block: the slash menu opens an equation's editor in the text instead
 	model.convert(id, kind);
 	const view = model.block(id);
 	const toggled = view !== undefined && view.toggle === true;

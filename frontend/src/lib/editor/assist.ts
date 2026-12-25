@@ -13,7 +13,7 @@
 // arrived — so one Ctrl+Z takes back only the conversion and leaves the typed text, exactly where it
 // was. Nothing is lost: the conversion deletes only the matched prefix, keeping the rest of the
 // block's text, formatting included. The inline rules turn a typed closing mark into its element, as
-// one step, the caret placed right after the element.
+// one step, the caret placed right after the element; the second `$$` of `$$TeX$$` turns it into an equation (D-040).
 //
 // The DOM edits happen before the step stores the editable's `innerHTML` through `textStep` (the block's
 // text or the cell's), and the block's observer then
@@ -30,6 +30,7 @@ import { TEXT_TYPES } from './model/schema';
 import type { BlockType } from './model/schema';
 import type { EditorNav } from './nav';
 import type { PageUndo, Restore } from './model/undo';
+import { caretAfter, chipAt } from './math-chip';
 import { cellKey } from './table-cell';
 
 export interface AssistCtx {
@@ -134,9 +135,9 @@ const MD_RULES: ReadonlyArray<{ re: RegExp; type: BlockType; checked?: true }> =
 	{ re: /^(---|\*\*\*)$/, type: 'divider' }
 ];
 
-/** offidia's `INLINE_RULES` (edit-input.js:113-115) without math: the closing mark typed turns the run before
- * the caret into the element. `*x*` needs a non-space first character and no `*` before the opening one, so
- * `**` and `* ` are left alone. */
+/** offidia's `INLINE_RULES` (edit-input.js:113-115) without math, which `inlineTex` turns: the closing mark typed
+ * turns the run before the caret into the element. `*x*` needs a non-space first character and no `*` before the
+ * opening one, so `**` and `* ` are left alone. */
 const INLINE_RULES: ReadonlyArray<{ re: RegExp; tag: 'code' | 'b' | 's' | 'i' }> = [
 	{ re: /`([^`]+)`$/, tag: 'code' },
 	{ re: /\*\*([^*]+)\*\*$/, tag: 'b' },
@@ -245,6 +246,7 @@ function markdownLineStart(ctx: AssistCtx): boolean {
  * U+200B (Chromium pulls any caret at the element's edge inside it), which the next keystroke drops
  * (`dropZwsp`) — the model never stores it, `sanitizeInline` strips it. */
 function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
+	if (typed === '$') return inlineTex(ctx);
 	if (typed !== '`' && typed !== '*' && typed !== '~') return false;
 	const { el } = ctx;
 	if (!richText(ctx)) return false; // `code` is no `TEXT_TYPES` member
@@ -295,6 +297,38 @@ function inlineMarkdown(ctx: AssistCtx, typed: string): boolean {
 	return false;
 }
 
+/** offidia's `$$식$$` rule (edit-input.js:115, D-040): the second `$$` typed turns the TeX between into an equation, as
+ * one step anchored at the caret, the caret right after it (`caretAfter`). The TeX holds no `$`, no line break and
+ * more than blanks, inside one text node outside an inline `<code>` or an equation; otherwise it stays text. */
+function inlineTex(ctx: AssistCtx): boolean {
+	const { el } = ctx;
+	if (!richText(ctx)) return false;
+	const r = collapsedRange(el);
+	if (r === undefined) return false;
+	const node = r.startContainer;
+	if (!(node instanceof Text) || node.parentElement?.closest('code, [data-tex]')) return false;
+	const off = r.startOffset;
+	const m = node.data.slice(0, off).match(/\$\$([^$\n]*[^$\s][^$\n]*)\$\$$/);
+	if (m === null) return false;
+	const len = m[0].length;
+	const caret = caretOffset(el);
+	const start = caret - len;
+	const stepped = textStep(ctx, caret, () => {
+		const span = document.createElement('span');
+		span.setAttribute('data-tex', '');
+		span.textContent = m[1] ?? '';
+		const cut = document.createRange();
+		cut.setStart(node, off - len);
+		cut.setEnd(node, off);
+		cut.deleteContents();
+		cut.insertNode(span);
+	});
+	if (!stepped) return false;
+	const chip = chipAt(el, start);
+	if (chip !== null) caretAfter(el, chip);
+	return true;
+}
+
 /** offidia's `dropZwsp` (edit-input.js:101-112): when the collapsed caret sits in a text node holding
  * the DOM-only U+200B along with a real character, the U+200B goes out and the caret stays on the
  * same character — one less when the U+200B stood before it. Nothing otherwise. */
@@ -328,6 +362,9 @@ function autoReplace(ctx: AssistCtx): boolean {
 	if (!(node instanceof Text) || node.parentElement?.closest('code')) return false;
 	const off = r.startOffset;
 	const before = node.data.slice(0, off);
+	// inside a `$$…` not yet closed the member is typing TeX: `->` stays itself (offidia's
+	// edit-autoreplace-emoji.js:11)
+	if ((before.match(/\$\$/g) ?? []).length % 2 === 1) return false;
 	const rule = AUTO_TEXT.find(([from]) => before.endsWith(from));
 	if (rule !== undefined) {
 		// A block `p` whose whole text is `--` or `-->` keeps its dashes, so the next `-` can still make a

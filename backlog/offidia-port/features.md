@@ -78,7 +78,7 @@ panel reads it back as versions (D-019).
 | file (v1) | block-media.js (file part) | ~100 | done: upload, card, download, replace, caption, drop from the desktop, paste | yes: upload and download |
 | simple table (v1) | block-table.js, block-table-sel.js | 433+270 | done — the block, typing and inline marks in its cells, keys, handles and menus with colours, header toggles, column widths, the `+` bars, cell ranges with their keys, menu and clipboard (D-031); export follows | no (needs a mergeable text per cell) |
 | toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | done: both read what they show when drawn, the headings from the page, the path from the tree (D-038) | no |
-| bookmark, video, audio, PDF, embed, Mermaid, equations, synced, button, columns, database | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
+| bookmark, video, audio, PDF, embed, Mermaid, block equations, synced, button, columns, database | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
 
 ## 2. Inline formatting (feature level; the keys are in the editor-keys inventory)
 
@@ -87,7 +87,7 @@ panel reads it back as versions (D-019).
 | bold, italic, underline, strike, inline code, highlight | ui-format-toolbar.js, edit-keys.js | — | done by keys and by the format bar (assist.ts, keys.ts, native B/I/U, FormatBar.svelte) | no |
 | link (add, edit, remove; click through) | ui-format-toolbar.js `startLink` | ~25 | done: the bar's *Link* button and Ctrl+K with the address field (empty removes, a refused address is refused with a word), the card under a clicked link (Open, Edit, Remove), Ctrl+click and a preview click open (link.ts, LinkCard.svelte, D-027) | no |
 | text and background colour | ui-color.js | (in 113) | done: the format bar's *Colour* writes `span[data-color]` in one undo step (inline-color.ts), coloured by Block.svelte's rules | no |
-| inline markdown as you type | edit-input.js | ~40 | done: code, bold, italic, strike (math not ported) | no |
+| inline markdown as you type | edit-input.js | ~40 | done: code, bold, italic, strike, `$$…$$` equations (D-040) | no |
 | auto-replace (→ ← ↔ ⇒ —) | edit-autoreplace-emoji.js | ~50 | done (assist.ts) | no |
 | `:emoji:` shortcode | edit-autoreplace-emoji.js | ~100 | done: a closed `:name:` becomes its emoji, and a menu lists matches while the name is typed | no |
 | page mention: `[[` and `@` menu, a live chip | mention-page.js | ~60 of 106 | done: `[[` or `@` opens the page menu, a pick writes one chip in one step, the chip shows the page's current title and opens on a plain click (mention.ts, mention-chip.ts, D-027); the *New page* row, people and dates in `@` missing | no |
@@ -103,7 +103,7 @@ editor-keys inventory.
 | slash menu `/` | ui-slash.js, ui-color.js `withColorSlash` | 120+~25 | the `/` trigger, the block items with hints and keywords, the filter, convert-or-insert, colour rows | partial: Basic blocks, toggle headings, the table, the table of contents and the breadcrumb, colours, the media rows (Image and File done — each opens the picker at once) and the page rows (Sub-page and Link to page done), ranked filtering, keys, the block actions; templates missing | sub-page: no |
 | gutter: `+` and `⋮⋮` handle | ui-gutter.js | 99 | `+` adds below (Alt: above); `⋮⋮` drags, or opens the block menu on click | done, the drop onto a sidebar page among it | no |
 | block menu (`⋮⋮`) and block command (Ctrl+/, the same menu with a filter) | ui-block-menu.js, ui-block-command.js | 206+78 | Delete; Duplicate; Move up/down; Colour; Comment; Copy block link; Move to (page); Turn into page; Turn into (types + toggle headings); image: Replace, Embed remote; button: Settings | partial: the block menu and Ctrl+/ with Delete, Duplicate, Move up/down, Colour, Comment (where comments can be written, D-035), Copy link to block, Move to, Turn into page, Turn into, and the picture's, the file's and the code's rows | Move to and Turn into page: yes (they write into another page's document) |
-| format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | partial: Turn into ▾, B, I, U, S, code, highlight, link, comment (D-035) and colour ▾ done (FormatBar.svelte, format-bar.svelte.ts, inline-color.ts, link.ts, LinkCard.svelte); math missing | no |
+| format toolbar on a selection | ui-format-toolbar.js, ui-color.js | 119+(113) | Turn into ▾; B, I, U, S; code; highlight; link; comment; math; colour ▾ | done: Turn into ▾, B, I, U, S, code, equation (D-040), highlight, link, comment (D-035) and colour ▾ | no |
 | code language menu; callout emoji | ui-page-menu.js (first part) | ~40 | language list; emoji picker | done: the code language menu, and the emoji picker on the callout's icon | no |
 
 The slash menu's sections, from ui-slash.js. The row hint names the markdown shortcut where one exists; no chord keys are
@@ -113,7 +113,7 @@ shown.
 |---|---|---|
 | Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | done (Sub-page and Page link are the *Pages* section) |
 | Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | Image and File done (slash rows, the picker, upload; paste); the rest → catalogue |
-| Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3, Table, Table of contents and Breadcrumb done; the rest → catalogue |
+| Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3, Table, Table of contents, Breadcrumb and Inline equation (D-040) done; the rest → catalogue |
 | Databases | Table / Board / List / Gallery / Calendar / Timeline / Chart / Form view · Full-page database · CSV import · Linked view | later → catalogue |
 
 ## 4. Page header bar and page chrome
@@ -252,7 +252,7 @@ Outside edit mode, offidia shows only items 8–10.
 - Databases (db-*.js, ~9,000 lines) → catalogue
 - Comments (comments.js 403) → catalogue; a block's comments done (D-035)
 - Page templates (page-templates.js 347) → catalogue
-- Media beyond image and file; Mermaid; equations; synced blocks; buttons; columns → catalogue
+- Media beyond image and file; Mermaid; block equations; synced blocks; buttons; columns → catalogue
 - Page look: cover and zoom (view-page-look.js 481) → catalogue; font, small text, full width and lock done (D-039)
 - Tags, To-dos, Reminders and Inbox → catalogue
 - People and mentions of people (people.js 292) → catalogue

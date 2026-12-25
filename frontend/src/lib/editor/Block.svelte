@@ -1044,6 +1044,20 @@
 		cursor: default;
 	}
 
+	/* An equation (`math-chip.ts`, D-040): its formula drawn in its own shadow root; in a text that can change, a press
+	   opens its editor. */
+	.txt :global(span[data-tex]) {
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-tex][contenteditable='false']) {
+		cursor: pointer;
+	}
+
+	.txt :global(span[data-tex][contenteditable='false']:hover) {
+		background: var(--hover);
+	}
+
 	/* A page the tree no longer holds (trashed or deleted): its stored text stays, faded and struck. */
 	.txt :global(a.mention.missing) {
 		text-decoration: line-through;

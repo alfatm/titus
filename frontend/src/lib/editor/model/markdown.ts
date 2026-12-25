@@ -3,12 +3,15 @@
 // text survives a Markdown reader and escapes only when it does not; Titus escapes plainly, and the
 // `mdLineEsc` that follows is what keeps a line's start from reading as a heading, a list or a fence.
 // A table is a GFM pipe table (D-031), as offidia's `md` writes it: no header column, colours or widths.
+// An equation (D-040) is `$TeX$` by pandoc's rule, its line breaks spaces, or `$$TeX$$` where `$…$` would not read
+// back; a `$` of the text takes a backslash only where a reader would take it for a formula's.
 // An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where they say; without
 // them the stored links are written as they stand, which only the clipboard wants.
 
 import type { ExportLinks } from './export-links';
 import { relinkHtml } from './export-links';
 import type { MentionPage } from '../page-ops';
+import { texOf } from '../tex';
 import { tocEntries } from '../toc';
 import type { BlockView, TableView } from './schema';
 
@@ -20,6 +23,56 @@ function mdEsc(t: string): string {
 	return t.replace(/[\\`*_~[\]<]/g, '\\$&');
 }
 
+/** A `$` of the text while a line is written: whether it takes a backslash is told once the line is whole
+ * (`settleDollars`). */
+const DOLLAR = '\u0002';
+
+/** The same, told to take one. */
+const ESCAPED = '\u0003';
+
+/** What a reader of the Markdown takes for a formula (`paste-markdown.ts` reads by the same rule, pandoc's): `\\` and
+ * `\$` are characters; `$$…$$` within a line; `$…$` with no blank just inside, not followed by a digit. */
+export const MATH_RUN = /\\\\|\\\$|\$\$([^\n]+?)\$\$|\$(?![\s$])((?:\\.|[^\\$\n])*?)(?<![\s\\])\$(?!\d)/g;
+
+/** `line` with each text `$` (`DOLLAR`) written: bare, unless a reader would pair it with another into a formula, then
+ * as `\$`; looked again after each change, since an escaped `$` pairs no more. */
+function settleDollars(line: string): string {
+	let work = line;
+	for (let guard = 0; guard < 1000 && work.includes(DOLLAR); guard++) {
+		// the line as the reader sees it, and where each of its characters came from in `work`
+		let read = '';
+		const from: number[] = [];
+		for (let i = 0; i < work.length; i++) {
+			const ch = work[i];
+			const out = ch === DOLLAR ? '$' : ch === ESCAPED ? '\\$' : ch;
+			for (let k = 0; k < out.length; k++) from.push(i);
+			read += out;
+		}
+		let hit = -1;
+		for (const m of read.matchAll(MATH_RUN)) {
+			if (m[1] === undefined && m[2] === undefined) continue; // `\\` or `\$`: no formula
+			const first = from[m.index] ?? -1;
+			const last = from[m.index + m[0].length - 1] ?? -1;
+			if (work[first] === DOLLAR) hit = first;
+			else if (work[last] === DOLLAR) hit = last;
+			if (hit >= 0) break;
+		}
+		if (hit < 0) break;
+		work = work.slice(0, hit) + ESCAPED + work.slice(hit + 1);
+	}
+	return work.replaceAll(DOLLAR, '$').replaceAll(ESCAPED, '\\$');
+}
+
+/** An equation's Markdown: `$TeX$`, its line breaks spaces; `$$TeX$$` when the inline form would not read back (a blank
+ * at either end of the TeX, a `$` in it, or a digit right after it, `next`). */
+function texMarkdown(tex: string, next: string): string {
+	const flat = tex.replace(/\r\n?|\n/g, ' ');
+	const inline = '$' + flat + '$';
+	const reads = [...inline.matchAll(MATH_RUN)];
+	const whole = reads.length === 1 && reads[0]?.[0] === inline && !/^\d/.test(next);
+	return whole ? inline : '$$' + flat + '$$';
+}
+
 /**
  * offidia's `mdLineEsc`: when the text starts as something a Markdown reader would take for structure, a backslash
  * goes before it (and before the number's digits, for `1\.` to read as `1.`). A list item's text needs none: offidia
@@ -27,7 +80,7 @@ function mdEsc(t: string): string {
  * backslash before every `[` of the text, and a link's `]` is followed by its `(`).
  */
 function mdLineEsc(t: string): string {
-	const structure = /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\[[ xX]?\]\s|`{3,}|~{3,}|\$\$|!\[|(-{3,}|\*{3,}|_{3,})\s*$)/.test(t);
+	const structure = /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\[[ xX]?\]\s|`{3,}|~{3,}|\$\$(?![\s\S]*\$\$)|!\[|(-{3,}|\*{3,}|_{3,})\s*$)/.test(t);
 	return structure ? t.replace(/^(\d+)?/, '$1\\') : t;
 }
 
@@ -39,7 +92,19 @@ export function inlineMarkdown(html: string): string {
 	// A `<template>` parses inertly: nothing stored in the HTML loads or runs (offidia's `INERT`).
 	const box = document.createElement('template');
 	box.innerHTML = html;
-	return walkInert(box.content);
+	return settleDollars(walkInert(box.content));
+}
+
+/** The text that follows `node` in reading order, as far as its first character. */
+function textAfter(node: Node): string {
+	for (let at: Node | null = node; at !== null; at = at.parentNode) {
+		for (let next = at.nextSibling; next !== null; next = next.nextSibling) {
+			const text = next.textContent ?? '';
+			if (text !== '') return text;
+		}
+		if (at.parentNode instanceof DocumentFragment) break;
+	}
+	return '';
 }
 
 /** The nodes under `node` as Markdown: text escaped, the inline tags turned, everything else its contents. */
@@ -47,7 +112,9 @@ function walkInert(node: Node): string {
 	let out = '';
 	for (const child of Array.from(node.childNodes)) {
 		if (child.nodeType === 3) {
-			out += mdEsc((child as Text).data);
+			out += mdEsc((child as Text).data.replace(/[\u0002\u0003]/g, '')).replace(/\$/g, DOLLAR);
+		} else if (child.nodeName === 'SPAN' && (child as Element).hasAttribute('data-tex')) {
+			out += texMarkdown(texOf(child), textAfter(child)); // its TeX is literal: escaped by no one
 		} else if (child.nodeName === 'BR') {
 			out += '  \n'; // a hard line break: two spaces and a newline
 		} else if (child.nodeName === 'CODE') {

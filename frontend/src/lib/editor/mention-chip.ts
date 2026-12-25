@@ -19,11 +19,15 @@
 // A person's chip (`<span data-person="ID">@Name</span>`, offidia's `people.js`) shows `@` and the member's current
 // name and their e-mail as its `title` while the member list holds them, its stored text otherwise; it opens
 // nothing, and is one unit in an editable as a page's chip is.
+//
+// An equation (`<span data-tex="">TeX</span>`, D-040) is drawn here too, by `decorateMath`: one unit in an editable,
+// its MathML in a shadow root, so its light text and the stored form stay the TeX.
 
 import * as m from '#lib/paraglide/messages.js';
 import { drawableIcon, iconSvg, parseIcon } from '#lib/ui/page-icon';
 import { labelOf } from './block-mention';
 import { nameOf } from './comment-mentions';
+import { decorateMath } from './math-chip';
 import type { BlockLanding, MentionPage, MentionPerson } from './page-ops';
 
 /** Where a block chip's block lands, as `PageOps.block` answers; undefined before an answer. */
@@ -144,7 +148,7 @@ function decoratePerson(span: HTMLElement, person: MentionPerson | undefined, ed
  * `m.mention_missing()`), and `contenteditable="false"` when `edit`. `pages` undefined: only the class
  * and contenteditable, the stored label shown and anything an earlier answer painted taken off. A block mention (`data-block` set) gets `decorateBlockMention` instead, read through
  * `blocks` (`PageOps.block`; absent: the stored label), and nothing of the page chip's look. Every
- * `span[data-person]` gets `decoratePerson` over `people`. */
+ * `span[data-person]` gets `decoratePerson` over `people`, and every equation `decorateMath`. */
 export function decorateMentions(
 	root: HTMLElement,
 	pages: MentionPage[] | undefined,
@@ -152,6 +156,7 @@ export function decorateMentions(
 	blocks?: BlockLookup,
 	people?: MentionPerson[]
 ): void {
+	decorateMath(root, edit);
 	const members = new Map((people ?? []).map((person) => [person.id, person] as const));
 	for (const span of root.querySelectorAll<HTMLElement>('span[data-person]')) {
 		decoratePerson(span, members.get(span.getAttribute('data-person') ?? ''), edit);
@@ -214,7 +219,7 @@ export function decoratedMentionsHtml(
 	blocks?: BlockLookup,
 	people?: MentionPerson[]
 ): string {
-	if (!html.includes('data-page') && !html.includes('data-person')) return html;
+	if (!html.includes('data-page') && !html.includes('data-person') && !html.includes('data-tex')) return html;
 	if (inert === undefined) inert = document.implementation.createHTMLDocument('');
 	const box = inert.createElement('div');
 	box.innerHTML = html;
