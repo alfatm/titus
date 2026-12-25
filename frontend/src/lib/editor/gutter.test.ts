@@ -70,4 +70,17 @@ describe('dropTarget', () => {
 		const at = dropTarget(dropRows, box, -120, 47, x0); // before c (above b\u2019s middle), dragged far left
 		expect([at.before, at.after, at.indent]).toEqual(['c', 'b', 1]);
 	});
+
+	it('a subtree two levels deep is offered no depth at which its deepest row passes the limit', () => {
+		// Mutation caught: the cap left at `MAX_INDENT` whatever the depth (7 offered under a row at 6, the
+		// grandchild clamped flat at 8); the cap applied below `lo` the wrong way round (the row under the gap winning).
+		const deep: readonly DropRow[] = [
+			{ id: 'p', top: 0, bottom: 20, left: 100, right: 700, indent: 6 },
+			{ id: 'q', top: 24, bottom: 44, left: 100, right: 700, indent: 7 }
+		];
+		expect(dropTarget(deep, box, 400, 60, x0).indent).toBe(8); // nothing below: the limit, as before
+		expect(dropTarget(deep, box, 400, 60, x0, 2).indent).toBe(6); // dx 320 asks 8, the grandchild fits at 6
+		expect(dropTarget(deep, box, 400, 60, x0, 2).line.left).toBe(256); // the line shows that depth: 100 + 6×26
+		expect(dropTarget(deep, box, x0, 30, x0, 2).indent).toBe(6); // before q (7): q is taken in, no level lost
+	});
 });

@@ -304,6 +304,32 @@ describe('SessionGate', () => {
 		await waitFor(() => expect(again).toBe(1));
 	});
 
+	it('two pages asking at once share one question and one decision', async () => {
+		// Mutation: no ask on its way joined — the second Reconnect asks again and decides on an answer of its own
+		// (here Bob's, starting a hold while the first answer, Ada's, told the pages to send), or the pages are told
+		// to send twice.
+		const { view } = await signedIn();
+		holdPage(true);
+		let again = 0;
+		release.push(onSignedInAgain(() => (again += 1)));
+		const before = fetchStub.mock.calls.length;
+		answerWith({ id: 'm2', name: 'Bob' }); // what any further question would hear
+		let answer: (r: Response) => void = () => {};
+		fetchStub.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+
+		askAgain();
+		askAgain();
+		await waitFor(() => expect(fetchStub.mock.calls.length).toBe(before + 1));
+		answer({ ok: true, status: 200, json: async () => ({ data: { id: 'm1', name: 'Ada Lovelace' } }) } as Response);
+
+		await waitFor(() => expect(again).toBe(1));
+		await tick();
+		expect(fetchStub.mock.calls.length).toBe(before + 1);
+		expect(again).toBe(1);
+		expect(view.container.querySelector('.held')).toBeNull();
+		expect(view.container.querySelector('.member-probe')?.textContent).toBe('Ada Lovelace');
+	});
+
 	it("a page's Reconnect with nothing unsaved follows whoever answers", async () => {
 		// Mutation: `anyUnsaved()` dropped from `ask` — Bob answers a clean tab and the gate starts a hold for
 		// Ada, keeping Bob out of a page that holds nothing of Ada's.

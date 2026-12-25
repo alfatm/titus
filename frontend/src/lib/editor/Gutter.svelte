@@ -95,7 +95,7 @@
 				indent: parseFloat(row.style.getPropertyValue('--indent')) || 0
 			});
 		}
-		const target = dropTarget(rows, rect, x, y, x);
+		const target = dropTarget(rows, rect, x, y, x, own === undefined ? 0 : depthBelow(order, [...moving], own.indent));
 		bodyTarget = { id, target };
 		if (bodyLine === null) {
 			bodyLine = document.createElement('div');
@@ -144,6 +144,12 @@
 		if (nav.ops === null) return;
 		return registerBodyDrop({ pageId: nav.pageId, over: overBody, drop: dropBody, clear: clearBody });
 	});
+
+	/** How many levels the rows `ids` reach below `head`, the depth of the first of them. */
+	function depthBelow(order: readonly { id: string; indent: number }[], ids: readonly string[], head: number): number {
+		const set = new Set(ids);
+		return order.reduce((d, one) => (set.has(one.id) ? Math.max(d, one.indent - head) : d), 0);
+	}
 
 	/** The rendered rows as boxes, in page order (the rows sit top to bottom). */
 	function rowBoxes(): RowBox[] {
@@ -319,13 +325,14 @@
 	let endPress: (() => void) | null = null;
 	$effect(() => () => endPress?.());
 
-	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth,
-	 * the `Restore` taken at the press, the press's x, the ghost and the
+	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth, how
+	 * many levels the carried rows reach below it, the `Restore` taken at the press, the press's x, the ghost and the
 	 * line, the last drop target, the rendered rows wearing `data-dragging`, and `next` — the first rendered row
 	 * after the dragged ones — for the in-place check. */
 	interface DragState {
 		ids: string[];
 		headIndent: number;
+		depth: number;
 		before: Restore;
 		x0: number;
 		ghost: HTMLElement;
@@ -398,6 +405,7 @@
 		drag = {
 			ids,
 			headIndent,
+			depth: depthBelow(order, ids, headIndent),
 			before,
 			x0,
 			ghost,
@@ -443,7 +451,7 @@
 				indent: parseFloat(row.style.getPropertyValue('--indent')) || 0
 			});
 		}
-		const target = dropTarget(rows, box.getBoundingClientRect(), x, y, state.x0);
+		const target = dropTarget(rows, box.getBoundingClientRect(), x, y, state.x0, state.depth);
 		state.target = target;
 		state.line.style.top = `${target.line.top}px`;
 		state.line.style.left = `${target.line.left}px`;
