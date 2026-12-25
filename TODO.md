@@ -365,3 +365,6 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/comments.rs:122: a delete, and a page trashed elsewhere, tell no Inbox: the number stays too high in an open tab until it next asks.
 - backend/crates/svc/src/comments.rs:118: an edit that takes a name out tells only those still in the thread; the member no longer named keeps the old excerpt in an open tab until it next asks.
 - backend/crates/svc/src/comments.rs:229: a comment on text whose thread cannot be read back after the room stored it is answered as a failure and tells no Inbox, though its entries stand.
+- frontend/src/lib/editor/comment-mentions.ts:99: a label remembered in this tab and typed by hand, without a pick (`@Ann` after Ann was once picked), is sent as the member; and `@[<id>]` typed literally names that member, since the server reads it so.
+- frontend/src/lib/editor/comment-mentions.ts:72: the labels live as long as the tab; a member renamed since a pick is still named by the old label in a draft, and a namesake's `(2)` depends on which of them was labelled first in this tab.
+- frontend/src/lib/editor/CommentInput.svelte:141: ArrowDown and ArrowUp through the list, round its ends and scrolled into view, have no browser test.

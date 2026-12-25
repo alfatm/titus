@@ -16,6 +16,7 @@ import type {
 	QueryOptionsResult
 } from '#lib/api/generated';
 import type { CommentOps, CommentRange, CommentResult, TextCommentResult, ThreadView } from '#lib/editor/comments';
+import type { MentionPerson } from '#lib/editor/page-ops';
 
 /** The threads query of page `id`: one per page, shared; never served stale. */
 export function commentsOptions(id: string): QueryOptionsResult<CommentThread[]> & { staleTime: 0 } {
@@ -36,6 +37,7 @@ export function viewOf(thread: CommentThread): ThreadView {
 			authorId: comment.author.id,
 			author: comment.author.name,
 			body: comment.body,
+			mentions: comment.mentions.map((one) => ({ id: one.id, name: one.name })),
 			createdAt: comment.created_at,
 			editedAt: comment.edited_at ?? null
 		}))
@@ -122,7 +124,7 @@ function textRefusal(error: unknown): TextCommentResult {
 	return result.ok ? { ok: false, reason: 'failed' } : result;
 }
 
-/** The writes over page `id`, their answers in `client`'s cache. `settled` answers once this tab's own edits are
+/** The writes over page `id`, their answers in `client`'s cache, and the members from it. `settled` answers once this tab's own edits are
  * stored (true) or could not be (false); a comment on a text waits for it, for the server reads the words it holds. */
 export function commentOps(
 	id: string,
@@ -184,6 +186,16 @@ export function commentOps(
 		reply: (threadId, body) => write(() => calls.reply({ thread_id: threadId, body })),
 		setBody: (commentId, body) => write(() => calls.setBody({ comment_id: commentId, body })),
 		remove: (commentId) => write(() => calls.delete({ comment_id: commentId }), commentId),
-		setResolved: (threadId, resolved) => write(() => calls.setResolved({ thread_id: threadId, resolved }))
+		setResolved: (threadId, resolved) => write(() => calls.setResolved({ thread_id: threadId, resolved })),
+		people: () => membersOf(client)
 	};
+}
+
+/** The member list's answer is asked again once older than this. */
+const PEOPLE_FRESH_MS = 30_000;
+
+/** Every member as a comment's field lists them: the shared member list's cache, served while 30 s fresh. */
+async function membersOf(client: QueryClient): Promise<MentionPerson[]> {
+	const members = await client.fetchQuery({ ...api.membersservice.list.queryOptions(), staleTime: PEOPLE_FRESH_MS });
+	return members.map((member) => ({ id: member.id, name: member.name, email: member.email ?? null }));
 }

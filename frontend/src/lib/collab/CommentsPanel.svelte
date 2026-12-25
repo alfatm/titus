@@ -10,7 +10,8 @@
 
 	The places follow the page while the panel stands open. The popover has no trigger, its open state the host's alone
 	(as `CommentPopover`): the ⋯ menu that opened it is closing, so it takes the focus itself, on its current tab, and
-	gives none back. Escape answers here, before the editor hears it: it cancels an edit under way, else closes.
+	gives none back. Escape answers here, before the editor hears it: it closes a field's list of members, else cancels
+	an edit under way, else closes.
 -->
 <script lang="ts">
 	import { tick } from 'svelte';
@@ -19,6 +20,7 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { blockLabel } from '#lib/editor/block-mention';
+	import { closeMentionList } from '#lib/editor/comment-mentions';
 	import CommentThread from '#lib/editor/CommentThread.svelte';
 	import { placeThreads } from '#lib/editor/comments';
 	import type { CommentOps, PlacedThread, ThreadView } from '#lib/editor/comments';
@@ -119,13 +121,15 @@
 		ongo(entry.at, entry.thread);
 	}
 
-	/** Escape, before the page and the block hear it: an edit under way is cancelled, else the panel closes. A
-	 * composition's Escape is the IME's. */
+	/** Escape, before the page and the block hear it: a field's list of members closes, else an edit under way is
+	 * cancelled, else the panel closes. A composition's Escape is the IME's. */
 	function onEscape(event: KeyboardEvent): void {
 		if (!open || event.key !== 'Escape') return;
 		if (event.isComposing || event.keyCode === 229) return;
+		const closed = closeMentionList();
 		event.preventDefault();
 		event.stopPropagation();
+		if (closed) return;
 		const id = editing;
 		if (id === null) {
 			onclose();

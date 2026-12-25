@@ -53,7 +53,7 @@ const RESOLVED = { at: '2026-12-21T10:00:00.000Z', by: 'Ada' };
 /** A thread on `blockId` about `quote` (null: on the block itself), holding one comment. */
 function thread(id: string, blockId: string, quote: string | null, extra: Partial<ThreadView> = {}): ThreadView {
 	const comments = [
-		{ id: `c-${id}`, authorId: 'u-2', author: 'Grace', body: `about ${quote ?? 'the block'}`, createdAt: '2026-12-20T10:00:00.000Z', editedAt: null }
+		{ id: `c-${id}`, authorId: 'u-2', author: 'Grace', body: `about ${quote ?? 'the block'}`, mentions: [], createdAt: '2026-12-20T10:00:00.000Z', editedAt: null }
 	];
 	return { id, blockId, quote, resolved: null, comments, ...extra };
 }
@@ -66,7 +66,8 @@ function stubOps(): { [K in keyof CommentOps]: ReturnType<typeof vi.fn<CommentOp
 		reply: vi.fn(async () => OK),
 		setBody: vi.fn(async () => OK),
 		remove: vi.fn(async () => OK),
-		setResolved: vi.fn(async () => OK)
+		setResolved: vi.fn(async () => OK),
+		people: vi.fn(async () => [])
 	};
 }
 

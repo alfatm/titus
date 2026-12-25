@@ -2,7 +2,7 @@
 // (mention-page.js:25-104) and its people rows (people.js) over Titus's menu kit, for the inline chips only — the
 // *New page* row, the dates in `@` and the page link block come with their lanes. A `[[` (the second `[` right
 // after a first one) or an `@` at the line's start or after whitespace opens it at once. `[[` lists pages; `@` lists
-// people first — at most 5 members whose name, a word of it, or e-mail starts with the query — then pages. The empty
+// people first — at most 5 members, found as a comment's field finds them (`peopleFor`) — then pages. The empty
 // query lists the first members and the first pages of the tree, and every input refills it on the text from after
 // the trigger to the caret. Both come through `nav.ops` (`page-ops.ts`): an editor with no `ops` offers no
 // mentions, one whose `ops` has no `people` lists none, and while a query holds no answer the menu lacks its rows
@@ -25,7 +25,8 @@ import { caretRect } from './arrows';
 import { editKey, insideTag, rangeOf, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
-import type { MentionPage, MentionPerson } from './page-ops';
+import { peopleFor } from './comment-mentions';
+import type { MentionPage } from './page-ops';
 
 interface MentionMenuState {
 	assist: AssistCtx;
@@ -71,18 +72,8 @@ function score(query: string, page: MentionPage): number {
 	return title.includes(query) ? 1 : -1;
 }
 
-/** How `person` matches the lower-cased `query`: the name starting with it 3, a word of the name 2, the e-mail 1;
- * -1 for no match, 0 for the empty query. */
-function personScore(query: string, person: MentionPerson): number {
-	if (query === '') return 0;
-	const name = person.name.toLowerCase();
-	if (name.startsWith(query)) return 3;
-	if (name.split(/\s+/).some((word) => word.startsWith(query))) return 2;
-	return (person.email ?? '').toLowerCase().startsWith(query) ? 1 : -1;
-}
-
-/** The entries for `query` (offidia's `linkItems`): after an `@`, the people section and at most 5 members (by
- * `personScore`, ties keeping the member list's order); then the page section and at most 8 pages — exact title,
+/** The entries for `query` (offidia's `linkItems`): after an `@`, the people section and at most 5 members (found as a
+ * comment's field finds them, `peopleFor`); then the page section and at most 8 pages — exact title,
  * then prefix, then contains, ties keeping the tree's order; an empty query lists the first ones. A section without
  * rows is left out, unless neither has any: then the page section alone, and the kit's *No results* line under it. */
 function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
@@ -90,11 +81,7 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 	const pages = ops?.pages() ?? [];
 	const people = state.at ? (ops?.people?.() ?? []) : [];
 	const q = query.trim().toLowerCase();
-	const members = people
-		.map((person, at) => ({ person, at, rank: personScore(q, person) }))
-		.filter((hit) => hit.rank >= 0)
-		.sort((a, b) => b.rank - a.rank || a.at - b.at)
-		.slice(0, 5);
+	const members = peopleFor(q, people, 5);
 	const found = pages
 		.map((page, at) => ({ page, at, rank: score(q, page) }))
 		.filter((hit) => hit.rank >= 0)
@@ -103,7 +90,7 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 	const entries: MenuEntry[] = [];
 	if (members.length > 0) {
 		entries.push({ section: m.mention_people() });
-		for (const { person } of members) {
+		for (const person of members) {
 			entries.push({
 				label: person.name,
 				hint: person.email ?? undefined,

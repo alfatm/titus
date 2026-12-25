@@ -4,7 +4,8 @@
 	comment. What is typed is kept in the page's `drafts` under the field's name until it is sent, so a field closed and
 	opened again, or the same field shown in another place, holds the same text. A send the server refuses keeps the
 	text and says why under the field, or in a toast once its place has closed. An edit's empty or unchanged text
-	cancels instead of being sent.
+	cancels instead of being sent. A member the field names by their label is sent as the member (`toBody`); the draft,
+	and what is compared, is the text as the field shows it.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -12,7 +13,9 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/ui/toast.svelte';
 	import CommentInput from './CommentInput.svelte';
+	import { toBody } from './comment-mentions';
 	import type { CommentResult, TextCommentResult } from './comments';
+	import type { MentionPerson } from './page-ops';
 
 	let {
 		name,
@@ -22,7 +25,8 @@
 		onsent,
 		reply = false,
 		edit,
-		live = true
+		live = true,
+		people
 	}: {
 		/** The field's name among the drafts: `thread:<id>`, `block:<id>`, `edit:<comment id>`, `text`, `page`. */
 		name: string;
@@ -40,6 +44,8 @@
 		edit?: { initial: string; oncancel: () => void };
 		/** Whether its place stands open: a refusal that comes once it closes is said in a toast. True by default. */
 		live?: boolean;
+		/** The members an `@` in the field may name; without it, an `@` is text. */
+		people?: () => Promise<readonly MentionPerson[]>;
 	} = $props();
 
 	let input = $state<CommentInput | undefined>();
@@ -89,7 +95,7 @@
 		if (body === '') return;
 		error = null;
 		sending = true;
-		const result = await send(body);
+		const result = await send(toBody(body));
 		sending = false;
 		if (result.ok) {
 			const kept = drafts.get(name);
@@ -112,6 +118,7 @@
 			{placeholder}
 			label={placeholder}
 			readonly={sending}
+			{people}
 			oninput={typed}
 			onsubmit={() => void submit()}
 		/>
@@ -128,6 +135,7 @@
 		{placeholder}
 		label={placeholder}
 		readonly={sending}
+		{people}
 		oninput={typed}
 		onsubmit={() => void submit()}
 	/>

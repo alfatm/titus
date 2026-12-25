@@ -14,6 +14,7 @@
 	import { tick } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
+	import { closeMentionList } from '#lib/editor/comment-mentions';
 	import CommentCompose from '#lib/editor/CommentCompose.svelte';
 	import CommentThread from '#lib/editor/CommentThread.svelte';
 	import type { CommentOps, CommentResult, ThreadView } from '#lib/editor/comments';
@@ -57,6 +58,12 @@
 		field?.focus();
 	}
 
+	/** The members the new thread's field may name; none without writes. */
+	const people = $derived.by(() => {
+		const writes = ops;
+		return writes === null ? undefined : () => writes.people();
+	});
+
 	function create(body: string): Promise<CommentResult> {
 		const writes = ops;
 		if (writes === null) return Promise.resolve({ ok: false, reason: 'gone' });
@@ -76,10 +83,16 @@
 		}, 0);
 	}
 
-	/** Escape: an edit under way is cancelled; else the new thread's field closes, its text kept; else a reply field
-	 * lets the focus go. A composition's Escape is the IME's. */
+	/** Escape: a field's list of members closes; else an edit under way is cancelled; else the new thread's field
+	 * closes, its text kept; else a reply field lets the focus go. A composition's Escape is the IME's. */
 	function onKeydown(event: KeyboardEvent): void {
 		if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+		const closed = closeMentionList();
+		if (closed) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
 		const target = event.target;
 		const id = editing;
 		if (id !== null) {
@@ -122,6 +135,7 @@
 					name={NAME}
 					placeholder={m.comments_add()}
 					{drafts}
+					{people}
 					send={create}
 					onsent={() => (composing = false)}
 				/>

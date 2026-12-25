@@ -2,8 +2,8 @@
 	@component
 	One comment thread (D-035), wherever it shows: its comments, each with who wrote it and when; *Resolve* or *Reopen*
 	on the first; *Edit* and *Delete* on one's own, deleting after a confirm, since nothing brings a comment back; who
-	resolved it; and the reply field while it stands open. An address in a comment is a link that opens in a new tab;
-	the text is never read as HTML. Without writes (a page in the trash) it is read only. A refused resolve, reopen or
+	resolved it; and the reply field while it stands open. An address in a comment is a link that opens in a new tab,
+	and a member it names shows by the name they have now; the text is never read as HTML. Without writes (a page in the trash) it is read only. A refused resolve, reopen or
 	delete says so under the thread, or in a toast once its place has closed.
 -->
 <script lang="ts">
@@ -14,7 +14,7 @@
 	import { versionStamp } from '#lib/history/history';
 	import { toast } from '#lib/ui/toast.svelte';
 	import CommentCompose from './CommentCompose.svelte';
-	import { linkParts } from './comments';
+	import { bodyParts, toText } from './comment-mentions';
 	import type { CommentOps, CommentResult, CommentView, ThreadView } from './comments';
 
 	let {
@@ -47,6 +47,12 @@
 	let error = $state<string | null>(null);
 	let replyField = $state<CommentCompose | undefined>();
 	let editField = $state<CommentCompose | undefined>();
+
+	/** The members a field may name; none without writes. */
+	const people = $derived.by(() => {
+		const writes = ops;
+		return writes === null ? undefined : () => writes.people();
+	});
 
 	let destroyed = false;
 	onDestroy(() => {
@@ -119,7 +125,7 @@
 	}
 </script>
 
-{#snippet body(text: string)}{#each linkParts(text) as part, i (i)}{#if part.href !== undefined}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else}{part.text}{/if}{/each}{/snippet}
+{#snippet body(one: CommentView)}{#each bodyParts(one.body, one.mentions) as part, i (i)}{#if part.href !== undefined}<a href={part.href} target="_blank" rel="noopener noreferrer">{part.text}</a>{:else if part.person !== undefined}<span class="cm-person" class:cm-me={part.person === me}>{part.text}</span>{:else}{part.text}{/if}{/each}{/snippet}
 
 {#snippet comment(one: CommentView, first: boolean)}
 	<div class="cm-c" data-comment={one.id}>
@@ -147,14 +153,15 @@
 				placeholder={m.comments_edit()}
 				{drafts}
 				{live}
+				{people}
 				send={(text) => withOps((writes) => writes.setBody(one.id, text))}
 				onsent={() => {
 					if (editing === one.id) editing = null;
 				}}
-				edit={{ initial: one.body, oncancel: dropEdit }}
+				edit={{ initial: toText(one.body, one.mentions), oncancel: dropEdit }}
 			/>
 		{:else}
-			<div class="cm-text">{@render body(one.body)}</div>
+			<div class="cm-text">{@render body(one)}</div>
 		{/if}
 	</div>
 {/snippet}
@@ -177,6 +184,7 @@
 			placeholder={m.comments_reply()}
 			{drafts}
 			{live}
+			{people}
 			reply
 			send={(text) => withOps((writes) => writes.reply(thread.id, text))}
 		/>
@@ -231,6 +239,18 @@
 
 	.cm-text a {
 		color: var(--accent);
+	}
+
+	/* A member the comment names, by the name they have now; the reader's own name on a light accent ground. */
+	.cm-person {
+		color: var(--accent);
+		font-weight: 500;
+	}
+
+	.cm-person.cm-me {
+		background: color-mix(in srgb, var(--accent) 14%, transparent);
+		border-radius: 3px;
+		padding: 0 2px;
 	}
 
 	/* offidia's comments.css: the words a thread is about, one line, in the yellow of their light. */
