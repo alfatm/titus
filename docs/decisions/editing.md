@@ -1005,7 +1005,7 @@ Every write is an ordinary field of an ordinary block:
 | Enter in the title | full width, above every block |
 | A deeper block brought to the top | that of the top-level block it stood under |
 | A top-level block indented | only under a block of its own column, or of the full width |
-| Moved one step up or down | the column of the block it passes: it walks page order, into and out of columns; a full-width block moved up into a row lands at the bottom of the row's last column |
+| Moved one step up or down | the column of the block it passes: it walks page order, into and out of columns; a full-width block moved into a row lands at the bottom of its last column (up) or the top of its first (down) |
 | Split by Enter, duplicated, turned into another type, a mark at a line's start | stays |
 | A copy or a paste holding a row | at full width: the row under a new name; inside a column: its blocks one after another in that column |
 | Moved to another page, a page duplicated, a version restored | carried as every field (the server checks both like the other fields); a single column of a row goes as full-width blocks |

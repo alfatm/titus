@@ -1055,8 +1055,8 @@ export class PageModel {
 	 * Move a block and its subtree one row up or down, past the neighbour block with its whole subtree
 	 * (offidia's `moveBlockBy` / `moveChunk`, edit-block-ops.js:76-94); at an edge, nothing happens. A block at depth 0
 	 * takes the column of the neighbour it passes (D-049): it walks page order, into and out of columns. A full-width
-	 * block moved up into a row of columns stays where it stands in page order and joins the row's last column, at its
-	 * bottom.
+	 * block moved into a row of columns stays where it stands in page order: moved up it joins the row's last column, at
+	 * its bottom, moved down the first one, at its top.
 	 */
 	moveBy(id: string, delta: 1 | -1): void {
 		this.doc.transact(() => {
@@ -1067,6 +1067,8 @@ export class PageModel {
 			const end = subtreeEndOf(order, i);
 			const chunk = order.slice(i, end).map((b) => b.id);
 			const places = placesOf(order);
+			// a full-width block whose neighbour stands in a row enters it without passing anything
+			const enters = (next: string): boolean => ind === 0 && places.get(id) == null && places.get(next) != null;
 			let passed: string;
 			if (delta < 0) {
 				// the row above: the nearest preceding block at the chunk's depth or shallower
@@ -1074,16 +1076,15 @@ export class PageModel {
 				while (j >= 0 && order[j].indent > ind) j--;
 				if (j < 0) return;
 				passed = order[j].id;
-				const into = ind === 0 && places.get(id) == null && places.get(passed) != null;
-				if (!into) this.reposition(chunk, j > 0 ? order[j - 1].pos : null, order[j].pos);
+				if (!enters(passed)) this.reposition(chunk, j > 0 ? order[j - 1].pos : null, order[j].pos);
 			} else {
 				// the row below: the block after the subtree, and its whole subtree too
 				if (end >= order.length) return;
-				const nEnd = subtreeEndOf(order, end);
-				const prevPos = order[nEnd - 1].pos;
-				const nextPos = nEnd < order.length ? order[nEnd].pos : null;
-				this.reposition(chunk, prevPos, nextPos);
-				passed = order[nEnd - 1].id;
+				passed = order[end].id;
+				if (!enters(passed)) {
+					const nEnd = subtreeEndOf(order, end);
+					this.reposition(chunk, order[nEnd - 1].pos, nEnd < order.length ? order[nEnd].pos : null);
+				}
 			}
 			const head = this.blocksMap.get(id);
 			if (ind === 0 && head instanceof Y.Map) writePlace(head, places.get(passed) ?? null);
