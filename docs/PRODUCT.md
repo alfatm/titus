@@ -29,7 +29,7 @@ Where two of them disagree, the earlier one wins.
 |---|---|
 | a page tree: create, rename, move, duplicate, trash, restore | databases and their views |
 | blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files | Mermaid diagrams, equations, synced blocks, buttons, embeds |
-| links between pages | comments, page templates |
+| links between pages; comments on pages and their blocks | page templates |
 | live co-editing with the others' cursors | the AI chat |
 | history of every page: who changed what and when, compare, restore | imports from other tools |
 | search over titles and text | reminders and the inbox |
@@ -44,5 +44,5 @@ and Google Drive saving, the self-update and the mobile wrapper.
 
 | What | Where | Why there |
 |---|---|---|
-| members, the page tree, the index of history, the newest edits of each page | PostgreSQL | small, transactional, queried |
+| members, the page tree, comments, the index of history, the newest edits of each page | PostgreSQL | small, transactional, queried |
 | page content, sealed history, images and files | S3 | large, immutable once written |

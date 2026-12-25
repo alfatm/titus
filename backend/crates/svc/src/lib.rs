@@ -29,6 +29,9 @@ mod caller_tests;
 mod collab_route;
 #[cfg(test)]
 mod collab_route_db_tests;
+mod comments;
+#[cfg(test)]
+mod comments_db_tests;
 mod cookies;
 mod favorites;
 #[cfg(test)]
@@ -66,6 +69,7 @@ pub use collab_route::{SocketTimings, drain_sockets};
 pub use cookies::Cookies;
 use generated_api::generated::{
     asset_service_router,
+    comments_service_router,
     favorites_service_router,
     history_service_router,
     instance_service_router,
@@ -122,6 +126,7 @@ pub fn router(state: State) -> Router {
         .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
         .merge(members_service_router(members::Members::new(state.pool.clone())))
         .merge(favorites_service_router(favorites::Favorites::new(state.pool.clone())))
+        .merge(comments_service_router(comments::Comments::new(state.pool.clone())))
         .merge(session_service_router(session::Session))
         .merge(asset_service_router(assets::AssetsApi::new(
             state.pool.clone(),

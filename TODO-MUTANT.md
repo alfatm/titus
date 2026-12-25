@@ -837,3 +837,15 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/block-refs.browser.test.ts › a read-only editor shows no badge, whatever it is handed: `readonly ? undefined :` dropped from `PageEditor`'s `refs`.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a block another page links to shows its count on the live page: `blockRefs` not passed to the live editor.
 - frontend/src/lib/editor/block-refs.browser.test.ts › Escape closes the list and selects no block: the key let through to the block the caret is still in, which selects it.
+- backend/crates/model/src/comment.rs › a_body_folds_trims_and_is_never_cut: count bytes for characters, let a NUL through, or cut a long body instead of refusing it.
+- backend/crates/pages/src/comments_db_tests.rs › a_page_lists_its_threads_oldest_first_open_and_resolved: drop the page filter, leave resolved threads out, or order threads by id.
+- backend/crates/pages/src/comments_db_tests.rs › a_reply_reopens_a_resolved_thread: make the reply leave `resolved_at` and `resolved_by` as they were.
+- backend/crates/pages/src/comments_db_tests.rs › resolving_again_keeps_the_first_resolver: drop the `resolved_at IS NULL` guard of the resolve.
+- backend/crates/pages/src/comments_db_tests.rs › only_its_author_changes_or_deletes_a_comment: drop the author check from `set_body` or from `delete`, or add it to `reply` or `set_resolved`.
+- backend/crates/pages/src/comments_db_tests.rs › the_same_text_leaves_no_edited_mark: write `edited_at` when the folded text is unchanged.
+- backend/crates/pages/src/comments_db_tests.rs › a_deleted_comment_keeps_its_row_and_an_empty_thread_shows_nowhere: `DELETE FROM comments` instead of the mark, answer a thread with no comment left, or move `deleted_at` on a second delete.
+- backend/crates/pages/src/comments_db_tests.rs › a_trashed_page_shows_its_threads_and_takes_no_write: drop `ensure_standing` from one of the five writes, or make `list` refuse a trashed page.
+- backend/crates/pages/src/comments_db_tests.rs › a_reply_waits_for_the_thread_and_sees_what_became_of_it: read the thread's comments before locking its row (or lock it without `FOR UPDATE`).
+- backend/crates/pages/src/comments_db_tests.rs › an_edit_waits_for_the_thread_and_sees_its_comment_deleted: read the comment (its author, text or deleted mark) before locking its thread.
+- backend/crates/svc/src/comments_db_tests.rs › comments_walk_the_wire: leave the service unmounted or unguarded, take the author from anywhere but the session, or answer a refusal under the wrong code.
+- backend/crates/svc/src/pages_tests.rs › classify_names_the_code_each_refusal_earns: map one of the four comment refusals to another code, or drop its id from the message.

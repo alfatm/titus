@@ -627,6 +627,16 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         Some(pages::Error::NotASibling(id)) => {
             error_and_message(ErrorCode::not_found, format!("page {id} is not a child of the parent named"))
         }
+        Some(pages::Error::NoThread(id)) => {
+            error_and_message(ErrorCode::not_found, format!("comment thread {id} does not exist"))
+        }
+        Some(pages::Error::NoComment(id)) => {
+            error_and_message(ErrorCode::not_found, format!("comment {id} does not exist"))
+        }
+        Some(pages::Error::CommentInvalid(why)) => error_and_message(ErrorCode::comment_invalid, *why),
+        Some(pages::Error::NotYourComment(id)) => {
+            error_and_message(ErrorCode::comment_not_yours, format!("comment {id} belongs to another member"))
+        }
         None => {
             tracing::warn!(error = %report, "pages: a failure no operation's code explains");
             error(ErrorCode::internal_error)

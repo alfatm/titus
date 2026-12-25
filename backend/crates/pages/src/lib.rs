@@ -19,6 +19,9 @@
 pub mod assets;
 #[cfg(test)]
 mod assets_db_tests;
+pub mod comments;
+#[cfg(test)]
+mod comments_db_tests;
 pub mod copy;
 #[cfg(test)]
 mod copy_db_tests;
@@ -32,7 +35,7 @@ pub mod recent;
 mod recent_db_tests;
 
 use erris::prelude::*;
-use model::id::{PageId, UserId};
+use model::id::{CommentId, PageId, ThreadId, UserId};
 use model::position;
 use sqlx::postgres::{PgRow, Postgres};
 use sqlx::{PgConnection, PgPool, Row as _};
@@ -59,6 +62,18 @@ pub enum Error {
     /// stands in is not the row the new page is joining.
     #[error("page {0} is not a child of the parent named")]
     NotASibling(PageId),
+    /// No thread answers to that id, or none of its comments is left.
+    #[error("comment thread {0} does not exist")]
+    NoThread(ThreadId),
+    /// No comment answers to that id, or it was deleted.
+    #[error("comment {0} does not exist")]
+    NoComment(CommentId),
+    /// The text or the block id of a comment is none; what is wrong with it.
+    #[error("comment refused: {0}")]
+    CommentInvalid(&'static str),
+    /// Only its author changes or deletes a comment.
+    #[error("comment {0} belongs to another member")]
+    NotYourComment(CommentId),
 }
 
 /// A page, with the name of the member who created it.

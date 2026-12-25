@@ -122,11 +122,20 @@ fn epoch_ms_refuses_anything_else() -> erris::Result<()> {
 #[test]
 fn classify_names_the_code_each_refusal_earns() -> erris::Result<()> {
     let id = PageId::generate();
+    let thread = model::id::ThreadId::generate();
+    let comment = model::id::CommentId::generate();
+    let thread_named = format!("comment thread {thread}");
+    let comment_named = format!("comment {comment} does not exist");
+    let comment_owned = format!("comment {comment} belongs to another member");
     let cases: Vec<(pages::Error, ErrorCode, &str)> = vec![
         (pages::Error::NotFound(id), ErrorCode::not_found, "does not exist"),
         (pages::Error::Cycle, ErrorCode::page_cycle, "descendant"),
         (pages::Error::Trashed(id), ErrorCode::page_trashed, "trash"),
         (pages::Error::NotASibling(id), ErrorCode::not_found, "not a child of the parent named"),
+        (pages::Error::NoThread(thread), ErrorCode::not_found, &thread_named),
+        (pages::Error::NoComment(comment), ErrorCode::not_found, &comment_named),
+        (pages::Error::CommentInvalid("that is no block id"), ErrorCode::comment_invalid, "no block id"),
+        (pages::Error::NotYourComment(comment), ErrorCode::comment_not_yours, &comment_owned),
     ];
     for (domain, code, needle) in cases {
         let failure = classify(domain.into());

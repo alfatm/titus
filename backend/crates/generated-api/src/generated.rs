@@ -56,6 +56,84 @@ async fn asset_service_create<S: AssetServiceService>(::axum::extract::State(ser
     Ok(Rt::respond(result))
 }
 
+/// Comments on pages and their blocks (D-035): threads of plain text, one level deep. Any member starts a thread,
+/// replies, resolves and reopens; only its author changes or deletes a comment. A page in the trash shows its threads and
+/// takes no write. Each write answers the whole thread as it stands after it.
+#[::async_trait::async_trait]
+pub trait CommentsServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// Start a thread on a block of the page, or on the page itself, with its first comment.
+    async fn create(&self, ctx: &Self::Ctx, input: CommentCreateInput) -> Result<::treat::ApiResponse<CommentThread>, ::treat::ApiError<CommentsServiceCreateCodes>>;
+
+    /// Delete one of the caller's own comments: nobody sees it again. Answers the thread, or null when none of its comments is left. Deleting it again changes nothing.
+    async fn delete(&self, ctx: &Self::Ctx, input: CommentDeleteInput) -> Result<::treat::ApiResponse<Option<CommentThread>>, ::treat::ApiError<CommentsServiceDeleteCodes>>;
+
+    /// Every thread of the page, open and resolved, the oldest first, each with its comments, the oldest first. A deleted comment is left out, and so is a thread with none left. A page in the trash answers too. A thread names the block it was made on whether or not the block still stands.
+    async fn list(&self, ctx: &Self::Ctx, input: CommentListInput) -> Result<::treat::ApiResponse<Vec<CommentThread>>, ::treat::ApiError<CommentsServiceListCodes>>;
+
+    /// Add a comment to the end of a thread. A reply to a resolved thread reopens it.
+    async fn reply(&self, ctx: &Self::Ctx, input: CommentReplyInput) -> Result<::treat::ApiResponse<CommentThread>, ::treat::ApiError<CommentsServiceReplyCodes>>;
+
+    /// Replace the text of one of the caller's own comments. The text it already has changes nothing.
+    async fn set_body(&self, ctx: &Self::Ctx, input: CommentBodySetInput) -> Result<::treat::ApiResponse<CommentThread>, ::treat::ApiError<CommentsServiceSetBodyCodes>>;
+
+    /// Resolve the thread (`resolved: true`) or reopen it (`false`). The state it already has changes nothing: the member who resolved it first stays named.
+    async fn set_resolved(&self, ctx: &Self::Ctx, input: CommentResolvedSetInput) -> Result<::treat::ApiResponse<CommentThread>, ::treat::ApiError<CommentsServiceSetResolvedCodes>>;
+}
+
+/// Axum router for the `CommentsService` service.
+pub fn comments_service_router<S: CommentsServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/pages/page/thread/create", ::axum::routing::post(comments_service_create::<S>))
+        .route("/v1/api/pages/comment/delete", ::axum::routing::post(comments_service_delete::<S>))
+        .route("/v1/api/pages/page/comments", ::axum::routing::post(comments_service_list::<S>))
+        .route("/v1/api/pages/thread/comment/create", ::axum::routing::post(comments_service_reply::<S>))
+        .route("/v1/api/pages/comment/body/set", ::axum::routing::post(comments_service_set_body::<S>))
+        .route("/v1/api/pages/thread/resolved/set", ::axum::routing::post(comments_service_set_resolved::<S>))
+        .with_state(service)
+}
+
+async fn comments_service_create<S: CommentsServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.create(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn comments_service_delete<S: CommentsServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.delete(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn comments_service_list<S: CommentsServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.list(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn comments_service_reply<S: CommentsServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.reply(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn comments_service_set_body<S: CommentsServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_body(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn comments_service_set_resolved<S: CommentsServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_resolved(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
 /// Each member's Favorites (D-015): the pages they marked, in their own order, the same list on every device. Marking
 /// a page puts it at the end; nothing here touches another member's list.
 #[::async_trait::async_trait]

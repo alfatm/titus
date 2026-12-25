@@ -31,7 +31,7 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -59,6 +59,52 @@ export const BlockRefInputSchema = z.object({
 export const BlockRefsInputSchema = z.object({
   /** At most 100, in the order to answer them; the same reference may come twice. */
   refs: z.array(z.lazy(() => BlockRefInputSchema)),
+})
+
+/** How to replace a comment's text. */
+export const CommentBodySetInputSchema = z.object({
+  /** One of the caller's own comments. */
+  comment_id: UUIDSchema,
+  /** Its new text. */
+  body: z.string(),
+})
+
+/** How to start a thread. */
+export const CommentCreateInputSchema = z.object({
+  /** The page. */
+  page_id: UUIDSchema,
+  /** The block of the page the thread is on; absent: the whole page. */
+  block_id: z.string().nullish(),
+  /** The first comment's text. */
+  body: z.string(),
+})
+
+/** How to delete a comment. */
+export const CommentDeleteInputSchema = z.object({
+  /** One of the caller's own comments. */
+  comment_id: UUIDSchema,
+})
+
+/** How to name the page whose comments to read. */
+export const CommentListInputSchema = z.object({
+  /** The page. */
+  id: UUIDSchema,
+})
+
+/** How to reply in a thread. */
+export const CommentReplyInputSchema = z.object({
+  /** The thread. */
+  thread_id: UUIDSchema,
+  /** The reply's text. */
+  body: z.string(),
+})
+
+/** How to resolve or reopen a thread. */
+export const CommentResolvedSetInputSchema = z.object({
+  /** The thread. */
+  thread_id: UUIDSchema,
+  /** True resolves it, false reopens it. */
+  resolved: z.boolean(),
 })
 
 /** How to mark or unmark a favourite. */
@@ -278,6 +324,12 @@ export const RecentListInputSchema = z.object({
 /** Input schema for every operation that takes one, keyed by its route: the RPC path, or `METHOD path` for an `@http` operation. */
 export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/assets/asset/create': AssetCreateInputSchema,
+  '/v1/api/pages/page/thread/create': CommentCreateInputSchema,
+  '/v1/api/pages/comment/delete': CommentDeleteInputSchema,
+  '/v1/api/pages/page/comments': CommentListInputSchema,
+  '/v1/api/pages/thread/comment/create': CommentReplyInputSchema,
+  '/v1/api/pages/comment/body/set': CommentBodySetInputSchema,
+  '/v1/api/pages/thread/resolved/set': CommentResolvedSetInputSchema,
   '/v1/api/pages/page/favorite/set': FavoriteSetInputSchema,
   '/v1/api/pages/favorite/place/set': FavoriteSetPlaceInputSchema,
   '/v1/api/pages/page/version/get': PageVersionGetInputSchema,

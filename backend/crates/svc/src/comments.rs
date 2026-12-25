@@ -1,0 +1,156 @@
+//! `CommentsService` (`api/comments.graphql`): comments on pages and their blocks (D-035). Every write is made as
+//! the caller — the session's member is the author, never a name the body carries — and answers the thread as it
+//! stands after it.
+
+use crate::Caller;
+use crate::pages::{answered, iso_utc};
+use async_trait::async_trait;
+use generated_api::generated::{
+    ApiError,
+    ApiResponse,
+    Comment as WireComment,
+    CommentAuthor,
+    CommentBodySetInput,
+    CommentCreateInput,
+    CommentDeleteInput,
+    CommentListInput,
+    CommentReplyInput,
+    CommentResolvedSetInput,
+    CommentThread,
+    CommentsServiceCreateCodes,
+    CommentsServiceDeleteCodes,
+    CommentsServiceListCodes,
+    CommentsServiceReplyCodes,
+    CommentsServiceService,
+    CommentsServiceSetBodyCodes,
+    CommentsServiceSetResolvedCodes,
+    success,
+};
+use model::id::{CommentId, PageId, ThreadId};
+use sqlx::PgPool;
+
+/// The Comments service: the pool the threads live on; the caller rides every operation as `Ctx`.
+#[derive(Clone)]
+pub struct Comments {
+    pool: PgPool,
+}
+
+impl Comments {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+#[async_trait]
+impl CommentsServiceService for Comments {
+    type Ctx = Caller;
+
+    async fn list(
+        &self,
+        _ctx: &Caller,
+        input: CommentListInput,
+    ) -> Result<ApiResponse<Vec<CommentThread>>, ApiError<CommentsServiceListCodes>> {
+        let found = answered(pages::comments::list(&self.pool, PageId(input.id)).await)?;
+        let mut wire = Vec::with_capacity(found.len());
+        for thread in found {
+            wire.push(answered(to_wire(thread))?);
+        }
+        Ok(success(wire))
+    }
+
+    async fn create(
+        &self,
+        ctx: &Caller,
+        input: CommentCreateInput,
+    ) -> Result<ApiResponse<CommentThread>, ApiError<CommentsServiceCreateCodes>> {
+        let made = pages::comments::create(
+            &self.pool,
+            ctx.member.id,
+            PageId(input.page_id),
+            input.block_id.as_deref(),
+            &input.body,
+        )
+        .await;
+        let thread = answered(made)?;
+        Ok(success(answered(to_wire(thread))?))
+    }
+
+    async fn reply(
+        &self,
+        ctx: &Caller,
+        input: CommentReplyInput,
+    ) -> Result<ApiResponse<CommentThread>, ApiError<CommentsServiceReplyCodes>> {
+        let replied = pages::comments::reply(&self.pool, ctx.member.id, ThreadId(input.thread_id), &input.body).await;
+        let thread = answered(replied)?;
+        Ok(success(answered(to_wire(thread))?))
+    }
+
+    async fn set_body(
+        &self,
+        ctx: &Caller,
+        input: CommentBodySetInput,
+    ) -> Result<ApiResponse<CommentThread>, ApiError<CommentsServiceSetBodyCodes>> {
+        let set = pages::comments::set_body(&self.pool, ctx.member.id, CommentId(input.comment_id), &input.body).await;
+        let thread = answered(set)?;
+        Ok(success(answered(to_wire(thread))?))
+    }
+
+    async fn delete(
+        &self,
+        ctx: &Caller,
+        input: CommentDeleteInput,
+    ) -> Result<ApiResponse<Option<CommentThread>>, ApiError<CommentsServiceDeleteCodes>> {
+        let deleted = pages::comments::delete(&self.pool, ctx.member.id, CommentId(input.comment_id)).await;
+        let left = answered(deleted)?;
+        let Some(thread) = left.thread else {
+            return Ok(success(None));
+        };
+        Ok(success(Some(answered(to_wire(thread))?)))
+    }
+
+    async fn set_resolved(
+        &self,
+        ctx: &Caller,
+        input: CommentResolvedSetInput,
+    ) -> Result<ApiResponse<CommentThread>, ApiError<CommentsServiceSetResolvedCodes>> {
+        let set =
+            pages::comments::set_resolved(&self.pool, ctx.member.id, ThreadId(input.thread_id), input.resolved).await;
+        let thread = answered(set)?;
+        Ok(success(answered(to_wire(thread))?))
+    }
+}
+
+/// One thread, from the domain's shape to the wire's: ids unwrapped, the authors gathered, the times told.
+fn to_wire(thread: pages::comments::Thread) -> erris::Result<CommentThread> {
+    let (resolved_at, resolved_by) = match thread.resolved {
+        Some(resolved) => (Some(iso_utc(resolved.at_ms)?), Some(author_to_wire(resolved.by))),
+        None => (None, None),
+    };
+    let mut comments = Vec::with_capacity(thread.comments.len());
+    for comment in thread.comments {
+        let edited_at = match comment.edited_at_ms {
+            Some(ms) => Some(iso_utc(ms)?),
+            None => None,
+        };
+        comments.push(WireComment {
+            id: comment.id.0,
+            author: author_to_wire(comment.author),
+            body: comment.body,
+            created_at: iso_utc(comment.created_at_ms)?,
+            edited_at,
+        });
+    }
+    erris::Result::Ok(CommentThread {
+        id: thread.id.0,
+        block_id: thread.block,
+        quote: thread.quote,
+        resolved_at,
+        resolved_by,
+        comments,
+    })
+}
+
+/// A member as the wire shows a comment's author or a thread's resolver.
+fn author_to_wire(author: pages::comments::Author) -> CommentAuthor {
+    CommentAuthor { id: author.id.0, name: author.name, picture_url: author.picture_url }
+}

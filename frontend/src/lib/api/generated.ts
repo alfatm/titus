@@ -60,6 +60,92 @@ export interface BlockResolved {
 /** Whether a referenced block stands. */
 export type BlockState = 'live' | 'moved' | 'gone' | 'trashed' | 'pending'
 
+/** One comment of a thread. */
+export interface Comment {
+  /** The comment's id, stable for its life. */
+  id: string
+  /** The member who wrote it. */
+  author: CommentAuthor
+  /** Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept. */
+  body: string
+  /** When it was written, ISO-8601 UTC. */
+  created_at: string
+  /** When its text was last changed, ISO-8601 UTC; absent: never. */
+  edited_at?: string | null
+}
+
+/** The member as a comment shows them. */
+export interface CommentAuthor {
+  /** The member's id, stable across sign-ins. */
+  id: string
+  /** The display name the member's last sign-in carried. */
+  name: string
+  /** The picture the member's last sign-in carried; absent: none. */
+  picture_url?: string | null
+}
+
+/** How to replace a comment's text. */
+export interface CommentBodySetInput {
+  /** One of the caller's own comments. */
+  comment_id: string
+  /** Its new text. */
+  body: string
+}
+
+/** How to start a thread. */
+export interface CommentCreateInput {
+  /** The page. */
+  page_id: string
+  /** The block of the page the thread is on; absent: the whole page. */
+  block_id?: string | null
+  /** The first comment's text. */
+  body: string
+}
+
+/** How to delete a comment. */
+export interface CommentDeleteInput {
+  /** One of the caller's own comments. */
+  comment_id: string
+}
+
+/** How to name the page whose comments to read. */
+export interface CommentListInput {
+  /** The page. */
+  id: string
+}
+
+/** How to reply in a thread. */
+export interface CommentReplyInput {
+  /** The thread. */
+  thread_id: string
+  /** The reply's text. */
+  body: string
+}
+
+/** How to resolve or reopen a thread. */
+export interface CommentResolvedSetInput {
+  /** The thread. */
+  thread_id: string
+  /** True resolves it, false reopens it. */
+  resolved: boolean
+}
+
+/** A thread of comments on a page, or on one of its blocks. */
+export interface CommentThread {
+  /** The thread's id, stable for its life. */
+  id: string
+  /** The block the thread was made on, whether or not it still stands; absent: the whole page. */
+  block_id?: string | null
+  /** The start of the selected text the thread is about, as it read then; absent: the whole block or page. */
+  quote?: string | null
+  /** When the thread was resolved, ISO-8601 UTC; absent: open. */
+  resolved_at?: string | null
+  /** The member who resolved the thread; absent: open. */
+  resolved_by?: CommentAuthor | null
+  /** The thread's comments, the oldest first, the deleted left out: at least one. */
+  comments: Comment[]
+}
+
 /**
  * The registry of every error code the Titus API can return.
  * 
@@ -76,7 +162,7 @@ export type BlockState = 'live' | 'moved' | 'gone' | 'trashed' | 'pending'
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -1148,6 +1234,36 @@ export function createAssetServiceOperations(client: RpcClient) {
 export type AssetServiceOperations = globalThis.ReturnType<typeof createAssetServiceOperations>
 
 /**
+ * Comments on pages and their blocks (D-035): threads of plain text, one level deep. Any member starts a thread,
+ * replies, resolves and reopens; only its author changes or deletes a comment. A page in the trash shows its threads and
+ * takes no write. Each write answers the whole thread as it stands after it.
+ */
+export function createCommentsServiceOperations(client: RpcClient) {
+  return {
+    /** Start a thread on a block of the page, or on the page itself, with its first comment. */
+    create: (input: CommentCreateInput, options?: RpcCallOptions): globalThis.Promise<CommentThread> =>
+      client.call<CommentThread>('/v1/api/pages/page/thread/create', input, options),
+    /** Delete one of the caller's own comments: nobody sees it again. Answers the thread, or null when none of its comments is left. Deleting it again changes nothing. */
+    delete: (input: CommentDeleteInput, options?: RpcCallOptions): globalThis.Promise<CommentThread | null> =>
+      client.call<CommentThread | null>('/v1/api/pages/comment/delete', input, options),
+    /** Every thread of the page, open and resolved, the oldest first, each with its comments, the oldest first. A deleted comment is left out, and so is a thread with none left. A page in the trash answers too. A thread names the block it was made on whether or not the block still stands. */
+    list: (input: CommentListInput, options?: RpcCallOptions): globalThis.Promise<CommentThread[]> =>
+      client.call<CommentThread[]>('/v1/api/pages/page/comments', input, options),
+    /** Add a comment to the end of a thread. A reply to a resolved thread reopens it. */
+    reply: (input: CommentReplyInput, options?: RpcCallOptions): globalThis.Promise<CommentThread> =>
+      client.call<CommentThread>('/v1/api/pages/thread/comment/create', input, options),
+    /** Replace the text of one of the caller's own comments. The text it already has changes nothing. */
+    setBody: (input: CommentBodySetInput, options?: RpcCallOptions): globalThis.Promise<CommentThread> =>
+      client.call<CommentThread>('/v1/api/pages/comment/body/set', input, options),
+    /** Resolve the thread (`resolved: true`) or reopen it (`false`). The state it already has changes nothing: the member who resolved it first stays named. */
+    setResolved: (input: CommentResolvedSetInput, options?: RpcCallOptions): globalThis.Promise<CommentThread> =>
+      client.call<CommentThread>('/v1/api/pages/thread/resolved/set', input, options),
+  }
+}
+
+export type CommentsServiceOperations = globalThis.ReturnType<typeof createCommentsServiceOperations>
+
+/**
  * Each member's Favorites (D-015): the pages they marked, in their own order, the same list on every device. Marking
  * a page puts it at the end; nothing here touches another member's list.
  */
@@ -1325,6 +1441,7 @@ export interface MutationOptionsResult<Input, Output> {
 export function createApi(client: RpcClient) {
   const ops = {
     assetservice: createAssetServiceOperations(client),
+    commentsservice: createCommentsServiceOperations(client),
     favoritesservice: createFavoritesServiceOperations(client),
     historyservice: createHistoryServiceOperations(client),
     instanceservice: createInstanceServiceOperations(client),
@@ -1336,6 +1453,14 @@ export function createApi(client: RpcClient) {
   const keys = {
     assetservice: {
       create: (input: AssetCreateInput) => queryKey('assetservice', 'create', input),
+    },
+    commentsservice: {
+      create: (input: CommentCreateInput) => queryKey('commentsservice', 'create', input),
+      delete: (input: CommentDeleteInput) => queryKey('commentsservice', 'delete', input),
+      list: (input: CommentListInput) => queryKey('commentsservice', 'list', input),
+      reply: (input: CommentReplyInput) => queryKey('commentsservice', 'reply', input),
+      setBody: (input: CommentBodySetInput) => queryKey('commentsservice', 'setBody', input),
+      setResolved: (input: CommentResolvedSetInput) => queryKey('commentsservice', 'setResolved', input),
     },
     favoritesservice: {
       list: () => queryKey('favoritesservice', 'list', undefined),
@@ -1384,6 +1509,56 @@ export function createApi(client: RpcClient) {
         mutationOptions: (): MutationOptionsResult<AssetCreateInput, Asset> => ({
           mutationKey: ['assetservice', 'create'],
           mutationFn: (input: AssetCreateInput) => ops.assetservice.create(input),
+        }),
+      },
+    },
+    commentsservice: {
+      create: {
+        call: ops.commentsservice.create,
+        queryKey: keys.commentsservice.create,
+        mutationOptions: (): MutationOptionsResult<CommentCreateInput, CommentThread> => ({
+          mutationKey: ['commentsservice', 'create'],
+          mutationFn: (input: CommentCreateInput) => ops.commentsservice.create(input),
+        }),
+      },
+      delete: {
+        call: ops.commentsservice.delete,
+        queryKey: keys.commentsservice.delete,
+        mutationOptions: (): MutationOptionsResult<CommentDeleteInput, CommentThread | null> => ({
+          mutationKey: ['commentsservice', 'delete'],
+          mutationFn: (input: CommentDeleteInput) => ops.commentsservice.delete(input),
+        }),
+      },
+      list: {
+        call: ops.commentsservice.list,
+        queryKey: keys.commentsservice.list,
+        queryOptions: (input: CommentListInput): QueryOptionsResult<CommentThread[]> => ({
+          queryKey: keys.commentsservice.list(input),
+          queryFn: ({ signal }) => ops.commentsservice.list(input, { signal }),
+        }),
+      },
+      reply: {
+        call: ops.commentsservice.reply,
+        queryKey: keys.commentsservice.reply,
+        mutationOptions: (): MutationOptionsResult<CommentReplyInput, CommentThread> => ({
+          mutationKey: ['commentsservice', 'reply'],
+          mutationFn: (input: CommentReplyInput) => ops.commentsservice.reply(input),
+        }),
+      },
+      setBody: {
+        call: ops.commentsservice.setBody,
+        queryKey: keys.commentsservice.setBody,
+        mutationOptions: (): MutationOptionsResult<CommentBodySetInput, CommentThread> => ({
+          mutationKey: ['commentsservice', 'setBody'],
+          mutationFn: (input: CommentBodySetInput) => ops.commentsservice.setBody(input),
+        }),
+      },
+      setResolved: {
+        call: ops.commentsservice.setResolved,
+        queryKey: keys.commentsservice.setResolved,
+        mutationOptions: (): MutationOptionsResult<CommentResolvedSetInput, CommentThread> => ({
+          mutationKey: ['commentsservice', 'setResolved'],
+          mutationFn: (input: CommentResolvedSetInput) => ops.commentsservice.setResolved(input),
         }),
       },
     },
@@ -1602,6 +1777,14 @@ export type Api = globalThis.ReturnType<typeof createApi>
 export const operationKeys = {
   assetservice: {
     create: ['assetservice', 'create'] as const,
+  },
+  commentsservice: {
+    create: ['commentsservice', 'create'] as const,
+    delete: ['commentsservice', 'delete'] as const,
+    list: ['commentsservice', 'list'] as const,
+    reply: ['commentsservice', 'reply'] as const,
+    setBody: ['commentsservice', 'setBody'] as const,
+    setResolved: ['commentsservice', 'setResolved'] as const,
   },
   favoritesservice: {
     list: ['favoritesservice', 'list'] as const,

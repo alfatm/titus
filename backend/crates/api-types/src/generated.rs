@@ -103,6 +103,108 @@ pub enum BlockState {
     Pending,
 }
 
+/// One comment of a thread.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct Comment {
+    /// The comment's id, stable for its life.
+    pub id: uuid::Uuid,
+    /// The member who wrote it.
+    pub author: CommentAuthor,
+    /// Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept.
+    pub body: String,
+    /// When it was written, ISO-8601 UTC.
+    pub created_at: String,
+    /// When its text was last changed, ISO-8601 UTC; absent: never.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<String>,
+}
+
+/// The member as a comment shows them.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct CommentAuthor {
+    /// The member's id, stable across sign-ins.
+    pub id: uuid::Uuid,
+    /// The display name the member's last sign-in carried.
+    pub name: String,
+    /// The picture the member's last sign-in carried; absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture_url: Option<String>,
+}
+
+/// How to replace a comment's text.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct CommentBodySetInput {
+    /// One of the caller's own comments.
+    pub comment_id: uuid::Uuid,
+    /// Its new text.
+    pub body: String,
+}
+
+/// How to start a thread.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct CommentCreateInput {
+    /// The page.
+    pub page_id: uuid::Uuid,
+    /// The block of the page the thread is on; absent: the whole page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
+    /// The first comment's text.
+    pub body: String,
+}
+
+/// How to delete a comment.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct CommentDeleteInput {
+    /// One of the caller's own comments.
+    pub comment_id: uuid::Uuid,
+}
+
+/// How to name the page whose comments to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct CommentListInput {
+    /// The page.
+    pub id: uuid::Uuid,
+}
+
+/// How to reply in a thread.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct CommentReplyInput {
+    /// The thread.
+    pub thread_id: uuid::Uuid,
+    /// The reply's text.
+    pub body: String,
+}
+
+/// How to resolve or reopen a thread.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct CommentResolvedSetInput {
+    /// The thread.
+    pub thread_id: uuid::Uuid,
+    /// True resolves it, false reopens it.
+    pub resolved: bool,
+}
+
+/// A thread of comments on a page, or on one of its blocks.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct CommentThread {
+    /// The thread's id, stable for its life.
+    pub id: uuid::Uuid,
+    /// The block the thread was made on, whether or not it still stands; absent: the whole page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
+    /// The start of the selected text the thread is about, as it read then; absent: the whole block or page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    /// When the thread was resolved, ISO-8601 UTC; absent: open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at: Option<String>,
+    /// The member who resolved the thread; absent: open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by: Option<CommentAuthor>,
+    /// The thread's comments, the oldest first, the deleted left out: at least one.
+    pub comments: Vec<Comment>,
+}
+
 /// The registry of every error code the Titus API can return.
 /// 
 /// `@throws(codes: ...)` may only name a value listed here, so codes cannot be invented per operation. Values go on the
@@ -170,6 +272,12 @@ pub enum ErrorCode {
     /// Refused because an icon is not one the editor stores: more than 64 bytes, or a control character.
     #[message("icon invalid")]
     icon_invalid,
+    /// Refused because a comment holds no text or more than 10 000 characters, or names something that is no block id.
+    #[message("comment invalid")]
+    comment_invalid,
+    /// Refused because only its author may change or delete a comment.
+    #[message("not your comment")]
+    comment_not_yours,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -695,6 +803,64 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `CommentsService.create` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    CommentsServiceCreateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("comment_invalid")] CommentInvalid,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `CommentsService.delete` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    CommentsServiceDeleteCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("comment_not_yours")] CommentNotYours,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `CommentsService.list` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    CommentsServiceListCodes := {
+        #[code("not_found")] NotFound,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `CommentsService.reply` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    CommentsServiceReplyCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("comment_invalid")] CommentInvalid,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `CommentsService.setBody` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    CommentsServiceSetBodyCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("comment_invalid")] CommentInvalid,
+        #[code("comment_not_yours")] CommentNotYours,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `CommentsService.setResolved` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    CommentsServiceSetResolvedCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `FavoritesService.list` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -972,6 +1138,20 @@ pub mod operations {
             auth: Auth::Session,
         },
         Operation {
+            id: "commentsservice_setbody",
+            method: "POST",
+            path: "/v1/api/pages/comment/body/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "commentsservice_delete",
+            method: "POST",
+            path: "/v1/api/pages/comment/delete",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
             id: "favoritesservice_setplace",
             method: "POST",
             path: "/v1/api/pages/favorite/place/set",
@@ -997,6 +1177,13 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/page/blocks/create",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "commentsservice_list",
+            method: "POST",
+            path: "/v1/api/pages/page/comments",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {
@@ -1056,6 +1243,13 @@ pub mod operations {
             auth: Auth::Session,
         },
         Operation {
+            id: "commentsservice_create",
+            method: "POST",
+            path: "/v1/api/pages/page/thread/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
             id: "historyservice_get",
             method: "POST",
             path: "/v1/api/pages/page/version/get",
@@ -1095,6 +1289,20 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/search",
             kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "commentsservice_reply",
+            method: "POST",
+            path: "/v1/api/pages/thread/comment/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "commentsservice_setresolved",
+            method: "POST",
+            path: "/v1/api/pages/thread/resolved/set",
+            kind: Kind::Mutation,
             auth: Auth::Session,
         },
         Operation {

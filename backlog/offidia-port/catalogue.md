@@ -212,12 +212,12 @@ sections 1.1 to 1.11 unless noted.
 
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
-| Inline comments on a selection | comments.js:1-113, 291-340 | `<span data-comment>` marks the text; thread follows the block; Ctrl+Shift+M or the format toolbar. | none for storage in the page document; yes to record the author | missing [not planned] | yes |
-| Block comments | comments.js:331-340 | Thread on a block from the block menu; badge on the row. | as above | missing [not planned] | yes |
-| Page discussion | comments.js:216-263 | Threads under the title; "Add comment" button; can be hidden per page. | as above | missing [not planned] | yes |
-| Replies, edit, resolve, reopen, delete | comments.js:114-215 | Thread operations; resolved threads hidden until reopened; deleted with their block. | as above; "delete" only hides (note 4) | missing [not planned] | yes |
-| Comments panel | comments.js:340-403 | Open and resolved tabs, go to location; count in the page menu. | none | missing [not planned] | yes |
-| Authors | comments.js:4 | offidia comments are personal notes with no author (only imported ones carry `by`). | yes: author = member id, shown with name/avatar; mentions or notifications would need more | missing [not planned] | yes (multi-user needs authors) |
+| Inline comments on a selection | comments.js:1-113, 291-340 | `<span data-comment>` marks the text; thread follows the block; Ctrl+Shift+M or the format toolbar. | none for storage in the page document; yes to record the author | missing [v1] | yes |
+| Block comments | comments.js:331-340 | Thread on a block from the block menu; badge on the row. | as above | missing [v1] | yes |
+| Page discussion | comments.js:216-263 | Threads under the title; "Add comment" button; can be hidden per page. | as above | missing [v1] | yes |
+| Replies, edit, resolve, reopen, delete | comments.js:114-215 | Thread operations; resolved threads hidden until reopened; deleted with their block. | as above; "delete" only hides (note 4) | missing [v1] | yes |
+| Comments panel | comments.js:340-403 | Open and resolved tabs, go to location; count in the page menu. | none | missing [v1] | yes |
+| Authors | comments.js:4 | offidia comments are personal notes with no author (only imported ones carry `by`). | yes: author = member id, shown with name/avatar; mentions or notifications would need more | missing [v1] | yes (multi-user needs authors) |
 
 ## 8. People and members (`people.js`, 332 lines)
 

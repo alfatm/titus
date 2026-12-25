@@ -60,6 +60,6 @@ hold the detail.
 
 **D. After the first version (D-001)**
 
-Comments, templates, page look, dates with reminders and the inbox, synced blocks, buttons, columns, Mermaid,
-equations, databases. Databases start with a design question: where a row's properties live when every page is a
-document of its own.
+Templates, page look, dates with reminders and the inbox, synced blocks, buttons, columns, Mermaid, equations,
+databases. Databases start with a design question: where a row's properties live when every page is a document of
+its own.

@@ -23,8 +23,10 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
    stands behind), a page's `favorite` (its mark in the caller's list), a page's `version`, a page's `blocks`
    (written at its end by `create`), a page's `copy` (made by `create`: the page with the pages under it), a
    page's `header` (its title and icon, written by `set`), a page's `backlinks` (the blocks of other pages that
-   link to it), `blocks` at the domain's root (blocks of any pages, named by page and id: a read), and a version's
-   slot `name` (the name a member gives a version).
+   link to it), `blocks` at the domain's root (blocks of any pages, named by page and id: a read), a version's
+   slot `name` (the name a member gives a version), a page's `comments` (its threads, a read) and `thread` (one of
+   them, made by `create` with its first comment), a thread's `comment` (made by `create`: a reply) and `resolved`
+   (whether it is settled, written by `set`), and a comment's `body`.
 4. **Compound words are kebab-case** (`page-tree`): one case on the wire, since the router is case-sensitive.
 5. **A bare resource is a read; every write carries a verb** from the dictionary below.
 
@@ -36,7 +38,7 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
 |---|---|
 | `update` | partial: absent fields keep their value |
 | `set` | one slot replaced whole; a toggle is `set` with its boolean |
-| `delete` | soft: lands in the trash, where any member can put it back |
+| `delete` | soft: lands in the trash, where any member can put it back — or, on a `comment`, out of everyone's sight, with nothing that puts it back |
 | `restore` | out of the trash again, to the same place unless the body names another; a place that is itself in the trash gives way to the top level — or, on a page's `version`, its content back as it read at that version, as one new edit that removes nothing |
 
 `create`, `get` and `list` need no table row. A verb for something Titus has no word for — a permission set, a
