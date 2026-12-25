@@ -194,9 +194,13 @@ export class DatabaseEdit {
 	renameProperty(id: string, name: string): boolean {
 		const next = cut(name);
 		if (id === TITLE) {
-			const entry = this.props.get(TITLE);
-			if (entry instanceof Y.Map && entry.get('name') === next) return false;
-			return this.write(() => put(child(this.props, TITLE), 'name', next));
+			if (readDatabase(this.doc).titleName === next) return false;
+			return this.write(() => {
+				const entry = child(this.props, TITLE);
+				put(entry, 'deleted', undefined);
+				put(entry, 'name', next);
+				return true;
+			});
 		}
 		const prop = this.property(id);
 		if (prop === undefined || prop.get('name') === next) return false;

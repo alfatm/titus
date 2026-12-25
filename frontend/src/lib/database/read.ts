@@ -136,7 +136,9 @@ export function readDatabase(doc: Y.Doc): Database {
 	const props = doc.getMap<unknown>('props');
 	const viewsRoot = doc.getMap<unknown>('views');
 	const titleEntry = props.get(TITLE);
-	const titleName = titleEntry instanceof Y.Map ? nameOf(titleEntry as YEntry) : '';
+	// a version restored from before the column was renamed marks the entry deleted: the column has its own name again
+	const renamed = titleEntry instanceof Y.Map && titleEntry.get('deleted') !== true;
+	const titleName = renamed ? nameOf(titleEntry as YEntry) : '';
 	const placed = readProperties(props);
 	const properties: Property[] = placed.map(({ pos: _pos, ...p }) => p);
 	const database: Database = { titleName, properties, views: [] };

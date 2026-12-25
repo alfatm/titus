@@ -43,6 +43,16 @@ describe('toCsv', () => {
 });
 
 describe('fromCsv', () => {
+	// Mutation: the apostrophe of an exported cell kept, so a phone or a title comes back changed.
+	it('takes back the apostrophe an export put before a cell', () => {
+		const phones = database([prop('p', 'phone')]);
+		const out = fromCsv([['Name', 'p'], ["'@me", "'+7 900 000"], ["'tis", "'quoted'"]], phones, words());
+		expect(out.rows.map((r) => [r.title, r.values.get('p')])).toEqual([
+			['@me', { text: '+7 900 000' }],
+			["'tis", { text: "'quoted'" }]
+		]);
+	});
+
 	// Mutation: a guess out of offidia's order (a column of 1 and 0 read as ticks), dates in words guessed, a comma list
 	// missed.
 	it("guesses offidia's types", () => {

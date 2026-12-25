@@ -43,12 +43,19 @@ describe('readValue', () => {
 			{ date: '2026-02-30' },
 			{ date: '2026-12-25', end: 'soon' },
 			{ people: ['alice'] },
+			{ people: ['ABCDEF00-0000-4000-8000-000000000001'] },
 			{ text: 'x'.repeat(20_001) },
 			null,
 			'text'
 		]) {
 			expect(readValue(bad)).toBeUndefined();
 		}
+	});
+
+	// Mutation: the limit counted in UTF-16 units, so a text the server took shows as an empty cell.
+	it('counts a text in characters, as the server does', () => {
+		expect(readValue({ text: '😀'.repeat(20_000) })).toBeDefined();
+		expect(readValue({ text: '😀'.repeat(20_001) })).toBeUndefined();
 	});
 
 	// Mutation: a range's end left out of the comparison, so a changed end reads as no change.
@@ -104,6 +111,8 @@ describe('shown', () => {
 		});
 		expect(shown(prop('n', 'number', { format: 'comma' }), r, w)).toBe('1,234.5');
 		expect(shown(prop('n', 'number'), r, w)).toBe('1234.5');
+		// Mutation: the language's own three digits after the point, so a cell shows another number than it holds.
+		expect(shown(prop('n', 'number', { format: 'comma' }), row('s', { n: { number: 1234.56789 } }), w)).toBe('1,234.56789');
 		expect(shown(prop('p', 'number', { format: 'percent' }), r, w)).toBe('12%');
 		expect(shown(status, r, w)).toBe('Done');
 		expect(shown(tags, r, w)).toBe('red, Blue');

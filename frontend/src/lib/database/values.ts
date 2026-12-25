@@ -16,7 +16,8 @@ import {
 } from './types';
 import type { Field, NumberFormat, Property, PropertyType, ReadWords, Row, Value, Words } from './types';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A member's id as the server writes one; it reads no other spelling (`model::values`). */
+const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NUMBER_RE = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
 
 /** The kinds of value, by the key that names each. */
@@ -54,6 +55,11 @@ function idList(raw: unknown, max: number, ok: (s: string) => boolean): string[]
 	return new Set(raw).size === raw.length ? [...raw] : undefined;
 }
 
+/** Whether a text is within `TEXT_MAX`, counted in characters as the server counts them, not in UTF-16 units. */
+function textFits(text: string): boolean {
+	return text.length <= TEXT_MAX || (text.length <= 2 * TEXT_MAX && [...text].length <= TEXT_MAX);
+}
+
 /** A stored value as the shape allows it (one kind's keys, within the limits, not empty); undefined for anything else. */
 export function readValue(raw: unknown): Value | undefined {
 	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
@@ -64,7 +70,7 @@ export function readValue(raw: unknown): Value | undefined {
 		const v = o[key];
 		switch (key) {
 			case 'text':
-				return typeof v === 'string' && v !== '' && v.length <= TEXT_MAX ? { text: v } : undefined;
+				return typeof v === 'string' && v !== '' && textFits(v) ? { text: v } : undefined;
 			case 'number':
 				return typeof v === 'number' && Number.isFinite(v) ? { number: v } : undefined;
 			case 'check':
@@ -74,7 +80,7 @@ export function readValue(raw: unknown): Value | undefined {
 				return ids === undefined ? undefined : { options: ids };
 			}
 			case 'people': {
-				const ids = idList(v, PEOPLE_MAX, (s) => UUID_RE.test(s));
+				const ids = idList(v, PEOPLE_MAX, (s) => MEMBER_ID.test(s));
 				return ids === undefined ? undefined : { people: ids };
 			}
 		}
@@ -180,11 +186,11 @@ export function momentDay(moment: string): string | undefined {
 }
 
 /** A number as its format writes it in `locale`: plain as it is, `comma` with the language's grouping, `percent`
- * with a `%` after. */
+ * with a `%` after; every digit it holds is shown, never rounded to the language's three. */
 export function formatNumber(n: number, format: NumberFormat | undefined, locale: string): string {
-	if (format === 'comma') return n.toLocaleString(locale);
-	if (format === 'percent') return `${n.toLocaleString(locale)}%`;
-	return String(n);
+	if (format === undefined) return String(n);
+	const grouped = n.toLocaleString(locale, { maximumFractionDigits: 20 });
+	return format === 'percent' ? `${grouped}%` : grouped;
 }
 
 /** A date value as the editor says a date (D-044), a range's end after an arrow. */
@@ -294,7 +300,7 @@ export function parseValue(property: Property, text: string, words: ReadWords): 
 		case 'url':
 		case 'email':
 		case 'phone':
-			return t.length > TEXT_MAX ? 'unreadable' : { value: { text: t }, newOptions: [] };
+			return textFits(t) ? { value: { text: t }, newOptions: [] } : 'unreadable';
 		case 'number': {
 			const n = typedNumber(t);
 			return n === undefined ? 'unreadable' : { value: { number: n }, newOptions: [] };
@@ -309,7 +315,8 @@ export function parseValue(property: Property, text: string, words: ReadWords): 
 		case 'person': {
 			const ids: string[] = [];
 			for (const name of t.split(/\s*,\s*/).filter((s) => s !== '')) {
-				const id = UUID_RE.test(name) ? name : words.memberNamed(name);
+				const lower = name.toLowerCase();
+				const id = MEMBER_ID.test(lower) ? lower : words.memberNamed(name);
 				if (id === undefined) return 'unreadable';
 				if (!ids.includes(id)) ids.push(id);
 			}

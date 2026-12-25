@@ -65,6 +65,18 @@ describe('properties', () => {
 		expect(edit.addProperty({ type: 'text', name: 'one too many' })).toBeNull();
 	});
 
+	// Mutation: the mark a restore left on the title's entry kept, so the column can never be renamed again.
+	it("renames the title's column, one a restore marked too", () => {
+		const { doc, edit, updates } = fresh();
+		expect(edit.renameProperty('title', 'Task')).toBe(true);
+		const before = updates();
+		expect(edit.renameProperty('title', 'Task')).toBe(false);
+		expect(updates()).toBe(before);
+		(doc.getMap('props').get('title') as Y.Map<unknown>).set('deleted', true);
+		expect(edit.renameProperty('title', 'Task')).toBe(true);
+		expect(readDatabase(doc).titleName).toBe('Task');
+	});
+
 	// Mutation: a type change converting or dropping options, or a type back not bringing them back.
 	it('changes a type without losing its options', () => {
 		const { doc, edit } = fresh();

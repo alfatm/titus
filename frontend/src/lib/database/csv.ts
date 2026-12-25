@@ -37,6 +37,11 @@ function csvCell(text: string): string {
 	return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+/** A cell without the apostrophe `csvCell` defused it with, so a phone (`+7 900…`) comes back as it was. */
+function csvPlain(text: string): string {
+	return /^'[=+\-@]/.test(text) ? text.slice(1) : text;
+}
+
 /** `rows` as a CSV of `view`'s shown columns in its order, the first line their names (the title's is
  * `database.titleName`, which the caller fills with its word when empty). */
 export function toCsv(rows: readonly Row[], view: View, database: Database, words: Words): string {
@@ -116,7 +121,7 @@ type Target = { property: Property; fresh: boolean } | { why: 'computed' | 'too_
 export function fromCsv(table: readonly string[][], database: Database | null, words: ReadWords): CsvImport {
 	const out: CsvImport = { properties: [], options: [], titleName: null, rows: [], left: [] };
 	if (table.length === 0) return out;
-	const [head, ...body] = table;
+	const [head, ...body] = table.map((cells) => cells.map(csvPlain));
 	const own = database?.properties ?? [];
 	let titleCol = head.findIndex((h) =>
 		database !== null && database.titleName !== '' ? h.trim().toLocaleLowerCase() === database.titleName.toLocaleLowerCase() : false

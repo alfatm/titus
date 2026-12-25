@@ -65,6 +65,13 @@ describe('readDatabase', () => {
 		]);
 	});
 
+	// Mutation: the name of a title's entry a restore marked deleted read all the same, so the restored version keeps
+	// the later name.
+	it("forgets the title column's name once its entry is marked", () => {
+		const doc = docOf({ title: entry({ name: 'Task', deleted: true }) });
+		expect(readDatabase(doc).titleName).toBe('');
+	});
+
 	// Mutation: a view's column, group, filter or sort on a deleted property read, or dropped from the document too.
 	it("leaves a view's references to a deleted property out of what is read, in the document still", () => {
 		const cols = new Y.Map<unknown>();
