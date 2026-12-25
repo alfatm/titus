@@ -1048,8 +1048,9 @@
 	}
 
 	/** The link rule (D-027): a plain click on an `<a href>` inside a `.txt` of this editor leaves the
-	 * caret where the browser put it and stands the card under the link; a Ctrl/⌘+click — and, in the
-	 * read-only preview, a plain click — is prevented and opens the link at once, no card. A page
+	 * caret where the browser put it and stands the card under the link; a click of any other button stands
+	 * none; a Ctrl/⌘+click — and, in the read-only preview, a plain click — is prevented and opens the
+	 * link at once, no card. A page
 	 * mention chip has no card either: a plain click opens it at once — no caret goes inside a chip,
 	 * which is the reason the card exists for other links. Any other click leaves no card standing (the
 	 * card answers its own clicks and stops them here).
@@ -1066,6 +1067,8 @@
 		cardLink = null;
 		const a = target.closest<HTMLAnchorElement>('a[href]');
 		if (a !== null && a.closest('.txt') !== null) {
+			// A middle click is the browser's open-in-new-tab (`onPageAuxClick`), never the card.
+			if (event.button !== 0) return;
 			const href = a.getAttribute('href') ?? '';
 			if (readonly || event.ctrlKey || event.metaKey) {
 				event.preventDefault();

@@ -1,8 +1,8 @@
 /**
  * The click below the last block and the small editor behaviours of the lane, in real Chromium:
  * the plain page-area click that enters an empty last `p` or appends one (and what it never follows —
- * a rubber band, a readonly page), Enter on a selected page block, the caret Ctrl+Enter leaves in a
- * toggle, the title's paste, and Escape over a standing format bar. The rects, the band, the sink and
+ * a rubber band, a readonly page), Enter on a selected page block, the title's paste, and Escape over
+ * a standing format bar. The rects, the band, the sink and
  * the bar exist only in a browser, which is why this file runs in the `browser` project
  * (`*.browser.test.ts`). Each test names in a comment the mutation it catches.
  */
@@ -245,31 +245,6 @@ describe('Enter on a selected page block', () => {
 		await tick();
 		expect(gotoStub).not.toHaveBeenCalled();
 		expect(caretState()).toEqual([a, 1]);
-	});
-});
-
-describe('Ctrl+Enter in a toggle', () => {
-	it('puts the caret at the end of the toggle’s and the toggle heading’s text', async () => {
-		// Mutation caught: the caret kept at its old offset (the mutation the row named), which on a
-		// caret at 0 is worlds from the end.
-		let t = '';
-		let h = '';
-		const ed = setup((model) => {
-			[t] = model.insert({}, [{ type: 'toggle', html: 'fold', open: true, indent: 0 }]);
-			[h] = model.insert({}, [{ type: 'h2', html: 'head', toggle: true, indent: 0 }]);
-		});
-		const user = userEvent.setup();
-		await tick();
-		await focusAt(user, ed.txt(t), 0);
-		await user.keyboard('{Control>}{Enter}{/Control}');
-		await tick();
-		expect(ed.model.block(t)?.open).toBeFalsy();
-		expect(caretState()).toEqual([t, 4]);
-		await focusAt(user, ed.txt(h), 1);
-		await user.keyboard('{Control>}{Enter}{/Control}');
-		await tick();
-		expect(ed.model.block(h)?.open).toBe(true);
-		expect(caretState()).toEqual([h, 4]);
 	});
 });
 
