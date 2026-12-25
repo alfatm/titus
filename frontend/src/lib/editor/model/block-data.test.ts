@@ -45,6 +45,17 @@ describe('sameBlocks', () => {
 		expect(sameBlocks([block({ type: 'todo', html: 'A' })], [block({ type: 'todo', html: 'A', checked: true })])).toBe(false);
 	});
 
+	it('falls for a changed height, description or picture', () => {
+		// Mutations caught: `height`, `desc` or `thumb` left out of the comparison (a bookmark or an embed edited
+		// while *Move to* ran is removed with its edit).
+		const thumb = `asset:${'a'.repeat(64)}`;
+		const sent = block({ type: 'bookmark', html: '', desc: 'A', thumb, height: 300 });
+		expect(sameBlocks([sent], [block({ type: 'bookmark', html: '', desc: 'A', thumb, height: 300 })])).toBe(true);
+		expect(sameBlocks([sent], [{ ...sent, desc: 'B' }])).toBe(false);
+		expect(sameBlocks([sent], [{ ...sent, thumb: `asset:${'b'.repeat(64)}` }])).toBe(false);
+		expect(sameBlocks([sent], [{ ...sent, height: 400 }])).toBe(false);
+	});
+
 	it('falls for a different length — a child added or gone', () => {
 		// Mutations caught: the length check dropped (an added child is removed unseen).
 		const one = [block({ type: 'p', html: 'A' })];

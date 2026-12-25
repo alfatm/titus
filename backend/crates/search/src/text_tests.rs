@@ -257,6 +257,62 @@ fn a_pictures_caption_and_a_files_name_and_caption_are_text() -> erris::Result<(
     Ok(())
 }
 
+/// What a search reads of the new blocks: an equation its text; a video, an audio and a PDF their name and caption
+/// as a file does; a bookmark its title, description, address and caption; an embed its address and caption; the
+/// parts joined by one space, empty ones left out.
+///
+/// Mutation this catches: one of the six left out of the known types (it reads as a paragraph: a bookmark would show
+/// only its caption); an equation's text hidden; a medium's name skipped; a bookmark's description or address
+/// skipped, or its parts in another order; an empty part joined with an extra space.
+#[test]
+fn the_new_blocks_read_as_a_reader_sees_them() -> erris::Result<()> {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    page(&root, &mut txn, "b-eq", "p0", Some("equation"), "a &lt; b<br>c");
+    for (id, pos, kind) in [("b-v", "p1", "video"), ("b-a", "p2", "audio"), ("b-pdf", "p3", "pdf")] {
+        let media = root.insert(&mut txn, id, MapPrelim::default());
+        media.insert(&mut txn, "pos", pos);
+        media.insert(&mut txn, "type", kind);
+        media.insert(&mut txn, "name", format!("{kind}.bin"));
+        media.insert(&mut txn, "html", TextPrelim::new("<i>seen</i>"));
+    }
+    let bookmark = root.insert(&mut txn, "b-bm", MapPrelim::default());
+    bookmark.insert(&mut txn, "pos", "p4");
+    bookmark.insert(&mut txn, "type", "bookmark");
+    bookmark.insert(&mut txn, "src", "https://example.com/");
+    bookmark.insert(&mut txn, "name", "Example");
+    bookmark.insert(&mut txn, "desc", "");
+    bookmark.insert(&mut txn, "html", TextPrelim::new("mine"));
+    let full = root.insert(&mut txn, "b-bm2", MapPrelim::default());
+    full.insert(&mut txn, "pos", "p5");
+    full.insert(&mut txn, "type", "bookmark");
+    full.insert(&mut txn, "src", "https://x.org/");
+    full.insert(&mut txn, "name", "X");
+    full.insert(&mut txn, "desc", "About");
+    full.insert(&mut txn, "html", TextPrelim::new(""));
+    let embed = root.insert(&mut txn, "b-em", MapPrelim::default());
+    embed.insert(&mut txn, "pos", "p6");
+    embed.insert(&mut txn, "type", "embed");
+    embed.insert(&mut txn, "src", "https://example.com/map");
+    embed.insert(&mut txn, "html", TextPrelim::new("a map"));
+    drop(txn);
+
+    let body =
+        |id: &str, pos: &str, text: &str| BlockText { id: id.to_owned(), pos: pos.to_owned(), body: text.to_owned() };
+    let wanted = vec![
+        body("b-eq", "p0", "a < b c"),
+        body("b-v", "p1", "video.bin seen"),
+        body("b-a", "p2", "audio.bin seen"),
+        body("b-pdf", "p3", "pdf.bin seen"),
+        body("b-bm", "p4", "Example https://example.com/ mine"),
+        body("b-bm2", "p5", "X About https://x.org/"),
+        body("b-em", "p6", "https://example.com/map a map"),
+    ];
+    be::eq!(blocks(&doc), wanted, "what a reader sees of each")?;
+    Ok(())
+}
+
 /// Mutation this catches: the pending check dropped.
 #[test]
 fn document_refuses_what_the_journal_could_not_hold() -> erris::Result<()> {

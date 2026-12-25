@@ -205,6 +205,9 @@ fn table_block(grid: PageTableInput) -> PageBlockInput {
         page: None,
         size: None,
         width: None,
+        height: None,
+        desc: None,
+        thumb: None,
         table: Some(grid),
         from: None,
     }
@@ -329,6 +332,85 @@ fn a_breadcrumb_converts_with_its_type_alone() -> erris::Result<()> {
     let short =
         PageBlockInput { r#type: "breadcrum".to_owned(), table: None, ..table_block(grid_of(Vec::new(), Vec::new())) };
     be::sure!(blocks_of(&[short]).is_err(), "an unknown type is refused")?;
+    Ok(())
+}
+
+/// A block of `kind` with no grid and every field absent, as the wire delivers one.
+fn plain_block(kind: &str) -> PageBlockInput {
+    PageBlockInput { r#type: kind.to_owned(), table: None, ..table_block(grid_of(Vec::new(), Vec::new())) }
+}
+
+/// The one block `blocks_of` makes of `block`, or its refusal as a report.
+fn one_block(block: PageBlockInput) -> erris::Result<collab::NewBlock> {
+    let blocks = match blocks_of(&[block]) {
+        std::result::Result::Ok(blocks) => blocks,
+        std::result::Result::Err(refusal) => return Err(erris::report!(refusal)),
+    };
+    let first = be::some!(blocks.into_iter().next(), "one block out")?;
+    Ok(first)
+}
+
+/// The six new types reach the room, a bookmark with its address, title, description, picture and small icon, a PDF
+/// with its height, each field under the editor's name and with its value as sent.
+///
+/// Mutation this catches: one of `equation`, `video`, `audio`, `pdf`, `bookmark`, `embed` left out of the editor's
+/// types (a page holding it cannot be moved or copied to); `desc`, `thumb` or `height` not passed on.
+#[test]
+fn the_new_blocks_convert_with_their_fields() -> erris::Result<()> {
+    for kind in ["equation", "video", "audio", "pdf", "bookmark", "embed"] {
+        let block = one_block(plain_block(kind))?;
+        be::eq!(block.kind.as_str(), kind, "{kind} is a type the editor knows")?;
+    }
+    let thumb = format!("asset:{}", "0a".repeat(32));
+    let bookmark = PageBlockInput {
+        src: Some("https://example.com".to_owned()),
+        name: Some("Example".to_owned()),
+        desc: Some("A page".to_owned()),
+        thumb: Some(thumb.clone()),
+        icon: Some(format!("asset:{}", "b".repeat(64))),
+        ..plain_block("bookmark")
+    };
+    let written = one_block(bookmark)?;
+    let field = |name: &str| written.fields.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+    be::eq!(field("desc"), Some(collab::Field::Text("A page".to_owned())), "the description")?;
+    be::eq!(field("thumb"), Some(collab::Field::Text(thumb)), "the picture")?;
+    be::eq!(field("src"), Some(collab::Field::Text("https://example.com".to_owned())), "the address")?;
+    let pdf = one_block(PageBlockInput { height: Some(640.0), ..plain_block("pdf") })?;
+    let height = pdf.fields.iter().find(|(key, _)| key == "height").map(|(_, value)| value.clone());
+    be::eq!(height, Some(collab::Field::Number(640.0)), "the height")?;
+    Ok(())
+}
+
+/// `blocks_of` refuses a card field the editor could not keep, each beside its edge admitted, and names the block's
+/// place: a height of 119 and 2001 refused, 120 and 2000 kept, 300.5 and a non-finite one refused; a description of
+/// 2001 characters refused and 2000 kept (counted in characters, not bytes); a picture of another shape refused (63
+/// digits, an upper-case digit, a web address) and an uploaded file's address kept.
+///
+/// Mutation this catches: a limit off by one or deleted; the whole-number check dropped; the description counted in
+/// bytes; the picture's shape left unchecked, its length or its case.
+#[test]
+fn a_card_field_out_of_its_bounds_is_refused() -> erris::Result<()> {
+    for height in [120.0, 2000.0] {
+        be::ok!(one_block(PageBlockInput { height: Some(height), ..plain_block("embed") }), "{height} is kept")?;
+    }
+    for height in [119.0, 2001.0, 300.5, f64::NAN, f64::INFINITY] {
+        let refused = blocks_of(&[plain_block("p"), PageBlockInput { height: Some(height), ..plain_block("embed") }]);
+        let refusal = be::err!(refused, "{height} is refused")?;
+        be::contains!(&refusal, "block 2", "the refusal names the block's place")?;
+    }
+    let long = "é".repeat(2000);
+    be::ok!(one_block(PageBlockInput { desc: Some(long.clone()), ..plain_block("bookmark") }), "2000 characters")?;
+    let longer = format!("{long}x");
+    let refused = blocks_of(&[PageBlockInput { desc: Some(longer), ..plain_block("bookmark") }]);
+    be::contains!(&be::err!(refused, "2001 characters")?, "block 1", "the place")?;
+    let digits = "c".repeat(64);
+    be::ok!(one_block(PageBlockInput { thumb: Some(format!("asset:{digits}")), ..plain_block("bookmark") }), "kept")?;
+    for thumb in
+        [format!("asset:{}", "c".repeat(63)), format!("asset:{}C", "c".repeat(63)), "https://x/y.png".to_owned()]
+    {
+        let refused = blocks_of(&[PageBlockInput { thumb: Some(thumb.clone()), ..plain_block("bookmark") }]);
+        be::contains!(&be::err!(refused, "{thumb} is refused")?, "block 1", "the place")?;
+    }
     Ok(())
 }
 

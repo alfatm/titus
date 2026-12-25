@@ -199,6 +199,43 @@ fn config_debug_redacts_the_secret() -> erris::Result<()> {
     Ok(())
 }
 
+/// A range is asked of the server alone and answers exactly its bytes; a range running past the object's end is an
+/// `Err`, never the shorter tail; a key nothing was written under is absence. Catches: the range not sent (the whole
+/// object answered); the length check dropped (a short tail answered as the range); an absent key read as a failure.
+#[tokio::test]
+#[ignore = "s3"]
+async fn a_range_answers_exactly_its_bytes() -> erris::Result<()> {
+    let store = store()?;
+    let key = format!("{}ranged", key_prefix());
+    let payload = b"0123456789".to_vec();
+    be::ok!(store.put(&key, payload.clone()).await)?;
+    let part = be::some!(store.get_range(&key, 2, 3).await?, "the object stands")?;
+    be::eq!(&part, &b"234".to_vec(), "exactly the asked bytes")?;
+    let tail = be::some!(store.get_range(&key, 9, 1).await?, "the last byte")?;
+    be::eq!(&tail, &b"9".to_vec(), "the last byte alone")?;
+    let _refusal = be::err!(store.get_range(&key, 8, 5).await, "a range past the end is no answer")?;
+    let absent = store.get_range(&format!("{}never-written", key_prefix()), 0, 1).await?;
+    be::sure!(absent.is_none(), "an absent key is absence")?;
+    Ok(())
+}
+
+/// A server that answers a range with fewer bytes than asked, its body whole: the get is an `Err`, never the short
+/// answer. Catches: the length check dropped from the range read.
+#[tokio::test]
+async fn a_range_answered_short_is_refused() -> erris::Result<()> {
+    let endpoint = holding_server(
+        b"HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes 0-1/10\r\n\
+          Content-Length: 2\r\n\r\n01",
+    )
+    .await?;
+    let store = S3Store::with_timeout(&local_config(endpoint), SHORT_BOUND)?;
+    let get = tokio::time::timeout(GRACE, store.get_range("assets/short", 0, 5)).await;
+    let get = be::ok!(get, "the get hung past its bound")?;
+    let refusal = be::err!(get, "two bytes for five asked are a failure")?;
+    be::contains!(&refusal.to_string(), "answered 2 bytes, not 5", "the refusal says what came")?;
+    Ok(())
+}
+
 /// A config for a stand-in server on this machine.
 fn local_config(endpoint: String) -> S3Config {
     S3Config {

@@ -19,7 +19,10 @@ const DATA_FIELDS = [
 	'size',
 	'width',
 	'color',
-	'lang'
+	'lang',
+	'height',
+	'desc',
+	'thumb'
 ] as const;
 
 function sameBlock(a: BlockData, b: BlockData): boolean {

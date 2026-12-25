@@ -160,6 +160,47 @@ fn hidden_text_and_dead_cells_link_nothing() -> erris::Result<()> {
     Ok(())
 }
 
+/// The media's files, a bookmark's picture and small icon are links to uploaded files, and a link in a caption of
+/// any of the new cards is read as in a file's; a bookmark's `src` (a web address, even one shaped as a file's), an
+/// embed's `src` and an equation's text link nothing.
+///
+/// Mutation this catches: a medium's `src` not read (its file reads as unused and could be swept); a bookmark's
+/// `thumb` or `icon` not read; a bookmark's `src` read as a file; the caption of a new card skipped (a mention under a
+/// video is no backlink).
+#[test]
+fn the_new_cards_link_their_files_and_their_captions() -> erris::Result<()> {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let mention = format!(r##"<a href="#p/{T1}">m</a>"##);
+    for (id, pos, kind, digit) in
+        [("b-v", "p0", "video", 'a'), ("b-a", "p1", "audio", 'b'), ("b-pdf", "p2", "pdf", 'c')]
+    {
+        let media = block(&root, &mut txn, id, pos, kind, "");
+        media.insert(&mut txn, "src", asset_src(digit));
+    }
+    let bookmark = block(&root, &mut txn, "b-bm", "p3", "bookmark", &mention);
+    bookmark.insert(&mut txn, "src", asset_src('f'));
+    bookmark.insert(&mut txn, "thumb", asset_src('d'));
+    bookmark.insert(&mut txn, "icon", asset_src('e'));
+    let embed = block(&root, &mut txn, "b-em", "p4", "embed", &mention);
+    embed.insert(&mut txn, "src", asset_src('f'));
+    block(&root, &mut txn, "b-eq", "p5", "equation", "x");
+    drop(txn);
+    let mut wanted = vec![
+        to_asset("b-v", 'a'),
+        to_asset("b-a", 'b'),
+        to_asset("b-pdf", 'c'),
+        to_asset("b-bm", 'd'),
+        to_asset("b-bm", 'e'),
+        to_page("b-bm", Kind::Mention, T1, None)?,
+        to_page("b-em", Kind::Mention, T1, None)?,
+    ];
+    wanted.sort();
+    be::eq!(links(&doc), wanted, "the files and the captions' links")?;
+    Ok(())
+}
+
 /// Every link stands in a block `text::blocks` answers: the two walks agree on what is live.
 ///
 /// Mutation this catches: the two walks disagreeing on what is live (the foreign key from `links` to

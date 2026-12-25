@@ -26,8 +26,9 @@
 //!
 //! What Titus has no place for yet is left out and counted, not approximated: pages that are databases and
 //! the rows in them wait for the databases wave, and so does every block of a type Titus's editor has none
-//! for — offidia's columns and the cells in them, equations, bookmarks, its video,
-//! audio and pdf, embeds, buttons, synced blocks, and the blocks that are a database view.
+//! for — offidia's columns and the cells in them, buttons, synced blocks, and the blocks that are a database view.
+//! A file offidia keeps itself is no upload of Titus's, so a video's, an audio's or a PDF's file, a bookmark's
+//! picture and a cover that is a picture are left out of the blocks and pages that stand; so is a page's lock.
 #![expect(
     clippy::disallowed_macros,
     reason = "a dev tool run by hand: its output is the report to the person at the terminal"

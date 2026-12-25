@@ -47,6 +47,21 @@ pub struct OffidiaPage {
     /// offidia's id of the parent page; none at the top level.
     #[serde(default)]
     pub parent: Option<String>,
+    /// The page's font: `serif` or `mono`; absent for the default.
+    #[serde(default)]
+    pub font: Option<serde_json::Value>,
+    /// The page's blocks drawn in small text.
+    #[serde(default, rename = "smallText")]
+    pub small_text: Option<serde_json::Value>,
+    /// The page drawn the width of the window.
+    #[serde(default, rename = "fullWidth")]
+    pub full_width: Option<serde_json::Value>,
+    /// The page's cover: a `preset:` one, an `asset:` picture, or a picture of another page.
+    #[serde(default)]
+    pub cover: Option<serde_json::Value>,
+    /// Where the cover's picture stands, top to bottom, in percent.
+    #[serde(default, rename = "coverPos")]
+    pub cover_pos: Option<serde_json::Value>,
     #[serde(default)]
     pub blocks: Vec<Block>,
     /// A page that is a database: its columns and views. Left for the databases wave.
