@@ -1,7 +1,6 @@
 //! `LinksService` (`api/links.graphql`): a web page's preview for a bookmark (D-042). The page is read by
 //! [`linkpreview`]; its pictures are kept here, through [`crate::asset_store::keep`], when the bytes are a picture.
 
-use crate::pages::answered;
 use crate::{Caller, asset_store};
 use async_trait::async_trait;
 use generated_api::generated::{
@@ -40,23 +39,23 @@ impl<S: ObjectStore> Links<S> {
     }
 
     /// `picture` kept as an asset the caller uploaded, as `asset:<id>`; `None` when its bytes are no picture the
-    /// server serves as one, whatever the site claimed.
-    async fn keep(
-        &self,
-        ctx: &Caller,
-        picture: Option<linkpreview::Picture>,
-    ) -> Result<Option<String>, ApiError<LinksServicePreviewCodes>> {
-        let Some(picture) = picture else {
-            return Ok(None);
-        };
+    /// server serves as one, whatever the site claimed, and when it could not be kept, which the log says: the
+    /// page's texts stand without it.
+    async fn keep(&self, ctx: &Caller, picture: Option<linkpreview::Picture>) -> Option<String> {
+        let picture = picture?;
         let media = asset_store::media_type(&picture.claimed, &picture.bytes);
         let is_picture = asset_store::IMAGE_TYPES.contains(&media);
         if !is_picture {
-            return Ok(None);
+            return None;
         }
         let kept = asset_store::keep(&self.pool, &*self.store, ctx.member.id, &picture.claimed, picture.bytes).await;
-        let row = answered(kept)?;
-        Ok(Some(format!("asset:{}", row.id)))
+        match kept.into_std() {
+            Ok(row) => Some(format!("asset:{}", row.id)),
+            Err(report) => {
+                tracing::warn!(error = ?report, "links: a page's picture could not be kept");
+                None
+            }
+        }
     }
 }
 
@@ -82,8 +81,8 @@ impl<S: ObjectStore> LinksServiceService for Links<S> {
                 return Err(error_and_message(ErrorCode::link_unreadable, message)).narrow();
             }
         };
-        let thumb = self.keep(ctx, found.thumb).await?;
-        let icon = self.keep(ctx, found.icon).await?;
+        let thumb = self.keep(ctx, found.thumb).await;
+        let icon = self.keep(ctx, found.icon).await;
         let preview = LinkPreview { url: input.url, title: found.title, description: found.description, thumb, icon };
         Ok(success(preview))
     }

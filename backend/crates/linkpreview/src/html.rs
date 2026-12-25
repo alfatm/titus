@@ -16,9 +16,15 @@ use html5ever::tokenizer::{
     TokenizerOpts,
 };
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 /// The most of a page's head where a `<meta>` naming its charset counts, as browsers look for it.
 const PRESCAN_BYTES: usize = 1024;
+/// The longest the tokenizer reads one page. A tag of very many attributes costs it their count squared, so the byte
+/// bound alone lets a page made for it hold a thread for the better part of a minute.
+const READ_TIME: Duration = Duration::from_secs(1);
+/// How much text the tokenizer takes between two looks at the clock, in bytes.
+const CHUNK_BYTES: usize = 4096;
 
 /// What a page says of itself, each the first of its kind, as written: the texts not yet made one line, the
 /// addresses not yet resolved.
@@ -79,13 +85,19 @@ pub fn read(text: &str) -> Found {
     run(text).found()
 }
 
-/// `text` through the tokenizer: the sink that read it.
+/// `text` through the tokenizer, for at most [`READ_TIME`]: the sink that read it, or as much of it as it could.
 fn run(text: &str) -> Sink {
     let tokenizer = Tokenizer::new(Sink::default(), TokenizerOpts::default());
     let input = BufferQueue::default();
-    input.push_back(StrTendril::from_slice(text));
-    // The sink never answers `Script`, so the tokenizer runs to the end of the input in one feed.
-    let _done = tokenizer.feed(&input);
+    let start = Instant::now();
+    let mut rest = text;
+    while !rest.is_empty() && start.elapsed() < READ_TIME {
+        let (chunk, after) = rest.split_at(rest.floor_char_boundary(CHUNK_BYTES));
+        input.push_back(StrTendril::from_slice(chunk));
+        // The sink never answers `Script`, so the tokenizer takes all it was given in one feed.
+        let _done = tokenizer.feed(&input);
+        rest = after;
+    }
     tokenizer.end();
     tokenizer.sink
 }

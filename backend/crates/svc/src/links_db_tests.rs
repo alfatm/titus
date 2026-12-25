@@ -82,9 +82,9 @@ async fn site() -> erris::Result<String> {
 }
 
 /// The links router over `reader`, under the same state layer [`crate::router`] mounts.
-fn links_router(
+fn links_router<S: journal::ObjectStore>(
     pool: &PgPool,
-    store: Arc<MemStore>,
+    store: Arc<S>,
     reader: Option<Arc<linkpreview::Reader>>,
 ) -> erris::Result<axum::Router> {
     let state = state_on(pool)?;
@@ -145,6 +145,24 @@ async fn a_preview_keeps_the_page_s_picture() -> erris::Result<()> {
     be::eq!(store.len().await, 1, "only the picture is kept")?;
     let row = be::ok!(pages::assets::find(pool, &id).await)?;
     be::eq!(row.map(|row| row.media_type), Some("image/png".to_owned()), "its row stands")?;
+    Ok(())
+}
+
+/// A store that answers nothing: the page's title is answered, without the picture.
+///
+/// Mutation this catches: a picture that could not be kept refusing the whole preview, its texts lost.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_picture_that_cannot_be_kept_leaves_the_texts() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let token = session(pool, "links-c").await?;
+    let url = site().await?;
+    let router = links_router(pool, closed_assets()?.store, Some(loopback_reader()?))?;
+    let body = post_preview(router, &token, &url).await?;
+    let data = be::some!(body.get("data"), "the preview answers: {body}")?;
+    be::eq!(data.get("title").and_then(|title| title.as_str()), Some("A page"))?;
+    be::eq!(data.get("thumb"), None)?;
     Ok(())
 }
 

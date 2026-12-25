@@ -617,7 +617,7 @@ never connected to: a refusal cannot tell whether something inside answered. Pic
 picture moves or vanishes while the bookmark stays; kept as an upload they show like one and never leak the reader's
 address. The cost: the install asks the public internet on members' behalf, from its own address; a site sees the
 install's address, not the member's; each bookmark keeps up to two pictures for good; a page whose title lies past
-its first mebibyte reads as having none.
+its first mebibyte, or past the second the tokenizer may take, reads as having none.
 
 **Rejected:** the browser reading the page (most sites refuse it); a picture linked at its address (it breaks when
 the site moves it, and tells the site who looks); following redirects with the HTTP client's own policy (each hop

@@ -1592,3 +1592,5 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/svc/src/links_db_tests.rs › a_preview_keeps_the_page_s_picture: keep a picture whatever `media_type` says; answer `asset:<id>` without `keep`.
 - backend/crates/svc/src/links_db_tests.rs › each_refusal_answers_its_code: read with `reader` `None` ignored; swap `link_refused` and `link_unreadable`.
 - backend/crates/server/src/config_tests.rs › link_previews_are_on_unless_turned_off: default `false`; `other => true` in the switch.
+- backend/crates/linkpreview/src/html.rs (`run`): drop the look at the clock between chunks → `a_tag_of_very_many_attributes_does_not_hold_the_reader`.
+- backend/crates/svc/src/links.rs (`keep`): answer the store's failure instead of leaving the picture out → `a_picture_that_cannot_be_kept_leaves_the_texts`.

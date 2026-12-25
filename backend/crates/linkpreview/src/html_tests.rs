@@ -4,6 +4,7 @@
 use crate::html::{Found, decode, read};
 use erris::be;
 use erris::prelude::*;
+use std::time::{Duration, Instant};
 
 /// `og:` comes before `twitter:` and both before `<title>` and `description`, even written after them; the first of
 /// each counts. Catches the order turned (the page's `<title>` over `og:title`), the last of a kind kept instead of
@@ -81,5 +82,18 @@ fn the_charset_from_the_header_a_bom_then_a_meta() -> erris::Result<()> {
     be::eq!(read(&decode(&bom, Some("text/html; charset=windows-1251"))).title.as_deref(), Some("Привет"))?;
     let plain = ["<title>".as_bytes(), "Привет".as_bytes(), b"</title>"].concat();
     be::eq!(read(&decode(&plain, None)).title.as_deref(), Some("Привет"))?;
+    Ok(())
+}
+
+/// A page made to slow the tokenizer down, one tag of 180 000 attributes in a mebibyte, gives what was read before
+/// its time ran out. Catches the page read in one feed, which takes most of a minute.
+#[test]
+fn a_tag_of_very_many_attributes_does_not_hold_the_reader() -> erris::Result<()> {
+    let many: String = (0..180_000).map(|n| format!(" {n:x}")).collect();
+    let page = format!("<title>Kept</title><p{many}>");
+    let start = Instant::now();
+    let found = read(&page);
+    be::lt!(start.elapsed(), Duration::from_secs(5))?;
+    be::eq!(found.title.as_deref(), Some("Kept"))?;
     Ok(())
 }

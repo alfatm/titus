@@ -129,4 +129,3 @@ removed in the commit that fixes them.
 - backend/crates/linkpreview/src/fetch.rs (`client`): "no proxy from the environment" rests on `no_proxy()` alone; no test pins it, since a test cannot set `HTTPS_PROXY` without `set_var`.
 - backend/crates/linkpreview/src/fetch.rs (`get`): the client asks for no compression, but a site that compresses anyway gives bytes the tokenizer cannot read, and the page reads as unreadable.
 - backend/crates/linkpreview/src/lib.rs (`read`): the wait for a turn counts in the 10 s, so a read that waited long has less of its 5 s for the page; and the tokenizer, off the runtime, runs to its end after a read timed out (at most 1 MiB).
-- backend/crates/svc/src/links.rs (`keep`): a store that fails to keep a picture answers `internal_error`, and the page's texts are lost with it; the member can only ask again.
