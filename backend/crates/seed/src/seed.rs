@@ -299,7 +299,7 @@ fn document_of(
     outcome: &mut Outcome,
 ) -> erris::Result<(String, Vec<BlockOut>)> {
     let mut blocks: Vec<BlockOut> = Vec::with_capacity(page.blocks.len());
-    for block in &page.blocks {
+    for block in &doc::unfold_columns(&page.blocks) {
         let converted = doc::convert(block, reading)?;
         match converted {
             Converted::Write(block) => blocks.push(block),

@@ -494,6 +494,39 @@ describe('the block selection', () => {
 		}
 	});
 
+	it('Ctrl+Shift+↓ on a run in a column moves it below the column’s last block and keeps it in that column', async () => {
+		// Mutation caught: the run placed "before the next block" — at a column's end that is the next column's first
+		// block, so the run would land in the next column.
+		before();
+		try {
+			const ids: string[] = [];
+			const ed = setup((model) => {
+				ids.push(
+					...model.insert({}, [
+						{ type: 'p', html: 'one', indent: 0, col: 'r/a' },
+						{ type: 'p', html: 'two', indent: 0, col: 'r/a' },
+						{ type: 'p', html: 'three', indent: 0, col: 'r/a' },
+						{ type: 'p', html: 'four', indent: 0, col: 'r/b' }
+					])
+				);
+			});
+			const [a, b, c, d] = ids;
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 0);
+			shiftClick(blk(ed, b));
+			await tick();
+			await user.keyboard('{Control>}{Shift>}{ArrowDown}{/Shift}{/Control}');
+			await tick();
+			expect(ed.model.blocks().map((v) => v.id)).toEqual([c, a, b, d]);
+			const left = ed.model.block(c)?.col;
+			expect([ed.model.block(a)?.col, ed.model.block(b)?.col]).toEqual([left, left]);
+			expect(ed.model.block(d)?.col).not.toBe(left);
+		} finally {
+			await after();
+		}
+	});
+
 	it('Ctrl+Alt+1 turns a 2-block selection into headings 1, and one Ctrl+Z restores both and the selection', async () => {
 		// Mutation caught: the turn taking only the first head, the step split per block, the selection
 		// dropped from the undo point, or the AltGr check dropped (a typed character would turn a block).

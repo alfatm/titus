@@ -113,6 +113,16 @@ describe('the page as Markdown', () => {
 		expect(blocksToMarkdown(alone, 'Untitled', () => null)).toBe('x');
 	});
 
+	it('a row of columns is written in page order, one column after another, Markdown having no columns', () => {
+		// Catches: the columns interleaved line by line, or a column dropped from the Markdown.
+		const blocks: BlockView[] = [
+			{ id: 'a1', type: 'p', pos: 'a', indent: 0, html: 'left', col: 'r/a', colw: 2 },
+			{ id: 'a2', type: 'p', pos: 'b', indent: 0, html: 'left 2', col: 'r/a' },
+			{ id: 'b1', type: 'p', pos: 'c', indent: 0, html: 'right', col: 'r/b' }
+		];
+		expect(blocksToMarkdown(blocks, 'Untitled', () => null)).toBe('left\n\nleft 2\n\nright');
+	});
+
 	it('a breadcrumb writes its ancestors as links and the page as text, through the export’s links when given', () => {
 		// Catches: the page itself written as a link; an ancestor's address left at `/p/` when the export hands in
 		// `links`; a title written unescaped (`*` would turn into emphasis); an empty title left empty instead of the

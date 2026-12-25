@@ -42,7 +42,8 @@ pub struct NewBlock {
     /// The block's shared text as stored: inline HTML, or a code block's escaped text.
     pub html: String,
     /// The other fields (`checked`, `open`, `toggle`, `lang`, `wrap`, `icon`, `color`, `src`, `name`, `size`,
-    /// `width`, `align`, `page`), each at most once; never `pos`, `type`, `indent`, `html` or `deleted`.
+    /// `width`, `align`, `page`, `mview`, `col`, `colw`, …), each at most once; never `pos`, `type`, `indent`,
+    /// `html` or `deleted`.
     pub fields: Vec<(String, Field)>,
     /// A `table` block's grid; `None` for every other type: the caller has checked both.
     pub table: Option<NewTable>,

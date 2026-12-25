@@ -866,6 +866,24 @@ describe('the title', () => {
 		expect(x).toBeDefined();
 	});
 
+	it('Enter in the title over a page opening with columns opens the fresh block at full width', async () => {
+		// Mutation caught: the fresh block taking the first column's place (Enter in the title writing into a column).
+		const ed = setup();
+		const user = userEvent.setup();
+		ed.model.insert({}, [
+			{ type: 'p', html: 'L', indent: 0, col: 'r/a' },
+			{ type: 'p', html: 'R', indent: 0, col: 'r/b' }
+		]);
+		await tick();
+		await focusAt(user, ed.title(), 0);
+		await user.keyboard('{Enter}');
+		await tick();
+		const [fresh, left] = ed.model.blocks();
+		expect(fresh).toMatchObject({ html: '' });
+		expect(fresh?.col).toBeUndefined();
+		expect(left?.col).toBeDefined();
+	});
+
 	it('ArrowDown on the title’s last line goes to the first block at the same x, above it it stands', async () => {
 		// Mutation caught: the last-line test dropped (ArrowDown on a wrapped title's first line would
 		// leave it), the caret landing at 0 instead of under the title's x, or the key left un-prevented.

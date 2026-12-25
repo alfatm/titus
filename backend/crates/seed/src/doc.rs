@@ -69,7 +69,7 @@ enum Shape {
 /// The fields the seed copies through: `page.ts`'s `COPY_KEYS` without `pos`, which the seed draws itself,
 /// and without `html`, which it translates, and `thumb`, which only ever names a file of offidia's. Nothing else of an
 /// offidia block reaches a Titus document.
-const COPY: [(&str, Shape); 20] = [
+const COPY: [(&str, Shape); 22] = [
     ("type", Shape::Text),
     ("indent", Shape::Number),
     ("checked", Shape::Flag),
@@ -90,7 +90,99 @@ const COPY: [(&str, Shape); 20] = [
     ("hcol", Shape::Flag),
     ("height", Shape::Number),
     ("desc", Shape::Text),
+    ("col", Shape::Text),
+    ("colw", Shape::Number),
 ];
+
+/// The smallest and largest share of the width a column takes: the editor's `SHARE_MIN` and `SHARE_MAX` (`columns.ts`).
+const SHARE_MIN: f64 = 0.1;
+const SHARE_MAX: f64 = 10.0;
+
+/// What a row's and a column's name in `col` begin with: a row is `r` and its place in the page, a column `c` and
+/// its number in its row, both within the editor's 16 characters.
+const ROW_PREFIX: &str = "r";
+const COLUMN_PREFIX: &str = "c";
+
+/// One `columns` block the walk of [`unfold_columns`] stands inside.
+struct OpenRow {
+    /// Its depth in offidia's page.
+    depth: usize,
+    /// Its depth once the rows around it are unfolded: what its content's depth never goes under.
+    floor: usize,
+    /// Its name in `col`: `r` and its place in the page.
+    name: String,
+    /// The `column` blocks met in it so far.
+    columns: usize,
+    /// The column met last, and its share when it is one the editor keeps and not 1.
+    current: Option<(String, Option<f64>)>,
+}
+
+/// offidia's rows of columns as Titus keeps them (D-049): a `columns` block and its `column` blocks are not written;
+/// every block inside them comes up by two levels a row; and a block reaching the page's top inside a row at the
+/// page's top says which column it stands in (`col`, its row's and its column's names) and the column's share
+/// (`colw`, offidia's `w`, kept only from 0.1 to 10 and not 1, rounded to a thousandth). A row deeper than the page's
+/// top, or inside a column, is written one block after another, inside the block or the column it stands in. Any `col`
+/// or `colw` a block of offidia's carries of its own goes. A `column` block outside a row stands as it is, for
+/// [`convert`] to skip and count.
+pub fn unfold_columns(blocks: &[Block]) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::with_capacity(blocks.len());
+    let mut rows: Vec<OpenRow> = Vec::new();
+    for (place, block) in blocks.iter().enumerate() {
+        let depth = block
+            .get("indent")
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|depth| usize::try_from(depth).ok())
+            .unwrap_or(0);
+        while rows.last().is_some_and(|row| row.depth >= depth) {
+            rows.pop();
+        }
+        let kind = text(block, "type");
+        let unfolded = depth.saturating_sub(rows.len().saturating_mul(2));
+        let floor = rows.last().map_or(0, |row| row.floor);
+        if kind == Some("columns") {
+            let name = format!("{ROW_PREFIX}{place}");
+            rows.push(OpenRow { depth, floor: unfolded.max(floor), name, columns: 0, current: None });
+            continue;
+        }
+        let innermost = rows.len();
+        let marks_column =
+            kind == Some("column") && rows.last().is_some_and(|row| row.depth.saturating_add(1) == depth);
+        if marks_column {
+            // only the columns of one row at the page's top are columns; a deeper row's are read through
+            let top = innermost == 1 && rows.first().is_some_and(|row| row.floor == 0);
+            if let (true, Some(row)) = (top, rows.first_mut()) {
+                row.columns = row.columns.saturating_add(1);
+                row.current = Some((format!("{COLUMN_PREFIX}{}", row.columns), share_of(block)));
+            }
+            continue;
+        }
+        let mut copy = block.clone();
+        copy.remove("col");
+        copy.remove("colw");
+        let held = unfolded.max(floor);
+        if !rows.is_empty() {
+            copy.insert("indent".to_string(), serde_json::Value::from(held));
+        }
+        let column = rows.first().filter(|row| row.floor == 0).and_then(|row| row.current.as_ref().map(|c| (row, c)));
+        if let (0, Some((row, (key, share)))) = (held, column) {
+            copy.insert("col".to_string(), serde_json::Value::from(format!("{}/{key}", row.name)));
+            if let Some(share) = share {
+                copy.insert("colw".to_string(), serde_json::Value::from(*share));
+            }
+        }
+        out.push(copy);
+    }
+    out
+}
+
+/// A `column` block's share of the width as the editor keeps one: offidia's `w` from 0.1 to 10, rounded to a
+/// thousandth; none for 1, which is what no share reads as, and for anything else.
+fn share_of(column: &Block) -> Option<f64> {
+    let share = column.get("w").and_then(serde_json::Value::as_f64)?;
+    let rounded = (share * 1000.0).round() / 1000.0;
+    let kept = rounded.is_finite() && (SHARE_MIN..=SHARE_MAX).contains(&rounded) && rounded != 1.0;
+    kept.then_some(rounded)
+}
 
 /// The editor's colour names, each with its background twin.
 const COLOURS: [&str; 18] = [

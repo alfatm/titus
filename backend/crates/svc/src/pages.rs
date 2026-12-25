@@ -428,6 +428,28 @@ const DIAGRAM_VIEWS: [&str; 3] = ["code", "split", "preview"];
 /// The deepest a block stands, of the depths 0 to 8 the editor keeps.
 const BLOCK_MAX_INDENT: u8 = 8;
 
+/// The longest name of a row or of a column in a block's `col`: the editor's `validCol` (`columns.ts`).
+const COLUMN_NAME_MAX: usize = 16;
+
+/// The smallest and largest share of the width a column takes: the editor's `SHARE_MIN` and `SHARE_MAX` (`columns.ts`).
+const SHARE_MIN: f64 = 0.1;
+const SHARE_MAX: f64 = 10.0;
+
+/// Whether `col` is a column the editor reads (D-049): `<row>/<column>`, each 1 to 16 characters of `a-z0-9`.
+fn column_named(col: &str) -> bool {
+    let name = |part: &str| {
+        (1..=COLUMN_NAME_MAX).contains(&part.len())
+            && part.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+    };
+    col.split_once('/').is_some_and(|(row, column)| name(row) && name(column))
+}
+
+/// Whether `share` is a column's share the editor keeps: finite, 0.1 to 10, a whole number of thousandths.
+fn share_kept(share: f64) -> bool {
+    let thousandths = share * 1000.0;
+    share.is_finite() && (SHARE_MIN..=SHARE_MAX).contains(&share) && (thousandths - thousandths.round()).abs() < 1e-6
+}
+
 /// `raw` with each run of control characters (a line break, `\r\n`, a tab) one space, as the tree's copy folds them.
 fn one_line(raw: &str) -> String {
     let mut line = String::with_capacity(raw.len());
@@ -452,7 +474,8 @@ fn editor_trim(raw: &str) -> &str {
 }
 
 /// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
-/// 0 to 8, its colour if it holds one, the view a diagram is shown in, the grid a table carries, the place it stood
+/// 0 to 8, its colour if it holds one, the view a diagram is shown in, its column and share (D-049), the grid a table
+/// carries, the place it stood
 /// before a move (never one another block names) — naming the block's place in the refusal. The first refusal stops
 /// the walk: nothing is written when one block is one the editor could not show. The fields the block holds ride in
 /// the order of the input type; the author is never one of them.
@@ -489,6 +512,14 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
         if let Some(shown) = block.mview.as_deref().filter(|shown| !DIAGRAM_VIEWS.contains(shown)) {
             return Err(format!("block {position}: the editor shows no diagram as `{shown}`"));
         }
+        if let Some(col) = block.col.as_deref().filter(|col| !column_named(col)) {
+            return Err(format!(
+                "block {position}: `{col}` names no column, `<row>/<column>` of 1 to 16 a-z and 0-9 each"
+            ));
+        }
+        if let Some(share) = block.colw.filter(|share| !share_kept(*share)) {
+            return Err(format!("block {position}: a column's share of {share}, not 0.1 to 10 in thousandths"));
+        }
         let table = table_of(position, block)?;
         let from = from_of(position, block, &mut moved_from)?;
         let mut fields: Vec<(String, collab::Field)> = Vec::new();
@@ -507,6 +538,7 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             ("name", block.name.as_deref()),
             ("align", block.align.as_deref()),
             ("mview", block.mview.as_deref()),
+            ("col", block.col.as_deref()),
             ("desc", block.desc.as_deref()),
             ("thumb", block.thumb.as_deref()),
         ] {
@@ -517,7 +549,9 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
         if let Some(page) = block.page {
             fields.push(("page".to_owned(), collab::Field::Text(page.to_string())));
         }
-        for (key, value) in [("size", block.size), ("width", block.width), ("height", block.height)] {
+        // a share of 1 is what no share reads as, and the editor stores none
+        let share = block.colw.filter(|share| (share - 1.0).abs() > f64::EPSILON);
+        for (key, value) in [("size", block.size), ("width", block.width), ("height", block.height), ("colw", share)] {
             if let Some(number) = value {
                 fields.push((key.to_owned(), collab::Field::Number(number)));
             }

@@ -77,7 +77,8 @@
 		}
 		let newId = '';
 		undo.structural({ caret: { id: 'title', offset: caretOffset(node) } }, () => {
-			const ids = model.insert(first === undefined ? {} : { before: first.id }, [
+			// above every block, at full width even when the page opens with columns (D-049)
+			const ids = model.insert(first === undefined ? {} : { before: first.id, col: null }, [
 				{ type: 'p', indent: 0 }
 			]);
 			newId = ids[0] ?? '';

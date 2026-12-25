@@ -10,6 +10,7 @@
 
 import { CODE_LANGS } from './code-lang';
 import { texOf, texSpanHtml } from './math-chip';
+import { newName, validShare } from './model/columns';
 import { dateHtml, readDate, validDate } from './model/date';
 import type { InlineDate } from './model/date';
 import { filterBlock, serverId } from './model/comment-marks';
@@ -402,6 +403,17 @@ function liftColor(inner: string): { html: string; color?: string } {
 	return { html: el.innerHTML, color };
 }
 
+/** A pasted column's share of the width: its `flex` grow (Titus's export), else its `width` in percent against an even
+ * split of `count` columns (Notion's), else 1. */
+function columnShare(el: Element, count: number): number {
+	const style = el.getAttribute('style') ?? '';
+	const flex = /(?:^|;)\s*flex\s*:\s*(\d+(?:\.\d+)?)/i.exec(style);
+	if (flex !== null) return validShare(Number(flex[1])) ?? 1;
+	const width = /(?:^|;)\s*width\s*:\s*(\d+(?:\.\d+)?)%/i.exec(style);
+	if (width !== null) return validShare((Number(width[1]) * count) / 100) ?? 1;
+	return 1;
+}
+
 /**
  * The HTML of another app as blocks (offidia's `htmlToBlocks`, import-html-blocks.js:104-331): parsed
  * with `DOMParser` into an inert document — a script in it never runs and an image never loads — then
@@ -411,7 +423,9 @@ function liftColor(inner: string): { html: string; color?: string } {
  * row per paragraph, cells joined by a tab), its caption a paragraph above it. A figure's caption is its one
  * picture's, or a paragraph below several; a `.callout` box is a callout with its icon and children; offidia's
  * `.kids` box right after a block holds that block's children. A formula is an equation, a picture drawn in the page
- * its text (`formulasAsEquations`).
+ * its text (`formulasAsEquations`). A `.column-list` of `.column`s at the top level, as Notion and Titus export them,
+ * is a row of columns (D-049), each column's share read from its `flex` or its `width` in percent; one deeper, or
+ * inside a column, stands one block after another.
  */
 export function htmlToBlocks(html: string): NewBlock[] {
 	const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -525,6 +539,7 @@ export function htmlToBlocks(html: string): NewBlock[] {
 					return;
 				}
 				const cls = classOf(el);
+				if (/(^|\s)column-list(\s|$)/.test(cls) && c.indent === 0) return columns(el, c);
 				if (/\bcallout\b/.test(cls)) return callout(el, c); // offidia's exported callout
 				// offidia's export: a `.kids` box right after a block holds its children (a toggle's are already one
 				// level in, by `details`)
@@ -538,6 +553,26 @@ export function htmlToBlocks(html: string): NewBlock[] {
 		}
 		walk(el, c);
 		flush(c);
+	}
+
+	/** A row of columns: each `.column` child's top-level blocks stand in a column of a fresh row; a row inside a column
+	 * is read first and then taken into the outer column, one block after another. */
+	function columns(el: Element, ctx: Ctx): void {
+		const row = newName();
+		const cols = Array.from(el.children).filter((child) => /(^|\s)column(\s|$)/.test(classOf(child)));
+		for (const child of Array.from(el.childNodes)) {
+			const start = out.length;
+			walkInto([child], ctx);
+			if (!cols.includes(child as Element)) continue;
+			const col = `${row}/${newName()}`;
+			const share = columnShare(child as Element, cols.length);
+			for (const b of out.slice(start)) {
+				if (b.indent !== 0) continue;
+				b.col = col;
+				if (share !== 1) b.colw = share;
+				else delete b.colw;
+			}
+		}
 	}
 
 	function list(el: Element, ctx: Ctx): void {

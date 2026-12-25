@@ -209,6 +209,8 @@ fn table_block(grid: PageTableInput) -> PageBlockInput {
         height: None,
         desc: None,
         thumb: None,
+        col: None,
+        colw: None,
         table: Some(grid),
         from: None,
     }
@@ -464,6 +466,39 @@ fn a_diagram_view_is_kept_and_an_unknown_one_refused() -> erris::Result<()> {
         let refused =
             blocks_of(&[plain_block("p"), PageBlockInput { mview: Some(shown.to_owned()), ..plain_block("code") }]);
         be::contains!(&be::err!(refused, "`{shown}` is refused")?, "block 2", "the refusal names the block's place")?;
+    }
+    Ok(())
+}
+
+/// A block's column and share reach the room under the editor's names as sent, a share of 1 as no field; a column
+/// that is not `<row>/<column>` of 1 to 16 `a-z0-9` each, and a share outside 0.1 to 10 or finer than a thousandth, are
+/// refused with the block's place.
+///
+/// Mutation this catches: `col` or `colw` not passed on (a row moved to another page landing as one column under
+/// another); either left unchecked (a peer's `R/A` or `x/` stored, a share of 0 or 1e9 stored); the bounds made
+/// exclusive (0.1 or 10 refused); a share of 1 written as a field.
+#[test]
+fn a_column_and_its_share_are_kept_and_malformed_ones_refused() -> erris::Result<()> {
+    let block = one_block(PageBlockInput { col: Some("r1/a".to_owned()), colw: Some(2.5), ..plain_block("p") })?;
+    let field = |key: &str| block.fields.iter().find(|(name, _)| name == key).map(|(_, value)| value.clone());
+    be::eq!(field("col"), Some(collab::Field::Text("r1/a".to_owned())), "the column is kept")?;
+    be::eq!(field("colw"), Some(collab::Field::Number(2.5)), "the share is kept")?;
+    for share in [0.1, 10.0, 1.234] {
+        let kept = one_block(PageBlockInput { col: Some("r/a".to_owned()), colw: Some(share), ..plain_block("p") });
+        be::ok!(kept, "a share of {share} is kept")?;
+    }
+    let even = one_block(PageBlockInput { col: Some("r/a".to_owned()), colw: Some(1.0), ..plain_block("p") })?;
+    be::sure!(!even.fields.iter().any(|(key, _)| key == "colw"), "a share of 1 writes no field")?;
+    let longest = format!("{}/{}", "a".repeat(16), "0".repeat(16));
+    be::ok!(one_block(PageBlockInput { col: Some(longest), ..plain_block("p") }), "16 characters each are kept")?;
+    let too_long = format!("{}/a", "a".repeat(17));
+    for col in ["R/a", "r/", "/a", "ra", "r/a/b", "r-1/a", too_long.as_str()] {
+        let refused = blocks_of(&[plain_block("p"), PageBlockInput { col: Some(col.to_owned()), ..plain_block("p") }]);
+        be::contains!(&be::err!(refused, "`{col}` is refused")?, "block 2", "the refusal names the block's place")?;
+    }
+    for share in [0.0, 0.09, 10.001, 1.0005, f64::NAN, f64::INFINITY] {
+        let refused = blocks_of(&[plain_block("p"), PageBlockInput { colw: Some(share), ..plain_block("p") }]);
+        be::contains!(&be::err!(refused, "a share of {share} is refused")?, "block 2", "the refusal names the place")?;
     }
     Ok(())
 }

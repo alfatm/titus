@@ -13,6 +13,7 @@ import * as Y from 'yjs';
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
 import { BLOCKS_MIME, readBlocks } from './block-clipboard';
+import { columnsOf, isRow } from './model/columns';
 import PageEditor from './PageEditor.svelte';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
@@ -341,6 +342,44 @@ describe('the block clipboard', () => {
 		const [odd] = readBlocks(ownDt([{ ...shown, mview: 'loose' }])) ?? [];
 		expect(odd).not.toHaveProperty('mview');
 		expect(odd).toMatchObject({ type: 'code', lang: 'mermaid' });
+	});
+
+	it('a copied row keeps its columns, a malformed column or share is dropped, and a paste lands as a row at full width and one block after another in a column', async () => {
+		// Mutation caught: `dataBlock` dropping `col` or `colw` (a pasted row comes back as one column); a peer's
+		// malformed column passed through; a row pasted at full width under its old name (pasted beside its source, the
+		// two merge into one); a row pasted into a column kept as columns.
+		const row = [
+			{ type: 'p', indent: 0, html: 'L', col: 'r/a', colw: 2 },
+			{ type: 'p', indent: 0, html: 'R', col: 'r/b' }
+		];
+		expect(readBlocks(ownDt(row))).toEqual(row);
+		const [odd] = readBlocks(ownDt([{ ...row[0], col: 'R/a', colw: 40 }])) ?? [];
+		expect(odd).not.toHaveProperty('col');
+		expect(odd).not.toHaveProperty('colw');
+		let wide = '';
+		let inCol = '';
+		const ed = setup((model) => {
+			[wide] = model.insert({}, [{ type: 'p', html: 'wide', indent: 0 }]);
+			[inCol] = model.insert({}, [
+				{ type: 'p', html: 'one', indent: 0, col: 'r/a' },
+				{ type: 'p', html: 'two', indent: 0, col: 'r/b' }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const read = (): unknown =>
+			columnsOf(ed.model.blocks()).map((part) =>
+				isRow(part) ? part.cols.map((c) => [c.share, ...c.blocks.map((one) => one.html)]) : part.block.html
+			);
+		await focusAt(user, ed.txt(wide), 4);
+		fire(ed.txt(wide), 'paste', ownDt(row));
+		await tick();
+		await focusAt(user, ed.txt(inCol), 3);
+		fire(ed.txt(inCol), 'paste', ownDt(row));
+		await tick();
+		expect(read()).toEqual(['wide', [[2, 'L'], [1, 'R']], [[1, 'one', 'L', 'R'], [1, 'two']]]);
+		const names = new Set(ed.model.blocks().map((one) => one.col?.split('/')[0]).filter((one) => one !== undefined));
+		expect(names.size).toBe(2);
 	});
 
 	it('a pasted block’s html carrying a script and an onclick is stored sanitised', async () => {
