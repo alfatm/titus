@@ -328,7 +328,7 @@
 				icon: ArrowUpRight,
 				action: () => window.open(`/p/${target.id}`, '_blank', 'noopener')
 			},
-			{ label: m.tree_export(), icon: Upload, action: () => openExport(target.id) },
+			{ label: m.tree_export(), icon: Upload, hint: 'Markdown · HTML · PDF', action: () => openExport(target.id) },
 			{
 				label: m.tree_move_to_trash(),
 				icon: Trash2,

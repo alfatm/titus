@@ -19,6 +19,7 @@ import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import '../../app.css';
 import { closeExport, exportDialog } from './export-dialog.svelte';
+import { printHtml } from './print';
 
 const fetchStub = vi.hoisted(() => vi.fn());
 const downloadStub = vi.hoisted(() => vi.fn());
@@ -62,7 +63,10 @@ function wire(id: string, title: string, parent: string | null = null): Page {
 /** The tree: the page open in this tab, the page exported, and its sub-page. */
 const TREE: Page[] = [wire(OPEN, 'Open one'), wire(PLAN, 'Plan'), wire(CHILD, 'Child', PLAN)];
 
-/** `Plan` as stored: a paragraph, an uploaded picture and its sub-page; `Child` as stored: a paragraph. */
+/** The pictures `Plan` holds, in order: by default its one uploaded picture. */
+let planPictures: { src: string; name: string }[] = [];
+
+/** `Plan` as stored: a paragraph, its pictures and its sub-page; `Child` as stored: a paragraph. */
 function stored(id: string): string {
 	const doc = new Y.Doc();
 	const model = new PageModel(doc);
@@ -73,7 +77,7 @@ function stored(id: string): string {
 		model.setTitle('Plan');
 		model.insert({}, [
 			{ type: 'p', indent: 0, html: 'Stored text' },
-			{ type: 'image', indent: 0, src: `asset:${ASSET}`, name: 'photo.png' },
+			...planPictures.map((one) => ({ type: 'image' as const, indent: 0, src: one.src, name: one.name })),
 			{ type: 'page', indent: 0, page: CHILD }
 		]);
 	}
@@ -145,6 +149,46 @@ function filesOff(): void {
 	expect(checkbox('export-files')?.checked).toBe(false);
 }
 
+/** A 1×1 PNG, which loads in any frame. */
+const DOT =
+	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+/** A picture of another site that is gone: nothing listens on port 9. */
+const GONE = 'http://127.0.0.1:9/gone.png';
+
+/** The print frames made while a watch stands, and what each `print` call saw: the tab's title and the frame's body. */
+interface PrintWatch {
+	frames: HTMLIFrameElement[];
+	prints: { title: string; body: string }[];
+	stop(): void;
+}
+
+/** Watch for the print's frames: each one's `print` is replaced, before the pictures have loaded, by a record of what
+ * the print dialog would show. */
+function watchPrint(): PrintWatch {
+	const frames: HTMLIFrameElement[] = [];
+	const prints: { title: string; body: string }[] = [];
+	const observer = new MutationObserver((records) => {
+		for (const record of records) {
+			for (const node of record.addedNodes) {
+				if (!(node instanceof HTMLIFrameElement) || node.dataset.exportPrint === undefined) continue;
+				frames.push(node);
+				const win = node.contentWindow;
+				if (win === null) continue;
+				win.print = () => {
+					prints.push({ title: document.title, body: node.contentDocument?.body.innerHTML ?? '' });
+				};
+			}
+		}
+	});
+	observer.observe(document.body, { childList: true });
+	return { frames, prints, stop: () => observer.disconnect() };
+}
+
+let printing: PrintWatch | null = null;
+
+/** The print's frame standing in the document, or null. */
+const printFrame = (): HTMLIFrameElement | null => document.querySelector<HTMLIFrameElement>('iframe[data-export-print]');
+
 /** *Export…* picked in the tree row's menu of `id`, and the dialog standing. */
 async function openFromTree(id: string): Promise<void> {
 	await expect.poll(() => container?.querySelector(`.tnode[data-id="${id}"]`) !== null).toBe(true);
@@ -162,6 +206,7 @@ describe('Export… in the tree', () => {
 		localStorage.clear();
 		getFails = false;
 		gets = [];
+		planPictures = [{ src: `asset:${ASSET}`, name: 'photo.png' }];
 		assetAnswer = async () => new Response(null, { status: 404 });
 		const realFetch = globalThis.fetch.bind(globalThis);
 		assetFetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -194,6 +239,8 @@ describe('Export… in the tree', () => {
 	});
 
 	afterEach(async () => {
+		printing?.stop();
+		printing = null;
 		closeExport();
 		closeMenu();
 		assetFetch?.mockRestore();
@@ -347,5 +394,90 @@ describe('Export… in the tree', () => {
 		expect(downloadStub.mock.calls[0]?.[1]).toBe('Plan.zip');
 		expect(gets).toEqual([9, 9]);
 		warn.mockRestore();
+	});
+
+	it('PDF prints the page and its sub-pages', async () => {
+		// Catches: the frame left behind after the print; the title not restored, or not the page's while the print
+		// dialog stands; the sub-page left out, or its link left at the workspace; a picture of another site that did
+		// not load stopping the print or left a broken picture; the files box shown, or the PDF note not, for a print;
+		// a toast or a download for a print; the PDF choice not remembered.
+		planPictures = [
+			{ src: DOT, name: 'dot.png' },
+			{ src: GONE, name: 'gone.png' }
+		];
+		printing = watchPrint();
+		mountShell();
+		await openFromTree(PLAN);
+		const before = document.title;
+		radio('pdf')!.click();
+		await expect.poll(() => checkbox('export-files')).toBeNull();
+		expect(dialog()!.textContent).toContain(m.export_note_pdf());
+		checkbox('export-subpages')!.click();
+		button(m.export_run())!.click();
+		await expect.poll(() => printing?.prints.length).toBe(1);
+		const shown = printing.prints[0]!;
+		expect(shown.title).toBe('Plan');
+		expect(shown.body).toContain(`<article id="x-${PLAN}"><h1>Plan</h1>`);
+		expect(shown.body).toContain(`<article id="x-${CHILD}"><h1>Child</h1><p>Child text</p></article>`);
+		expect(shown.body).toContain(`<p><a href="#x-${CHILD}">Child</a></p>`);
+		expect(shown.body).toContain(`<img src="${DOT}" alt="dot.png">`);
+		expect(shown.body).toContain(`<a href="${GONE}">gone.png</a>`);
+		await expect.poll(() => dialog()).toBeNull();
+		expect(document.title).toBe('Plan');
+		expect(printFrame()).not.toBeNull();
+		printing.frames[0]!.contentWindow!.dispatchEvent(new Event('afterprint'));
+		expect(printFrame()).toBeNull();
+		expect(document.title).toBe(before);
+		expect(printing.frames).toHaveLength(1);
+		expect(toastSpy).not.toHaveBeenCalled();
+		expect(downloadStub).not.toHaveBeenCalled();
+		await openFromTree(PLAN);
+		expect(radio('pdf')?.checked).toBe(true);
+	});
+
+	it('a picture that does not load stops the print', async () => {
+		// Catches: printing with a hole (an uploaded picture missing from the PDF); the picture not named with its
+		// page; the frame left behind.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		printing = watchPrint();
+		mountShell();
+		await openFromTree(PLAN);
+		radio('pdf')!.click();
+		button(m.export_run())!.click();
+		await expect.poll(() => button(m.export_retry()) !== null, { timeout: 5000 }).toBe(true);
+		expect(dialog()!.textContent).toContain(m.export_failed_files({ names: 'photo.png (Plan)' }));
+		expect(printing.frames).toHaveLength(1);
+		expect(printing.prints).toEqual([]);
+		expect(printFrame()).toBeNull();
+		warn.mockRestore();
+	});
+
+	it('a print aborted while its pictures load prints nothing and leaves no frame', async () => {
+		// Catches: the signal not heard while the pictures load (the print dialog opening after the export was
+		// closed); the frame left behind on the abort.
+		printing = watchPrint();
+		const controller = new AbortController();
+		const done = printHtml(`<!doctype html><p>x</p><img src="${DOT}" alt="">`, 'Plan', {
+			picture: 'Picture',
+			signal: controller.signal
+		});
+		controller.abort();
+		await expect(done).rejects.toBe(controller.signal.reason);
+		expect(printing.frames).toHaveLength(1);
+		expect(printing.prints).toEqual([]);
+		expect(printFrame()).toBeNull();
+	});
+
+	it('a title the tab was given while the print stood stays', async () => {
+		// Catches: the title from before written back over a newer one (a peer renamed the open page meanwhile).
+		printing = watchPrint();
+		const before = document.title;
+		await printHtml('<!doctype html><p>x</p>', 'Plan', { picture: 'Picture' });
+		expect(printing.prints).toEqual([{ title: 'Plan', body: '<p>x</p>' }]);
+		document.title = 'Renamed';
+		printing.frames[0]!.contentWindow!.dispatchEvent(new Event('afterprint'));
+		expect(document.title).toBe('Renamed');
+		expect(printFrame()).toBeNull();
+		document.title = before;
 	});
 });

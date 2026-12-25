@@ -1,6 +1,7 @@
 <script lang="ts">
 	// *Export…* (D-037): a page, with its sub-pages and files if asked, as it stands at the press, written as Markdown
-	// or HTML: one file, or one archive. The run is `runExport`'s; the dialog shows how far it is and what it ended in.
+	// or HTML, one file or one archive; or, with its sub-pages if asked, handed to the browser's print dialog as one
+	// document for *Save as PDF*. The run is `runExport`'s; the dialog shows how far it is and what it ended in.
 	// The run is aborted when the dialog closes, and the dialog closes when the page leaves the tree, as the row menu
 	// does. Every end of a run, a throw included, leaves the dialog no longer running.
 	import { createQuery } from '@tanstack/svelte-query';
@@ -16,7 +17,7 @@
 	import { closeExport, exportDialog, loadChoices, saveChoices } from './export-dialog.svelte';
 
 	/** What the last run ended in, when it did not download: an outcome, or `error` for a throw. */
-	type Ended = Exclude<ExportOutcome, { kind: 'done' }> | { kind: 'error' };
+	type Ended = Exclude<ExportOutcome, { kind: 'done' } | { kind: 'printed' }> | { kind: 'error' };
 
 	const tree = createQuery(() => ({ ...api.pagesservice.tree.queryOptions(), enabled: exportDialog.open }));
 
@@ -76,8 +77,8 @@
 		if (!pages.some((one) => one.id === id)) untrack(closeExport);
 	});
 
-	/** *Export* (or *Try again*): the whole run, from the tree read afresh; done, the dialog closes with a toast,
-	 * else it stays and says why. */
+	/** *Export* (or *Try again*): the whole run, from the tree read afresh; done, the dialog closes with a toast, and
+	 * printed, without one (the print dialog was the answer); else it stays and says why. */
 	async function run(): Promise<void> {
 		const id = exportDialog.pageId;
 		if (id === null || running !== null) return;
@@ -97,6 +98,10 @@
 			if (running !== controller) return;
 			running = null;
 			progress = null;
+			if (outcome.kind === 'printed') {
+				closeExport();
+				return;
+			}
 			if (outcome.kind !== 'done') {
 				if (outcome.kind === 'failed') console.warn('could not export', outcome);
 				ended = outcome;
@@ -137,16 +142,23 @@
 				{m.export_markdown()}</label>
 			<label><input type="radio" name="export-format" value="html" bind:group={format} disabled={running !== null} />
 				{m.export_html()}</label>
+			<label><input type="radio" name="export-format" value="pdf" bind:group={format} disabled={running !== null} />
+				{m.export_pdf()}</label>
 		</fieldset>
 		<div class="boxes">
 			{#if below > 0}
 				<label><input type="checkbox" name="export-subpages" bind:checked={subpages} disabled={running !== null} />
 					{m.export_subpages({ n: below })}</label>
 			{/if}
-			<label><input type="checkbox" name="export-files" bind:checked={files} disabled={running !== null} />
-				{m.export_files()}</label>
+			<!-- A print loads its pictures in place: there is no file to include. -->
+			{#if format !== 'pdf'}
+				<label><input type="checkbox" name="export-files" bind:checked={files} disabled={running !== null} />
+					{m.export_files()}</label>
+			{/if}
 		</div>
-		<p class="note">{format === 'md' ? m.export_note_md() : m.export_note_html()}</p>
+		<p class="note">
+			{format === 'md' ? m.export_note_md() : format === 'html' ? m.export_note_html() : m.export_note_pdf()}
+		</p>
 		<p class="note">{m.export_note_now()}</p>
 		{#if ended !== null}
 			<div class="failed" role="alert">

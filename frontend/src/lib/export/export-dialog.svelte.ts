@@ -2,7 +2,7 @@
 // (offidia's `offidia:export`). A store that throws remembers nothing: the dialog still exports, with the defaults.
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 
-export type ExportFormat = 'md' | 'html';
+export type ExportFormat = 'md' | 'html' | 'pdf';
 
 /** What the dialog remembers in this browser, under `titus:export`. */
 export interface ExportChoices {
@@ -43,7 +43,8 @@ export function loadChoices(): ExportChoices {
 		if (stored === null) return { ...DEFAULT };
 		const parsed: unknown = JSON.parse(stored);
 		const held = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
-		const format = held.format === 'md' || held.format === 'html' ? held.format : DEFAULT.format;
+		const known = held.format === 'md' || held.format === 'html' || held.format === 'pdf';
+		const format = known ? (held.format as ExportFormat) : DEFAULT.format;
 		const subpages = typeof held.subpages === 'boolean' ? held.subpages : DEFAULT.subpages;
 		const files = typeof held.files === 'boolean' ? held.files : DEFAULT.files;
 		return { format, subpages, files };
