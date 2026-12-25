@@ -1,9 +1,9 @@
 // Files from the desktop dropped onto a page (offidia's `onWindowDrop`, drop-files.js:23-49): every file drag is
 // prevented, inside the editor or not, so the browser never navigates away to the file. Over the page's `.blocks`
-// box, and over the page's own empty area below it (`overDropArea`), the block drag's line shows where they land — `dropTarget` over the rendered rows, the drag's start taken as
-// the pointer, so the depth follows the row above — and the drop writes one block per file there through
-// `insertFiles` (images as image blocks, the rest as file blocks). A drag without files — text, a link, the block
-// drag — is left entirely alone.
+// box, and over the page's own empty area below it (`overDropArea`), the block drag's line shows where they land —
+// `dropTarget` over the rendered rows, the drag's start taken as the pointer, so the depth follows the row above — and
+// the drop writes one block per file there through `insertFiles` (images as image blocks, the rest as file
+// blocks). A drag without files — text, a link, the block drag — is left entirely alone.
 
 import { dropTarget } from '../gutter';
 import type { DropRow } from '../gutter';

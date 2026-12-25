@@ -94,6 +94,15 @@ describe('copyText', () => {
 		expect(document.querySelector('textarea')).toBeNull();
 	});
 
+	it('answers whether it copied, and a command that answers false says it could not', async () => {
+		// Mutation caught: the command's answer dropped (a refused copy says the done word); the outcome not answered.
+		setClipboard(undefined);
+		expect(await copyText('anything', 'Copied.')).toBe(true);
+		setExecCommand(() => false);
+		expect(await copyText('anything', 'Copied.')).toBe(false);
+		expect(toastStub.mock.calls).toEqual([['Copied.'], ["Couldn't copy."]]);
+	});
+
 	it('an unsafe window goes straight to the fallback, not through a missing API', async () => {
 		// Mutation caught: the `isSecureContext` test dropped — a browser that hands out
 		// `navigator.clipboard` on plain HTTP has its `writeText` called, where the copy is refused

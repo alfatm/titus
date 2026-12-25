@@ -560,16 +560,21 @@
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** The copy button (offidia's `copyCode`): copy the code, then hold the button at *Copied ✓* for
-	 * 1.5 s; a click meanwhile copies again and restarts the pause. */
-	function onCopy(): void {
-		void copyCode(model, id);
+	 * 1.5 s once it is on the clipboard; a click meanwhile copies again and restarts the pause. */
+	async function onCopy(): Promise<void> {
+		const copied = await copyCode(model, id);
+		if (!copied || gone) return;
 		copyDone = true;
 		clearTimeout(copyTimer);
 		copyTimer = setTimeout(() => {
 			copyDone = false;
 		}, 1500);
 	}
-	onDestroy(() => clearTimeout(copyTimer));
+	let gone = false;
+	onDestroy(() => {
+		gone = true;
+		clearTimeout(copyTimer);
+	});
 
 	/** The wrap button (offidia's `toggleCodeWrap`): one `structural` step restoring the caret where it
 	 * sits (`code-tools.ts`); `selfEdit` keeps the observer from rewriting the text under that caret. */
@@ -721,7 +726,7 @@
 			{/if}
 			<!-- offidia's `codeExtras`: the tools at the block's top right, the caret kept by `keepCaret`. -->
 			<div class="code-tools" contenteditable="false">
-				<button type="button" tabindex="-1" class:done={copyDone} onmousedown={keepCaret} onclick={onCopy}>
+				<button type="button" tabindex="-1" class:done={copyDone} onmousedown={keepCaret} onclick={() => void onCopy()}>
 					{copyDone ? m.code_copied() : m.code_copy()}
 				</button>
 				{#if !readonly}
