@@ -662,3 +662,37 @@ setter's hour; a tick every ten seconds asks the database even when nothing is d
 through undo, copy, move and restore); the moment computed by the server from the date (it would need each member's time
 zone, and the date would mean a different hour to each reader); telling from the browser, as offidia does (nothing told
 while no tab is open, and told once per open tab); a timer per reminder held in memory (lost at every restart).
+
+## D-046. Tasks are the to-dos of every page, not a second store (2026-12-25)
+
+**Problem:** members want one list of what is to be done across the workspace: whose it is, by when, and a tick that
+counts. offidia builds its task list by scanning every page held in the browser; Titus keeps one document per page on the
+server and loads none of them to draw a list.
+
+**Decision:** Derived (the editor behaves as offidia's).
+
+| What | Behaviour |
+|---|---|
+| A task | a to-do block with some text on a page outside the trash |
+| Its day | the first date in its text (D-044) |
+| Whose it is | the members its text names with `@` |
+| Open ones | by day, the earliest first, a day before that day's hours, those with no day last; then by page title and place in the page |
+| Ticked ones | the latest edited page first, then by page title and place |
+| Narrowed | to the caller's own, and to a page and the pages under it; 1 to 500 at a time, with how many there are in all |
+| Fresh | as the search index last read the pages, a few seconds behind the typing; a tick from the list shows in the next list at once |
+| A tick from the list | one edit of the page by the member who ticked, in its history and in every open copy of it, as a tick in the page is; Ctrl+Z in the page does not take it back (D-006: undo is of what one did in that editor), a second click in the list does |
+| Refused | a block that is gone or no to-do, a page in the trash, a locked page (D-039): the list is no place to notice a lock from |
+| Already so | answered, nothing written |
+
+**Why:** the to-do in the text is already the task: its text, its date, its people and its tick travel through copy,
+move, undo, restore and two members editing at once with nothing to keep in step. The search index (D-018) already reads
+every page's text behind the edits, so it keeps each to-do's tick and first date, and one read of it answers a list. A
+tick goes through the page's own room so that what the page holds at that instant decides, never a row that may be
+seconds old: the block may have just been removed, turned into a paragraph, or the page locked. The cost: a task typed a
+moment ago appears only once the index has read its page; a list's order by title is the tree's title folded to lower
+case, not a language's alphabet; ticking from the list loads the page into the server's memory when nobody has it open.
+
+**Rejected:** a table of tasks written beside the pages (two stores to keep in step through every edit, undo and restore,
+and a second truth for the tick); reading every page's document for each list (a load per page per request); a tick
+written into the index alone (the page would not hold it, and the next read of the page would take it back); letting the
+list tick a locked page (the lock is against accidents, and a list click is the easiest one).

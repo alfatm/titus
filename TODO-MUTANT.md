@@ -1763,3 +1763,17 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/svc/src/inbox_db_tests.rs › a_reminder_walks_the_wire: `upcoming` not mounted or not guarded; the member not the session's; an author answered for a reminder or its date left out; the moment not ISO-8601 UTC.
 - backend/crates/seed/src/doc_tests.rs › an_offidia_date_is_written_as_titus_stores_one: offidia's drawn words kept; `data-remind` carried over; a refused date written as one; a refused date's text lost.
 - frontend/src/lib/shell/inbox.browser.test.ts › a reminder says so, with no author: a reminder's row read for an author; worded as a name in the page; the date rewritten.
+- backend/crates/collab/src/check_tests.rs › a_tick_is_stored_as_the_editor_stores_it: an untick that writes `false` or leaves `true`; a tick written under another key.
+- backend/crates/collab/src/check_tests.rs › a_tick_already_standing_writes_nothing: an edit for every call; a tick read as any value present rather than `true` alone.
+- backend/crates/collab/src/check_tests.rs › only_a_live_to_do_is_ticked: the `deleted` mark not read; the type not read, so any block takes a `checked`.
+- backend/crates/collab/src/check_tests.rs › a_locked_page_takes_no_tick: the page's lock not read, so the list writes into a locked page.
+- backend/crates/collab/src/check_tests.rs › a_tick_keeps_what_a_peer_typed_in_the_block: the tick written by putting the block's map anew, taking the peer's text away.
+- backend/crates/collab/src/check_tests.rs › rooms_set_checked_stores_one_edit_and_tells_the_page: the edit stored without being sent, or filed under another author.
+- backend/crates/collab/src/check_tests.rs › rooms_set_checked_stores_nothing_it_refuses: a refusal or a no-op that still appends to the journal.
+- backend/crates/search/src/tasks_db_tests.rs › open_tasks_are_listed_by_day_then_page: no-day ones first; the title read before the day; the trash not followed down; an empty, deleted or ticked to-do, or a dated paragraph, listed.
+- backend/crates/search/src/tasks_db_tests.rs › mine_under_and_limit_narrow_the_list: *mine* ignored or read as any name; the people dropped or not joined to their names; the subtree read from the parent; `total` counted after the limit; the limit unchecked.
+- backend/crates/search/src/tasks_db_tests.rs › ticked_tasks_come_latest_edited_page_first: ticked ones ordered by day, or the earliest edited first.
+- backend/crates/search/src/tasks_db_tests.rs › a_tick_in_the_index_shows_at_once_and_keeps_the_mark: the mark moved with the tick; the tick written into a row that is no to-do.
+- backend/crates/search/src/tasks_db_tests.rs › the_list_reads_the_partial_index_on_to_dos: the partial index's own condition dropped from the list (the plan reads every block).
+- backend/crates/svc/src/tasks_db_tests.rs › tasks_walk_the_wire: the service not mounted or not guarded; *mine* read from anyone but the session; the tick under another author or not in the document; the index not told; an edit stored for a tick already standing.
+- backend/crates/svc/src/tasks_db_tests.rs › tasks_refuse_by_name_and_write_nothing: a refusal answered `internal_error` or a wrong code; the lock not read; a refused tick that wrote; the limit unchecked.
