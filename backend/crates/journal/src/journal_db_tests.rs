@@ -877,8 +877,9 @@ async fn an_append_files_its_forwards_in_its_transaction() -> erris::Result<()> 
     let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
     let page = PageId::generate();
     let source = PageId::generate();
-    let forward =
-        |from: &str, to: &str| Forward { from_page: source, from_block: from.to_owned(), to_block: to.to_owned() };
+    let forward = |from: &str, to: &str| {
+        Forward { from_page: source, from_block: from.to_owned(), to_block: to.to_owned(), marks: Vec::new() }
+    };
 
     let two = [forward("a", "n1"), forward("b", "n2")];
     let meta = EditMeta { forwards: &two, ..EditMeta::default() };

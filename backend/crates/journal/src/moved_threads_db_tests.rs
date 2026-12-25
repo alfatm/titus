@@ -1,0 +1,294 @@
+//! A move's threads (D-022, D-035) against a real PostgreSQL: the threads of a moved block, and those its text marks,
+//! go to the block's new place in the edit's own transaction, and nothing else goes. Every test takes a database of
+//! its own from `testkit` and inserts the `users`, `pages` and `comment_threads` rows it needs; they carry
+//! `#[ignore = "database"]` and run under `just test-db`.
+
+use crate::test_store::TestStore;
+use crate::{PgJournal, SealLimits};
+use erris::be;
+use erris::prelude::*;
+use model::id::{PageId, ThreadId, UserId};
+use model::journal::{EditMeta, Forward, Journal};
+use sqlx::PgPool;
+use std::sync::Arc;
+use testkit::Database;
+use uuid::Uuid;
+
+/// A member to author edits and resolve threads.
+async fn member(pool: &PgPool) -> erris::Result<UserId> {
+    let author = UserId::generate();
+    sqlx::query("INSERT INTO users (id, oidc_issuer, oidc_subject, name) VALUES ($1, $2, $3, $4)")
+        .bind(author.0)
+        .bind("http://issuer.test")
+        .bind(format!("subject-{author}"))
+        .bind("A member")
+        .execute(pool)
+        .await?;
+    Ok(author)
+}
+
+/// A page row for the tree, placed by its own id so that several stand side by side: a thread demands one.
+async fn page_row(pool: &PgPool, author: UserId) -> erris::Result<PageId> {
+    let page = PageId::generate();
+    sqlx::query("INSERT INTO pages (id, position, title, created_by) VALUES ($1, $2, $3, $4)")
+        .bind(page.0)
+        .bind(page.to_string())
+        .bind("Page")
+        .bind(author.0)
+        .execute(pool)
+        .await?;
+    Ok(page)
+}
+
+/// A thread on `page`: on the page itself (`block` `None`), on a block, or about a text of one (`quote`); resolved by
+/// `resolved` when given. Its time lies in the past, so that a move rewriting it would show.
+async fn thread(
+    pool: &PgPool,
+    page: PageId,
+    block: Option<&str>,
+    quote: Option<&str>,
+    resolved: Option<UserId>,
+) -> erris::Result<ThreadId> {
+    let id = ThreadId::generate();
+    sqlx::query(
+        "INSERT INTO comment_threads (id, page_id, block_id, quote, created_at, resolved_at, resolved_by)
+         VALUES ($1, $2, $3, $4, now() - interval '1 day', CASE WHEN $5::uuid IS NULL THEN NULL ELSE now() END, $5)",
+    )
+    .bind(id.0)
+    .bind(page.0)
+    .bind(block)
+    .bind(quote)
+    .bind(resolved.map(|by| by.0))
+    .execute(pool)
+    .await?;
+    Ok(id)
+}
+
+/// Where a thread stands and what it holds: page, block, quote, creation and resolution time as text.
+type Row = (Uuid, Option<String>, Option<String>, String, Option<String>);
+
+/// The thread's row as [`Row`] reads it.
+async fn row(pool: &PgPool, id: ThreadId) -> erris::Result<Row> {
+    let row = sqlx::query_as(
+        "SELECT page_id, block_id, quote, created_at::text, resolved_at::text FROM comment_threads WHERE id = $1",
+    )
+    .bind(id.0)
+    .fetch_one(pool)
+    .await?;
+    Ok(row)
+}
+
+/// `before` with the place a move gave it: everything else as it was.
+fn moved(before: &Row, page: PageId, block: &str) -> Row {
+    let (_, _, quote, created, resolved) = before.clone();
+    (page.0, Some(block.to_owned()), quote, created, resolved)
+}
+
+/// A payload of `len` bytes, distinct for distinct seeds.
+fn blob(seed: u8, len: usize) -> Vec<u8> {
+    (0..len).map(|i| seed.saturating_add(i as u8)).collect()
+}
+
+/// A journal on this pool, with a store that is never sealed into.
+fn journal(pool: &PgPool) -> Arc<PgJournal<TestStore>> {
+    Arc::new(PgJournal::new(pool.clone(), Arc::new(TestStore::new()), SealLimits::default()))
+}
+
+/// The forward of block `from_block` of `from_page` to `to_block`, bringing `marks`.
+fn forward(from_page: PageId, from_block: &str, to_block: &str, marks: &[ThreadId]) -> Forward {
+    Forward { from_page, from_block: from_block.to_owned(), to_block: to_block.to_owned(), marks: marks.to_vec() }
+}
+
+/// The threads of one source page, one of each kind a move must tell apart.
+struct Threads {
+    /// On `b1`.
+    on_block: ThreadId,
+    /// On `b1`, resolved.
+    resolved: ThreadId,
+    /// About a text of `b1` whose mark the move brings.
+    text_moved: ThreadId,
+    /// About a text of `b1` whose mark the move does not bring: the text was deleted before.
+    text_left: ThreadId,
+    /// Made on a text of `b2` whose mark now stands in `b1`: the text moved between the blocks.
+    text_from_other: ThreadId,
+    /// On `b2`.
+    other_block: ThreadId,
+    /// On the page itself.
+    page: ThreadId,
+}
+
+impl Threads {
+    async fn on(pool: &PgPool, page: PageId, by: UserId) -> erris::Result<Self> {
+        Ok(Self {
+            on_block: thread(pool, page, Some("b1"), None, None).await?,
+            resolved: thread(pool, page, Some("b1"), None, Some(by)).await?,
+            text_moved: thread(pool, page, Some("b1"), Some("moved words"), None).await?,
+            text_left: thread(pool, page, Some("b1"), Some("deleted words"), None).await?,
+            text_from_other: thread(pool, page, Some("b2"), Some("carried words"), None).await?,
+            other_block: thread(pool, page, Some("b2"), None, None).await?,
+            page: thread(pool, page, None, None, None).await?,
+        })
+    }
+
+    /// Every thread, in the order of the fields.
+    fn all(&self) -> [ThreadId; 7] {
+        [
+            self.on_block,
+            self.resolved,
+            self.text_moved,
+            self.text_left,
+            self.text_from_other,
+            self.other_block,
+            self.page,
+        ]
+    }
+
+    /// The threads that go with `b1`.
+    fn going(&self) -> [ThreadId; 4] {
+        [self.on_block, self.resolved, self.text_moved, self.text_from_other]
+    }
+
+    /// The marks `b1`'s text brings.
+    fn marks(&self) -> [ThreadId; 2] {
+        [self.text_moved, self.text_from_other]
+    }
+}
+
+/// Every thread's row, in the order of `ids`.
+async fn rows(pool: &PgPool, ids: &[ThreadId]) -> erris::Result<Vec<Row>> {
+    let mut out = Vec::new();
+    for id in ids {
+        out.push(row(pool, *id).await?);
+    }
+    Ok(out)
+}
+
+/// A move of `b1` from S to T as `n1` takes the threads on `b1`, a resolved one among them, and those whose marks its
+/// text brings, wherever on S they were made; each keeps its quote, its time and its resolution. A thread about a text
+/// of `b1` whose mark is not brought, the threads of `b2` and the page's own stay on S.
+///
+/// Mutation this catches: every thread of the block taken, its text's included; only the threads by `block_id` taken;
+/// the page's own taken; a resolved one left; the quote, time or resolution rewritten.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_moved_block_takes_its_threads() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let source = page_row(pool, author).await?;
+    let target = page_row(pool, author).await?;
+    let threads = Threads::on(pool, source, author).await?;
+    let before = rows(pool, &threads.all()).await?;
+    let journal = journal(pool);
+
+    let forwards = [forward(source, "b1", "n1", &threads.marks())];
+    let meta = EditMeta { forwards: &forwards, ..EditMeta::default() };
+    be::ok!(journal.append(target, author, &blob(1, 8), meta).await, "the move is stored")?;
+
+    let going = threads.going();
+    let after = rows(pool, &threads.all()).await?;
+    for ((id, was), now) in threads.all().iter().zip(&before).zip(&after) {
+        let goes = going.contains(id);
+        let wanted = if goes { moved(was, target, "n1") } else { was.clone() };
+        be::eq!(now, &wanted, "thread {id}: {}", if goes { "on the moved block" } else { "where it was" })?;
+    }
+    Ok(())
+}
+
+/// A move the journal refuses (a `restored_from` naming no earlier edit) leaves every thread on S; the same move then
+/// stored takes them to T.
+///
+/// Mutation this catches: the threads moved outside the edit's transaction, or before a refusal that rolls it back.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_refused_move_leaves_the_threads() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let source = page_row(pool, author).await?;
+    let target = page_row(pool, author).await?;
+    let threads = Threads::on(pool, source, author).await?;
+    let before = rows(pool, &threads.all()).await?;
+    let journal = journal(pool);
+    let forwards = [forward(source, "b1", "n1", &threads.marks())];
+
+    let meta = EditMeta { restored_from: Some(9), forwards: &forwards, ..EditMeta::default() };
+    let refusal =
+        be::err!(journal.append(target, author, &blob(1, 8), meta).await, "a restore of no earlier edit is refused")?;
+    drop(refusal);
+    be::eq!(&rows(pool, &threads.all()).await?, &before, "every thread stays on S, as it was")?;
+
+    let meta = EditMeta { forwards: &forwards, ..EditMeta::default() };
+    be::ok!(journal.append(target, author, &blob(2, 8), meta).await, "the same move, stored")?;
+    for id in threads.going() {
+        let (page, block, ..) = row(pool, id).await?;
+        be::eq!((page, block.as_deref()), (target.0, Some("n1")), "thread {id} went with the stored move")?;
+    }
+    Ok(())
+}
+
+/// A second move of the same block from S, to R, finds its threads gone to T and takes none; a move from T, where the
+/// first one put the block, takes them on to R.
+///
+/// Mutation this catches: the page the block left not compared (`page_id = from_page` missing), so a stale or forged
+/// forward, or a mark of a thread of another page, pulls threads off the page holding them.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_second_move_of_the_same_block_takes_nothing() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let source = page_row(pool, author).await?;
+    let target = page_row(pool, author).await?;
+    let third = page_row(pool, author).await?;
+    let threads = Threads::on(pool, source, author).await?;
+    let journal = journal(pool);
+    let marks = threads.marks();
+
+    let first = [forward(source, "b1", "n1", &marks)];
+    let meta = EditMeta { forwards: &first, ..EditMeta::default() };
+    be::ok!(journal.append(target, author, &blob(1, 8), meta).await, "the first move is stored")?;
+    let on_target = rows(pool, &threads.going()).await?;
+
+    let again = [forward(source, "b1", "n9", &marks)];
+    let meta = EditMeta { forwards: &again, ..EditMeta::default() };
+    be::ok!(journal.append(third, author, &blob(2, 8), meta).await, "the second move from S is stored")?;
+    be::eq!(&rows(pool, &threads.going()).await?, &on_target, "the threads stay on T")?;
+
+    let onward = [forward(target, "n1", "n2", &marks)];
+    let meta = EditMeta { forwards: &onward, ..EditMeta::default() };
+    be::ok!(journal.append(third, author, &blob(3, 8), meta).await, "the move from T is stored")?;
+    for id in threads.going() {
+        let (page, block, ..) = row(pool, id).await?;
+        be::eq!((page, block.as_deref()), (third.0, Some("n2")), "thread {id} went on from T")?;
+    }
+    Ok(())
+}
+
+/// A move into a page the tree no longer holds is refused: no edit of it is stored, and the threads stay on S.
+///
+/// Mutation this catches: the failed re-homing swallowed and the edit kept, so the blocks stand in the target while
+/// their threads stay behind.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_page_that_is_gone_refuses_the_move() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let source = page_row(pool, author).await?;
+    let gone = PageId::generate();
+    let threads = Threads::on(pool, source, author).await?;
+    let before = rows(pool, &threads.all()).await?;
+    let journal = journal(pool);
+
+    let forwards = [forward(source, "b1", "n1", &threads.marks())];
+    let meta = EditMeta { forwards: &forwards, ..EditMeta::default() };
+    let refusal =
+        be::err!(journal.append(gone, author, &blob(1, 8), meta).await, "a move into a page that is gone is refused")?;
+    drop(refusal);
+    let edits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM edits WHERE page_id = $1").bind(gone.0).fetch_one(pool).await?;
+    be::eq!(edits, 0, "no edit of the gone page stored")?;
+    be::eq!(&rows(pool, &threads.all()).await?, &before, "every thread stays on S")?;
+    Ok(())
+}

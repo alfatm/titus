@@ -907,3 +907,11 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/collab/src/mark_tests.rs › a_comment_the_journal_did_not_store_closes_the_room: keep the room open after a failed append.
 - backend/crates/svc/src/comments_db_tests.rs › a_comment_on_text_walks_the_wire: name a field of `range` otherwise (the range ignored); file the mark's edit without `comment` (Ben listed in the version).
 - backend/crates/svc/src/comments_db_tests.rs › a_comment_on_changed_text_is_refused_by_name: make a check after the room's write; answer `TextChanged` or `Gone` under another code.
+- backend/crates/model/src/inline.rs › marks_of_names_each_thread_once: read text or another attribute's value as the attribute; take an upper-case id or a value that is no id; name a thread twice; drop the check of the name's end (`<spanner`).
+- backend/crates/collab/src/append_tests.rs › a_moved_blocks_forward_names_the_threads_of_its_text: forget the cells; let two forwards claim one thread; file a fresh block's mark.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_moved_block_takes_its_threads: drop `quote IS NULL` (every thread of the block taken); drop `MOVE_TEXT_THREADS`; drop the block's `block_id` match (the page's own taken); add `resolved_at IS NULL`; rewrite `created_at`.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_refused_move_leaves_the_threads: run the threads' statements on the pool, outside the edit's transaction, before the version.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_second_move_of_the_same_block_takes_nothing: drop `t.page_id = f.from_page` from either statement.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_page_that_is_gone_refuses_the_move: swallow the threads' statement's error and keep the edit.
+- backend/crates/svc/src/comments_db_tests.rs › a_moved_blocks_thread_is_listed_and_answered_where_it_went: drop `from` on the way to the room; skip `marks_of` on the block's text; answer a reply for the page the thread left.
+- backend/crates/svc/src/collab_route_db_tests.rs › a_move_tells_both_pages_their_comments_changed: skip telling the pages the blocks left; skip telling the target; tell on a write with no `from`.

@@ -423,6 +423,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | Live | everyone with the page open sees a change at once |
 | Deleting | nobody sees the comment again; a thread with none left is gone from sight |
 | The block goes | the thread stays |
+| Moved to another page | the threads go along (D-022); one whose text was deleted before stays |
 | A comment on selected text | in a text block or a table's cell; the text is marked in the page, for everyone; code, captions and the title take none |
 | The text changed before the comment arrived | nothing is written; the member keeps what they typed and is told |
 | Ctrl+Z after commenting | does not take the comment back: the mark is in nobody's undo |

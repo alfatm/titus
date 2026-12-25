@@ -13,7 +13,9 @@
 //!   lock, and rides the same store path — with no size limit, since the limit binds what a client sends
 //!   (D-020) ([`Rooms::restore`]);
 //! - blocks written into the page take the same edit lock and store path, computed against the document under
-//!   the lock, under the client's limit, since a move arrives as the client's own request ([`Rooms::append`]);
+//!   the lock, under the client's limit, since a move arrives as the client's own request; the threads of moved
+//!   blocks ride to the journal with the edit, and the pages concerned are told from the write's own task
+//!   ([`Rooms::append`]);
 //! - a comment on selected text takes the same edit lock and store path: its mark is computed under the lock, and
 //!   its thread rides to the journal with the edit ([`Rooms::comment_text`]);
 //! - an update this room cannot apply cleanly (it errors, or leaves the document waiting for updates the journal
@@ -37,8 +39,9 @@
 //!   lock is sync-only and never held across an `.await`; the registry lock is held only for these short steps.
 //! - The edit lock is never taken while holding the registry or state lock. The one nesting that exists runs the
 //!   other way: an edit task holds the edit lock while briefly taking the state lock to fan out, which is what
-//!   orders deliveries to match appends; since the state lock never spans an await, no state-lock holder can
-//!   wait on the edit lock.
+//!   orders deliveries to match appends; a move's write also takes the registry lock, and then another room's state
+//!   lock, to tell the pages its blocks left. Since neither the registry nor a state lock ever spans an await, no
+//!   holder of either can wait on an edit lock.
 //!
 //! A join counts itself in `live` under the state lock while it decides to adopt the room, and every step that
 //! retires a room holds the registry lock across its check of `live` and `inflight` and its removal of the
@@ -57,10 +60,10 @@ use crate::header::Header;
 use crate::mark::{Marked, TextComment};
 use erris::tracked::TrackedResult;
 use erris::{Report, WrapReport};
-use model::id::{PageId, UserId};
+use model::id::{PageId, ThreadId, UserId};
 use model::journal::{EditMeta, Forward, Journal, NewThread};
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use tokio::sync::{mpsc, watch};
@@ -289,7 +292,10 @@ impl<J: Journal> Rooms<J> {
     /// when nobody has the page open — computes it under its edit lock against the document it holds at that
     /// instant, stores it through [`Journal::append`] and sends it to everyone on the page. The client's limit on
     /// one edit applies. A failure to store closes the room, as for an edit. A block that names where it stood
-    /// (`NewBlock::from`) is filed by the journal as a forward to the id the edit gives it, in the edit's transaction.
+    /// (`NewBlock::from`) is filed by the journal as a forward to the id the edit gives it, in the edit's transaction,
+    /// and takes its threads along there, with those whose marks its text brings (D-035): the pages the blocks left
+    /// hear that their comments changed once the edit is stored or its storing is unknown, and this page once it is
+    /// stored, whatever became of the caller.
     pub async fn append(&self, page: PageId, user: UserId, append: Append) -> erris::Result<Appended> {
         let session = self.join(page, user).await?;
         let appended = session.write(ServerWrite::Blocks(append)).await;
@@ -382,13 +388,7 @@ impl<J: Journal> Rooms<J> {
     /// for it, since whoever opens the page later asks for its comments then. Never waits and never fails: a session
     /// whose queue is full is closed alone, as for any event, and asks again when it rejoins.
     pub fn comments_changed(&self, page: PageId) {
-        let room = {
-            let registry = self.registry.lock();
-            registry.get(&page).map(Arc::clone)
-        };
-        if let Some(room) = room {
-            room.tell_all(&|| Event::Comments);
-        }
+        tell_comments(&self.registry, page);
     }
 
     /// The limits these rooms were built with.
@@ -806,7 +806,24 @@ impl<J: Journal> Room<J> {
                     return Err(Refusal::TooLarge { limit });
                 }
                 let filed = Filed { forwards: &forwards, ..Filed::default() };
-                self.apply_and_store(conn, user, edit, filed, &mut unfinished).await?;
+                let stored = self.apply_and_store(conn, user, edit, filed, &mut unfinished).await;
+                // A move takes the blocks' threads along in the edit's transaction (D-035): the pages they left hear it
+                // whether it was stored or that is unknown, since asking once too often costs one read; this page
+                // hears it once stored, and a room closed on doubt sends its sessions to load everything anew. Told
+                // here, not by the caller: this task runs on when the request that asked for it is gone.
+                let doubt = matches!(stored, Err(Refusal::NotStored(_)));
+                let reached = stored.is_ok() || doubt;
+                if reached {
+                    let left: HashSet<PageId> =
+                        forwards.iter().map(|forward| forward.from_page).filter(|from| *from != self.page).collect();
+                    for page in left {
+                        tell_comments(&self.registry, page);
+                    }
+                }
+                if stored.is_ok() && !forwards.is_empty() {
+                    self.tell_all(&|| Event::Comments);
+                }
+                stored?;
                 Ok(Appended::Written)
             }
         }
@@ -1206,17 +1223,43 @@ impl<J: Journal> Room<J> {
 }
 
 /// The forwards of an append (D-022): each block that names where it stood, paired with the id the edit gave it,
-/// in the blocks' order.
+/// in the blocks' order, with the threads its text and its cells mark (D-035). A thread an earlier block of the edit
+/// already claimed is left out, so that one thread goes to one place; a block written fresh files nothing and claims
+/// nothing. One pass over the moved texts, as the append itself takes.
 fn forwards_of(append: &Append, ids: &[String]) -> Vec<Forward> {
-    append
-        .blocks
-        .iter()
-        .zip(ids)
-        .filter_map(|(block, id)| {
-            let (from_page, from_block) = block.from.clone()?;
-            Some(Forward { from_page, from_block, to_block: id.clone() })
-        })
-        .collect()
+    let mut claimed: HashSet<ThreadId> = HashSet::new();
+    let mut forwards = Vec::new();
+    for (block, id) in append.blocks.iter().zip(ids) {
+        let Some((from_page, from_block)) = block.from.clone() else {
+            continue;
+        };
+        let cells = block.table.iter().flat_map(|table| &table.rows).flat_map(|row| &row.cells);
+        let texts = std::iter::once(block.html.as_str()).chain(cells.map(|cell| cell.html.as_str()));
+        let mut marks = Vec::new();
+        for text in texts {
+            for thread in model::inline::marks_of(text) {
+                let fresh = claimed.insert(thread);
+                if fresh {
+                    marks.push(thread);
+                }
+            }
+        }
+        forwards.push(Forward { from_page, from_block, to_block: id.clone(), marks });
+    }
+    forwards
+}
+
+/// Tells every session on `page` that its comments changed, when a room holds the page; see
+/// [`Rooms::comments_changed`]. Takes the registry lock alone and lets it go before the room's state lock: the module's
+/// lock order.
+fn tell_comments<J: Journal>(registry: &Mutex<HashMap<PageId, Arc<Room<J>>>>, page: PageId) {
+    let room = {
+        let registry = registry.lock();
+        registry.get(&page).map(Arc::clone)
+    };
+    if let Some(room) = room {
+        room.tell_all(&|| Event::Comments);
+    }
 }
 
 /// What an edit is filed as, beside its bytes and the copies the room reads from it: nothing for a client's own.
