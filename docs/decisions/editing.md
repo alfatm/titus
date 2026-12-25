@@ -588,8 +588,8 @@ headings, the breadcrumb the page tree. A copy or a download writes what they sh
 | A click on an entry of the table of contents | the heading is shown and the caret goes to its start; closed toggles above it open, one shared edit that Ctrl+Z takes back |
 | The same in the trash or in a version of the history | the heading is scrolled to and flashed; nothing opens |
 | Ctrl+click or a middle click on an entry or a crumb | the address opens in a new tab |
-| A version of the history | the table of contents lists that version's headings |
-| The trash, a version, no tree answer yet, a top-level page | the breadcrumb shows the page alone, under the title its document holds |
+| A version of the history | the table of contents lists that version's headings; the breadcrumb shows today's path, ending in the title of that version; a page's row or mention shows that page's name of today, but in a text the comparison marks, where a page renamed since is no change of the text |
+| The trash, no tree answer yet, a top-level page | the breadcrumb shows the page alone, under the title its document holds |
 | The block moved to another page | it shows that page's headings or path |
 | A copy pasted in another app, a Markdown or HTML download | frozen text; a copy of the table of contents alone holds no list (it lists the headings copied with it) |
 | The history's compare | never marks the block itself; the headings carry their own marks |
@@ -598,8 +598,8 @@ headings, the breadcrumb the page tree. A copy or a download writes what they sh
 
 **Why:** a block that reads what it shows writes nothing when a heading or a page changes: no write without an author,
 no history step nobody made, no conflict between two tabs both refreshing it. It is offidia's and Notion's form. The
-cost is in the second table: a breadcrumb in a version or the trash shows the page alone, a copy freezes, the
-compare never marks the block, and a click that opens folds is a shared edit.
+cost is in the second table: a breadcrumb in a version shows where the page is now, not where it was, a copy freezes,
+the compare never marks the block, and a click that opens folds is a shared edit.
 
 **Rejected:** storing the entries in the block (every heading edit would write the table of contents too, by
 whoever typed, into the history and against every other tab); a side outline panel as the only form, as AFFiNE and

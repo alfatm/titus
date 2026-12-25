@@ -1133,3 +1133,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/model/html.svelte.test.ts › a caption follows its picture, and stands alone when there is no source: drop the caption; write it only beside a source; write an empty one.
 - frontend/src/lib/editor/model/html.svelte.test.ts › a to-do keeps its box and a callout its icon, in an export alone: ignore `checked`; write either without `links`.
 - frontend/src/lib/export/archive.svelte.test.ts › the run › a breadcrumb writes the path of the page it is in: hand the renderers no trail, or the root's for every page; name the page by the tree.
+- frontend/src/lib/history/VersionView.browser.test.ts › what other pages are called › a page row, a chip and a breadcrumb show what the tree says now: hand the version's editor no `ops`; stop watching the tree in a read-only cell.
+- frontend/src/lib/history/VersionView.browser.test.ts › what other pages are called › a page renamed since is no change of a compared text: paint a compared text's chips with the tree's titles, at the fill or on a later answer.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › a page row in a trashed page is named by the tree: hand the trash's editor no `ops`.
