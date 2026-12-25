@@ -127,6 +127,14 @@
 		});
 	});
 
+	/** `text` as a thread keeps its quote (`folded_quote` on the server): every run of whitespace and control characters
+	 * one space, the first 120 characters. Two texts that read alike here are the same words: a long selection, or one
+	 * with a line break in it, has not changed because its quote is shorter. */
+	function asQuote(text: string): string {
+		const folded = text.replace(/\u200b/g, '').replace(/[\s\p{Cc}]+/gu, ' ').trim();
+		return [...folded].slice(0, 120).join('').trimEnd();
+	}
+
 	/** The words each thread's marks cover now, by thread, read off the stored text of the first block (or a cell of its
 	 * table) that holds a mark of it, as `placeThreads` places it; a mark split in pieces reads as its pieces joined. */
 	function markedWords(views: readonly BlockView[]): Map<string, string> {
@@ -228,7 +236,7 @@
 		</button>
 		{#if at.kind === 'block' && quote !== null}
 			{@const words = (marked.get(entry.thread.id) ?? '').trim()}
-			{#if words !== '' && words !== quote.trim()}<p class="cm-was">{m.comments_quote_was({ quote })}</p>{/if}
+			{#if words !== '' && asQuote(words) !== asQuote(quote)}<p class="cm-was">{m.comments_quote_was({ quote })}</p>{/if}
 		{/if}
 	{/if}
 {/snippet}
