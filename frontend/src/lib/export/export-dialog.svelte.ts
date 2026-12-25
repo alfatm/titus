@@ -1,5 +1,5 @@
 // *Export…* (D-037): which page the dialog stands on, and the choices this browser remembers under `titus:export`
-// (offidia's `offidia:export`). A store that throws remembers nothing: the dialog still exports, with the default.
+// (offidia's `offidia:export`). A store that throws remembers nothing: the dialog still exports, with the defaults.
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 
 export type ExportFormat = 'md' | 'html';
@@ -7,11 +7,15 @@ export type ExportFormat = 'md' | 'html';
 /** What the dialog remembers in this browser, under `titus:export`. */
 export interface ExportChoices {
 	format: ExportFormat;
+	/** *Include sub-pages*. */
+	subpages: boolean;
+	/** *Include pictures and files*. */
+	files: boolean;
 }
 
 const STORAGE_KEY = 'titus:export';
 
-const DEFAULT: ExportChoices = { format: 'md' };
+const DEFAULT: ExportChoices = { format: 'md', subpages: false, files: true };
 
 class ExportDialogState {
 	open = $state(false);
@@ -31,14 +35,18 @@ export function closeExport(): void {
 	exportDialog.open = false;
 }
 
-/** The remembered choices; a store that throws, is empty or holds anything else reads as `{ format: 'md' }`. */
+/** The remembered choices; a store that throws or is empty reads as the defaults (Markdown, no sub-pages, with
+ * pictures and files), and each choice it holds that is anything else as its default. */
 export function loadChoices(): ExportChoices {
 	try {
 		const stored = localStorage.getItem(STORAGE_KEY);
 		if (stored === null) return { ...DEFAULT };
 		const parsed: unknown = JSON.parse(stored);
-		const format = typeof parsed === 'object' && parsed !== null ? (parsed as { format?: unknown }).format : undefined;
-		return format === 'md' || format === 'html' ? { format } : { ...DEFAULT };
+		const held = typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
+		const format = held.format === 'md' || held.format === 'html' ? held.format : DEFAULT.format;
+		const subpages = typeof held.subpages === 'boolean' ? held.subpages : DEFAULT.subpages;
+		const files = typeof held.files === 'boolean' ? held.files : DEFAULT.files;
+		return { format, subpages, files };
 	} catch {
 		return { ...DEFAULT };
 	}

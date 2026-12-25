@@ -18,7 +18,7 @@ import Shell from '#lib/shell/Shell.svelte';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import '../../app.css';
-import { closeExport } from './export-dialog.svelte';
+import { closeExport, exportDialog } from './export-dialog.svelte';
 
 const fetchStub = vi.hoisted(() => vi.fn());
 const downloadStub = vi.hoisted(() => vi.fn());
@@ -62,16 +62,21 @@ function wire(id: string, title: string, parent: string | null = null): Page {
 /** The tree: the page open in this tab, the page exported, and its sub-page. */
 const TREE: Page[] = [wire(OPEN, 'Open one'), wire(PLAN, 'Plan'), wire(CHILD, 'Child', PLAN)];
 
-/** `Plan` as stored: a paragraph, an uploaded picture and its sub-page. */
-function stored(): string {
+/** `Plan` as stored: a paragraph, an uploaded picture and its sub-page; `Child` as stored: a paragraph. */
+function stored(id: string): string {
 	const doc = new Y.Doc();
 	const model = new PageModel(doc);
-	model.setTitle('Plan');
-	model.insert({}, [
-		{ type: 'p', indent: 0, html: 'Stored text' },
-		{ type: 'image', indent: 0, src: `asset:${ASSET}`, name: 'photo.png' },
-		{ type: 'page', indent: 0, page: CHILD }
-	]);
+	if (id === CHILD) {
+		model.setTitle('Child');
+		model.insert({}, [{ type: 'p', indent: 0, html: 'Child text' }]);
+	} else {
+		model.setTitle('Plan');
+		model.insert({}, [
+			{ type: 'p', indent: 0, html: 'Stored text' },
+			{ type: 'image', indent: 0, src: `asset:${ASSET}`, name: 'photo.png' },
+			{ type: 'page', indent: 0, page: CHILD }
+		]);
+	}
 	let raw = '';
 	for (const byte of Y.encodeStateAsUpdate(doc)) raw += String.fromCharCode(byte);
 	doc.destroy();
@@ -89,6 +94,11 @@ const VERSIONS: PageVersions = {
 let getFails = false;
 /** The `seq`s `version/get` was asked for, in order. */
 let gets: number[] = [];
+/** What `GET /v1/assets/<id>` answers, through the page's own `fetch`. */
+let assetAnswer: () => Promise<Response> = async () => new Response(null, { status: 404 });
+let assetFetch: { mockRestore(): void } | null = null;
+/** A picture's first bytes, as the server would send them. */
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 let app: ReturnType<typeof mount> | null = null;
 let container: HTMLElement | null = null;
@@ -124,6 +134,16 @@ function button(label: string): HTMLButtonElement | null {
 /** The format radio of `value`. */
 const radio = (value: string): HTMLInputElement | null =>
 	dialog()?.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`) ?? null;
+/** The dialog's checkbox named `name`. */
+const checkbox = (name: string): HTMLInputElement | null =>
+	dialog()?.querySelector<HTMLInputElement>(`input[type="checkbox"][name="${name}"]`) ?? null;
+
+/** *Include pictures and files* unchecked: the page is one file, its picture a link to the workspace. */
+function filesOff(): void {
+	const box = checkbox('export-files');
+	if (box?.checked) box.click();
+	expect(checkbox('export-files')?.checked).toBe(false);
+}
 
 /** *Export…* picked in the tree row's menu of `id`, and the dialog standing. */
 async function openFromTree(id: string): Promise<void> {
@@ -142,7 +162,13 @@ describe('Export… in the tree', () => {
 		localStorage.clear();
 		getFails = false;
 		gets = [];
-		const update = stored();
+		assetAnswer = async () => new Response(null, { status: 404 });
+		const realFetch = globalThis.fetch.bind(globalThis);
+		assetFetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+			const url = input instanceof Request ? input.url : String(input);
+			if (url.includes('/v1/assets/')) return assetAnswer();
+			return realFetch(input, init);
+		});
 		fetchStub.mockReset();
 		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
 			const path = String(url);
@@ -150,10 +176,10 @@ describe('Export… in the tree', () => {
 			if (path.endsWith('/api/pages/inbox')) return envelope({ data: { unread: 0, entries: [] } });
 			if (path.endsWith('/api/pages/page/version/list')) return envelope({ data: VERSIONS });
 			if (path.endsWith('/api/pages/page/version/get')) {
-				const input = JSON.parse(String(init?.body)) as { seq: number };
+				const input = JSON.parse(String(init?.body)) as { id: string; seq: number };
 				gets.push(input.seq);
 				if (getFails) return { ok: false, status: 500, json: async () => ({}) } as Response;
-				return envelope({ data: { seq: input.seq, update } });
+				return envelope({ data: { seq: input.seq, update: stored(input.id) } });
 			}
 			return envelope({ data: [] });
 		});
@@ -170,6 +196,8 @@ describe('Export… in the tree', () => {
 	afterEach(async () => {
 		closeExport();
 		closeMenu();
+		assetFetch?.mockRestore();
+		assetFetch = null;
 		openDocument.model?.doc.destroy();
 		openDocument.id = null;
 		openDocument.model = null;
@@ -187,6 +215,7 @@ describe('Export… in the tree', () => {
 		await openFromTree(PLAN);
 		expect(dialog()!.querySelector('h2')?.textContent).toBe(m.export_title({ title: 'Plan' }));
 		expect(radio('md')?.checked).toBe(true);
+		filesOff();
 		button(m.export_run())!.click();
 		await expect.poll(() => downloadStub.mock.calls.length).toBe(1);
 		const [blob, name] = downloadStub.mock.calls[0] as [Blob, string];
@@ -209,6 +238,7 @@ describe('Export… in the tree', () => {
 		getFails = true;
 		mountShell();
 		await openFromTree(PLAN);
+		filesOff();
 		button(m.export_run())!.click();
 		await expect.poll(() => button(m.export_retry()) !== null).toBe(true);
 		expect(dialog()!.textContent).toContain(m.export_failed_pages({ names: 'Plan' }));
@@ -226,6 +256,7 @@ describe('Export… in the tree', () => {
 		// Catches: the choice not saved (the next opening back at Markdown); the choice read from nowhere at opening.
 		mountShell();
 		await openFromTree(PLAN);
+		filesOff();
 		radio('html')!.click();
 		button(m.export_run())!.click();
 		await expect.poll(() => downloadStub.mock.calls.length).toBe(1);
@@ -236,5 +267,85 @@ describe('Export… in the tree', () => {
 		await openFromTree(PLAN);
 		expect(radio('html')?.checked).toBe(true);
 		expect(radio('md')?.checked).toBe(false);
+		expect(checkbox('export-files')?.checked).toBe(false);
+	});
+
+	it('a page with sub-pages and a picture becomes one zip', async () => {
+		// Catches: the sub-pages box hidden or its count wrong; the sub-page or the picture left out of the archive;
+		// links into the archive left at the workspace; no progress shown while the files are read; a zip named other
+		// than by the title.
+		let release: () => void = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		assetAnswer = async () => {
+			await held;
+			return new Response(PNG_BYTES, { status: 200, headers: { 'content-type': 'image/png' } });
+		};
+		mountShell();
+		await openFromTree(PLAN);
+		const subpages = checkbox('export-subpages');
+		expect(subpages?.closest('label')?.textContent?.trim()).toBe(m.export_subpages({ n: 1 }));
+		expect(subpages?.checked).toBe(false);
+		expect(checkbox('export-files')?.checked).toBe(true);
+		subpages!.click();
+		button(m.export_run())!.click();
+		await expect.poll(() => button(m.export_progress({ done: 2, total: 3 })) !== null).toBe(true);
+		release();
+		await expect.poll(() => downloadStub.mock.calls.length).toBe(1);
+		const [blob, name] = downloadStub.mock.calls[0] as [Blob, string];
+		expect(name).toBe('Plan.zip');
+		expect(blob.type).toBe('application/zip');
+		expect(gets).toEqual([9, 9]);
+		// Stored, so every entry's name and text stand in the archive as they are.
+		const text = new TextDecoder().decode(await blob.arrayBuffer());
+		expect(text).toContain('# Plan\n\nStored text\n\n![photo.png](Plan/photo.png)\n\n[Child](Plan/Child.md)\n');
+		expect(text).toContain('Plan/Child.md# Child\n\nChild text\n');
+		// The picture's bytes right after its name; 0x89 is no UTF-8, so it reads as U+FFFD.
+		expect(text).toContain('Plan/photo.png�PNG');
+		await expect.poll(() => dialog()).toBeNull();
+		expect(toastSpy.mock.calls).toEqual([[m.toast_exported({ name: 'Plan.zip' })]]);
+	});
+
+	it('a shell that goes away mid-run takes the export with it', async () => {
+		// Catches: a run left going when the session ends (a sign-out in another tab): it downloads the pages on the
+		// sign-in page, and the next session finds the dialog open.
+		let answer = (_: Response): void => {};
+		const asked = vi.fn();
+		assetAnswer = () => {
+			asked();
+			return new Promise((resolve) => (answer = resolve));
+		};
+		mountShell();
+		await openFromTree(PLAN);
+		button(m.export_run())!.click();
+		await expect.poll(() => asked.mock.calls.length).toBe(1);
+		await unmount(app!);
+		app = null;
+		answer(new Response(PNG_BYTES, { status: 200 }));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(downloadStub).not.toHaveBeenCalled();
+		expect(exportDialog.open).toBe(false);
+	});
+
+	it('a failed file is named and nothing downloads', async () => {
+		// Catches: a file the server refused (a session that ended) written into the archive as its error's text, or
+		// left out; the file not named with its page; *Try again* not running the export again.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		let status = 401;
+		assetAnswer = async () => new Response(status === 200 ? PNG_BYTES : '{"errors":[]}', { status });
+		mountShell();
+		await openFromTree(PLAN);
+		button(m.export_run())!.click();
+		await expect.poll(() => button(m.export_retry()) !== null).toBe(true);
+		expect(dialog()!.textContent).toContain(m.export_failed_files({ names: 'photo.png (Plan)' }));
+		expect(downloadStub).not.toHaveBeenCalled();
+		expect(toastSpy).not.toHaveBeenCalled();
+		status = 200;
+		button(m.export_retry())!.click();
+		await expect.poll(() => downloadStub.mock.calls.length).toBe(1);
+		expect(downloadStub.mock.calls[0]?.[1]).toBe('Plan.zip');
+		expect(gets).toEqual([9, 9]);
+		warn.mockRestore();
 	});
 });
