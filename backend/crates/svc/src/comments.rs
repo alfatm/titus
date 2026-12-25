@@ -219,7 +219,7 @@ impl Comments {
                 return Err(error_and_message(ErrorCode::comment_invalid, message)).narrow();
             }
         }
-        self.rooms.comments_changed(page);
+        // The room told everyone on the page as it stored the thread.
         let thread = answered(pages::comments::thread(&self.pool, page, thread).await)?;
         Ok(success(answered(to_wire(thread))?))
     }

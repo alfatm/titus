@@ -122,7 +122,7 @@ export interface CommentRangeInput {
   row?: string | null
   /** For a table's cell: its column's id, with `row`. */
   col?: string | null
-  /** Where it begins in the plain text, in UTF-16 units; a line break counts nothing, a mention its stored label. */
+  /** Where it begins in the plain text, in UTF-16 units; a line break and a zero-width space (U+200B) count nothing, a mention its stored label. */
   start: number
   /** Where it ends, exclusive. */
   end: number

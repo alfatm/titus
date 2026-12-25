@@ -99,7 +99,7 @@ export const CommentRangeInputSchema = z.object({
   row: z.string().nullish(),
   /** For a table's cell: its column's id, with `row`. */
   col: z.string().nullish(),
-  /** Where it begins in the plain text, in UTF-16 units; a line break counts nothing, a mention its stored label. */
+  /** Where it begins in the plain text, in UTF-16 units; a line break and a zero-width space (U+200B) count nothing, a mention its stored label. */
   start: z.number().int(),
   /** Where it ends, exclusive. */
   end: z.number().int(),

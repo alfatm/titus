@@ -67,7 +67,7 @@ enum ErrorCode {
     "Refused because an icon is not one the editor stores: more than 64 bytes, or a control character."
     icon_invalid @message(text: "icon invalid")
 
-    "Refused because a comment holds no text or more than 10 000 characters, or names something that is no block id."
+    "Refused because a comment holds no text or more than 10 000 characters, names something that is no block id, or names no text to comment on: a range that is empty or blank, a row without its column, a text of so many formatted pieces that marking it passes the limit on one edit."
     comment_invalid @message(text: "comment invalid")
 
     "Refused because only its author may change or delete a comment."

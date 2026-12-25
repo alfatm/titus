@@ -39,6 +39,9 @@ const V: &str = "22222222-2222-4222-8222-222222222222";
 /// A page a chip names: `P`.
 const P: &str = "33333333-3333-4333-8333-333333333333";
 
+/// A limit on one edit that no test's mark but the one about it comes near.
+const LIMIT: usize = 1 << 20;
+
 /// The thread `U`.
 fn thread_u() -> erris::Result<ThreadId> {
     let id = Uuid::parse_str(U).wrap_report("U is a uuid")?;
@@ -221,7 +224,7 @@ fn edit_of(marked: Marked) -> erris::Result<(Vec<u8>, String)> {
 #[test]
 fn the_mark_only_inserts() -> erris::Result<()> {
     let base = page_state(&[("x", "p", "abcd", false)]);
-    let marked = mark_update(&base, &comment_on("x", None, 1, 3, "bc")?)?;
+    let marked = mark_update(&base, &comment_on("x", None, 1, 3, "bc")?, LIMIT)?;
     let (mark, quote) = edit_of(marked)?;
     be::eq!(quote.as_str(), "bc", "the quote is the selected text")?;
 
@@ -319,7 +322,7 @@ fn map_in<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> erris::Result<MapRef>
 #[test]
 fn a_cell_is_marked_and_what_is_gone_is_told_apart() -> erris::Result<()> {
     let table = table_state();
-    let marked = mark_update(&table, &comment_on("t", Some(("r1", "c1")), 0, 3, "one")?)?;
+    let marked = mark_update(&table, &comment_on("t", Some(("r1", "c1")), 0, 3, "one")?, LIMIT)?;
     let (edit, _) = edit_of(marked)?;
     be::eq!(cell_after(&[&table, &edit], "r1", "c1")?, format!("<span data-comment=\"{U}\">one</span>"), "marked")?;
     be::eq!(cell_after(&[&table, &edit], "r1", "c2")?, "two".to_owned(), "the other cell as it was")?;
@@ -327,12 +330,12 @@ fn a_cell_is_marked_and_what_is_gone_is_told_apart() -> erris::Result<()> {
 
     let gone = [("rd", "c1"), ("r1", "cd"), ("r9", "c1"), ("r1", "c9")];
     for (row, col) in gone {
-        let found = mark_update(&table, &comment_on("t", Some((row, col)), 0, 3, "one")?)?;
+        let found = mark_update(&table, &comment_on("t", Some((row, col)), 0, 3, "one")?, LIMIT)?;
         be::eq!(found, Marked::Gone, "row {row}, column {col} is gone")?;
     }
-    let empty = mark_update(&table, &comment_on("t", Some(("r1", "c3")), 0, 3, "one")?)?;
+    let empty = mark_update(&table, &comment_on("t", Some(("r1", "c3")), 0, 3, "one")?, LIMIT)?;
     be::eq!(empty, Marked::TextChanged, "a cell the row holds no text for reads empty")?;
-    let own = mark_update(&table, &comment_on("t", None, 0, 3, "hid")?)?;
+    let own = mark_update(&table, &comment_on("t", None, 0, 3, "hid")?, LIMIT)?;
     be::eq!(own, Marked::TextChanged, "a table's own text takes no comment")?;
 
     let page = page_state(&[
@@ -341,21 +344,21 @@ fn a_cell_is_marked_and_what_is_gone_is_told_apart() -> erris::Result<()> {
         ("img", "image", "abcd", false),
         ("odd", "whatever", "abcd", false),
     ]);
-    let deleted = mark_update(&page, &comment_on("del", None, 0, 2, "ab")?)?;
+    let deleted = mark_update(&page, &comment_on("del", None, 0, 2, "ab")?, LIMIT)?;
     be::eq!(deleted, Marked::Gone, "a deleted block is gone")?;
-    let missing = mark_update(&page, &comment_on("nowhere", None, 0, 2, "ab")?)?;
+    let missing = mark_update(&page, &comment_on("nowhere", None, 0, 2, "ab")?, LIMIT)?;
     be::eq!(missing, Marked::Gone, "a block never there is gone")?;
-    let in_cell = mark_update(&page, &comment_on("odd", Some(("r1", "c1")), 0, 2, "ab")?)?;
+    let in_cell = mark_update(&page, &comment_on("odd", Some(("r1", "c1")), 0, 2, "ab")?, LIMIT)?;
     be::eq!(in_cell, Marked::TextChanged, "a cell of a block that is no table")?;
     for block in ["code", "img"] {
-        let refused = mark_update(&page, &comment_on(block, None, 0, 2, "ab")?)?;
+        let refused = mark_update(&page, &comment_on(block, None, 0, 2, "ab")?, LIMIT)?;
         be::eq!(refused, Marked::TextChanged, "{block} takes no comment")?;
     }
-    let unknown = mark_update(&page, &comment_on("odd", None, 0, 2, "ab")?)?;
+    let unknown = mark_update(&page, &comment_on("odd", None, 0, 2, "ab")?, LIMIT)?;
     be::sure!(matches!(unknown, Marked::Edit { .. }), "an unknown type reads as a paragraph: {unknown:?}")?;
 
     let embedded = with_embed(&page)?;
-    let refused = mark_update(&embedded, &comment_on("odd", None, 0, 2, "ab")?)?;
+    let refused = mark_update(&embedded, &comment_on("odd", None, 0, 2, "ab")?, LIMIT)?;
     be::eq!(refused, Marked::TextChanged, "a text holding an embed")?;
     Ok(())
 }
@@ -376,6 +379,25 @@ fn with_embed(state: &[u8]) -> erris::Result<Vec<u8>> {
     let text: TextRef = text;
     text.insert_embed(&mut txn, 4, Any::from("picture"));
     Ok(txn.encode_state_as_update_v1(&StateVector::default()))
+}
+
+/// Two runs take two pairs of tags: a limit one byte under them refuses the mark as too large, their very length
+/// lets it be written.
+///
+/// Mutation this catches: the limit not read, or read as the count of insertions; the limit itself refused.
+#[test]
+fn a_mark_past_the_limit_is_told_before_it_is_written() -> erris::Result<()> {
+    let base = page_state(&[("x", "p", "a<b>b</b>", false)]);
+    let comment = comment_on("x", None, 0, 2, "ab")?;
+    let open = format!("<span data-comment=\"{U}\">");
+    let tags = (open.len() + "</span>".len()) * 2;
+    let refused = mark_update(&base, &comment, tags - 1)?;
+    be::eq!(refused, Marked::TooLarge, "one byte past the limit")?;
+    let marked = mark_update(&base, &comment, tags)?;
+    let (mark, _) = edit_of(marked)?;
+    let html = html_after(&[&base, &mark], "x")?;
+    be::eq!(html, format!("{open}a</span><b>{open}b</span></b>"), "both runs are marked at the limit")?;
+    Ok(())
 }
 
 // --- The room. ---
@@ -506,20 +528,21 @@ async fn page_read(f: &Fixture) -> erris::Result<Vec<u8>> {
     Ok(reply.update)
 }
 
-/// Ann and Ben are on the page; Cleo comments on `bc`: one edit is stored, filed with the thread — its block, quote
-/// and body — and Cleo as its author; Ann and Ben both hear that very edit, and the page reads the mark.
+/// Ann and Ben are on the page; Ann comments on `bc`: one edit is stored, filed with the thread — its block, quote
+/// and body — and Ann as its author; Ann's browser and Ben's both hear that very edit, then that the page's comments
+/// changed, and the page reads the mark.
 ///
-/// Mutation this catches: the thread left out of `EditMeta`; the asking browser not told (the fan-out skipping a
-/// member's session); the edit filed under someone else.
+/// Mutation this catches: the thread left out of `EditMeta`; the asking browser not told (the fan-out skipping the
+/// author's sessions); the edit filed under someone else; nobody told of the comments, or told before the edit.
 #[tokio::test(start_paused = true)]
 async fn the_room_stores_the_mark_with_its_thread() -> erris::Result<()> {
     let f = fixture();
     let state = page_state(&[("x", "p", "abcd", false)]);
     f.journal.set_page(f.page, vec![state.clone()]);
-    let mut ann = be::ok!(join(&f).await, "Ann joins")?;
+    let asking = user();
+    let mut ann = be::ok!(f.rooms.join(f.page, asking).await, "Ann joins")?;
     let mut ben = be::ok!(join(&f).await, "Ben joins")?;
 
-    let cleo = user();
     let comment = comment_on("x", None, 1, 3, "bc")?;
     let wanted = NewThread {
         id: comment.thread,
@@ -528,18 +551,23 @@ async fn the_room_stores_the_mark_with_its_thread() -> erris::Result<()> {
         quote: "bc".to_owned(),
         body: "Why?".to_owned(),
     };
-    let commented = f.rooms.comment_text(f.page, cleo, comment).await?;
+    let commented = f.rooms.comment_text(f.page, asking, comment).await?;
     be::eq!(commented, Commented::Written, "the comment is written")?;
     let stored = f.journal.appends(f.page);
     be::eq!(stored.len(), 1, "one edit is stored")?;
     be::eq!(f.journal.comments(f.page), vec![Some(wanted)], "filed with its thread")?;
-    be::eq!(f.journal.authors(f.page), vec![cleo], "by the member who commented")?;
+    be::eq!(f.journal.authors(f.page), vec![asking], "by the member who commented")?;
 
     let to_ann = heard(&mut ann).await?;
     let to_ben = heard(&mut ben).await?;
     let first = be::some!(stored.first(), "the stored edit")?;
     be::sure!(to_ann.as_ref() == first.as_slice(), "Ann hears the edit as stored")?;
     be::sure!(to_ben.as_ref() == first.as_slice(), "Ben hears the edit as stored")?;
+    for session in [&mut ann, &mut ben] {
+        let after = drain(session).await;
+        let told = after.iter().filter(|event| matches!(event, Event::Comments)).count();
+        be::eq!(told, 1, "and then, once, that the comments changed")?;
+    }
     let html = html_after(&[&state, first], "x")?;
     be::eq!(html, format!("a<span data-comment=\"{U}\">bc</span>d"), "the page reads the mark")?;
     Ok(())
@@ -568,7 +596,7 @@ async fn a_refused_comment_leaves_the_room_open() -> erris::Result<()> {
     be::sure!(f.journal.appends(f.page).is_empty(), "nothing was stored")?;
 
     let events = drain(&mut ann).await;
-    let told = events.iter().any(|event| matches!(event, Event::Edit(_)));
+    let told = events.iter().any(|event| matches!(event, Event::Edit(_) | Event::Comments));
     be::sure!(!told, "Ann was told nothing")?;
     let took = ann.edit(block_edit("m", "Later")).await;
     be::sure!(took.is_ok(), "the room still takes an edit")?;
@@ -576,9 +604,10 @@ async fn a_refused_comment_leaves_the_room_open() -> erris::Result<()> {
     Ok(())
 }
 
-/// Ann's edit, which retypes `abcd` as `aZcd`, holds the room's edit lock while its append waits at the journal; a
-/// comment on `bc` sent behind it waits too, and once the edit is stored reads the text it changed: `TextChanged`,
-/// nothing more stored.
+/// An edit of another block holds the room's edit lock while its append waits at the journal; Ann's edit, which retypes
+/// `abcd` as `aZcd`, waits behind it, and a comment on `bc` behind that one. Once both edits are stored the comment
+/// reads the text Ann changed: `TextChanged`, nothing more stored. The document changes only as Ann's own turn comes,
+/// so a comment that read it on arrival would still have read `abcd`.
 ///
 /// Mutation this catches: the state read before the lock (the comment would mark the text as it read before Ann's
 /// edit, landing on the wrong characters).
@@ -588,11 +617,14 @@ async fn a_comment_waits_for_the_edit_ahead_of_it() -> erris::Result<()> {
     let state = page_state(&[("x", "p", "abcd", false)]);
     f.journal.set_page(f.page, vec![state.clone()]);
     let ann = be::ok!(join(&f).await, "Ann joins")?;
+    let ben = be::ok!(join(&f).await, "Ben joins")?;
 
     let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds this page's appends at the journal")?;
+    let ahead = tokio::spawn(async move { ben.edit(block_edit("m", "Elsewhere")).await });
+    reached_appends(&f, f.page, 1).await?;
     let edit = retyped(&state, "aZcd")?;
     let editing = tokio::spawn(async move { ann.edit(edit).await });
-    reached_appends(&f, f.page, 1).await?;
+    settled(200).await;
 
     let commenting = {
         let rooms = Arc::clone(&f.rooms);
@@ -605,12 +637,14 @@ async fn a_comment_waits_for_the_edit_ahead_of_it() -> erris::Result<()> {
     be::eq!(f.journal.arrived(f.page), 1, "the journal saw only the edit held at its door")?;
 
     drop(gate);
+    let first = be::ok!(within(ahead).await?, "the first edit's task does not die")?;
+    be::sure!(first.is_ok(), "the edit at the journal is taken")?;
     let edited = be::ok!(within(editing).await?, "the edit task does not die")?;
     be::sure!(edited.is_ok(), "the edit ahead of the comment is taken")?;
     let joined = be::ok!(within(commenting).await?, "the comment task does not die")?;
     let commented = be::ok!(joined, "the comment answers with a verdict")?;
     be::eq!(commented, Commented::TextChanged, "the text no longer reads `bc`")?;
-    be::eq!(f.journal.appends(f.page).len(), 1, "only the edit was stored")?;
+    be::eq!(f.journal.appends(f.page).len(), 2, "only the two edits were stored")?;
     Ok(())
 }
 

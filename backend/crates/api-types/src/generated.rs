@@ -179,7 +179,7 @@ pub struct CommentRangeInput {
     /// For a table's cell: its column's id, with `row`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub col: Option<String>,
-    /// Where it begins in the plain text, in UTF-16 units; a line break counts nothing, a mention its stored label.
+    /// Where it begins in the plain text, in UTF-16 units; a line break and a zero-width space (U+200B) count nothing, a mention its stored label.
     pub start: i32,
     /// Where it ends, exclusive.
     pub end: i32,
@@ -293,7 +293,7 @@ pub enum ErrorCode {
     /// Refused because an icon is not one the editor stores: more than 64 bytes, or a control character.
     #[message("icon invalid")]
     icon_invalid,
-    /// Refused because a comment holds no text or more than 10 000 characters, or names something that is no block id.
+    /// Refused because a comment holds no text or more than 10 000 characters, names something that is no block id, or names no text to comment on: a range that is empty or blank, a row without its column, a text of so many formatted pieces that marking it passes the limit on one edit.
     #[message("comment invalid")]
     comment_invalid,
     /// Refused because only its author may change or delete a comment.

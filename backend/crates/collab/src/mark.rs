@@ -4,8 +4,9 @@
 
 use erris::prelude::*;
 use model::id::{CommentId, ThreadId};
+use yrs::types::Delta;
 use yrs::updates::decoder::Decode;
-use yrs::{Any, Doc, GetString, Map, MapRef, OffsetKind, Options, Out, ReadTxn, Text, Transact, Update};
+use yrs::{Any, Doc, GetString, In, Map, MapRef, OffsetKind, Options, Out, ReadTxn, Text, Transact, Update};
 
 /// A comment on selected text, as the browser sends it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +44,8 @@ pub(crate) enum Marked {
     Gone,
     /// The text no longer reads as the browser read it, or this kind of text takes no comment.
     TextChanged,
+    /// The mark's own characters pass the limit on one edit.
+    TooLarge,
 }
 
 /// The longest quote a thread keeps, in characters.
@@ -296,9 +299,10 @@ fn folded_quote(raw: &str) -> String {
     cut.trim_end().to_owned()
 }
 
-/// The edit that marks `comment`'s text in a document holding `current` (a whole state as a Yjs v1 update). The same
-/// refusals as `header_update`: a state that does not decode, does not apply, or is left waiting for updates.
-pub(crate) fn mark_update(current: &[u8], comment: &TextComment) -> erris::Result<Marked> {
+/// The edit that marks `comment`'s text in a document holding `current` (a whole state as a Yjs v1 update), its own
+/// characters at most `limit` bytes. The same refusals as `header_update`: a state that does not decode, does not
+/// apply, or is left waiting for updates.
+pub(crate) fn mark_update(current: &[u8], comment: &TextComment, limit: usize) -> erris::Result<Marked> {
     // A fresh random client id: the edit is new content of its own. Byte offsets, as `header_update` uses.
     let scratch = Doc::with_options(Options { offset_kind: OffsetKind::Bytes, ..Options::default() });
     let state = Update::decode_v1(current).wrap_report(format_args!("the current state does not decode"))?;
@@ -359,11 +363,25 @@ pub(crate) fn mark_update(current: &[u8], comment: &TextComment) -> erris::Resul
     let Some(marking) = marking else {
         return Ok(Marked::TextChanged);
     };
-    // Last to first, so each offset still names the place it was read at; every one is at most the text's length.
-    for (at, inserted) in marking.insertions.iter().rev() {
-        let index = u32::try_from(*at).wrap_report(format_args!("the offset {at} passes a text's offsets"))?;
-        text.insert(&mut txn, index, inserted);
+    // Told before a character is written: any member can select a text of as many runs as an edit holds.
+    let written: usize = marking.insertions.iter().map(|(_, inserted)| inserted.len()).sum();
+    if written > limit {
+        return Ok(Marked::TooLarge);
     }
+    // One walk over the text, first to last: an insertion by its index walks the text from its start each time, and
+    // thousands of runs in a long text would hold the page's edit lock for minutes.
+    let mut delta: Vec<Delta<In>> = Vec::new();
+    let mut from = 0usize;
+    for (at, inserted) in marking.insertions {
+        let kept = at.saturating_sub(from);
+        if kept > 0 {
+            let kept = u32::try_from(kept).wrap_report(format_args!("the offset {at} passes a text's offsets"))?;
+            delta.push(Delta::Retain(kept, None));
+        }
+        delta.push(Delta::Inserted(In::from(inserted), None));
+        from = at;
+    }
+    text.apply_delta(&mut txn, delta);
     Ok(Marked::Edit { update: txn.encode_update_v1(), quote: marking.quote })
 }
 

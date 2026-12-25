@@ -325,8 +325,9 @@ impl<J: Journal> Rooms<J> {
     /// Marks the text `comment` names in `page` and opens its thread, as one edit by `user` (D-035): the page's room —
     /// loaded for this when nobody has the page open — computes the mark under its edit lock against the document it
     /// holds at that instant, and stores the edit through [`Journal::append`] with the thread and its first comment in
-    /// that edit's transaction; then sends it to everyone on the page, the browser that asked included. The client's
-    /// limit on one edit applies. A failure to store closes the room, as for an edit.
+    /// that edit's transaction; then sends it to everyone on the page, the browser that asked included, and tells them
+    /// that the page's comments changed. The client's limit on one edit applies. A failure to store closes the room, as
+    /// for an edit.
     pub async fn comment_text(&self, page: PageId, user: UserId, comment: TextComment) -> erris::Result<Commented> {
         let session = self.join(page, user).await?;
         let commented = session.comment_text(comment).await;
@@ -813,8 +814,9 @@ impl<J: Journal> Room<J> {
 
     /// The whole life of one comment on selected text, in its own task, as [`Room::store_write`] runs a write: the
     /// mark is computed against the document under the same edit lock and rides the one store path with its thread,
-    /// under the client's limit. A block that is gone, a text that reads otherwise, an edit past the limit and a mark
-    /// that cannot be computed store nothing, tell nobody, and leave the document untouched and the room open.
+    /// under the client's limit; everyone on the page then hears that its comments changed. A block that is gone, a
+    /// text that reads otherwise, an edit past the limit and a mark that cannot be computed store nothing, tell
+    /// nobody, and leave the document untouched and the room open.
     async fn store_comment(
         self: Arc<Self>,
         conn: ConnId,
@@ -835,7 +837,9 @@ impl<J: Journal> Room<J> {
             let txn = doc.transact();
             txn.encode_state_as_update_v1(&StateVector::default())
         };
-        let marked = crate::mark::mark_update(&current, &comment);
+        // The client's request, the client's limit.
+        let limit = self.limits.max_update_bytes;
+        let marked = crate::mark::mark_update(&current, &comment, limit);
         match marked {
             TrackedResult::Err(report) => {
                 unfinished.armed = false;
@@ -854,9 +858,12 @@ impl<J: Journal> Room<J> {
                 unfinished.armed = false;
                 Ok(Commented::TextChanged)
             }
+            TrackedResult::Ok(Marked::TooLarge) => {
+                unfinished.armed = false;
+                Ok(Commented::TooLarge { limit })
+            }
             TrackedResult::Ok(Marked::Edit { update, quote }) => {
-                // The client's request, the client's limit; the comparison bound to a local, as the crate's rule.
-                let limit = self.limits.max_update_bytes;
+                // The whole edit, its bookkeeping included; the comparison bound to a local, as the crate's rule.
                 let past = update.len() > limit;
                 if past {
                     unfinished.armed = false;
@@ -871,6 +878,9 @@ impl<J: Journal> Room<J> {
                 };
                 let filed = Filed { comment: Some(&thread), ..Filed::default() };
                 self.apply_and_store(conn, user, update, filed, &mut unfinished).await?;
+                // Told here, not by the caller: this task runs on when the request that asked for it is gone, and a
+                // mark whose thread nobody asks for would stand unlit.
+                self.tell_all(&|| Event::Comments);
                 Ok(Commented::Written)
             }
         }
