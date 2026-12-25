@@ -1,4 +1,4 @@
-// The scroller a long table is windowed in: its nearest ancestor that scrolls up and down, else the page. An ancestor
+// The scroller a table is windowed in or a board stands in: its nearest ancestor that scrolls up and down, else the page. An ancestor
 // that only clips (an `overflow-x` alone makes `overflow-y` compute to `auto` too) and holds no more than it shows does
 // not count, else a table inside such a wrapper would take the wrapper's whole height for its window and draw every row.
 

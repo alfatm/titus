@@ -37,11 +37,11 @@
 	import CalcFoot from './table/CalcFoot.svelte';
 	import { cellAt, moveFor } from './table/grid-keys';
 	import type { GridAt, GridShape } from './table/grid-keys';
-	import { groupLabel } from './table/group-label';
+	import { groupLabel } from './group-label';
 	import GroupHead from './table/GroupHead.svelte';
 	import { LINE_HEIGHT, columnsOf, tableLines } from './table/lines';
 	import type { Line, LineCache } from './table/lines';
-	import { scrollerOf, windowOf } from './table/scroller';
+	import { scrollerOf, windowOf } from './scroller';
 	import TableHead from './table/TableHead.svelte';
 	import TableRow from './table/TableRow.svelte';
 	import { CHUNK, anchorShift, chunkCount, chunkHeights, chunkOf, chunkTops, chunksIn, drawnChunks, segments, widened } from './table/window';
