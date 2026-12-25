@@ -6,7 +6,8 @@
 	scroll or a resize anywhere outside closes it, and the window losing focus does not. The store
 	outlives the host, so this host acts only on opens and closes counted after it mounted. A keyboard
 	menu is drawn with the host's own rows and highlight, and focus stays where it was. Consecutive tile rows stand
-	side by side, each an ordinary row for keys; a checked row's ✓ is said to a screen reader as a word.
+	side by side, each an ordinary row for keys; a checked row's ✓ is said to a screen reader as a word. Notes stand
+	as plain lines under their block's rows, the menu's description.
 -->
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
@@ -39,6 +40,11 @@
 	}));
 
 	const blocks = $derived(menuBlocks(menuState.entries));
+	/** The ids of the notes' boxes, one per block that holds notes: what the menu is described by, so a screen reader
+	 * reads them with it although no key stops at them. */
+	const noteIds = $derived(
+		blocks.flatMap((block, at) => (block.notes.length > 0 ? [`menu-notes-${menuState.generation}-${at}`] : []))
+	);
 
 	/** The last open's row stagger: the content wears `mo-in` until the last row has had its turn. */
 	let entering = $state(false);
@@ -190,9 +196,10 @@
 		collisionPadding={8}
 		onkeydowncapture={onTab}
 		onmousedown={keepCaret}
+		aria-describedby={noteIds.length > 0 ? noteIds.join(' ') : undefined}
 	>
 		{#key menuState.generation}
-			{#each blocks as block}
+			{#each blocks as block, at}
 				<MenuGroup>
 					{#if block.heading !== null}
 						<MenuGroupLabel class="sec" style="--mo-i: {Math.min(block.order, 11)}">{block.heading}</MenuGroupLabel>
@@ -207,6 +214,13 @@
 							{@render menuRow(run)}
 						{/if}
 					{/each}
+					{#if block.notes.length > 0}
+						<!-- Plain lines (offidia's `.pl-stats`): nothing to pick, so no key stops at them; the menu names
+						     them as its description, which a screen reader reads with it. -->
+						<div class="notes" id="menu-notes-{menuState.generation}-{at}">
+							{#each block.notes as note}<div class="note">{note}</div>{/each}
+						</div>
+					{/if}
 				</MenuGroup>
 			{/each}
 			{#if blocks.every((block) => block.rows.length === 0)}
@@ -318,6 +332,16 @@
 		font-weight: 500;
 		line-height: 1.2;
 		color: var(--fg);
+	}
+
+	/* offidia's `.pl-stats` (page-look.css): small faint lines under a rule, at the menu's foot. */
+	:global(.menu .notes) {
+		margin-block-start: 6px;
+		padding: 8px 14px 4px;
+		border-block-start: 1px solid var(--line);
+		font-size: 12px;
+		line-height: 1.75;
+		color: var(--faint);
 	}
 
 	:global(.menu .tiles .item[data-checked]),

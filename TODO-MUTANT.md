@@ -1631,6 +1631,49 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/media/PdfBlock.browser.test.ts › a drag of the edge writes the height once, on release; Escape takes it back: write the model on every move; keep the drag after Escape.
 - frontend/src/lib/editor/media/PdfBlock.browser.test.ts › read-only, the frame shows with no edge to drag: draw the edge read-only.
 - frontend/src/lib/editor/media/PdfBlock.browser.test.ts › a file that comes back is read again: leave `read` standing when its address is revoked.
+- frontend/src/lib/editor/cover.test.ts › a random cover is always one of the 16 gradients, never a plain colour: draw from the colours too in `randomCover`; drop the `Math.min` clamp.
+- frontend/src/lib/editor/cover.test.ts › every preset has offidia's background, and a cover that is no preset has none: drop a preset from `PRESETS`; read a picture as a preset in `coverBackground`.
+- frontend/src/lib/editor/model/page.svelte.test.ts › the cover › stores a cover and its position under offidia's names, the middle and a preset's position as absent: write `coverPos` at 50 or beside a preset in `setLook`.
+- frontend/src/lib/editor/model/page.svelte.test.ts › the cover › drops the position with a new cover and with none: keep `coverPos` when the cover changes.
+- frontend/src/lib/editor/model/page.svelte.test.ts › the cover › reads a peer's cover of another scheme, an unknown or inherited name or another type as none: accept `http:` in `coverOf`; look the name up with `in` instead of the map; drop `coverIsPicture` from `look`.
+- frontend/src/lib/editor/model/page.svelte.test.ts › the cover › writes nothing for a cover it refuses or for the one already had: store an unchecked cover in `setLook`.
+- frontend/src/lib/editor/model/page.svelte.test.ts › the cover › makes each cover change one undo step, and observeLook reports it: drop `cover` or `coverPos` from `LOOK_KEYS`.
+- frontend/src/lib/editor/model/html.svelte.test.ts › draws the page's cover above its title: a preset as its colours, a picture only where it shows: drop the `shows` check in `coverHtml`; write the cover after the `<h1>`; drop `print-color-adjust` from `.cover`.
+- frontend/src/lib/export/print.svelte.test.ts › each page's cover stands in its article above its title: leave `coverHtml` out of `printDocument`.
+- frontend/src/lib/export/archive.svelte.test.ts › an uploaded cover is wanted first, once; a preset or a linked one is not: drop the cover from `wantedFiles`, or skip `seen.add(cover)`.
+- frontend/src/lib/export/archive.svelte.test.ts › an uploaded cover the archive holds is drawn from there; one not read is named as the cover: name the failed cover by `unnamedStem`.
+- frontend/src/lib/editor/page-cover.browser.test.ts › Add cover, after Add icon, sets a gradient at once as one undo step, and the row then offers it no more: set the cover outside `undo.structural`; hand `addCover` over a cover.
+- frontend/src/lib/editor/page-cover.browser.test.ts › a swatch sets the cover and leaves the picker open, marking it; the picker's Remove takes the cover off: pass `close` true for a swatch; drop `aria-pressed`.
+- frontend/src/lib/editor/page-cover.browser.test.ts › a link takes an https address only: any other is refused with a toast and writes nothing: drop the `https` test in `CoverPicker.apply`; drop its toast.
+- frontend/src/lib/editor/page-cover.browser.test.ts › an upload shows its progress, then lands as one undo step; a failure says why, and Retry sends it again: drop the failed phase in `send`; make `retry` do nothing.
+- frontend/src/lib/editor/page-cover.browser.test.ts › an upload landing after the cover changed elsewhere leaves that cover, and says so: drop the `now !== from` check in `send`.
+- frontend/src/lib/editor/page-cover.browser.test.ts › Reposition moves a picture by the arrow keys, Save position writes it as one step, and Escape cancels: write the position on each key; drop `stopPropagation` in `onCoverKeydown`.
+- frontend/src/lib/editor/page-cover.browser.test.ts › a drag up shows more of the picture's bottom, and the drop saves nothing until Save position: flip the sign in `onDragDown`; leave the window listeners after `up`.
+- frontend/src/lib/editor/page-cover.browser.test.ts › a picture that does not load says so and keeps Change cover and Remove, with no Reposition: drop the `onerror` handler; hide the tools when `failed`.
+- frontend/src/lib/editor/page-cover.browser.test.ts › a read-only or locked page draws the cover with no tools and offers no Add cover; a peer's bad value draws none: pass `tools={!readonly}` instead of `!still`; hand `addCover` on a locked page.
+- frontend/src/lib/editor/page-cover.browser.test.ts › the cover spans the scroller at every page width, and an icon stands over its lower edge: move `PageCover` inside `.page`; drop the `data-cover` paddings.
+- frontend/src/lib/editor/page-cover.browser.test.ts › the editor's end leaves a drag, a picker and an upload writing nothing: drop `stopDrag` or `uploadRun = null` from `onDestroy`.
+- frontend/src/lib/editor/page-cover.browser.test.ts › the cover's motion › a peer's cover unfolds from nothing, a change fades in from .3, a removal folds away; opening plays nothing: drop the `was === next` return in `follow`; call `unfold(el, true)` for a change; set `drawn` at once on removal.
+- frontend/src/lib/editor/page-cover.browser.test.ts › the cover's motion › under reduced motion the cover comes and goes without motion: drop `reducedMotion()` from `follow`.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › a lock arriving while the cover's picker stands and its upload runs: the editor made afresh writes nothing after it: drop `uploadRun = null` from `PageCover`'s `onDestroy`; drop the `{#key locked}` around the editor.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts words between spaces, characters with and without spaces, line breaks and zero widths as nothing: count `\n` in `chars`, keep `​`, count by UTF-16 unit.
+- frontend/src/lib/editor/stats.svelte.test.ts › reads words of any alphabet at 220 a minute and ideographs at 500: `WORD` back to ASCII `\w`; ideographs not replaced before the word count; the apostrophe tail dropped.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts the title, rich text, code, cells, captions and a file’s name; nothing a block only draws: drop the title from `pageText`, the table or the caption branch, or `name` for a file.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts the blocks inside a closed toggle as any others: read only the open rows.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts an equation as one word and one character, inside text and as a block: drop `equationsAsOne`; count an empty equation block; keep the text's own ``.
+- frontend/src/lib/editor/stats.svelte.test.ts › reads the words a range selects: drop the `.blk` newline, the `br` swap, the `[data-tex]` swap or the button removal in `rangeText`.
+- frontend/src/lib/editor/stats.svelte.test.ts › tells words and blocks, characters and the reading time, each a plain note: swap two lines; `minutes < 1` to `minutes < 0.5`; blocks counted as text lines.
+- frontend/src/lib/editor/stats.svelte.test.ts › writes the numbers as the locale writes them, and rounds the minutes: `String(value)` for `n`; `Math.floor` for `Math.round`.
+- frontend/src/lib/editor/stats.svelte.test.ts › puts the selection first, with its blocks when whole blocks are selected: push the selection last; drop `blocks > 0`; drop the `trim()` check.
+- frontend/src/lib/editor/stats.svelte.test.ts › tells who made the page and who edited it last, when, only as far as the tree tells it: swap `created` and `edited`; drop a `!== null` guard.
+- frontend/src/lib/editor/stats.svelte.test.ts › take the right plural for one, a few and many: make `few` or `many` equal `*` in `ru.json`.
+- frontend/src/lib/ui/menu.test.ts › puts notes under their block’s rows, counts them in no row index, and keeps the order around them: drop the `isNote` branch in `menuBlocks`; drop `current.notes.length > 0`.
+- frontend/src/lib/ui/menu.test.ts › isNote and isRow read the entry by its shape: `isRow` as `!isSection`.
+- frontend/src/lib/ui/menu-state.svelte.test.ts › the arrows and Enter skip a note: `rowsOf` filtering `!isSection`.
+- frontend/src/lib/ui/MenuHost.browser.test.ts › draws notes as plain lines under the rows, the menu’s description, which no key stops at: drop `aria-describedby`; draw a note through `menuRow`; draw the notes before the rows.
+- frontend/src/lib/ui/MenuHost.browser.test.ts › names no description when the menu holds no note: `aria-describedby` set to `''`.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › the ⋯ ends with how long the page is, and who made and last edited it, read as it opens: rank below 20; no `live.ready` guard; entries built once at mount; `created`/`edited` passed as null.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › the ⋯ tells the selection first: drop the `pressed` snapshot; drop the `.blocks, [data-edit="title"]` scope.
 - frontend/src/lib/editor/EquationBlock.browser.test.ts › shows its TeX as a displayed formula, a hint when empty, and its source in the danger colour when it does not parse: call `drawMath(node)` without `display`; drop the empty hint; write the bad TeX back as what parsed.
 - frontend/src/lib/editor/EquationBlock.browser.test.ts › is drawn read-only, and a click there opens nothing: register the block opener or keep `onclick` when read-only; show the hint read-only.
 - frontend/src/lib/editor/EquationBlock.browser.test.ts › in the history, a changed equation stands struck as it was and marked as it is, each whole: drop the `<del>` arm; leave the new one outside `<ins>`; let `plainText` answer '' for an equation.

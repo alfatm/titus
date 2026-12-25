@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { isSection } from '#lib/ui/menu';
+import { isRow, isSection } from '#lib/ui/menu';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
 import type { ActionCtx } from './block-actions';
 import { actionRows, blockMenuEntries, currentKind, turnRows } from './block-menu';
@@ -51,11 +51,11 @@ function page(): {
 }
 
 /** The entries' shape as one list: section titles and row labels alike. */
-const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : entry.label));
+const shown = (entries: MenuEntry[]): string[] => entries.map((entry) => (isSection(entry) ? entry.section : isRow(entry) ? entry.label : entry.note));
 /** The row drawn with `label`, or a failure naming it. */
 function rowOf(entries: MenuEntry[], label: string): MenuItemData {
 	for (const entry of entries) {
-		if (!isSection(entry) && entry.label === label) return entry;
+		if (isRow(entry) && entry.label === label) return entry;
 	}
 	throw new Error(`no row ${label}`);
 }
@@ -101,7 +101,7 @@ describe('the menu', () => {
 		// Mutation caught: the toggle heading read as its plain heading.
 		const { ctx, ids } = page();
 		const checked = (entries: MenuEntry[]): string[] =>
-			entries.filter((entry) => !isSection(entry) && entry.checked === true).map((entry) => (isSection(entry) ? '' : entry.label));
+			entries.filter((entry) => isRow(entry) && entry.checked === true).map((entry) => (isRow(entry) ? entry.label : ''));
 		const rows = (current: ReturnType<typeof currentKind>): MenuEntry[] => turnRows(current, () => {}).map((row) => row.item);
 		expect(checked(rows(currentKind(ctx, [ids[0]])))).toEqual(['Text']);
 

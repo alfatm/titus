@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { anchoredLinks, anchorIds, workspaceLinks } from './export-links';
-import { blocksToHtml, EXPORT_STYLE, linkedBlocks, pageToHtml, tableHtml } from './html';
+import { blocksToHtml, coverHtml, EXPORT_STYLE, linkedBlocks, pageToHtml, tableHtml } from './html';
 import type { BlockView, TableView } from './schema';
 import { COLOR_NAMES } from './schema';
 import type { MentionPage } from '../page-ops';
@@ -275,7 +275,32 @@ describe('the page as HTML', () => {
 		expect(pageToHtml('T', [], 'Untitled', () => null, 'en')).toContain('<body><h1>T</h1>');
 		expect(EXPORT_STYLE).toContain('[data-font=serif]{font-family:Lyon-Text, Georgia');
 		expect(EXPORT_STYLE).toContain('[data-font=mono]{font-family:ui-monospace');
-		expect(EXPORT_STYLE).toContain('[data-small]{font-size:14px}[data-small]>h1:first-child{font-size:32px}');
+		expect(EXPORT_STYLE).toContain('[data-small]{font-size:14px}[data-small]>h1:first-of-type{font-size:32px}');
+	});
+
+	it('draws the page\'s cover above its title: a preset as its colours, a picture only where it shows', () => {
+		// Catches: the cover left out of the file; a picture written at its stored `asset:` name or shown where it cannot
+		// load (a standalone file has no session); the position dropped; the cover after the title; the print's colours
+		// not kept exact.
+		const ASSET = `asset:${'d'.repeat(64)}`;
+		const doc = pageToHtml('T', [], 'Untitled', () => null, 'en', workspaceLinks('https://titus.example', 'Picture'), [], {
+			cover: 'preset:sky'
+		});
+		expect(doc).toContain(
+			'<body><figure class="cover" style="background:linear-gradient(120deg,#a1c4fd,#c2e9fb)"></figure><h1>T</h1>'
+		);
+		const web = workspaceLinks('https://titus.example', 'Picture');
+		expect(coverHtml({ cover: 'https://pics.test/a.jpg', coverPos: 20 }, web)).toBe(
+			'<figure class="cover"><img src="https://pics.test/a.jpg" alt="" style="object-position:center 20%"></figure>'
+		);
+		expect(coverHtml({ cover: ASSET }, web)).toBe('');
+		const packed = { ...web, file: () => 'T/Cover.png', shows: () => true };
+		expect(coverHtml({ cover: ASSET }, packed)).toBe(
+			'<figure class="cover"><img src="T/Cover.png" alt="" style="object-position:center 50%"></figure>'
+		);
+		expect(coverHtml({}, web)).toBe('');
+		expect(EXPORT_STYLE).toContain('.cover{margin:0 0 24px;height:200px;overflow:hidden;background-size:cover;');
+		expect(EXPORT_STYLE).toContain('print-color-adjust:exact}.cover img{');
 	});
 
 	it('the page\'s style is the shared one', () => {

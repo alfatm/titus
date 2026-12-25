@@ -616,8 +616,8 @@ Outline have it (not verified), since offidia's and Notion's form is a block.
 
 ## D-039. A page's look is the page's own, and its lock is against accidents (2026-12-25)
 
-**Problem:** a page wants a look of its own (a font, smaller text, the full width of the window) and a way to keep
-a finished page from being changed by a stray key or drop. Both could be stored for each reader or for the page,
+**Problem:** a page wants a look of its own (a font, smaller text, the full width of the window, a cover above it)
+and a way to keep a finished page from being changed by a stray key or drop. Both could be stored for each reader or for the page,
 and the lock could be a right the server enforces or a guard in the editor.
 
 **Decision:** Derived (the editor behaves as offidia's). The look and the lock are fields of the page, kept in its
@@ -643,16 +643,39 @@ the page's ⋯ menu, which stays open in place after a pick.
 | The topbar | *🔒 Locked* beside the star; a click unlocks and turns it to *Lock again* until clicked or another page is opened |
 | An HTML or PDF export | drawn in the page's font and text size |
 
+The cover is a field of the page too, set from the page itself rather than the ⋯ menu:
+
+| What | The contract |
+|---|---|
+| *Add cover* | in the hover row above the title, after *Add icon*; sets one of offidia's 16 gradients at random |
+| Over the cover, on hover or focus | *Change cover*, *Reposition* (a picture only), *Remove* |
+| *Change cover* | a picker: Gallery (offidia's 8 colours and 16 gradients; a click sets one and the picker stays open), Upload (a picture, its progress and failure shown on the cover as a picture block's are), Link (an `https://` address only) |
+| *Reposition* | the picture dragged up and down, or moved by the arrow keys; *Save position* or *Cancel*; Escape cancels |
+| Ctrl+Z | each act one step: add, change, remove, a saved position |
+| Stored | `cover`: `preset:<name>`, `asset:<id>` or `https://…`; `coverPos` 0 to 100, absent at the middle and for a preset; any other value reads as no cover |
+| Width | the scroller's, whatever the page's width; an icon stands over its lower edge |
+| Motion | unfolds when set, fades in when changed, folds away when removed, a peer's change alike; none on opening a page or under reduced motion |
+| A picture that does not load | says so; the tools stay |
+| Locked, in the trash, in a version's preview | drawn, without tools |
+| An upload landing after the cover changed, here or elsewhere | not written; the member is told |
+| The editor made afresh while a picker, a drag or an upload stands (a lock arriving) | nothing of them is written |
+| HTML and PDF export | drawn above the title, colours kept in print; an uploaded cover goes into the archive with the page's files, and one not read is named as the cover |
+| Duplicate, a version, a restore | carry it, as every page field |
+
 **Why:** a look chosen for a page is part of how the page reads, so it belongs to the page, as in offidia and Notion.
 The lock guards against accidents, not against people: anyone who may edit may unlock, so a right in the server
 would protect nothing D-002 does not already decide, and would add a refusal to every write. Keeping the lock out of
 Ctrl+Z means an undo after typing never unlocks a page, and an undo after locking never drops the lock while the
-page looks finished. The cost: a reader who wants another font changes it for everyone, and a lock stops nobody
-who means to edit.
+page looks finished. A cover is part of the page for the same reason; storing offidia's preset names rather than
+colours keeps a peer's value from reaching a style, and an upload that lands only over the cover it started from
+never overwrites a choice made meanwhile. The cost: a reader who wants another font changes it for everyone, a lock
+stops nobody who means to edit, and an uploaded cover is kept for good like every asset (D-025), even once replaced.
 
 **Rejected:** the look stored for each reader (the page would read differently for each, and a copy or an export
 would lose it); the lock as a right the server refuses writes for (D-002: every member may edit every page); the lock
-as an undo step (Ctrl+Z after locking would unlock without a word).
+as an undo step (Ctrl+Z after locking would unlock without a word); the cover's colours stored as CSS (a peer's
+value would reach a style); a picture cover inside the document (stored again with every edit, D-025); the cover's
+upload written over whatever the page shows when it lands (a peer's newer cover lost).
 
 ## D-040. An equation is its TeX, stored as text (2026-12-25)
 

@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
-import { isSection } from '#lib/ui/menu';
+import { isRow } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 import { toast } from '#lib/ui/toast.svelte';
 import type { ActionCtx } from './block-actions';
@@ -174,7 +174,7 @@ function heldCreate(p: { ctx: ActionCtx }): {
 
 /** The rows' labels, the section headings left out. */
 const labels = (entries: MenuEntry[]): string[] =>
-	entries.filter((entry) => !isSection(entry)).map((entry) => (isSection(entry) ? '' : entry.label));
+	entries.filter((entry) => isRow(entry)).map((entry) => (isRow(entry) ? entry.label : ''));
 
 const view = (over: Partial<BlockView> & Pick<BlockView, 'type'>): BlockView => ({
 	id: 'x',

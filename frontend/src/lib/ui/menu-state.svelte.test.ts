@@ -89,6 +89,25 @@ describe('the keyboard mode', () => {
 		expect(closed).toBe(2);
 	});
 
+	it('the arrows and Enter skip a note: only rows are walked and picked', async () => {
+		// Mutation caught: notes counted among the rows — the arrows stop on one, Enter picks nothing there, or a menu of
+		// notes alone swallows the editor's Enter.
+		const ran: string[] = [];
+		const entries: MenuEntry[] = [{ note: 'first' }, { label: 'a', action: () => ran.push('a') }, { note: 'between' }, { label: 'b', action: () => ran.push('b') }];
+		openMenu(anchor, entries, { keyboard: true });
+		press('ArrowDown');
+		expect(menuState.active).toBe(1);
+		press('ArrowDown');
+		expect(menuState.active).toBe(0);
+		press('ArrowUp');
+		expect(press('Enter')).toEqual({ taken: true, prevented: true });
+		await Promise.resolve();
+		expect(ran).toEqual(['b']);
+
+		openMenu(anchor, [{ note: 'only' }], { keyboard: true });
+		expect(press('Enter')).toEqual({ taken: false, prevented: false });
+	});
+
 	it('Escape closes, and the keys stop afterwards', () => {
 		// Mutation caught: keys still live after a close — a second Escape would answer to a menu
 		// that is already gone.

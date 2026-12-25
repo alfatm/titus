@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { isSection } from '#lib/ui/menu';
+import { isRow } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 import type { ActionCtx } from './block-actions';
 import { blockCommandSections, isCommandKey } from './block-command';
@@ -51,7 +51,7 @@ function page(): {
 /** The first row's label of a ranked menu; a failure naming the entry when it is a section or none. */
 function firstLabel(entries: MenuEntry[]): string {
 	const entry = entries[0];
-	if (entry === undefined || isSection(entry)) throw new Error('no first row');
+	if (entry === undefined || !isRow(entry)) throw new Error('no first row');
 	return entry.label;
 }
 

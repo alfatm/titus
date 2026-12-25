@@ -126,13 +126,13 @@ shown.
 | save / connection status | app-mode-save.js, sync-progress.js | 201+198 | done in Titus's own form: a status line above the title (connecting, saved, saving, offline, signed-out, gone, refused; LivePageView) | done |
 | Edit / Done mode button | app-mode-save.js | (in 201) | not planned: Titus is always live and editable; offidia needs the mode to gain write access to its file | — |
 | ☆ favourite star in the topbar | view-shell.js `favBtn`, favorites.js | ~10 | done: the star before the ⋯ while a page is open, filled while the page is a favourite, the ⋯'s own look and state (`aria-pressed`), disabled until the list answers (Shell.svelte, favorites.svelte.ts); sub-pages under a favourite and the Library stars left | yes (see §6) |
-| **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: the font tiles, Small text, Full width and Lock page at its top (D-039), Comments (offidia's View comments, with how many threads are open; D-035), Version history, Name current version and the Copy/Download-as-Markdown rows (the ☆ sits beside the ⋯ as its own button); the rest missing | history: yes; the rest: no |
+| **`⋯` more menu** (page): viewer zoom; small text; full width; page lock; page customize (backlinks collapsed / open / hidden; top comments shown / hidden); font Default/Serif/Mono; ☆ favourite; Search pages (Ctrl+P); View comments; Copy as Markdown; Version history (Ctrl+Alt+H); Save version now (Ctrl+Alt+S); Save as page template; footer stats (words, characters, reading time, blocks, created, last edited by) | ui-more-menu.js `openMoreMenu`, view-page-look.js, trash-template-history-common.js `moreMenuPageX` | 166+481+~10 | partial: the font tiles, Small text, Full width and Lock page at its top (D-039), Comments (offidia's View comments, with how many threads are open; D-035), Version history, Name current version and the Copy/Download-as-Markdown rows (the ☆ sits beside the ⋯ as its own button), and the footer stats: words, characters, blocks, reading time, the selection's, created and last edited by; the rest missing | history: yes; the rest: no |
 | title | view-page.js, edit-keys.js `titleKeydown` | ~20 | done (Title.svelte; co-edited, D-014) | done |
 | page icon above the title, and the picker (emoji, Lucide icons in colour, image, custom emoji) | page-icons.js, emoji.js, emoji-custom.js, twemoji.js, icons.js | 249+417+67+92+82 | partial: emoji and coloured Lucide page icons; image icons and custom emoji missing | emoji: no; image icons: yes (upload) |
-| hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | partial: Add icon, Add comment (D-035) and Backlinks N (D-034); cover and tags missing | no |
+| hover tools above the title: Add icon · Add cover · Add tags · Add comment · Backlinks N | view-page.js `pageTools` | ~15 | partial: Add icon, Add cover (D-039), Add comment (D-035) and Backlinks N (D-034); tags missing | no |
 | last edited time and who, under the title | view-page.js | ~5 | done: the moment and the name, from the tree's answer (D-032); no face (Titus has no person chip) | done (`editedBy`) |
 | backlinks bar | backlinks.js | 50 | done: Backlinks N above the title (N the pages linking here), the list under the title, one row per linking block opening it at the block; folded per tab; offidia's per-page customize (open / hidden) missing | done (`backlinks`) |
-| cover, fonts, small text, full width, lock, viewer zoom (page look) | view-page-look.js | 481 | partial: fonts, small text, full width and the lock done (D-039); cover and viewer zoom missing | page look → **catalogue** |
+| cover, fonts, small text, full width, lock, viewer zoom (page look) | view-page-look.js | 481 | partial: cover, fonts, small text, full width and the lock done (D-039); viewer zoom missing | page look → **catalogue** |
 | browser tab title and favicon | view-shell.js, view-page-look.js | ~20 | done: the tab title and the tab icon follow the page (an emoji icon drawn as SVG) | no |
 
 ## 5. Sidebar
@@ -215,7 +215,7 @@ Outside edit mode, offidia shows only items 8–10.
 |---|---|---|---|
 | floating button bottom-right: ✨ AI chat (Ctrl+J) | ai-chat-panel.js | — | not planned → catalogue |
 | sidebar panels: Inbox, Search, Library, To-dos | see §5 | partial: Search, Library and the Inbox (D-036) stand in the sidebar; To-dos later | Search v1; the others later or the owner decides |
-| page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar (D-034) and the page discussion box (D-035) are done; the rest missing | the rest → catalogue |
+| page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar (D-034), the page discussion box (D-035) and the stats in `⋯` are done; the zoom missing | the rest → catalogue |
 | live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | done (D-038) | — |
 | toasts ("Link copied") | ui-dialog.js | done | comes with the menu kit |
 
@@ -253,7 +253,7 @@ Outside edit mode, offidia shows only items 8–10.
 - Comments (comments.js 403) → catalogue; a block's comments done (D-035)
 - Page templates (page-templates.js 347) → catalogue
 - Media beyond image and file; Mermaid; synced blocks; buttons; columns → catalogue
-- Page look: cover and zoom (view-page-look.js 481) → catalogue; font, small text, full width and lock done (D-039)
+- Page look: zoom (view-page-look.js 481) → catalogue; cover, font, small text, full width and lock done (D-039)
 - Tags, To-dos, Reminders and Inbox → catalogue
 - People and mentions of people (people.js 292) → catalogue
 - AI chat and agent (ai-*.js) → catalogue (not planned)
