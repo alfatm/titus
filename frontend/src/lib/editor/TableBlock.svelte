@@ -44,11 +44,13 @@
 		clearRange,
 		isMenuKey,
 		keyboardEntries,
+		menuKeyOpened,
 		range as cellRange,
 		rangeBox,
 		rangeKeydown,
 		rangeMenu,
-		rangePointer
+		rangePointer,
+		takeMenuKeyEcho
 	} from './table-range.svelte';
 	import type { RangeBox } from './table-range.svelte';
 
@@ -386,6 +388,11 @@
 	}
 
 	function onContextMenu(event: MouseEvent): void {
+		const echo = takeMenuKeyEcho(); // the menu key's own `contextmenu`: its menu stands already
+		if (echo) {
+			event.preventDefault();
+			return;
+		}
 		const td = cellAt(event.target);
 		const row = td?.parentElement?.dataset.row;
 		const col = td?.dataset.col;
@@ -414,6 +421,7 @@
 		if (td === null || row === undefined || col === undefined) return;
 		event.preventDefault();
 		openMenu(td, keyboardEntries(cellMenu({ host, before: cellCaret(id) }, row, col)), { keyboard: true });
+		menuKeyOpened();
 	}
 
 	/** A press on a handle: a click opens its menu, a drag moves its row or column (`handleDown`). */

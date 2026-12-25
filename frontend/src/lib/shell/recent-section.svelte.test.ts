@@ -69,12 +69,13 @@ function recentWire(id: string, opts: { title?: string; icon?: string } = {}): R
 	return { page, opened_at: '2026-12-17T08:00:00.000Z' };
 }
 
-/** The answer the `list` gives: seven pages, most recent first, `r3` with an icon, `r5` untitled. */
+/** The answer the `list` gives: seven pages, most recent first, `r3` with an icon, `r4` with a plain word a
+ *  peer stored as its icon, `r5` untitled. */
 const RECENT: RecentPage[] = [
 	recentWire('r1'),
 	recentWire('r2'),
 	recentWire('r3', { icon: '📄' }),
-	recentWire('r4'),
+	recentWire('r4', { icon: 'hello' }),
 	recentWire('r5', { title: '' }),
 	recentWire('r6'),
 	recentWire('r7')
@@ -151,6 +152,12 @@ describe('RecentSection', () => {
 		// The page the list carries an icon for shows it, as the tree's row does.
 		const row = view.container.querySelectorAll('.tnode')[1];
 		expect(row?.querySelector('.ti')?.textContent).toBe('📄');
+		// Mutation: the row's test back to "any icon at all" (`{#if row.icon}`), or IconMark drawing a
+		// stored word as text — `hello` would stand in the sidebar for `r4`, where a page with no icon
+		// shows the default page mark.
+		const plain = view.container.querySelectorAll('.tnode')[2];
+		expect(plain?.querySelector('.ti.default-icon svg')).not.toBeNull();
+		expect(plain?.textContent).not.toContain('hello');
 	});
 
 	it('shows nothing when the answer is empty or failed', async () => {

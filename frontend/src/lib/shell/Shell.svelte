@@ -207,10 +207,14 @@
 		if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.code !== 'Slash') return;
 		event.preventDefault();
 		event.stopPropagation();
+		commitComposition(event);
 		if (shortcutHelp.open) closeShortcutHelp();
 		else openShortcutHelp();
 	}
 
+	// A global key pressed mid-composition commits the composed text first, as offidia's shortcuts.js:16-21 does:
+	// the editable is blurred, so its IME hands the text over before the key acts. Every global key that is taken
+	// calls `commitComposition`.
 	let composing: EventTarget | null = null;
 	function onCompositionStart(event: CompositionEvent): void {
 		composing = event.target;
@@ -286,6 +290,7 @@
 			const parentId = openPageParentId();
 			if (parentId !== null) {
 				event.preventDefault();
+				commitComposition(event);
 				void goto(`/p/${parentId}`);
 			}
 			return;
@@ -294,6 +299,7 @@
 		const withAlt = event.altKey && !event.shiftKey && key === 'l';
 		if (withShift || withAlt) {
 			event.preventDefault();
+			commitComposition(event);
 			theme.toggle();
 		}
 	}

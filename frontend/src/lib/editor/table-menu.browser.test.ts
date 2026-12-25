@@ -12,7 +12,7 @@ import * as Y from 'yjs';
 
 import '../../app.css';
 import MenuHost from '#lib/ui/MenuHost.svelte';
-import { closeMenu } from '#lib/ui/menu-state.svelte';
+import { closeMenu, menuState } from '#lib/ui/menu-state.svelte';
 import PageEditor from './PageEditor.svelte';
 import { caretState, focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
@@ -386,6 +386,32 @@ describe('the menus from the keyboard', () => {
 		await user.keyboard('{Enter}');
 		await vi.waitFor(() => expect(cellEl(ed.container, key).closest('td')?.getAttribute('data-color')).toBe('red'));
 		await vi.waitFor(() => expect(caretState()).toEqual([key, 1]));
+	});
+
+	it('the `contextmenu` a browser sends after the menu key is swallowed: one keyboard menu, not a second pointer one', async () => {
+		// Mutation caught: the key's own `contextmenu` let through — the cell's menu opened again as a pointer menu at
+		// the event's point, the keyboard menu (and its keys) gone; a right-click after the key swallowed too.
+		const { ed, user, t } = await tablePage(cellsOf([['ab', 'cd'], ['ef', 'gh']]));
+		const { rows, cols } = grid(ed.model, t);
+		const key = cellKey(t, rows[1].id, cols[1].id);
+		const cell = cellEl(ed.container, key);
+		await focusAt(user, cell, 1);
+		await user.keyboard('{ContextMenu}');
+		await expect.poll(() => sections()[0]).toBe('Cell');
+		const opened = menuState.generation;
+		const echo = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 });
+		cell.dispatchEvent(echo); // as a browser that still sends it after the prevented keydown
+		expect(echo.defaultPrevented).toBe(true); // nor the browser's own menu
+		await tick();
+		expect(menuState.generation).toBe(opened);
+		expect(menuState.keyboard).toBe(true);
+		const rect = cell.getBoundingClientRect();
+		const at = { bubbles: true, cancelable: true, button: 2, clientX: rect.left + 4, clientY: rect.top + 4 };
+		cell.dispatchEvent(new PointerEvent('pointerdown', at));
+		cell.dispatchEvent(new MouseEvent('contextmenu', at)); // a right-click: its press came first
+		await tick();
+		expect(menuState.generation).toBe(opened + 1);
+		expect(menuState.keyboard).toBe(false);
 	});
 });
 

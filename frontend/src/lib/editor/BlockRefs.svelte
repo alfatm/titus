@@ -18,6 +18,7 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { requestBlockJump } from './block-jump.svelte';
 	import type { BlockRefSource } from './page-ops';
 
@@ -133,7 +134,7 @@
 	>
 		{#each refs as ref (`${ref.pageId}#${ref.blockId}`)}
 			<a class="ref" href="/p/{ref.pageId}#{ref.blockId}" onclick={(event) => follow(event, ref)}>
-				<span class="ref-i">{#if ref.icon}<IconMark value={ref.icon} />{:else}<FileText size={16} />{/if}</span>
+				<span class="ref-i">{#if drawableIcon(ref.icon) !== null}<IconMark value={ref.icon} />{:else}<FileText size={16} />{/if}</span>
 				<span class="ref-t">{ref.title === '' ? m.editor_ph_title() : ref.title}</span>
 				{#if ref.text !== ''}<small>{ref.text}</small>{/if}
 			</a>

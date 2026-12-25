@@ -232,7 +232,8 @@ describe('the menu kit', () => {
 	});
 
 	it('a text icon carries its `iconStyle`', async () => {
-		// Mutation caught: `iconStyle` not applied — the colour swatch's `A` would wear the row's colour.
+		// Mutation caught: `iconStyle` not applied — the colour swatch's `A` would wear the row's colour;
+		// the text mark handed to IconMark, which draws a letter as no icon — the swatch would be empty.
 		mountHost();
 		const button = makeAnchor(
 			'anchor',

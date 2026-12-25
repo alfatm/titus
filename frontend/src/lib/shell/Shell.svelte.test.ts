@@ -237,6 +237,41 @@ describe('Shell shortcuts', () => {
 		expect(top.defaultPrevented).toBe(false);
 	});
 
+	it('Ctrl+Shift+U, Ctrl+Shift+/ and Ctrl+Shift+L pressed mid-composition commit it first, as the other global keys do', () => {
+		// Mutation caught: any of the keys acting without `commitComposition` — the IME's open text stays
+		// uncommitted in the editable while the page moves away, the help opens over it or the theme flips.
+		const client = testQueryClient();
+		client.setQueryData(api.pagesservice.tree.queryKey(), [treePage('top', null), treePage('kid', 'top')]);
+		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper, wrapperProps: { client } });
+		openTitle.id = 'kid';
+		const editable = document.createElement('div');
+		editable.contentEditable = 'true';
+		editable.tabIndex = 0;
+		Object.defineProperty(editable, 'isContentEditable', { value: true }); // jsdom does not compute it
+		document.body.append(editable);
+		const composeAndPress = (init: KeyboardEventInit): void => {
+			editable.focus();
+			expect(document.activeElement).toBe(editable);
+			editable.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+			editable.dispatchEvent(
+				new KeyboardEvent('keydown', { ...init, ctrlKey: true, shiftKey: true, isComposing: true, bubbles: true, cancelable: true })
+			);
+		};
+		try {
+			composeAndPress({ key: '?', code: 'Slash' });
+			expect(document.activeElement).not.toBe(editable);
+			composeAndPress({ key: '?', code: 'Slash' }); // the help closes again
+			expect(document.activeElement).not.toBe(editable);
+			composeAndPress({ key: 'U', code: 'KeyU' });
+			expect(gotoStub).toHaveBeenCalledWith('/p/top');
+			expect(document.activeElement).not.toBe(editable);
+			composeAndPress({ key: 'L', code: 'KeyL' });
+			expect(document.activeElement).not.toBe(editable);
+		} finally {
+			editable.remove();
+		}
+	});
+
 	it('Ctrl+Alt+N starts the tree\'s new page; an AltGr letter on the same key types', async () => {
 		// Mutation caught: the key unhandled; the AltGr text (Polish `ń`) eaten as a chord.
 		render(Shell, { props: { children: noContent } }, { wrapper: QueryClientWrapper });

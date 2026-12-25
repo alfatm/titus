@@ -7,6 +7,7 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
 import { checkI18nMessageParity } from './scripts/check-i18n-parity.mjs';
+import { I18N_STRATEGY } from './scripts/compile-i18n.mjs';
 
 /**
  * Fails the build when a message key is present in one locale and missing in another: paraglide-js has no such flag
@@ -35,10 +36,7 @@ export default defineConfig(({ command }) => ({
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
-			// A choice made in the workspace menu stands above the browser's list, kept in this browser's
-			// `localStorage`; without one, the browser's language decides as before. `baseLocale` catches every
-			// language that is not Russian.
-			strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
+			strategy: I18N_STRATEGY,
 			outputStructure: command === 'build' ? 'message-modules' : 'locale-modules'
 		}),
 		tailwindcss(),

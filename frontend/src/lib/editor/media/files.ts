@@ -95,20 +95,21 @@ export function typeExt(type: string): string | undefined {
 
 const encoder = new TextEncoder();
 
-/** The stem of a file its block gives no name: `file-` and the first 8 hex of its asset id, or of the CRC-32 of a
- * `data:` address. Never the card's *Untitled file*: those words are no name to save a file under. */
-export function unnamedStem(src: string): string {
+/** The stem of a file its block gives no name: `kind` (`file`, or `image` for a picture), `-` and the first 8 hex
+ * of its asset id, or of the CRC-32 of a `data:` address. Never the card's *Untitled file*: those words are no name
+ * to save a file under. */
+export function unnamedStem(src: string, kind: 'file' | 'image' = 'file'): string {
 	const id = assetIdOf(src);
 	const hex = id === undefined ? crc32(encoder.encode(src)).toString(16).padStart(8, '0') : id.slice(0, 8);
-	return `file-${hex}`;
+	return `${kind}-${hex}`;
 }
 
-/** The name a file its block gives no name downloads as: `unnamedStem`, with the extension of its type when the
- * block knows it — a `data:` address names it; an asset's is known only once it is read. */
-export function unnamedFile(src: string): string {
+/** The name a file or a picture its block gives no name downloads as: `unnamedStem`, with the extension of its
+ * type when the block knows it — a `data:` address names it; an asset's is known only once it is read. */
+export function unnamedFile(src: string, kind: 'file' | 'image' = 'file'): string {
 	const type = /^data:([^;,]*)/i.exec(src)?.[1] ?? '';
 	const ext = typeExt(type);
-	const stem = unnamedStem(src);
+	const stem = unnamedStem(src, kind);
 	return ext === undefined ? stem : `${stem}.${ext}`;
 }
 

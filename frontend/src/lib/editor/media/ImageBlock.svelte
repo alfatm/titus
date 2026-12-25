@@ -30,6 +30,7 @@
 	import type { PageModel } from '../model/page';
 	import type { PageUndo } from '../model/undo';
 	import { downloadUrl } from './download';
+	import { unnamedFile } from './files';
 	import { openLightbox } from './open-lightbox';
 	import { pickFile } from './pick';
 	import { resizedWidth } from './resize';
@@ -92,7 +93,7 @@
 	function download(): void {
 		const shown = url;
 		if (shown === undefined) return;
-		downloadUrl(shown, view.name ?? 'image');
+		downloadUrl(shown, view.name || unnamedFile(view.src ?? '', 'image'));
 	}
 
 	/** The press on a tool never moves the caret elsewhere (offidia's `onmousedown: preventDefault`). */

@@ -11,6 +11,7 @@
 
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
+	import { drawableIcon } from '#lib/ui/page-icon';
 	import { backlinkRows, backlinksOpen, backlinksOptions, openBacklink } from './backlinks.svelte';
 	import type { BacklinkRow } from './backlinks.svelte';
 
@@ -36,7 +37,7 @@
 		<div class="bl-list">
 			{#each rows as row (`${row.pageId}#${row.blockId}`)}
 				<a class="bl" href="/p/{row.pageId}#{row.blockId}" onclick={(event) => follow(event, row)}>
-					<span class="bl-i">{#if row.icon}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
+					<span class="bl-i">{#if drawableIcon(row.icon) !== null}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
 					<span class="bl-t">{row.title === '' ? m.editor_ph_title() : row.title}</span>
 					{#if row.text !== ''}<small>{row.text}</small>{/if}
 				</a>

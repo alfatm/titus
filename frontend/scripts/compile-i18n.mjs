@@ -10,13 +10,20 @@ import { compile } from '@inlang/paraglide-js';
 
 const FRONTEND_ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 
+/**
+ * The language strategy, the one constant this compiler and `paraglideVitePlugin` in `vite.config.ts` both take, so
+ * what is type-checked and tested is what ships. A choice made in the workspace menu stands above the browser's list,
+ * kept in this browser's `localStorage`; without one, the browser's language decides. `baseLocale` catches every
+ * language that is not Russian.
+ * @type {import('@inlang/paraglide-js').CompilerOptions['strategy']}
+ */
+export const I18N_STRATEGY = ['localStorage', 'preferredLanguage', 'baseLocale'];
+
 export async function compileI18n() {
 	await compile({
 		project: path.join(FRONTEND_ROOT, 'project.inlang'),
 		outdir: path.join(FRONTEND_ROOT, 'src/lib', 'paraglide'),
-		// The same strategy as `paraglideVitePlugin` in `vite.config.ts`, so what is type-checked and tested is what
-		// ships: the stored choice, then the browser's list, then the base locale.
-		strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
+		strategy: I18N_STRATEGY,
 		outputStructure: 'locale-modules'
 	});
 }

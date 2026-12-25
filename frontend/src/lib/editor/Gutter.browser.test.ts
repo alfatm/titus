@@ -506,4 +506,56 @@ describe('the gutter of a destroyed editor', () => {
 			}
 		}
 	});
+
+	it('an editor destroyed during a `+` press or its band leaves no listener, box or `sel-dragging`', async () => {
+		// Mutation caught: the destroy not ending the `+` press (`endBand` never called, or `startRubberBand`
+		// answering nothing to end) — its window listeners would draw a band over a gone editor on the next move,
+		// and a band in flight would leave its box and `sel-dragging` on the body, no text selectable anywhere.
+		for (const moved of [false, true]) {
+			const doc = new Y.Doc();
+			const model = new PageModel(doc);
+			const [, b] = model.insert({}, [
+				{ type: 'p', html: 'A', indent: 0 },
+				{ type: 'p', html: 'B', indent: 0 }
+			]);
+			const undo = new PageUndo(model);
+			const container = document.createElement('div');
+			document.body.append(container);
+			const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1' } });
+			try {
+				await tick();
+				const find = (key: string): HTMLElement => {
+					const el = container.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`);
+					if (el === null) throw new Error(`no editable for ${key}`);
+					return el;
+				};
+				const ed: Editor = { doc, model, undo, container, app, txt: find, title: () => find('title') };
+				moveTo(ed.txt(b));
+				await expect.poll(() => shown(ed)).toBe(true);
+				const rect = addBtn(ed).getBoundingClientRect();
+				const x0 = rect.left + rect.width / 2;
+				const y0 = rect.top + rect.height / 2;
+				addBtn(ed).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: x0, clientY: y0 }));
+				const mouseTo = (x: number, y: number): void => {
+					window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: x, clientY: y }));
+				};
+				if (moved) {
+					mouseTo(x0 + 20, y0 - 30);
+					expect(document.querySelector('.rubber')).not.toBeNull();
+					expect(document.body.classList.contains('sel-dragging')).toBe(true);
+				}
+				await unmount(app);
+				expect(document.querySelector('.rubber')).toBeNull();
+				expect(document.body.classList.contains('sel-dragging')).toBe(false);
+				mouseTo(x0 + 40, y0 - 60); // a band still listening would draw its box now
+				expect(document.querySelector('.rubber')).toBeNull();
+				expect(document.body.classList.contains('sel-dragging')).toBe(false);
+				window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: x0 + 40, clientY: y0 - 60 }));
+			} finally {
+				undo.destroy();
+				doc.destroy();
+				container.remove();
+			}
+		}
+	});
 });

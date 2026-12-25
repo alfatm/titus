@@ -352,18 +352,44 @@ describe('a formula or a drawn picture in another app’s HTML', () => {
 	});
 
 	it('a MathJax 3 formula with no TeX pastes as its own characters, its invisible times dropped', () => {
-		// Mutation caught: the layout characters kept (`x2⁢y`); the assistive MathML dropped with the `<math>`
-		// skipped (`Area  here`).
-		expect(flat(htmlToBlocks(MATHJAX3))).toEqual([['p', 'Area x2y here', 0]]);
+		// Mutation caught: the layout characters kept (`x^2⁢y`); the assistive MathML dropped with the `<math>`
+		// skipped (`Area  here`); the power read as its bare characters (`x2y`).
+		expect(flat(htmlToBlocks(MATHJAX3))).toEqual([['p', 'Area x^2y here', 0]]);
+	});
+
+	it('a formula with no TeX and no alttext writes a power, an index and a fraction as `^`, `_` and `/`', () => {
+		// Mutation caught: `<msub>` or `<mfrac>` read as bare characters (`a1`, `a+bc`); a part of more than one
+		// token left without brackets (`a+b/c`, `e^x^2`), or a one-token part given them (`(x)^(2)`); the
+		// invisible times counted as a token (`(x⁢y)^2`); the annotation-free `<math>` read for anything but the
+		// characters of an element it does not write out (`<msqrt>`).
+		const math = (inner: string): string => `<p><math xmlns="http://www.w3.org/1998/Math/MathML">${inner}</math></p>`;
+		const paste = (inner: string): unknown => flat(htmlToBlocks(math(inner)));
+		expect(paste('<msub><mi>a</mi><mn>1</mn></msub>')).toEqual([['p', 'a_1', 0]]);
+		expect(paste('<mfrac><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mi>c</mi></mfrac>')).toEqual([['p', '(a+b)/c', 0]]);
+		expect(paste('<msup><mi>e</mi><msup><mi>x</mi><mn>2</mn></msup></msup>')).toEqual([['p', 'e^(x^2)', 0]]);
+		expect(paste('<msup><mrow><mi>x</mi><mo>⁢</mo></mrow><mn>12</mn></msup>')).toEqual([['p', 'x^12', 0]]);
+		expect(paste('<msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt>')).toEqual([['p', 'x+1', 0]]);
 	});
 
 	it('a Wikipedia display formula is one paragraph of its TeX, its rendered picture no image block', () => {
 		// Mutation caught: the `aria-hidden` fallback picture kept (an image block after the text); the formula
 		// dropped (only the image block standing).
-		expect(flat(htmlToBlocks(WIKIPEDIA))).toEqual([['p', '{\\displaystyle x^{2}}', 0]]);
+		expect(flat(htmlToBlocks(WIKIPEDIA))).toEqual([['p', 'x^{2}', 0]]);
 		// `alttext` stands when there is no TeX annotation
 		const alt = '<p><math alttext="a+b"><mi>a</mi><mo>+</mo><mi>b</mi><mo>=</mo></math></p>';
 		expect(flat(htmlToBlocks(alt))).toEqual([['p', 'a+b', 0]]);
+	});
+
+	it('Wikipedia\'s `{\\displaystyle …}` goes only where it wraps the whole formula', () => {
+		// Mutation caught: the wrapper kept (`{\displaystyle x^{2}}`); a wrapper taken off one that closes before the
+		// end (`x}+{y`); an escaped brace counted (`\}` ending the wrapper early); the alttext's wrapper kept.
+		const tex = (source: string): string =>
+			`<p><math><semantics><mi>x</mi><annotation encoding="application/x-tex">${source}</annotation></semantics></math></p>`;
+		expect(flat(htmlToBlocks(tex('{\\displaystyle \\frac{a}{b}}')))).toEqual([['p', '\\frac{a}{b}', 0]]);
+		expect(flat(htmlToBlocks(tex('{\\displaystyle x}+{y}')))).toEqual([['p', '{\\displaystyle x}+{y}', 0]]);
+		expect(flat(htmlToBlocks(tex('{\\displaystyle \\{a\\}}')))).toEqual([['p', '\\{a\\}', 0]]);
+		const alt = '<p><math alttext="{\\displaystyle y_{1}}"><mi>y</mi></math></p>';
+		expect(flat(htmlToBlocks(alt))).toEqual([['p', 'y_{1}', 0]]);
 	});
 
 	it('a formula inside a sentence takes no neighbour of the paragraph with it', () => {

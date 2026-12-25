@@ -6,14 +6,13 @@
 // converts or a fresh page block follows. A page once made stays in the tree whatever happens after
 // (D-022's table), and an editor destroyed before an answer came back answers to nothing.
 
-import { requestTitleSelect } from '#lib/collab/title-select';
+import { openWithTitleSelect } from '#lib/collab/title-select';
 import * as m from '#lib/paraglide/messages.js';
 import type { MenuEntry } from '#lib/ui/menu';
 import { openFilterMenu } from '#lib/ui/menu-filter';
 import { toast } from '#lib/ui/toast.svelte';
 import { rangeOf } from './assist';
 import type { AssistCtx } from './assist';
-import { openHref } from './link';
 import { pageEntries } from './move-to';
 import type { PageTarget } from './page-ops';
 
@@ -65,8 +64,7 @@ export async function subPageAt(ctx: AssistCtx, start: number, query: string): P
 		return;
 	}
 	placePageBlock(ctx, start, query, pageId);
-	requestTitleSelect(pageId);
-	openHref('#p/' + pageId);
+	void openWithTitleSelect(pageId);
 }
 
 /** The *Link to page* pick: the picker under the block's row over every standing page but the open

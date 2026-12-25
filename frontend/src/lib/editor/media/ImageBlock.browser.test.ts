@@ -82,6 +82,28 @@ describe('ImageBlock', () => {
 		expect(middle(right)).toBe('M21 12H9');
 	});
 
+	it('Download saves a picture without a name as `image-<8 hex>` with its type\'s extension', async () => {
+		// Mutation caught: the nameless picture saved as the bare word `image`, with no hex and no extension, where
+		// a nameless file takes `file-<8 hex>`.
+		let id = '';
+		const ed = setup((model) => {
+			const [img] = model.insert({}, [{ type: 'image', indent: 0, html: '', src: PNG }]);
+			id = img as string;
+		});
+		await tick();
+		const saved: string[] = [];
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+			saved.push(this.download);
+		});
+		try {
+			pillButtons(ed.container, id)[3]!.click();
+		} finally {
+			click.mockRestore();
+		}
+		expect(saved).toHaveLength(1);
+		expect(saved[0]).toMatch(/^image-[0-9a-f]{8}\.png$/);
+	});
+
 	it('align right is one undo step and back, the pressed button marks the current one, and a repeat records no step', async () => {
 		// Mutation caught: the align written outside `structural` — one Ctrl+Z would not bring it back;
 		// a step recorded for no change — the repeat of the current align would take back the real one.
