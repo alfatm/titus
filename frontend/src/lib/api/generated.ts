@@ -19,11 +19,13 @@ export interface AssetCreateInput {
   body: Blob
 }
 
-/** A block a search found words in. */
+/** A block or a comment a search found words in. */
 export interface BlockHit {
-  /** The block's id in the page's document: where to jump. */
-  block_id: string
-  /** The stretch of the block's text around the first word found — twenty-four characters before it, ninety from it, whitespace runs as one space, an ellipsis where the text is cut — in parts, each saying whether it is a word found. */
+  /** The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion. */
+  block_id?: string | null
+  /** For a comment, its thread: open it to show the comment; absent for a block. */
+  thread_id?: string | null
+  /** The stretch of the block's or the comment's text (a mention shown as `@` and the member's name) around the first word found — twenty-four characters before it, ninety from it, whitespace runs as one space, an ellipsis where the text is cut — in parts, each saying whether it is a word found. */
   snippet: SnippetPart[]
 }
 
@@ -495,7 +497,7 @@ export interface PageHit {
   page: Page
   /** The page's title in parts, each saying whether it is a word found: the whole title, nothing cut. Empty for an untitled page. */
   title_parts: SnippetPart[]
-  /** Up to three of its blocks that hold words of the query: those holding the most first, then in page order. Empty when only the title matched, or when titles alone were searched. */
+  /** Up to three of its blocks and comments that hold words of the query: those holding the most first; among equals the blocks first, in page order, then the comments, in the order the page's comments list them. Empty when only the title matched, or when titles alone were searched. */
   blocks: BlockHit[]
   /** The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. The moment the `edited` sort and window read. */
   edited_at: string
@@ -758,7 +760,7 @@ export interface TasksListInput {
   mine: boolean
   /** Only those on this page and the pages under it; absent: every page. */
   page_id?: string | null
-  /** How many to answer at most, 1 to 500. */
+  /** How many to answer at most, 1 to 5000. */
   limit: number
 }
 
@@ -1639,7 +1641,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/restore', input, options),
-    /** Pages whose title, text or tags hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name counts as found in the text. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit. */
+    /** Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit. */
     search: (input: PageSearchInput, options?: RpcCallOptions): globalThis.Promise<PageSearchResult> =>
       client.call<PageSearchResult>('/v1/api/pages/search', input, options),
     /** Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones. */
@@ -1697,7 +1699,7 @@ export type SessionServiceOperations = globalThis.ReturnType<typeof createSessio
  */
 export function createTasksServiceOperations(client: RpcClient) {
   return {
-    /** The open or the ticked tasks, as the search index last read the pages, a few seconds behind the typing. Open ones by day, the earliest first, a day before the same day's hours, those with no day last; ticked ones the latest edited page first; then by page title and place in the page. A `pageId` that names no page: `not_found`; a `limit` outside 1 to 500: `limit_out_of_range`. */
+    /** The open or the ticked tasks, as the search index last read the pages, a few seconds behind the typing. Open ones by day, the earliest first, a day before the same day's hours, those with no day last; ticked ones the latest edited page first; then by page title and place in the page. A `pageId` that names no page: `not_found`; a `limit` outside 1 to 5000: `limit_out_of_range`. */
     list: (input: TasksListInput, options?: RpcCallOptions): globalThis.Promise<TaskList> =>
       client.call<TaskList>('/v1/api/tasks', input, options),
     /** Tick a to-do or untick it, as one edit of its page by the caller, which the page's history and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`. */

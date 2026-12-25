@@ -190,7 +190,7 @@ query, and keeping a copy of it current must never cost an edit.
 
 | What | In Titus |
 |---|---|
-| Matching | the query is split into words; a page matches when every word appears inside its title, inside one of its blocks or inside the name of a tag it wears (D-047), a tag counting as text; case does not matter, `ё` reads as `е`, in any language |
+| Matching | the query is split into words; a page matches when every word appears inside its title, inside one of its blocks, inside the name of a tag it wears (D-047) or inside a comment on it (D-035), a tag and a comment counting as text; case does not matter, `ё` reads as `е`, in any language |
 | Order | the title equal to the query first, then starting with it, containing it, holding every word, holding some; a match in the text adds a little; among equals the most recently edited first |
 | Marks | the words found are marked in the title and in each snippet |
 | Filters | titles only; under a page; created by any of several members; a window of the last edit or of the creation, from one moment up to another (the dialog turns the member's days into moments); tags worn and tags not worn, each with the tags within it, up to ten of each (D-047) |
@@ -198,9 +198,10 @@ query, and keeping a copy of it current must never cost an edit.
 | Titles | read from the tree's copy (D-014): found the moment the edit that typed them is stored |
 | Text | an index the server rebuilds page by page from the journal: a few seconds after typing pauses, at most about thirty seconds while it goes on |
 | What text | what a reader sees in each block: text blocks, code, a picture's caption, a file's name and caption; never a deleted block or the hidden text of a type that shows none; at most 20 000 characters of one block |
+| Comments | every comment the page's comments list answers, of open and resolved threads alike, never a deleted one; found the moment it is written, as offidia finds them; a mention is not searched, and a snippet shows it as `@` and the member's name; the hit opens its thread, as an Inbox entry does |
 | The trash | a page in the trash, or hidden under one, is never answered; it is found again the moment it is restored |
 | An index failure | a line in the log and a retry; an edit is never refused, delayed or failed by search |
-| Limits | at most 200 characters and 10 words; at most 50 pages per answer, with how many matched in all; up to three blocks per page, each with its snippet |
+| Limits | at most 200 characters and 10 words; at most 50 pages per answer, with how many matched in all; up to three hits per page, blocks and comments together, the blocks first among equals, each with its snippet |
 | An empty query | lists every page the filters admit, the most recently edited first, as offidia lists every page; the dialog puts Recent above them |
 | Rebuilding | the index is derived and may be thrown away; the server catches up on its own, and `titus-server search rebuild` re-reads every page at once |
 | Also kept | read from the same text, at the same moment: each to-do's tick and its first date, and the reminders of the dates in the text (D-045), and the page's tags (D-047) |
@@ -216,7 +217,10 @@ every pause in its editing. The filters and sorts are offidia's, with the author
 have and both directions of each sort, as Notion and Outline offer (owner decision); S1 already keeps each page's
 last edit, so they cost no migration. Their cost: "edited" is the index's last
 reading, seconds late; the title sort orders by character code, not by the member's language — Latin before
-Cyrillic, digits before letters.
+Cyrillic, digits before letters. Comments are written by the web, not derived from a document, so search reads
+their own rows and finds a comment at once; the cost is a folded copy of each comment's text and its trigram index,
+kept by the database. A resolved thread is searched as offidia searches it: resolving ends a discussion, it does not
+hide what was said.
 
 **Rejected:** PostgreSQL full-text search (the `russian` configuration stems English words too) — it finds word
 forms but not a word half typed inside another, and the dialog would stop behaving as offidia's; both full-text
@@ -224,8 +228,9 @@ and trigrams — two indexes and two meanings of a match for little gain at one 
 index in the edit's own transaction, as the title copy is — every keystroke would rewrite index rows under the
 edit lock, and an index that fails would refuse the edit; feeding the index from the open room's document — the
 room cannot say which stored edit its document has reached, so a crash between the two would leave text unfound
-with nothing to notice; searching in the browser — every tab would need every page's document; sorting
-titles by a language's collation — it needs ICU in the database and a language setting.
+with nothing to notice; searching in the browser — every tab would need every page's document; comments indexed
+behind the edits as blocks are — a comment is no edit of a document, and nothing would be gained by finding it late;
+sorting titles by a language's collation — it needs ICU in the database and a language setting.
 
 ## D-021. A page's icon lives in its document; the tree keeps a copy (2026-12-18)
 
@@ -430,6 +435,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | The block or the text was deleted | the thread stands there under *The text was deleted*, with its quote, and can still be answered; the text back, the thread stands at it again |
 | How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected; 💬 on the format bar, or the same keys over selected text, comment on those words |
 | Resolved threads | behind *Show resolved* in the same place, where they can be reopened |
+| Search | a comment's words find its page as its text's do, open and resolved threads alike, a deleted comment never; the hit opens the thread (D-018) |
 | A comment that could not be sent | stays in its field, which says why, and says so when this tab has no connection |
 | A comment typed and not sent | kept in this browser for the member who typed it, through leaving the page, a reload and a closed tab; opening its field shows it |
 | Who | any member starts a thread, replies, resolves and reopens; only its author changes or deletes a comment |
@@ -701,7 +707,7 @@ server and loads none of them to draw a list.
 | Whose it is | the members its text names with `@` |
 | Open ones | by day, the earliest first, a day before that day's hours, those with no day last; then by page title and place in the page |
 | Ticked ones | the latest edited page first, then by page title and place |
-| Narrowed | to the caller's own, and to a page and the pages under it; 1 to 500 at a time, with how many there are in all |
+| Narrowed | to the caller's own, and to a page and the pages under it; 1 to 5 000 at a time, with how many there are in all |
 | Fresh | as the search index last read the pages, a few seconds behind the typing; a tick from the list shows in the next list at once |
 | A tick from the list | one edit of the page by the member who ticked, in its history and in every open copy of it, as a tick in the page is; Ctrl+Z in the page does not take it back (D-006: undo is of what one did in that editor), a second click in the list does |
 | Refused | a block that is gone or no to-do, a page in the trash, a locked page (D-039): the list is no place to notice a lock from |
@@ -717,7 +723,7 @@ The member meets the list on the Tasks page:
 | A row | a tick box, the text, its day in words (danger colour once gone by, as a date in the page), the people it names, the page's icon and title; the day is said once, beside the text and not in it, every other date of the text in words |
 | Opening a row | the page at the block; with a modifier or the middle button, in a new tab |
 | A tick | at once; the row stays where it stands, struck, until the list is asked again, so a wrong click is taken back in place; a refusal puts it back and says why |
-| More than are shown | *Show more*, 100 more at a time up to the 500 a list answers; how many there are in all |
+| More than are shown | *Show more*, asking for 500, then 2 000, then the 5 000 a list answers; past them a line says that the first 5 000 are shown and that ticking some off reaches the rest; how many there are in all |
 | Nothing | a sentence saying how a task is made |
 | Fresh | asked again when the tab is looked at, and every 30 s while it is visible |
 | Keys | the arrows, Home and End walk the rows, Space ticks, Enter opens |
@@ -729,6 +735,9 @@ tick goes through the page's own room so that what the page holds at that instan
 seconds old: the block may have just been removed, turned into a paragraph, or the page locked. The cost: a task typed a
 moment ago appears only once the index has read its page; a list's order by title is the tree's title folded to lower
 case, not a language's alphabet; ticking from the list loads the page into the server's memory when nobody has it open.
+A list stops at 5 000: the steps grow so that the first answer is as quick as ever and three presses reach the end,
+and past 5 000 rows a list is no longer read row by row; the cost: in a workspace with more open tasks than that, the
+rest are reached only by ticking some off, for the page offers no narrowing to one page.
 
 **Rejected:** a table of tasks written beside the pages (two stores to keep in step through every edit, undo and restore,
 and a second truth for the tick); reading every page's document for each list (a load per page per request); a tick

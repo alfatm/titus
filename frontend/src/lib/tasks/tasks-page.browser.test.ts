@@ -14,6 +14,7 @@ import { goto } from '$app/navigation';
 import type { Task, TaskList, TasksListInput } from '#lib/api/generated';
 import { blockJump } from '#lib/editor/block-jump.svelte';
 import * as m from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import ToastHost from '#lib/ui/ToastHost.svelte';
 import '../../app.css';
@@ -235,15 +236,31 @@ describe('the Tasks page', () => {
 	});
 
 	it('shows how many there are in all, and *Show more* asks for more', async () => {
-		// Mutation caught: the total not said; *Show more* missing, asking for the same number, or past the server's 500.
+		// Mutation caught: the total not said; *Show more* missing, asking for the same number, or not the next step.
 		open = Array.from({ length: 150 }, (_, i) => task(`b${i}`, `Task ${i}`));
 		mountPage();
 		await expect.poll(() => links().length).toBe(100);
 		expect(container?.querySelector('.tk-count')?.textContent).toBe('100 of 150');
 		await userEvent.click(button('Show more') as HTMLButtonElement);
 		await expect.poll(() => links().length).toBe(150);
-		expect(sent<TasksListInput>('/api/tasks').at(-1)?.limit).toBe(200);
+		expect(sent<TasksListInput>('/api/tasks').at(-1)?.limit).toBe(500);
 		expect(button('Show more')).toBeNull();
+	});
+
+	it('steps *Show more* up to the 5 000 a list answers, then says only the first are shown', async () => {
+		// Mutation caught: a step past the server's 5 000 (refused); *Show more* left standing at the end, asking the
+		// same list again; the end of the steps saying nothing, so the rest look like none.
+		open = [task('b1', 'One'), task('b2', 'Two')];
+		totalOver = 6000;
+		mountPage();
+		await expect.poll(() => links().length).toBe(2);
+		for (const limit of [500, 2000, 5000]) {
+			await userEvent.click(button('Show more') as HTMLButtonElement);
+			await expect.poll(() => sent<TasksListInput>('/api/tasks').at(-1)?.limit).toBe(limit);
+		}
+		await expect.poll(() => button('Show more')).toBeNull();
+		const capped = container?.querySelector('[data-tasks-capped]')?.textContent;
+		expect(capped).toBe(m.tasks_capped({ max: (5000).toLocaleString(getLocale()) }));
 	});
 
 	it('says how a task is made when there are none', async () => {

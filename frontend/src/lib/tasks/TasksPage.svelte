@@ -8,7 +8,8 @@
 
 	A tick shows at once and the row stays where it stands, struck, until the list is asked again, so a wrong click is
 	taken back in place; a refusal puts it back and says why. The list is asked again when the tab is looked at, every
-	30 s while it is visible, and *Show more* asks for more of it. The arrows, Home and End walk the rows, Space ticks the
+	30 s while it is visible, and *Show more* asks for more of it, by steps up to the 5 000 a list answers; past them
+	the page says that only the first are shown. The arrows, Home and End walk the rows, Space ticks the
 	one with the focus and Enter opens it.
 -->
 <script lang="ts">
@@ -29,14 +30,12 @@
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import { toast } from '#lib/ui/toast.svelte';
-	import { dueOf, rowText, sectioned, taskKey } from './tasks';
+	import { dueOf, LIMIT_STEPS, nextLimit, rowText, sectioned, taskKey } from './tasks';
 	import type { Section } from './tasks';
 	import { tasksView } from './tasks.svelte';
 
-	/** How many a list asks for at first, and how many more each *Show more* adds. */
-	const PAGE = 100;
-	/** The most one list answers. */
-	const LIMIT_MAX = 500;
+	/** How many a list asks for at first. */
+	const PAGE: number = LIMIT_STEPS[0];
 	/** How often the list is asked again while the tab is looked at, and the clock read again. */
 	const FRESH_MS = 30_000;
 
@@ -287,10 +286,13 @@
 			</section>
 		{/each}
 		{#if total > tasks.length}
+			{@const more = nextLimit(limit)}
 			<div class="tk-more">
 				<span class="tk-count">{m.tasks_shown({ shown: tasks.length, total })}</span>
-				{#if limit < LIMIT_MAX}
-					<button type="button" class="retry" onclick={() => (limit = Math.min(limit + PAGE, LIMIT_MAX))}>{m.tasks_more()}</button>
+				{#if more !== null}
+					<button type="button" class="retry" onclick={() => (limit = more)}>{m.tasks_more()}</button>
+				{:else}
+					<span class="tk-count" data-tasks-capped>{m.tasks_capped({ max: limit.toLocaleString(locale) })}</span>
 				{/if}
 			</div>
 		{/if}

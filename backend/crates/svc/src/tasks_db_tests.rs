@@ -166,7 +166,7 @@ async fn tasks_walk_the_wire() -> erris::Result<()> {
 }
 
 /// Each refusal by name, and none of them writes: a page that does not exist, a block that is none, a paragraph
-/// `not_found`; a locked page `page_locked`; a page in the trash `page_trashed`; a list asked for 0 or 501 tasks
+/// `not_found`; a locked page `page_locked`; a page in the trash `page_trashed`; a list asked for 0 or 5 001 tasks
 /// `limit_out_of_range`, and under a page that does not exist `not_found`.
 ///
 /// Mutation this catches: a refusal answered `internal_error` or a wrong code; the lock not read; a refused tick that
@@ -204,7 +204,7 @@ async fn tasks_refuse_by_name_and_write_nothing() -> erris::Result<()> {
     be::eq!(refused(&state, SET_DONE, token, body).await?.as_str(), "page_trashed", "a page in the trash")?;
     be::eq!(edit_count(pool, page.id).await?, 1, "and nothing written")?;
 
-    for limit in [0, 501] {
+    for limit in [0, 5_001] {
         let body = json!({"done": false, "mine": false, "limit": limit});
         be::eq!(refused(&state, LIST, token, body).await?.as_str(), "limit_out_of_range", "a limit of {limit}")?;
     }

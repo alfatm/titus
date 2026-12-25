@@ -15,6 +15,7 @@ use model::journal::{EditMeta, Journal};
 use sqlx::PgPool;
 use std::sync::Arc;
 use testkit::Database;
+use uuid::Uuid;
 use yrs::{Doc, Map, MapPrelim, ReadTxn, StateVector, TextPrelim, Transact};
 
 /// The store that keeps nothing: the page here is one small unsealed edit and the journal must never ask
@@ -632,7 +633,7 @@ async fn the_best_blocks_come_with_snippets() -> erris::Result<()> {
     let found = query::search(pool, &ask).await?;
     let hit = first_page(&found)?;
     be::eq!(hit.page.id, page, "the page is found")?;
-    let ids: Vec<&str> = hit.blocks.iter().map(|block| block.block_id.as_str()).collect();
+    let ids: Vec<&str> = hit.blocks.iter().map(|block| block.block_id.as_deref().unwrap_or_default()).collect();
     be::eq!(ids.as_slice(), ["a1", "a0", "a2"], "most words first, then page order, cut at three")?;
     let best = be::some!(hit.blocks.first(), "the block holding both words leads")?;
     let expected = vec![
@@ -674,7 +675,7 @@ async fn an_indexed_page_is_found_by_its_words() -> erris::Result<()> {
     let hit = first_page(&found)?;
     be::eq!(hit.page.id, page, "and it is the page that was edited")?;
     let block = be::some!(hit.blocks.first(), "the block that holds the words answers")?;
-    be::eq!(block.block_id.as_str(), "blk-1", "named by its id in the document")?;
+    be::eq!(block.block_id.as_deref(), Some("blk-1"), "named by its id in the document")?;
     be::sure!(!block.snippet.is_empty(), "with a snippet to show")?;
     Ok(())
 }
@@ -707,12 +708,173 @@ async fn rows_without_text_are_never_hits() -> erris::Result<()> {
     be::eq!(found.total, 1, "one page holds the word")?;
     let hit = first_page(&found)?;
     be::eq!(hit.page.id, plain, "and it is the page whose block holds it")?;
-    let ids: Vec<&str> = hit.blocks.iter().map(|block| block.block_id.as_str()).collect();
+    let ids: Vec<&str> = hit.blocks.iter().map(|block| block.block_id.as_deref().unwrap_or_default()).collect();
     be::eq!(ids.as_slice(), ["a2"], "its empty rows are none of its best blocks")?;
 
     let ask = Ask { query: "zzz", ..Ask::default() };
     let (ids, total) = search_ids(pool, &ask).await?;
     be::sure!(ids.is_empty(), "a word nothing holds answers no page")?;
     be::eq!(total, 0, "and counts none")?;
+    Ok(())
+}
+
+/// A thread on `page`, on `block` or on the page itself, resolved or open, begun at `at_ms`.
+async fn thread(
+    pool: &PgPool,
+    page: PageId,
+    block: Option<&str>,
+    resolved_by: Option<UserId>,
+    at_ms: i64,
+) -> erris::Result<Uuid> {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO comment_threads (id, page_id, block_id, created_at, resolved_at, resolved_by)
+         VALUES ($1, $2, $3, to_timestamp($4::bigint / 1000.0),
+                 CASE WHEN $5::uuid IS NULL THEN NULL ELSE now() END, $5)",
+    )
+    .bind(id)
+    .bind(page.0)
+    .bind(block)
+    .bind(at_ms)
+    .bind(resolved_by.map(|by| by.0))
+    .execute(pool)
+    .await?;
+    Ok(id)
+}
+
+/// A comment of `thread` by `author`, deleted or standing.
+async fn comment(pool: &PgPool, thread: Uuid, author: UserId, body: &str, deleted: bool) -> erris::Result<()> {
+    sqlx::query(
+        "INSERT INTO comments (id, thread_id, author, body, created_at, deleted_at)
+         VALUES ($1, $2, $3, $4, now(), CASE WHEN $5 THEN now() ELSE NULL END)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(thread)
+    .bind(author.0)
+    .bind(body)
+    .bind(deleted)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// A member named `name`, as a mention shows them.
+async fn named(pool: &PgPool, name: &str) -> erris::Result<UserId> {
+    let id = UserId::generate();
+    sqlx::query("INSERT INTO users (id, oidc_issuer, oidc_subject, name) VALUES ($1, $2, $3, $4)")
+        .bind(id.0)
+        .bind("http://issuer.test")
+        .bind(format!("subject-{id}"))
+        .bind(name)
+        .execute(pool)
+        .await?;
+    Ok(id)
+}
+
+/// A page whose block says one word and whose comments say others (D-035): the words count as found across the two; a
+/// comment on a block answers that block and its thread, one of the page's discussion its thread alone, its mention
+/// shown by the member's name; a resolved thread's comment is found, a deleted comment never, nor the id a mention
+/// holds; titles alone leave comments out.
+///
+/// Mutation this catches: comments not read by the match or by the hits; a deleted comment read; a resolved thread
+/// left out; the mention's id left in the text compared; the mention shown as its id; `thread_id` or `block_id` of a
+/// comment's hit dropped; *Titles only* reading comments.
+#[tokio::test]
+#[ignore = "database"]
+async fn comments_are_found_as_text_is() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let ann = named(pool, "Ann").await?;
+
+    let page = PageId::generate();
+    tree_page(pool, page, "Plan", None, false, author).await?;
+    mark_indexed(pool, page, None).await?;
+    block(pool, page, "b1", "a0", "alpha").await?;
+    let on_block = thread(pool, page, Some("b1"), None, 1_000).await?;
+    comment(pool, on_block, author, "beta here", false).await?;
+    comment(pool, on_block, author, "zeta gone", true).await?;
+    let discussion = thread(pool, page, None, None, 2_000).await?;
+    comment(pool, discussion, author, &format!("ask @[{ann}] about delta"), false).await?;
+    let resolved = thread(pool, page, Some("b1"), Some(author), 3_000).await?;
+    comment(pool, resolved, author, "omega settled", false).await?;
+
+    let (ids, _total) = search_ids(pool, &Ask { query: "alpha beta", ..Ask::default() }).await?;
+    be::eq!(ids.as_slice(), [page], "a word of the block and one of a comment find the page")?;
+
+    let found = query::search(pool, &Ask { query: "beta", ..Ask::default() }).await?;
+    let hit = first_page(&found)?;
+    let first = be::some!(hit.blocks.first(), "the comment answers")?;
+    be::eq!(first.block_id.as_deref(), Some("b1"), "with the block its thread stands on")?;
+    be::eq!(first.thread_id.map(|id| id.0), Some(on_block), "and its thread")?;
+    be::eq!(
+        first.snippet,
+        vec![Part { text: "beta".to_owned(), hit: true }, Part { text: " here".to_owned(), hit: false }],
+        "its words marked"
+    )?;
+
+    let found = query::search(pool, &Ask { query: "delta", ..Ask::default() }).await?;
+    let hit = first_page(&found)?;
+    let first = be::some!(hit.blocks.first(), "the discussion's comment answers")?;
+    be::eq!((first.block_id.as_deref(), first.thread_id.map(|id| id.0)), (None, Some(discussion)), "its thread alone")?;
+    let shown: String = first.snippet.iter().map(|part| part.text.as_str()).collect();
+    be::eq!(shown.as_str(), "ask @Ann about delta", "the mention shown by the member's name")?;
+
+    let (ids, _total) = search_ids(pool, &Ask { query: "omega", ..Ask::default() }).await?;
+    be::eq!(ids.as_slice(), [page], "a resolved thread's comment is found")?;
+    let (ids, _total) = search_ids(pool, &Ask { query: "zeta", ..Ask::default() }).await?;
+    be::sure!(ids.is_empty(), "a deleted comment never is")?;
+    let id_text = ann.to_string();
+    let piece = be::some!(id_text.get(..8), "the start of the member's id")?;
+    let (ids, _total) = search_ids(pool, &Ask { query: piece, ..Ask::default() }).await?;
+    be::sure!(ids.is_empty(), "nor the id a mention holds")?;
+    let (ids, _total) = search_ids(pool, &Ask { query: "beta", titles_only: true, ..Ask::default() }).await?;
+    be::sure!(ids.is_empty(), "titles alone leave comments out")?;
+    Ok(())
+}
+
+/// A word in a comment scores as one in a block: of two pages, one holding it in a block and one in a comment, the more
+/// recently edited leads. A page's hits are three at most, blocks and comments together, the blocks first among
+/// equals, then the comments in the order the page's comments list them.
+///
+/// Mutation this catches: a comment's word left out of the `+10` a word in the text adds; comments ranked before
+/// blocks, or by their block's id; comments past the three a page carries.
+#[tokio::test]
+#[ignore = "database"]
+async fn comments_score_and_rank_as_text() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let now = now_ms(pool).await?;
+
+    let in_block = PageId::generate();
+    tree_page(pool, in_block, "One", None, false, author).await?;
+    mark_indexed(pool, in_block, Some(now.saturating_sub(60_000))).await?;
+    block(pool, in_block, "b1", "a0", "kappa").await?;
+    let in_comment = PageId::generate();
+    tree_page(pool, in_comment, "Two", None, false, author).await?;
+    mark_indexed(pool, in_comment, Some(now)).await?;
+    let talk = thread(pool, in_comment, None, None, 1_000).await?;
+    comment(pool, talk, author, "kappa", false).await?;
+    let (ids, _total) = search_ids(pool, &Ask { query: "kappa", ..Ask::default() }).await?;
+    be::eq!(ids.as_slice(), [in_comment, in_block], "equal scores: the later edit first")?;
+
+    let many = PageId::generate();
+    tree_page(pool, many, "Many", None, false, author).await?;
+    mark_indexed(pool, many, None).await?;
+    block(pool, many, "z9", "a1", "lambda").await?;
+    let later = thread(pool, many, Some("a"), None, 9_000).await?;
+    comment(pool, later, author, "lambda later", false).await?;
+    let earlier = thread(pool, many, Some("z"), None, 1_000).await?;
+    comment(pool, earlier, author, "lambda earlier", false).await?;
+    comment(pool, earlier, author, "lambda reply", false).await?;
+    let found = query::search(pool, &Ask { query: "lambda", ..Ask::default() }).await?;
+    let hit = first_page(&found)?;
+    let threads: Vec<Option<Uuid>> = hit.blocks.iter().map(|one| one.thread_id.map(|id| id.0)).collect();
+    be::eq!(
+        threads,
+        vec![None, Some(earlier), Some(earlier)],
+        "the block, then the earliest thread's comments, three"
+    )?;
     Ok(())
 }
