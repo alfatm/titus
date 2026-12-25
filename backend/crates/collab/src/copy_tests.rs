@@ -176,6 +176,43 @@ fn copies_the_title_the_icon_and_the_live_blocks_with_new_ids() -> erris::Result
     Ok(())
 }
 
+/// Catches: a bookmark's own fields dropped from a copy (its address, title, description, picture, small icon) or
+/// its caption lost; a number field (an embed's `height`) not carried as it is.
+#[test]
+fn a_bookmarks_fields_survive_a_copy() -> erris::Result<()> {
+    let thumb = format!("asset:{}", "a".repeat(64));
+    let icon = format!("asset:{}", "b".repeat(64));
+    let mut bookmark = src("b", "a0", "bookmark", "A <b>caption</b>");
+    bookmark.fields = vec![
+        ("indent", Any::from(0_i64)),
+        ("src", Any::from("https://example.com/post")),
+        ("name", Any::from("A post")),
+        ("desc", Any::from("What the post says")),
+        ("thumb", Any::from(thumb.as_str())),
+        ("icon", Any::from(icon.as_str())),
+    ];
+    let mut embed = src("e", "a1", "embed", "");
+    embed.fields.push(("src", Any::from("https://example.com/map")));
+    embed.fields.push(("height", Any::from(480.0_f64)));
+    let state = source("Links", None, &[bookmark, embed]);
+    let remap = no_remap();
+    let blocks = own_ids(&state)?;
+
+    let copied = copy_update(&state, &CopySpec { title: None, remap: &remap, page: PAGE, blocks: &blocks })?;
+    let update = be::some!(copied.update, "the copy writes an update")?;
+    let copy = read_doc(&update)?;
+    let original = read_doc(&state)?;
+    be::eq!(copy.blocks.len(), 2, "both blocks are copied")?;
+    for (copied_block, held) in copy.blocks.iter().zip(original.blocks.iter()) {
+        be::eq!(&copied_block.fields, &held.fields, "every field as it stood")?;
+        be::eq!(&copied_block.html, &held.html, "the caption")?;
+    }
+    let first = be::some!(copy.blocks.first(), "the bookmark")?;
+    be::eq!(first.fields.get("thumb"), Some(&Any::from(thumb.as_str())), "its picture")?;
+    be::eq!(first.fields.get("desc"), Some(&Any::from("What the post says")), "its description")?;
+    Ok(())
+}
+
 /// Catches: the spec ignored; an empty title written over the original's.
 #[test]
 fn the_title_given_replaces_the_original_title() -> erris::Result<()> {

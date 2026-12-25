@@ -494,5 +494,13 @@ describe('the run', () => {
 		expect(text).toContain('<annotation encoding="application/x-tex">y_1</annotation>');
 		expect(text).not.toContain('data-tex');
 	});
+
+	it('an HTML file wears its page\'s font and small text', async () => {
+		// Catches: the look read and then dropped on the way to the HTML (the file in the default font).
+		const page: ReadPage = { id: 'R', title: 'Root', blocks: [], look: { font: 'serif', smallText: true } };
+		const run = deps(tree, { R: page });
+		await runExport({ ...opts('R', false, false), format: 'html' }, run);
+		expect(await run.downloads[0]![0].text()).toContain('<body data-font="serif" data-small><h1>Root</h1>');
+	});
 });
 

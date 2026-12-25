@@ -72,8 +72,8 @@ pub fn links(doc: &Doc) -> Vec<Link> {
                 });
             }
         }
-        if block.kind == "image" || block.kind == "file" {
-            let uploaded = asset_named(&block.map, &txn);
+        for field in asset_fields(&block.kind) {
+            let uploaded = asset_named(&block.map, field, &txn);
             if let Some(asset) = uploaded {
                 found.insert(Link {
                     block: block.key.clone(),
@@ -96,7 +96,7 @@ pub(crate) struct ShownBlock {
     pub(crate) kind: String,
     /// The block's map, for the fields a type shows besides its text.
     pub(crate) map: MapRef,
-    /// Every inline HTML text it shows, as stored: its `html` where its type shows it (a file's caption among them),
+    /// Every inline HTML text it shows, as stored: its `html` where its type shows it (a card's caption among them),
     /// the cells of a table's live rows × live columns.
     pub(crate) texts: Vec<String>,
 }
@@ -119,7 +119,7 @@ pub(crate) fn shown_blocks(doc: &Doc) -> Vec<ShownBlock> {
         }
         let kind = text::block_kind(&map, &txn);
         let mut texts = Vec::new();
-        let reads_html = text::TEXT_TYPES.contains(&kind.as_str()) || kind == "file";
+        let reads_html = text::TEXT_TYPES.contains(&kind.as_str()) || text::CARD_TYPES.contains(&kind.as_str());
         if reads_html {
             texts.push(html_of(&map, "html", &txn));
         }
@@ -201,9 +201,19 @@ fn page_named<T: ReadTxn>(map: &MapRef, txn: &T) -> Option<Uuid> {
     Uuid::try_parse(&held).ok()
 }
 
-/// The uploaded file a picture or a file shows: its `src` when it is `asset:` and exactly 64 lower-case hex digits.
-fn asset_named<T: ReadTxn>(map: &MapRef, txn: &T) -> Option<String> {
-    let Some(Out::Any(Any::String(src))) = map.get(txn, "src") else {
+/// The fields of a block of `kind` that name an uploaded file: the `src` of a picture, a file and the media a file
+/// is; a bookmark's picture (`thumb`) and small icon (`icon`), whose `src` is a web address.
+fn asset_fields(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "image" | "file" | "video" | "audio" | "pdf" => &["src"],
+        "bookmark" => &["thumb", "icon"],
+        _other => &[],
+    }
+}
+
+/// The uploaded file `field` of a block names: its value when it is `asset:` and exactly 64 lower-case hex digits.
+fn asset_named<T: ReadTxn>(map: &MapRef, field: &str, txn: &T) -> Option<String> {
+    let Some(Out::Any(Any::String(src))) = map.get(txn, field) else {
         return None;
     };
     let digits = src.strip_prefix(ASSET_PREFIX)?;

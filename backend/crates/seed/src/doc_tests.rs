@@ -4,8 +4,8 @@
 //! and its links answered with Titus ids — and its numbers carrying the tags the browser's own `Y.Map.set`
 //! gives them.
 
-use crate::dataset::English;
-use crate::doc::{self, BlockOut, Converted, Reading, page_update, text_to_html};
+use crate::dataset::{English, OffidiaPage};
+use crate::doc::{self, BlockOut, Converted, Reading, inline_formulas, page_look, page_update, text_to_html};
 use erris::be;
 use erris::prelude::*;
 use model::id::PageId;
@@ -71,7 +71,7 @@ fn written(
 
 /// A page written and applied to a fresh doc, with the update's bytes beside it.
 fn applied(title: &str, blocks: &[BlockOut]) -> erris::Result<(Doc, Vec<u8>)> {
-    let update = page_update(title, None, blocks)?;
+    let update = page_update(title, None, &[], blocks)?;
     let doc = Doc::new();
     let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
     let outcome = doc.transact_mut().apply_update(decoded);
@@ -273,6 +273,125 @@ fn a_breadcrumb_is_written_with_its_type_alone() -> erris::Result<()> {
     be::eq!(&out.fields, &vec![("type".to_owned(), Any::from("breadcrumb"))], "the type, and no other field")?;
     be::eq!(out.html.as_str(), "", "no text")?;
     be::sure!(out.table.is_none(), "no grid")?;
+    Ok(())
+}
+
+/// The field `key` of a block the seed wrote, if it holds one.
+fn field_of<'a>(out: &'a BlockOut, key: &str) -> Option<&'a Any> {
+    out.fields.iter().find(|(name, _value)| name == key).map(|(_name, value)| value)
+}
+
+/// offidia's six new blocks are written under Titus's names: an equation's `tex` as its escaped text; a bookmark's
+/// `url`, `title`, translated `desc` and translated `caption` as `src`, `name`, `desc` and `html`; an embed's `url`
+/// and `height`; a PDF's `height`, `name` and `size` with its offidia file left out, and its caption as its text.
+///
+/// Mutation this catches: one of the six left out of the type list (offidia's demo loses it to the skip count);
+/// `tex` not read or not escaped; `url` or `title` not renamed; the caption left out or untranslated; `desc` or
+/// `height` dropped; an offidia `asset:` source of a medium kept (a source no Titus file answers) or answered with a
+/// data URL; offidia's `thumb` copied.
+#[test]
+fn the_new_blocks_are_written_under_titus_names() -> erris::Result<()> {
+    let english = dictionary(&[("설명", Some("About it")), ("캡션", Some("A caption"))]);
+    let blocks = written(
+        json!([
+            { "id": "b-e", "type": "equation", "tex": "a<b & c" },
+            { "id": "b-b", "type": "bookmark", "url": "https://example.com/", "title": "Example", "desc": "설명",
+              "thumb": "asset:pic", "caption": "캡션" },
+            { "id": "b-m", "type": "embed", "url": "https://example.com/v", "height": 360, "caption": "" },
+            { "id": "b-p", "type": "pdf", "src": "asset:file-pdf", "name": "brief.pdf", "height": 420, "size": 945,
+              "caption": "캡션" },
+            { "id": "b-v", "type": "video", "src": "asset:video-demo", "name": "demo.webm" },
+            { "id": "b-a", "type": "audio", "src": "https://example.com/a.ogg" },
+        ]),
+        &english,
+        &lettered(&[("file-pdf", "data:application/pdf;base64,AA==")]),
+        &BTreeMap::new(),
+    )?;
+    be::eq!(blocks.len(), 6, "all six are written")?;
+    let [equation, bookmark, embed, pdf, video, audio] = blocks.as_slice() else {
+        return Err(erris::report!("six blocks"));
+    };
+    be::eq!(equation.html.as_str(), "a&lt;b &amp; c", "the TeX as escaped text")?;
+    be::eq!(field_of(bookmark, "src"), Some(&Any::from("https://example.com/")), "the address")?;
+    be::eq!(field_of(bookmark, "name"), Some(&Any::from("Example")), "the title")?;
+    be::eq!(field_of(bookmark, "desc"), Some(&Any::from("About it")), "the description, translated")?;
+    be::eq!(field_of(bookmark, "thumb"), None, "offidia's picture is none of Titus's")?;
+    be::eq!(bookmark.html.as_str(), "A caption", "the caption, translated")?;
+    be::eq!(field_of(embed, "src"), Some(&Any::from("https://example.com/v")), "the embed's address")?;
+    be::eq!(field_of(embed, "height"), Some(&Any::from(360_i64)), "the embed's height")?;
+    be::eq!(field_of(pdf, "src"), None, "offidia's own file is left out")?;
+    be::eq!(field_of(pdf, "height"), Some(&Any::from(420_i64)), "the PDF's height")?;
+    be::eq!(field_of(pdf, "name"), Some(&Any::from("brief.pdf")), "the PDF's name")?;
+    be::eq!(pdf.html.as_str(), "A caption", "the PDF's caption")?;
+    be::eq!(field_of(video, "src"), None, "the video's offidia file left out")?;
+    be::eq!(field_of(audio, "src"), Some(&Any::from("https://example.com/a.ogg")), "a web address stands")?;
+    Ok(())
+}
+
+/// offidia's inline formula, `<span data-tex="X">drawn</span>`, is written as Titus stores one: the TeX the span's
+/// text, escaped as text, the attribute empty, what offidia drew gone; the text around it and a span of another kind
+/// stand as they were.
+///
+/// Mutation this catches: the TeX kept in the attribute (Titus's sanitizer would read a non-empty one as text, losing
+/// the formula's shape); the attribute's references left undecoded (`&amp;` written as `&amp;amp;`); the TeX not
+/// escaped (a `<` opens a tag); the drawn text kept beside the TeX; an ordinary span rewritten.
+#[test]
+fn an_inline_formula_is_written_as_titus_stores_one() -> erris::Result<()> {
+    let html = r#"x <span data-tex="a&lt;b &amp; c">drawn</span> y <span data-color="red">r</span>"#;
+    be::eq!(
+        inline_formulas(html).as_str(),
+        r#"x <span data-tex="">a&lt;b &amp; c</span> y <span data-color="red">r</span>"#,
+        "the formula rewritten, the rest as it was"
+    )?;
+    let blocks = written(
+        json!([{ "id": "b-x", "type": "p", "html": "E: <span data-tex=\"E=mc^2\">E=mc^2</span>." }]),
+        &no_dictionary(),
+        &HashMap::new(),
+        &BTreeMap::new(),
+    )?;
+    let out = be::some!(blocks.first(), "the paragraph")?;
+    be::eq!(out.html.as_str(), r#"E: <span data-tex="">E=mc^2</span>."#, "a block's text carries it so")?;
+    Ok(())
+}
+
+/// A page's look goes through: `font` when serif or mono, `smallText` and `fullWidth` when set, a `preset:` cover
+/// with its place; an `asset:` cover goes with its place, `locked` and an unknown font stay behind; the fields land
+/// in the document's root map `page`.
+///
+/// Mutation this catches: `locked` carried (a demo page that will not take a key); a picture cover kept (a file of
+/// offidia's no Titus asset answers); `coverPos` kept without its cover; an unknown font kept; a flag set to `false`
+/// written; the look written outside `page`.
+#[test]
+fn a_pages_look_goes_through_and_its_lock_does_not() -> erris::Result<()> {
+    let page: OffidiaPage = serde_json::from_value(json!({
+        "id": "p", "font": "serif", "smallText": true, "fullWidth": false, "cover": "preset:peach", "coverPos": 30,
+        "locked": true
+    }))?;
+    let look = page_look(&page);
+    let wanted = vec![
+        ("font".to_owned(), Any::from("serif")),
+        ("smallText".to_owned(), Any::from(true)),
+        ("cover".to_owned(), Any::from("preset:peach")),
+        ("coverPos".to_owned(), Any::from(30_i64)),
+    ];
+    be::eq!(&look, &wanted, "the look, the lock left behind")?;
+    let pictured: OffidiaPage = serde_json::from_value(json!({
+        "id": "p", "font": "comic", "fullWidth": true, "cover": "asset:cover-grid", "coverPos": 30
+    }))?;
+    be::eq!(&page_look(&pictured), &vec![("fullWidth".to_owned(), Any::from(true))], "a picture cover left out")?;
+
+    let update = page_update("T", None, &look, &[])?;
+    let doc = Doc::new();
+    let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
+    be::ok!(doc.transact_mut().apply_update(decoded), "the update applies to a fresh doc")?;
+    let txn = doc.transact();
+    let root = be::some!(txn.get_map("page"), "the look stands in `page`")?;
+    let font = match root.get(&txn, "font") {
+        Some(Out::Any(Any::String(font))) => Some(font.to_string()),
+        _other => None,
+    };
+    be::eq!(font.as_deref(), Some("serif"), "the font")?;
+    be::sure!(root.get(&txn, "locked").is_none(), "no lock")?;
     Ok(())
 }
 
@@ -599,7 +718,7 @@ fn the_update_holds_the_title_and_one_map_per_block_in_the_order_of_its_keys() -
 /// holding nothing, and a page cannot tell "no mark" from "no document".
 #[test]
 fn the_icon_goes_into_the_page_root() -> erris::Result<()> {
-    let update = page_update("T", Some("🌿"), &[])?;
+    let update = page_update("T", Some("🌿"), &[], &[])?;
     let doc = Doc::new();
     let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
     be::ok!(doc.transact_mut().apply_update(decoded), "the update applies to a fresh doc")?;
@@ -612,7 +731,7 @@ fn the_icon_goes_into_the_page_root() -> erris::Result<()> {
     be::eq!(icon.as_deref(), Some("🌿"), "and its `icon` is the mark")?;
     drop(txn);
 
-    let update = page_update("T", None, &[])?;
+    let update = page_update("T", None, &[], &[])?;
     let plain = Doc::new();
     let decoded = be::ok!(Update::decode_v1(&update), "the bytes decode as a v1 update")?;
     be::ok!(plain.transact_mut().apply_update(decoded), "the update applies to a fresh doc")?;

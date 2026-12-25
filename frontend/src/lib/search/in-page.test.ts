@@ -39,6 +39,23 @@ describe('blockText', () => {
 		expect(inPageHits([file('report.pdf', 'Q3 numbers')], 'pdf numbers').map((one) => one.blockId)).toEqual(['f']);
 	});
 
+	it('reads the new blocks as the server\'s index does: an equation its TeX, the media as a file, a bookmark and an embed their fields', () => {
+		// Mutation caught: an equation's text missed (it is plain, under `text`); a medium's name skipped; a
+		// bookmark's description or address skipped or read in another order; an embed's address skipped; an empty
+		// part joined with an extra space — each a page hit the server's search finds and this one misses, or the
+		// other way round.
+		const view = (type: BlockView['type'], over: Partial<BlockView>): BlockView => ({ id: type, type, pos: '', indent: 0, ...over });
+		expect(blockText(view('equation', { text: 'e^{i\\pi} + 1 = 0' }))).toBe('e^{i\\pi} + 1 = 0');
+		for (const type of ['video', 'audio', 'pdf'] as const) {
+			expect(blockText(view(type, { name: `${type}.bin`, html: '<i>seen</i>' }))).toBe(`${type}.bin seen`);
+		}
+		expect(blockText(view('bookmark', { name: 'Example', desc: '', src: 'https://example.com/', html: 'mine' }))).toBe(
+			'Example https://example.com/ mine'
+		);
+		expect(blockText(view('bookmark', { name: 'X', desc: 'About', src: 'https://x.org/' }))).toBe('X About https://x.org/');
+		expect(blockText(view('embed', { src: 'https://example.com/map', html: 'a map' }))).toBe('https://example.com/map a map');
+	});
+
 	it('a table of contents is not searched', () => {
 		// Mutation caught: the hidden text a paragraph turned into a toc keeps searched, a hit on nothing shown.
 		const toc: BlockView = { id: 't', type: 'toc', pos: '', indent: 0, html: 'hidden words' };

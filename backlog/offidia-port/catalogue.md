@@ -180,7 +180,7 @@ sections 1.1 to 1.11 unless noted.
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
 | TeX to MathML converter | tex-mathml.js (whole, 213) | No-library converter: scripts, `\frac \binom \sqrt[n]`, Greek, operators, relations, arrows, big operators with limits, `\left…\right`, accents, `\text \mathrm \mathbf \mathbb \mathcal`, matrix/pmatrix/bmatrix/vmatrix/cases/aligned/array; unknown commands shown in red. | none | present: Temml converts in its place (D-040) | yes |
-| Block equation | block-equation.js:100-136 | `{type:'equation', tex}` with a TeX edit popover. | none | missing [later] | yes |
+| Block equation | block-equation.js:100-136 | `{type:'equation', tex}` with a TeX edit popover. | none | partial: the type is stored, copied, moved, searched and seeded, its TeX the block's plain text; not drawn yet [later] | yes |
 | Inline equation | block-equation.js:1-99 | `<span data-tex>` inside text; `$$…$$` while typing, Ctrl+Shift+E turns the selection into TeX; click to edit. | none | present (D-040) | yes |
 
 ## 5. Media (`block-media.js`, `block-image*.js`, `drop-files.js`, 1 189 lines)
@@ -191,9 +191,9 @@ sections 1.1 to 1.11 unless noted.
 | Image block: bring a remote image in | block-image.js:54-119 | Fetches a pasted remote image (e.g. from Notion) into the file when the site allows CORS; warns on expiring signed URLs. | yes: a server-side fetch avoids CORS (guard against SSRF) | missing [v1-adjacent] | yes |
 | Image tools | block-image-tools.js (whole, 179) | Resize by dragging (width), align left/center/right, caption, replace, original size, download, full-screen lightbox with zoom. | none | missing [v1] | yes |
 | File block | block-media.js:421-470 | File card with name and size; open, download; embedded, external URL, or a file next to the HTML file. | uploads | partial: `file` block type in the schema, placeholder [v1] | yes (the "file next to the HTML file" kind is n/a) |
-| Video, audio, PDF blocks | block-media.js:1-215, 439-470 | Players for embedded or linked media; PDF viewer with adjustable height; large-file prompt (embed vs link). | uploads | missing [unlisted] | yes |
-| Web bookmark | block-media.js:346-369, 482-560 | Card with title, description and thumbnail fetched from the page (works only where the site allows CORS), editable by hand, refetch. | yes: server-side unfurl of the URL (SSRF guard) | missing [unlisted] | yes |
-| Embed | block-media.js:217-300, 400-420 | Sandboxed iframe; YouTube (nocookie), Vimeo, Figma, Google Maps, Google Docs/Drive, CodePen URLs turned into embed URLs; `<iframe>` code accepted; resizable height; offline notice. | none | missing [later] | yes |
+| Video, audio, PDF blocks | block-media.js:1-215, 439-470 | Players for embedded or linked media; PDF viewer with adjustable height; large-file prompt (embed vs link). | uploads; sound and video served in byte ranges (D-025) | partial: the types are stored, copied, moved, searched and seeded, their files linked and served so that a player seeks; not drawn yet [unlisted] | yes |
+| Web bookmark | block-media.js:346-369, 482-560 | Card with title, description and thumbnail fetched from the page (works only where the site allows CORS), editable by hand, refetch. | yes: server-side unfurl of the URL (SSRF guard) | partial: the type and its fields (address, title, description, picture, icon) are stored, copied, moved, searched and seeded; not drawn yet [unlisted] | yes |
+| Embed | block-media.js:217-300, 400-420 | Sandboxed iframe; YouTube (nocookie), Vimeo, Figma, Google Maps, Google Docs/Drive, CodePen URLs turned into embed URLs; `<iframe>` code accepted; resizable height; offline notice. | none | partial: the type, its address and height are stored, copied, moved, searched and seeded; not drawn yet [later] | yes |
 | Turn into embed / bookmark / link | block-media.js (menus) | Switch a URL between bookmark, embed and plain link. | none | missing [later] | yes |
 | Drop files on the window | drop-files.js (whole, 50) | Dropping images/files adds them to the page; dropping a folder or note files starts an import; dropping the HTML file itself connects it. | uploads | missing [v1 for images/files] | partly: the "connect this HTML file" drop is n/a |
 
@@ -281,9 +281,9 @@ sections 1.1 to 1.11 unless noted.
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
 | Cover | view-page-look.js:154-340 | Gallery of colours and gradients, upload (scaled, embedded), link; random cover; reposition by dragging (`coverPos`); remove; fold/unfold animation. | uploads | missing [unlisted] | yes |
-| Page font | view-page-look.js:7, 392-405 | Default, serif or mono per page. | none | missing [unlisted] | yes |
-| Small text, full width | view-page-look.js:392-405 | Per-page toggles. | none | missing [unlisted] | yes |
-| Page lock | view-page-look.js:28-48 | "Prevent accidental edits"; locked pages refuse typing, buttons and drops until unlocked. | none (a page field) | missing [unlisted] | yes (a soft guard; anyone may unlock, D-002) |
+| Page font | view-page-look.js:7, 392-405 | Default, serif or mono per page. | none | done (D-039) | yes |
+| Small text, full width | view-page-look.js:392-405 | Per-page toggles. | none | done (D-039) | yes |
+| Page lock | view-page-look.js:28-48 | "Prevent accidental edits"; locked pages refuse typing, buttons and drops until unlocked. | none (a page field) | done: a soft guard, anyone may unlock (D-039) | yes |
 | Customize page | view-page-look.js:406-420 | Backlinks collapsed/expanded/hidden; top-of-page comments shown/hidden. | none | missing | yes once backlinks/comments exist |
 | Page statistics | view-page-look.js:434-481 | Words, blocks, characters (with/without spaces, CJK-aware), rows/views/properties for databases, reading time, selection stats, created time and by, last edited by. | yes for authors/times (Postgres, journal) | missing [unlisted] | yes |
 | Viewer zoom | view-page-look.js:342-391 | Per-browser page zoom 25-150 %. | none | missing [unlisted] | yes |

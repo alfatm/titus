@@ -5,7 +5,8 @@
 	the open one, and the closing rules are offidia's: an outside press still reaches what it hit, a
 	scroll or a resize anywhere outside closes it, and the window losing focus does not. The store
 	outlives the host, so this host acts only on opens and closes counted after it mounted. A keyboard
-	menu is drawn with the host's own rows and highlight, and focus stays where it was.
+	menu is drawn with the host's own rows and highlight, and focus stays where it was. Consecutive tile rows stand
+	side by side, each an ordinary row for keys; a checked row's ✓ is said to a screen reader as a word.
 -->
 <script lang="ts">
 	import { Check } from '@lucide/svelte';
@@ -15,8 +16,8 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import IconMark from './IconMark.svelte';
 	import { drawableIcon } from './page-icon';
-	import { isApplePlatform, menuBlocks, sdkAnchor, shortcutLabel } from './menu';
-	import type { MenuItemData } from './menu';
+	import { isApplePlatform, menuBlocks, sdkAnchor, shortcutLabel, tileRuns } from './menu';
+	import type { MenuItemData, MenuRow } from './menu';
 	import {
 		closeMenu,
 		forgetPress,
@@ -196,40 +197,14 @@
 					{#if block.heading !== null}
 						<MenuGroupLabel class="sec" style="--mo-i: {Math.min(block.order, 11)}">{block.heading}</MenuGroupLabel>
 					{/if}
-					{#each block.rows as row}
-						{@const item = row.item}
-						{#if menuState.keyboard}
-							<!-- The keyboard mode's own row: focus never leaves the editor, so the store's
-							     `active` is the highlight, and the content's `keepCaret` keeps the press off
-							     the caret. `tabindex="-1"` satisfies the a11y rule for an interactive role. The
-							     keys are the editor's — `menuKeydown` takes them where the caret is — so the row
-							     has no handler of its own. -->
-							<!-- svelte-ignore a11y_click_events_have_key_events -->
-							<div
-								class="item"
-								role="menuitem"
-								tabindex="-1"
-								aria-disabled={item.disabled === true ? 'true' : undefined}
-								data-highlighted={row.index === menuState.active ? '' : undefined}
-								data-destructive={item.danger === true ? '' : undefined}
-								data-disabled={item.disabled === true ? '' : undefined}
-								style="--mo-i: {Math.min(row.order, 11)}"
-								onmousemove={() => setActive(row.index)}
-								onclick={() => pickRow(row.index)}
-							>
-								{@render rowBody(item)}
+					{#each tileRuns(block.rows) as run}
+						{#if Array.isArray(run)}
+							<!-- Consecutive tile rows side by side; each stays an ordinary row for keys and screen readers. -->
+							<div class="tiles" role="none">
+								{#each run as row}{@render menuRow(row)}{/each}
 							</div>
 						{:else}
-							<MenuItem
-								class="item"
-								label={item.label}
-								destructive={item.danger}
-								disabled={item.disabled}
-								style="--mo-i: {Math.min(row.order, 11)}"
-								onSelect={() => choose(item)}
-							>
-								{@render rowBody(item)}
-							</MenuItem>
+							{@render menuRow(run)}
 						{/if}
 					{/each}
 				</MenuGroup>
@@ -242,25 +217,111 @@
 	</MenuContent>
 </Menu>
 
-{#snippet rowBody(item: MenuItemData)}
-	{@const icon = item.icon}
-	{#if typeof icon === 'string'}
-		<!-- The style rides an inner span, so a colour swatch's ground hugs the mark instead of the whole icon box. -->
-		<!-- A page icon goes through IconMark; anything else is the menu's own text mark (a swatch's `A`, `¶`). -->
-		<span class="ic" aria-hidden="true"><span style={item.iconStyle}
-			>{#if drawableIcon(icon) !== null}<IconMark value={icon} size={18} />{:else}{icon}{/if}</span></span>
-	{:else if icon !== undefined}
-		{@const Icon = icon}
-		<span class="ic" aria-hidden="true"><Icon size={18} /></span>
-	{/if}
-	<span class="lb">
-		{item.label}
-		{#if item.hint !== undefined}
-			{@const shownHint = shortcutLabel(item.hint, isApplePlatform())}
-			<small title={shownHint}>{shownHint}</small>
-		{/if}
-	</span>
-	{#if item.checked}
-		<span class="mk" aria-hidden="true"><Check size={16} /></span>
+{#snippet menuRow(row: MenuRow)}
+	{@const item = row.item}
+	{#if menuState.keyboard}
+		<!-- The keyboard mode's own row: focus never leaves the editor, so the store's
+		     `active` is the highlight, and the content's `keepCaret` keeps the press off
+		     the caret. `tabindex="-1"` satisfies the a11y rule for an interactive role. The
+		     keys are the editor's — `menuKeydown` takes them where the caret is — so the row
+		     has no handler of its own. -->
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<div
+			class="item"
+			role="menuitem"
+			tabindex="-1"
+			aria-disabled={item.disabled === true ? 'true' : undefined}
+			data-highlighted={row.index === menuState.active ? '' : undefined}
+			data-destructive={item.danger === true ? '' : undefined}
+			data-disabled={item.disabled === true ? '' : undefined}
+			data-checked={item.checked === true ? '' : undefined}
+			style="--mo-i: {Math.min(row.order, 11)}"
+			onmousemove={() => setActive(row.index)}
+			onclick={() => pickRow(row.index)}
+		>
+			{@render rowBody(item)}
+		</div>
+	{:else}
+		<MenuItem
+			class="item"
+			label={item.label}
+			destructive={item.danger}
+			disabled={item.disabled}
+			data-checked={item.checked === true ? '' : undefined}
+			style="--mo-i: {Math.min(row.order, 11)}"
+			onSelect={() => choose(item)}
+		>
+			{@render rowBody(item)}
+		</MenuItem>
 	{/if}
 {/snippet}
+
+{#snippet rowBody(item: MenuItemData)}
+	{@const icon = item.icon}
+	{#if item.tile !== undefined}
+		<!-- A tile: `Ag` in its own face over the name (offidia's `.pl-fonts`); the name is what a reader hears. -->
+		<span class="tile-ag" aria-hidden="true" style={item.tile.style}>Ag</span>
+		<span class="lb">{item.label}</span>
+	{:else}
+		{#if typeof icon === 'string'}
+			<!-- The style rides an inner span, so a colour swatch's ground hugs the mark instead of the whole icon box. -->
+			<!-- A page icon goes through IconMark; anything else is the menu's own text mark (a swatch's `A`, `¶`). -->
+			<span class="ic" aria-hidden="true"><span style={item.iconStyle}
+				>{#if drawableIcon(icon) !== null}<IconMark value={icon} size={18} />{:else}{icon}{/if}</span></span>
+		{:else if icon !== undefined}
+			{@const Icon = icon}
+			<span class="ic" aria-hidden="true"><Icon size={18} /></span>
+		{/if}
+		<span class="lb">
+			{item.label}
+			{#if item.hint !== undefined}
+				{@const shownHint = shortcutLabel(item.hint, isApplePlatform())}
+				<small title={shownHint}>{shownHint}</small>
+			{/if}
+		</span>
+		{#if item.checked}
+			<span class="mk" aria-hidden="true"><Check size={16} /></span>
+		{/if}
+	{/if}
+	<!-- The ✓ is drawn for the eye only: a screen reader hears the word. -->
+	{#if item.checked}<span class="sr-only">{m.menu_checked()}</span>{/if}
+{/snippet}
+
+<style>
+	/* offidia's `.pl-fonts` (page-look.css): the tiles share a row, `Ag` large over a small muted name, the chosen one
+	   in the accent colour. The content is another component's, so the rules reach it globally. */
+	:global(.menu .tiles) {
+		display: flex;
+		gap: 4px;
+		padding: 4px 10px 6px;
+	}
+
+	:global(.menu .tiles .item) {
+		flex: 1;
+		flex-direction: column;
+		justify-content: center;
+		gap: 2px;
+		block-size: auto;
+		margin: 0;
+		padding: 6px 2px;
+		font-size: 12px;
+		color: var(--muted);
+	}
+
+	:global(.menu .tiles .item .lb) {
+		flex: none;
+		text-align: center;
+	}
+
+	:global(.menu .tiles .tile-ag) {
+		font-size: 24px;
+		font-weight: 500;
+		line-height: 1.2;
+		color: var(--fg);
+	}
+
+	:global(.menu .tiles .item[data-checked]),
+	:global(.menu .tiles .item[data-checked] .tile-ag) {
+		color: var(--accent);
+	}
+</style>

@@ -102,7 +102,10 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     be::eq!(outcome.subpages, 0, "every sub-page block named a page that was written")?;
     be::eq!(outcome.icons, 1, "one page is marked with an `asset:` picture")?;
     let skipped: usize = outcome.blocks.values().sum();
-    be::eq!(skipped, 26, "blocks of types Titus has none for")?;
+    be::eq!(skipped, 19, "blocks of types Titus has none for")?;
+    for kind in ["equation", "video", "audio", "pdf", "bookmark", "embed"] {
+        be::eq!(outcome.blocks.get(kind), None, "{kind} blocks are written now")?;
+    }
     be::eq!(outcome.blocks.get("table"), None, "tables are written now")?;
     be::eq!(outcome.blocks.get("toc"), None, "tables of contents are written now")?;
     be::eq!(outcome.blocks.get("breadcrumb"), None, "the breadcrumb is written now")?;

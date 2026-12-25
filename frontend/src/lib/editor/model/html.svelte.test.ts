@@ -118,6 +118,17 @@ describe('what an exported block says beside its text, as HTML', () => {
 		expect(blocksToHtml([{ ...picture, html: '<br>' }], 'Untitled', () => null, links)).toBe(img);
 	});
 
+	it('an equation writes its TeX, and the media and the web\'s cards are written as a file is, caption and all', () => {
+		// Catches: an equation written as an empty paragraph (its text is under `text`, not `html`) or unescaped; a
+		// video, an audio, a PDF, a bookmark or an embed falling to a paragraph that loses its address.
+		const equation: BlockView = { id: 'eq', type: 'equation', pos: 'a', indent: 0, text: 'a<b' };
+		expect(blocksToHtml([equation], 'Untitled', () => null, links)).toBe('<p>a&lt;b</p>');
+		for (const type of ['video', 'audio', 'pdf', 'bookmark', 'embed'] as const) {
+			const card: BlockView = { id: type, type, pos: 'a', indent: 0, src: 'https://x.y/f', name: 'f', html: 'c' };
+			expect(blocksToHtml([card], 'Untitled', () => null, links)).toBe('<a href="https://x.y/f">f</a><p>c</p>');
+		}
+	});
+
 	it('a to-do keeps its box and a callout its icon, in an export alone', () => {
 		// Catches: a done task exported as an undone one; the icon dropped; either written on the clipboard.
 		const blocks: BlockView[] = [
@@ -239,6 +250,22 @@ describe('the page as HTML', () => {
 			true
 		);
 		expect(doc.endsWith('<h1>T</h1></body></html>')).toBe(true);
+	});
+
+	it('wears the page\'s font and small text on its body, and the style draws them, the title kept at its size', () => {
+		// Catches: the look not written (the file in the default font whatever the page wears), the width or the lock
+		// written as if they were the reader's, or the style missing a rule.
+		const doc = pageToHtml('T', [], 'Untitled', () => null, 'en', undefined, [], {
+			font: 'serif',
+			smallText: true,
+			fullWidth: true,
+			locked: true
+		});
+		expect(doc).toContain('<body data-font="serif" data-small><h1>T</h1>');
+		expect(pageToHtml('T', [], 'Untitled', () => null, 'en')).toContain('<body><h1>T</h1>');
+		expect(EXPORT_STYLE).toContain('[data-font=serif]{font-family:Lyon-Text, Georgia');
+		expect(EXPORT_STYLE).toContain('[data-font=mono]{font-family:ui-monospace');
+		expect(EXPORT_STYLE).toContain('[data-small]{font-size:14px}[data-small]>h1:first-child{font-size:32px}');
 	});
 
 	it('the page\'s style is the shared one', () => {

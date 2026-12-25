@@ -312,6 +312,27 @@ describe('the block clipboard', () => {
 		expect(readBlocks(ok)).toEqual([{ type: 'p', indent: 0, html: 'x' }]);
 	});
 
+	it('own blocks keep a bookmark\'s description, picture and height, and a pasted equation keeps its TeX plain', async () => {
+		// Mutation caught: `dataBlock` or `newBlockOf` dropping `desc`, `thumb` or `height` (a copied bookmark comes back
+		// without its card); an equation's stored text pasted as `html` (the model would sanitise its TeX as rich text,
+		// eating `<`).
+		const thumb = `asset:${'a'.repeat(64)}`;
+		const bookmark = { type: 'bookmark', indent: 0, html: '', src: 'https://example.com/', desc: 'About', thumb, height: 300 };
+		expect(readBlocks(ownDt([bookmark]))).toEqual([bookmark]);
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'keep', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 4);
+		fire(ed.txt(a), 'paste', ownDt([{ type: 'equation', indent: 0, html: 'a&lt;b<br>c' }, bookmark]));
+		await tick();
+		const [, equation, card] = ed.model.blocks();
+		expect(equation).toMatchObject({ type: 'equation', text: 'a<b\nc' });
+		expect(card).toMatchObject({ type: 'bookmark', desc: 'About', thumb, height: 300 });
+	});
+
 	it('a pasted block’s html carrying a script and an onclick is stored sanitised', async () => {
 		// Mutation caught: the insert writing the stored string past the model's sanitiser (the script
 		// and the handler survive into the page).

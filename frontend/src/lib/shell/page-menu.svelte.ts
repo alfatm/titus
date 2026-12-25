@@ -4,6 +4,7 @@
  * entries are built at each click, so they read the page as it is then.
  */
 import type { MenuEntry } from '#lib/ui/menu';
+import { fillMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 
 /** One standing offer: its builder and its rank in the menu (lower first). */
 interface Offer {
@@ -42,4 +43,17 @@ export const pageMenu: PageMenu = new PageMenu();
  */
 export function offerPageMenu(entries: () => MenuEntry[], rank: number): () => void {
 	return pageMenu.offer({ entries, rank });
+}
+
+/**
+ * Stand the ⋯ menu again where it was last opened, its entries built afresh (offidia's `openMoreMenu(anchor)` after a
+ * look row): a row that changes the page shows its new tick in place. Shown at once, without the opening stagger.
+ */
+export function reopenPageMenu(): void {
+	const anchor = menuState.anchor;
+	const entries = pageMenu.entries;
+	if (anchor === null || entries === null) return;
+	const built = entries();
+	openMenu(anchor, built);
+	fillMenu(built);
 }

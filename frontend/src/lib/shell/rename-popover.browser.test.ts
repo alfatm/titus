@@ -113,6 +113,8 @@ const headerBodies = (): Array<Record<string, unknown>> =>
 async function pressOutside(): Promise<void> {
 	const outside = document.createElement('div');
 	outside.style.cssText = 'position: fixed; left: 100px; top: 400px; width: 40px; height: 40px';
+	// Named: a click finds an unnamed element by its place among the body's children, which a menu still closing moves.
+	outside.id = 'outside-press';
 	document.body.append(outside);
 	await userEvent.click(outside);
 	outside.remove();

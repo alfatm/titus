@@ -25,7 +25,7 @@ pub struct Asset {
     pub id: String,
     /// The size in bytes.
     pub size: f64,
-    /// What the server serves the bytes as: a picture type it recognised in them, else `application/octet-stream`.
+    /// What the server serves the bytes as: a picture, sound or video type it recognised in them (PNG, JPEG, GIF, WebP, AVIF, BMP, a claimed SVG; MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC), else `application/octet-stream`. Only a picture shows in a tab; every other type downloads there, and a player reads it in byte ranges.
     pub media_type: String,
 }
 
@@ -511,7 +511,7 @@ pub struct PageBacklinksInput {
 /// One block as the editor stores it.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageBlockInput {
-    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, image, file or page.
+    /// The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page.
     #[serde(rename = "type")]
     pub r#type: String,
     /// The depth, 0 to 8.
@@ -545,6 +545,15 @@ pub struct PageBlockInput {
     pub size: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<f64>,
+    /// The height in px a PDF or an embed is shown at: a whole number, 120 to 2000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<f64>,
+    /// A bookmark's description of the page it names: at most 2000 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desc: Option<String>,
+    /// A bookmark's picture of the page it names: `asset:` and the asset's 64 hex digits, nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<String>,
     /// A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type.
     #[validate(nested)]
     #[serde(default, skip_serializing_if = "Option::is_none")]

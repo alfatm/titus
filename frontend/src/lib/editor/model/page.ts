@@ -1,5 +1,6 @@
 // The page model: one page is one `Y.Doc`. `doc.getText('title')` is the title; `doc.getMap('blocks')` maps a
-// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021).
+// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021) and its look
+// and lock (D-039).
 // Blocks are flat with an `indent`, as in offidia (no children arrays); a block's subtree is the
 // following blocks with a larger indent. The page order is ascending `(pos, id)`, where
 // `pos` is a fractional-indexing key — a move rewrites `pos` only, so text typed concurrently in a moved block
@@ -18,8 +19,8 @@
 // applied as one delete plus one insert (text-diff.ts), so concurrent typing merges by character. `insert` and
 // `setText` run rich HTML through the sanitiser; every mutation runs in a transaction whose origin is the
 // exported `LOCAL` symbol, and updates from the server carry any other origin. A finished upload filling
-// the block it was inserted for is the one exception: it writes with the exported `UPLOADED` origin, which
-// no undo tracks — the insert was the step.
+// the block it was inserted for is one exception: it writes with the exported `UPLOADED` origin, which
+// no undo tracks — the insert was the step. Locking and unlocking the page is another: the `LOCK` origin, no step.
 //
 // Stored strings are not trusted by renders: `blocks()` hands back what is stored, and the editor sanitises
 // before inserting anything into the DOM — the HTML, and the plain fields a peer can set too (`src`, `page`,
@@ -27,7 +28,8 @@
 // this module does check is the shape: an entry that is not a block map is skipped, a marked block is absent,
 // an unknown type reads as a paragraph (offidia's `isRich`), a colour outside the names reads as none, a
 // `lang` outside a short word of `[\w#+.-]` reads as none, a `size` or `width` that is not a finite positive
-// number reads as none, an indent outside 0..8 is clamped, and a position that is not a valid key is re-keyed
+// number reads as none, a `height` is clamped to whole pixels in its range, a `thumb` that is no uploaded file's
+// address reads as none, an indent outside 0..8 is clamped, and a position that is not a valid key is re-keyed
 // before anything is placed next to it. This module and its siblings (except sanitize.ts) touch no DOM, so the
 // model runs under plain node and under jsdom alike.
 // A table block keeps its rows and columns in maps keyed by their own ids under the block, ordered and deleted
@@ -44,8 +46,18 @@ import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
 import { copyTable, readTable, TableEdit, tableData, tableFits, writeTable } from './table';
 import { drawableIcon } from '#lib/ui/page-icon';
-import { mediaUrl } from '../media/src';
-import { BLOCK_TYPES, CAPTIONED, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
+import { assetIdOf, mediaUrl } from '../media/src';
+import {
+	BLOCK_DESC_MAX,
+	BLOCK_MAX_HEIGHT,
+	BLOCK_MIN_HEIGHT,
+	BLOCK_TYPES,
+	CAPTIONED,
+	MAX_INDENT,
+	PLAIN_TYPES,
+	TEXT_TYPES,
+	validColor
+} from './schema';
 import type { BlockType, BlockView, NewBlock, TableData } from './schema';
 
 const DEFAULT_TABLE: TableData = { cols: [{}, {}], rows: [{ cells: [] }, { cells: [] }, { cells: [] }] };
@@ -62,6 +74,21 @@ export const UPLOADED: unique symbol = Symbol('titus.uploaded');
  * by no undo manager as a step (as `UPLOADED`): no Ctrl+Z ever takes a cell away, only the characters typed into it,
  * and a re-added copy goes with the typing step of the characters it replaces (`onReadded`). */
 export const CROSSING: unique symbol = Symbol('titus.crossing');
+
+/** The origin of locking and unlocking a page (D-039): sent to the server like every change made here, but tracked by
+ * no undo manager — Ctrl+Z never locks or unlocks. */
+export const LOCK: unique symbol = Symbol('titus.lock');
+
+/** How the page is drawn, for everybody (D-039). Absent fields mean the default. */
+export interface PageLook {
+	font?: 'serif' | 'mono';
+	smallText?: true;
+	fullWidth?: true;
+	locked?: true;
+}
+
+/** The page-wide fields of the look and the lock, under offidia's names. */
+const LOOK_KEYS = ['font', 'smallText', 'fullWidth', 'locked'] as const;
 
 /** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-021). */
 export const ICON_MAX_BYTES = 64;
@@ -116,7 +143,10 @@ const CONVERTED_FIELDS: readonly string[] = [
 	'align',
 	'page',
 	'wrap',
-	'toggle'
+	'toggle',
+	'height',
+	'desc',
+	'thumb'
 ];
 
 const isHeading = (t: string): boolean => t === 'h1' || t === 'h2' || t === 'h3';
@@ -144,6 +174,9 @@ const COPY_KEYS: readonly string[] = [
 	'page',
 	'hrow',
 	'hcol',
+	'height',
+	'desc',
+	'thumb',
 	'html'
 ];
 
@@ -160,6 +193,13 @@ function numField(m: YBlock, key: string): number | undefined {
 
 function trueField(m: YBlock, key: string): boolean | undefined {
 	return m.get(key) === true ? true : undefined;
+}
+
+/** A peer's height in whole pixels, clamped to its range; one that is no finite number reads as none. */
+function heightField(m: YBlock): number | undefined {
+	const v = m.get('height');
+	if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+	return Math.max(BLOCK_MIN_HEIGHT, Math.min(BLOCK_MAX_HEIGHT, Math.round(v)));
 }
 
 /** The shape a `lang` may have; anything a peer wrote outside it reads as none. */
@@ -194,6 +234,9 @@ export interface BlockData {
 	page?: string;
 	size?: number;
 	width?: number;
+	height?: number;
+	desc?: string;
+	thumb?: string;
 	table?: TableData;
 }
 
@@ -310,6 +353,61 @@ export class PageModel {
 		return () => this.pageMap.unobserve(handler);
 	}
 
+	/** The page's look (D-039): a field reads as set only when it holds one of offidia's values — `font` the string
+	 * `serif` or `mono`, the others `true`; anything else a peer stored reads as absent, the default. */
+	look(): PageLook {
+		const out: PageLook = {};
+		const font = this.pageMap.get('font');
+		if (font === 'serif' || font === 'mono') out.font = font;
+		if (this.pageMap.get('smallText') === true) out.smallText = true;
+		if (this.pageMap.get('fullWidth') === true) out.fullWidth = true;
+		if (this.pageMap.get('locked') === true) out.locked = true;
+		return out;
+	}
+
+	/** Change the look's fields `change` names, in one transaction with the `LOCAL` origin: one undo step. The default
+	 * (`null`, `false`) is stored as an absent field; a field that already reads as asked is left as it is, and a change
+	 * asking for nothing new writes nothing. */
+	setLook(change: { font?: 'serif' | 'mono' | null; smallText?: boolean; fullWidth?: boolean }): void {
+		const now = this.look();
+		const writes: Array<[key: 'font' | 'smallText' | 'fullWidth', value: 'serif' | 'mono' | true | null]> = [];
+		if (change.font !== undefined && (now.font ?? null) !== change.font) writes.push(['font', change.font]);
+		if (change.smallText !== undefined && (now.smallText === true) !== change.smallText) {
+			writes.push(['smallText', change.smallText ? true : null]);
+		}
+		if (change.fullWidth !== undefined && (now.fullWidth === true) !== change.fullWidth) {
+			writes.push(['fullWidth', change.fullWidth ? true : null]);
+		}
+		if (writes.length === 0) return;
+		this.doc.transact(() => {
+			for (const [key, value] of writes) {
+				if (value === null) this.pageMap.delete(key);
+				else this.pageMap.set(key, value);
+			}
+		}, LOCAL);
+	}
+
+	/** Lock or unlock the page (D-039), under the `LOCK` origin, which no undo manager tracks; unlocked is stored as an
+	 * absent field. Asking for the state it already reads as writes nothing. */
+	setLocked(locked: boolean): void {
+		if ((this.look().locked === true) === locked) return;
+		this.doc.transact(() => {
+			if (locked) this.pageMap.set('locked', true);
+			else this.pageMap.delete('locked');
+		}, LOCK);
+	}
+
+	/** Call `fn` after every transaction that changed a field of the look or the lock, a peer's included. Returns the
+	 * unsubscribe. */
+	observeLook(fn: () => void): () => void {
+		const handler = (event: Y.YEvent<Y.Map<unknown>>): void => {
+			const keys = (event as Y.YMapEvent<Y.Map<unknown>>).changes.keys;
+			if (LOOK_KEYS.some((key) => keys.has(key))) fn();
+		};
+		this.pageMap.observe(handler);
+		return () => this.pageMap.unobserve(handler);
+	}
+
 	/**
 	 * Insert `blocks` in order at the place given by `at`: before / after a block, or (with neither) at the
 	 * end. An anchor that is not in the page inserts nothing. Returns the new ids, in page order.
@@ -399,7 +497,7 @@ export class PageModel {
 
 	/**
 	 * The new text of a block: the inline HTML for a rich block (sanitised first), the plain text for a
-	 * code block, which is stored in the same tagless rich form the sanitiser writes. Applied to the
+	 * code block or an equation, which is stored in the same tagless rich form the sanitiser writes. Applied to the
 	 * block's one shared text as the difference from the current string, so a concurrent edit in the
 	 * same block merges by character.
 	 */
@@ -408,7 +506,7 @@ export class PageModel {
 			const m = this.live(id);
 			if (m === undefined) return;
 			const y = htmlOf(m);
-			if (blockType(m) !== 'code') {
+			if (!PLAIN_TYPES.has(blockType(m))) {
 				applyStringDiff(y, sanitizeInline(next));
 				return;
 			}
@@ -496,7 +594,11 @@ export class PageModel {
 	 * `src` is one `mediaUrl` refuses, which no block could show — the caller says the upload is not on the page.
 	 * `taken`, nothing written: it holds a `src` already — a peer's, never overwritten.
 	 */
-	attachAsset(id: string, type: 'image' | 'file', fields: { src: string; name?: string; size?: number }): AttachResult {
+	attachAsset(
+		id: string,
+		type: 'image' | 'file' | 'video' | 'audio' | 'pdf',
+		fields: { src: string; name?: string; size?: number }
+	): AttachResult {
 		let result: AttachResult = 'gone';
 		const shown = mediaUrl(fields.src) !== undefined;
 		if (!shown) return result;
@@ -546,8 +648,8 @@ export class PageModel {
 				m.set('toggle', true);
 				if (wasOpen) m.set('open', true);
 			}
-			// Into code from anything: a block that went rich → divider still holds its tags.
-			if (type === 'code') this.stripFormatting(htmlOf(m));
+			// Into a plain text from anything: a block that went rich → divider still holds its tags.
+			if (PLAIN_TYPES.has(type)) this.stripFormatting(htmlOf(m));
 			if (type === 'callout') m.set('icon', '💡');
 			if (type === 'toggle') m.set('open', true);
 		}, LOCAL);
@@ -858,11 +960,11 @@ export class PageModel {
 			const v = view[key];
 			if (v !== undefined) data[key] = v;
 		}
-		for (const key of ['lang', 'icon', 'color', 'src', 'name', 'align', 'page'] as const) {
+		for (const key of ['lang', 'icon', 'color', 'src', 'name', 'align', 'page', 'desc', 'thumb'] as const) {
 			const v = view[key];
 			if (v !== undefined) data[key] = v;
 		}
-		for (const key of ['size', 'width'] as const) {
+		for (const key of ['size', 'width', 'height'] as const) {
 			const v = view[key];
 			if (v !== undefined) data[key] = v;
 		}
@@ -882,11 +984,11 @@ export class PageModel {
 		};
 		if (type === 'table') view.table = readTable(m);
 		// the one shared text, read through the type: HTML for a rich block and for a captioned one
-		// (D-026), plain text for a code one, hidden for a type that carries no text
+		// (D-026), plain text for a code one and an equation, hidden for a type that carries no text
 		const html = m.get('html');
 		if (html instanceof Y.Text) {
 			if (TEXT_TYPES.has(type) || CAPTIONED.has(type)) view.html = html.toString();
-			else if (type === 'code') view.text = htmlToText(html.toString());
+			else if (PLAIN_TYPES.has(type)) view.text = htmlToText(html.toString());
 		}
 		const align = strField(m, 'align');
 		for (const key of ['checked', 'open', 'toggle', 'wrap'] as const) {
@@ -905,6 +1007,12 @@ export class PageModel {
 			const v = numField(m, key);
 			if (v !== undefined) view[key] = v;
 		}
+		const height = heightField(m);
+		if (height !== undefined) view.height = height;
+		const desc = strField(m, 'desc');
+		if (desc !== undefined) view.desc = desc.slice(0, BLOCK_DESC_MAX);
+		const thumb = strField(m, 'thumb');
+		if (assetIdOf(thumb) !== undefined) view.thumb = thumb;
 		if (align === 'left' || align === 'right') view.align = align;
 		return view;
 	}
@@ -949,7 +1057,7 @@ export class PageModel {
 		m.set('pos', pos);
 		const indent = Math.max(0, Math.min(MAX_INDENT, Math.floor(nb.indent ?? 0)));
 		if (indent > 0) m.set('indent', indent);
-		if (type === 'code') {
+		if (PLAIN_TYPES.has(type)) {
 			m.set('html', new Y.Text(textToHtml(nb.text ?? '')));
 		} else if (TEXT_TYPES.has(type) || CAPTIONED.has(type)) {
 			// a captioned type carries a caption the same way a text one carries its text: sanitised on
@@ -978,6 +1086,9 @@ export class PageModel {
 		if (nb.width) m.set('width', nb.width);
 		if (nb.align === 'left' || nb.align === 'right') m.set('align', nb.align);
 		if (nb.page) m.set('page', nb.page);
+		if (nb.height) m.set('height', nb.height);
+		if (nb.desc) m.set('desc', nb.desc);
+		if (nb.thumb) m.set('thumb', nb.thumb);
 	}
 
 	private reposition(ids: string[], prev: string | null, next: string | null): void {

@@ -4,7 +4,7 @@
 
 import { openDocument } from '#lib/collab/open-document.svelte';
 import type { BlockView } from '#lib/editor/model/schema';
-import type { PageModel } from '#lib/editor/model/page';
+import type { PageLook, PageModel } from '#lib/editor/model/page';
 import type { HistoryApi } from '#lib/history/history';
 import { historyApi } from '#lib/history/history';
 import { versionModel } from '#lib/history/version-doc';
@@ -14,6 +14,8 @@ export interface ReadPage {
 	id: string;
 	title: string;
 	blocks: BlockView[];
+	/** Its font and small text, which the HTML and the PDF draw (D-039); absent: the default. */
+	look?: PageLook;
 }
 
 export interface ReadDeps {
@@ -33,14 +35,14 @@ const DEPS: ReadDeps = { history: historyApi, open: openDocument };
 export async function readPage(id: string, signal?: AbortSignal, deps: Partial<ReadDeps> = {}): Promise<ReadPage> {
 	const { history, open } = { ...DEPS, ...deps };
 	const live = open.id === id ? open.model : null;
-	if (live !== null) return { id, title: live.title(), blocks: live.blocks() };
+	if (live !== null) return { id, title: live.title(), blocks: live.blocks(), look: live.look() };
 	const versions = await history.list({ id }, { signal });
 	const newest = versions.versions[0];
 	if (newest === undefined) return { id, title: '', blocks: [] };
 	const doc = await history.get({ id, seq: newest.seq }, { signal });
 	const model = versionModel(doc.update);
 	try {
-		return { id, title: model.title(), blocks: model.blocks() };
+		return { id, title: model.title(), blocks: model.blocks(), look: model.look() };
 	} finally {
 		model.doc.destroy();
 	}

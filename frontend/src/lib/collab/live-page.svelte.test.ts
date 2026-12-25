@@ -269,6 +269,22 @@ describe('the live page', () => {
 		expect(page.icon).toBe('🚀'); // the observer left with the page
 	});
 
+	it('look follows the document’s look and lock, a peer’s included', () => {
+		// Mutations: the look's observer never made (a peer's lock leaves the page editable here), or not released
+		// with the page.
+		const h = harness({ roomText: 'x' });
+		const page = h.live;
+		expect(page.look).toEqual({});
+		page.model.setLook({ fullWidth: true });
+		expect(page.look).toEqual({ fullWidth: true });
+		const socket = live(h);
+		socket.serverSend(peerChange((peer) => peer.getMap('page').set('locked', true), page.model.doc));
+		expect(page.look).toEqual({ fullWidth: true, locked: true });
+		page.destroy();
+		page.model.setLocked(false);
+		expect(page.look).toEqual({ fullWidth: true, locked: true });
+	});
+
 	it('asks for the comments after each join and each change', () => {
 		// Mutations caught: asked on every `Stored`; not asked after a rejoin.
 		const h = harness({ roomText: 'x' });

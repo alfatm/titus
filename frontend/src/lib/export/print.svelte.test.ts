@@ -62,6 +62,17 @@ describe('the print', () => {
 		);
 	});
 
+	it('each page wears its own font and small text on its article', () => {
+		// Catches: the look not written in the print, or the first page's look worn by every page.
+		const pages: ReadPage[] = [
+			{ id: A, title: 'First', blocks: [], look: { font: 'mono', smallText: true } },
+			{ id: B, title: 'Second', blocks: [] }
+		];
+		const doc = printDocument(pages, 'Untitled', () => null, () => [], 'en', workspaceLinks(ORIGIN, 'Picture', true));
+		expect(doc).toContain(`<article id="x-${A}" data-font="mono" data-small><h1>First</h1></article>`);
+		expect(doc).toContain(`<article id="x-${B}"><h1>Second</h1></article>`);
+	});
+
 	it('a link to a block of the set lands at that block, its id holding its page’s', () => {
 		// Catches: a block link sent to its page's top; the page's id left out of the anchor (two pages' block `h`
 		// one id in one document); every block given an id; the contents of a page leading nowhere in the PDF.

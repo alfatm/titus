@@ -97,8 +97,22 @@ async fn get_asset<S: ObjectStore>(
     id: &str,
     token: Option<&str>,
 ) -> erris::Result<Answer> {
+    get_asset_with(state, store, id, token, &[]).await
+}
+
+/// [`get_asset`] with the headers `extra` besides.
+async fn get_asset_with<S: ObjectStore>(
+    state: &State,
+    store: &Arc<S>,
+    id: &str,
+    token: Option<&str>,
+    extra: &[(HeaderName, &str)],
+) -> erris::Result<Answer> {
     let uri = format!("{ORIGIN}/v1/assets/{id}");
     let mut builder = Request::builder().method("GET").uri(uri);
+    for (name, value) in extra {
+        builder = builder.header(name, *value);
+    }
     if let Some(token) = token {
         let cookie = format!("titus_session={token}");
         builder =
@@ -183,6 +197,64 @@ async fn any_other_file_is_a_download() -> erris::Result<()> {
     )?;
     be::eq!(answer.header(header::CONTENT_DISPOSITION), Some("attachment"), "it downloads instead of showing")?;
     be::eq!(answer.header(CONTENT_SECURITY_POLICY), Some(NOTHING_RUNS), "and the policy rides it either way")?;
+    Ok(())
+}
+
+/// One byte range is answered `206` with its bytes, its `Content-Range`, its length and every header of the whole
+/// answer; each answer says ranges are answered; a range past the end is `416` with `bytes */<size>`; several ranges,
+/// another unit, a malformed range or one under `If-Range` get the whole file, `200`.
+///
+/// Mutation this catches: the range ignored (a player cannot seek); `Content-Range` off by one or missing; a security
+/// or cache header missing from the 206; `Accept-Ranges` missing; a past-the-end range answered 200 or an empty 206;
+/// a comma list or an `If-Range` answered with a part.
+#[tokio::test]
+#[ignore = "database"]
+async fn one_range_is_answered_in_part() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "assets-range").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let store = Arc::new(MemStore::new());
+    let bytes = b"0123456789".to_vec();
+    let row = be::ok!(asset_store::keep(pool, store.as_ref(), author, "text/plain", bytes.clone()).await, "the keep")?;
+    let id = row.id.as_str();
+    let token = Some(token.as_str());
+
+    let whole = get_asset(&state, &store, id, token).await?;
+    be::eq!(whole.header(header::ACCEPT_RANGES), Some("bytes"), "the whole answer says ranges are answered")?;
+
+    for (asked, part, range) in
+        [("bytes=2-4", "234", "bytes 2-4/10"), ("bytes=7-", "789", "bytes 7-9/10"), ("bytes=-2", "89", "bytes 8-9/10")]
+    {
+        let answer = get_asset_with(&state, &store, id, token, &[(header::RANGE, asked)]).await?;
+        be::eq!(answer.status, StatusCode::PARTIAL_CONTENT, "{asked} is answered in part")?;
+        be::eq!(answer.text(), part.to_owned(), "{asked}: its bytes")?;
+        be::eq!(answer.header(header::CONTENT_RANGE), Some(range), "{asked}: where they stand")?;
+        let length = part.len().to_string();
+        be::eq!(answer.header(header::CONTENT_LENGTH), Some(length.as_str()), "{asked}: their count")?;
+        be::eq!(answer.header(header::ACCEPT_RANGES), Some("bytes"), "{asked}: ranges answered")?;
+        be::eq!(answer.header(header::CONTENT_TYPE), Some("application/octet-stream"), "{asked}: the row's type")?;
+        be::eq!(answer.header(header::CACHE_CONTROL), Some("private, max-age=31536000, immutable"), "cache")?;
+        be::eq!(answer.header(header::X_CONTENT_TYPE_OPTIONS), Some("nosniff"), "{asked}: no sniffing")?;
+        be::eq!(answer.header(CONTENT_SECURITY_POLICY), Some(NOTHING_RUNS), "{asked}: the policy")?;
+        be::eq!(answer.header(header::CONTENT_DISPOSITION), Some("attachment"), "{asked}: a download")?;
+    }
+
+    let past = get_asset_with(&state, &store, id, token, &[(header::RANGE, "bytes=10-")]).await?;
+    be::eq!(past.status, StatusCode::RANGE_NOT_SATISFIABLE, "a range past the end")?;
+    be::eq!(past.header(header::CONTENT_RANGE), Some("bytes */10"), "it names the size")?;
+
+    for extra in [
+        vec![(header::RANGE, "bytes=0-1,4-5")],
+        vec![(header::RANGE, "items=0-1")],
+        vec![(header::RANGE, "bytes=x-1")],
+        vec![(header::RANGE, "bytes=0-1"), (header::IF_RANGE, "\"tag\"")],
+    ] {
+        let answer = get_asset_with(&state, &store, id, token, &extra).await?;
+        be::eq!(answer.status, StatusCode::OK, "{extra:?} gets the whole file")?;
+        be::eq!(answer.body, bytes, "{extra:?}: every byte")?;
+    }
     Ok(())
 }
 

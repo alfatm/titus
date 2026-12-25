@@ -349,7 +349,7 @@ impl PagesServiceService for Pages {
 }
 
 /// The editor's block types.
-const BLOCK_TYPES: [&str; 18] = [
+const BLOCK_TYPES: [&str; 24] = [
     "p",
     "h1",
     "h2",
@@ -368,7 +368,21 @@ const BLOCK_TYPES: [&str; 18] = [
     "page",
     "toc",
     "breadcrumb",
+    "equation",
+    "video",
+    "audio",
+    "pdf",
+    "bookmark",
+    "embed",
 ];
+
+/// The lowest and highest height in px a PDF or an embed is shown at: the editor's `BLOCK_MIN_HEIGHT` and
+/// `BLOCK_MAX_HEIGHT` (`schema.ts`).
+const BLOCK_MIN_HEIGHT: f64 = 120.0;
+const BLOCK_MAX_HEIGHT: f64 = 2000.0;
+
+/// The longest description a bookmark keeps, in characters: the editor's `BLOCK_DESC_MAX` (`schema.ts`).
+const BLOCK_DESC_MAX: usize = 2000;
 
 /// The editor's colour names, each with its background twin.
 const BLOCK_COLORS: [&str; 18] = [
@@ -452,6 +466,7 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             let colour = chosen.unwrap_or_default();
             return Err(format!("block {position}: the editor knows no colour `{colour}`"));
         }
+        card_fields_of(position, block)?;
         let table = table_of(position, block)?;
         let from = from_of(position, block, &mut moved_from)?;
         let mut fields: Vec<(String, collab::Field)> = Vec::new();
@@ -469,6 +484,8 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             ("src", block.src.as_deref()),
             ("name", block.name.as_deref()),
             ("align", block.align.as_deref()),
+            ("desc", block.desc.as_deref()),
+            ("thumb", block.thumb.as_deref()),
         ] {
             if let Some(text) = value {
                 fields.push((key.to_owned(), collab::Field::Text(text.to_owned())));
@@ -477,7 +494,7 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
         if let Some(page) = block.page {
             fields.push(("page".to_owned(), collab::Field::Text(page.to_string())));
         }
-        for (key, value) in [("size", block.size), ("width", block.width)] {
+        for (key, value) in [("size", block.size), ("width", block.width), ("height", block.height)] {
             if let Some(number) = value {
                 fields.push((key.to_owned(), collab::Field::Number(number)));
             }
@@ -492,6 +509,33 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
         });
     }
     Ok(blocks)
+}
+
+/// The fields a card holds, checked against what the editor keeps, naming the block's place in the refusal: a `height`
+/// a whole number from 120 to 2000, a `desc` of at most 2000 characters, a `thumb` an uploaded file's address
+/// (`asset:` and 64 lower-case hex digits) and nothing else.
+fn card_fields_of(position: usize, block: &PageBlockInput) -> Result<(), String> {
+    if let Some(height) = block.height {
+        let fits =
+            height.is_finite() && height.fract() == 0.0 && (BLOCK_MIN_HEIGHT..=BLOCK_MAX_HEIGHT).contains(&height);
+        if !fits {
+            return Err(format!("block {position}: the height is {height} px, not a whole 120 to 2000"));
+        }
+    }
+    if let Some(desc) = &block.desc {
+        let held = desc.chars().count();
+        if held > BLOCK_DESC_MAX {
+            return Err(format!("block {position}: a description of {held} characters, past the {BLOCK_DESC_MAX}"));
+        }
+    }
+    if let Some(thumb) = &block.thumb {
+        let digits = thumb.strip_prefix("asset:").unwrap_or_default();
+        let uploaded = digits.len() == 64 && digits.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
+        if !uploaded {
+            return Err(format!("block {position}: a picture `{thumb}` that names no uploaded file"));
+        }
+    }
+    Ok(())
 }
 
 /// Where a moved block stood (D-022), for the room to file a forward from: the page and id it names in `from`.
