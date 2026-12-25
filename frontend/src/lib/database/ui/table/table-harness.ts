@@ -1,8 +1,8 @@
 // The owner of a table in its browser tests: a real database document read again after each change, rows kept in a
 // reactive store and written by `onset` as the rows' store would (a changed row a new object, the others as they
-// were), and a record of every callback. No server.
+// were), placed again by `onplace` in their own order, and a record of every callback. No server.
 
-import { mount, tick, unmount } from 'svelte';
+import { flushSync, mount, tick, unmount } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import * as Y from 'yjs';
 
@@ -58,6 +58,7 @@ export interface Seen {
 	giveups: string[][];
 	sorts: Sort[];
 	menus: string[];
+	places: Array<[string, string | null]>;
 }
 
 export interface TableOptions {
@@ -71,6 +72,8 @@ export interface TableOptions {
 	unstored?: Map<string, Map<string, { fault: string | null }>>;
 	/** A row made shows only when the test puts it into the rows. */
 	late?: boolean;
+	/** A sort stands: the rows keep the order the test gives them. */
+	sorted?: boolean;
 }
 
 const cleanups: Array<() => void> = [];
@@ -94,7 +97,7 @@ export function mountTable(options: TableOptions = {}) {
 	state.set('rows', options.rows ?? []);
 	state.set('unstored', options.unstored ?? new Map());
 	const folded = new SvelteSet<string>();
-	const seen: Seen = { sets: [], opened: [], holds: [], adds: [], retries: [], giveups: [], sorts: [], menus: [] };
+	const seen: Seen = { sets: [], opened: [], holds: [], adds: [], retries: [], giveups: [], sorts: [], menus: [], places: [] };
 	let made = 0;
 
 	const db = (): Database => state.get('db') as Database;
@@ -167,7 +170,12 @@ export function mountTable(options: TableOptions = {}) {
 			ongiveup: (row: string, prop: string) => void seen.giveups.push([row, prop]),
 			onsort: (s: Sort) => void seen.sorts.push(s),
 			onfilter: () => {},
-			onhold: (row: string | null) => void seen.holds.push(row)
+			onhold: (row: string | null) => void seen.holds.push(row),
+			sorted: options.sorted === true,
+			onplace: (id: string, after: string | null) => {
+				seen.places.push([id, after]);
+				setRows(placed(rows(), id, after));
+			}
 		}
 	});
 	cleanups.push(() => {
@@ -177,6 +185,34 @@ export function mountTable(options: TableOptions = {}) {
 		after.remove();
 	});
 	return { app, box, after, base, seen, state, db, view, rows, setRows, folded };
+}
+
+/** `rows` with row `id` placed after `after` (null: first), every row given its place anew as the server would. */
+export function placed(rows: readonly Row[], id: string, after: string | null): Row[] {
+	const moved = rows.find((r) => r.id === id);
+	if (moved === undefined) return [...rows];
+	const rest = rows.filter((r) => r.id !== id);
+	rest.splice(after === null ? 0 : rest.findIndex((r) => r.id === after) + 1, 0, moved);
+	return rest.map((r, i) => ({ ...r, position: `b${String(i).padStart(6, '0')}` }));
+}
+
+/** A pointer event of `type` at (x, y), as a mouse's first button sends it. */
+export function pointer(type: string, x: number, y: number, at: EventTarget = window): void {
+	at.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: x, clientY: y }));
+}
+
+/** Press `from` and move to (x, y) past the slop; answers what lets go there. */
+export function dragTo(from: HTMLElement, x: number, y: number): () => Promise<void> {
+	const box = from.getBoundingClientRect();
+	pointer('pointerdown', box.left + box.width / 2, box.top + box.height / 2, from);
+	pointer('pointermove', box.left + box.width / 2 + 8, box.top + box.height / 2 + 8);
+	pointer('pointermove', x, y);
+	flushSync();
+	return async () => {
+		pointer('pointerup', x, y);
+		flushSync();
+		await tick();
+	};
 }
 
 /** The cell of line `line` (a row's line is `r:<id>`) at column `col`. */
@@ -192,6 +228,11 @@ export function rowCell(box: HTMLElement, row: string, prop: string): HTMLElemen
 /** The open text editor of a cell. */
 export function cellInput(): HTMLInputElement | HTMLTextAreaElement | null {
 	return document.querySelector<HTMLInputElement | HTMLTextAreaElement>('[data-cell-input] :is(input, textarea)');
+}
+
+/** A click no pointer made, as a screen reader sends it: no press before it, `detail` 0. */
+export function plainClick(el: HTMLElement): void {
+	el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }));
 }
 
 /** Wait `n` frames of the browser. */
