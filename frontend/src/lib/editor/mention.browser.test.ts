@@ -18,7 +18,7 @@ import PageEditor from './PageEditor.svelte';
 import { caretState, focusAt, setup } from './editor-test-utils';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
-import type { MentionPage, PageOps } from './page-ops';
+import type { MentionPage, MentionPerson, PageOps } from './page-ops';
 
 // A chip opens through `goto`; the spy stands in for the router.
 const gotoStub = vi.hoisted(() => vi.fn());
@@ -49,9 +49,13 @@ async function closedMenu(): Promise<void> {
 	await expect.poll(() => menuBox() === null).toBe(true);
 }
 
-/** A `PageOps` for these tests: `pages()` answers `list`, `append` and `createChild` answer nothing, and
- * `fire` wakes the `watchPages` subscribers as a fresh tree answer does. */
-function mentionOps(list: () => MentionPage[] | undefined): { ops: PageOps; fire: () => void } {
+/** A `PageOps` for these tests: `pages()` answers `list`, `people()` answers `members` (no `people` without),
+ * `append` and `createChild` answer nothing, and `fire` wakes the `watchPages` subscribers as a fresh tree or
+ * member list answer does. */
+function mentionOps(
+	list: () => MentionPage[] | undefined,
+	members?: () => MentionPerson[] | undefined
+): { ops: PageOps; fire: () => void } {
 	const subs = new Set<() => void>();
 	const ops: PageOps = {
 		targets: async () => [],
@@ -61,7 +65,8 @@ function mentionOps(list: () => MentionPage[] | undefined): { ops: PageOps; fire
 		watchPages: (cb) => {
 			subs.add(cb);
 			return () => subs.delete(cb);
-		}
+		},
+		...(members === undefined ? {} : { people: members })
 	};
 	return { ops, fire: () => subs.forEach((cb) => cb()) };
 }
@@ -237,6 +242,160 @@ describe('page mentions', () => {
 		await tick();
 		expect(gotoStub).toHaveBeenCalledWith('/p/p9');
 		expect(document.querySelector('[data-card="link"]')).toBeNull();
+	});
+
+	const P = '33333333-3333-4333-8333-333333333333';
+	const Q = '44444444-4444-4444-8444-444444444444';
+
+	it('@an lists Ann before the page Analysis; Enter puts her chip and a space in; one Ctrl+Z takes both back', async () => {
+		// Mutation caught: people listed after the pages, or not at all after an `@`; the chip written other than
+		// `<span data-person="ID">@Name</span>` (the sanitiser would drop a stray attribute, but not the missing `@`);
+		// the space after the chip left out; the cut or the chip stored outside the one `structural` step.
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Analysis', icon: null, path: '' }];
+		const people: MentionPerson[] = [
+			{ id: Q, name: 'Bob', email: 'bob@x.y' },
+			{ id: P, name: 'Ann', email: 'ann@x.y' }
+		];
+		const { ops } = mentionOps(
+			() => pages,
+			() => people
+		);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@an');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Ann', 'Analysis']);
+		expect(menuBox()?.textContent).toContain(m.mention_people());
+		expect(menuBox()?.textContent).toContain('ann@x.y'); // the e-mail as the row's hint
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`<span data-person="${P}">@Ann</span> `);
+		await expect.poll(caretState).toEqual([h.a, 5]); // after the space
+		await user.keyboard('{Control>}z{/Control}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe('@an');
+		await expect.poll(caretState).toEqual([h.a, 0]); // the step's anchor: the trigger's start
+	});
+
+	it('[[an lists no people', async () => {
+		// Mutation caught: the people listed for `[[` too.
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Analysis', icon: null, path: '' }];
+		const people: MentionPerson[] = [{ id: P, name: 'Ann', email: null }];
+		const { ops } = mentionOps(
+			() => pages,
+			() => people
+		);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('{[}{[}an');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Analysis']);
+		expect(menuBox()?.textContent).not.toContain(m.mention_people());
+	});
+
+	it('a member is found by a word of the name and by the e-mail; three inputs finding neither close the list, a member found resets the count', async () => {
+		// Mutation caught: only the name's start matched (`lee`, `rob` would find nobody); a member row not counted as
+		// found (`@r` would count a miss and the list close one input early); a member found not resetting the count.
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Plan', icon: null, path: '' }];
+		const people: MentionPerson[] = [
+			{ id: P, name: 'Ann Lee', email: 'ann@x.y' },
+			{ id: Q, name: 'Bob Stone', email: 'robert@corp.io' }
+		];
+		const { ops } = mentionOps(
+			() => pages,
+			() => people
+		);
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@lee');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Ann Lee']); // a word of the name; no page holds `lee`
+		await user.keyboard('{Escape}');
+		await closedMenu();
+		await user.keyboard(' @rob');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Bob Stone']); // the e-mail
+		await user.keyboard('{Escape}');
+		await closedMenu();
+		await user.keyboard(' @r');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Bob Stone']); // found by a member only
+		await user.keyboard('x'); // the first miss
+		await expect.poll(() => menuBox()?.querySelector('.empty')?.textContent).toBe(m.menu_no_results());
+		await user.keyboard('{Backspace}'); // a member found again: the count starts over
+		await expect.poll(rowLabels).toEqual(['Bob Stone']);
+		await user.keyboard('xx');
+		await tick();
+		expect(menuBox()).not.toBeNull(); // two misses still stand
+		await user.keyboard('x'); // the third gives up
+		await closedMenu();
+		expect(h.txt(h.a).textContent).toBe('@lee @rob @rxxx'); // what was typed stays
+	});
+
+	it('a person’s chip shows the name now, and stores nothing', async () => {
+		// Mutation caught: the chip not repainted with the member's current name, or on a member list answer; the
+		// e-mail not its title; the decoration writing the model or recording a step; `verifyShown` seeing the
+		// decoration as a difference and rebuilding the block under the caret.
+		let people: MentionPerson[] = [{ id: P, name: 'Ann', email: 'ann@x.y' }];
+		const { ops, fire } = mentionOps(
+			() => [],
+			() => people
+		);
+		const stored = `Hi <span data-person="${P}">@Old</span>.`;
+		const h = await pageWith(stored, ops);
+		const user = userEvent.setup();
+		const chip = (): HTMLElement | null => h.txt(h.a).querySelector<HTMLElement>('span[data-person]');
+		await expect.poll(() => chip()?.textContent).toBe('@Ann');
+		expect(chip()?.getAttribute('title')).toBe('ann@x.y');
+		expect(chip()?.classList.contains('mention')).toBe(true);
+		expect(chip()?.classList.contains('person')).toBe(true);
+		expect(chip()?.getAttribute('contenteditable')).toBe('false');
+		const chipEl = chip();
+		await focusAt(user, h.txt(h.a), 1);
+		people = [{ id: P, name: 'Anna Lee', email: null }];
+		fire(); // the member list answered with a rename
+		await tick();
+		expect(chip()?.textContent).toBe('@Anna Lee');
+		expect(chip()?.hasAttribute('title')).toBe(false); // no e-mail now
+		expect(h.model.block(h.a)?.html).toBe(stored); // the document's bytes unchanged
+		expect(h.undo.canUndo()).toBe(false);
+		expect(caretState()).toEqual([h.a, 1]); // the caret stays
+		await user.keyboard('!');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`H!i <span data-person="${P}">@Anna Lee</span>.`);
+		expect(chip()).toBe(chipEl); // the DOM was not rewritten
+	});
+
+	it('a person the workspace does not hold keeps the stored text, and a click on a chip opens nothing', async () => {
+		// Mutation caught: a chip whose member is not in the list emptied, renamed or given another's title; the chip
+		// drawn with no list at all; a click or a middle click on a person's chip opening something.
+		gotoStub.mockClear();
+		const open = vi.spyOn(window, 'open').mockReturnValue(null);
+		const people: MentionPerson[] = [{ id: Q, name: 'Bob', email: 'bob@x.y' }];
+		const { ops } = mentionOps(
+			() => [],
+			() => people
+		);
+		const h = await pageWith(`<span data-person="${P}">@Gone</span> x`, ops);
+		const chip = h.txt(h.a).querySelector<HTMLElement>('span[data-person]') as HTMLElement;
+		await expect.poll(() => chip.classList.contains('person')).toBe(true);
+		expect(chip.textContent).toBe('@Gone');
+		expect(chip.hasAttribute('title')).toBe(false);
+		const user = userEvent.setup();
+		await user.click(chip);
+		chip.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+		await tick();
+		expect(gotoStub).not.toHaveBeenCalled();
+		expect(open).not.toHaveBeenCalled();
+		expect(document.querySelector('[data-card="link"]')).toBeNull();
+		expect(getComputedStyle(chip).cursor).toBe('default');
+		open.mockRestore();
+
+		const { ops: noPeople } = mentionOps(() => []);
+		const bare = await pageWith(`<span data-person="${Q}">@Stored</span>`, noPeople);
+		const shown = bare.txt(bare.a).querySelector<HTMLElement>('span[data-person]');
+		await expect.poll(() => shown?.classList.contains('person')).toBe(true);
+		expect(shown?.textContent).toBe('@Stored'); // no list: the stored text
 	});
 
 	it('with no ops, [[ opens no menu', async () => {

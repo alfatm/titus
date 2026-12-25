@@ -29,6 +29,13 @@ export interface MentionPage {
 	path: string;
 }
 
+/** A member of the workspace as a person's chip and the `@` list show them (D-029). */
+export interface MentionPerson {
+	id: string;
+	name: string;
+	email: string | null;
+}
+
 /** Where a block reference lands, as a block chip draws it (D-034). */
 export interface BlockLanding {
 	/** `live`: the block stands (or a move took it, and it stands there); `missing`: gone, or in the trash; `pending`:
@@ -52,8 +59,11 @@ export interface PageOps {
 	/** Every standing page (the open one included), in the tree's order, from the tree query's cache; undefined while
 	 * the cache holds no answer. `path`: the ancestors' titles joined by ' / ', '' at the top level. Synchronous. */
 	pages(): MentionPage[] | undefined;
-	/** Call `cb` whenever the tree query's cached answer changes; answers the unsubscribe. */
+	/** Call `cb` whenever the tree query's or the member list's cached answer changes; answers the unsubscribe. */
 	watchPages(cb: () => void): () => void;
+	/** Every member, in the member list's order, from its query's cache; undefined while the cache holds no answer. An
+	 * editor given none lists no people and draws every person's chip with its stored text. Synchronous. */
+	people?(): MentionPerson[] | undefined;
 	/** Where block `blockId` of page `pageId` lands, from this page's cache of `resolveBlocks` answers; undefined
 	 * before the first answer — asking queues it for the next call. Synchronous. An editor given none draws every
 	 * block chip with its stored label. */

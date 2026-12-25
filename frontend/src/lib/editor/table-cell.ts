@@ -165,7 +165,7 @@ function cellPaste(node: HTMLElement, host: CellHost, row: string, col: string, 
 
 /**
  * The Svelte action of a cell editable. Makes `new TextSync(cellTarget(...), { readonly: host.readonly, pages: () =>
- * host.nav.ops?.pages(), blocks: … host.nav.ops?.block })` and `fill`s the node. Read-only: the fill marks the characters changed since `params.before`
+ * host.nav.ops?.pages(), blocks: … host.nav.ops?.block, people: … host.nav.ops?.people })` and `fill`s the node. Read-only: the fill marks the characters changed since `params.before`
  * (the cell's text in the version before, the history's preview), and nothing more. Otherwise `before` is ignored;
  * it registers in `host.cells` and listens on the node as `Block.svelte` does on its `.txt`: `beforeinput` → `sync.beforeInput(node, event)`;
  * `input` → `dropZwsp()` unless `event.isComposing`, `sync.write(node, event.inputType ?? '')`, then `afterInput`
@@ -186,6 +186,7 @@ export function tableCell(
 		readonly: host.readonly,
 		pages: () => host.nav.ops?.pages(),
 		blocks: (p, b) => host.nav.ops?.block?.(p, b),
+		people: () => host.nav.ops?.people?.(),
 		openTexts: () => host.nav.comments?.openTexts()
 	});
 	sync.fill(node, host.readonly ? params.before : undefined);

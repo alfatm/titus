@@ -31,9 +31,9 @@
 	A `/` typed anywhere in a text block opens the slash menu (`slash.ts`), which then takes the block's input
 	and keys; a `:` typed at the line's start or after a space starts the emoji menu listening (`emoji-menu.ts`),
 	which shows once the half-typed name matches and takes the input and keys as the slash menu does; a `[[`
-	or an `@` at the line's start or after a space opens the page mention menu (`mention.ts`), whose pick puts
+	or an `@` at the line's start or after a space opens the mention menu (`mention.ts`), whose pick puts
 	a live chip in the text — the page's current title, shown through `decorateMentions` (`mention-chip.ts`)
-	and opened by a plain click (D-027). A paste whose clipboard carries Titus's own blocks goes in as those
+	and opened by a plain click (D-027), or after an `@` a person's current name, which opens nothing. A paste whose clipboard carries Titus's own blocks goes in as those
 	blocks — after this one, or in its place when it is an empty paragraph (`block-clipboard.ts`); a paste
 	whose clipboard carries files and no text
 	beside them (a copied picture) is the editor's — the files go into blocks after this one, or in its place when
@@ -164,6 +164,7 @@
 		readonly,
 		pages: () => nav.ops?.pages(),
 		blocks: (p, b) => nav.ops?.block?.(p, b),
+		people: () => nav.ops?.people?.(),
 		openTexts: () => nav.comments?.openTexts()
 	});
 
@@ -277,8 +278,8 @@
 	onDestroy(() => closeMentionIn(id));
 	onDestroy(() => closeCaption(id));
 
-	// A fresh tree answer changes what the chips show — their pages' titles and icons, and which ids
-	// stand at all. Re-paint; the decoration writes nothing (`mention-chip.ts`).
+	// A fresh tree or member list answer changes what the chips show — their pages' titles and icons, which ids
+	// stand at all, and people's names. Re-paint; the decoration writes nothing (`mention-chip.ts`).
 	if (nav.ops !== null) {
 		const ops = nav.ops;
 		onDestroy(
@@ -882,6 +883,16 @@
 	.txt :global(a.mention.blockref::before) {
 		content: '↗ ';
 		color: var(--faint);
+	}
+
+	/* A person's chip (`mention-chip.ts`): the page chip's ground, no mark before it, and the plain arrow — it opens
+	   nothing. */
+	.txt :global(span.mention.person) {
+		color: var(--fg);
+		background: var(--hover);
+		border-radius: 4px;
+		padding: 0 3px;
+		cursor: default;
 	}
 
 	/* A page the tree no longer holds (trashed or deleted): its stored text stays, faded and struck. */

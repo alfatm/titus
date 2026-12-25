@@ -12,11 +12,15 @@
 // A block mention (`<a href="#p/P/b/B" data-page="P" data-block="B">`, D-034) is a chip of its own: it wears
 // offidia's `↗`, shows its block's current text once the server's index has answered for it (its stored label until
 // then), and reads as missing when the block is gone or in the trash, or the tree no longer holds its page.
+//
+// A person's chip (`<span data-person="ID">@Name</span>`, offidia's `people.js`) shows `@` and the member's current
+// name and their e-mail as its `title` while the member list holds them, its stored text otherwise; it opens
+// nothing, and is one unit in an editable as a page's chip is.
 
 import * as m from '#lib/paraglide/messages.js';
 import { iconSvg, parseIcon } from '#lib/ui/page-icon';
 import { labelOf } from './block-mention';
-import type { BlockLanding, MentionPage } from './page-ops';
+import type { BlockLanding, MentionPage, MentionPerson } from './page-ops';
 
 /** Where a block chip's block lands, as `PageOps.block` answers; undefined before an answer. */
 export type BlockLookup = (pageId: string, blockId: string) => BlockLanding | undefined;
@@ -89,18 +93,38 @@ function decorateBlockMention(
 	if (edit) a.setAttribute('contenteditable', 'false');
 }
 
+/** A person's chip: the classes `mention` and `person`; a member the list holds (`person`) shows `@` and their current
+ * name (written only when it differs) and their e-mail as `title` when they have one; a member it lacks, or no list,
+ * keeps the stored text and gets no `title`. `contenteditable="false"` when `edit`. */
+function decoratePerson(span: HTMLElement, person: MentionPerson | undefined, edit: boolean): void {
+	span.classList.add('mention', 'person');
+	if (person !== undefined) {
+		const label = '@' + person.name;
+		if (span.textContent !== label) span.textContent = label;
+	}
+	if (person?.email != null && person.email !== '') span.setAttribute('title', person.email);
+	else span.removeAttribute('title');
+	if (edit) span.setAttribute('contenteditable', 'false');
+}
+
 /** offidia's `decorateMentions`: every `a[data-page]` inside `root` shows the page's current title
  * (`m.editor_ph_title()` while untitled), gets the class `mention`, the class `missing` when `pages` is
  * known and lacks the id (trashed or deleted; its stored text stays and its `title` attribute says
  * `m.mention_missing()`), and `contenteditable="false"` when `edit`. `pages` undefined: only the class
  * and contenteditable. A block mention (`data-block` set) gets `decorateBlockMention` instead, read through
- * `blocks` (`PageOps.block`; absent: the stored label), and nothing of the page chip's look. */
+ * `blocks` (`PageOps.block`; absent: the stored label), and nothing of the page chip's look. Every
+ * `span[data-person]` gets `decoratePerson` over `people`. */
 export function decorateMentions(
 	root: HTMLElement,
 	pages: MentionPage[] | undefined,
 	edit: boolean,
-	blocks?: BlockLookup
+	blocks?: BlockLookup,
+	people?: MentionPerson[]
 ): void {
+	const members = new Map((people ?? []).map((person) => [person.id, person] as const));
+	for (const span of root.querySelectorAll<HTMLElement>('span[data-person]')) {
+		decoratePerson(span, members.get(span.getAttribute('data-person') ?? ''), edit);
+	}
 	const byId = pages === undefined ? null : new Map(pages.map((page) => [page.id, page] as const));
 	for (const a of root.querySelectorAll<HTMLAnchorElement>('a[data-page]')) {
 		if (a.hasAttribute('data-block')) {
@@ -139,19 +163,20 @@ let inert: Document | undefined;
  * `decorateMentions` has run over it. `Block.svelte` compares against this, so a block holding a chip
  * does not look different from the model every keystroke and re-render under the caret (the decoration
  * adds attributes and, when the page was renamed, the current title in place of the stored one, or a block
- * chip's current text read through the same `blocks` — all of it display-only). `html` must already be the stored
- * (sanitised) string. */
+ * chip's current text read through the same `blocks`, a person's current name read through the same `people` — all of
+ * it display-only). `html` must already be the stored (sanitised) string. */
 export function decoratedMentionsHtml(
 	html: string,
 	pages: MentionPage[] | undefined,
 	edit: boolean,
-	blocks?: BlockLookup
+	blocks?: BlockLookup,
+	people?: MentionPerson[]
 ): string {
-	if (!html.includes('data-page')) return html;
+	if (!html.includes('data-page') && !html.includes('data-person')) return html;
 	if (inert === undefined) inert = document.implementation.createHTMLDocument('');
 	const box = inert.createElement('div');
 	box.innerHTML = html;
-	decorateMentions(box, pages, edit, blocks);
+	decorateMentions(box, pages, edit, blocks, people);
 	// The same normalisation `verifyShown` runs over the DOM's own markup, so the two strings can be
 	// compared whole.
 	return box.innerHTML.replace(/\r\n?|\n/g, '<br>').replace(/\u200b/g, '');

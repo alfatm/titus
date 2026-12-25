@@ -193,4 +193,34 @@ describe('livePageOps', () => {
 		expect(notices).toBeGreaterThan(0);
 		expect(asked).toBe(1);
 	});
+
+	it('the member list wakes the chips’ watcher', async () => {
+		// Mutations caught: `watchPages` deaf to the member list's answer (a chip would keep its stored name until the
+		// tree answered again); `people()` not mapping the answer (the e-mail left undefined, the order changed); the
+		// member list asked again on every read of a fresh answer.
+		const A = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a11';
+		const B = '5b7c1e2d-9a34-4f60-8d21-0e6b7c8d9a12';
+		const urls: string[] = [];
+		const ops = await opsOver(async (input) => {
+			urls.push(String(input));
+			return jsonResponse({
+				data: [
+					{ id: B, name: 'Bob', email: 'bob@x.y', picture_url: null },
+					{ id: A, name: 'Ann' }
+				]
+			});
+		}, T);
+		let woke = false;
+		const stop = ops.watchPages(() => {
+			if (ops.people?.() !== undefined) woke = true;
+		});
+		expect(ops.people?.()).toBeUndefined();
+		await vi.waitFor(() => expect(woke).toBe(true));
+		stop();
+		expect(ops.people?.()).toEqual([
+			{ id: B, name: 'Bob', email: 'bob@x.y' },
+			{ id: A, name: 'Ann', email: null }
+		]);
+		expect(urls).toEqual(['/v1/api/members/list']);
+	});
 });

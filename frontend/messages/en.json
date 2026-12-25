@@ -332,6 +332,7 @@
 	"media_width_now": "Now {width}px",
 
 	"mention_section": "Link to page",
+	"mention_people": "People",
 	"mention_missing": "This page is in the trash or deleted",
 	"block_mention_fallback": "Block",
 	"block_mention_open": "Go to the block in “{title}”",

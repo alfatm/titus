@@ -147,7 +147,8 @@ function inertDiv(): HTMLElement {
  * without math spans, date chips and Notion's inline-code container): sites that style with attributes
  * rather than tags (Google Docs) are read from the `style` — and a `font-weight: normal` on a `<b>`
  * (Google Docs' outer shell) un-bold it. Every link goes through `safeHref`; a refused one leaves text. A
- * comment's mark (D-035) is written back around its content, outside the other marks, its `style` unread.
+ * comment's mark (D-035) is written back around its content, outside the other marks, its `style` unread; a person's
+ * chip is written back as the person's span, its `style` unread.
  */
 function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 	let s = '';
@@ -169,7 +170,9 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 			if (alt !== '' && [...alt].length <= 2) s += textToHtml(alt);
 			continue;
 		}
-		const st = el.getAttribute('style') ?? '';
+		// a person's chip: the browser writes its drawn ground and look into a copy, none of which is the text's
+		const person = tag === 'SPAN' ? threadId(el.getAttribute('data-person')) : undefined;
+		const st = person === undefined ? (el.getAttribute('style') ?? '') : '';
 		let inner = inlineHtmlOf(Array.from(el.childNodes), pre || /white-space\s*:\s*pre/i.test(st));
 		if (inner === '') continue;
 		let bold = tag === 'B' || tag === 'STRONG';
@@ -177,7 +180,8 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 		if (fw !== null) bold = /^(bold|bolder|[6-9]00)$/i.test(fw[1] ?? ''); // offidia :70
 		// a comment's mark (D-035): the browser writes its painted ground into a copy, which is no colour
 		const mark = tag === 'SPAN' ? threadId(el.getAttribute('data-comment')) : undefined;
-		const color = mark === undefined ? colorOf(el) : null;
+		const color = mark === undefined && person === undefined ? colorOf(el) : null;
+		if (person !== undefined) inner = `<span data-person="${person}">${inner}</span>`;
 		const href = tag === 'A' ? safeHref(el.getAttribute('href') ?? '') : undefined;
 		if (/^(CODE|KBD|SAMP|TT)$/.test(tag)) inner = `<code>${inner}</code>`;
 		if (/^(S|DEL|STRIKE)$/.test(tag) || /text-decoration[^;]*line-through/i.test(st)) inner = `<s>${inner}</s>`;
