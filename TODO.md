@@ -359,3 +359,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/mention.ts (`mentionEntries`), mention-chip.ts (`decoratePerson`): a member whose provider sent an empty name lists as an empty row and shows as a bare `@`.
 - frontend/src/lib/collab/page-ops.ts (`mentionPeople`): the member list is asked again past five minutes only when a chip is drawn or the `@` list read; a page left alone shows names as old as its last paint.
 - frontend/src/lib/editor/inline-color.ts, assist.ts (`toggleInline`): colour or bold over a person's chip is not tested; the sanitiser puts the colour outside the chip, but a format the browser writes inside its `contenteditable="false"` span is unchecked.
+- backend/crates/search/src/index.rs:89: that the mark's row lock orders two writers of one page, so a name that came or went is said by exactly one of them, is reasoned, not tested: no test runs two reindexes of one page at once.
+- backend/crates/search/src/index.rs:152: a rebuild drops `Reindexed.people`, so a name a rebuild finds come or gone is told to nobody's open tab; their Inbox reads right at its next ask.

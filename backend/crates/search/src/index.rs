@@ -7,18 +7,21 @@
 //! sweep. The mark names the time and the author of the page's last edit that is not a comment's (D-035)
 //! together, read in one statement, so the two always describe the same edit.
 //!
-//! A page's links (`links`) are read from the same document as its blocks and stand and fall with their rows in
-//! the same transaction.
+//! A page's links (`links`) and the members its text names (`block_people`) are read from the same document as its
+//! blocks and stand and fall with their rows in the same transaction. Who was named before is read in that
+//! transaction after the mark is written, whose row lock makes two writers of one page wait for each other: each
+//! compares against what the one before it left, so a name that came or went is told by exactly one of them.
 
-use crate::{links, text};
+use crate::{links, people, text};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use model::journal::Journal;
 use sqlx::PgPool;
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// What one reindex wrote.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reindexed {
     /// The journal head read before the page was loaded: the mark now standing for the page.
     pub seq: i64,
@@ -26,6 +29,9 @@ pub struct Reindexed {
     pub blocks: usize,
     /// How many link rows the page now has.
     pub links: usize,
+    /// Whose name came to a block of the page or left one since the index last read it, each member once: their Inbox
+    /// may read differently now.
+    pub people: Vec<UserId>,
 }
 
 /// What a whole rebuild did.
@@ -69,6 +75,9 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         target_blocks.push(link.target_block);
         assets.push(link.asset);
     }
+    let named: BTreeSet<(String, Uuid)> =
+        people::people(&doc).into_iter().map(|(block, member)| (block, member.0)).collect();
+    let (named_blocks, named_members): (Vec<String>, Vec<Uuid>) = named.iter().cloned().unzip();
     let mut tx = pool.begin().await?;
     sqlx::query(UPSERT_MARK)
         .bind(page.0)
@@ -77,6 +86,7 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         .bind(edited_by.map(|author| author.0))
         .execute(&mut *tx)
         .await?;
+    let before: Vec<(String, Uuid)> = sqlx::query_as(PEOPLE_BEFORE).bind(page.0).fetch_all(&mut *tx).await?;
     sqlx::query(DELETE_BLOCKS).bind(page.0).execute(&mut *tx).await?;
     sqlx::query(INSERT_BLOCKS).bind(page.0).bind(ids).bind(positions).bind(bodies).execute(&mut *tx).await?;
     sqlx::query(INSERT_LINKS)
@@ -88,8 +98,12 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         .bind(assets)
         .execute(&mut *tx)
         .await?;
+    sqlx::query(INSERT_PEOPLE).bind(page.0).bind(named_blocks).bind(named_members).execute(&mut *tx).await?;
     tx.commit().await?;
-    Ok(Reindexed { seq, blocks: count, links: link_count })
+    let before: BTreeSet<(String, Uuid)> = before.into_iter().collect();
+    let changed: BTreeSet<Uuid> = before.symmetric_difference(&named).map(|(_block, member)| *member).collect();
+    let people = changed.into_iter().map(UserId).collect();
+    Ok(Reindexed { seq, blocks: count, links: link_count, people })
 }
 
 /// Where a page's history ends, as the index reads it before loading the page, and who last changed what the page
@@ -176,8 +190,13 @@ const UPSERT_MARK: &str = "
         SET indexed_seq = EXCLUDED.indexed_seq, edited_at = EXCLUDED.edited_at, edited_by = EXCLUDED.edited_by
 ";
 
+/// Whom the page's text named as the index last read it: read after the mark is written, under its row lock, and
+/// before the block rows go and take these with them.
+const PEOPLE_BEFORE: &str = "SELECT block_id, member_id FROM block_people WHERE page_id = $1";
+
 /// The page's old block rows: the new ones are the whole of the page, so the old ones go, in the same
-/// transaction the new ones arrive — and the page's old links with them, by the cascade from their block rows.
+/// transaction the new ones arrive — and the page's old links and people with them, by the cascade from their block
+/// rows.
 const DELETE_BLOCKS: &str = "DELETE FROM search_blocks WHERE page_id = $1";
 
 /// Every block row of the page at once: three parallel arrays, one per block, bound as `text[]`.
@@ -192,6 +211,13 @@ const INSERT_LINKS: &str = "
     INSERT INTO links (source_page, source_block, kind, target_page, target_block, target_asset)
     SELECT $1, u.block, u.kind, u.page, u.target_block, u.asset
     FROM unnest($2::text[], $3::text[], $4::uuid[], $5::text[], $6::text[]) AS u(block, kind, page, target_block, asset)
+";
+
+/// Every member the page's text names at once: two parallel arrays, one per `(block, member)`. Its block's row was
+/// inserted just before, in the same transaction: the foreign key holds by construction.
+const INSERT_PEOPLE: &str = "
+    INSERT INTO block_people (page_id, block_id, member_id)
+    SELECT $1, u.block, u.member FROM unnest($2::text[], $3::uuid[]) AS u(block, member)
 ";
 
 /// The pages the index has not caught up with: a `pages` row (a journal-only page is nothing to search),

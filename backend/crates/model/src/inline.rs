@@ -1,7 +1,7 @@
-//! How the editor's inline HTML reads: its character references, its line breaks and the marks of comments, ported
-//! from the editor's own reading (`sanitize.ts`, `caret-map.ts`, `comment-marks.ts`).
+//! How the editor's inline HTML reads: its character references, its line breaks, the marks of comments and the members
+//! its chips name, ported from the editor's own reading (`sanitize.ts`, `caret-map.ts`, `comment-marks.ts`).
 
-use crate::id::ThreadId;
+use crate::id::{ThreadId, UserId};
 use crate::link;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -14,27 +14,48 @@ use uuid::Uuid;
 /// each is read once.
 #[must_use]
 pub fn marks_of(html: &str) -> Vec<ThreadId> {
-    let mut marks = Vec::new();
-    if !html.contains("data-comment") {
-        return marks;
+    span_ids(html, MARK).into_iter().map(ThreadId).collect()
+}
+
+/// The members `html` names, each once, in the order they first stand: a `<span>` tag whose `data-person` is a member's
+/// id as the editor stores it, lower case with its hyphens. Any other value names nobody.
+///
+/// The same one pass as [`marks_of`], and the same strictness as a mark's id.
+#[must_use]
+pub fn people_of(html: &str) -> Vec<UserId> {
+    span_ids(html, PERSON).into_iter().map(UserId).collect()
+}
+
+/// The attribute of a comment's mark.
+const MARK: &str = "data-comment";
+
+/// The attribute of a member's chip.
+const PERSON: &str = "data-person";
+
+/// The ids `attribute` holds in the `span` start tags of `html`, each once, in reading order, read as [`span_id`] reads
+/// one. Every tag is read once, so a text of a megabyte costs one pass.
+fn span_ids(html: &str, attribute: &str) -> Vec<Uuid> {
+    let mut ids = Vec::new();
+    if !html.contains(attribute) {
+        return ids;
     }
-    let mut seen: HashSet<ThreadId> = HashSet::new();
+    let mut seen: HashSet<Uuid> = HashSet::new();
     let mut rest = html;
     while let Some(open) = rest.find('<') {
         let tagged = rest.get(open..).unwrap_or_default();
         // At least the `<` itself: the walk always moves on.
         let end = link::tag_end(tagged);
         let tag = tagged.get(..end).unwrap_or(tagged);
-        let thread = mark_of(tag);
-        if let Some(thread) = thread {
-            let fresh = seen.insert(thread);
+        let id = span_id(tag, attribute);
+        if let Some(id) = id {
+            let fresh = seen.insert(id);
             if fresh {
-                marks.push(thread);
+                ids.push(id);
             }
         }
         rest = tagged.get(end..).unwrap_or_default();
     }
-    marks
+    ids
 }
 
 /// The stored inline HTML `html` without the marks of comments (D-035), their text and everything inside kept: what it
@@ -94,17 +115,22 @@ fn is_named(tag: &str, name: &str) -> bool {
     named && after_name.is_some_and(|c| c.is_whitespace() || c == '/' || c == '>')
 }
 
-/// The thread the start tag `tag` marks: a `span` (its name ASCII-case-insensitive, then whitespace, `/` or `>`) whose
-/// `data-comment` reads back to the same string as a thread's id. `None` for every other tag and value, as the editor's
-/// `markOf` reads them.
+/// The thread the start tag `tag` marks, as [`span_id`] reads its `data-comment`, as the editor's `markOf` reads it.
 fn mark_of(tag: &str) -> Option<ThreadId> {
+    span_id(tag, MARK).map(ThreadId)
+}
+
+/// The id the start tag `tag` holds in `attribute`: a `span` (its name ASCII-case-insensitive, then whitespace, `/` or
+/// `>`) whose `attribute` reads back to the same string as an id, lower case with hyphens. `None` for every other tag
+/// and value.
+fn span_id(tag: &str, attribute: &str) -> Option<Uuid> {
     if !is_named(tag, "<span") {
         return None;
     }
-    let value = link::attribute(tag, "data-comment")?;
+    let value = link::attribute(tag, attribute)?;
     let id = Uuid::try_parse(value).ok()?;
     let as_written = id.to_string() == value;
-    as_written.then_some(ThreadId(id))
+    as_written.then_some(id)
 }
 
 /// Whether `tag` is a `<br>`: the name `<br` compared ASCII-case-insensitively, then a fourth character
@@ -204,8 +230,8 @@ fn maximal(bytes: &[u8], wanted: impl Fn(u8) -> bool) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{marks_of, strip_marks};
-    use crate::id::ThreadId;
+    use super::{marks_of, people_of, strip_marks};
+    use crate::id::{ThreadId, UserId};
     use erris::be;
     use erris::prelude::*;
     use std::borrow::Cow;
@@ -240,6 +266,42 @@ mod tests {
         }
         let spaced = format!("<SPAN\tclass=\"x\" data-comment=\"{u}\">a</SPAN>");
         be::eq!(marks_of(&spaced), vec![u], "the tag's name in any case, then whitespace")?;
+        Ok(())
+    }
+
+    /// `@Ann` as the editor stores the chip.
+    fn chip(member: UserId) -> String {
+        format!("<span data-person=\"{member}\">@Ann</span>")
+    }
+
+    /// One chip names its member; two name both, in the order they first stand; the same member twice is named once,
+    /// a comment's mark beside them names nobody. What the editor stores as no chip names nobody: an upper-case id, a
+    /// cut id, a tag the text ends inside, an `<a data-person>`, a `<spanner>`, the id inside another attribute's
+    /// value, the words in the text.
+    ///
+    /// Mutation this catches: a member named twice; the order of first standing lost; a value that is no id as the
+    /// editor writes it taken for one; a tag other than `span` read; another attribute's value read as the attribute;
+    /// `data-comment` read for `data-person` (the shared scan given the wrong attribute).
+    #[test]
+    fn people_of_names_each_member_once() -> erris::Result<()> {
+        let ann = UserId::generate();
+        let ben = UserId::generate();
+        let thread = ThreadId::generate();
+        be::eq!(people_of(&format!("hi {}", chip(ann))), vec![ann], "one chip names its member")?;
+        let both = format!("<b>{}</b>, {} and {}", chip(ben), marked(thread, &chip(ann)), chip(ben));
+        be::eq!(people_of(&both), vec![ben, ann], "each member once, in the order they first stand")?;
+
+        let upper = format!("<span data-person=\"{}\">@A</span>", ann.to_string().to_uppercase());
+        let cut = format!("<span data-person=\"{}\">@A</span>", ann.to_string().get(..35).unwrap_or_default());
+        let unclosed = format!("a<span data-person=\"{ann}");
+        let anchor = format!("<a data-person=\"{ann}\">@A</a>");
+        let longer = format!("<spanner data-person=\"{ann}\">@A</spanner>");
+        let inside = format!("<span title='x data-person=\"{ann}\"'>@A</span>");
+        let words = format!("data-person=\"{ann}\" &lt;span data-person=\"{ann}\"&gt;");
+        let marked_only = marked(thread, "a");
+        for html in [upper, cut, unclosed, anchor, longer, inside, words, marked_only] {
+            be::sure!(people_of(&html).is_empty(), "`{html}` names nobody")?;
+        }
         Ok(())
     }
 
