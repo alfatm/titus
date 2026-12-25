@@ -125,6 +125,8 @@ fn classify_names_the_code_each_refusal_earns() -> erris::Result<()> {
     let thread = model::id::ThreadId::generate();
     let comment = model::id::CommentId::generate();
     let thread_named = format!("comment thread {thread}");
+    let member = model::id::UserId::generate();
+    let member_named = format!("member {member} does not exist");
     let comment_named = format!("comment {comment} does not exist");
     let comment_owned = format!("comment {comment} belongs to another member");
     let cases: Vec<(pages::Error, ErrorCode, &str)> = vec![
@@ -134,6 +136,7 @@ fn classify_names_the_code_each_refusal_earns() -> erris::Result<()> {
         (pages::Error::NotASibling(id), ErrorCode::not_found, "not a child of the parent named"),
         (pages::Error::NoThread(thread), ErrorCode::not_found, &thread_named),
         (pages::Error::NoComment(comment), ErrorCode::not_found, &comment_named),
+        (pages::Error::NoMember(member), ErrorCode::not_found, &member_named),
         (pages::Error::CommentInvalid("that is no block id"), ErrorCode::comment_invalid, "no block id"),
         (pages::Error::NotYourComment(comment), ErrorCode::comment_not_yours, &comment_owned),
     ];

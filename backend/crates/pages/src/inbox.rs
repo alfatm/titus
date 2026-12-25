@@ -74,6 +74,9 @@ pub const EXCERPT_CHARS: usize = 300;
 /// `member`'s Inbox: its number and its rows are of one moment, read by one statement, both kinds of entry together.
 /// An entry of a comment stands while its comment does; one of a block while the search index holds the member's name
 /// in that block, so it follows the page's text by the few seconds the index takes to read it.
+///
+/// The read entries are cut to [`SHOWN`] in each kind before the two are put in one order: what was ever read only
+/// grows, and one sort over both kinds would walk all of it at every read.
 pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
     let mut conn = pool.acquire().await?;
     let excerpt_chars = i32::try_from(EXCERPT_CHARS).unwrap_or(i32::MAX);
@@ -84,14 +87,14 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
              SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
          ),
          standing AS NOT MATERIALIZED (
-             SELECT i.id, i.mention, i.created_at, i.read_at
+             SELECT i.id, i.mention, i.created_at, i.read_at, true AS of_comment
              FROM inbox i
              JOIN comments c ON c.id = i.comment_id AND c.deleted_at IS NULL
              JOIN comment_threads t ON t.id = c.thread_id
              JOIN visible v ON v.id = t.page_id
              WHERE i.user_id = $1 AND i.comment_id IS NOT NULL
              UNION ALL
-             SELECT i.id, i.mention, i.created_at, i.read_at
+             SELECT i.id, i.mention, i.created_at, i.read_at, false AS of_comment
              FROM inbox i
              JOIN block_people b ON b.page_id = i.page_id AND b.block_id = i.block_id AND b.member_id = i.user_id
              JOIN visible v ON v.id = i.page_id
@@ -105,11 +108,17 @@ pub async fn list(pool: &PgPool, member: UserId) -> erris::Result<Inbox> {
              LIMIT $2
          ),
          read_arm AS (
-             SELECT id, mention, created_at, true AS is_read, 0::bigint AS unread
-             FROM standing
-             WHERE read_at IS NOT NULL
-             ORDER BY created_at DESC, id
-             LIMIT $2
+             (SELECT id, mention, created_at, true AS is_read, 0::bigint AS unread
+              FROM standing
+              WHERE read_at IS NOT NULL AND of_comment
+              ORDER BY created_at DESC, id
+              LIMIT $2)
+             UNION ALL
+             (SELECT id, mention, created_at, true AS is_read, 0::bigint AS unread
+              FROM standing
+              WHERE read_at IS NOT NULL AND NOT of_comment
+              ORDER BY created_at DESC, id
+              LIMIT $2)
          ),
          shown AS (
              SELECT * FROM unread_arm UNION ALL SELECT * FROM read_arm
@@ -196,9 +205,9 @@ pub async fn read_thread(pool: &PgPool, member: UserId, thread: ThreadId) -> err
 /// Tell `member` that `by` named them in the text of `block` of `page`. The latest pick wins: an entry already standing
 /// for that member and block is unread again, by `by`, at this moment, under a new id, as [`tell`]'s. Naming oneself
 /// writes nothing. The block is not looked for: the pick may come before the edit that holds it, and [`list`] shows the
-/// entry once the index has read the name there. A page that is gone, a member that does not exist:
-/// [`Error::NotFound`], naming the page; a page in the trash: [`Error::Trashed`]. A `block` that is no block's id is
-/// refused as a comment's is.
+/// entry once the index has read the name there. A page that is gone: [`Error::NotFound`]; a page in the trash:
+/// [`Error::Trashed`]; a member that does not exist: [`Error::NoMember`]. A `block` that is no block's id is refused
+/// as a comment's is.
 pub async fn tell_on_block(pool: &PgPool, by: UserId, page: PageId, block: &str, member: UserId) -> erris::Result<()> {
     let named = is_block_id(block);
     if !named {
@@ -225,15 +234,19 @@ pub async fn tell_on_block(pool: &PgPool, by: UserId, page: PageId, block: &str,
     .await?;
     let nobody = told.rows_affected() == 0;
     if nobody {
-        return Err(Error::NotFound(page).into());
+        return Err(Error::NoMember(member).into());
     }
     tx.commit().await?;
     Ok(())
 }
 
-/// Read `member`'s entry about the text of `block` of `page`; answers the Inbox after it. No such entry: nothing
-/// changes.
+/// Read `member`'s entry about the text of `block` of `page`; answers the Inbox after it. No such entry, or a `block`
+/// that is no block's id: nothing changes.
 pub async fn read_block(pool: &PgPool, member: UserId, page: PageId, block: &str) -> erris::Result<Inbox> {
+    let named = is_block_id(block);
+    if !named {
+        return list(pool, member).await;
+    }
     sqlx::query(
         "UPDATE inbox SET read_at = clock_timestamp()
          WHERE user_id = $1 AND page_id = $2 AND block_id = $3 AND read_at IS NULL",

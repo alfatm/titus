@@ -427,10 +427,11 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
     /// that stores it: the version row the edit extends or opens (D-019), the title's copy for the tree
     /// when the edit changed the document's title (D-014), the icon's copy when it changed the icon
     /// (D-021), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022) with the
-    /// threads that go along, and the thread a comment on selected text opens with its first comment (D-035). A
-    /// `restored_from` naming no earlier edit is refused by the table's check, and the whole edit rolls back with
-    /// the refusal. A page with no `pages` row is no error — the copies simply touch zero rows — unless a thread
-    /// would come to stand on it: that edit is refused whole. The statements are [`append_in`]'s.
+    /// threads and the Inbox entries that go along, and the thread a comment on selected text opens with its first
+    /// comment (D-035). A `restored_from` naming no earlier edit is refused by the table's check, and the whole edit
+    /// rolls back with the refusal. A page with no `pages` row is no error — the copies simply touch zero rows —
+    /// unless a thread or an Inbox entry would come to stand on it: that edit is refused whole. The statements are
+    /// [`append_in`]'s.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         let mut tx = self.pool.begin().await?;
         append_in(&mut tx, page, author, update, meta).await?;
@@ -441,12 +442,11 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 
 /// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s
 /// statements: the next number, edit, version, the tree's title and icon copies, the forwards of the blocks a
-/// move wrote with the threads that go along, and the thread a comment on selected text opens with its first
-/// comment (D-035). A comment's edit
-/// moves the newest version's end over itself and nothing else of it, while any other edit extends that version
-/// or opens one, and either finding no version to continue opens one (D-019). Nothing is stored until the caller
-/// commits; rollback burns no number and leaves no row. On any error the caller must roll back the transaction;
-/// a refusal does not necessarily abort it.
+/// move wrote with the threads and the Inbox entries that go along, and the thread a comment on selected text
+/// opens with its first comment (D-035). A comment's edit moves the newest version's end over itself and nothing
+/// else of it, while any other edit extends that version or opens one, and either finding no version to continue
+/// opens one (D-019). Nothing is stored until the caller commits; rollback burns no number and leaves no row. On
+/// any error the caller must roll back the transaction; a refusal does not necessarily abort it.
 ///
 /// Every edit of a page that exists goes through the page's room (D-008). This is for a page no room can
 /// hold: one whose `pages` row the same transaction inserts — a page's copy (D-030).
@@ -524,14 +524,6 @@ pub async fn append_in(
             .bind(&to_blocks)
             .execute(&mut *conn)
             .await?;
-        // The Inbox entries of the blocks' text go with them too (D-036), after the threads, from the same arrays.
-        sqlx::query(MOVE_BLOCK_INBOX)
-            .bind(page.0)
-            .bind(&from_pages)
-            .bind(&from_blocks)
-            .bind(&to_blocks)
-            .execute(&mut *conn)
-            .await?;
         // One element per mark, in three parallel arrays: the thread, the page its block left, its block here.
         let marked = meta.forwards.iter().flat_map(|forward| forward.marks.iter().map(move |mark| (mark, forward)));
         let (threads, (mark_pages, mark_blocks)): (Vec<Uuid>, (Vec<Uuid>, Vec<&str>)) =
@@ -545,6 +537,15 @@ pub async fn append_in(
                 .execute(&mut *conn)
                 .await?;
         }
+        // The Inbox entries of the blocks' text go with them too (D-036). After every thread: a reply holds its thread
+        // and then writes the Inbox, so a move that took the Inbox first would wait for it in a ring.
+        sqlx::query(MOVE_BLOCK_INBOX)
+            .bind(page.0)
+            .bind(&from_pages)
+            .bind(&from_blocks)
+            .bind(&to_blocks)
+            .execute(&mut *conn)
+            .await?;
     }
     if let Some(thread) = meta.comment {
         sqlx::query(INSERT_THREAD)
@@ -680,8 +681,10 @@ const MOVE_BLOCK_THREADS: &str = "
 ///
 /// - Only an entry still on the page its block left (`page_id = from_page`) goes, as for the threads.
 /// - An entry's id, author, time and whether it was read stay as they are: a move is nobody naming anyone.
-/// - The rows are taken in the order of their ids under `FOR UPDATE`, after the threads: every move takes them in one
-///   order, and a pick in the same block at the same moment is waited for.
+/// - The rows are taken in the order of their ids under `FOR UPDATE`, after every thread: each move takes them in one
+///   order, and a new pick on a standing entry at the same moment is waited for. That pick gives the entry a new id,
+///   so the update finds the row by its place, not by the id. A first pick stored after this statement began is not
+///   seen: its entry stays with the place the block left.
 ///
 /// It cannot fail on what an edit carries. The key `(page_id, block_id, user_id)` cannot be hit: every `to_block` is an
 /// id the room drew for this edit, a fresh uuid no pick could have named before, and two blocks of one edit never share
@@ -689,14 +692,16 @@ const MOVE_BLOCK_THREADS: &str = "
 /// at the door; were they to, each row would still be updated once, by one of them.
 const MOVE_BLOCK_INBOX: &str = "
     WITH moved AS (
-        SELECT i.id, f.to_block
+        SELECT i.page_id, i.block_id, i.user_id, f.to_block
         FROM inbox i
         JOIN unnest($2::uuid[], $3::text[], $4::text[]) AS f(from_page, from_block, to_block)
             ON i.page_id = f.from_page AND i.block_id = f.from_block
         ORDER BY i.id
         FOR UPDATE OF i
     )
-    UPDATE inbox i SET page_id = $1, block_id = m.to_block FROM moved m WHERE i.id = m.id
+    UPDATE inbox i SET page_id = $1, block_id = m.to_block
+    FROM moved m
+    WHERE i.page_id = m.page_id AND i.block_id = m.block_id AND i.user_id = m.user_id
 ";
 
 /// The threads about a text a move brought into page `$1` (D-035), each to the block whose text holds its mark: `$2`

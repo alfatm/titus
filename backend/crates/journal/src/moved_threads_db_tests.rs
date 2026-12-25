@@ -350,8 +350,7 @@ async fn told_rows(pool: &PgPool, ids: &[Uuid]) -> erris::Result<Vec<Told>> {
 /// two forwards from one block, `b3`, is refused whole by the forwards' own key before any move, and its entry stays.
 ///
 /// Mutation this catches: the Inbox left out of the move (the entries stay on S); the page the block left not compared
-/// (another page's `b1` pulled along); `read_at` or `created_at` rewritten by the move; the Inbox moved outside the
-/// edit's transaction (the refused edit's entry would have gone).
+/// (another page's `b1` pulled along); `read_at` or `created_at` rewritten by the move.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_moved_block_takes_its_inbox_entries() -> erris::Result<()> {

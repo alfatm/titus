@@ -542,8 +542,8 @@ async fn the_latest_pick_wins() -> erris::Result<()> {
     Ok(())
 }
 
-/// Ann picking herself writes nothing; a member who does not exist and a page that is gone are `NotFound`, a page in
-/// the trash `Trashed`, a text that is no block id refused as a comment's; none of them leaves a row.
+/// Ann picking herself writes nothing; a member who does not exist is `NoMember`, a page that is gone `NotFound`, a
+/// page in the trash `Trashed`, a text that is no block id refused as a comment's; none of them leaves a row.
 ///
 /// Mutation this catches: `by` told of their own pick; the member not looked for (the foreign key would answer an
 /// internal error); the page's standing not checked (an entry written on a trashed or missing page); the block id not
@@ -562,7 +562,7 @@ async fn naming_oneself_a_stranger_or_a_page_in_the_trash() -> erris::Result<()>
     be::eq!(abouts(pool, ann).await?, (vec![], 0), "and is told nothing")?;
 
     let report = be::err!(inbox::tell_on_block(pool, ann, here, "blk-1", stranger).await, "a stranger")?;
-    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(_))), "NotFound: {report:?}")?;
+    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NoMember(id) if *id == stranger)), "{report:?}")?;
     let gone = PageId::generate();
     let report = be::err!(inbox::tell_on_block(pool, ann, gone, "blk-1", ben).await, "a page that is gone")?;
     be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(id) if *id == gone)), "NotFound")?;
@@ -576,10 +576,10 @@ async fn naming_oneself_a_stranger_or_a_page_in_the_trash() -> erris::Result<()>
 }
 
 /// Replies to Ann and picks of her in blocks, one after the other, 51 together: one order across both kinds, the newest
-/// first, 50 shown and 51 counted.
+/// first, 50 shown and 51 counted; the same 50 once all are read, and none counted.
 ///
-/// Mutation this catches: the two kinds ordered apart (all the blocks after all the comments); the limit taken from
-/// each kind before they are put in one order, or not at all (51 rows); the number counting one kind (26 or 25).
+/// Mutation this catches: the two kinds ordered apart (all the blocks after all the comments); no limit once they are
+/// in one order (51 rows); the number counting one kind (26 or 25); one kind left out of the read entries.
 #[tokio::test]
 #[ignore = "database"]
 async fn both_kinds_stand_in_one_order_and_one_number() -> erris::Result<()> {
@@ -605,6 +605,12 @@ async fn both_kinds_stand_in_one_order_and_one_number() -> erris::Result<()> {
     be::eq!(unread, 51, "both kinds counted together")?;
     let newest: Vec<String> = told_of.iter().rev().take(50).cloned().collect();
     be::eq!(shown, newest, "50 shown, the newest first, both kinds in one order")?;
+    let listed = be::ok!(inbox::list(pool, ann).await, "her Inbox")?;
+    let first = be::some!(listed.entries.first(), "its newest entry")?;
+    be::ok!(inbox::read_through(pool, ann, first.id).await, "all of it read")?;
+    let (shown, unread) = abouts(pool, ann).await?;
+    be::eq!(unread, 0, "none left unread")?;
+    be::eq!(shown, newest, "the read ones in the same one order")?;
     Ok(())
 }
 

@@ -633,6 +633,9 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         Some(pages::Error::NoComment(id)) => {
             error_and_message(ErrorCode::not_found, format!("comment {id} does not exist"))
         }
+        Some(pages::Error::NoMember(id)) => {
+            error_and_message(ErrorCode::not_found, format!("member {id} does not exist"))
+        }
         Some(pages::Error::CommentInvalid(why)) => error_and_message(ErrorCode::comment_invalid, *why),
         Some(pages::Error::NotYourComment(id)) => {
             error_and_message(ErrorCode::comment_not_yours, format!("comment {id} belongs to another member"))
