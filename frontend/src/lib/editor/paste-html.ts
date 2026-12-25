@@ -7,7 +7,7 @@
 // boxes) and its Notion-palette class names — the holes stand in `TODO.md`.
 
 import { CODE_LANGS } from './code-lang';
-import { filterBlock, threadId } from './model/comment-marks';
+import { filterBlock, serverId } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
 import { htmlToText, safeHref, sanitizeInline, textToHtml } from './model/sanitize';
 import { validColor } from './model/schema';
@@ -171,7 +171,7 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 			continue;
 		}
 		// a person's chip: the browser writes its drawn ground and look into a copy, none of which is the text's
-		const person = tag === 'SPAN' ? threadId(el.getAttribute('data-person')) : undefined;
+		const person = tag === 'SPAN' ? serverId(el.getAttribute('data-person')) : undefined;
 		const st = person === undefined ? (el.getAttribute('style') ?? '') : '';
 		let inner = inlineHtmlOf(Array.from(el.childNodes), pre || /white-space\s*:\s*pre/i.test(st));
 		if (inner === '') continue;
@@ -179,7 +179,7 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 		const fw = st.match(/font-weight\s*:\s*([a-z0-9]+)/i);
 		if (fw !== null) bold = /^(bold|bolder|[6-9]00)$/i.test(fw[1] ?? ''); // offidia :70
 		// a comment's mark (D-035): the browser writes its painted ground into a copy, which is no colour
-		const mark = tag === 'SPAN' ? threadId(el.getAttribute('data-comment')) : undefined;
+		const mark = tag === 'SPAN' ? serverId(el.getAttribute('data-comment')) : undefined;
 		const color = mark === undefined && person === undefined ? colorOf(el) : null;
 		if (person !== undefined) inner = `<span data-person="${person}">${inner}</span>`;
 		const href = tag === 'A' ? safeHref(el.getAttribute('href') ?? '') : undefined;

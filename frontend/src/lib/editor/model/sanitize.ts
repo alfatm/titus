@@ -11,7 +11,7 @@
 
 import { blockMentionRef } from './block-ref';
 import { tagEnd } from './caret-map';
-import { threadId } from './comment-marks';
+import { serverId } from './comment-marks';
 import { validColor } from './schema';
 
 /** offidia's `INLINE_OK` (core-sanitize.js:9). */
@@ -81,9 +81,9 @@ function cleanTree(parent: Node): void {
 		const href = tag === 'A' ? safeHref(node.getAttribute('href') ?? '') : undefined;
 		const color = tag === 'SPAN' ? validColor(node.getAttribute('data-color')) : undefined;
 		// A comment's mark (D-035): the thread's id, checked; the class the editor paints goes with the rest.
-		const comment = tag === 'SPAN' ? threadId(node.getAttribute('data-comment')) : undefined;
+		const comment = tag === 'SPAN' ? serverId(node.getAttribute('data-comment')) : undefined;
 		// A person's chip: the member's id, checked as a thread's is (both are the server's lower-case uuids).
-		const person = tag === 'SPAN' ? threadId(node.getAttribute('data-person')) : undefined;
+		const person = tag === 'SPAN' ? serverId(node.getAttribute('data-person')) : undefined;
 		// A page mention (`#p/<id>`) keeps `data-page` only when it matches the href (core-sanitize.js:48).
 		const page =
 			href !== undefined && href.startsWith('#p/') && node.getAttribute('data-page') === href.slice(3)

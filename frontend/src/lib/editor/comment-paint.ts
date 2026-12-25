@@ -3,7 +3,7 @@
 // sanitiser drops the class on store, and `TextSync.verify` compares the editable with the stored text lit the same
 // way, so a lit mark never reads as a difference under the caret.
 
-import { threadId } from './model/comment-marks';
+import { serverId } from './model/comment-marks';
 
 /** The class a lit mark wears. */
 const LIT = 'commented';
@@ -12,7 +12,7 @@ const LIT = 'commented';
  * with no class has no `class` attribute. Display only: the sanitiser drops the class on store. */
 export function paintMarks(root: HTMLElement, open: ReadonlySet<string> | undefined): void {
 	for (const span of root.querySelectorAll<HTMLElement>('span[data-comment]')) {
-		const thread = threadId(span.getAttribute('data-comment'));
+		const thread = serverId(span.getAttribute('data-comment'));
 		const lit = thread !== undefined && open !== undefined && open.has(thread);
 		if (lit === span.classList.contains(LIT)) continue;
 		if (lit) {
@@ -32,7 +32,7 @@ const MARK_TAG = /<span data-comment="([^"]*)">/g;
 export function paintedMarksHtml(html: string, open: ReadonlySet<string> | undefined): string {
 	if (open === undefined || open.size === 0 || !html.includes('data-comment')) return html;
 	return html.replace(MARK_TAG, (tag: string, value: string) => {
-		const thread = threadId(value);
+		const thread = serverId(value);
 		return thread !== undefined && open.has(thread) ? `<span data-comment="${thread}" class="${LIT}">` : tag;
 	});
 }
