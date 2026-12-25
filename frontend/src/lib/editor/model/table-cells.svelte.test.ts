@@ -197,6 +197,69 @@ describe('table cells', () => {
 		ul.destroy();
 	});
 
+	// Mutation: put back this tab's characters as they are, half tags and half entities among them (`C<>i>hi</i`).
+	it('a lost text two people wrote into comes back with every letter and no broken tag or entity', () => {
+		for (const [first, second, letters] of [
+			['<b>hi</b>', '<i>hi</i>', 'Chi'],
+			['a&amp;b', 'a&lt;b', 'Ca&lt;b'],
+			['<b>hi</b>', '<b>hi you</b>', 'C<b>hi</b> you']
+		] as const) {
+			const docs = many(3);
+			docs.forEach((peer, i) => { peer.doc.clientID = i + 1; }); // the highest id wins the cell
+			const { id, row, col } = crossingOf(docs);
+			const [a, b, c] = docs;
+			a.model.setCell(id, row, col, first);
+			c.model.setCell(id, row, col, 'C');
+			syncInto(a.doc, b.doc);
+			b.model.setCell(id, row, col, second);
+			settle(docs);
+			const texts = docs.map((peer) => peer.model.cell(id, row, col) ?? '');
+			expect(new Set(texts).size).toBe(1);
+			expect(texts[0]).toBe(letters);
+		}
+	});
+
+	// Mutation: repair a cell whose column's adding was undone (its text, put under the gone column, blocks the redo).
+	it('undoing a duplicated column and redoing it brings back what was typed in it', () => {
+		const { a, id } = setup({ cols: [{}], rows: [{ cells: [{ html: 'abc' }] }] });
+		const view = grid(a.model, id), row = view.rows[0].id;
+		const undo = new PageUndo(a.model);
+		let copy = '';
+		undo.structural(null, () => a.model.editTable(id, (t) => { copy = t.duplicateCol(view.cols[0].id); }));
+		undo.typingCell(id, row, copy, 'abcX', { caret: { id, offset: 3, cell: [row, copy] } });
+		undo.undo();
+		undo.undo();
+		expect(cells(a.doc, id, row).has(copy)).toBe(false);
+		undo.redo();
+		expect(a.model.cell(id, row, copy)).toBe('abc');
+		undo.redo();
+		expect(a.model.cell(id, row, copy)).toBe('abcX');
+		undo.destroy();
+	});
+
+	// Mutation: the same repair in the tab of a peer who typed in the column, which would block its maker's redo.
+	it("a peer who typed in a column writes nothing under it once its maker undoes the adding", () => {
+		const { a, b, id } = setup({ cols: [{}], rows: [{ cells: [{ html: 'one' }] }] });
+		const row = grid(a.model, id).rows[0].id;
+		const undo = new PageUndo(a.model);
+		let col = '';
+		undo.structural(null, () => a.model.editTable(id, (t) => { col = t.addCol({}); }));
+		undo.typingCell(id, row, col, 'A', { caret: { id, offset: 0, cell: [row, col] } });
+		both(a.doc, b.doc);
+		b.model.setCell(id, row, col, 'AB');
+		both(a.doc, b.doc);
+		undo.undo();
+		undo.undo();
+		both(a.doc, b.doc);
+		for (const peer of [a, b]) expect(cells(peer.doc, id, row).has(col)).toBe(false);
+		undo.redo();
+		undo.redo();
+		both(a.doc, b.doc);
+		expect(a.model.cell(id, row, col)).toContain('A');
+		expect(b.model.cell(id, row, col)).toBe(a.model.cell(id, row, col));
+		undo.destroy();
+	});
+
 	// Mutation: allow typing into hidden rows or columns.
 	it('a cell of a deleted row or column takes no typing', () => {
 		for (const kind of ['row', 'col'] as const) {

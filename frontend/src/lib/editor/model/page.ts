@@ -39,6 +39,7 @@ import { tagEnd } from './caret-map';
 import type { TextDelta } from './caret-map';
 import { filterMarks } from './comment-marks';
 import { byPos, drawKeys, rekeyed } from './order';
+import { ownMarkup } from './own-markup';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
 import { copyTable, readTable, TableEdit, tableData, tableFits, writeTable } from './table';
@@ -704,7 +705,9 @@ export class PageModel {
 	 * character has exactly one re-adder, the client whose Yjs id it carries: each tab watches every cell text it
 	 * changed and, when one is deleted while its row stands, adds the characters of its own that this very transaction
 	 * deleted after the text that now stands there — never anyone else's, so no character comes back twice, and a copy
-	 * that loses again is re-added again by the same tab. Which cell texts can lose is not written anywhere (a crossing
+	 * that loses again is re-added again by the same tab. Where several wrote into the lost text, a tag comes back only
+	 * from the tab that typed it whole (`ownMarkup`): the words lose a formatting, never a letter. Which cell texts can
+	 * lose is not written anywhere (a crossing
 	 * text and one made with its row look alike), so every changed cell text is watched, and for as long as it stands:
 	 * a peer offline since before the making can send its own at any time.
 	 */
@@ -727,8 +730,9 @@ export class PageModel {
 			this.written.delete(text);
 			const cells = item.parent;
 			const col = item.parentSub;
-			// a row (or table) whose adding was undone took its cells along: nothing would show them
-			if (!(cells instanceof Y.Map) || cells._item?.deleted === true || col === null) continue;
+			// a row, column or table whose adding was undone took its cells along: nothing would show them, and a text put
+			// under a column that is gone would stand in the way of the redo
+			if (!(cells instanceof Y.Map) || cells._item?.deleted === true || col === null || !hasColumn(cells, col)) continue;
 			const mine = this.ownDeleted(text, tr.deleteSet);
 			if (mine.chars !== '') lost.push({ cells, col, ...mine });
 		}
@@ -750,17 +754,27 @@ export class PageModel {
 		for (const fn of this.readdedFns) fn(moves);
 	}
 
-	/** The characters of `text` carrying one of this tab's client ids that `deleted` holds, in text order, with their
-	 * ids. Read before Yjs collects the deleted content, which it does only once the transaction's handlers ran. */
+	/** What this tab puts back of `text`, of which `deleted` holds what stood in it until now: the characters
+	 * `ownMarkup` gives to the ones carrying this tab's client ids, in text order, with their ids. Read before Yjs collects
+	 * the deleted content, which it does only once the transaction's handlers ran. */
 	private ownDeleted(text: Y.Text, deleted: Y.Transaction['deleteSet']): { chars: string; from: Readded['from'] } {
+		let html = '';
+		const ids: Y.ID[] = [];
+		for (let item = text._start; item !== null; item = item.right) {
+			if (!(item.content instanceof Y.ContentString) || !Y.isDeleted(deleted, item.id)) continue;
+			html += item.content.str;
+			for (let k = 0; k < item.length; k++) ids.push(Y.createID(item.id.client, item.id.clock + k));
+		}
+		const keep = ownMarkup(html, ids.map((one) => this.own.has(one.client)));
 		let chars = '';
 		const from: Array<{ client: number; clock: number; len: number }> = [];
-		for (let item = text._start; item !== null; item = item.right) {
-			const ours = this.own.has(item.id.client);
-			if (!ours || !(item.content instanceof Y.ContentString) || !Y.isDeleted(deleted, item.id)) continue;
-			chars += item.content.str;
-			from.push({ client: item.id.client, clock: item.id.clock, len: item.length });
-		}
+		ids.forEach(({ client, clock }, k) => {
+			if (!keep[k]) return;
+			chars += html.charAt(k);
+			const last = from.at(-1);
+			if (last !== undefined && last.client === client && last.clock + last.len === clock) last.len++;
+			else from.push({ client, clock, len: 1 });
+		});
 		return { chars, from };
 	}
 
@@ -997,6 +1011,15 @@ function isCellText(text: Y.Text): boolean {
 	const item = text._item;
 	const parent = item?.parent;
 	return parent instanceof Y.Map && parent._item?.parentSub === 'cells' && typeof item?.parentSub === 'string';
+}
+
+/** Whether the table of the row whose `cells` map this is still has an entry for the column `col`, marked deleted or not:
+ * only the undo of its adding takes the entry away. */
+function hasColumn(cells: Y.Map<unknown>, col: string): boolean {
+	const rows = cells._item?.parent instanceof Y.Map ? cells._item.parent._item?.parent : undefined;
+	const block = rows instanceof Y.Map ? rows._item?.parent : undefined;
+	const cols = block instanceof Y.Map ? block.get('cols') : undefined;
+	return cols instanceof Y.Map && cols.has(col);
 }
 
 /** The indent of a stored block, clamped to 0..MAX_INDENT whatever a peer wrote. */
