@@ -154,6 +154,8 @@ describe('FavoritesSection', () => {
 		// again; the fold stored but never read at mount — the same one-visit fold through the other door;
 		// and `aria-expanded` not following the fold, which tells a screen reader the rows are there when
 		// none are.
+		// The head says on hover what a click does, as the tree's fold does: no title leaves a mouse reader
+		// no hint that the head folds; one that does not turn with the fold promises the wrong move.
 		FAVS = [favWire('f1'), favWire('f2'), favWire('f3')];
 		const first = await mountFavorites();
 		await first.testing.waitFor(() => expect(links(first.view)).toHaveLength(3));
@@ -161,11 +163,13 @@ describe('FavoritesSection', () => {
 		const foldOf = (view: { container: HTMLElement }): HTMLButtonElement =>
 			first.testing.getByRole(view.container, 'button', { name: 'Favorites' });
 		expect(foldOf(first.view).getAttribute('aria-expanded')).toBe('true');
+		expect(foldOf(first.view).title).toBe('Collapse');
 
 		await first.testing.fireEvent.click(foldOf(first.view));
 		await first.testing.waitFor(() => {
 			expect(links(first.view)).toHaveLength(0);
 			expect(foldOf(first.view).getAttribute('aria-expanded')).toBe('false');
+			expect(foldOf(first.view).title).toBe('Expand');
 			expect(localStorage.getItem('titus:side-fold-favorites')).toBe('1');
 		});
 

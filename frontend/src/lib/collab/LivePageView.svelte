@@ -186,7 +186,17 @@
 
 	// The line under the title: the tree's last edit of this page (D-032), null while the tree holds no such page.
 	const lastEdit = $derived(lastEditOf(tree.data, id));
-	const metaLine = $derived(lastEdit === null ? null : lastEditedLine(lastEdit, new Date(), getLocale()));
+	/** The present day the line words its moment against: read when the view opens and again at each local
+	 * midnight, so a page left open into a new day or a new year does not go on wording it against the old one. */
+	let today = $state(new Date());
+	$effect(() => {
+		const now = today;
+		const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+		// A timer that fires early or late reads the clock again and arms for the midnight after that.
+		const timer = setTimeout(() => (today = new Date()), Math.max(0, midnight - Date.now()));
+		return () => clearTimeout(timer);
+	});
+	const metaLine = $derived(lastEdit === null ? null : lastEditedLine(lastEdit, today, getLocale()));
 
 	// The backlinks above and under the title (D-034) are asked again whenever the tree takes a fresh answer: a page
 	// renamed, linked or trashed elsewhere shows there. The context's client, the one the bar's queries read.
@@ -663,9 +673,10 @@
 		font-family: var(--font);
 	}
 
-	/* What this tab's connection is doing is no part of the page on paper. */
+	/* What this tab's connection is doing is no part of the page on paper, nor is the trash's way back. */
 	@media print {
-		.status {
+		.status,
+		.trash-banner {
 			display: none;
 		}
 	}

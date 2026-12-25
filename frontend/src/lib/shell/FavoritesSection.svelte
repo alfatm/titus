@@ -33,7 +33,7 @@
 	import { dropAfter, favoritesQuery, placeFavorite } from './favorites.svelte';
 	import { openLibrary } from './library-dialog.svelte';
 	import { openRowMenu } from './row-menu';
-	import { openSectionMenu, sideSections } from './side-sections.svelte';
+	import { openSectionMenu, sectionMenuOpenAt, sideSections } from './side-sections.svelte';
 	import type { SectionKey } from './side-sections.svelte';
 	import { CLICK_GUARD_MS, DRAG_START_PX } from './tree-drag';
 
@@ -67,6 +67,9 @@
 	// Read once at mount: the section opens as the last visit left it, and a click keeps state and store
 	// in step from then on.
 	let folded = $state(readStoredFold());
+
+	/** The head's `⋯`: it says `aria-expanded` while the menu it opened stands. */
+	let menuButton: HTMLButtonElement | null = $state(null);
 
 	// The member's favourites, and the tree — the same two answers `PageTree` reads.
 	const favs = createQuery(() => favoritesQuery());
@@ -223,6 +226,7 @@
 			type="button"
 			class="sl-name"
 			aria-expanded={!folded}
+			title={folded ? m.tree_expand() : m.tree_collapse()}
 			onclick={() => {
 				folded = !folded;
 				storeFold(folded);
@@ -245,6 +249,8 @@
 				title={m.side_section_menu()}
 				aria-label={m.side_section_menu()}
 				aria-haspopup="menu"
+				aria-expanded={sectionMenuOpenAt(menuButton)}
+				bind:this={menuButton}
 				onclick={(event) => openSectionMenu(event.currentTarget, 'favorites', shownKeys)}
 			>
 				<Ellipsis size={16} />
@@ -355,6 +361,18 @@
 	.side-label:focus-within .sl-a {
 		opacity: 1;
 		pointer-events: auto;
+	}
+
+	/* While the section's own menu is open, focus sits in the menu and the pointer may be gone: its `⋯`
+	   stays shown and lit, as a page row's does. */
+	.side-label:has(.sl-a [aria-expanded='true']) .sl-a {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	.sl-a button[aria-expanded='true'] {
+		background: var(--press);
+		color: var(--fg);
 	}
 
 	@media (hover: none) {

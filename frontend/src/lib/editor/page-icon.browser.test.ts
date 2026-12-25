@@ -142,6 +142,59 @@ describe('the page icon above the title', () => {
 		}
 	});
 
+	it('a peer\'s set while Add icon\'s picker stands leaves no popover open that nobody opened', async () => {
+		// Mutation caught: one `open` state for both pickers (the icon's own popover mounts already
+		// open under the peer's 🌿); the open state kept across the swap (the peer's removal brings
+		// *Add icon*'s picker back open by itself).
+		const ed = setup();
+		const user = userEvent.setup();
+		await tick();
+		await user.click(ed.container.querySelector<HTMLElement>('.page-tools button') as HTMLElement);
+		await openedPicker();
+		const peer = new Y.Doc();
+		syncInto(ed.doc, peer);
+		peer.transact(() => peer.getMap('page').set('icon', '🌿'));
+		syncInto(peer, ed.doc);
+		await expect
+			.poll(() => ed.container.querySelector('button.page-icon')?.textContent)
+			.toBe('🌿');
+		await closedPicker();
+		expect(ed.container.querySelector('button.page-icon')?.getAttribute('aria-expanded')).not.toBe('true');
+		peer.transact(() => peer.getMap('page').delete('icon'));
+		syncInto(peer, ed.doc);
+		peer.destroy();
+		await expect.poll(() => ed.container.querySelector('.page-tools button') !== null).toBe(true);
+		await new Promise((resolve) => setTimeout(resolve, 50)); // a popover reopening would stand by now
+		expect(picker()).toBeNull();
+		expect(ed.container.querySelector('.page-tools.shown')).toBeNull();
+	});
+
+	it('a peer\'s icon of control characters or plain words draws nothing, and the head offers Add icon', async () => {
+		// Mutation caught: the model's `icon()` handing out any non-empty string (the head draws a 64px
+		// box of the peer's bytes, or the word itself, over the title); the check refusing emoji too.
+		const ed = setup();
+		await tick();
+		for (const junk of ['\u0001\u0002\u0003', 'hello']) {
+			const peer = new Y.Doc();
+			syncInto(ed.doc, peer);
+			peer.transact(() => peer.getMap('page').set('icon', junk));
+			syncInto(peer, ed.doc);
+			peer.destroy();
+			await tick();
+			expect(ed.model.icon()).toBeNull();
+			expect(ed.container.querySelector('.page-icon')).toBeNull();
+			expect(ed.container.querySelector('.page-tools button')?.getAttribute('aria-label')).toBe(m.page_icon_add());
+		}
+		const peer = new Y.Doc();
+		syncInto(ed.doc, peer);
+		peer.transact(() => peer.getMap('page').set('icon', '🏳️‍🌈'));
+		syncInto(peer, ed.doc);
+		peer.destroy();
+		await expect
+			.poll(() => ed.container.querySelector('button.page-icon')?.textContent)
+			.toBe('🏳️‍🌈');
+	});
+
 	it('a page with an icon gains the row only when the live page hands it tools', async () => {
 		// Mutations caught: *Add icon* offered beside a standing icon; the row drawn on a read-only page (the history
 		// preview showing the live page's tools); the tools left out of the row.

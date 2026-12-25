@@ -41,6 +41,7 @@ import { byPos, drawKeys, rekeyed } from './order';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
 import { copyTable, readTable, TableEdit, tableData, tableFits, writeTable } from './table';
+import { drawableIcon } from '#lib/ui/page-icon';
 import { BLOCK_TYPES, CAPTIONED, MAX_INDENT, TEXT_TYPES, validColor } from './schema';
 import type { BlockType, BlockView, NewBlock, TableData } from './schema';
 
@@ -280,11 +281,12 @@ export class PageModel {
 		this.doc.transact(() => applyStringDiff(this.titleText, next), LOCAL);
 	}
 
-	/** The page's icon, or null: a string under `page.icon`, as stored (a peer's value is not trusted by renders:
-	 * sanitise before it reaches the DOM). Anything that is not a non-empty string reads as null. */
+	/** The page's icon, or null: a string under `page.icon` that `drawableIcon` lets through. A peer's value
+	 * that is no emoji and no icon value (control characters, plain words) reads as null, as anything that is
+	 * not a non-empty string does: the head offers *Add icon* rather than drawing it. */
 	icon(): string | null {
 		const v = this.pageMap.get('icon');
-		return typeof v === 'string' && v !== '' ? v : null;
+		return typeof v === 'string' ? drawableIcon(v) : null;
 	}
 
 	/** Set the page's icon, trimmed; null or blank clears it. An icon longer than `ICON_MAX_BYTES` bytes of UTF-8,
