@@ -2,6 +2,10 @@
 // writes it may make. The editor never calls the API itself: the page (`collab/comments.svelte.ts`) reads the threads
 // and runs the writes, and a read-only page hands no writes at all.
 
+import { marksOf } from './model/comment-marks';
+import type { MarkFilter } from './model/comment-marks';
+import type { PageModel } from './model/page';
+
 /** One comment as a block's popover shows it. */
 export interface CommentView {
 	id: string;
@@ -54,6 +58,48 @@ export function openCount(threads: readonly ThreadView[] | undefined): number {
 		count += thread.comments.length;
 	}
 	return count;
+}
+
+/** The open threads about a selected text: the ones whose marks are lit. */
+export function openTexts(threads: PageComments['threads']): ReadonlySet<string> {
+	const open = new Set<string>();
+	for (const list of threads.values()) {
+		for (const thread of list) if (thread.quote !== null && thread.resolved === null) open.add(thread.id);
+	}
+	return open;
+}
+
+/** The thread `id`, wherever it was made; undefined when the page has none. */
+export function threadOf(threads: PageComments['threads'], id: string): ThreadView | undefined {
+	for (const list of threads.values()) {
+		const found = list.find((thread) => thread.id === id);
+		if (found !== undefined) return found;
+	}
+	return undefined;
+}
+
+/** The threads a block's own popover shows: those made on the block itself, and the resolved ones about its text,
+ * which no mark leads to any more. An open one about its text stands at its mark. */
+export function blockThreads(threads: readonly ThreadView[] | undefined): ThreadView[] {
+	if (threads === undefined) return [];
+	return threads.filter((thread) => thread.quote === null || thread.resolved !== null);
+}
+
+/** What a paste into this page may keep of its marks: a thread of this page no mark of which stands in `model` now
+ * (its text was cut). Counted once, when called: the marks of one paste stand or fall together. */
+export function pasteMarks(model: PageModel, threads: PageComments['threads']): MarkFilter {
+	const standing = new Set<string>();
+	for (const block of model.blocks()) {
+		for (const thread of marksOf(block.html ?? '')) standing.add(thread);
+		for (const row of block.table?.rows ?? []) {
+			for (const cell of row.cells) for (const thread of marksOf(cell.html)) standing.add(thread);
+		}
+	}
+	const free = new Set<string>();
+	for (const list of threads.values()) {
+		for (const thread of list) if (!standing.has(thread.id)) free.add(thread.id);
+	}
+	return (thread) => free.has(thread);
 }
 
 /** The characters an address never ends with: they close the sentence around it. */

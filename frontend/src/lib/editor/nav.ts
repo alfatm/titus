@@ -6,6 +6,7 @@
 import { getContext, setContext } from 'svelte';
 
 import type { BlockSelection } from './block-select.svelte';
+import type { MarkFilter } from './model/comment-marks';
 import type { Restore } from './model/undo';
 import type { PageOps } from './page-ops';
 
@@ -42,6 +43,12 @@ export interface EditorNav {
 		/** Open block `id`'s comments, ready to write when `writable`. Closed by a key, the caret or the block
 		 * selection goes back to `before`. */
 		open(id: string, before: Restore): void;
+		/** The threads whose marks are lit now. */
+		openTexts(): ReadonlySet<string>;
+		/** Call `cb` whenever that set changes; the answer stops it. */
+		watchTexts(cb: () => void): () => void;
+		/** Which marks a paste may keep, asked once per paste. */
+		pasteMarks(): MarkFilter;
 	};
 }
 

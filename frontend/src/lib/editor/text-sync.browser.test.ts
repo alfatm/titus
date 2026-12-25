@@ -15,12 +15,12 @@ afterEach(() => {
 	while (cleanups.length > 0) cleanups.pop()?.();
 });
 
-function editable(block: NewBlock) {
+function editable(block: NewBlock, openTexts?: ReadonlySet<string>) {
 	const doc = new Y.Doc();
 	const model = new PageModel(doc);
 	const [id] = model.insert({}, [block]);
 	const undo = new PageUndo(model);
-	const sync = new TextSync(blockTarget(model, undo, id), { readonly: false, pages: () => undefined });
+	const sync = new TextSync(blockTarget(model, undo, id), { readonly: false, pages: () => undefined, openTexts: () => openTexts });
 	const node = document.createElement('div');
 	node.contentEditable = block.type === 'code' ? 'plaintext-only' : 'true';
 	document.body.append(node);
@@ -112,5 +112,24 @@ describe('TextSync', () => {
 		expect(sync.caretOffset(node)).toBe(5);
 		node.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'c' }));
 		expect(model.block(id)?.text).toBe('a<b\nc');
+	});
+
+	it('typing in a lit text does not rewrite the editable', () => {
+		// Mutation caught: the class missing from the comparison: a re-render at every key.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const { node, model, id, sync } = editable(
+			{ type: 'p', indent: 0, html: `a<span data-comment="${U}">bc</span>d` },
+			new Set([U])
+		);
+		const mark = node.querySelector('span') as HTMLSpanElement;
+		expect(mark.className).toBe('commented');
+		const spy = vi.spyOn(sync, 'sync');
+		setCaret(node, 2);
+		insert(node, 'insertText', 'X');
+		expect(model.block(id)?.html).toBe(`a<span data-comment="${U}">bXc</span>d`);
+		expect(node.querySelector('span')).toBe(mark);
+		expect(mark.className).toBe('commented');
+		expect(sync.verify(node)).toBe(false);
+		expect(spy).not.toHaveBeenCalled();
 	});
 });

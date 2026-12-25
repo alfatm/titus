@@ -37,7 +37,9 @@
 	Handed the page's comments (D-035), a block with open threads shows 💬 N in its right margin, and its comments open
 	at the block (`CommentPopover.svelte`); what is typed there and not sent is kept for as long as this editor lives.
 	Closed by a key, the caret or the block selection goes back to where it stood; the selection stands while its
-	comment is written.
+	comment is written. The words an open thread hangs on are lit (`comment-paint.ts`), and a plain click on them opens
+	that thread alone at the words, the caret left in the text; a block's own popover shows its own threads and the
+	resolved ones about its text. A paste keeps the marks of a thread whose words were cut from this page.
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
@@ -45,7 +47,7 @@
 	and the characters changed inside a block.
 -->
 <script lang="ts">
-	import { flushSync, onDestroy } from 'svelte';
+	import { flushSync, onDestroy, untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 
 	import Block from './Block.svelte';
@@ -60,7 +62,8 @@
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
 	import { BlockSelection } from './block-select.svelte';
 	import { caretOffset, setCaret } from './caret';
-	import { isCommentKey, openCount } from './comments';
+	import { blockThreads, isCommentKey, openCount, openTexts, pasteMarks, threadOf } from './comments';
+	import { markedEditable, rangeHtml } from './mark-clip';
 	import type { PageComments } from './comments';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
 	import type { SlashKind } from './kinds';
@@ -80,7 +83,7 @@
 	import type { EditorNav } from './nav';
 	import { setEditorNav } from './nav';
 	import { findScroller, startRubberBand, watchTextDrag } from './rubber';
-	import { cellKey } from './table-cell';
+	import { cellCaret, cellKey } from './table-cell';
 	import { tableEntry } from './table-keys';
 	import { turnIntoPage } from './turn-page';
 	import type { DiffMark, TableDiff, TitleDiff } from './model/diff';
@@ -252,10 +255,58 @@
 	};
 	setEditorNav(nav);
 
-	/** The block whose comments stand open, and where the caret or the selection stood as they opened; null: closed. */
-	let commentAt = $state<{ blockId: string; before: Restore } | null>(null);
+	/** The block whose comments stand open, and where the caret or the selection stood as they opened; null: closed.
+	 * `thread`: the one thread a click on its marked words opened, in the row clicked in (a split or a merge moves
+	 * marks, so the row is not the thread's own block). */
+	let commentAt = $state<{ blockId: string; before: Restore; thread?: string } | null>(null);
 	/** The block last opened: the popover keeps showing its threads while it closes. */
 	let commentBlock = $state<string | null>(null);
+	/** The thread last opened at its words, or null for a block's comments: kept while the popover closes. */
+	let commentThread = $state<string | null>(null);
+
+	/** The threads whose marks are lit, as one string: the set below keeps its identity while its members stay. */
+	const openKey = $derived(comments === undefined ? '' : [...openTexts(comments.threads)].sort().join(' '));
+	const openSet: ReadonlySet<string> = $derived(new Set(openKey === '' ? [] : openKey.split(' ')));
+	/** The editables to repaint when the lit marks change. */
+	const textWatchers = new Set<() => void>();
+	$effect(() => {
+		void openSet;
+		for (const cb of [...textWatchers]) cb();
+	});
+
+	/** The popover's anchor at a thread's words: the box around its marks in row `id`, looked up at each call; none
+	 * (the words gone) → the row's. A mark's value is compared, never put into a selector. */
+	function markAnchor(id: string, thread: string): { getBoundingClientRect: () => DOMRectReadOnly } {
+		return {
+			getBoundingClientRect: () => {
+				const row = root?.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(id)}"]`) ?? null;
+				let box: DOMRect | null = null;
+				for (const span of row?.querySelectorAll<HTMLElement>('.txt span[data-comment]') ?? []) {
+					if (span.getAttribute('data-comment') !== thread) continue;
+					const r = span.getBoundingClientRect();
+					if (box === null) {
+						box = DOMRect.fromRect(r);
+						continue;
+					}
+					const left = Math.min(box.left, r.left);
+					const top = Math.min(box.top, r.top);
+					box = new DOMRect(left, top, Math.max(box.right, r.right) - left, Math.max(box.bottom, r.bottom) - top);
+				}
+				return box ?? row?.getBoundingClientRect() ?? new DOMRect();
+			}
+		};
+	}
+
+	/** Where the caret stands as a mark is clicked: in a cell of this table, or in the block's own editable; else
+	 * nothing (a read-only page holds no caret). As the badge reads it, so Escape gives the caret back. */
+	function clickedCaret(id: string): Restore {
+		const cell = cellCaret(id);
+		if (cell !== null) return cell;
+		const el = document.activeElement;
+		if (!(el instanceof HTMLElement) || !el.isContentEditable) return null;
+		if (el.getAttribute('data-edit') !== id || nav.el(id) !== el) return null;
+		return { caret: { id, offset: caretOffset(el) } };
+	}
 	/** What was typed in a comment field and not sent, by field, for as long as this editor lives. */
 	const drafts = new Map<string, string>();
 
@@ -272,8 +323,25 @@
 	}
 
 	const commentTarget = $derived(
-		commentAt === null ? null : { blockId: commentAt.blockId, anchor: commentAnchor(commentAt.blockId) }
+		commentAt === null
+			? null
+			: {
+					blockId: commentAt.blockId,
+					anchor:
+						commentAt.thread === undefined
+							? commentAnchor(commentAt.blockId)
+							: markAnchor(commentAt.blockId, commentAt.thread),
+					thread: commentAt.thread
+				}
 	);
+
+	/** The threads the popover shows: the one opened at its words, else the block's own (`blockThreads`). */
+	const popoverThreads = $derived.by(() => {
+		if (comments === undefined || commentBlock === null) return [];
+		if (commentThread === null) return blockThreads(comments.threads.get(commentBlock));
+		const one = threadOf(comments.threads, commentThread);
+		return one === undefined ? [] : [one];
+	});
 
 	/** What the nav answers while this editor shows comments. */
 	const commentsNav: NonNullable<EditorNav['comments']> = {
@@ -281,8 +349,23 @@
 		open: (id: string, before: Restore): void => {
 			commentAt = { blockId: id, before };
 			commentBlock = id;
-		}
+			commentThread = null;
+		},
+		// Read untracked: an editable's first fill must not come to depend on it.
+		openTexts: () => untrack(() => openSet),
+		watchTexts: (cb: () => void): (() => void) => {
+			textWatchers.add(cb);
+			return () => textWatchers.delete(cb);
+		},
+		pasteMarks: () => pasteMarks(model, comments?.threads ?? new Map())
 	};
+
+	/** Open the thread whose lit words were clicked in row `id`; the caret stays where the click put it. */
+	function openAtMark(id: string, thread: string): void {
+		commentAt = { blockId: id, before: clickedCaret(id), thread };
+		commentBlock = id;
+		commentThread = thread;
+	}
 
 	/** The popover closed: by a key, the caret or the selection goes back to where it stood; by a press elsewhere or
 	 * the focus leaving, the focus stays where the member put it and a selection it stood over ends. */
@@ -303,6 +386,22 @@
 		const held = commentAt;
 		if (held === null) return;
 		if (!rows.some((row) => row.view.id === held.blockId)) commentAt = null;
+	});
+
+	// A thread opened at its words is resolved or gone from the answer, by anyone: the popover closes. One's own
+	// *Resolve* or *Delete* closes it as a key does once its answer is in (the popover's own rule), so this waits a
+	// turn for that; otherwise, the focus in the popover (a reply being written) closes it as a key too, and the
+	// caret goes back to the words, else the focus stays where it is.
+	$effect(() => {
+		const held = commentAt;
+		if (held === null || held.thread === undefined || comments === undefined) return;
+		const thread = threadOf(comments.threads, held.thread);
+		if (thread !== undefined && thread.resolved === null) return;
+		setTimeout(() => {
+			if (destroyed || commentAt !== held) return;
+			const active = document.activeElement;
+			closeComments(active !== null && active.closest('.comments-pop') !== null ? 'key' : 'away');
+		}, 0);
 	});
 
 	/** Put the caret the undo/redo step carried back where it belongs, clamped to the text there; a
@@ -732,12 +831,14 @@
 		const first = firsts[0] === undefined ? undefined : model.block(firsts[0]);
 		if (last === undefined || first === undefined) return;
 		const ids = [...selection.ids];
-		const own = readBlocks(event.clipboardData);
+		// which marks may stay is asked once, before the page changes (D-035)
+		const keep = nav.comments?.pasteMarks();
+		const own = readBlocks(event.clipboardData, keep);
 		let data: readonly BlockData[] | null = own;
 		if (data === null || data.length === 0) {
 			// another app's clipboard, read the way a block's paste reads it (§3)
 			const dt = event.clipboardData;
-			const read = dt === null ? null : readPaste(dt);
+			const read = dt === null ? null : readPaste(dt, keep);
 			if (read === null) return;
 			const made: NewBlock[] =
 				'blocks' in read ? read.blocks : mdSplits(read.text) ? markdownToBlocks(read.text) : [mdLineBlock(read.text)];
@@ -809,6 +910,18 @@
 			cardLink = a;
 			return;
 		}
+		// A plain click on lit words, the selection collapsed (not a drag's end): the innermost lit mark around the
+		// click opens its thread there, the caret left where the browser put it; an unlit mark is climbed past.
+		const plain = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+		const mark = plain ? target.closest<HTMLElement>('span.commented') : null;
+		const markRow = mark?.closest('.txt')?.closest<HTMLElement>('.blk[data-id]') ?? null;
+		const markThread = mark?.getAttribute('data-comment') ?? null;
+		if (markRow !== null && markThread !== null && comments !== undefined && root !== null && root.contains(markRow)) {
+			if (document.getSelection()?.isCollapsed !== false) {
+				openAtMark(markRow.getAttribute('data-id') ?? '', markThread);
+				return;
+			}
+		}
 		// The click below the last block: the page's own area (its padding below the rows), plain.
 		if (
 			readonly ||
@@ -833,6 +946,48 @@
 			newId = model.insert({}, [{ type: 'p', indent: 0 }])[0] ?? '';
 		});
 		if (newId !== '') nav.focus(newId, 0);
+	}
+
+	/** A copy or a cut from any editable of the page: the lit words lose their yellow until the browser has written
+	 * the copied text's computed styles into its HTML, which it does after the event. Else the yellow would land in
+	 * another app, or come back on a paste as a colour. A copy or a cut of commented words inside one editable of a page
+	 * that can change, not answered already (the selection's sink answers its own), is written here instead
+	 * (`writeMarked`). */
+	function onPageCopy(event: ClipboardEvent): void {
+		const page = root;
+		if (page === null) return;
+		if (!readonly && !event.defaultPrevented && writeMarked(event)) return;
+		page.setAttribute('data-copying', '');
+		setTimeout(() => page.removeAttribute('data-copying'), 0);
+	}
+
+	/** A copy or a cut of commented words (`mark-clip.ts`): the clipboard gets their HTML with the mark and their
+	 * formatting, and the selection's text; a cut then deletes the selection through the editable's own input path,
+	 * one undo step of its own. False: not commented words in one editable, the browser's. */
+	function writeMarked(event: ClipboardEvent): boolean {
+		const dt = event.clipboardData;
+		const sel = document.getSelection();
+		if (dt === null || sel === null || sel.rangeCount !== 1 || root === null) return false;
+		const range = sel.getRangeAt(0);
+		const el = markedEditable(range);
+		if (el === null || !root.contains(el) || !el.isContentEditable) return false;
+		dt.setData('text/html', rangeHtml(el, range));
+		dt.setData('text/plain', sel.toString());
+		event.preventDefault();
+		if (event.type === 'cut') cutSelection(el);
+		return true;
+	}
+
+	/** Delete the selection in `el` as the browser's cut does, its `beforeinput` and `input` read by the editable's
+	 * typing path. An empty step on either side closes the typing run, so the cut is one undo step of its own. */
+	function cutSelection(el: HTMLElement): void {
+		const asked = el.dispatchEvent(
+			new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteByCut' })
+		);
+		if (!asked) return;
+		undo.structural(null, () => {});
+		document.execCommand('delete');
+		undo.structural(null, () => {});
 	}
 
 	/** A middle click on a chip (D-027): a page mention or a block mention inside a `.txt` of this editor opens its
@@ -861,7 +1016,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions: the listeners over the page are how the link
      rule (D-027), the caret rule and the Shift+click block selection share one gate; every row keeps
      its own keys. -->
-<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
+<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly }}>
 	<div class="page-head">
 		<PageIcon {model} {undo} {readonly} tools={headTools} />
 		<Title {model} {undo} {readonly} diff={titleDiff} />
@@ -899,7 +1054,7 @@
 {#if comments !== undefined}
 	<CommentPopover
 		target={commentTarget}
-		threads={commentBlock === null ? [] : (comments.threads.get(commentBlock) ?? [])}
+		threads={popoverThreads}
 		me={comments.me}
 		ops={readonly ? null : comments.ops}
 		{drafts}

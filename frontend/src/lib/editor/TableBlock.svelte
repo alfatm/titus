@@ -149,7 +149,7 @@
 			toast(m.toast_paste_too_large());
 			return;
 		}
-		const grid = clipGrid(dt, true);
+		const grid = clipGrid(dt, true, nav.comments?.pasteMarks());
 		if (grid === null) return;
 		const put = putGrid(host, sinkEl ?? null, [live.b.r0, live.b.c0], grid, live.b, {
 			caret: { id, offset: 0, cell: [anchor[0], anchor[1]] }

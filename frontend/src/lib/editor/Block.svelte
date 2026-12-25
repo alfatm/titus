@@ -89,9 +89,10 @@
 	import type { FilePlace } from './media/insert';
 	import { popIn } from './motion';
 	import { pastedFiles } from './media/paste';
-	import { clipTooLarge, pasteBlocksAt, pasteCaret, pasteTooLarge, refusePaste } from './paste-blocks';
+	import { clipTooLarge, PASTE_MAX_BYTES, pasteBlocksAt, pasteCaret, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
 	import { readPaste } from './paste-html';
+	import { markedPaste } from './mark-clip';
 	import { closeSlashIn } from './slash';
 	import { closeMentionIn } from './mention';
 	import { pasteBlockMention } from './block-mention';
@@ -102,6 +103,7 @@
 	import { cellKey, tableCell } from './table-cell';
 	import type { CellHost } from './table-cell';
 	import { LOCAL } from './model/page';
+	import type { MarkFilter } from './model/comment-marks';
 	import type { BlockData, PageModel } from './model/page';
 	import { htmlToText } from './model/sanitize';
 	import { CAPTIONED, TEXT_TYPES } from './model/schema';
@@ -161,7 +163,8 @@
 	const sync = new TextSync(blockTarget(model, undo, id), {
 		readonly,
 		pages: () => nav.ops?.pages(),
-		blocks: (p, b) => nav.ops?.block?.(p, b)
+		blocks: (p, b) => nav.ops?.block?.(p, b),
+		openTexts: () => nav.comments?.openTexts()
 	});
 
 	/** The block keys (`keys.ts`). A handled keydown arrives `preventDefault`ed; typing and the undo keys
@@ -290,6 +293,12 @@
 		});
 		if (stopBlocks !== undefined) onDestroy(stopBlocks);
 	}
+	// A thread resolved or reopened lights its words or puts them out (D-035), in a read-only page too; the page's
+	// text is not touched.
+	const stopTexts = nav.comments?.watchTexts(() => {
+		if (txt !== null) sync.paint(txt);
+	});
+	if (stopTexts !== undefined) onDestroy(stopTexts);
 
 	function onBeforeInput(event: Event): void {
 		if (txt !== null) sync.beforeInput(txt, event as InputEvent);
@@ -359,6 +368,18 @@
 		sync.selfEdit = on;
 	}
 
+	/** A one-line paste whose HTML holds a comment's mark: typed at the caret as that HTML sanitised, its marks
+	 * through `keep` (`markedPaste`); one past one edit's bytes is refused whole. */
+	function pasteMarked(event: ClipboardEvent, html: string, keep: MarkFilter | undefined): void {
+		const out = markedPaste(html, keep);
+		if (new TextEncoder().encode(out).length > PASTE_MAX_BYTES) {
+			refusePaste(event);
+			return;
+		}
+		event.preventDefault();
+		if (out !== '') document.execCommand('insertHTML', false, out);
+	}
+
 	/**
 	 * A rich text block's paste of another app's clipboard (offidia's `onPaste`,
 	 * import-html-blocks.js:355-371): `readPaste` reads it — HTML that is not a code editor's becomes
@@ -366,21 +387,27 @@
 	 * today; with one, `markdownToBlocks` reads it line by line. A result of one plain paragraph goes
 	 * in at the caret as text — the clipboard's own leading and trailing whitespace kept around it only
 	 * while the plain text says the same as the paragraph; several blocks or one non-paragraph go in
-	 * through `pasteBlocksAt`.
+	 * through `pasteBlocksAt`. A one-line text whose HTML holds a comment's mark goes in through `pasteMarked`.
 	 */
-	function pasteForeign(event: ClipboardEvent): void {
+	function pasteForeign(event: ClipboardEvent, keep: MarkFilter | undefined): void {
 		const node = txt;
 		if (node === null || isCode || captioned) return; // code and the captions keep the plain-text paste
 		const v = model.block(id);
 		if (v === undefined || !TEXT_TYPES.has(v.type)) return;
 		const dt = event.clipboardData;
 		if (dt === null) return;
-		const read = readPaste(dt);
+		const read = readPaste(dt, keep);
 		if (read === null) return;
 		let blocks: NewBlock[];
 		if ('text' in read) {
 			const plain = read.text;
-			if (!mdSplits(plain)) return; // one line: the browser's, as today
+			if (!mdSplits(plain)) {
+				// one line: the browser's, as today, unless its HTML holds a comment's mark: no mark enters a page
+				// by the browser's own insertion (D-035)
+				const html = dt.getData('text/html');
+				if (html.includes('data-comment')) pasteMarked(event, html, keep);
+				return;
+			}
 			blocks = markdownToBlocks(plain);
 			if (blocks.length === 0) {
 				event.preventDefault(); // all of it was markup that reads as nothing
@@ -427,7 +454,9 @@
 			refusePaste(event);
 			return;
 		}
-		const own = readBlocks(event.clipboardData);
+		// which marks may stay is asked once, before the page changes (D-035)
+		const keep = nav.comments?.pasteMarks();
+		const own = readBlocks(event.clipboardData, keep);
 		if (own !== null && own.length > 0) {
 			pasteOwnBlocks(event, own);
 			return;
@@ -440,7 +469,7 @@
 		}
 		const files = pastedFiles(event.clipboardData);
 		if (files.length === 0) {
-			pasteForeign(event);
+			pasteForeign(event, keep);
 			return;
 		}
 		const node = txt;
