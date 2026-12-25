@@ -7,7 +7,7 @@ export interface Asset {
   id: string
   /** The size in bytes. */
   size: number
-  /** What the server serves the bytes as: a picture type it recognised in them, else `application/octet-stream`. */
+  /** What the server serves the bytes as: a picture, sound or video type it recognised in them (PNG, JPEG, GIF, WebP, AVIF, BMP, a claimed SVG; MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC), else `application/octet-stream`. Only a picture shows in a tab; every other type downloads there, and a player reads it in byte ranges. */
   media_type: string
 }
 
@@ -354,7 +354,7 @@ export interface PageBacklinksInput {
 
 /** One block as the editor stores it. */
 export interface PageBlockInput {
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page. */
   type: string
   /** The depth, 0 to 8. */
   indent: number
@@ -374,6 +374,12 @@ export interface PageBlockInput {
   page?: string | null
   size?: number | null
   width?: number | null
+  /** The height in px a PDF or an embed is shown at: a whole number, 120 to 2000. */
+  height?: number | null
+  /** A bookmark's description of the page it names: at most 2000 characters. */
+  desc?: string | null
+  /** A bookmark's picture of the page it names: `asset:` and the asset's 64 hex digits, nothing else. */
+  thumb?: string | null
   /** A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type. */
   table?: PageTableInput | null
   /** Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it, and takes its comments off that page to this block. Absent for a block written fresh, and for a copy of a block that stays: its comments stay with it. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused. */

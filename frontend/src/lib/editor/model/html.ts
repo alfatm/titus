@@ -143,9 +143,18 @@ function blockHtml(
 			return `<pre><code>${escHtml(b.text ?? '')}</code></pre>`;
 		case 'divider':
 			return '<hr>';
+		case 'equation':
+			// its TeX, until equations are drawn
+			return `<p>${escHtml(b.text ?? '')}</p>`;
 		case 'image':
 		case 'file':
-			// the caption, a paragraph of its own, written also when the source is not
+		case 'video':
+		case 'audio':
+		case 'pdf':
+		case 'bookmark':
+		case 'embed':
+			// the caption, a paragraph of its own, written also when the source is not; the media and the web's
+			// cards as a file is, until they are drawn
 			return mediaHtml(b, links) + (htmlToText(html).trim() === '' ? '' : `<p>${html}</p>`);
 		case 'page': {
 			// the title read like Markdown's: the placeholder stands for a known-empty one too

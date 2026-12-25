@@ -264,6 +264,17 @@ describe('what a picture, a file or a title says beside its address, as Markdown
 		expect(blocksToMarkdown([{ ...picture, html: '' }], 'Untitled', () => null, links)).toBe('![p.png](https://x.y/p.png)');
 	});
 
+	it('an equation writes its TeX between `$$` lines, and the media and the web\'s cards are written as a file is', () => {
+		// Catches: an equation written as an empty paragraph or with its TeX escaped as Markdown; a video, an audio, a
+		// PDF, a bookmark or an embed falling to a paragraph that loses its address.
+		const equation: BlockView = { id: 'eq', type: 'equation', pos: 'a', indent: 0, text: 'x_1^2 *y*' };
+		expect(blocksToMarkdown([equation], 'Untitled', () => null, links)).toBe('$$\nx_1^2 *y*\n$$');
+		for (const type of ['video', 'audio', 'pdf', 'bookmark', 'embed'] as const) {
+			const card: BlockView = { id: type, type, pos: 'a', indent: 0, src: 'https://x.y/f', name: 'f', html: 'c' };
+			expect(blocksToMarkdown([card], 'Untitled', () => null, links)).toBe('[f](https://x.y/f)\n\nc');
+		}
+	});
+
 	it('brackets and stars in a title or a file’s name are escaped', () => {
 		// Catches: a title or a name written raw: its `]` ends the link's text, its stars turn into markup.
 		const file: BlockView = { id: 'f', type: 'file', pos: 'a', indent: 0, src: 'https://x.y/f', name: 'a]b.pdf' };

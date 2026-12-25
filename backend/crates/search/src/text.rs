@@ -25,7 +25,7 @@ pub struct BlockText {
 
 /// The block types the editor knows — `BLOCK_TYPES` of `schema.ts`. A type outside these reads as a
 /// paragraph, as the editor's `isRich` reads it.
-const KNOWN_TYPES: [&str; 18] = [
+const KNOWN_TYPES: [&str; 24] = [
     "p",
     "h1",
     "h2",
@@ -44,14 +44,34 @@ const KNOWN_TYPES: [&str; 18] = [
     "table",
     "toc",
     "breadcrumb",
+    "equation",
+    "video",
+    "audio",
+    "pdf",
+    "bookmark",
+    "embed",
 ];
 
-/// The types whose kept `html` shows text to a reader: the rich types of `TEXT_TYPES` and `code`, whose
+/// The types whose kept `html` shows text to a reader: the rich types of `TEXT_TYPES`, `code` and `equation`, whose
 /// tagless HTML with `<br>` is text too, and `image`, whose kept `html` is its caption (D-026). `divider`,
-/// `page`, `toc` and `breadcrumb` keep an `html` out of sight (D-011), and `file` shows its `name` before the
-/// caption its own `html` holds.
-pub(crate) const TEXT_TYPES: [&str; 12] =
-    ["p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "image"];
+/// `page`, `toc` and `breadcrumb` keep an `html` out of sight (D-011); the types of [`CARD_TYPES`] show fields of
+/// their own beside the caption their `html` holds.
+pub(crate) const TEXT_TYPES: [&str; 13] =
+    ["p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "equation", "image"];
+
+/// The types drawn as a card whose `html` is a caption shown beside fields of their own: a file and the media a file
+/// is (`name`), a bookmark (`name`, `desc`, `src`) and an embed (`src`).
+pub(crate) const CARD_TYPES: [&str; 6] = ["file", "video", "audio", "pdf", "bookmark", "embed"];
+
+/// The fields a card shows before its caption, in the order a reader meets them: [`CARD_TYPES`]' own.
+fn card_fields(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "file" | "video" | "audio" | "pdf" => &["name"],
+        "bookmark" => &["name", "desc", "src"],
+        "embed" => &["src"],
+        _other => &[],
+    }
+}
 
 /// The plain text of the editor's inline HTML: the editor's `htmlToText`, ported.
 ///
@@ -161,9 +181,9 @@ pub fn document(updates: &[Vec<u8>]) -> erris::Result<Doc> {
 /// hit.
 ///
 /// A block is what the editor's `view` shows: the plain text of its `html` for the types that show text —
-/// an `image`'s `html` is its caption (D-026) —, a `file`'s `name` and then its caption, a table's live cells,
-/// row by row, as one text (D-031), nothing for a type that hides its text; a deleted block, and a root entry that
-/// is no map, are no block at all. Control characters read as spaces (a `<br>`'s line break among them), the
+/// an `image`'s `html` is its caption (D-026) —, a card's fields and then its caption ([`card_text`]), a table's
+/// live cells, row by row, as one text (D-031), nothing for a type that hides its text; a deleted block, and a root
+/// entry that is no map, are no block at all. Control characters read as spaces (a `<br>`'s line break among them), the
 /// result is trimmed, and a block longer than [`BODY_MAX_CHARS`] keeps its first that many characters.
 pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of its
@@ -180,27 +200,12 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
         }
         let kind = block_kind(&map, &txn);
         let shows_html = TEXT_TYPES.contains(&kind.as_str());
-        let shows_name = kind == "file";
+        let shows_card = CARD_TYPES.contains(&kind.as_str());
         let shows_table = kind == "table";
         let raw = if shows_table {
             table_text(&map, &txn)
-        } else if shows_name {
-            // The card shows its name, then the caption (D-026); either alone when the other is empty.
-            let name = match map.get(&txn, "name") {
-                Some(Out::Any(Any::String(name))) => name.to_string(),
-                _other => String::new(),
-            };
-            let caption = match map.get(&txn, "html") {
-                Some(Out::YText(text)) => html_to_text(text.get_string(&txn).as_str()),
-                _other => String::new(),
-            };
-            if name.is_empty() {
-                caption
-            } else if caption.is_empty() {
-                name
-            } else {
-                format!("{name} {caption}")
-            }
+        } else if shows_card {
+            card_text(&map, &kind, &txn)
         } else if shows_html {
             // A text block's, and an image's caption (D-026): read from the same kept `html`.
             match map.get(&txn, "html") {
@@ -222,6 +227,22 @@ pub fn blocks(doc: &Doc) -> Vec<BlockText> {
     }
     found.sort_by(|a, b| (&a.pos, &a.id).cmp(&(&b.pos, &b.id)));
     found
+}
+
+/// A card's text: the fields [`card_fields`] names for `kind`, then its caption's text (D-026); the parts that are
+/// strings and read non-empty, joined by one space. A field of another value reads as nothing.
+fn card_text<T: ReadTxn>(map: &MapRef, kind: &str, txn: &T) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for field in card_fields(kind) {
+        if let Some(Out::Any(Any::String(held))) = map.get(txn, field) {
+            parts.push(held.to_string());
+        }
+    }
+    if let Some(Out::YText(text)) = map.get(txn, "html") {
+        parts.push(html_to_text(text.get_string(txn).as_str()));
+    }
+    parts.retain(|part| !part.is_empty());
+    parts.join(" ")
 }
 
 /// Whether the block, row or column `map` stands: its `deleted` is not `true`, as the editor's `remove` marks it.

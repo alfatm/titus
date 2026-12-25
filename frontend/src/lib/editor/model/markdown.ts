@@ -191,8 +191,17 @@ export function blocksToMarkdown(
 			case 'divider':
 				line = '---';
 				break;
+			case 'equation':
+				line = '$$\n' + (b.text ?? '') + '\n$$';
+				break;
 			case 'image':
 			case 'file':
+			case 'video':
+			case 'audio':
+			case 'pdf':
+			case 'bookmark':
+			case 'embed':
+				// the media and the web's cards as a file is, until they are drawn
 				line = mediaMarkdown(b, pad, links);
 				break;
 			case 'page': {

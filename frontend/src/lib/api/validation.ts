@@ -177,7 +177,7 @@ export const PageBacklinksInputSchema = z.object({
 
 /** One block as the editor stores it. */
 export const PageBlockInputSchema = z.object({
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page. */
   type: z.string(),
   /** The depth, 0 to 8. */
   indent: z.number().int(),
@@ -197,6 +197,12 @@ export const PageBlockInputSchema = z.object({
   page: UUIDSchema.nullish(),
   size: z.number().nullish(),
   width: z.number().nullish(),
+  /** The height in px a PDF or an embed is shown at: a whole number, 120 to 2000. */
+  height: z.number().nullish(),
+  /** A bookmark's description of the page it names: at most 2000 characters. */
+  desc: z.string().nullish(),
+  /** A bookmark's picture of the page it names: `asset:` and the asset's 64 hex digits, nothing else. */
+  thumb: z.string().nullish(),
   /** A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type. */
   table: z.lazy(() => PageTableInputSchema).nullish(),
   /** Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it, and takes its comments off that page to this block. Absent for a block written fresh, and for a copy of a block that stays: its comments stay with it. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused. */

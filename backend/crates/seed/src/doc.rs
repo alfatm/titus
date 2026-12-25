@@ -6,7 +6,7 @@
 //! A block whose type Titus has none for, and a sub-page block pointing at a page the seed does not write,
 //! are skipped and counted rather than guessed at: what the editor cannot show, the seed does not write.
 
-use crate::dataset::{ASSET, Block, English, translate};
+use crate::dataset::{ASSET, Block, English, OffidiaPage, translate};
 use erris::prelude::*;
 use model::id::PageId;
 use std::collections::{BTreeMap, HashMap};
@@ -21,7 +21,7 @@ const HREF: &str = "href=\"";
 /// The block types Titus's editor knows — `BLOCK_TYPES` of
 /// `frontend/src/lib/editor/model/schema.ts`. A block of any other type offidia's demo carries waits for
 /// the wave that ports it.
-const BLOCK_TYPES: [&str; 18] = [
+const BLOCK_TYPES: [&str; 24] = [
     "p",
     "h1",
     "h2",
@@ -40,7 +40,20 @@ const BLOCK_TYPES: [&str; 18] = [
     "table",
     "toc",
     "breadcrumb",
+    "equation",
+    "video",
+    "audio",
+    "pdf",
+    "bookmark",
+    "embed",
 ];
+
+/// The types whose text is offidia's `caption`, and whose `asset:` source is offidia's own file, left out: the
+/// media, a bookmark and an embed.
+const CAPTIONED: [&str; 5] = ["video", "audio", "pdf", "bookmark", "embed"];
+
+/// The types whose `src` and `name` offidia calls `url` and `title`.
+const ADDRESSED: [&str; 2] = ["bookmark", "embed"];
 
 /// What a field must be for the document to keep it, as the editor's `createBlock` writes it.
 #[derive(Debug, Clone, Copy)]
@@ -54,8 +67,9 @@ enum Shape {
 }
 
 /// The fields the seed copies through: `page.ts`'s `COPY_KEYS` without `pos`, which the seed draws itself,
-/// and without `html`, which it translates. Nothing else of an offidia block reaches a Titus document.
-const COPY: [(&str, Shape); 17] = [
+/// and without `html`, which it translates, and `thumb`, which only ever names a file of offidia's. Nothing else of an
+/// offidia block reaches a Titus document.
+const COPY: [(&str, Shape); 19] = [
     ("type", Shape::Text),
     ("indent", Shape::Number),
     ("checked", Shape::Flag),
@@ -73,6 +87,8 @@ const COPY: [(&str, Shape); 17] = [
     ("page", Shape::Text),
     ("hrow", Shape::Flag),
     ("hcol", Shape::Flag),
+    ("height", Shape::Number),
+    ("desc", Shape::Text),
 ];
 
 /// The editor's colour names, each with its background twin.
@@ -179,12 +195,24 @@ pub fn convert(block: &Block, reading: &Reading<'_>) -> erris::Result<Converted>
         };
         subpage = Some(mapped);
     }
+    let captioned = CAPTIONED.contains(&kind);
+    let addressed = ADDRESSED.contains(&kind);
     let mut fields: Vec<(String, Any)> = Vec::with_capacity(COPY.len());
     for (key, shape) in COPY {
-        let value = match (key, block.get(key)) {
+        // A bookmark's and an embed's address and title stand under offidia's own names.
+        let source_key = match key {
+            "src" if addressed => "url",
+            "name" if addressed => "title",
+            other => other,
+        };
+        let value = match (key, block.get(source_key)) {
             ("page", _) => subpage.map(|mapped| Any::from(mapped.to_string())),
-            // A file's name is lettering, and offidia translates it with the block.
-            ("name", Some(value)) => text_of(value).map(|name| Any::from(translate(reading.english, id, name))),
+            // A file's name and a bookmark's description are lettering, and offidia translates them with the block.
+            ("name" | "desc", Some(value)) => {
+                text_of(value).map(|name| Any::from(translate(reading.english, id, name)))
+            }
+            // A medium's file of offidia's own is none Titus has uploaded: the block stands without it.
+            ("src", Some(value)) if captioned => text_of(value).filter(|src| !src.starts_with(ASSET)).map(Any::from),
             ("src", Some(value)) => text_of(value).and_then(|src| reading.source(src)).map(Any::from),
             // A picture offidia keeps among its assets is no mark Titus's icon slot can show: no icon, so a
             // callout falls back to its light bulb below.
@@ -259,10 +287,43 @@ fn table_of(block: &Block, reading: &Reading<'_>, id: &str) -> erris::Result<Tab
     Ok(TableOut { widths, rows })
 }
 
+/// How offidia draws the page, as the page's own fields Titus keeps under `page` (D-039): `font` when it is `serif`
+/// or `mono`, `smallText` and `fullWidth` when set, a `cover` that is one of offidia's presets with its `coverPos`.
+/// A cover that is a picture names a file of offidia's and is left out with its place; `locked` stays behind, as a
+/// lock against accidents is no part of a demo.
+pub fn page_look(page: &OffidiaPage) -> Vec<(String, Any)> {
+    let mut look: Vec<(String, Any)> = Vec::new();
+    let font = page.font.as_ref().and_then(serde_json::Value::as_str).filter(|font| ["serif", "mono"].contains(font));
+    if let Some(font) = font {
+        look.push(("font".to_string(), Any::from(font)));
+    }
+    for (key, value) in [("smallText", &page.small_text), ("fullWidth", &page.full_width)] {
+        let set = value.as_ref().and_then(serde_json::Value::as_bool) == Some(true);
+        if set {
+            look.push((key.to_string(), Any::from(true)));
+        }
+    }
+    let cover = page.cover.as_ref().and_then(serde_json::Value::as_str).filter(|cover| cover.starts_with("preset:"));
+    if let Some(cover) = cover {
+        look.push(("cover".to_string(), Any::from(cover)));
+        let place = page.cover_pos.as_ref().and_then(number);
+        if let Some(place) = place {
+            look.push(("coverPos".to_string(), place));
+        }
+    }
+    look
+}
+
 /// The whole page document as one Yjs update, v1 encoding: the root `title` text, the root map `page` with
-/// its key `icon` when the page has a mark (and nothing under `page` when it does not), and one nested `Map`
-/// per block under `blocks`, each holding its `pos` — the keys chained in order — and its `html` text.
-pub fn page_update(title: &str, icon: Option<&str>, blocks: &[BlockOut]) -> erris::Result<Vec<u8>> {
+/// its key `icon` when the page has a mark and the fields of its `look` (and nothing under `page` when it has
+/// neither), and one nested `Map` per block under `blocks`, each holding its `pos` — the keys chained in order — and
+/// its `html` text.
+pub fn page_update(
+    title: &str,
+    icon: Option<&str>,
+    look: &[(String, Any)],
+    blocks: &[BlockOut],
+) -> erris::Result<Vec<u8>> {
     // The roots are taken before the transaction opens: `Doc::get_or_insert_*` takes its own write
     // transaction and would deadlock beside a live one.
     let doc = Doc::new();
@@ -273,6 +334,9 @@ pub fn page_update(title: &str, icon: Option<&str>, blocks: &[BlockOut]) -> erri
     title_text.push(&mut txn, title);
     if let Some(icon) = icon {
         page_root.insert(&mut txn, "icon", icon);
+    }
+    for (key, value) in look {
+        page_root.insert(&mut txn, key.as_str(), value.clone());
     }
     let mut prev: Option<String> = None;
     for block in blocks {
@@ -347,7 +411,11 @@ fn next_pos(prev: Option<&str>) -> erris::Result<String> {
 /// way the editor writes one, and an empty text for a block that carries neither — every block holds its
 /// shared text from birth.
 fn block_html(block: &Block, reading: &Reading<'_>, kind: &str, id: &str) -> String {
-    let html = text(block, "html");
+    // An equation's TeX is its text, as a code block's is, and no lettering to translate.
+    if kind == "equation" {
+        return text(block, "tex").map(text_to_html).unwrap_or_default();
+    }
+    let html = if CAPTIONED.contains(&kind) { text(block, "caption") } else { text(block, "html") };
     let plain = text(block, "text");
     let translated = match (kind, html, plain) {
         ("code", _, Some(text)) => text_to_html(&translate(reading.english, id, text)),
@@ -355,7 +423,64 @@ fn block_html(block: &Block, reading: &Reading<'_>, kind: &str, id: &str) -> Str
         (_, None, Some(text)) => text_to_html(&translate(reading.english, id, text)),
         (_, None, None) => String::new(),
     };
-    rewrite_links(&translated, reading.pages)
+    inline_formulas(&rewrite_links(&translated, reading.pages))
+}
+
+/// offidia's inline formulas, `<span data-tex="X">…</span>`, as Titus stores one: `<span data-tex="">X</span>`, the
+/// TeX the span's text, escaped as text, and whatever offidia drew inside it gone. A span with no `data-tex`, or one
+/// whose closing tag never comes, stands as it is.
+pub(crate) fn inline_formulas(html: &str) -> String {
+    const OPEN: &str = "<span";
+    const CLOSE: &str = "</span>";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find(OPEN) {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let tag_len = model::link::tag_end(from);
+        let tag = from.get(..tag_len).unwrap_or(from);
+        let tex = model::link::attribute(tag, "data-tex");
+        let after_tag = from.get(tag_len..).unwrap_or_default();
+        let close = after_tag.find(CLOSE);
+        match (tex, close) {
+            (Some(tex), Some(close)) => {
+                out.push_str("<span data-tex=\"\">");
+                out.push_str(&text_to_html(&decoded(tex)));
+                out.push_str(CLOSE);
+                rest = after_tag.get(close.saturating_add(CLOSE.len())..).unwrap_or_default();
+            }
+            _ => {
+                out.push_str(tag);
+                rest = after_tag;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// An attribute's value with its character references decoded, as the browser reads it.
+fn decoded(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut i = 0;
+    while i < value.len() {
+        let next = value.get(i..).and_then(|tail| tail.chars().next());
+        let Some(c) = next else {
+            break;
+        };
+        let entity = if c == '&' { model::inline::entity_at(value, i) } else { None };
+        match entity {
+            Some((text, consumed)) => {
+                out.push_str(&text);
+                i = i.saturating_add(consumed);
+            }
+            None => {
+                out.push(c);
+                i = i.saturating_add(c.len_utf8());
+            }
+        }
+    }
+    out
 }
 
 /// A field of the document, kept the way the editor writes it: a non-empty string, a number, or a flag that

@@ -263,18 +263,24 @@ hash of its bytes; a block names it as `asset:<id>`.
 | Size | at most `TITUS_UPLOAD_MAX_MB` (default 50); a larger body is refused `asset_too_large` and nothing is kept; the browser reads the limit from the instance info and refuses first |
 | The same bytes again | the same asset; nothing is stored twice |
 | Read | `GET /v1/assets/<id>`, any signed-in member (D-002) |
-| Served as | a picture the server recognises in the bytes (PNG, JPEG, GIF, WebP, AVIF, BMP; SVG when the browser named it so), shown inline; anything else as a download |
+| Served as | a picture the server recognises in the bytes (PNG, JPEG, GIF, WebP, AVIF, BMP; SVG when the browser named it so), shown inline; sound and video it recognises in the bytes (MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC) under their own type, as a download; anything else, and anything doubtful, as a download of no type (`application/octet-stream`) |
+| Ranges | one byte range (`bytes=a-b`, `a-`, `-n`) answers `206` with its bytes; a range past the end `416`; several ranges, another unit, a malformed header or one under `If-Range` the whole file |
 | Kept | for good: nothing in version 1 deletes an asset, nor its row |
 
 **Why:** the hash makes a retried or repeated upload free and fits the store's write-once rule; the bytes are
 written before the row, so no row names missing bytes. An asset no block names today can be named again by an
-undo, a move or a restored version, so deleting it would lose data. The cost: storage only grows, and a running
-upload holds its file in the server's memory twice.
+undo, a move or a restored version, so deleting it would lose data. A player reads sound and video whatever the
+disposition, and seeks in them only through ranges, while a tab still downloads them rather than playing them on the
+install's origin; a type told by a valid header, never by a magic pair of bytes, keeps a stray file from being served
+as media. A PDF is shown by the client from bytes it types itself, so the server need not recognise it. The cost:
+storage only grows, a running upload holds its file in the server's memory twice, and a range read holds its bytes
+too.
 
 **Rejected:** bytes inside the page's document (stored again with every edit's history); an id drawn per upload
 (the same picture stored once per upload); deleting assets no block names (history and undo name them again); the
 browser's type trusted (an HTML file named an image would run on the install's origin); uploads of gigabytes in
-parts (a second store interface beside the journal's write-once put).
+parts (a second store interface beside the journal's write-once put); several ranges in one answer (a multipart body
+no player asks for); weighing `If-Range` (an asset never changes under its id, so the whole file is always right).
 
 ## D-028. A page in the trash opens read-only, with Restore (2026-12-18)
 

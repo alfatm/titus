@@ -186,7 +186,8 @@ pub async fn run<J: Journal>(
     for written in &made {
         let (title, blocks) = document_of(written.page, &reading, &mut outcome)?;
         let icon = page_icon(written.page, &mut outcome);
-        let update = doc::page_update(&title, icon, &blocks)?;
+        let look = doc::page_look(written.page);
+        let update = doc::page_update(&title, icon, &look, &blocks)?;
         let copy = title_copy(&title);
         let copy_of_icon = icon.and_then(icon_copy);
         let meta = EditMeta {
@@ -222,7 +223,8 @@ pub async fn run<J: Journal>(
         for written in &below {
             let (title, blocks) = document_of(written.page, &reading, &mut outcome)?;
             let icon = page_icon(written.page, &mut outcome);
-            let update = doc::page_update(&title, icon, &blocks)?;
+            let look = doc::page_look(written.page);
+            let update = doc::page_update(&title, icon, &look, &blocks)?;
             let copy = title_copy(&title);
             let copy_of_icon = icon.and_then(icon_copy);
             let meta = EditMeta {

@@ -1122,3 +1122,101 @@ describe('comment marks', () => {
 		expect(all[3].table?.rows[0].cells[0].html).toBe('abc');
 	});
 });
+
+describe('the new blocks', () => {
+	const thumb = `asset:${'c'.repeat(64)}`;
+
+	it('keeps an equation\'s TeX plain, stored as a code block\'s text is', () => {
+		// Mutations caught: `equation` left out of the plain types in `insert`, `setText` or the view — its TeX run
+		// through the sanitiser (a `<` eaten as a tag) or read as `html`.
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [{ type: 'equation', indent: 0, text: 'a<b\nc' }]);
+		const stored = (): string => String(doc.getMap<Y.Map<unknown>>('blocks').get(id)?.get('html'));
+		expect(model.block(id)?.text).toBe('a<b\nc');
+		expect(model.block(id)?.html).toBeUndefined();
+		expect(stored()).toBe('a&lt;b<br>c');
+		model.setText(id, 'x^2 <b>');
+		expect(model.block(id)?.text).toBe('x^2 <b>');
+		expect(stored()).toBe('x^2 &lt;b&gt;');
+	});
+
+	it('bridges rich text into an equation through plain text, and an equation into code writes nothing', () => {
+		// Mutations caught: the formatting left in the shared text on the way into an equation (`convert` asking
+		// for `code` alone); text written going from an equation to code, both plain.
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [p('a<b>b</b><br>c')]);
+		model.convert(id, 'equation');
+		expect(model.block(id)).toMatchObject({ type: 'equation', text: 'ab\nc' });
+		const text = doc.getMap<Y.Map<unknown>>('blocks').get(id)?.get('html') as Y.Text;
+		let writes = 0;
+		text.observe(() => writes++);
+		model.convert(id, 'code');
+		expect(model.block(id)).toMatchObject({ type: 'code', text: 'ab\nc' });
+		expect(writes).toBe(0);
+	});
+
+	it('reads a peer\'s height clamped to whole pixels in its range, a picture only as an uploaded file, a description cut', () => {
+		// Mutations caught: a height out of its range or fractional read as given (the server refuses the block on
+		// a move); a junk height read as a number; a picture of another shape read (a web address in an `<img>` of
+		// the page's own files); a description past its length read whole.
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [{ type: 'bookmark', indent: 0 }]);
+		const peer = (fields: Record<string, unknown>): void =>
+			doc.transact(() => {
+				const m = doc.getMap<Y.Map<unknown>>('blocks').get(id) as Y.Map<unknown>;
+				for (const [key, value] of Object.entries(fields)) m.set(key, value);
+			}, REMOTE);
+		for (const [raw, read] of [
+			[5000, 2000],
+			[50, 120],
+			[300.6, 301],
+			[-1, 120]
+		] as const) {
+			peer({ height: raw });
+			expect(model.block(id)?.height).toBe(read);
+		}
+		for (const junk of ['300', Number.NaN, Number.POSITIVE_INFINITY, true]) {
+			peer({ height: junk });
+			expect(model.block(id)?.height).toBeUndefined();
+		}
+		for (const junk of ['https://example.com/p.png', `asset:${'C'.repeat(64)}`, `asset:${'c'.repeat(63)}`, 7]) {
+			peer({ thumb: junk });
+			expect(model.block(id)?.thumb).toBeUndefined();
+		}
+		peer({ thumb, desc: 'd'.repeat(2500) });
+		expect(model.block(id)?.thumb).toBe(thumb);
+		expect(model.block(id)?.desc).toBe('d'.repeat(2000));
+	});
+
+	it('copies a bookmark\'s fields with the block, hands them to another page, and drops them on a type change', () => {
+		// Mutations caught: `desc`, `thumb` or `height` left out of the keys a duplicate copies, of what `blockData`
+		// hands a move, or of the fields a type change clears (a paragraph would carry a bookmark's picture).
+		const { model } = freshPage();
+		const fields = { src: 'https://example.com/', name: 'Example', desc: 'About', thumb, height: 480 };
+		const [id] = model.insert({}, [{ type: 'bookmark', indent: 0, html: 'cap', ...fields }]);
+		const copy = model.duplicate(id);
+		expect(model.block(copy)).toMatchObject({ type: 'bookmark', html: 'cap', ...fields });
+		expect(model.blockData([id])).toEqual([{ type: 'bookmark', indent: 0, html: 'cap', ...fields }]);
+		model.convert(id, 'p');
+		const after = model.block(id);
+		expect([after?.desc, after?.thumb, after?.height, after?.src, after?.name]).toEqual([
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined
+		]);
+		expect(after?.html).toBe('cap');
+	});
+
+	it('fills a video, an audio and a PDF with an upload as it fills a file', () => {
+		// Mutation caught: `attachAsset` taking only a picture and a file — an upload into a medium answers `gone`.
+		const { model } = freshPage();
+		for (const type of ['video', 'audio', 'pdf'] as const) {
+			const [id] = model.insert({}, [{ type, indent: 0 }]);
+			const src = `asset:${'e'.repeat(64)}`;
+			expect(model.attachAsset(id, type, { src, name: `clip.${type}`, size: 10 })).toBe('written');
+			expect(model.block(id)).toMatchObject({ src, name: `clip.${type}`, size: 10 });
+		}
+	});
+});

@@ -7,6 +7,7 @@
  */
 import type { SnippetPart } from '#lib/api/generated';
 import { htmlToText } from '#lib/editor/model/sanitize';
+import { PLAIN_TYPES } from '#lib/editor/model/schema';
 import type { BlockView } from '#lib/editor/model/schema';
 
 /** The code points a snippet shows before the first hit (offidia's `at - 24`). */
@@ -17,18 +18,29 @@ const AFTER = 90;
 /** The types whose kept text is out of sight: nothing to search. */
 const NO_TEXT: ReadonlySet<string> = new Set(['divider', 'page', 'toc', 'breadcrumb']);
 
+/** The fields a card shows before its caption, in the order a reader meets them: a file and the media a file is
+ * read their name, a bookmark its title, description and address, an embed its address. */
+const CARD_FIELDS: Partial<Record<string, ReadonlyArray<'name' | 'desc' | 'src'>>> = {
+	file: ['name'],
+	video: ['name'],
+	audio: ['name'],
+	pdf: ['name'],
+	bookmark: ['name', 'desc', 'src'],
+	embed: ['src']
+};
+
 /** A block's searchable text (D-018's "What text"), as the server's index reads it: an image's caption is its
- * `html`, a file reads its name, then its caption after one space — either alone when the other is empty. */
+ * `html`; a card reads its own fields (`CARD_FIELDS`), then its caption, the parts that are not empty joined by one
+ * space; a code block's and an equation's plain text is their `text`. */
 export function blockText(view: BlockView): string {
 	if (NO_TEXT.has(view.type)) return '';
-	if (view.type === 'file') {
-		const name = view.name ?? '';
-		const caption = htmlToText(view.html ?? '');
-		if (name === '') return caption;
-		return caption === '' ? name : `${name} ${caption}`;
+	const fields = CARD_FIELDS[view.type];
+	if (fields !== undefined) {
+		const parts = [...fields.map((key) => view[key] ?? ''), htmlToText(view.html ?? '')];
+		return parts.filter((part) => part !== '').join(' ');
 	}
-	// A code block's text is its html's plain text, the one the model carries under `text`.
-	if (view.type === 'code') return view.text ?? '';
+	// A code block's and an equation's text is their html's plain text, the one the model carries under `text`.
+	if (PLAIN_TYPES.has(view.type)) return view.text ?? '';
 	return htmlToText(view.html ?? '');
 }
 

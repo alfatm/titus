@@ -30,6 +30,6 @@ type Asset {
     id: String!
     "The size in bytes."
     size: Float!
-    "What the server serves the bytes as: a picture type it recognised in them, else `application/octet-stream`."
+    "What the server serves the bytes as: a picture, sound or video type it recognised in them (PNG, JPEG, GIF, WebP, AVIF, BMP, a claimed SVG; MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC), else `application/octet-stream`. Only a picture shows in a tab; every other type downloads there, and a player reads it in byte ranges."
     mediaType: String!
 }

@@ -1,9 +1,12 @@
-//! The asset id, its key and the picture sniffing: told by the bytes, never by the claim, and SVG only with
-//! both its claim and its tag in the head.
+//! The asset id, its key and the sniffing: told by the bytes, never by the claim, SVG only with both its claim and
+//! its tag in the head, sound and video only by a header whose fields hold; the one byte range a `Range` header asks
+//! for, and the store's default range read.
 
-use crate::asset_store::{OCTET_STREAM, asset_id, is_asset_id, media_type, object_key};
+use crate::asset_store::{ByteRange, OCTET_STREAM, asset_id, is_asset_id, media_type, object_key};
+use crate::asset_store_db_tests::MemStore;
 use erris::be;
 use erris::prelude::*;
+use journal::ObjectStore;
 
 /// The pictures are told by their own magic bytes, whatever the browser claimed: each of the six signatures
 /// answers its image type under a `text/plain` claim, and a claim alone over non-pictures is nothing.
@@ -73,5 +76,165 @@ fn an_id_is_64_lowercase_hex() -> erris::Result<()> {
     be::sure!(!is_asset_id(empty.get(..63).unwrap_or_default()), "63 characters are no id")?;
     be::sure!(!is_asset_id(&format!("{:<64}", "../etc/passwd")), "a path padded to 64 is no id")?;
     be::eq!(object_key(empty), format!("assets/{empty}"), "the key is `assets/<id>`")?;
+    Ok(())
+}
+
+/// An ISO media file's first twelve bytes: a box of 24 bytes, `ftyp`, and `brand`.
+fn ftyp(brand: &[u8; 4]) -> Vec<u8> {
+    [&[0u8, 0, 0, 24][..], b"ftyp", brand].concat()
+}
+
+/// An Ogg page that begins a stream (version 0, first-page flag), its one packet `packet`.
+fn ogg_page(packet: &[u8]) -> Vec<u8> {
+    let mut page = b"OggS".to_vec();
+    page.extend_from_slice(&[0, 0x02]);
+    page.extend_from_slice(&[0u8; 20]);
+    page.push(1);
+    page.push(u8::try_from(packet.len()).unwrap_or(u8::MAX));
+    page.extend_from_slice(packet);
+    page
+}
+
+/// The sound and video a player reads are told by their bytes under a claim that says otherwise: MP4 under its
+/// brands, M4A and M4B as audio, QuickTime, WebM and Matroska by their doctype, Ogg as video when a stream that
+/// begins it is Theora (behind a first audio page too) and as audio otherwise, MP3 by its tag or a valid frame
+/// header, WAV, FLAC and an AAC ADTS header; AVIF stays a picture.
+///
+/// Mutation this catches: a brand mapped to the wrong type (an M4A served as video, QuickTime as MP4); AVIF read as
+/// video; the doctype not read (Matroska served as WebM); only the first Ogg page read for video, or Ogg always
+/// audio; an MP3 frame or ADTS header not told; WAV taken for WebP or missed.
+#[test]
+fn sound_and_video_are_told_by_their_bytes() -> erris::Result<()> {
+    let webm = [&[0x1A, 0x45, 0xDF, 0xA3, 0x9F, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x84][..], b"webm"].concat();
+    let mkv = [&[0x1A, 0x45, 0xDF, 0xA3, 0x93, 0x42, 0x82, 0x88][..], b"matroska"].concat();
+    let theora = ogg_page(b"\x80theora\x03\x02");
+    let vorbis = ogg_page(b"\x01vorbis\x00\x00");
+    let behind = [vorbis.clone(), theora.clone()].concat();
+    let id3 = b"ID3\x04\x00\x00\x00\x00\x01\x7f".to_vec();
+    let frame = vec![0xFF, 0xFB, 0x90, 0x64];
+    let wav = b"RIFF\x24\x00\x00\x00WAVEfmt ".to_vec();
+    let flac = b"fLaC\x00\x00\x00\x22".to_vec();
+    let aac = vec![0xFF, 0xF1, 0x50, 0x80, 0x02, 0x1F, 0xFC];
+    for (bytes, want) in [
+        (ftyp(b"isom"), "video/mp4"),
+        (ftyp(b"mp42"), "video/mp4"),
+        (ftyp(b"M4A "), "audio/mp4"),
+        (ftyp(b"M4B "), "audio/mp4"),
+        (ftyp(b"qt  "), "video/quicktime"),
+        (ftyp(b"avif"), "image/avif"),
+        (webm, "video/webm"),
+        (mkv, "video/x-matroska"),
+        (theora, "video/ogg"),
+        (vorbis, "audio/ogg"),
+        (behind, "video/ogg"),
+        (id3, "audio/mpeg"),
+        (frame, "audio/mpeg"),
+        (wav, "audio/wav"),
+        (flac, "audio/flac"),
+        (aac, "audio/aac"),
+    ] {
+        be::eq!(media_type("text/plain", &bytes), want, "{want:?} is told by its bytes")?;
+    }
+    Ok(())
+}
+
+/// Anything doubtful stays octet-stream: HEIC and a brand nobody plays, a box too short, an EBML file naming
+/// another doctype, an Ogg of another version, an ID3 tag of no version, the two bytes an MP3 frame starts with, a
+/// frame of the wrong layer, the free or the forbidden bitrate, the reserved rate or emphasis, an ADTS header with a
+/// reserved rate or too short a frame.
+///
+/// Mutation this catches: any field check of the MP3 or ADTS header dropped (a stray `FF Fx` pair served as sound);
+/// HEIC served as a video; an unknown brand served as MP4; the box size or the doctype unchecked; the Ogg version
+/// unchecked; the ID3 version unchecked.
+#[test]
+fn doubtful_sound_and_video_stay_octet_stream() -> erris::Result<()> {
+    let short_box = [&[0u8, 0, 0, 4][..], b"ftypisom"].concat();
+    let other_doc = [&[0x1A, 0x45, 0xDF, 0xA3, 0x8F, 0x42, 0x82, 0x84][..], b"mkvx"].concat();
+    let mut other_ogg = ogg_page(b"\x01vorbis");
+    if let Some(version) = other_ogg.get_mut(4) {
+        *version = 1;
+    }
+    for (bytes, what) in [
+        (ftyp(b"heic"), "HEIC"),
+        (ftyp(b"mif1"), "a still-picture brand"),
+        (ftyp(b"zzzz"), "an unknown brand"),
+        (short_box, "a box shorter than its header"),
+        (other_doc, "another doctype"),
+        (other_ogg, "an Ogg of another version"),
+        (b"ID3\x09\x00\x00\x00\x00\x00\x00".to_vec(), "an ID3 tag of no version"),
+        (b"ID3\x03\x00\x00\x80\x00\x00\x00".to_vec(), "an ID3 size that is no 7-bit number"),
+        (vec![0xFF, 0xFB], "the two bytes alone"),
+        (vec![0xFF, 0xFD, 0x90, 0x64], "layer II"),
+        (vec![0xFF, 0xEB, 0x90, 0x64], "the reserved version"),
+        (vec![0xFF, 0xFB, 0x00, 0x64], "the free bitrate"),
+        (vec![0xFF, 0xFB, 0xF0, 0x64], "the forbidden bitrate"),
+        (vec![0xFF, 0xFB, 0x9C, 0x64], "the reserved rate"),
+        (vec![0xFF, 0xFB, 0x90, 0x66], "the reserved emphasis"),
+        (vec![0xFF, 0xF1, 0x74, 0x80, 0x02, 0x1F, 0xFC], "an ADTS rate index of 13"),
+        (vec![0xFF, 0xF1, 0x50, 0x80, 0x00, 0xDF, 0xFC], "an ADTS frame of six bytes"),
+        (vec![0xFF, 0xF5, 0x50, 0x80, 0x02, 0x1F, 0xFC], "an ADTS header of another layer"),
+    ] {
+        be::eq!(media_type("audio/mpeg", &bytes), OCTET_STREAM, "{what} is no sound or video")?;
+    }
+    Ok(())
+}
+
+/// One byte range is read from a `Range` header in each of its three forms; anything else is no range — several,
+/// another unit, a malformed number, a sign, a range that ends before it starts, a number past `u64`.
+///
+/// Mutation this catches: a comma list read as its first range (the answer would be a 206 for part of what was
+/// asked); the unit unchecked; `a > b` admitted; a suffix read as a start.
+#[test]
+fn a_range_header_names_one_byte_range_or_none() -> erris::Result<()> {
+    be::eq!(ByteRange::parse("bytes=0-99"), Some(ByteRange::FromTo(0, 99)), "from-to")?;
+    be::eq!(ByteRange::parse("bytes=100-"), Some(ByteRange::From(100)), "from")?;
+    be::eq!(ByteRange::parse("bytes=-500"), Some(ByteRange::Last(500)), "the last")?;
+    be::eq!(ByteRange::parse("Bytes=5-5"), Some(ByteRange::FromTo(5, 5)), "the unit in any case")?;
+    for header in [
+        "bytes=0-1,4-5",
+        "items=0-1",
+        "bytes=a-1",
+        "bytes=-",
+        "bytes=+1-2",
+        "bytes=5-4",
+        "bytes=0-99999999999999999999",
+        "bytes 0-1",
+    ] {
+        be::eq!(ByteRange::parse(header), None, "{header:?} is no single range")?;
+    }
+    Ok(())
+}
+
+/// A range is set against the file's size: its end cut at the file's, a suffix longer than the file the whole file;
+/// a start at the end, the last zero bytes, and any range of an empty file ask for nothing.
+///
+/// Mutation this catches: the end not cut (a read past the object); a start at the end admitted (an empty 206); a
+/// suffix of zero admitted; the length off by one.
+#[test]
+fn a_range_is_set_against_the_size() -> erris::Result<()> {
+    be::eq!(ByteRange::FromTo(2, 4).within(10), Some((2, 3)), "inside")?;
+    be::eq!(ByteRange::FromTo(8, 99).within(10), Some((8, 2)), "the end cut at the file's")?;
+    be::eq!(ByteRange::From(9).within(10), Some((9, 1)), "the last byte")?;
+    be::eq!(ByteRange::Last(3).within(10), Some((7, 3)), "the last three")?;
+    be::eq!(ByteRange::Last(30).within(10), Some((0, 10)), "a suffix past the start is the whole file")?;
+    be::eq!(ByteRange::From(10).within(10), None, "a start at the end")?;
+    be::eq!(ByteRange::FromTo(10, 12).within(10), None, "a range past the end")?;
+    be::eq!(ByteRange::Last(0).within(10), None, "the last zero bytes")?;
+    be::eq!(ByteRange::From(0).within(0), None, "an empty file")?;
+    Ok(())
+}
+
+/// The store's default range read cuts what `get` answers: the asked bytes, the tail where the object ends sooner,
+/// nothing past the end, and absence for no object.
+///
+/// Mutation this catches: the start or the length ignored; a read past the end panicking or inventing bytes.
+#[tokio::test]
+async fn the_default_range_read_cuts_the_object() -> erris::Result<()> {
+    let store = MemStore::new();
+    be::ok!(store.put("k", b"0123456789".to_vec()).await, "the object")?;
+    be::eq!(store.get_range("k", 2, 3).await?, Some(b"234".to_vec()), "the asked bytes")?;
+    be::eq!(store.get_range("k", 8, 5).await?, Some(b"89".to_vec()), "the tail where it ends sooner")?;
+    be::eq!(store.get_range("k", 12, 1).await?, Some(Vec::new()), "nothing past the end")?;
+    be::eq!(store.get_range("absent", 0, 1).await?, None, "no object")?;
     Ok(())
 }
