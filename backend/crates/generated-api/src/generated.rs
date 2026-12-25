@@ -412,7 +412,7 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// is the implementation's, and it lives above this one.
     type Ctx: FromRequestContext;
 
-    /// Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in.
+    /// Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere, and so does a template, or a page under one; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in.
     async fn backlinks(&self, ctx: &Self::Ctx, input: PageBacklinksInput) -> Result<::treat::ApiResponse<PageBacklinks>, ::treat::ApiError<PagesServiceBacklinksCodes>>;
 
     /// A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator.
@@ -421,40 +421,52 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there, in the same edit: a link to it there follows it (D-022), and its comments, with those about its text, leave that page for this one at once, whether or not the caller then deletes the block there (D-035). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first.
     async fn create_blocks(&self, ctx: &Self::Ctx, input: PageBlocksCreateInput) -> Result<::treat::ApiResponse<PageBlocksCreated>, ::treat::ApiError<PagesServiceCreateBlocksCodes>>;
 
-    /// Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once.
+    /// Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. The copy of a template is a template.
     async fn create_copy(&self, ctx: &Self::Ctx, input: PageCopyCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateCopyCodes>>;
 
     /// A new page with its title, icon, tags and blocks, made in one step under `parent_id` after the sibling `after_id`, as `create` places it; its history starts with one edit by the caller, and the tree holds its title and icon at once. `id` is drawn by the caller, so that pages made together can link to each other before they stand, and so that a request sent again after a lost answer makes nothing: a page that already stands under that id, made by the caller, is answered as it is. An id another member's page holds is refused as `page_exists`, one of the caller's pages in the trash as `page_trashed`. The blocks are checked as `createBlocks` checks them, and a block naming `from` is refused: nothing moves into a new page. Tags are cleaned as the page's header cleans them (D-047): a name that cleans to nothing is no tag, and of two giving one tag the first stands; more than 50 tags are refused as `too_many_tags`. A name of a member or a date's reminder in the blocks tells nobody, as in a copy. All or nothing: a refusal leaves no page. With no block the page stands as `create` makes one, titled.
     async fn create_filled(&self, ctx: &Self::Ctx, input: PageFilledCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateFilledCodes>>;
 
+    /// A new ordinary page made from the template `id`: a copy of it with every page under it that stands, as `createCopy` copies one but unlocked, titled as the template, standing under `parentId` after the sibling `afterId` as `create` places a page. An id that names no template is `not_found`.
+    async fn create_from_template(&self, ctx: &Self::Ctx, input: PageFromTemplateCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateFromTemplateCodes>>;
+
+    /// A new template, last among the pages of the top level, created by the caller: a copy of the page `from` with every page under it that stands, as `createCopy` copies one — its limits, refusals and re-pointed links — but unlocked; the template keeps the copied page's title unless `title` names another. With no `from`, an empty template, titled `title` when one is given.
+    async fn create_template(&self, ctx: &Self::Ctx, input: PageTemplateCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateTemplateCodes>>;
+
     /// Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes.
     async fn delete(&self, ctx: &Self::Ctx, input: PageDeleteInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceDeleteCodes>>;
+
+    /// Write the template `templateId` into the page `id`, which holds nothing but one empty paragraph or no block, as one edit by the caller that everyone on the page receives: the template's blocks with new ids, the empty paragraph giving way to them; its title, icon, cover and look only where the page has none of its own; its tags beside the page's. The pages under the template are copied under the page, after those already there, as `createCopy` copies them, and the links of the template and of those pages to one another name the copies. A page with content is refused as `page_not_empty`, a locked one as `page_locked`; both are read again as the edit is written, and when that refuses, the pages just copied go to the trash, where any member can restore them. Answers the page.
+    async fn fill_from_template(&self, ctx: &Self::Ctx, input: PageTemplateFillInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceFillFromTemplateCodes>>;
 
     /// One page by id. A trashed page answers too — the trash links straight to what it holds.
     async fn get(&self, ctx: &Self::Ctx, input: PageGetInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceGetCodes>>;
 
-    /// Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep.
+    /// Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. A block of a template, or of a page under one, stands as in any page.
     async fn resolve_blocks(&self, ctx: &Self::Ctx, input: BlockRefsInput) -> Result<::treat::ApiResponse<Vec<BlockResolved>>, ::treat::ApiError<PagesServiceResolveBlocksCodes>>;
 
-    /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page.
+    /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. A template comes back as a template.
     async fn restore(&self, ctx: &Self::Ctx, input: PageRestoreInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceRestoreCodes>>;
 
-    /// Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit.
+    /// Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit.
     async fn search(&self, ctx: &Self::Ctx, input: PageSearchInput) -> Result<::treat::ApiResponse<PageSearchResult>, ::treat::ApiError<PagesServiceSearchCodes>>;
 
     /// Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones.
     async fn set_header(&self, ctx: &Self::Ctx, input: PageHeaderSetInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetHeaderCodes>>;
 
-    /// Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing.
+    /// Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. A template moved under a page becomes an ordinary page there; moved within the top level, it stays a template.
     async fn set_place(&self, ctx: &Self::Ctx, input: PageSetPlaceInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetPlaceCodes>>;
 
-    /// Every tag worn by a page that stands — neither in the trash nor under a page there — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet.
+    /// Every tag worn by a page that stands — neither in the trash nor under a page there, nor a template or under one — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet.
     async fn tags(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<PageTag>>, ::treat::ApiError<PagesServiceTagsCodes>>;
+
+    /// Every template that stands, and every page under one that stands, in the order `tree` answers the workspace: siblings of one parent in their order, the top level first. A template stands at no parent, outside the tree, and pages are made from it; the tree, search, Recent, favourites, the Inbox, reminders, tags, tasks and backlinks leave it out with every page under it.
+    async fn templates(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<Page>>, ::treat::ApiError<PagesServiceTemplatesCodes>>;
 
     /// Every page the trash holds, newest trashing first.
     async fn trash(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<TrashedPage>>, ::treat::ApiError<PagesServiceTrashCodes>>;
 
-    /// Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first.
+    /// Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first. A template and the pages under it stand outside the tree and are not here: `templates` answers them.
     async fn tree(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<Page>>, ::treat::ApiError<PagesServiceTreeCodes>>;
 }
 
@@ -466,7 +478,10 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/page/blocks/create", ::axum::routing::post(pages_service_create_blocks::<S>))
         .route("/v1/api/pages/page/copy/create", ::axum::routing::post(pages_service_create_copy::<S>))
         .route("/v1/api/pages/page/filled/create", ::axum::routing::post(pages_service_create_filled::<S>))
+        .route("/v1/api/pages/template/page/create", ::axum::routing::post(pages_service_create_from_template::<S>))
+        .route("/v1/api/pages/template/create", ::axum::routing::post(pages_service_create_template::<S>))
         .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
+        .route("/v1/api/pages/page/content/create", ::axum::routing::post(pages_service_fill_from_template::<S>))
         .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
         .route("/v1/api/pages/blocks", ::axum::routing::post(pages_service_resolve_blocks::<S>))
         .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
@@ -474,6 +489,7 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/page/header/set", ::axum::routing::post(pages_service_set_header::<S>))
         .route("/v1/api/pages/page/place/set", ::axum::routing::post(pages_service_set_place::<S>))
         .route("/v1/api/pages/tags", ::axum::routing::post(pages_service_tags::<S>))
+        .route("/v1/api/pages/templates", ::axum::routing::post(pages_service_templates::<S>))
         .route("/v1/api/pages/trash", ::axum::routing::post(pages_service_trash::<S>))
         .route("/v1/api/pages/tree", ::axum::routing::post(pages_service_tree::<S>))
         .with_state(service)
@@ -509,9 +525,27 @@ async fn pages_service_create_filled<S: PagesServiceService>(::axum::extract::St
     Ok(Rt::respond(result))
 }
 
+async fn pages_service_create_from_template<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.create_from_template(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_create_template<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.create_template(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
 async fn pages_service_delete<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.delete(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_fill_from_template<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.fill_from_template(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 
@@ -554,6 +588,12 @@ async fn pages_service_set_place<S: PagesServiceService>(::axum::extract::State(
 async fn pages_service_tags<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     Rt::no_input(request).await?;
     let result = service.tags(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_templates<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.templates(&ctx).await;
     Ok(Rt::respond(result))
 }
 

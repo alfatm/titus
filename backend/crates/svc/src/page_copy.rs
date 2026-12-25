@@ -1,11 +1,12 @@
 //! *Duplicate* (D-030): a page and the pages under it copied as new pages, in one transaction — the tree rows
-//! and every copy's first edit stand together or not at all.
+//! and every copy's first edit stand together or not at all. A template is made the same way, and so is a page made
+//! from one; a template written into a page builds its copies here too.
 
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use model::journal::{EditMeta, Journal};
 use pages::copy::CopyBelow;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -31,6 +32,23 @@ pub(crate) struct CopyLimits {
 
 /// The limits D-030 names: 200 pages, 64 MiB.
 pub(crate) const COPY_LIMITS: CopyLimits = CopyLimits { pages: COPY_MAX_PAGES, bytes: COPY_MAX_BYTES };
+/// How one copy is made: where its top copy stands, what it is titled, and whether it keeps the lock.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CopyAs<'a> {
+    /// The top copy's title; `None`, or an empty string, keeps the original's.
+    pub(crate) title: Option<&'a str>,
+    /// Where the top copy stands, and whether it is a template.
+    pub(crate) top: pages::copy::TopAt,
+    /// Whether the copies keep their originals' lock (D-039): a duplicate does, a template's copy in or out does not.
+    pub(crate) keep_lock: bool,
+}
+
+impl CopyAs<'_> {
+    /// *Duplicate* (D-030): beside the original, every field carried.
+    pub(crate) fn duplicate(title: Option<&str>) -> CopyAs<'_> {
+        CopyAs { title, top: pages::copy::TopAt::Beside, keep_lock: true }
+    }
+}
 
 /// Copies `original` with the pages under it that stand, as pages `by` creates, and answers the top copy's id.
 pub(crate) async fn copy_page<J: Journal>(
@@ -38,9 +56,9 @@ pub(crate) async fn copy_page<J: Journal>(
     journal: &J,
     by: UserId,
     original: PageId,
-    title: Option<&str>,
+    copy: CopyAs<'_>,
 ) -> erris::Result<PageId> {
-    copy_page_within(pool, journal, by, original, title, COPY_LIMITS).await
+    copy_page_within(pool, journal, by, original, copy, COPY_LIMITS).await
 }
 
 /// `copy_page`, held to `limits` instead of D-030's: the tests' door to the byte limit.
@@ -49,20 +67,56 @@ pub(crate) async fn copy_page_within<J: Journal>(
     journal: &J,
     by: UserId,
     original: PageId,
-    title: Option<&str>,
+    copy: CopyAs<'_>,
     limits: CopyLimits,
 ) -> erris::Result<PageId> {
+    let top = PageId::generate();
+    let prepared = prepare(pool, journal, original, top, copy.title, copy.keep_lock, limits).await?;
+
+    // The rows and the first edits in one transaction: any `?` before the commit drops `tx`, which rolls back, and no
+    // copy stands.
+    let mut tx = pool.begin().await?;
+    pages::copy::place_copies(&mut tx, by, original, top, copy.top, &prepared.below).await?;
+    store_first_edits(&mut tx, by, &prepared.copies).await?;
+    tx.commit().await?;
+    Ok(top)
+}
+
+/// A copied set, built and not yet written.
+pub(crate) struct Prepared {
+    /// Every copy's id and document, the top copy first, then parents before their children.
+    pub(crate) copies: Vec<(PageId, collab::Copied)>,
+    /// The copies below the top one, each under its parent's copy, in the subtree's order.
+    pub(crate) below: Vec<CopyBelow>,
+}
+
+/// The copy of `original` with the pages under it that stand, built and checked against `limits` before anything is
+/// written: the top copy under the id `top`, every other under a fresh one. `title` names the top copy (`None` or empty
+/// keeps the original's), and `keep_lock` says whether the copies keep their originals' lock.
+pub(crate) async fn prepare<J: Journal>(
+    pool: &PgPool,
+    journal: &J,
+    original: PageId,
+    top: PageId,
+    title: Option<&str>,
+    keep_lock: bool,
+    limits: CopyLimits,
+) -> erris::Result<Prepared> {
     // 1. The pages to copy, parents first; a missing or trashed page refuses here.
     let originals = pages::copy::standing_subtree(pool, original).await?;
     // 2. The page limit, before any document is read.
     if originals.len() > limits.pages {
         return Err(CopyTooLarge.into());
     }
-    // 3. Every original's copy id.
-    let remap: HashMap<Uuid, Uuid> = originals.iter().map(|page| (page.id.0, PageId::generate().0)).collect();
+    // 3. Every original's copy id: the top one's given, the rest drawn.
+    let remap: HashMap<Uuid, Uuid> = originals
+        .iter()
+        .map(|page| {
+            let copy = if page.id == original { top } else { PageId::generate() };
+            (page.id.0, copy.0)
+        })
+        .collect();
     let remap = Arc::new(remap);
-    let top = PageId(*remap.get(&original.0).ok_or_report("the subtree does not list the page copied")?);
-
     // 4. Every original read, before anything is built: a page may link to a block of a page copied after it, so
     // every block's new id is drawn before any copy is built. A set whose texts alone (the blocks' own and the
     // tables' live cells, all of which the copies will hold) pass the byte limit is refused as soon as they do, the
@@ -98,7 +152,7 @@ pub(crate) async fn copy_page_within<J: Journal>(
         let ids = Arc::clone(&blocks);
         let given = if id == original { title.map(str::to_owned) } else { None };
         let built = tokio::task::spawn_blocking(move || {
-            let spec = collab::CopySpec { title: given.as_deref(), remap: &map, page: id.0, blocks: &ids };
+            let spec = collab::CopySpec { title: given.as_deref(), remap: &map, page: id.0, blocks: &ids, keep_lock };
             collab::copy_update(&state, &spec)
         })
         .await
@@ -126,11 +180,17 @@ pub(crate) async fn copy_page_within<J: Journal>(
         below.push(CopyBelow { id: PageId(copy), parent: PageId(parent), position: page.position.clone() });
     }
 
-    // 7. The rows and the first edits in one transaction: any `?` before the commit drops `tx`, which rolls
-    // back, and no copy stands.
-    let mut tx = pool.begin().await?;
-    pages::copy::place_copies(&mut tx, by, original, top, &below).await?;
-    for (copy, copied) in &copies {
+    Ok(Prepared { copies, below })
+}
+
+/// Stores each copy's first edit, by `by`, in the caller's transaction, beside the copies' rows; a copy that holds
+/// nothing has none.
+pub(crate) async fn store_first_edits(
+    tx: &mut PgConnection,
+    by: UserId,
+    copies: &[(PageId, collab::Copied)],
+) -> erris::Result<()> {
+    for (copy, copied) in copies {
         let Some(update) = copied.update.as_deref() else {
             continue;
         };
@@ -143,10 +203,7 @@ pub(crate) async fn copy_page_within<J: Journal>(
             forwards: &[],
             comment: None,
         };
-        journal::append_in(&mut tx, *copy, by, update, meta).await?;
+        journal::append_in(tx, *copy, by, update, meta).await?;
     }
-    tx.commit().await?;
-
-    // 8. The top copy.
-    Ok(top)
+    Ok(())
 }

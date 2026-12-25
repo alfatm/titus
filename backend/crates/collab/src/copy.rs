@@ -40,6 +40,10 @@ pub struct CopySpec<'a> {
     pub page: Uuid,
     /// Every page of the copied set: its original id → the ids [`fresh_block_ids`] drew for its document.
     pub blocks: &'a HashMap<Uuid, HashMap<String, String>>,
+    /// Whether the copy keeps the original's lock (D-039): a duplicate does, as it carries every field of the page; a
+    /// template, and a page made from one, start unlocked, since a lock guards a finished page and a copy made to be
+    /// written in is none.
+    pub keep_lock: bool,
 }
 
 /// One page's copy.
@@ -62,6 +66,8 @@ const PAGE: &str = "page";
 const BLOCKS: &str = "blocks";
 /// The page-wide field holding the icon (D-021).
 const ICON: &str = "icon";
+/// The page-wide field holding the lock (D-039).
+pub(crate) const LOCKED: &str = "locked";
 /// The mark the editor puts on a block, a table's row or column, instead of removing it (D-011, D-031).
 const DELETED: &str = "deleted";
 /// A block's shared text: inline HTML, or a code block's escaped text.
@@ -143,7 +149,7 @@ fn nested_text_bytes<T: ReadTxn>(map: &MapRef, read: &T, dead_cols: &HashSet<Str
 }
 
 /// The original document `source`, whole, or nothing: the same refusals as `append_update`.
-fn load_original(source: &[u8]) -> erris::Result<Doc> {
+pub(crate) fn load_original(source: &[u8]) -> erris::Result<Doc> {
     let original = Doc::with_options(Options { offset_kind: OffsetKind::Bytes, ..Options::default() });
     let state = Update::decode_v1(source).wrap_report(format_args!("the current state does not decode"))?;
     original.transact_mut().apply_update(state).wrap_report(format_args!("the current state does not apply"))?;
@@ -190,8 +196,12 @@ pub fn copy_update(source: &[u8], spec: &CopySpec<'_>) -> erris::Result<Copied> 
             written = true;
         }
 
-        // 4. The page-wide fields, plain values only: a field the copy cannot carry refuses the copy.
+        // 4. The page-wide fields, plain values only: a field the copy cannot carry refuses the copy. The lock stays
+        // behind when the spec says so.
         for (key, value) in source_page.iter(&read) {
+            if key == LOCKED && !spec.keep_lock {
+                continue;
+            }
             match value {
                 Out::Any(value) => {
                     copy_page.insert(&mut txn, key, value);
@@ -241,7 +251,7 @@ fn is_deleted<T: ReadTxn>(map: &MapRef, txn: &T) -> bool {
 /// comments, which stay with the original (D-035), and with its links re-pointed; its `page` re-pointed when the
 /// copied set holds it; a nested map (a table's `cols`, `rows`) copied whole; every other plain value as it is. A text
 /// under another key, or any other shared type, refuses the copy, naming the block `id` and the key.
-fn copy_block<T: ReadTxn>(
+pub(crate) fn copy_block<T: ReadTxn>(
     source: &MapRef,
     read: &T,
     entry: &MapRef,

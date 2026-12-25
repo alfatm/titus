@@ -168,15 +168,7 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ap
     // 1. Every entry of the blocks map read first, before anything is written. The end to write after is the
     // greatest valid pos among them all — deleted blocks included, so a block an undo brings back never
     // lands among the new ones; a pos `key_between` refuses as a bound is no key, and is skipped.
-    let seen: Vec<BlockSeen> = blocks
-        .iter(&txn)
-        .filter_map(|(_key, value)| {
-            match value {
-                Out::YMap(block) => Some(BlockSeen::read(&block, &txn)),
-                _ => None,
-            }
-        })
-        .collect();
+    let seen = seen_blocks(&blocks, &txn);
     let mut prev: Option<String> = None;
     for held in &seen {
         let Some(pos) = held.pos.as_deref() else { continue };
@@ -205,25 +197,10 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ap
         }
     }
 
-    // 3. The lone empty paragraph gives way (offidia's `moveBlocksToPage`): a page holding exactly one live
-    // block, a `p` (type `p` or absent) whose text is empty, is marked deleted — never removed (D-011).
-    let live: Vec<&BlockSeen> = seen.iter().filter(|held| !held.deleted).collect();
-    if live.len() == 1
-        && let Some(held) = live.first()
-    {
-        let kind = held.kind.as_deref();
-        let plain = match kind {
-            Some(kind) => kind == PARAGRAPH,
-            None => true,
-        };
-        let empty = match &held.html {
-            Some(text) => text.is_empty(),
-            None => false,
-        };
-        if plain && empty {
-            held.block.insert(&mut txn, DELETED, true);
-            written = true;
-        }
+    // 3. The lone empty paragraph gives way (offidia's `moveBlocksToPage`): marked deleted — never removed (D-011).
+    if let Some(held) = giving_way(&seen) {
+        held.block.insert(&mut txn, DELETED, true);
+        written = true;
     }
 
     // 4. Each block after the last, with a fresh id: a block keeps no id from the page it came from (a block moved
@@ -365,13 +342,13 @@ fn table_id() -> String {
 }
 
 /// What one entry of the page's `blocks` map holds, read before anything is written.
-struct BlockSeen {
+pub(crate) struct BlockSeen {
     /// The block map itself, to mark it when it gives way.
-    block: MapRef,
+    pub(crate) block: MapRef,
     /// Its `pos`, when it holds a string there.
     pos: Option<String>,
     /// Its `deleted` mark: `true` only when it holds `true` there.
-    deleted: bool,
+    pub(crate) deleted: bool,
     /// Its `type`, when it holds a string there.
     kind: Option<String>,
     /// Its `html` text's string, when `html` is a text.
@@ -380,7 +357,7 @@ struct BlockSeen {
 
 impl BlockSeen {
     /// Reads one block map's fields through the given transaction.
-    fn read(block: &MapRef, txn: &impl ReadTxn) -> Self {
+    pub(crate) fn read(block: &MapRef, txn: &impl ReadTxn) -> Self {
         let pos = string_at(block, txn, POS);
         let kind = string_at(block, txn, TYPE);
         let deleted = matches!(block.get(txn, DELETED), Some(Out::Any(Any::Bool(true))));
@@ -417,4 +394,35 @@ fn tail() -> String {
         out.push(character);
     }
     out
+}
+
+/// Every block map of a page's `blocks` map, read as [`BlockSeen`] through `txn`; an entry that is no map is passed
+/// over.
+pub(crate) fn seen_blocks<T: ReadTxn>(blocks: &MapRef, txn: &T) -> Vec<BlockSeen> {
+    blocks
+        .iter(txn)
+        .filter_map(|(_key, value)| {
+            match value {
+                Out::YMap(block) => Some(BlockSeen::read(&block, txn)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// The lone empty paragraph of a page, the block that gives way to blocks written in (offidia's `moveBlocksToPage`):
+/// the one live block of a page holding exactly one, when it is a `p` (type `p` or absent) whose text is empty.
+pub(crate) fn giving_way(seen: &[BlockSeen]) -> Option<&BlockSeen> {
+    let mut live = seen.iter().filter(|held| !held.deleted);
+    let first = live.next()?;
+    let more = live.next().is_some();
+    if more {
+        return None;
+    }
+    let plain = match first.kind.as_deref() {
+        Some(kind) => kind == PARAGRAPH,
+        None => true,
+    };
+    let empty = first.html.as_deref().is_some_and(str::is_empty);
+    (plain && empty).then_some(first)
 }

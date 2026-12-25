@@ -216,7 +216,7 @@ pub fn cut(text: &str) -> String {
 const BACKLINKS: &str = "
     -- BACKLINKS: $1 the page linked to, $2 its parent or NULL, $3 the most entries.
     WITH RECURSIVE visible AS (
-        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
         UNION ALL
         SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
     ),
@@ -243,14 +243,15 @@ const BACKLINKS: &str = "
 /// Where each reference lands, one row per reference in the order asked. The walk first: a reference the index
 /// holds stops where it is, one it does not follows the forward a move filed from it, one move a step, at most `$3`
 /// steps. The row names the walk's end and how many moves led there; the rest is read at the end. `indexed`: the
-/// block has a row; `standing`: its page is visible; `behind`: the page is in the tree and its journal head is past
+/// block has a row; `standing`: its page is visible, or stands in a template (a link within a template to its own
+/// block lands, as in any page); `behind`: the page is in the tree and its journal head is past
 /// the index's mark (or it has edits and no mark) — a block missing from the index may just not be read yet.
 /// `text` is the title of the page a page block opens, else the block's body.
 const RESOLVE: &str = "
     -- RESOLVE: $1 uuid[] the pages, $2 text[] the blocks, one pair per reference, in the order asked; $3 the most
     -- hops.
     WITH RECURSIVE visible AS (
-        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL -- templates too: a link within one lands
         UNION ALL
         SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
     ),

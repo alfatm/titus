@@ -46,6 +46,7 @@ function wire(id: string, opts: { parent?: string; title?: string; icon?: string
 		id,
 		parent_id: opts.parent ?? null,
 		position: `pos-${id}`,
+		template: false,
 		title: opts.title ?? id,
 		icon: opts.icon ?? null,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

@@ -19,7 +19,8 @@
 //! a member moves into its page ([`Rooms::append`]), as one edit by that member, and marks the text a comment on
 //! selected text hangs on, storing its thread with that edit ([`Rooms::comment_text`], D-035), and ticks a to-do from
 //! the list of tasks ([`Rooms::set_checked`], D-046). [`copy_update`]
-//! writes the document of a page's copy (D-030), and [`filled_update`] the first edit of a page made with its content.
+//! writes the document of a page's copy (D-030), and [`filled_update`] the first edit of a page made with its content;
+//! [`Rooms::fill_template`] writes a template's copy into an empty page as one edit by the member who chose it.
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
@@ -50,6 +51,9 @@ mod revert_tests;
 mod room;
 #[cfg(test)]
 mod room_tests;
+mod template;
+#[cfg(test)]
+mod template_tests;
 #[cfg(test)]
 mod test_journal;
 mod wire;
@@ -63,5 +67,19 @@ pub use header::{Header, header_update};
 pub use mark::TextComment;
 pub use replay::state_at;
 pub use revert::revert_update;
-pub use room::{Appended, Checked, Commented, ConnId, Event, Limits, Refusal, Restored, Rooms, Session, SyncReply};
+pub use room::{
+    Appended,
+    Checked,
+    Commented,
+    ConnId,
+    Event,
+    Limits,
+    Refusal,
+    Restored,
+    Rooms,
+    Session,
+    SyncReply,
+    TemplateFilled,
+};
+pub use template::{TemplateFits, template_fits};
 pub use wire::{ClientFrame, ServerFrame, WireError};

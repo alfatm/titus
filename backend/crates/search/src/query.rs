@@ -324,7 +324,7 @@ const PAGES: &str = "
     -- way round, $13 text[] tag keys the page must wear, itself or one within (empty: none asked), $14 text[] tag
     -- keys it must wear none of, nor one within.
     WITH RECURSIVE visible AS (
-        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
         UNION ALL
         SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
     ),

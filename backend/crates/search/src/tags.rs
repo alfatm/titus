@@ -70,7 +70,7 @@ pub async fn workspace(pool: &PgPool) -> erris::Result<Vec<WornTag>> {
 /// among equals), and how many wear it. `$1`: how many tags at most.
 const WORKSPACE: &str = "
     WITH RECURSIVE visible AS (
-        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+        SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
         UNION ALL
         SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
     ),
