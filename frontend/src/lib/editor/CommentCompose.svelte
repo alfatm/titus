@@ -57,7 +57,7 @@
 
 	/** A text of characters that show nothing, as the server reads an empty comment: whitespace, the zero-width space
 	 * and joiners, the word joiner, the soft hyphen and the byte-order mark. */
-	const SHOWS_NOTHING = /^[\s­​-‍⁠﻿]*$/u;
+	const SHOWS_NOTHING = /^[\s\u{ad}\u{200b}-\u{200d}\u{2060}\u{feff}]*$/u;
 
 	let destroyed = false;
 	onDestroy(() => {

@@ -154,7 +154,8 @@ export function commentDrafts(memberId: string, pageId: string): Map<string, str
 /**
  * A page's drafts as the signed-in member changes (`follow`). While no member is known they live in memory alone and
  * nothing is kept; the first member known takes them over into their own kept drafts, so nothing typed meanwhile is
- * lost. Another member's arrival starts from their own kept drafts and never sees the last one's.
+ * lost, nor the draft kept in the same field before. Another
+ * member's arrival starts from their own kept drafts and never sees the last one's.
  */
 export class PageDrafts {
 	/** The drafts the page's fields read and write now. */
@@ -179,7 +180,13 @@ export class PageDrafts {
 		}
 		const kept = commentDrafts(member, this.#pageId);
 		const typedMeanwhile = before === null && (this.#last === null || this.#last === member);
-		if (typedMeanwhile) for (const [field, text] of this.map) kept.set(field, text);
+		if (typedMeanwhile) {
+			for (const [field, text] of this.map) {
+				// typed before the kept draft could show: both stay, the kept one first
+				const old = kept.get(field);
+				kept.set(field, old === undefined || old === text ? text : `${old}\n${text}`);
+			}
+		}
 		this.#last = member;
 		this.map = kept;
 	}

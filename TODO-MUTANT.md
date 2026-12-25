@@ -1171,3 +1171,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/keys-chords.browser.test.ts › Ctrl+Enter › on a toggle keeps the caret where it stands in the toggle’s text, opening and closing: put the caret at the toggle text's end after the flip.
 - frontend/src/lib/editor/code-tools.browser.test.ts › the code block’s copy and wrap tools › a copy the browser refuses leaves the button at Copy: set `copyDone` at the press, before the copy answers.
 - frontend/src/lib/ui/clipboard.svelte.test.ts › copyText › answers whether it copied, and a command that answers false says it could not: drop the answer of `execCommand('copy')`.
+- frontend/src/lib/collab/comment-drafts.svelte.test.ts › a draft kept before is not lost under what is typed before the member is known: set the typed text over the kept draft in `follow`.

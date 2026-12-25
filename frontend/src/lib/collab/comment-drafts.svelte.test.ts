@@ -106,4 +106,13 @@ describe('comment drafts', () => {
 		page.follow('ada');
 		expect(page.map.get('page')).toBe('typed early');
 	});
+
+	it('a draft kept before is not lost under what is typed before the member is known', () => {
+		// Mutation caught: the text typed meanwhile written over the kept draft of the same field.
+		commentDrafts('ada', 'p1').set('page', 'from yesterday');
+		const page = new PageDrafts('p1');
+		page.map.set('page', 'typed early');
+		page.follow('ada');
+		expect(page.map.get('page')).toBe('from yesterday\ntyped early');
+	});
 });
