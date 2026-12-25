@@ -329,6 +329,7 @@ export function pasteFields(nb: NewBlock): Partial<NewBlock> {
 		'toggle',
 		'lang',
 		'wrap',
+		'mview',
 		'icon',
 		'color',
 		'src',

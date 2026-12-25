@@ -5,11 +5,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { anchoredLinks, anchorIds, workspaceLinks } from './export-links';
-import { blocksToHtml, coverHtml, EXPORT_STYLE, linkedBlocks, pageToHtml, tableHtml } from './html';
+import { blocksToHtml, coverHtml, escHtml, EXPORT_STYLE, linkedBlocks, pageToHtml, tableHtml } from './html';
 import type { BlockView, TableView } from './schema';
 import { COLOR_NAMES } from './schema';
 import type { MentionPage } from '../page-ops';
 import { loadTex } from '../tex';
+import { prepareDiagrams } from '../mermaid';
 
 describe('the page as HTML, exported with the workspace’s links', () => {
 	const ORIGIN = 'https://titus.example';
@@ -136,6 +137,26 @@ describe('what an exported block says beside its text, as HTML', () => {
 			const card: BlockView = { id: type, type, pos: 'a', indent: 0, src: 'https://x.y/f', name: 'f', html: 'c' };
 			expect(blocksToHtml([card], 'Untitled', () => null, links)).toBe('<a href="https://x.y/f">f</a><p>c</p>');
 		}
+	});
+
+	it('a Mermaid diagram is its picture in an export, its code under it only when Code or Both was chosen; one that does not draw is its code, and the clipboard keeps the code', async () => {
+		// Catches: the diagram written as markup (its SVG inline) or not at all; the code written under a diagram shown
+		// alone, or left out under one chosen with its code; a diagram that does not draw written as nothing; the clipboard
+		// given the picture (a paste would lose the code); a diagram's title not its picture's `alt`.
+		const code = 'flowchart LR\n  accTitle: Steps\n  A --> B';
+		const bad = 'flowchart LR\n  A -->';
+		await prepareDiagrams([code, bad]);
+		const block: BlockView = { id: 'd', type: 'code', pos: 'a', indent: 0, lang: 'mermaid', text: code };
+		const pre = `<pre><code>${escHtml(code)}</code></pre>`;
+		const alone = blocksToHtml([block], 'Untitled', () => null, links);
+		expect(alone).toMatch(/^<p class="diagram"><img src="data:image\/svg\+xml;charset=utf-8,[^"]+" alt="Steps" width="\d+" height="\d+"><\/p>$/);
+		expect(alone).not.toContain('<svg');
+		expect(blocksToHtml([{ ...block, mview: 'preview' }], 'Untitled', () => null, links)).toBe(alone);
+		expect(blocksToHtml([{ ...block, mview: 'split' }], 'Untitled', () => null, links)).toBe(alone + pre);
+		expect(blocksToHtml([{ ...block, mview: 'code' }], 'Untitled', () => null, links)).toBe(alone + pre);
+		expect(blocksToHtml([{ ...block, text: bad }], 'Untitled', () => null, links)).toBe(`<pre><code>${escHtml(bad)}</code></pre>`);
+		expect(blocksToHtml([block], 'Untitled', () => null)).toBe(pre);
+		expect(blocksToHtml([{ ...block, lang: 'rust' }], 'Untitled', () => null, links)).toBe(pre);
 	});
 
 	it('a to-do keeps its box and a callout its icon, in an export alone', () => {

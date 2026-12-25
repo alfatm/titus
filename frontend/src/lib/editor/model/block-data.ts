@@ -11,6 +11,7 @@ const DATA_FIELDS = [
 	'open',
 	'toggle',
 	'wrap',
+	'mview',
 	'icon',
 	'src',
 	'name',

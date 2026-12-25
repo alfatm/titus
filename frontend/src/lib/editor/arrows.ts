@@ -2,8 +2,8 @@
 // with `onEdgeLine`, `caretRect` and `focusAtX` (`core-caret.js:61-100`): ↑/↓ step to the editable above
 // or below when the caret sits on the block's first or last visual line, keeping its horizontal position;
 // ←/→ leave a collapsed caret at the text's start or end to the editable before or after. The page's
-// editables are walked through `EditorNav` — a divider, an image or a block hidden under a closed toggle
-// shows no editable and is passed over, and up past the first block sits the title. Arrows move the caret
+// editables are walked through `EditorNav` — a divider, an image, a diagram shown alone (D-048) or a block hidden under
+// a closed toggle shows no editable and is passed over, and up past the first block sits the title. Arrows move the caret
 // only: they change nothing on the page and record no undo step.
 
 import { caretOffset, codeCaretOffset, readCodeText, setCaret } from './caret';

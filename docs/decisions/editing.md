@@ -893,3 +893,64 @@ that date in one fixed form, `2026-12-26` or `2026-12-26 15:00`; the editor draw
 - A date stored as a UTC moment: a different day for members in different zones, and a day with no time has no moment.
 - The date in an attribute with free text inside: the text and the attribute could disagree, and search would find the
   words of one writer.
+
+## D-048. A diagram is a code block's text, drawn by Mermaid as an image (2026-12-25)
+
+**Problem:** members draw flowcharts, sequences and other diagrams as Mermaid code, and paste them from Markdown, GitHub
+and offidia that already hold them as a fenced `mermaid` block. The diagram has to stay editable as text, merge when two
+people type in it, and come out in prints and exports, while a peer's code is hostile until shown otherwise: it may
+carry markup in its labels, links, settings that loosen the library's guard, or sheer size.
+
+**Decision:** a diagram is a code block in the language `mermaid`; its code is the block's one shared text. The editor
+draws it with the Mermaid library, loaded only when a page first shows a diagram, and shows the drawing only as a
+picture (an `<img>` of the SVG), never as markup in the page. Each block keeps a view chosen for everybody: the code,
+both, or the diagram alone.
+
+| What the member does | What happens |
+|---|---|
+| *Mermaid diagram* in the slash menu, or *Mermaid* in a code block's language menu | an empty Mermaid code block, the caret in it, one short example under it |
+| Types in the code | the diagram is drawn again a quarter of a second after the last key; the box keeps its height meanwhile |
+| Code that does not draw | the last drawing that did stays, faint, with the reason under it as text in the danger colour |
+| Code longer than 20 000 characters | nothing is drawn; a line says so |
+| *Code*, *Both*, *Diagram* at the block's tools or in its block menu | the view for everybody, one undo step; *Both* until one is chosen; *Diagram* chosen from inside the code selects the block |
+| The diagram shown alone | the arrows pass it, Backspace and Delete beside it select it first, Enter with it selected shows *Both* with the caret at the code's end |
+| A peer switches to the diagram alone while the caret is in the code | the code stays until the caret leaves |
+| Changes the theme | the diagram is drawn again in the theme's colours |
+| Reads the page locked, in the trash or shared read-only | the diagram alone, or the code alone when *Code* was chosen |
+| Opens the history | a changed diagram shows its code with the changes marked and the drawing of that version |
+| Prints, or exports to HTML or PDF | the drawing as a picture, its code under it only when *Code* or *Both* was chosen; one that does not draw writes its code |
+| Exports or copies Markdown | the ```` ```mermaid ```` fence, as any code block |
+| Copies the block, moves it to another page, duplicates the page | the view goes with the block; a view the editor has no name for is dropped |
+
+The drawing's limits, set by the site and out of reach of the code's own settings (`%%{init}%%`, front matter):
+
+| Setting | Value |
+|---|---|
+| Security level | `stricter`: labels are text, links and click bindings refused |
+| Labels | SVG text only (the library's version 13 has no HTML labels) |
+| Pictures in labels | off |
+| Code length | 20 000 characters |
+| What the code may still set | look only: theme variables, layout, curves, spacing |
+
+**Why:**
+- The code as the block's text is what every source carries and what a member can read and fix; it merges character by
+  character, search and the history read it unchanged, and Markdown keeps the fence both ways. A stored drawing would
+  not merge and would go stale.
+- The real library draws every diagram type members bring (flowcharts, sequences, classes, states, Gantt, pies, and
+  more); its version 13 draws with no DOM of the page, writes text labels only, and lets the site lock its guard
+  against the code's own settings.
+- A picture cannot run anything and cannot reach the page's styles or events: whatever a peer's code makes the library
+  write, it stays inside the image. The cost: the diagram's text cannot be selected or found by the browser's search,
+  and its links do not open.
+- Loaded on the first diagram, it keeps every other page as light as before. The cost: about 280 KB (110 KB compressed)
+  on the first diagram, plus a part per diagram type (about 20 KB for a flowchart), up to 2.5 MB if a page uses every
+  type. It is one exact version, MIT, with no install scripts.
+
+**Rejected:**
+- offidia's own renderer (about 500 lines): flowcharts and sequences only, and every other type and every gap would be
+  ours to write and keep.
+- The library from a CDN (offidia's opt-in): a third party on every page that shows a diagram, and none offline.
+- The SVG as markup in the page: a peer's code would write into the editor's DOM, and every guard of the library would
+  become ours to trust.
+- A diagram block of its own: a second kind of block holding what a code block already holds; the language menu, the
+  Markdown fence and *Turn into* would each have to learn it.

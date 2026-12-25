@@ -172,8 +172,8 @@ sections 1.1 to 1.11 unless noted.
 
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
-| Built-in Mermaid renderer | block-mermaid.js:1-103, 144-540 | A code block in language `mermaid` shows code, split or preview; a small built-in SVG renderer draws flowchart/graph (directions, node shapes, labelled edges, subgraphs) and sequenceDiagram. | none | missing [later] | yes (Titus can bundle the real `mermaid` package instead) |
-| Online renderer toggle | block-mermaid.js:47-82 | Opt-in setting per browser: load mermaid from jsDelivr to draw every diagram type. | none | missing [later] | partly: a bundled `mermaid` makes the CDN toggle unnecessary |
+| Built-in Mermaid renderer | block-mermaid.js:1-103, 144-540 | A code block in language `mermaid` shows code, split or preview; a small built-in SVG renderer draws flowchart/graph (directions, node shapes, labelled edges, subgraphs) and sequenceDiagram. | none | done (D-048): the real `mermaid` package, loaded on the first diagram, draws every type it knows; the views are code, both and diagram | yes |
+| Online renderer toggle | block-mermaid.js:47-82 | Opt-in setting per browser: load mermaid from jsDelivr to draw every diagram type. | none | not planned (D-048): the bundled library draws every type, with no third party | no |
 
 ## 4. Math (`tex-mathml.js`, `block-equation.js`, 368 lines)
 

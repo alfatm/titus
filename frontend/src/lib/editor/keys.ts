@@ -39,6 +39,7 @@ import {
 	setCaret
 } from './caret';
 import { lastCodeLang } from './code-lang';
+import { diagramOnly } from './mermaid';
 import type { PageModel } from './model/page';
 import { CAPTIONED, MAX_INDENT, SELECTED_FIRST, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
@@ -626,7 +627,7 @@ function onBackspace(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	}
 	const pv = model.block(prev);
 	if (pv === undefined) return true;
-	if (SELECTED_FIRST.has(pv.type)) {
+	if (SELECTED_FIRST.has(pv.type) || diagramOnly(pv)) {
 		// offidia edit-keys.js:209-213 — one of offidia's registered kinds above (a table, a table of contents) is
 		// selected, not deleted: a second Backspace deletes it. An empty row with no children goes first, in its
 		// own step — unless it is the page's last row: that one stays, so a line to write on stays under the block.
@@ -670,9 +671,11 @@ function onDelete(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	if (next === undefined) return false;
 	const nv = model.block(next);
 	if (nv === undefined) return false;
-	if (nv.type === 'code') return false; // offidia :235 — code is not pulled into a text row by Delete
+	// a diagram shown alone is selected as one of offidia's registered kinds is (D-048)
+	const selects = SELECTED_FIRST.has(nv.type) || diagramOnly(nv);
+	if (nv.type === 'code' && !selects) return false; // offidia :235 — code is not pulled into a text row by Delete
 	event.preventDefault();
-	if (SELECTED_FIRST.has(nv.type)) {
+	if (selects) {
 		// offidia :234-235 — one of offidia's registered kinds below (a table, a table of contents) is selected,
 		// not deleted; the text stays.
 		ctx.nav.selection?.select([next]);

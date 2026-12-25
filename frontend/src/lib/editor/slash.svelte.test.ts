@@ -26,10 +26,10 @@ function rowOf(entries: MenuEntry[], label: string): MenuItemData {
 const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Toggle heading 1', 'Toggle heading 2', 'Toggle heading 3'];
 
 describe('the block rows', () => {
-	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, the table, the table of contents, the breadcrumb, the block equation and the inline equation, then Color with the nineteen colour rows', () => {
+	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, the table, the table of contents, the breadcrumb, the block equation, the Mermaid diagram and the inline equation, then Color with the nineteen colour rows', () => {
 		// Mutation caught: a section missing; the rows' order changed; the table of contents, the breadcrumb, either
-		// equation, the date or the reminder left out of Advanced blocks, or out of offidia's order (the table, the table of contents, the
-		// breadcrumb, the block equation, the inline one).
+		// equation, the Mermaid diagram, the date or the reminder left out of Advanced blocks, or out of offidia's order (the
+		// table, the table of contents, the breadcrumb, the block equation, the inline one).
 		expect(shown(slashEntries('', () => {}, () => {}, () => {}))).toEqual([
 			'Basic blocks',
 			'Text',
@@ -52,6 +52,7 @@ describe('the block rows', () => {
 			'Table of contents',
 			'Breadcrumb',
 			'Block equation',
+			'Mermaid diagram',
 			'Inline equation',
 			'Date',
 			'Reminder',
@@ -105,6 +106,13 @@ describe('the block rows', () => {
 		for (const query of ['latex', 'формула', 'уравнение', 'math']) {
 			expect(labels(slashEntries(query, () => {}, () => {}, () => {})), query).toContain('Inline equation');
 			expect(labels(slashEntries(query, () => {}, () => {}, () => {})), query).toContain('Block equation');
+		}
+	});
+
+	it('the Mermaid diagram row is found by its words in either language', () => {
+		// Mutation caught: the row's keywords left out of the haystack (`flowchart` or `схема` finding nothing).
+		for (const query of ['mermaid', 'flowchart', 'diagram', 'диаграмма', 'схема', 'блок-схема', 'граф']) {
+			expect(labels(slashEntries(query, () => {}, () => {}, () => {})), query).toContain('Mermaid diagram');
 		}
 	});
 

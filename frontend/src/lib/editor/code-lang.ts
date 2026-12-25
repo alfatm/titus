@@ -1,6 +1,6 @@
 // The code block's language menu (offidia's `LANGS` and `openLangMenu`, ui-page-menu.js:2-11): the list
-// the button in a code block's corner opens. What it lacks of offidia's list is `mermaid` alone — Titus
-// draws no diagrams. The menu kit (`#lib/ui`) renders it; this file only builds the rows and picks.
+// the button in a code block's corner opens, `mermaid` last as offidia pushes it: such a block draws its code as a
+// diagram (D-048). The menu kit (`#lib/ui`) renders it; this file only builds the rows and picks.
 
 import * as m from '#lib/paraglide/messages.js';
 import type { MenuEntry } from '#lib/ui/menu';
@@ -9,9 +9,9 @@ import type { EditorNav } from './nav';
 import type { PageModel } from './model/page';
 import type { PageUndo } from './model/undo';
 
-/** offidia's `LANGS` (ui-page-menu.js:2-3) without `mermaid` (Titus draws no diagrams): '' is plain text. */
+/** offidia's `LANGS` (ui-page-menu.js:2-4), `mermaid` last: '' is plain text. */
 export const CODE_LANGS: readonly string[] = ['', 'javascript', 'typescript', 'python', 'html', 'css', 'json', 'bash',
-	'powershell', 'sql', 'java', 'kotlin', 'c', 'cpp', 'csharp', 'go', 'rust', 'swift', 'markdown', 'yaml'];
+	'powershell', 'sql', 'java', 'kotlin', 'c', 'cpp', 'csharp', 'go', 'rust', 'swift', 'markdown', 'yaml', 'mermaid'];
 
 /** What the menu acts through: the page, its undo stack, and the editor's nav. */
 export interface LangCtx {

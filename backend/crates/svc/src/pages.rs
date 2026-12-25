@@ -422,6 +422,9 @@ const BLOCK_COLORS: [&str; 18] = [
     "red_bg",
 ];
 
+/// How a Mermaid diagram's code block may be shown: the editor's `DiagramView` (`schema.ts`).
+const DIAGRAM_VIEWS: [&str; 3] = ["code", "split", "preview"];
+
 /// The deepest a block stands, of the depths 0 to 8 the editor keeps.
 const BLOCK_MAX_INDENT: u8 = 8;
 
@@ -449,10 +452,10 @@ fn editor_trim(raw: &str) -> &str {
 }
 
 /// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
-/// 0 to 8, its colour if it holds one, the grid a table carries, the place it stood before a move (never one
-/// another block names) — naming the block's place in the refusal. The first refusal stops the walk: nothing is
-/// written when one block is one the editor could not show. The fields the block holds ride in the order of the
-/// input type; the author is never one of them.
+/// 0 to 8, its colour if it holds one, the view a diagram is shown in, the grid a table carries, the place it stood
+/// before a move (never one another block names) — naming the block's place in the refusal. The first refusal stops
+/// the walk: nothing is written when one block is one the editor could not show. The fields the block holds ride in
+/// the order of the input type; the author is never one of them.
 pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock>, String> {
     let mut blocks: Vec<collab::NewBlock> = Vec::with_capacity(input.len());
     // The places the blocks name in `from`: two blocks cannot both have stood in one place.
@@ -483,6 +486,9 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             return Err(format!("block {position}: the editor knows no colour `{colour}`"));
         }
         card_fields_of(position, block)?;
+        if let Some(shown) = block.mview.as_deref().filter(|shown| !DIAGRAM_VIEWS.contains(shown)) {
+            return Err(format!("block {position}: the editor shows no diagram as `{shown}`"));
+        }
         let table = table_of(position, block)?;
         let from = from_of(position, block, &mut moved_from)?;
         let mut fields: Vec<(String, collab::Field)> = Vec::new();
@@ -500,6 +506,7 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             ("src", block.src.as_deref()),
             ("name", block.name.as_deref()),
             ("align", block.align.as_deref()),
+            ("mview", block.mview.as_deref()),
             ("desc", block.desc.as_deref()),
             ("thumb", block.thumb.as_deref()),
         ] {

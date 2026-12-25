@@ -333,6 +333,16 @@ describe('the block clipboard', () => {
 		expect(card).toMatchObject({ type: 'bookmark', desc: 'About', thumb, height: 300 });
 	});
 
+	it('a copied diagram keeps the view chosen for it, and a view the editor has no name for is dropped', () => {
+		// Mutation caught: `dataBlock` dropping `mview` (a copied diagram comes back with its view forgotten); the read
+		// passing a peer's value through unchecked (`loose` stored on the block).
+		const shown = { type: 'code', indent: 0, html: 'flowchart LR', lang: 'mermaid', mview: 'preview' };
+		expect(readBlocks(ownDt([shown]))).toEqual([shown]);
+		const [odd] = readBlocks(ownDt([{ ...shown, mview: 'loose' }])) ?? [];
+		expect(odd).not.toHaveProperty('mview');
+		expect(odd).toMatchObject({ type: 'code', lang: 'mermaid' });
+	});
+
 	it('a pasted block’s html carrying a script and an onclick is stored sanitised', async () => {
 		// Mutation caught: the insert writing the stored string past the model's sanitiser (the script
 		// and the handler survive into the page).

@@ -15,7 +15,7 @@ import { blocksToMarkdown } from './model/markdown';
 import type { PageTitleOf } from './model/markdown';
 import type { BlockData, PageModel } from './model/page';
 import { htmlToText, sanitizeInline } from './model/sanitize';
-import { BLOCK_TYPES, PLAIN_TYPES } from './model/schema';
+import { BLOCK_TYPES, mviewOf, PLAIN_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock, TableData } from './model/schema';
 import { tableFits } from './model/table';
 import type { MentionPage } from './page-ops';
@@ -94,6 +94,8 @@ function dataBlock(one: unknown): BlockData | null {
 		const v = b[key];
 		if (typeof v === 'string' && v !== '') out[key] = v;
 	}
+	const mview = mviewOf(b.mview);
+	if (mview !== undefined) out.mview = mview;
 	if (b.align === 'left' || b.align === 'right') out.align = b.align;
 	for (const key of ['size', 'width', 'height'] as const) {
 		const v = b[key];
@@ -160,7 +162,7 @@ function newBlockOf(b: BlockData, ind: number): NewBlock {
 	const nb: NewBlock = { type: b.type, indent: ind };
 	if (PLAIN_TYPES.has(b.type)) nb.text = htmlToText(b.html);
 	else nb.html = b.html;
-	for (const key of ['checked', 'open', 'toggle', 'wrap', 'lang', 'icon', 'color', 'src', 'name', 'page', 'size', 'width', 'height', 'desc', 'thumb'] as const) {
+	for (const key of ['checked', 'open', 'toggle', 'wrap', 'mview', 'lang', 'icon', 'color', 'src', 'name', 'page', 'size', 'width', 'height', 'desc', 'thumb'] as const) {
 		const v = b[key];
 		if (v !== undefined) (nb as Record<string, unknown>)[key] = v;
 	}

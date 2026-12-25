@@ -82,9 +82,12 @@ describe('pasted Markdown as blocks', () => {
 
 	it('reads a fence as one code block — the language word only when Titus knows it — keeping its lines and dropping the closer', () => {
 		// Catches: the fence not closed (its closer pasted as text); an unknown language kept as a
-		// `lang`; the body lines losing their blank lines; the opening indentation not stripped.
+		// `lang`; a Mermaid fence losing its word (the diagram pasted as plain code); the body lines losing their blank
+		// lines; the opening indentation not stripped.
 		const known = markdownToBlocks('```typescript\nconst a = 1\n```');
 		expect(known).toEqual([{ type: 'code', indent: 0, text: 'const a = 1', lang: 'typescript' }]);
+		const diagram = markdownToBlocks('```mermaid\nflowchart LR\n```');
+		expect(diagram).toEqual([{ type: 'code', indent: 0, text: 'flowchart LR', lang: 'mermaid' }]);
 		const unknown = markdownToBlocks('```ruby\nputs 1\n```');
 		expect(unknown).toEqual([{ type: 'code', indent: 0, text: 'puts 1' }]);
 		expect(markdownToBlocks('```\na\n\nb\n```\nafter')).toEqual([

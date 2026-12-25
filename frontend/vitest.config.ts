@@ -94,6 +94,7 @@ export default defineConfig(async (env) => {
 								'@ui-sdk/svelte/toast',
 								'@ui-sdk/svelte/tooltip',
 								'fractional-indexing',
+								'mermaid',
 								'temml',
 								'yjs',
 								'zod'
