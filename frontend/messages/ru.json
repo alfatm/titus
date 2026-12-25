@@ -269,6 +269,13 @@
 	"comments_failed_gone": "Не отправлено: страницы или комментария больше нет. Текст сохранён.",
 	"comments_failed_invalid": "Не отправлено: в комментарии может быть не больше 10 000 символов.",
 	"comments_failed_action": "Не получилось. Попробуйте ещё раз.",
+	"comments_tab_open": "Открытые {count}",
+	"comments_tab_resolved": "Решённые {count}",
+	"comments_go_to": "Перейти к месту",
+	"comments_where_page": "Обсуждение страницы",
+	"comments_gone": "Текст удалён",
+	"comments_none_open": "Открытых комментариев нет. Добавьте его из меню ⋮⋮ блока или к выделенному тексту: {key}.",
+	"comments_none_resolved": "Решённых комментариев нет.",
 	"emoji_remove": "Убрать",
 
 	"emoji_search_placeholder": "Поиск (например, book, heart, rocket)",

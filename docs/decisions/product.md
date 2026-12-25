@@ -420,6 +420,8 @@ document, as personal notes without an author, and deletes a thread with its blo
 |---|---|
 | A thread | stands on a block, or on the page as a whole; one level of replies |
 | Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block; a discussion of the whole page stands under its title, begun by *Add comment* above it |
+| All of a page's threads | *Comments* in the page's ⋯, with how many are open: the open and the resolved ones in the page's order, each leading to its place |
+| The block or the text was deleted | the thread stands there under *The text was deleted*, with its quote, and can still be answered; the text back, the thread stands at it again |
 | How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected; 💬 on the format bar, or the same keys over selected text, comment on those words |
 | Resolved threads | behind *Show resolved* in the same place, where they can be reopened |
 | A comment that could not be sent | stays in its field, which says so |
@@ -427,7 +429,6 @@ document, as personal notes without an author, and deletes a thread with its blo
 | A reply to a resolved thread | reopens it |
 | Live | everyone with the page open sees a change at once |
 | Deleting | nobody sees the comment again; a thread with none left is gone from sight |
-| The block goes | the thread stays |
 | Moved to another page | the threads go along (D-022); one whose text was deleted before stays |
 | A comment on selected text | in a text block or a table's cell; the text is marked in the page, for everyone; code, captions and the title take none |
 | The text changed before the comment arrived | nothing is written; the member keeps what they typed and is told |
@@ -436,7 +437,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | Two threads on the same words | both marks stand, one inside the other |
 | A mention in the selected text | marked whole |
 | Commented words | lit while their thread is open; a click opens it at the words and leaves the caret there; a link or a mention among them keeps its own click |
-| A resolved thread about words | the light goes; the thread is reached from its block's menu |
+| A resolved thread about words | the light goes; the thread is reached from its block's menu and from *Comments* |
 | Commenting right after typing | waits until the typing is stored, for the words must be the server's too |
 | Cut and pasted within the page | the thread goes along |
 | Copied, duplicated, pasted into another page, exported | without comments |

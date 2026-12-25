@@ -269,6 +269,13 @@
 	"comments_failed_gone": "Not sent: the page or the comment is no longer there. Your text is still here.",
 	"comments_failed_invalid": "Not sent: a comment holds at most 10,000 characters.",
 	"comments_failed_action": "That did not work. Try again.",
+	"comments_tab_open": "Open {count}",
+	"comments_tab_resolved": "Resolved {count}",
+	"comments_go_to": "Go to this place",
+	"comments_where_page": "Page discussion",
+	"comments_gone": "The text was deleted",
+	"comments_none_open": "No open comments. Comment on a block from its ⋮⋮ menu, or on selected text with {key}.",
+	"comments_none_resolved": "No resolved comments.",
 	"emoji_remove": "Remove",
 
 	"emoji_search_placeholder": "Search (e.g. book, heart, rocket)",

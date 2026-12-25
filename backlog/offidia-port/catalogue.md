@@ -216,7 +216,7 @@ sections 1.1 to 1.11 unless noted.
 | Block comments | comments.js:331-340 | Thread on a block from the block menu; badge on the row. | as above | done (D-035): from the block menu, Ctrl+/ and Ctrl+Shift+M, the badge on the row; unlike offidia every open thread of the block shows, each comment names its author, and a thread outlives its block | yes |
 | Page discussion | comments.js:216-263 | Threads under the title; "Add comment" button; can be hidden per page. | as above | done (D-035); hiding it per page (*Customize page*) left out | yes |
 | Replies, edit, resolve, reopen, delete | comments.js:114-215 | Thread operations; resolved threads hidden until reopened; deleted with their block. | as above; "delete" only hides (note 4) | done (D-035) at the block: resolved threads behind *Show resolved*; unlike offidia every open thread shows, authors are named, deleting asks first, and a thread outlives its block | yes |
-| Comments panel | comments.js:340-403 | Open and resolved tabs, go to location; count in the page menu. | none | missing | yes |
+| Comments panel | comments.js:340-403 | Open and resolved tabs, go to location; count in the page menu. | none | done (D-035); unlike offidia, the threads of a deleted block or text are kept and shown, under *The text was deleted*, where they can still be answered | yes |
 | Authors | comments.js:4 | offidia comments are personal notes with no author (only imported ones carry `by`). | yes: author = member id, shown with name/avatar; mentions or notifications would need more | done (D-035): the author's name on every comment, only the author edits or deletes it; the avatar, mentions and notifications missing | yes (multi-user needs authors) |
 
 ## 8. People and members (`people.js`, 332 lines)

@@ -5,6 +5,7 @@
 import { marksOf } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
 import type { PageModel } from './model/page';
+import type { BlockView } from './model/schema';
 
 /** One comment as a block's popover shows it. */
 export interface CommentView {
@@ -105,6 +106,42 @@ export function threadOf(threads: PageComments['threads'], id: string): ThreadVi
 export function blockThreads(threads: readonly ThreadView[] | undefined): ThreadView[] {
 	if (threads === undefined) return [];
 	return threads.filter((thread) => thread.quote === null || thread.resolved !== null);
+}
+
+/** A thread and where it stands now: on the page as a whole, on a block, or nowhere — its block, or every mark of its
+ * text, is gone. */
+export interface PlacedThread {
+	thread: ThreadView;
+	at: { kind: 'page' } | { kind: 'block'; blockId: string } | { kind: 'gone' };
+}
+
+/** `threads` with their places among the live `blocks`, in the page's order: the page's own first, then by block, those
+ * without a place last; within one place as they came. A thread about a text stands at the first block whose text, or
+ * a cell of whose table, holds its mark, whatever block it was made on: a split, a merge and a move within the page
+ * carry the mark along. A block that shows no text has no `html`, so a text turned into such a block reads as gone. */
+export function placeThreads(blocks: readonly BlockView[], threads: readonly ThreadView[]): PlacedThread[] {
+	const indexOf = new Map<string, number>();
+	const markedAt = new Map<string, number>();
+	const mark = (html: string, at: number): void => {
+		for (const thread of marksOf(html)) if (!markedAt.has(thread)) markedAt.set(thread, at);
+	};
+	blocks.forEach((block, at) => {
+		indexOf.set(block.id, at);
+		mark(block.html ?? '', at);
+		for (const row of block.table?.rows ?? []) for (const cell of row.cells) mark(cell.html, at);
+	});
+	const ranked = threads.map((thread) => {
+		if (thread.blockId === null) return { thread, at: -1 };
+		const at = thread.quote === null ? indexOf.get(thread.blockId) : markedAt.get(thread.id);
+		return { thread, at };
+	});
+	// The sort is stable: within one place the threads keep the order they came in.
+	ranked.sort((a, b) => (a.at ?? Number.POSITIVE_INFINITY) - (b.at ?? Number.POSITIVE_INFINITY));
+	return ranked.map(({ thread, at }): PlacedThread => {
+		if (at === -1) return { thread, at: { kind: 'page' } };
+		if (at === undefined) return { thread, at: { kind: 'gone' } };
+		return { thread, at: { kind: 'block', blockId: blocks[at].id } };
+	});
 }
 
 /** What a paste into this page may keep of its marks: a thread of this page no mark of which stands in `model` now

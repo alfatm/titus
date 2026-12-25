@@ -1,8 +1,10 @@
-/** What the editor reads off a block's threads (D-035): the addresses in a comment's text, and the badge's number. */
+/** What the editor reads off a page's threads (D-035): the addresses in a comment's text, the badge's number, and
+ * where each thread stands. */
 import { describe, expect, it } from 'vitest';
 
-import { blockThreads, linkParts, openCount, openTexts, threadOf } from './comments';
+import { blockThreads, linkParts, openCount, openTexts, placeThreads, threadOf } from './comments';
 import type { ThreadView } from './comments';
+import type { BlockView } from './model/schema';
 
 /** A thread on block `b` holding `n` comments. */
 function thread(n: number, extra: Partial<ThreadView> = {}): ThreadView {
@@ -94,5 +96,50 @@ describe('the threads about a text', () => {
 		expect(threadOf(threads, 'elsewhere')).toBe(elsewhere);
 		expect(threadOf(threads, 'done-quoted')).toBe(doneQuoted);
 		expect(threadOf(threads, 'none')).toBeUndefined();
+	});
+});
+
+describe('where each thread stands', () => {
+	it("places each thread where it stands, in the page's order", () => {
+		// Mutations caught: the thread's `blockId` trusted over its mark; a table's cells not read; the page's thread
+		// placed last, or the gone ones first; a thread split over two blocks placed at the second; a quoted thread
+		// placed at its block though no mark of it stands.
+		const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+		const mark = (n: number, words: string): string => `<span data-comment="${id(n)}">${words}</span>`;
+		const blocks: BlockView[] = [
+			{ id: 'b1', type: 'p', pos: 'a0', indent: 0, html: `one ${mark(3, 'moved')}` },
+			{ id: 'b2', type: 'p', pos: 'a1', indent: 0, html: `${mark(5, 'first half')} and plain` },
+			{ id: 'b3', type: 'p', pos: 'a2', indent: 0, html: `${mark(5, 'second half')}` },
+			{
+				id: 'b4',
+				type: 'table',
+				pos: 'a3',
+				indent: 0,
+				table: { cols: [{ id: 'c1' }], rows: [{ id: 'r1', cells: [{ col: 'c1', html: mark(4, 'in a cell') }] }] }
+			}
+		];
+		const threads = [
+			thread(1, { id: id(7), blockId: 'gone-block' }), // on a block that is no more
+			thread(1, { id: id(4), blockId: 'b4', quote: 'in a cell' }),
+			thread(1, { id: id(6), blockId: 'b1', quote: 'unmarked' }), // its block stands, its mark does not
+			thread(1, { id: id(3), blockId: 'b4', quote: 'moved' }), // made on b4, its mark now in b1
+			thread(1, { id: id(5), blockId: 'b3', quote: 'first half second half' }),
+			thread(1, { id: id(2), blockId: 'b3' }),
+			thread(1, { id: id(1), blockId: null }),
+			thread(1, { id: id(8), blockId: 'b1' })
+		];
+
+		const placed = placeThreads(blocks, threads);
+		expect(placed.map((one) => [one.thread.id, one.at])).toEqual([
+			[id(1), { kind: 'page' }],
+			[id(3), { kind: 'block', blockId: 'b1' }],
+			[id(8), { kind: 'block', blockId: 'b1' }],
+			[id(5), { kind: 'block', blockId: 'b2' }],
+			[id(2), { kind: 'block', blockId: 'b3' }],
+			[id(4), { kind: 'block', blockId: 'b4' }],
+			[id(7), { kind: 'gone' }],
+			[id(6), { kind: 'gone' }]
+		]);
+		expect(placeThreads([], [])).toEqual([]);
 	});
 });
