@@ -236,4 +236,28 @@ describe("a page's threads", () => {
 		expect(warn).toHaveBeenCalledTimes(1);
 		client.clear();
 	});
+
+	it('a write that fails while this tab is offline says so', async () => {
+		// Mutations caught: `offline` never asked (the member reads the general *Not sent* words, not that there is no
+		// connection); every refusal said as offline (a text the server refused, or a page gone, would read as a
+		// connection lost).
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		client.setQueryData(commentsOptions('p-1').queryKey, [wire('t-1', 'b', ['c1'])]);
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const made = wire('t-9', 'b', ['c9']);
+		const down = commentOps('p-1', client, calls(made, new TypeError('network down')), undefined, () => true);
+		expect(await down.reply('t-1', 'hi')).toEqual({ ok: false, reason: 'offline' });
+		expect(await down.create(null, 'hi')).toEqual({ ok: false, reason: 'offline' });
+		const unsaved = commentOps('p-1', client, calls(made), async () => false, () => true);
+		expect(await unsaved.createOnText('b', 'why', () => ({ start: 0, end: 1, text: 'b' }))).toEqual({
+			ok: false,
+			reason: 'offline'
+		});
+		const invalid = new RpcError(400, [{ code: 'comment_invalid' }]);
+		const refused = commentOps('p-1', client, calls(made, invalid), undefined, () => true);
+		expect(await refused.reply('t-1', 'hi')).toEqual({ ok: false, reason: 'invalid' });
+		const online = commentOps('p-1', client, calls(made, new TypeError('network down')), undefined, () => false);
+		expect(await online.reply('t-1', 'hi')).toEqual({ ok: false, reason: 'failed' });
+		client.clear();
+	});
 });

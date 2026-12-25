@@ -8,6 +8,7 @@
 	(`CommentThread.svelte`), without its own quote; a resolve or a reopen moves it to the other tab and leaves the panel
 	open. Without writes (a page in the trash) the threads are read only. Opened at a thread (the Inbox leads to a
 	resolved one, or one whose text was deleted, here), it shows that thread's tab, the thread in view and flashed.
+	When the threads could not be read and none are on hand, it says so and offers *Retry*.
 
 	The places follow the page while the panel stands open. The popover has no trigger, its open state the host's alone
 	(as `CommentPopover`): the ⋯ menu that opened it is closing, so it takes the focus itself, on its current tab, and
@@ -41,7 +42,8 @@
 		pages,
 		onclose,
 		ongo,
-		at = null
+		at = null,
+		failed = null
 	}: {
 		open: boolean;
 		/** The page shown: where the threads stand is read from it. */
@@ -59,6 +61,9 @@
 		ongo: (at: PlacedThread['at'], thread: ThreadView) => void;
 		/** The thread to show as the panel opens: its tab, its entry scrolled into view and flashed. */
 		at?: string | null;
+		/** The page's threads could not be read and none are on hand: the panel says so, with *Retry*, which asks them
+		 * again (`retry`) and stands disabled while that runs (`retrying`). Null: they were read, or are being. */
+		failed?: { retry: () => void; retrying: boolean } | null;
 	} = $props();
 
 	type Tab = 'open' | 'resolved';
@@ -73,6 +78,8 @@
 	let blocks = $state.raw<BlockView[]>([]);
 	/** The tabs' buttons: the current one takes the focus as the panel opens. */
 	const tabButtons: Partial<Record<Tab, HTMLButtonElement>> = {};
+	/** *Retry*, which takes the focus in place of the tabs when the threads could not be read. */
+	let retryButton = $state<HTMLButtonElement | undefined>();
 	/** The threads on screen, by id. */
 	const boxes: Record<string, CommentThread | undefined> = {};
 
@@ -219,42 +226,55 @@
 			align="end"
 			sideOffset={4}
 			finalFocus="none"
-			initialFocus={() => tabButtons[tab] ?? null}
+			initialFocus={() => (failed === null ? tabButtons[tab] : retryButton) ?? null}
 			aria-label={m.comments_title()}
 		>
-			<div class="cm-tabs">
+			{#if failed !== null}
+				<p role="alert" class="cm-empty">{m.comments_load_failed()}</p>
 				<button
-					bind:this={tabButtons.open}
+					bind:this={retryButton}
 					type="button"
-					class="cm-tab"
-					aria-pressed={tab === 'open'}
-					onclick={() => show('open')}
+					class="cm-b cm-primary cm-retry"
+					disabled={failed.retrying}
+					onclick={failed.retry}
 				>
-					{m.comments_tab_open({ count: openPlaced.length })}
+					{m.comments_retry()}
 				</button>
-				<button
-					bind:this={tabButtons.resolved}
-					type="button"
-					class="cm-tab"
-					aria-pressed={tab === 'resolved'}
-					onclick={() => show('resolved')}
-				>
-					{m.comments_tab_resolved({ count: resolvedPlaced.length })}
-				</button>
-			</div>
-			{#each standing as entry (entry.thread.id)}
-				{@render entryOf(entry)}
-			{/each}
-			{#if gone.length > 0}
-				<p class="cm-gone">{m.comments_gone()}</p>
-				{#each gone as entry (entry.thread.id)}
+			{:else}
+				<div class="cm-tabs">
+					<button
+						bind:this={tabButtons.open}
+						type="button"
+						class="cm-tab"
+						aria-pressed={tab === 'open'}
+						onclick={() => show('open')}
+					>
+						{m.comments_tab_open({ count: openPlaced.length })}
+					</button>
+					<button
+						bind:this={tabButtons.resolved}
+						type="button"
+						class="cm-tab"
+						aria-pressed={tab === 'resolved'}
+						onclick={() => show('resolved')}
+					>
+						{m.comments_tab_resolved({ count: resolvedPlaced.length })}
+					</button>
+				</div>
+				{#each standing as entry (entry.thread.id)}
 					{@render entryOf(entry)}
 				{/each}
-			{/if}
-			{#if listed.length === 0}
-				<p class="cm-empty">
-					{tab === 'open' ? m.comments_none_open({ key: commentKey }) : m.comments_none_resolved()}
-				</p>
+				{#if gone.length > 0}
+					<p class="cm-gone">{m.comments_gone()}</p>
+					{#each gone as entry (entry.thread.id)}
+						{@render entryOf(entry)}
+					{/each}
+				{/if}
+				{#if listed.length === 0}
+					<p class="cm-empty">
+						{tab === 'open' ? m.comments_none_open({ key: commentKey }) : m.comments_none_resolved()}
+					</p>
+				{/if}
 			{/if}
 		</PopoverContent>
 	{/if}
@@ -379,5 +399,9 @@
 		padding: 14px 6px;
 		color: var(--faint);
 		line-height: 1.5;
+	}
+
+	.cm-retry {
+		align-self: flex-start;
 	}
 </style>

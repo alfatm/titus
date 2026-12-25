@@ -718,6 +718,31 @@ describe('a comment on selected words', () => {
 		expect(ops.createOnText).not.toHaveBeenCalled();
 	});
 
+	it('a thread whose answer comes late keeps its popover open', async () => {
+		// Mutation caught: the popover closed when the threads' answer still lacks the thread a turn after it was made
+		// (`notArrived` dropped: the thread and its mark stand, and the member is left with no popover).
+		const ops = stubOps();
+		const h = await pageWith([{ type: 'p', indent: 0, html: 'abcd' }], () => [], { ops });
+		const [a] = h.ids;
+		ops.createOnText.mockImplementation(async (blockId) => {
+			setTimeout(() => h.threads.set(blockId, [thread(N, blockId, 'bc')]), 200);
+			return { ok: true, thread: N };
+		});
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.keyboard(COMMENT);
+		await expect.poll(focusedField).not.toBeNull();
+		await user.keyboard('why{Enter}');
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(pop()).not.toBeNull(); // the answer has not come yet
+		await expect.poll(shownThreads).toEqual([N]);
+		expect(pop()).not.toBeNull();
+
+		h.threads.set(a, []); // a later answer without it: the thread is gone
+		await expect.poll(pop).toBeNull();
+	});
+
 	it('refused, the comment and its words stay', async () => {
 		// Mutation caught: the text lost with the refusal.
 		const t = textOps(null, () => ({ ok: false, reason: 'changed' }));
