@@ -1,0 +1,312 @@
+/**
+ * An export of a page with its sub-pages and files (client project), against fake deps: where each page and file
+ * goes, the links between them, the limits, and the rule that one failure downloads nothing. Each test names in a
+ * comment the mutation it catches.
+ */
+import { describe, expect, it, vi } from 'vitest';
+
+import type { Page } from '#lib/api/generated';
+import { workspaceLinks } from '#lib/editor/model/export-links';
+import { pageToMarkdown } from '#lib/editor/model/markdown';
+import type { BlockView } from '#lib/editor/model/schema';
+import * as m from '#lib/paraglide/messages.js';
+import type { TreePage } from '#lib/shell/page-tree';
+import type { Fetched, RunDeps } from './archive.svelte';
+import { archiveLinks, fileName, placePages, relPath, runExport, takenBy, wantedFiles } from './archive.svelte';
+import type { ReadPage } from './read-page.svelte';
+
+const UNTITLED = 'Untitled';
+const ORIGIN = location.origin;
+const A1 = 'a1'.repeat(32);
+const A2 = 'b2'.repeat(32);
+const A3 = 'c3'.repeat(32);
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+
+const tp = (id: string, title: string, parentId: string | null = null): TreePage => ({ id, title, parentId });
+
+let blockCount = 0;
+function media(type: 'image' | 'file', src: string, name = ''): BlockView {
+	blockCount += 1;
+	return { id: `blk-${blockCount}`, type, pos: `a${blockCount}`, indent: 0, src, name };
+}
+
+/** The tree as the server answers it. */
+function wire(pages: TreePage[]): Page[] {
+	return pages.map((one) => ({ id: one.id, parent_id: one.parentId, title: one.title }) as Page);
+}
+
+/** A fake fetch answering each asset by its status and bytes, and the asset ids it was asked for. */
+function assets(answers: Record<string, { status: number; blob?: Blob }>): { fetch: RunDeps['fetch']; asked: string[] } {
+	const asked: string[] = [];
+	const fetch: RunDeps['fetch'] = async (url) => {
+		const id = url.slice(`${ORIGIN}/v1/assets/`.length);
+		asked.push(id);
+		const answer = answers[id] ?? { status: 404 };
+		return { status: answer.status, blob: async () => answer.blob ?? new Blob(['x']) } as Response;
+	};
+	return { fetch, asked };
+}
+
+/** A Blob that says it weighs `size` bytes. */
+function weighing(size: number): Blob {
+	const blob = new Blob(['x'], { type: 'image/png' });
+	Object.defineProperty(blob, 'size', { value: size });
+	return blob;
+}
+
+/** Deps over `tree`, the pages `read` holds (an Error: that page fails), and `fetch`. */
+function deps(
+	tree: TreePage[],
+	read: Record<string, ReadPage | Error>,
+	fetch: RunDeps['fetch'] = assets({}).fetch
+): RunDeps & { reads: string[]; downloads: [Blob, string][] } {
+	const reads: string[] = [];
+	const downloads: [Blob, string][] = [];
+	return {
+		reads,
+		downloads,
+		tree: async () => wire(tree),
+		readPage: async (id) => {
+			reads.push(id);
+			const page = read[id] ?? { id, title: '', blocks: [] };
+			if (page instanceof Error) throw page;
+			return page;
+		},
+		fetch,
+		download: (blob, name) => downloads.push([blob, name])
+	};
+}
+
+const opts = (pageId: string, subpages: boolean, files: boolean) => ({
+	pageId,
+	format: 'md' as const,
+	subpages,
+	files,
+	signal: new AbortController().signal,
+	progress: () => {}
+});
+
+describe('where the pages go', () => {
+	it('pages placed in folders', () => {
+		// Catches: a case-sensitive clash test; a folder not under its parent; `..` kept as a name; pages outside the
+		// root's subtree taken in; sub-pages taken in without the box.
+		const tree = [tp('A', 'A'), tp('B', 'B', 'A'), tp('C', 'C', 'A'), tp('D', 'D', 'B'), tp('Z', 'Z')];
+		expect(placePages(tree, 'A', true, 'md', UNTITLED)).toEqual([
+			{ id: 'A', path: 'A.md', folder: 'A/' },
+			{ id: 'B', path: 'A/B.md', folder: 'A/B/' },
+			{ id: 'D', path: 'A/B/D.md', folder: 'A/B/D/' },
+			{ id: 'C', path: 'A/C.md', folder: 'A/C/' }
+		]);
+		expect(placePages(tree, 'B', true, 'html', UNTITLED).map((one) => one.path)).toEqual(['B.html', 'B/D.html']);
+		expect(placePages(tree, 'A', false, 'md', UNTITLED).map((one) => one.path)).toEqual(['A.md']);
+		const twins = [tp('R', 'R'), tp('x', 'x', 'R'), tp('X', 'X', 'R'), tp('dots', '..', 'R')];
+		expect(placePages(twins, 'R', true, 'md', UNTITLED).map((one) => one.path)).toEqual([
+			'R.md',
+			'R/x.md',
+			'R/X (2).md',
+			`R/${UNTITLED}.md`
+		]);
+		expect(placePages(tree, 'gone', true, 'md', UNTITLED)).toEqual([]);
+	});
+
+	it('names that are one file on Windows and macOS are numbered', () => {
+		// Catches: names compared without Unicode normalisation (`й` written two ways kept apart); a page's file
+		// name not checked against another page's folder (`B.md` the folder of a page titled so, and the file of `B`).
+		const tree = [
+			tp('R', 'R'),
+			tp('1', 'A', 'R'),
+			tp('2', 'a', 'R'),
+			tp('3', 'й', 'R'),
+			tp('4', 'й', 'R'),
+			tp('5', 'B', 'R'),
+			tp('6', 'B.md', 'R')
+		];
+		expect(placePages(tree, 'R', true, 'md', UNTITLED).map((one) => one.path)).toEqual([
+			'R.md',
+			'R/A.md',
+			'R/a (2).md',
+			'R/й.md',
+			'R/й (2).md',
+			'R/B.md',
+			'R/B.md (2).md'
+		]);
+	});
+
+	it('a name stays within 255 bytes, its number and extension whole', () => {
+		// Catches: the 80 characters taken for the limit (320 bytes of emoji); the number or the extension cut in
+		// place of the name; a cut inside a character's two halves.
+		const long = '😀'.repeat(80);
+		const tree = [tp('R', 'R'), tp('1', long, 'R'), tp('2', long, 'R')];
+		const [, first, second] = placePages(tree, 'R', true, 'md', UNTITLED).map((one) => one.path.slice(2));
+		const bytes = (s: string | undefined) => new TextEncoder().encode(s ?? '').length;
+		expect(first).toBe('😀'.repeat(63) + '.md');
+		expect(bytes(first)).toBe(255);
+		expect(second).toBe('😀'.repeat(62) + ' (2).md');
+		expect(bytes(second)).toBe(255);
+	});
+
+	it('relative paths', () => {
+		// Catches: `..` counted with the file's own segment; a segment left unencoded (a space or `#` breaking the
+		// link); letters past ASCII encoded.
+		expect(relPath('A/B/D.md', 'A/C.md')).toBe('../C.md');
+		expect(relPath('A.md', 'A/B/D.md')).toBe('A/B/D.md');
+		expect(relPath('A/B.md', 'A/B/photo.png')).toBe('B/photo.png');
+		expect(relPath('A.md', 'A/My page #1 (x).md')).toBe('A/My%20page%20%231%20%28x%29.md');
+		expect(relPath('Папка/a.md', 'Папка/Сад.md')).toBe('Сад.md');
+	});
+});
+
+describe('the links of a page in the archive', () => {
+	it('links in the archive', () => {
+		// Catches: outside pages written relative to nowhere; a block link inside the export left at the workspace;
+		// a file held by another page's folder linked from this one; a held picture written as a link.
+		const placed = placePages([tp('A', 'A'), tp('B', 'B', 'A')], 'A', true, 'md', UNTITLED);
+		const [a, b] = placed;
+		const fetched: Fetched[] = [{ src: `asset:${A1}`, pageId: 'A', path: 'A/photo.png', data: new Blob(['x']) }];
+		const fromA = archiveLinks(ORIGIN, a!, placed, fetched, 'Picture');
+		expect(fromA.page('B')).toBe('A/B.md');
+		expect(fromA.page('B', 'blk')).toBe('A/B.md');
+		expect(fromA.page('Z')).toBe(`${ORIGIN}/p/Z`);
+		expect(fromA.page('Z', 'blk')).toBe(`${ORIGIN}/p/Z#blk`);
+		expect(fromA.file(`asset:${A1}`)).toBe('A/photo.png');
+		expect(fromA.shows(`asset:${A1}`)).toBe(true);
+		expect(fromA.file(`asset:${A2}`)).toBe(`${ORIGIN}/v1/assets/${A2}`);
+		expect(fromA.shows(`asset:${A2}`)).toBe(false);
+		expect(fromA.picture).toBe('Picture');
+		const fromB = archiveLinks(ORIGIN, b!, placed, fetched, 'Picture');
+		expect(fromB.page('A')).toBe('../A.md');
+		expect(fromB.file(`asset:${A1}`)).toBe(`${ORIGIN}/v1/assets/${A1}`);
+		expect(fromB.shows('https://example.com/x.png')).toBe(true);
+	});
+
+	it('wanted files', () => {
+		// Catches: `http` pictures fetched; a refused `src` fetched; an asset fetched twice for one page, or once for
+		// two pages (each page's folder holds its own copy); a `data:` picture left out.
+		const pages: ReadPage[] = [
+			{
+				id: 'P1',
+				title: 'P1',
+				blocks: [
+					media('image', `asset:${A1}`, 'a.png'),
+					media('file', `asset:${A1}`, 'again.png'),
+					media('image', 'https://example.com/x.png'),
+					media('image', 'javascript:x'),
+					media('image', PNG),
+					media('file', 'data:application/pdf;base64,AAAA')
+				]
+			},
+			{ id: 'P2', title: 'P2', blocks: [media('image', `asset:${A1}`)] }
+		];
+		expect(wantedFiles(pages)).toEqual([
+			{ src: `asset:${A1}`, pageId: 'P1' },
+			{ src: PNG, pageId: 'P1' },
+			{ src: `asset:${A1}`, pageId: 'P2' }
+		]);
+	});
+
+	it('file names', () => {
+		// Catches: the extension dropped or numbered over on a clash; a nameless file named without its type's
+		// extension; a file named like a page's folder beside it.
+		const placed = placePages([tp('A', 'A'), tp('B', 'B', 'A')], 'A', true, 'md', UNTITLED);
+		const taken = takenBy(placed);
+		expect(fileName(`asset:${A1}`, 'photo.png', 'image/png', 'A/', taken)).toBe('photo.png');
+		expect(fileName(`asset:${A2}`, 'Photo.png', 'image/png', 'A/', taken)).toBe('Photo (2).png');
+		expect(fileName(`asset:${A3}`, '', 'image/jpeg', 'A/', taken)).toBe(`file-${A3.slice(0, 8)}.jpg`);
+		expect(fileName(`asset:${A3}`, '', 'application/x-thing', 'A/', taken)).toBe(`file-${A3.slice(0, 8)}.bin`);
+		expect(fileName(`asset:${A1}`, 'b', '', 'A/', taken)).toBe('b (2)');
+		expect(fileName(`asset:${A1}`, 'B.md', '', 'A/', taken)).toBe('B (2).md');
+	});
+});
+
+describe('the run', () => {
+	const tree = [tp('R', 'Root'), tp('S', 'Second', 'R'), tp('T', 'Third', 'R')];
+
+	it('one failure stops everything', async () => {
+		// Catches: stopping at the first failure (the third page or the later files never tried); downloading the
+		// rest; an asset answering anything but 200 (204 here) taken for its bytes.
+		const { fetch, asked } = assets({ [A1]: { status: 404 }, [A2]: { status: 204 }, [A3]: { status: 200 } });
+		const run = deps(
+			tree,
+			{
+				R: { id: 'R', title: 'Root', blocks: [media('image', `asset:${A1}`, 'photo.png')] },
+				S: new Error('version/get failed'),
+				T: { id: 'T', title: 'Third', blocks: [media('image', `asset:${A2}`), media('file', `asset:${A3}`, 'ok.pdf')] }
+			},
+			fetch
+		);
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const outcome = await runExport(opts('R', true, true), run);
+		warn.mockRestore();
+		expect(outcome).toEqual({
+			kind: 'failed',
+			pages: ['Second'],
+			files: [
+				{ name: 'photo.png', page: 'Root' },
+				{ name: `file-${A2.slice(0, 8)}`, page: 'Third' }
+			]
+		});
+		expect(run.reads.sort()).toEqual(['R', 'S', 'T']);
+		expect(asked.sort()).toEqual([A1, A2, A3]);
+		expect(run.downloads).toEqual([]);
+	});
+
+	it('the limits', async () => {
+		// Catches: counting the pages after reading them; `>=` for `>` on either limit; the files' bytes counted
+		// only when all have arrived (a download past the limit).
+		const many = [tp('R', 'Root'), ...Array.from({ length: 200 }, (_, i) => tp(`c${i}`, `c${i}`, 'R'))];
+		const tooMany = deps(many, {});
+		expect(await runExport(opts('R', true, false), tooMany)).toEqual({ kind: 'too-many' });
+		expect(tooMany.reads).toEqual([]);
+		const most = deps(many.slice(0, 200), {});
+		expect(await runExport(opts('R', true, false), most)).toEqual({ kind: 'done', name: 'Root.zip' });
+		expect(most.reads).toHaveLength(200);
+
+		const page = (blocks: BlockView[]) => ({ R: { id: 'R', title: 'Root', blocks } });
+		const three = [media('image', `asset:${A1}`), media('image', `asset:${A2}`), media('image', `asset:${A3}`)];
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		// Exactly 1 GiB is let through: the third file's 404 is what stops it.
+		const atLimit = assets({ [A1]: { status: 200, blob: weighing(2 ** 29) }, [A2]: { status: 200, blob: weighing(2 ** 29) } });
+		const exact = deps([tp('R', 'Root')], page(three), atLimit.fetch);
+		expect((await runExport(opts('R', false, true), exact)).kind).toBe('failed');
+		const pastLimit = assets({
+			[A1]: { status: 200, blob: weighing(2 ** 29) },
+			[A2]: { status: 200, blob: weighing(2 ** 29 + 1) },
+			[A3]: { status: 200 }
+		});
+		const past = deps([tp('R', 'Root')], page(three), pastLimit.fetch);
+		expect(await runExport(opts('R', false, true), past)).toEqual({ kind: 'too-large' });
+		expect(past.downloads).toEqual([]);
+		warn.mockRestore();
+	});
+
+	it('the root gone', async () => {
+		// Catches: sub-pages exported without their root, or an empty export, for a page no longer in the tree.
+		const run = deps([tp('S', 'Second')], {});
+		expect(await runExport(opts('R', true, true), run)).toEqual({ kind: 'gone' });
+		expect(run.reads).toEqual([]);
+		expect(run.downloads).toEqual([]);
+	});
+
+	it('a tree that cannot be read throws', async () => {
+		// Catches: a failed tree read taken for an empty tree (told as `gone`, the page said to be in the trash).
+		const failure = new Error('tree failed');
+		const run = { ...deps([], {}), tree: async () => Promise.reject(failure) };
+		await expect(runExport(opts('R', true, true), run)).rejects.toBe(failure);
+	});
+
+	it('one page, nothing to fetch, is one file', async () => {
+		// Catches: always zipping; a `data:` picture dropped from the text with *Include pictures and files* off;
+		// the one file linking into an archive that is not there.
+		const blocks = [media('image', 'https://example.com/x.png', 'x'), media('image', PNG, 'dot')];
+		const page: ReadPage = { id: 'R', title: 'Root', blocks };
+		const run = deps(tree, { R: page });
+		expect(await runExport(opts('R', false, false), run)).toEqual({ kind: 'done', name: 'Root.md' });
+		expect(run.downloads).toHaveLength(1);
+		const [blob, name] = run.downloads[0]!;
+		expect(name).toBe('Root.md');
+		const links = workspaceLinks(ORIGIN, m.export_picture());
+		const titleOf = (id: string) => tree.find((one) => one.id === id)?.title ?? null;
+		expect(await blob.text()).toBe(pageToMarkdown('Root', blocks, m.editor_ph_title(), titleOf, links));
+		expect(await blob.text()).toContain(`![dot](${PNG})`);
+	});
+});

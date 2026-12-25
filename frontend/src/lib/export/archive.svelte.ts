@@ -1,0 +1,445 @@
+// *Export…* of a page with its sub-pages and files (D-037): every page and file read first, and one archive written
+// only when all of them were; a failure downloads nothing and names what could not be read. Names and folders are
+// offidia's (`place`, `relPath`), compared as Windows and macOS compare them, and cut to what their file systems hold.
+
+import { api } from '#lib/api';
+import type { Page } from '#lib/api/generated';
+import type { ExportLinks } from '#lib/editor/model/export-links';
+import { workspaceLinks } from '#lib/editor/model/export-links';
+import { pageToHtml } from '#lib/editor/model/html';
+import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
+import { assetIdOf, mediaUrl } from '#lib/editor/media/src';
+import * as m from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
+import type { TreePage } from '#lib/shell/page-tree';
+import { subtreeIds, treeRows } from '#lib/shell/page-tree';
+import { download } from './download';
+import type { ExportFormat } from './export-dialog.svelte';
+import type { ReadPage } from './read-page.svelte';
+import { readPage } from './read-page.svelte';
+import type { ZipEntry } from './zip';
+import { crc32, zipStored } from './zip';
+
+/** D-030's bound: each page not open is one replay of its history on the server. */
+const MAX_PAGES = 200;
+/** The files an archive held in the browser may weigh, in all. */
+const MAX_FILE_BYTES = 2 ** 30;
+/** The calls under way at once, pages and files alike. */
+const AT_ONCE = 4;
+/** What a file's name may weigh on Windows, macOS and Linux alike: 255 bytes of UTF-8, the extension included. */
+const NAME_BYTES = 255;
+
+const encoder = new TextEncoder();
+
+/** A name as Windows and macOS compare two: `A.md` and `a.md`, and the two ways to write `й`, are one file. */
+function fold(name: string): string {
+	return name.normalize('NFC').toLowerCase();
+}
+
+/** `base` cut between characters so that `base + tail` holds in 255 bytes; the spaces and dots a cut leaves at its
+ * end trimmed, which Windows would drop. */
+function fit(base: string, tail: string): string {
+	const room = NAME_BYTES - encoder.encode(tail).length;
+	if (encoder.encode(base).length <= room) return base;
+	let out = '';
+	let used = 0;
+	for (const char of base) {
+		const size = encoder.encode(char).length;
+		if (used + size > room) break;
+		out += char;
+		used += size;
+	}
+	return out.replace(/[ .]+$/, '');
+}
+
+/**
+ * The first of `base`, `base (2)`, `base (3)` … free in `folder`, taken: its name with `.ext`, and for a page its
+ * name alone too, the folder its sub-pages and files go in. Each try names a different entry, so one of the first
+ * `taken.size + 1` is free.
+ */
+function claim(taken: Set<string>, folder: string, base: string, ext: string, folderToo: boolean): string {
+	const dot = ext === '' ? '' : '.' + ext;
+	for (let n = 1; n <= taken.size + 1; n++) {
+		const number = n === 1 ? '' : ` (${n})`;
+		const stem = fit(base, number + dot) + number;
+		const keys = (folderToo ? [stem, stem + dot] : [stem + dot]).map((key) => fold(folder + key));
+		if (keys.some((key) => taken.has(key))) continue;
+		for (const key of keys) taken.add(key);
+		return stem;
+	}
+	throw new Error(`export: no free name for ${JSON.stringify(folder + base)}`);
+}
+
+/** The pages of an export, root first, in the tree's order (`treeRows` with every row unfolded), and where each goes
+ * (offidia's `place`): the root at the top as `<name>.<ext>`, a page's sub-pages and files in the folder `<name>/`
+ * beside its file; a name taken in its folder, compared case-folded, becomes `<name> (2)`, `(3)` … in that order. */
+export interface Placed {
+	id: string;
+	/** `A/B.md` */
+	path: string;
+	/** `A/B/`: where its sub-pages and files go. */
+	folder: string;
+}
+
+/** Where each page of the export goes; empty when the root does not stand in the tree. */
+export function placePages(
+	pages: readonly TreePage[],
+	rootId: string,
+	subpages: boolean,
+	ext: 'md' | 'html',
+	untitled: string
+): Placed[] {
+	const list = [...pages];
+	const rows = treeRows(list, new Set(list.map((page) => page.id)));
+	const root = rows.find((row) => row.page.id === rootId);
+	if (root === undefined) return [];
+	const held = subpages ? subtreeIds(list, rootId) : new Set([rootId]);
+	const taken = new Set<string>();
+	const folderOf = new Map<string, string>();
+	const placed: Placed[] = [];
+	for (const { page } of rows) {
+		if (!held.has(page.id)) continue;
+		// Depth first, so a parent is placed before its children; the root's parent is outside the export.
+		const dir = page.id === rootId ? '' : (folderOf.get(page.parentId ?? '') ?? '');
+		const stem = claim(taken, dir, exportName(page.title, untitled), ext, true);
+		folderOf.set(page.id, dir + stem + '/');
+		placed.push({ id: page.id, path: dir + stem + '.' + ext, folder: dir + stem + '/' });
+	}
+	return placed;
+}
+
+/** A path's segment as a link writes it: letters, digits and `._~-` as they are, every other character
+ * percent-encoded, `!'()*` too, which would end a Markdown link. */
+function encodeSegment(segment: string): string {
+	return segment.replace(/[^\p{L}\p{N}._~-]/gu, (char) => {
+		try {
+			return encodeURIComponent(char).replace(/[!'()*]/g, (x) => '%' + x.charCodeAt(0).toString(16).toUpperCase());
+		} catch {
+			// A lone surrogate, which no address can carry.
+			return '_';
+		}
+	});
+}
+
+/** offidia's `relPath`: the address of `to` from the file at `from`, `..` for each folder left, each segment
+ * percent-encoded but letters, digits and `._~-`. */
+export function relPath(from: string, to: string): string {
+	const here = from.split('/').slice(0, -1);
+	const there = to.split('/');
+	let same = 0;
+	while (same < here.length && same < there.length - 1 && here[same] === there[same]) same++;
+	return [...here.slice(same).map(() => '..'), ...there.slice(same).map(encodeSegment)].join('/');
+}
+
+/** A file the pages point at: an uploaded one (`asset:<id>`) or a `data:` picture, and the page it is in. */
+export interface Wanted {
+	src: string;
+	pageId: string;
+}
+
+/** Whether the archive carries the file at `src`: an uploaded file, or a picture carrying its own bytes. */
+function carried(src: string): boolean {
+	if (assetIdOf(src) !== undefined) return true;
+	return mediaUrl(src)?.startsWith('data:') ?? false;
+}
+
+/** The files the pages point at, each once per page, in block order; `http(s)` and refused `src`s are not wanted. */
+export function wantedFiles(pages: readonly ReadPage[]): Wanted[] {
+	const wanted: Wanted[] = [];
+	for (const page of pages) {
+		const seen = new Set<string>();
+		for (const block of page.blocks) {
+			if (block.type !== 'image' && block.type !== 'file') continue;
+			const src = block.src ?? '';
+			if (seen.has(src) || !carried(src)) continue;
+			seen.add(src);
+			wanted.push({ src, pageId: page.id });
+		}
+	}
+	return wanted;
+}
+
+/** A file read: where it goes in the archive, and its bytes. */
+export interface Fetched extends Wanted {
+	path: string;
+	data: Blob;
+}
+
+/** The extension a file of `type` is saved with: the picture types a block shows, PDF, else `bin`. */
+const TYPE_EXT: Record<string, string> = {
+	'image/png': 'png',
+	'image/jpeg': 'jpg',
+	'image/gif': 'gif',
+	'image/webp': 'webp',
+	'image/avif': 'avif',
+	'image/bmp': 'bmp',
+	'image/svg+xml': 'svg',
+	'application/pdf': 'pdf'
+};
+
+/** A block name's own extension: up to ten letters and digits after its last dot. */
+const NAME_EXT = /^(.+)\.([A-Za-z0-9]{1,10})$/;
+
+/** The name of a file the block gives no name: `file-` and the first 8 hex of its asset id, or of the CRC-32 of a
+ * `data:` address. */
+function unnamed(src: string): string {
+	const id = assetIdOf(src);
+	const hex = id === undefined ? crc32(encoder.encode(src)).toString(16).padStart(8, '0') : id.slice(0, 8);
+	return `file-${hex}`;
+}
+
+/** The file's name in its page's folder: the block's `name` through `exportName`, its extension kept, when it has
+ * one; else `file-<first 8 hex of the id>` with the extension of its type (png, jpg, gif, webp, avif, bmp, svg, pdf,
+ * else bin); a clash with a page's folder or another file numbered as `placePages` does. `taken` holds every name
+ * given in the archive so far (`takenBy`), and gains this one. */
+export function fileName(src: string, name: string, type: string, folder: string, taken: Set<string>): string {
+	const named = NAME_EXT.exec(name);
+	const stem = exportName(named === null ? name : (named[1] ?? ''), '');
+	if (stem !== '') {
+		const ext = named === null ? '' : (named[2] ?? '');
+		const base = claim(taken, folder, stem, ext, false);
+		return ext === '' ? base : base + '.' + ext;
+	}
+	const ext = TYPE_EXT[type.split(';')[0]?.trim().toLowerCase() ?? ''] ?? 'bin';
+	return claim(taken, folder, unnamed(src), ext, false) + '.' + ext;
+}
+
+/** Every name the placed pages took: each page's file and its folder, folded as `placePages` compares them. */
+export function takenBy(placed: readonly Placed[]): Set<string> {
+	const taken = new Set<string>();
+	for (const one of placed) {
+		taken.add(fold(one.path));
+		taken.add(fold(one.folder.slice(0, -1)));
+	}
+	return taken;
+}
+
+/** The links of one page inside the archive: a page of the export by `relPath` from `me`, a block of one by its
+ * page's file; any other page or block, and a file not in `fetched`, as `workspaceLinks(origin, picture)`. A picture
+ * the archive holds shows; any other shows as `workspaceLinks` says. */
+export function archiveLinks(
+	origin: string,
+	me: Placed,
+	placed: readonly Placed[],
+	fetched: readonly Fetched[],
+	picture: string
+): ExportLinks {
+	const workspace = workspaceLinks(origin, picture);
+	const pathOf = new Map(placed.map((one) => [one.id, one.path]));
+	const mine = new Map(fetched.filter((one) => one.pageId === me.id).map((one) => [one.src, one.path]));
+	return {
+		page: (pageId, blockId) => {
+			const to = pathOf.get(pageId);
+			return to === undefined ? workspace.page(pageId, blockId) : relPath(me.path, to);
+		},
+		file: (src) => {
+			const to = mine.get(src);
+			return to === undefined ? workspace.file(src) : relPath(me.path, to);
+		},
+		shows: (src) => mine.has(src) || workspace.shows(src),
+		picture
+	};
+}
+
+export type ExportOutcome =
+	| { kind: 'done'; name: string }
+	| { kind: 'too-many' }
+	| { kind: 'too-large' }
+	| { kind: 'gone' }
+	| { kind: 'failed'; pages: string[]; files: { name: string; page: string }[] };
+
+/** What a run reads and writes through; tests hand in fakes. */
+export interface RunDeps {
+	/** The tree as the server holds it now; throws when it cannot be read. */
+	tree(signal: AbortSignal): Promise<Page[]>;
+	readPage(id: string, signal: AbortSignal): Promise<ReadPage>;
+	fetch(url: string, init: RequestInit): Promise<Response>;
+	download(blob: Blob, name: string): void;
+}
+
+const DEPS: RunDeps = {
+	tree: (signal) => api.pagesservice.tree.call({ signal }),
+	readPage: (id, signal) => readPage(id, signal),
+	// Looked up at the call, so the page's own `fetch` is the one used.
+	fetch: (url, init) => fetch(url, init),
+	download
+};
+
+/** `work` over every item, `AT_ONCE` at a time; `work` never throws. */
+async function eachLimited<T>(items: readonly T[], work: (item: T, index: number) => Promise<void>): Promise<void> {
+	let next = 0;
+	const worker = async (): Promise<void> => {
+		while (next < items.length) {
+			const index = next;
+			next += 1;
+			await work(items[index] as T, index);
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, worker));
+}
+
+/** A `data:` address's bytes and type (offidia's `dataUrlBytes`), null when it does not decode. */
+function dataBlob(src: string): Blob | null {
+	const head = /^data:([^;,]*)[^,]*?(;base64)?,/i.exec(src);
+	if (head === null) return null;
+	const body = src.slice(head[0].length);
+	const type = (head[1] ?? '').toLowerCase();
+	try {
+		if (head[2] === undefined) return new Blob([encoder.encode(decodeURIComponent(body))], { type });
+		const raw = atob(body);
+		const bytes = new Uint8Array(raw.length);
+		for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+		return new Blob([bytes], { type });
+	} catch {
+		return null;
+	}
+}
+
+/** The bytes of the file at `src`: an uploaded one by `GET` with the session, a `data:` picture decoded. Anything but
+ * a 200, a redirect (a sign-in page) included, is a file not read, never one holding the error's text. */
+async function fileBytes(src: string, origin: string, deps: RunDeps, signal: AbortSignal): Promise<Blob> {
+	const id = assetIdOf(src);
+	if (id === undefined) {
+		const blob = dataBlob(src);
+		if (blob === null) throw new Error('export: a data: address that does not decode');
+		return blob;
+	}
+	const response = await deps.fetch(`${origin}/v1/assets/${id}`, {
+		credentials: 'same-origin',
+		redirect: 'error',
+		signal
+	});
+	if (response.status !== 200) throw new Error(`export: the asset ${id} answered ${response.status}`);
+	return response.blob();
+}
+
+/** The whole run (D-037): the tree read fresh; the root not in it → `gone`; more than 200 pages → `too-many`
+ * before any read; every page read (`readPage`, four at a time); with files, every wanted file fetched
+ * (`GET` of its `/v1/assets/<id>` with the session, four at a time) or decoded from its `data:` address, more than
+ * 1 GiB in all → `too-large` at once; any page or file not read → `failed` naming all of them, nothing downloaded;
+ * else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. `progress` hears
+ * each page and file read; `signal` aborts every call. Throws when the tree cannot be read, when the archive is past
+ * what a zip holds, and when aborted. */
+export async function runExport(
+	opts: {
+		pageId: string;
+		format: ExportFormat;
+		subpages: boolean;
+		files: boolean;
+		signal: AbortSignal;
+		progress(done: number, total: number): void;
+	},
+	deps: Partial<RunDeps> = {}
+): Promise<ExportOutcome> {
+	const run: RunDeps = { ...DEPS, ...deps };
+	const { signal, format } = opts;
+	const untitled = m.editor_ph_title();
+	const picture = m.export_picture();
+	const origin = location.origin;
+
+	const wire = await run.tree(signal);
+	const pages: TreePage[] = wire.map((one) => ({ id: one.id, parentId: one.parent_id ?? null, title: one.title }));
+	const placed = placePages(pages, opts.pageId, opts.subpages, format, untitled);
+	if (placed.length === 0) return { kind: 'gone' };
+	if (placed.length > MAX_PAGES) return { kind: 'too-many' };
+	const titles = new Map(pages.map((one) => [one.id, one.title]));
+	const titleOf = (id: string): string | null => titles.get(id) ?? null;
+	const shownTitle = (id: string): string => {
+		const title = titles.get(id) ?? '';
+		return title === '' ? untitled : title;
+	};
+
+	let done = 0;
+	let total = placed.length;
+	opts.progress(done, total);
+	const read: (ReadPage | null)[] = placed.map(() => null);
+	await eachLimited(placed, async (one, index) => {
+		try {
+			read[index] = await run.readPage(one.id, signal);
+		} catch (error) {
+			if (!signal.aborted) console.warn('could not read a page to export', one.id, error);
+		}
+		done += 1;
+		opts.progress(done, total);
+	});
+	signal.throwIfAborted();
+	const readPages = read.filter((one): one is ReadPage => one !== null);
+
+	const fetched: Fetched[] = [];
+	const failedFiles: { name: string; page: string }[] = [];
+	if (opts.files) {
+		const wanted = wantedFiles(readPages);
+		total += wanted.length;
+		opts.progress(done, total);
+		const blobs: (Blob | null)[] = wanted.map(() => null);
+		// Aborted with the run, and by the limit, which stops the reads still under way.
+		const stop = new AbortController();
+		const either = stop.signal;
+		signal.addEventListener('abort', () => stop.abort(signal.reason), { once: true });
+		let bytes = 0;
+		let tooLarge = false;
+		await eachLimited(wanted, async (one, index) => {
+			if (tooLarge) return;
+			try {
+				const blob = await fileBytes(one.src, origin, run, either);
+				bytes += blob.size;
+				if (bytes > MAX_FILE_BYTES) {
+					tooLarge = true;
+					stop.abort();
+					return;
+				}
+				blobs[index] = blob;
+			} catch (error) {
+				if (!either.aborted) console.warn('could not read a file to export', one.src.slice(0, 80), error);
+			}
+			done += 1;
+			opts.progress(done, total);
+		});
+		signal.throwIfAborted();
+		if (tooLarge) return { kind: 'too-large' };
+		const folderOf = new Map(placed.map((one) => [one.id, one.folder]));
+		const taken = takenBy(placed);
+		wanted.forEach((one, index) => {
+			const page = readPages.find((candidate) => candidate.id === one.pageId);
+			const name = page?.blocks.find((block) => block.src === one.src)?.name ?? '';
+			const blob = blobs[index] ?? null;
+			if (blob === null) {
+				failedFiles.push({ name: name === '' ? unnamed(one.src) : name, page: shownTitle(one.pageId) });
+				return;
+			}
+			const folder = folderOf.get(one.pageId) ?? '';
+			fetched.push({ ...one, path: folder + fileName(one.src, name, blob.type, folder, taken), data: blob });
+		});
+	}
+
+	const failedPages = placed.filter((_, index) => read[index] === null).map((one) => shownTitle(one.id));
+	if (failedPages.length > 0 || failedFiles.length > 0) {
+		return { kind: 'failed', pages: failedPages, files: failedFiles };
+	}
+
+	const write = (page: ReadPage, links: ExportLinks): string =>
+		format === 'md'
+			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links)
+			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links);
+	const [root] = placed;
+	const [rootPage] = readPages;
+	if (root === undefined || rootPage === undefined) return { kind: 'gone' };
+	if (placed.length === 1 && fetched.length === 0) {
+		const type = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8';
+		run.download(new Blob([write(rootPage, workspaceLinks(origin, picture))], { type }), root.path);
+		return { kind: 'done', name: root.path };
+	}
+	const entries: ZipEntry[] = [];
+	placed.forEach((one, index) => {
+		const page = read[index] ?? null;
+		if (page === null) throw new Error(`export: the page ${one.id} was not read`);
+		entries.push({ path: one.path, data: write(page, archiveLinks(origin, one, placed, fetched, picture)) });
+	});
+	for (const one of fetched) entries.push({ path: one.path, data: one.data });
+	const zip = await zipStored(entries, new Date());
+	signal.throwIfAborted();
+	const stem = root.folder.slice(0, -1);
+	const name = fit(stem, '.zip') + '.zip';
+	run.download(zip, name);
+	return { kind: 'done', name };
+}

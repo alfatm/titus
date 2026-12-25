@@ -386,9 +386,18 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/InboxButton.svelte:87: a narrow sidebar closing at a row's press, a middle-button press, and the two-line excerpt have no browser test.
 - frontend/src/lib/export/zip.ts:125: a path over 65,535 bytes of UTF-8 is not refused: its 16-bit name length wraps and the archive is unreadable.
 - frontend/src/lib/export/zip.ts:74: a time after 2107, the DOS form's last year, wraps the year field instead of being held at 2107-12-31.
-- frontend/src/lib/export/zip.ts:66: two paths differing only in case or Unicode normalisation (`A.md`, `a.md`) both go in and overwrite each other when unzipped on Windows or macOS; only an exact repeat is refused.
 - frontend/src/lib/export/zip.test.ts:1: no test opens the archive with a real unzip tool; the fields are checked against APPNOTE, and an archive was opened once by hand with `unzip`, `bsdtar` and Python's `zipfile`.
-- frontend/src/lib/export/ExportDialog.svelte:53: the dialog closing when its page leaves the tree, and *Cancel* aborting a read under way, have no browser test.
+- frontend/src/lib/export/archive.svelte.ts:231: a link to a block of a page in the archive lands at the top of that page's file: the exported pages carry no anchors (D-037).
+- frontend/src/lib/export/archive.svelte.ts:24: each of up to 200 pages not open is one replay of its history on the server, so a large tree is read for seconds while the member waits.
+- frontend/src/lib/export/archive.svelte.ts:239: an `http(s)` picture in the archive stays its address and still needs the network to show.
+- frontend/src/lib/export/archive.svelte.ts:439: the whole archive is held in the browser (its pages as strings, its files as Blobs) until it is saved; nothing streams it to the disk.
+- frontend/src/lib/export/archive.svelte.ts:385: the 1 GiB is counted as each file arrives whole, so one file past it is read in full before the export is refused.
+- frontend/src/lib/export/archive.svelte.ts:181: a file block named without an extension (`report`) is saved with none, whatever its type; the type's extension goes only on a nameless file.
+- frontend/src/lib/export/archive.svelte.ts:85: only each name is held to 255 bytes; a deep tree's whole path can pass Windows' 260 characters, which Explorer's unzip refuses.
+- frontend/src/lib/export/archive.svelte.ts:113: a title holding a lone surrogate is written `_` in a link but U+FFFD in the archive's name, so the link misses its file.
+- frontend/src/lib/export/download.ts:16: no test pins the minute the object URL is kept before it is revoked.
+- frontend/src/lib/export/ExportDialog.svelte:152: the dialog's words for `too-many`, `too-large`, `gone` and a thrown run have no browser test; the outcomes themselves are pinned in `archive.svelte.test.ts`.
+- frontend/src/lib/export/ExportDialog.svelte:65: the dialog closing when its page leaves the tree, and *Cancel* aborting a read under way, have no browser test.
 - frontend/src/lib/export/read-page.svelte.ts:37: edits still unsent in another member's tab (offline, or the last half second) are not in the export; the dialog says so (D-037).
 - frontend/src/lib/collab/LivePageView.svelte:314: *Copy as Markdown* now writes the workspace's addresses (D-037): pasted back into Titus, a mention or a sub-page link is a web link to `<origin>/p/…` that opens in a new tab, where `#p/…` opened in this one.
 - frontend/src/lib/editor/model/export-links.ts:36: an `http(s)` picture on the workspace's own origin is taken for the workspace's (written as a link outside the app), whatever path it names.

@@ -541,18 +541,24 @@ page that is not open lives on the server, its pictures are uploaded files that 
 |---|---|
 | Where | *Export…* in a page's row menu in the tree, Favorites and Recent |
 | Formats | Markdown, HTML |
-| Which pages | the page |
+| Which pages | the page; with *Include sub-pages*, every page under it that stands in the tree at the press, in its order; pages in the trash stay out |
 | How fresh | the page open in this tab as the tab holds it; every other at its newest stored edit, so every edit acknowledged before the press; edits unsent in another tab are not in it, and the dialog says so |
-| Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; an `http(s)` picture stays a picture at its address |
-| Links | to a page or block: the workspace's address |
-| Names | the title, made safe for every system's files |
+| Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; with *Include pictures and files* (on by default): each uploaded file and each `data:` picture a file in the folder of its page, a picture shown from there; an `http(s)` picture stays a picture at its address, never fetched |
+| Links | to a page or block outside the export: the workspace's address; to a page of the export, or a block of one: a relative path to its page's file |
+| One file or an archive | one page with nothing to fetch is one `.md` / `.html`; anything more is one `<title>.zip`, the page at its top, a folder beside each page for its sub-pages and files |
+| Names | the title, made safe for every system's files and cut to 255 bytes; a clash in one folder, compared as Windows and macOS compare names (case and Unicode form folded), is numbered `(2)`, `(3)` … |
+| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read |
+| Limits | 200 pages, counted before any read; 1 GiB of files, counted as they arrive; past either, refused whole |
+| Remembered | the format and the two boxes, in this browser |
 
 **Why:** the browser renders the pages because it already holds the renderers the open page uses, so a page exports
 the same from the tree as from its own menu; the server only reads documents, as the history already does. A page
 is read at its newest stored edit because every acknowledged edit is stored (D-008): no reader can see more.
 Addresses into the workspace keep a link alive for a member, where offidia, with no server, wrote the title as text.
 An uploaded picture is a link and not a picture, because the session's cookie is `SameSite=Lax`: it travels with a
-link a member presses, never with an `<img>` in a file opened from disk, which would show a broken picture.
+link a member presses, never with an `<img>` in a file opened from disk, which would show a broken picture; in an
+archive it travels as a file beside its page, and shows. Names clash as Windows and macOS see them, because an archive
+whose two entries unzip into one file loses one of them without a word.
 An archive missing a page looks complete, so one failure stops the whole export. The cost: every page not open is
 one replay of its history on the server; a large tree is read for seconds while the member waits; the archive is held
 in the browser until it is saved; a picture on two pages is stored twice.
