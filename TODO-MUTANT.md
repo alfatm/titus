@@ -1847,3 +1847,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/tasks/tasks-page.browser.test.ts › asks again every 30 s and when the tab is looked at, and moves the sections when the day changes: no refresh while the page stands; sections read against the opening moment.
 - frontend/src/lib/shell/Breadcrumbs.svelte.test.ts › says *Tasks* while the Tasks page stands, and nothing once it is left: no crumb on the Tasks page; a link or not current; the crumb staying.
 - frontend/src/lib/shell/sidebar-member.svelte.test.ts › leads to the Tasks page from the item under Library, marked while that page stands: the item missing or out of place; a button, not a link; not marked.
+- frontend/src/lib/tasks/tasks-page.browser.test.ts › keeps a tick over a list that was read before it, and gives way to the next one: every answered list dropping the ticks given meanwhile, or a tick kept for ever.

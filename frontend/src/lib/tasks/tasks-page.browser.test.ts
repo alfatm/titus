@@ -47,6 +47,8 @@ let totalOver: number | null = null;
 let refuse: string | null = null;
 /** A tick held back until the test lets it through. */
 let holdTick: Promise<void> | null = null;
+/** A list read already and held back on its way until the test lets it through. */
+let holdList: Promise<void> | null = null;
 
 let app: ReturnType<typeof mount> | null = null;
 let toastApp: ReturnType<typeof mount> | null = null;
@@ -100,6 +102,7 @@ describe('the Tasks page', () => {
 		totalOver = null;
 		refuse = null;
 		holdTick = null;
+		holdList = null;
 		fetchStub.mockReset();
 		fetchStub.mockImplementation(async (url: unknown, init: RequestInit) => {
 			const path = String(url);
@@ -107,6 +110,7 @@ describe('the Tasks page', () => {
 				const input = JSON.parse(String(init.body)) as TasksListInput;
 				const all = input.done ? ticked : open;
 				const answer: TaskList = { total: totalOver ?? all.length, tasks: all.slice(0, input.limit) };
+				if (holdList !== null) await holdList;
 				return envelope({ data: answer });
 			}
 			if (path.endsWith('/api/tasks/done/set')) {
@@ -172,6 +176,32 @@ describe('the Tasks page', () => {
 		await expect.poll(() => sent<{ done: boolean }>('/api/tasks/done/set').map((one) => one.done)).toEqual([true, false]);
 		expect(sent('/api/tasks/done/set')[0]).toEqual({ page_id: 'p1', block_id: 'b1', done: true });
 		expect(links().map((link) => link.querySelector('.tk-text')?.textContent)).toEqual(['Write the plan', 'Read it']);
+	});
+
+	it('keeps a tick over a list that was read before it, and gives way to the next one', async () => {
+		// Mutation caught: every answered list dropping the ticks given meanwhile (the row reads unticked for half a
+		// minute); a tick kept for ever over what the list says.
+		open = [task('b1', 'Write the plan')];
+		mountPage();
+		await expect.poll(() => boxOf('Write the plan')).not.toBeNull();
+		let letThrough!: () => void;
+		holdList = new Promise((done) => (letThrough = done));
+		open = [task('b1', 'Write the plan'), task('b2', 'New one')];
+		window.dispatchEvent(new Event('visibilitychange'));
+		await expect.poll(() => sent('/api/tasks').length).toBe(2);
+		await userEvent.click(boxOf('Write the plan') as HTMLInputElement);
+		await expect.poll(() => sent('/api/tasks/done/set').length).toBe(1);
+		await new Promise((done) => setTimeout(done, 50));
+		letThrough();
+		await expect.poll(() => rowOf('New one')).not.toBeNull();
+		expect(boxOf('Write the plan')?.checked).toBe(true);
+		holdList = null;
+		open = [task('b1', 'Write the plan'), task('b3', 'Newer one')];
+		// The clock is a fixed one: two answers of one moment would read as one.
+		vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+		window.dispatchEvent(new Event('visibilitychange'));
+		await expect.poll(() => rowOf('Newer one')).not.toBeNull();
+		await expect.poll(() => boxOf('Write the plan')?.checked).toBe(false);
 	});
 
 	it('puts a refused tick back and says why', async () => {

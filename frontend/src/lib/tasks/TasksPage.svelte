@@ -13,7 +13,7 @@
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { createQuery } from '@tanstack/svelte-query';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { FileText } from '@lucide/svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -41,6 +41,7 @@
 	const FRESH_MS = 30_000;
 
 	const locale = getLocale();
+	const queryClient = useQueryClient();
 
 	/** The ticked ones; false: the open ones. */
 	let done = $state(false);
@@ -80,14 +81,19 @@
 	/** The writes on their way for each row, sent one after the other so the last click is the one that stands. */
 	const writes = new Map<string, { count: number; chain: Promise<void> }>();
 
-	// A list asked again shows what the index now says: a tick whose write is through gives way to it.
+	/** The rows whose write went through while a list was on its way: that answer may be older than the tick. */
+	const outran = new Set<string>();
+
+	// A list asked again shows what the index now says: a tick whose write was through when it was asked gives way to it.
 	let seen = 0;
 	$effect(() => {
 		const at = list.dataUpdatedAt;
-		if (at === seen) return;
+		// 0: the rows of the shorter list stand while the longer one is on its way, which is no new answer.
+		if (at === 0 || at === seen) return;
 		seen = at;
 		now = new Date();
-		for (const key of [...ticks.keys()]) if (!writes.has(key)) ticks.delete(key);
+		for (const key of [...ticks.keys()]) if (!writes.has(key) && !outran.has(key)) ticks.delete(key);
+		outran.clear();
 	});
 
 	/** Whether `task` reads ticked here. */
@@ -123,6 +129,7 @@
 				if (left !== undefined) {
 					left.count -= 1;
 					if (left.count === 0) writes.delete(key);
+					if (queryClient.isFetching({ queryKey: api.tasksservice.list.queryOptions(input).queryKey }) > 0) outran.add(key);
 				}
 			}
 		};
@@ -247,6 +254,10 @@
 		</a>
 	</li>
 {/snippet}
+
+<svelte:head>
+	<title>{m.tasks_title()}</title>
+</svelte:head>
 
 <article class="page" bind:this={pageEl}>
 	<h1 class="tk-head">{m.tasks_title()}</h1>
