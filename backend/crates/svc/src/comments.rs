@@ -3,7 +3,8 @@
 //! stands after it. Each write that went through, whether or not it changed anything, tells everyone on the page
 //! through its room that the comments changed; a refused write and a read tell nobody. A write that may have told a
 //! member of it (D-036) also tells the sessions of everyone in the thread, on whatever page they are, that their
-//! Inbox changed.
+//! Inbox changed; an edit tells everyone the comment told as well, a name it took out included, and a delete tells
+//! everyone the comment told.
 
 use crate::Caller;
 use crate::pages::{answered, iso_utc};
@@ -115,7 +116,10 @@ impl CommentsServiceService for Comments {
         let set = pages::comments::set_body(&self.pool, ctx.member.id, CommentId(input.comment_id), &input.body).await;
         let thread = answered(set)?;
         self.rooms.comments_changed(thread.page);
-        self.rooms.inbox_changed(&people_of(&thread));
+        // Everyone it told, before the edit and since: a member whose name it took out reads the new text too.
+        let told = pages::inbox::told_of(&self.pool, CommentId(input.comment_id)).await;
+        let people = together(people_of(&thread), told_or_none(told, "an edited comment"));
+        self.rooms.inbox_changed(&people);
         Ok(success(answered(to_wire(thread))?))
     }
 
@@ -127,6 +131,8 @@ impl CommentsServiceService for Comments {
         let deleted = pages::comments::delete(&self.pool, ctx.member.id, CommentId(input.comment_id)).await;
         let left = answered(deleted)?;
         self.rooms.comments_changed(left.page);
+        let told = pages::inbox::told_of(&self.pool, CommentId(input.comment_id)).await;
+        self.rooms.inbox_changed(&told_or_none(told, "a deleted comment"));
         let Some(thread) = left.thread else {
             return Ok(success(None));
         };
@@ -277,6 +283,28 @@ fn people_of(thread: &pages::comments::Thread) -> Vec<UserId> {
             if !people.contains(&member) {
                 people.push(member);
             }
+        }
+    }
+    people
+}
+
+/// The members a read of whom to tell answered; none when it failed, which is logged: the write it follows is committed
+/// already, and a missed signal only leaves an open Inbox behind until it next asks.
+pub(crate) fn told_or_none(read: erris::Result<Vec<UserId>>, after: &str) -> Vec<UserId> {
+    match read.into_std() {
+        Ok(people) => people,
+        Err(report) => {
+            tracing::warn!(error = ?report, "inbox: whom {after} concerns could not be read");
+            Vec::new()
+        }
+    }
+}
+
+/// `people`, then each of `more` not among them.
+fn together(mut people: Vec<UserId>, more: Vec<UserId>) -> Vec<UserId> {
+    for member in more {
+        if !people.contains(&member) {
+            people.push(member);
         }
     }
     people

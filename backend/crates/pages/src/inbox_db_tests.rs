@@ -2,8 +2,9 @@
 //! deleted comment and the trashed page neither shown nor counted, a reply and the two reads marking exactly their
 //! entries, the unread first and all counted, and an entry reading its page and names as they are now; a member picked
 //! in a page's text shown while the index holds the name, the latest pick winning, and both kinds in one order and one
-//! number. The index's rows are put in by hand, as the search indexer would leave them. They take a
-//! database of their own from `testkit` and carry `#[ignore = "database"]`, running under `just test-db`.
+//! number; whom an edit, a delete and a trash concern. The index's rows are put in by hand, as the search indexer
+//! would leave them. They take a database of their own from `testkit` and carry `#[ignore = "database"]`, running
+//! under `just test-db`.
 
 use crate as pages;
 use crate::comments::{self, Thread};
@@ -649,5 +650,116 @@ async fn read_through_and_read_block() -> erris::Result<()> {
     be::eq!(read.unread, 0, "both kinds read")?;
     be::sure!(read.entries.iter().all(|entry| entry.read), "every entry shown read")?;
     be::eq!(read.entries.len(), 4, "all four still shown")?;
+    Ok(())
+}
+
+/// Whom `read` answered, sorted, so that a test compares sets.
+fn sorted(read: erris::Result<Vec<UserId>>) -> erris::Result<Vec<UserId>> {
+    let mut people = be::ok!(read, "whom to tell is read")?;
+    people.sort_unstable_by_key(|member| member.0);
+    Ok(people)
+}
+
+/// `people` sorted, as [`sorted`] answers.
+fn set_of(mut people: Vec<UserId>) -> Vec<UserId> {
+    people.sort_unstable_by_key(|member| member.0);
+    people
+}
+
+/// Ann's comment names Ben and Cid; her edit takes Cid out and names Dan: the comment concerns all three, Cid too,
+/// whose entry still shows the old text in an open Inbox, and never Ann.
+///
+/// Mutation this catches: whom to tell read from the names the text holds now (Cid, named no more, would hear nothing);
+/// the author counted (Ann told of her own edit); one row per entry kept (a member named twice listed twice).
+#[tokio::test]
+#[ignore = "database"]
+async fn an_edit_concerns_everyone_the_comment_told() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let dan = member(pool, "Dan").await?;
+    let page = page(pool, ann).await?;
+    let body = format!("{} {} {}", at(ben), at(cid), at(ben));
+    let first = last_of(&be::ok!(comments::create(pool, ann, page, None, &body).await, "Ann names Ben and Cid")?)?;
+    let edited = format!("{} {}", at(ben), at(dan));
+    be::ok!(comments::set_body(pool, ann, first, &edited).await, "Ann takes Cid out and names Dan")?;
+    be::eq!(sorted(inbox::told_of(pool, first).await)?, set_of(vec![ben, cid, dan]), "all three it told")?;
+    Ok(())
+}
+
+/// Ann starts a thread, Ben's reply names Cid; Ben deletes it: the deleted reply still concerns Ann, told as one who
+/// wrote in the thread, and Cid, told by name.
+///
+/// Mutation this catches: the deleted comment's entries left out of the read (`deleted_at IS NULL`: nobody would hear
+/// that the entry went, and the number would stay too high in an open tab).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_delete_concerns_everyone_the_comment_told() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let page = page(pool, ann).await?;
+    let thread = be::ok!(comments::create(pool, ann, page, None, "start").await, "Ann starts a thread")?;
+    let reply = last_of(&be::ok!(comments::reply(pool, ben, thread.id, &at(cid)).await, "Ben names Cid")?)?;
+    be::ok!(comments::delete(pool, ben, reply).await, "Ben deletes his reply")?;
+    be::eq!(sorted(inbox::told_of(pool, reply).await)?, set_of(vec![ann, cid]), "both it told")?;
+    Ok(())
+}
+
+/// Under the page Ann trashes stand a child, with a block naming Cid, and a grandchild, with a thread where Ben was
+/// told; beside them a child already in the trash by its own mark, with a thread where Dan was told. Before the trash
+/// and after it, the page concerns Ben and Cid, not Dan, whose entry stays hidden either way; Ann, told of nothing, is
+/// not among them.
+///
+/// Mutation this catches: the page alone read, not what is under it (Ben, told two levels down, would hear nothing);
+/// the entries of blocks left out (Cid); a page in the trash by its own mark walked into (Dan); the walk stopped at the
+/// root's own mark (after the trash nobody, and a restore would tell nobody).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_trash_concerns_everyone_with_an_entry_under_the_page() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let dan = member(pool, "Dan").await?;
+    let root = page(pool, ann).await?;
+    let child = be::ok!(pages::create(pool, ann, Some(root), None).await, "a child")?.id;
+    let grandchild = be::ok!(pages::create(pool, ann, Some(child), None).await, "a grandchild")?.id;
+    let hidden = be::ok!(pages::create(pool, ann, Some(root), None).await, "another child")?.id;
+
+    be::ok!(comments::create(pool, ann, grandchild, None, &at(ben)).await, "Ann names Ben below")?;
+    be::eq!(told(pool, ben).await?.len(), 1, "Ben is told")?;
+    be::ok!(inbox::tell_on_block(pool, ann, child, "blk-1", cid).await, "Ann picks Cid in the child")?;
+    be::ok!(comments::create(pool, ann, hidden, None, &at(dan)).await, "Ann names Dan in the other child")?;
+    be::ok!(pages::trash(pool, hidden, ann).await, "the other child goes to the trash first")?;
+
+    be::eq!(sorted(inbox::told_under(pool, root).await)?, set_of(vec![ben, cid]), "before the trash")?;
+    be::ok!(pages::trash(pool, root, ann).await, "Ann trashes the page")?;
+    be::eq!(sorted(inbox::told_under(pool, root).await)?, set_of(vec![ben, cid]), "and after it")?;
+    Ok(())
+}
+
+/// A page whose thread told nobody, a first comment and a page with no entry: nobody to tell.
+///
+/// Mutation this catches: a read not bound to its comment or its pages (every entry of the database would answer:
+/// the other page's Ben).
+#[tokio::test]
+#[ignore = "database"]
+async fn nobody_told_is_nobody_to_tell() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let quiet = page(pool, ann).await?;
+    let other = page(pool, ann).await?;
+    let first = last_of(&be::ok!(comments::create(pool, ann, quiet, None, "alone").await, "Ann writes")?)?;
+    be::ok!(comments::create(pool, ann, other, None, &at(ben)).await, "Ann names Ben elsewhere")?;
+    be::eq!(sorted(inbox::told_of(pool, first).await)?, vec![], "the first comment told nobody")?;
+    be::eq!(sorted(inbox::told_under(pool, quiet).await)?, vec![], "the page concerns nobody")?;
     Ok(())
 }

@@ -7,13 +7,16 @@
 
 import { userEvent } from 'vitest/browser';
 import { describe, expect, it, vi } from 'vitest';
-import { tick } from 'svelte';
+import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
 import { BLOCKS_MIME, readBlocks } from './block-clipboard';
+import PageEditor from './PageEditor.svelte';
 import { PageModel } from './model/page';
+import { PageUndo } from './model/undo';
+import type { PageOps } from './page-ops';
 import type { NewBlock } from './model/schema';
 import { tableData } from './model/table';
 import { caretState, focusAt, setup, shape, type Editor } from './editor-test-utils';
@@ -92,6 +95,52 @@ describe('the block clipboard', () => {
 		expect(dt.getData('text/plain').startsWith('one')).toBe(true);
 		expect(dt.getData('text/html').startsWith('<p>one</p>')).toBe(true);
 		expect(selected(ed)).toEqual([a, kid, c]);
+	});
+
+	it('a copied sub-page block is named by its title; a page the tree does not hold stays untitled', async () => {
+		// Catches: `titleOf` answering null, so every copied sub-page reads *Untitled* in the Markdown and the HTML; a
+		// page the tree does not hold given another page's title.
+		const KNOWN = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const UNKNOWN = '1f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const [a] = model.insert({}, [
+			{ type: 'p', html: 'one', indent: 0 },
+			{ type: 'page', indent: 0, page: KNOWN },
+			{ type: 'page', indent: 0, page: UNKNOWN }
+		]);
+		const undo = new PageUndo(model);
+		const ops: PageOps = {
+			targets: async () => [],
+			append: async () => ({ ok: true, count: 0 }),
+			createChild: async () => null,
+			pages: () => [{ id: KNOWN, title: 'Plans', icon: null, path: '' }],
+			watchPages: () => () => {}
+		};
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', ops } });
+		try {
+			await tick();
+			const txt = container.querySelector<HTMLElement>(`.blk[data-id="${a}"] .txt`);
+			if (txt === null) throw new Error('no editable');
+			const user = userEvent.setup();
+			await focusAt(user, txt, 0);
+			await user.keyboard('{Escape}');
+			await user.keyboard('{Shift>}{ArrowDown}{ArrowDown}{/Shift}');
+			const dt = new DataTransfer();
+			fire(sink(), 'copy', dt);
+			const untitled = m.editor_ph_title();
+			expect(dt.getData('text/plain')).toContain(`[Plans](/p/${KNOWN})`);
+			expect(dt.getData('text/plain')).toContain(`[${untitled}](/p/${UNKNOWN})`);
+			expect(dt.getData('text/html')).toContain(`<a href="#p/${KNOWN}">Plans</a>`);
+			expect(dt.getData('text/html')).toContain(`<a href="#p/${UNKNOWN}">${untitled}</a>`);
+		} finally {
+			void unmount(app);
+			undo.destroy();
+			doc.destroy();
+			container.remove();
+		}
 	});
 
 	it('cut removes the blocks in one step and writes the clipboard; Ctrl+Z brings them back selected', async () => {

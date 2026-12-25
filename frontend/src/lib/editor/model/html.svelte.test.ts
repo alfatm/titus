@@ -4,9 +4,10 @@
  * and the standalone document's head. Each test names in a comment the mutation it catches.
  */
 import { describe, expect, it } from 'vitest';
-import { workspaceLinks } from './export-links';
-import { blocksToHtml, EXPORT_STYLE, pageToHtml, tableHtml } from './html';
+import { anchoredLinks, anchorIds, workspaceLinks } from './export-links';
+import { blocksToHtml, EXPORT_STYLE, linkedBlocks, pageToHtml, tableHtml } from './html';
 import type { BlockView, TableView } from './schema';
+import { COLOR_NAMES } from './schema';
 import type { MentionPage } from '../page-ops';
 
 describe('the page as HTML, exported with the workspace’s links', () => {
@@ -42,6 +43,64 @@ describe('the page as HTML, exported with the workspace’s links', () => {
 		// Read inside the app (`shown`), the uploaded picture is a picture again.
 		expect(blocksToHtml(blocks.slice(0, 1), 'Untitled', () => null, workspaceLinks(ORIGIN, 'Picture', true))).toBe(
 			`<img src="${asset}" alt="a&lt;b">`
+		);
+	});
+});
+
+describe('a link to a block of the exported page', () => {
+	const ORIGIN = 'https://titus.example';
+	const P = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+	const Q = '1f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+
+	it('lands at the block, which alone carries an id; the table of contents leads to its headings', () => {
+		// Catches: every block given an id (the file cluttered); a block named by a typed address, or in a table's cell,
+		// not found; a block its page no longer holds given an id nobody carries; the contents written as plain text;
+		// an id on a list item's `<ul>` instead of the item; a link to the same file written with the page's address.
+		const table: TableView = {
+			cols: [{ id: 'c1' }],
+			rows: [{ id: 'r1', cells: [{ col: 'c1', html: `<a href="#p/${P}/b/li" data-page="${P}" data-block="li">cell</a>` }] }]
+		};
+		const blocks: BlockView[] = [
+			{ id: 'toc', type: 'toc', pos: 'a', indent: 0 },
+			{ id: 'h', type: 'h2', pos: 'b', indent: 0, html: 'Head' },
+			{ id: 'li', type: 'bullet', pos: 'c', indent: 0, html: 'item' },
+			{ id: 'plain', type: 'p', pos: 'd', indent: 0, html: 'nobody links here' },
+			{ id: 't', type: 'table', pos: 'e', indent: 0, html: '', table },
+			{
+				id: 'm',
+				type: 'p',
+				pos: 'f',
+				indent: 0,
+				html: `<a href="${ORIGIN}/p/${Q}#q1">typed</a> <a href="#p/${P}/b/gone" data-page="${P}" data-block="gone">gone</a>`
+			}
+		];
+		const other: BlockView[] = [
+			{ id: 'q1', type: 'p', pos: 'a', indent: 0, html: 'there' },
+			{ id: 'q2', type: 'p', pos: 'b', indent: 0, html: 'not here' }
+		];
+		const links = workspaceLinks(ORIGIN, 'Picture');
+		const linked = linkedBlocks(
+			[
+				{ id: P, blocks },
+				{ id: Q, blocks: other }
+			],
+			links
+		);
+		expect(linked).toEqual(
+			new Map([
+				[P, new Set(['h', 'li'])],
+				[Q, new Set(['q1'])]
+			])
+		);
+		const anchors = anchorIds(linked, (_, blockId) => blockId);
+		expect(blocksToHtml(blocks, 'Untitled', () => null, anchoredLinks(links, P, anchors.get(P)!))).toBe(
+			'<p>&nbsp;&nbsp;&nbsp;&nbsp;<a href="#h">Head</a></p><h2 id="h">Head</h2><ul><li id="li">item</li></ul>' +
+				'<p>nobody links here</p><table><tbody><tr><td><a href="#li">cell</a></td></tr></tbody></table>' +
+				`<p><a href="${ORIGIN}/p/${Q}#q1">typed</a> <a href="${ORIGIN}/p/${P}#gone">gone</a></p>`
+		);
+		// Without anchors (the clipboard, a file nobody links into) no block carries an id and the contents are text.
+		expect(blocksToHtml(blocks.slice(0, 2), 'Untitled', () => null, links)).toBe(
+			'<p>&nbsp;&nbsp;&nbsp;&nbsp;Head</p><h2>Head</h2>'
 		);
 	});
 });
@@ -215,6 +274,52 @@ describe('a table as HTML', () => {
 		expect(blocksToHtml([block], 'Untitled', () => null)).toBe(tableHtml(table));
 		expect(tableHtml({ cols: [], rows: [] })).toBe('');
 		expect(tableHtml({ cols: [{ id: 'c1' }], rows: [] })).toBe('');
+	});
+
+	it("a cell's colour shows in the exported file, in the light theme, and is printed", () => {
+		// Catches: `data-color` carried with no rule to paint it; a colour name left out of the palette; the dark
+		// theme's colours written into a file read on white; the ground dropped by the print.
+		const style = document.createElement('style');
+		style.textContent = EXPORT_STYLE;
+		document.head.append(style);
+		const box = document.createElement('div');
+		box.innerHTML = tableHtml({
+			hrow: true,
+			cols: [{ id: 'c1' }, { id: 'c2' }],
+			rows: [
+				{ id: 'r1', color: 'red_bg', cells: [{ col: 'c1', html: 'a' }, { col: 'c2', html: 'b' }] },
+				{ id: 'r2', cells: [{ col: 'c1', html: 'c', color: 'blue' }, { col: 'c2', html: 'd' }] }
+			]
+		});
+		document.body.append(box);
+		const [head, , blue, plain] = [...box.querySelectorAll('th, td')];
+		expect(getComputedStyle(head!).backgroundColor).toBe('rgb(253, 235, 236)');
+		expect(getComputedStyle(blue!).color).toBe('rgb(51, 126, 169)');
+		expect(getComputedStyle(plain!).color).not.toBe('rgb(51, 126, 169)');
+		box.remove();
+		style.remove();
+		for (const name of COLOR_NAMES) {
+			expect(EXPORT_STYLE).toMatch(new RegExp(`\\[data-color="${name}"\\]\\{color:#[0-9a-f]{6}\\}`));
+			expect(EXPORT_STYLE).toMatch(new RegExp(`\\[data-color="${name}_bg"\\]\\{background:#[0-9a-f]{6}\\}`));
+		}
+		expect(EXPORT_STYLE).toContain('print-color-adjust:exact');
+	});
+
+	it("a block's colour is on all it writes in an export, and not in the clipboard's HTML", () => {
+		// Catches: the colour dropped from a block or a list item; the entries of a coloured table of contents or a
+		// coloured picture's caption left plain; the clipboard's HTML changed.
+		const blocks: BlockView[] = [
+			{ id: 'a', pos: 'a', indent: 0, type: 'h1', html: 'One', color: 'red' },
+			{ id: 'b', pos: 'b', indent: 0, type: 'bullet', html: 'two', color: 'blue_bg' },
+			{ id: 'c', pos: 'c', indent: 0, type: 'toc', color: 'gray' },
+			{ id: 'd', pos: 'd', indent: 0, type: 'h2', html: 'Three' }
+		];
+		const links = workspaceLinks('https://titus.test', 'Picture');
+		expect(blocksToHtml(blocks, 'Untitled', () => null, links)).toBe(
+			'<h1 data-color="red">One</h1><ul><li data-color="blue_bg">two</li></ul>' +
+				'<p data-color="gray">One</p><p data-color="gray">&nbsp;&nbsp;&nbsp;&nbsp;Three</p><h2>Three</h2>'
+		);
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).not.toContain('data-color');
 	});
 });
 

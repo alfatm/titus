@@ -9,7 +9,8 @@
 	dragging its rows), the member's recent pages, in `RecentSection`, and the *Pages* head and its rows,
 	in `PageTree` — Favorites, Recent, Pages until the member moves them. Each head's menu moves its
 	section among the shown ones: not hidden, and with rows to show (an empty Favorites or Recent hides
-	with its head). The buttons at the foot are the
+	with its head). A hidden Pages keeps its tree mounted, drawing nothing: the Favorites and Recent rows'
+	page menu is that tree's. The buttons at the foot are the
 	trash door, the member's sign-out and the appearance flip, offidia's theme switch; the ⋯ menu that carries
 	them in offidia opens from the workspace name for theme and shortcut help. The name shows the server's version as a
 	hover tip once the query answers; while the answer is unknown or failed it carries none — a missing version
@@ -236,10 +237,21 @@
 	 * release. Wanted widths under SIDE_SHUT put the sidebar away, and back over them in the same drag open it
 	 * again; anything else follows `clampWidth`. The release decides what was asked: a press that never dragged
 	 * closes the sidebar, a drag that ends closed stores nothing, and a drag that ends open keeps its width.
+	 * The handle captures the pointer, so a release outside the window still ends the drag; a `pointercancel`
+	 * ends it as a release would, and a second press while one runs ends the first before it starts.
 	 */
 	function sideRzDown(event: PointerEvent): void {
 		if (event.button !== 0) return;
 		event.preventDefault();
+		if (endRz !== null) endRz();
+		const handle = event.currentTarget;
+		if (handle instanceof Element) {
+			try {
+				handle.setPointerCapture(event.pointerId);
+			} catch {
+				/* A pointer already gone has nothing to capture; the window's listeners still see its end. */
+			}
+		}
 		const x0 = event.clientX;
 		const w0 = sidebar.width;
 		let nw = w0;
@@ -343,6 +355,11 @@
 				{/if}
 			{/if}
 		{/each}
+		{#if sideSections.hidden('pages')}
+			<!-- The hidden Pages section draws nothing, but its tree still opens the page menu the Favorites
+			     and Recent rows ask for, with *Rename* and *Move to…* in it. -->
+			<PageTree {shownKeys} headless />
+		{/if}
 	</div>
 	{#if member}
 		<div class="member">
@@ -410,7 +427,7 @@
 		aria-label={m.shell_sidebar_width()}
 		aria-valuemin={SIDE_MIN}
 		aria-valuemax={sideMax(innerWidth)}
-		aria-valuenow={sidebar.width}
+		aria-valuenow={shownWidth}
 		title={m.shell_sidebar_width_hint()}
 		tabindex="0"
 		onpointerdown={sideRzDown}

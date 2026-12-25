@@ -116,8 +116,10 @@ describe('resizing the sidebar', () => {
 		await pointer('pointerdown', start.x, start.y);
 		await pointer('pointermove', start.x + 30, start.y);
 		await expect.poll(asideWidth).toBe(280);
-		// The live width shows while the drag runs, and nothing is stored yet.
+		// The live width shows while the drag runs, and nothing is stored yet; the separator says the width
+		// shown (mutation caught: `aria-valuenow` reading the stored width, 250, through the whole drag).
 		expect(storedWidth()).toBeNull();
+		expect(handleEl().getAttribute('aria-valuenow')).toBe('280');
 		expect(resizing()).toBe(true);
 		await pointer('pointermove', start.x + 60, start.y);
 		expect(asideWidth()).toBe(310);
@@ -158,6 +160,43 @@ describe('resizing the sidebar', () => {
 		expect(sidebar.open).toBe(false);
 		expect(sidebar.width).toBe(333);
 		expect(storedWidth()).toBe('333');
+	});
+
+	it('a second press while a drag runs ends the first: its listeners go with it', async () => {
+		// Mutation caught: the second press leaving the first press's window listeners in place — its
+		// release would then store the first drag's 280 beside the second press's click-to-close.
+		const start = handleCenter();
+		await pointer('pointerdown', start.x, start.y);
+		await pointer('pointermove', start.x + 30, start.y);
+		await expect.poll(asideWidth).toBe(280);
+		const again = handleCenter();
+		await pointer('pointerdown', again.x, again.y);
+		await pointer('pointerup', again.x, again.y);
+		expect(sidebar.open).toBe(false);
+		expect(storedWidth()).toBeNull();
+		expect(sidebar.width).toBe(SIDE_DEFAULT);
+		expect(resizing()).toBe(false);
+	});
+
+	it('the press captures the pointer, and a pointercancel ends the drag', async () => {
+		// Mutation caught: `setPointerCapture` dropped (a release outside the window leaves the drag
+		// running); a `pointercancel` that leaves the listeners on, so later moves still resize.
+		const capture = vi.spyOn(Element.prototype, 'setPointerCapture');
+		try {
+			const start = handleCenter();
+			await pointer('pointerdown', start.x, start.y);
+			expect(capture.mock.contexts.at(-1)).toBe(handleEl());
+			await pointer('pointermove', start.x + 30, start.y);
+			await expect.poll(asideWidth).toBe(280);
+			handleEl().dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'mouse' }));
+			await tick();
+			expect(resizing()).toBe(false);
+			const width = asideWidth();
+			await pointer('pointermove', start.x + 90, start.y);
+			expect(asideWidth()).toBe(width);
+		} finally {
+			capture.mockRestore();
+		}
 	});
 
 	it('ArrowRight on the focused handle adds 10px, clamped and stored', async () => {

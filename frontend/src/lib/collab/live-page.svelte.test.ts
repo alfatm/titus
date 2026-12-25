@@ -209,6 +209,23 @@ describe('the live page', () => {
 		expect(h.sockets.length).toBe(1);
 	});
 
+	it('is offline between two attempts, or when the browser says so', () => {
+		// Mutations caught: `offline` answering false between attempts (a comment refused then reads the general words,
+		// not that there is no connection); the browser's own word ignored; a live socket taken for offline.
+		const h = harness({ roomText: 'x' });
+		const socket = live(h);
+		expect(h.live.offline()).toBe(false);
+		socket.serverClose(1006); // `offline`, a wait pending
+		expect(h.live.offline()).toBe(true);
+		const other = harness({ roomText: 'x' });
+		live(other);
+		const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		expect(other.live.offline()).toBe(true);
+		onLine.mockRestore();
+		h.live.destroy();
+		other.live.destroy();
+	});
+
 	it('destroy closes the socket, stops the waits, and takes the title observer with it', async () => {
 		// Mutations: the retry timer or the socket surviving the destroy (a page that left opens rooms
 		// again); the title observer not removed — a doc change after the destroy would still move

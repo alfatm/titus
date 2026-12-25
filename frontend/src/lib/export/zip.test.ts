@@ -127,6 +127,34 @@ describe('zipStored', () => {
 		expect(view.getUint16(c + 14, true)).toBe((1 << 5) | 1);
 	});
 
+	it('holds a time past 2107 at the last moment of 2107', async () => {
+		// Catches: the year field wrapped (2110 written as 130 << 9, read back as 1982); the time kept as it was.
+		const { view } = await bytesOf(await zipStored([{ path: 'a', data: '' }], new Date(2110, 2, 4, 5, 6, 8)));
+		const time = (23 << 11) | (59 << 5) | 29;
+		const date = (127 << 9) | (12 << 5) | 31;
+		expect(view.getUint16(10, true)).toBe(time);
+		expect(view.getUint16(12, true)).toBe(date);
+		const c = 30 + 1;
+		expect(view.getUint16(c + 12, true)).toBe(time);
+		expect(view.getUint16(c + 14, true)).toBe(date);
+		// The year itself still stands as it is.
+		const last = await bytesOf(await zipStored([{ path: 'a', data: '' }], new Date(2107, 0, 2, 0, 0, 0)));
+		expect(last.view.getUint16(12, true)).toBe((127 << 9) | (1 << 5) | 2);
+	});
+
+	it('refuses a path past 65,535 bytes of UTF-8, before reading any bytes', async () => {
+		// Catches: no limit on a name (its 16-bit length wrapped, the archive unreadable); the limit counted in UTF-16
+		// units (32,768 two-byte letters are 65,536 bytes); the check made after the Blobs before it were read.
+		const at = new Date(2026, 0, 1);
+		const long = 'я'.repeat(32_768);
+		await expect(
+			zipStored([{ path: 'ok.bin', data: unreadable() }, { path: long, data: 'x' }], at)
+		).rejects.toBeInstanceOf(ZipTooLarge);
+		const most = 'я'.repeat(32_767) + 'a';
+		const { view } = await bytesOf(await zipStored([{ path: most, data: '' }], at));
+		expect(view.getUint16(26, true)).toBe(65_535);
+	});
+
 	it('refuses an unsafe path or one seen twice, naming it, before reading any bytes', async () => {
 		// Catches: a zip-slip path accepted (`..`, absolute, a backslash, `.`, an empty segment); a duplicate let
 		// through; the check made after the Blobs before it were read.

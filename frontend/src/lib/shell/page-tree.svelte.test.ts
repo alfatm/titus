@@ -636,7 +636,8 @@ describe('PageTree', () => {
 		// Mutation: `n` counting the page itself (*and 4 more* for three children); the toast shown
 		// before the delete succeeds (a refusal would say *moved* about a page still in the tree);
 		// the restore sent without the tree invalidated (the page is back on the server, missing
-		// from the sidebar); a failed delete chatting anyway.
+		// from the sidebar); Recent not read again after the trash or the Undo (it keeps naming a
+		// trashed page, or misses a restored one); a refused delete saying nothing.
 		const gate: { settle: (() => void) | null } = { settle: null };
 		let deletes = 0;
 		fetchStub.mockImplementation(async (url: unknown) => {
@@ -655,8 +656,12 @@ describe('PageTree', () => {
 			if (path.endsWith('/page/restore')) return envelope({ data: TREE[0] });
 			throw new Error(`unexpected wire call: ${path}`);
 		});
-		const { view, testing } = await mountTree();
+		const { view, testing, client } = await mountTree();
 		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		// A Recent answer in the cache, as the sidebar's section holds one: the trash must mark it stale.
+		const recentKey = ['recentservice', 'list', { limit: 50 }];
+		const recentStale = (): boolean | undefined => client.getQueryState(recentKey)?.isInvalidated;
+		client.setQueryData(recentKey, []);
 		const { menuState } = await import('#lib/ui/menu-state.svelte');
 		const trashOf = async (id: string): Promise<void> => {
 			await testing.fireEvent.click(
@@ -681,6 +686,9 @@ describe('PageTree', () => {
 		];
 		expect(trashed[0]).toBe('Moved “Top one” and 3 more to trash');
 		expect(trashed[1].action.label).toBe('Undo');
+		expect(recentStale()).toBe(true);
+		client.setQueryData(recentKey, []); // fresh again, so the Undo has to mark it once more
+		expect(recentStale()).toBe(false);
 
 		// The Undo: `restore` for that page, and the tree asked again after it.
 		const treesBefore = callsFor('/api/pages/tree').length;
@@ -689,6 +697,7 @@ describe('PageTree', () => {
 		await testing.waitFor(() =>
 			expect(callsFor('/api/pages/tree').length).toBeGreaterThan(treesBefore)
 		);
+		expect(recentStale()).toBe(true);
 
 		// t2, nothing under it: the plain one-page line.
 		toastStub.mockClear();
@@ -696,12 +705,81 @@ describe('PageTree', () => {
 		await testing.waitFor(() => expect(toastStub).toHaveBeenCalledTimes(1));
 		expect(toastStub.mock.calls[0]?.[0]).toBe('Moved “Top two” to trash');
 
-		// A refused delete says nothing.
+		// A refused delete says so in its own words.
 		toastStub.mockClear();
 		await trashOf('t1');
 		await testing.waitFor(() => expect(callsFor('/page/delete')).toHaveLength(3));
+		await testing.waitFor(() => expect(toastStub).toHaveBeenCalledTimes(1));
+		expect(toastStub.mock.calls[0]?.[0]).toBe('Could not move the page to the trash.');
+	});
+
+	it('a refused create, Duplicate or Undo says so in its own words; a page gone says that and reads the tree again', async () => {
+		// Mutation: a refusal back to a silent console trace (the member clicks and nothing happens); one
+		// shared wording for every call; `not_found` / `page_trashed` told as the general words, or the tree
+		// not read again after them; a failed Undo saying nothing.
+		const answers: Record<string, string> = {};
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/api/pages/favorites')) return envelope({ data: FAVS });
+			if (path.endsWith('/page/delete')) return envelope({ data: TREE[0] });
+			for (const [end, code] of Object.entries(answers)) {
+				if (path.endsWith(end)) return envelope({ errors: [{ code, message: code }] });
+			}
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const said = (): unknown[] => toastStub.mock.calls.map((call) => call[0]);
+
+		answers['/page/create'] = 'internal_error';
+		await testing.fireEvent.click(testing.getByRole(view.container, 'button', { name: 'New page' }));
+		await testing.waitFor(() => expect(said()).toEqual(['Could not create the page.']));
+		expect(gotoStub).not.toHaveBeenCalled();
+
+		toastStub.mockClear();
+		answers['/page/copy/create'] = 'internal_error';
+		await duplicateRow(view, testing, 't1');
+		await testing.waitFor(() => expect(said()).toEqual(['Could not duplicate the page.']));
+
+		// The parent trashed by another member meanwhile: the page is gone, and the tree is asked again.
+		toastStub.mockClear();
+		answers['/page/create'] = 'page_trashed';
+		const trees = callsFor('/api/pages/tree').length;
+		await testing.fireEvent.click(testing.getByRole(rowById(view, 't2'), 'button', { name: 'Add a page inside' }));
+		await testing.waitFor(() => expect(said()).toEqual(['The page is no longer there.']));
+		await testing.waitFor(() => expect(callsFor('/api/pages/tree').length).toBeGreaterThan(trees));
+
+		// The trash toast's Undo refused.
+		toastStub.mockClear();
+		answers['/page/restore'] = 'internal_error';
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+		await testing.fireEvent.click(testing.getByRole(rowById(view, 't2'), 'button', { name: 'Page menu' }));
+		const trash = menuState.entries[menuState.entries.length - 1];
+		if (trash === undefined || isSection(trash)) throw new Error('the last entry is no row');
+		trash.action?.();
+		await testing.waitFor(() => expect(toastStub).toHaveBeenCalledTimes(1));
+		const undo = (toastStub.mock.calls[0] as unknown as [string, { action: { run: () => void } }])[1];
+		undo.action.run();
+		await testing.waitFor(() => expect(said().at(-1)).toBe('Could not restore the page'));
+	});
+
+	it('an ended session refusing a create adds no toast: the session gate answers it', async () => {
+		// Mutation: `unauthorized` told as *Could not create the page.* on top of the gate's own banner or
+		// redirect — two answers to one ended session.
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/page/create')) return envelope({ errors: [{ code: 'unauthorized', message: 'no' }] });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		await testing.fireEvent.click(testing.getByRole(view.container, 'button', { name: 'New page' }));
+		await testing.waitFor(() => expect(callsFor('/page/create')).toHaveLength(1));
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(toastStub).not.toHaveBeenCalled();
+		expect(gotoStub).not.toHaveBeenCalled();
 	});
 
 	it('the page menu closes when its page leaves the tree', async () => {
