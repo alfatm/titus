@@ -57,6 +57,9 @@ mod page_copy_db_tests;
 mod page_fill;
 #[cfg(test)]
 mod page_fill_db_tests;
+mod page_template;
+#[cfg(test)]
+mod page_template_db_tests;
 mod pages;
 #[cfg(test)]
 mod pages_db_tests;

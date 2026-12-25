@@ -5,7 +5,8 @@
 //! caller's word: it is read off the session (D-012). The search reads the tree's titles and the search index,
 //! and answers pages in the same shape as the tree. A page's title and icon are set through its room
 //! (`setHeader`), as typing sets them (D-014). A page is copied with the pages under it in one transaction
-//! (`page_copy`), and made with its content in one transaction too (`page_fill`). Backlinks and where a block
+//! (`page_copy`), and made with its content in one transaction too (`page_fill`); templates are made and used by copies
+//! too (`page_template`). Backlinks and where a block
 //! reference lands are read from the links index the search indexer keeps (D-034).
 //!
 //! One wire shape for every `pages` failure: [`classify`] reads the typed [`pages::Error`] out of the report
@@ -13,6 +14,7 @@
 //! failure, `internal_error`, said on the log where a maintainer can find it.
 
 use crate::Caller;
+use crate::page_copy::CopyAs;
 use async_trait::async_trait;
 use erris::{OkOrReport, WrapReport};
 use generated_api::generated::{
@@ -36,6 +38,7 @@ use generated_api::generated::{
     PageDateField,
     PageDeleteInput,
     PageFilledCreateInput,
+    PageFromTemplateCreateInput,
     PageGetInput,
     PageHeaderSetInput,
     PageHit,
@@ -45,12 +48,17 @@ use generated_api::generated::{
     PageSearchSort,
     PageSetPlaceInput,
     PageTag,
+    PageTemplateCreateInput,
+    PageTemplateFillInput,
     PagesServiceBacklinksCodes,
     PagesServiceCreateBlocksCodes,
     PagesServiceCreateCodes,
     PagesServiceCreateCopyCodes,
     PagesServiceCreateFilledCodes,
+    PagesServiceCreateFromTemplateCodes,
+    PagesServiceCreateTemplateCodes,
     PagesServiceDeleteCodes,
+    PagesServiceFillFromTemplateCodes,
     PagesServiceGetCodes,
     PagesServiceResolveBlocksCodes,
     PagesServiceRestoreCodes,
@@ -59,6 +67,7 @@ use generated_api::generated::{
     PagesServiceSetHeaderCodes,
     PagesServiceSetPlaceCodes,
     PagesServiceTagsCodes,
+    PagesServiceTemplatesCodes,
     PagesServiceTrashCodes,
     PagesServiceTreeCodes,
     SnippetPart,
@@ -275,8 +284,14 @@ impl PagesServiceService for Pages {
     ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceCreateCopyCodes>> {
         let journal = self.rooms.journal();
         let title = input.title.as_deref();
-        let copied =
-            crate::page_copy::copy_page(&self.pool, journal.as_ref(), ctx.member.id, PageId(input.id), title).await;
+        let copied = crate::page_copy::copy_page(
+            &self.pool,
+            journal.as_ref(),
+            ctx.member.id,
+            PageId(input.id),
+            CopyAs::duplicate(title),
+        )
+        .await;
         let copy = answered(copied)?;
         let page = answered(pages::get(&self.pool, copy).await)?;
         Ok(success(answered(to_wire(page))?))
@@ -300,6 +315,75 @@ impl PagesServiceService for Pages {
         let max_edit = self.rooms.limits().max_update_bytes;
         let made = answered(crate::page_fill::fill_page(&self.pool, ctx.member.id, &fill, max_edit).await)?;
         let page = answered(pages::get(&self.pool, made).await)?;
+        Ok(success(answered(to_wire(page))?))
+    }
+
+    async fn templates(
+        &self,
+        _ctx: &Caller,
+    ) -> Result<ApiResponse<Vec<WirePage>>, ApiError<PagesServiceTemplatesCodes>> {
+        let kept = answered(pages::templates(&self.pool).await)?;
+        let wire = answered(wire_all(kept))?;
+        Ok(success(wire))
+    }
+
+    async fn create_template(
+        &self,
+        ctx: &Caller,
+        input: PageTemplateCreateInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceCreateTemplateCodes>> {
+        let journal = self.rooms.journal();
+        let from = input.from.map(PageId);
+        let made = crate::page_template::create_template(
+            &self.pool,
+            journal.as_ref(),
+            ctx.member.id,
+            from,
+            input.title.as_deref(),
+        )
+        .await;
+        let template = answered(made)?;
+        let page = answered(pages::get(&self.pool, template).await)?;
+        Ok(success(answered(to_wire(page))?))
+    }
+
+    async fn create_from_template(
+        &self,
+        ctx: &Caller,
+        input: PageFromTemplateCreateInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceCreateFromTemplateCodes>> {
+        let journal = self.rooms.journal();
+        let made = crate::page_template::create_from_template(
+            &self.pool,
+            journal.as_ref(),
+            ctx.member.id,
+            PageId(input.id),
+            input.parent_id.map(PageId),
+            input.after_id.map(PageId),
+        )
+        .await;
+        let made = answered(made)?;
+        let page = answered(pages::get(&self.pool, made).await)?;
+        Ok(success(answered(to_wire(page))?))
+    }
+
+    async fn fill_from_template(
+        &self,
+        ctx: &Caller,
+        input: PageTemplateFillInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceFillFromTemplateCodes>> {
+        let id = PageId(input.id);
+        let filled = crate::page_template::fill_from_template(
+            &self.pool,
+            &self.rooms,
+            ctx.member.id,
+            id,
+            PageId(input.template_id),
+        )
+        .await;
+        answered(filled)?;
+        // The tree's copies of the title and the icon rode with the edit, in its own transaction.
+        let page = answered(pages::get(&self.pool, id).await)?;
         Ok(success(answered(to_wire(page))?))
     }
 
@@ -788,6 +872,17 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         }
         None => {}
     }
+    // A template the page would not take answers the code of why.
+    let declined = report.unwrap_ref::<crate::page_template::TemplateRefused>();
+    match declined {
+        Some(refused @ crate::page_template::TemplateRefused::NotEmpty(_)) => {
+            return error_and_message(ErrorCode::page_not_empty, refused.to_string());
+        }
+        Some(refused @ crate::page_template::TemplateRefused::Locked(_)) => {
+            return error_and_message(ErrorCode::page_locked, refused.to_string());
+        }
+        None => {}
+    }
     let domain = report.unwrap_ref::<pages::Error>();
     match domain {
         Some(pages::Error::NotFound(id)) => {
@@ -843,6 +938,7 @@ pub(crate) fn to_wire(page: pages::Page) -> erris::Result<WirePage> {
         position: page.position,
         title: page.title,
         icon: page.icon,
+        template: page.template,
         created_by: PageAuthor { id: page.created_by.0, name: page.created_by_name },
         created_at: iso_utc(page.created_at_ms)?,
         edited_at: iso_utc(page.edited_at_ms)?,

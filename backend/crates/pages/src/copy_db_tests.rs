@@ -1,6 +1,6 @@
 //! Copy placement and subtree reads against PostgreSQL.
 
-use crate::copy::{CopyBelow, Original, place_copies, standing_subtree};
+use crate::copy::{CopyBelow, Original, TopAt, place_copies, standing_subtree};
 use crate::{self as pages, Error};
 use erris::be;
 use erris::prelude::*;
@@ -94,7 +94,7 @@ async fn the_copies_land_after_the_original_and_stand_only_with_the_commit() -> 
         CopyBelow { id: c2, parent: b2, position: c.position.clone() },
     ];
     let mut tx = pool.begin().await?;
-    place_copies(&mut tx, copier, a.id, a2, &below).await?;
+    place_copies(&mut tx, copier, a.id, a2, TopAt::Beside, &below).await?;
     tx.rollback().await?;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM pages WHERE id = ANY($1)")
         .bind(vec![a2.0, b2.0, c2.0])
@@ -103,7 +103,7 @@ async fn the_copies_land_after_the_original_and_stand_only_with_the_commit() -> 
     assert_eq!(count, 0);
 
     let mut tx = pool.begin().await?;
-    place_copies(&mut tx, copier, a.id, a2, &below).await?;
+    place_copies(&mut tx, copier, a.id, a2, TopAt::Beside, &below).await?;
     tx.commit().await?;
     let tree = pages::tree(pool).await?;
     let top: Vec<PageId> = tree.iter().filter(|page| page.parent_id.is_none()).map(|page| page.id).collect();
@@ -134,7 +134,7 @@ async fn a_trashed_original_is_refused_and_nothing_is_placed() -> erris::Result<
     pages::trash(pool, a.id, by).await?;
     let copy = PageId::generate();
     let mut tx = pool.begin().await?;
-    let outcome = place_copies(&mut tx, by, a.id, copy, &[]).await;
+    let outcome = place_copies(&mut tx, by, a.id, copy, TopAt::Beside, &[]).await;
     let error = be::err!(outcome, "the original is trashed")?;
     assert!(refused_as(&error, |error| matches!(error, Error::Trashed(id) if *id == a.id)));
     tx.rollback().await?;
@@ -162,7 +162,7 @@ async fn a_parent_that_is_no_copy_placed_before_is_refused() -> erris::Result<()
     ];
     for below in [&unrelated[..], &child_first[..]] {
         let mut tx = pool.begin().await?;
-        let outcome = place_copies(&mut tx, by, a.id, a2, below).await;
+        let outcome = place_copies(&mut tx, by, a.id, a2, TopAt::Beside, below).await;
         let error = be::err!(outcome, "a parent that is no copy placed before")?;
         drop(error);
         tx.commit().await?;

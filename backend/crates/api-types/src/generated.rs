@@ -275,6 +275,9 @@ pub enum ErrorCode {
     /// Refused because the page is locked against accidents (D-039): unlock it in the page first.
     #[message("page is locked")]
     page_locked,
+    /// Refused because the page holds content: a template is written only into a page that holds nothing but one empty paragraph.
+    #[message("page is not empty")]
+    page_not_empty,
     /// Refused because a version's name is longer than one hundred characters.
     #[message("version name too long")]
     version_name_too_long,
@@ -526,6 +529,8 @@ pub struct Page {
     /// The tree's copy of the icon set in the page (D-021): a short mark to show beside the title; absent when the page has none, or one the tree cannot show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// The page is a template: it stands outside the tree and pages are made from it.
+    pub template: bool,
     /// The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything.
     pub created_by: PageAuthor,
     /// When the page was created, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
@@ -725,6 +730,19 @@ pub struct PageFilledCreateInput {
     pub blocks: Vec<PageBlockInput>,
 }
 
+/// How to make a page from a template.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageFromTemplateCreateInput {
+    /// The template.
+    pub id: uuid::Uuid,
+    /// The parent to hang the page under; absent means the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<uuid::Uuid>,
+    /// The sibling to stand behind, a child of `parent_id`; absent means first among the siblings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+}
+
 /// How to name one page.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct PageGetInput {
@@ -902,6 +920,26 @@ pub struct PageTag {
     pub name: String,
     /// How many pages that stand wear this very tag; one wearing only a tag within it (`a/b` within `a`) is not counted.
     pub count: i32,
+}
+
+/// How to make a template.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageTemplateCreateInput {
+    /// The page to copy as a template, with the pages under it; absent makes an empty template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<uuid::Uuid>,
+    /// The template's title; absent or empty keeps the copied page's, or leaves an empty template untitled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// How to write a template into a page.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageTemplateFillInput {
+    /// The page to write into: it holds nothing but one empty paragraph, or no block.
+    pub id: uuid::Uuid,
+    /// The template.
+    pub template_id: uuid::Uuid,
 }
 
 /// One version: a run of consecutive edits of the page.
@@ -1352,12 +1390,44 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `PagesService.createFromTemplate` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceCreateFromTemplateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("copy_too_large")] CopyTooLarge,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.createTemplate` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceCreateTemplateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("copy_too_large")] CopyTooLarge,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `PagesService.delete` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     PagesServiceDeleteCodes := {
         #[code("not_found")] NotFound,
         #[code("page_trashed")] PageTrashed,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.fillFromTemplate` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceFillFromTemplateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_not_empty")] PageNotEmpty,
+        #[code("page_locked")] PageLocked,
+        #[code("copy_too_large")] CopyTooLarge,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1422,6 +1492,13 @@ pub struct TrashedPage {
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
     PagesServiceTagsCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.templates` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceTemplatesCodes := {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1636,6 +1713,13 @@ pub mod operations {
             auth: Auth::Session,
         },
         Operation {
+            id: "pagesservice_fillfromtemplate",
+            method: "POST",
+            path: "/v1/api/pages/page/content/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
             id: "pagesservice_createcopy",
             method: "POST",
             path: "/v1/api/pages/page/copy/create",
@@ -1751,6 +1835,27 @@ pub mod operations {
             id: "pagesservice_tags",
             method: "POST",
             path: "/v1/api/pages/tags",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_createtemplate",
+            method: "POST",
+            path: "/v1/api/pages/template/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_createfromtemplate",
+            method: "POST",
+            path: "/v1/api/pages/template/page/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_templates",
+            method: "POST",
+            path: "/v1/api/pages/templates",
             kind: Kind::Query,
             auth: Auth::Session,
         },

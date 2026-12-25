@@ -108,7 +108,7 @@ pub struct Upcoming {
 macro_rules! standing {
     () => {
         "WITH RECURSIVE visible AS (
-             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
              UNION ALL
              SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
          ),
@@ -418,7 +418,7 @@ pub async fn upcoming(pool: &PgPool, member: UserId) -> erris::Result<Vec<Upcomi
     let excerpt_chars = i32::try_from(EXCERPT_CHARS).unwrap_or(i32::MAX);
     let rows = sqlx::query(
         "WITH RECURSIVE visible AS (
-             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
              UNION ALL
              SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
          )

@@ -13,6 +13,7 @@ function page(id: string, parent: string | null, title: string, icon: string | n
 		id,
 		parent_id: parent,
 		position: `pos-${id}`,
+		template: false,
 		title,
 		icon,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

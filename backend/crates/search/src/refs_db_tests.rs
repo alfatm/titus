@@ -442,6 +442,7 @@ fn source_page(id: uuid::Uuid) -> pages::Page {
         position: "a0".to_owned(),
         title: "Source".to_owned(),
         icon: None,
+        template: false,
         created_by: author,
         created_by_name: "A member".to_owned(),
         created_at_ms: 0,

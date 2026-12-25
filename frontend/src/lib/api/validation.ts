@@ -31,7 +31,7 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_exists', 'page_locked', 'version_name_too_long', 'query_too_long', 'too_many_tags', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_exists', 'page_locked', 'page_not_empty', 'version_name_too_long', 'query_too_long', 'too_many_tags', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -271,6 +271,16 @@ export const PageFilledCreateInputSchema = z.object({
   blocks: z.array(z.lazy(() => PageBlockInputSchema)),
 })
 
+/** How to make a page from a template. */
+export const PageFromTemplateCreateInputSchema = z.object({
+  /** The template. */
+  id: UUIDSchema,
+  /** The parent to hang the page under; absent means the top level. */
+  parent_id: UUIDSchema.nullish(),
+  /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
+  after_id: UUIDSchema.nullish(),
+})
+
 /** How to name one page. */
 export const PageGetInputSchema = z.object({
   /** The page's id. */
@@ -367,6 +377,22 @@ export const PageTableRowInputSchema = z.object({
   cells: z.array(z.lazy(() => PageTableCellInputSchema)),
 })
 
+/** How to make a template. */
+export const PageTemplateCreateInputSchema = z.object({
+  /** The page to copy as a template, with the pages under it; absent makes an empty template. */
+  from: UUIDSchema.nullish(),
+  /** The template's title; absent or empty keeps the copied page's, or leaves an empty template untitled. */
+  title: z.string().nullish(),
+})
+
+/** How to write a template into a page. */
+export const PageTemplateFillInputSchema = z.object({
+  /** The page to write into: it holds nothing but one empty paragraph, or no block. */
+  id: UUIDSchema,
+  /** The template. */
+  template_id: UUIDSchema,
+})
+
 /** How to read the page at one edit. */
 export const PageVersionGetInputSchema = z.object({
   /** The page's id. */
@@ -454,7 +480,10 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/blocks/create': PageBlocksCreateInputSchema,
   '/v1/api/pages/page/copy/create': PageCopyCreateInputSchema,
   '/v1/api/pages/page/filled/create': PageFilledCreateInputSchema,
+  '/v1/api/pages/template/page/create': PageFromTemplateCreateInputSchema,
+  '/v1/api/pages/template/create': PageTemplateCreateInputSchema,
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
+  '/v1/api/pages/page/content/create': PageTemplateFillInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
   '/v1/api/pages/blocks': BlockRefsInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,

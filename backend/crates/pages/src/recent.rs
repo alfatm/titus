@@ -34,11 +34,11 @@ pub async fn note_opened(pool: &PgPool, member: UserId, page: PageId) -> erris::
 pub async fn list(pool: &PgPool, member: UserId, limit: i64) -> erris::Result<Vec<Opened>> {
     let rows = sqlx::query(
         "WITH RECURSIVE visible AS (
-             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL
+             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
              UNION ALL
              SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
          )
-         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.created_by, c.name AS created_by_name,
+         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.created_by, c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
                 coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name,

@@ -182,7 +182,7 @@ export interface CommentThread {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'page_exists' | 'page_locked' | 'version_name_too_long' | 'query_too_long' | 'too_many_tags' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'page_exists' | 'page_locked' | 'page_not_empty' | 'version_name_too_long' | 'query_too_long' | 'too_many_tags' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -348,6 +348,8 @@ export interface Page {
   title: string
   /** The tree's copy of the icon set in the page (D-021): a short mark to show beside the title; absent when the page has none, or one the tree cannot show. */
   icon?: string | null
+  /** The page is a template: it stands outside the tree and pages are made from it. */
+  template: boolean
   /** The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything. */
   created_by: PageAuthor
   /** When the page was created, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. */
@@ -493,6 +495,16 @@ export interface PageFilledCreateInput {
   blocks: PageBlockInput[]
 }
 
+/** How to make a page from a template. */
+export interface PageFromTemplateCreateInput {
+  /** The template. */
+  id: string
+  /** The parent to hang the page under; absent means the top level. */
+  parent_id?: string | null
+  /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
+  after_id?: string | null
+}
+
 /** How to name one page. */
 export interface PageGetInput {
   /** The page's id. */
@@ -620,6 +632,22 @@ export interface PageTag {
   name: string
   /** How many pages that stand wear this very tag; one wearing only a tag within it (`a/b` within `a`) is not counted. */
   count: number
+}
+
+/** How to make a template. */
+export interface PageTemplateCreateInput {
+  /** The page to copy as a template, with the pages under it; absent makes an empty template. */
+  from?: string | null
+  /** The template's title; absent or empty keeps the copied page's, or leaves an empty template untitled. */
+  title?: string | null
+}
+
+/** How to write a template into a page. */
+export interface PageTemplateFillInput {
+  /** The page to write into: it holds nothing but one empty paragraph, or no block. */
+  id: string
+  /** The template. */
+  template_id: string
 }
 
 /** One version: a run of consecutive edits of the page. */
@@ -1509,7 +1537,7 @@ export type CommentsServiceOperations = globalThis.ReturnType<typeof createComme
  */
 export function createFavoritesServiceOperations(client: RpcClient) {
   return {
-    /** The caller's favourite pages, in the caller's order. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored. */
+    /** The caller's favourite pages, in the caller's order. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored; a template, or a page under one, is left out while it is one. */
     list: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
       client.call<Page[]>('/v1/api/pages/favorites', {}, options),
     /** Mark the page as one of the caller's favourites (`favorite: true`), at the end of the list, or unmark it (`false`). Marking a favourite again, or unmarking a page that is none, changes nothing. A page in the trash cannot be marked, but can be unmarked. Answers the caller's list after the change, as `list` answers it. */
@@ -1558,7 +1586,7 @@ export type HistoryServiceOperations = globalThis.ReturnType<typeof createHistor
  */
 export function createInboxServiceOperations(client: RpcClient) {
   return {
-    /** The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted. */
+    /** The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, or in a template or under one, is neither shown nor counted. */
     list: (options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/inbox', {}, options),
     /** Read every entry of the caller's about the text of the block: the name in it and its reminders alike. A block they have no entry of changes nothing. */
@@ -1573,7 +1601,7 @@ export function createInboxServiceOperations(client: RpcClient) {
     /** Tell a member that the caller named them in the text of a block of a page. Called when a member is picked from the page's `@` list, and by nothing else: a name brought by an undo, a restore, a copy, a move or a paste tells nobody. The latest pick wins: an entry already standing for that member and block is unread again, by the caller, at this moment. Naming oneself tells nobody. The block need not be stored yet: the entry is shown while the page's text, as the search index last read it, holds the member's name in that block, a few seconds after the typing pauses. A page that is gone, or a member who does not exist: `not_found`; a page in the trash: `page_trashed`; a `blockId` no block can have: `comment_invalid`. */
     tell: (input: InboxTellInput, options?: RpcCallOptions): globalThis.Promise<InboxTold> =>
       client.call<InboxTold>('/v1/api/pages/block/mention/create', input, options),
-    /** The caller's next twenty reminders whose moment is still to come, on pages outside the trash, the soonest first. */
+    /** The caller's next twenty reminders whose moment is still to come, on pages outside the trash and outside templates, the soonest first. */
     upcoming: (options?: RpcCallOptions): globalThis.Promise<InboxReminder[]> =>
       client.call<InboxReminder[]>('/v1/api/pages/inbox/upcoming', {}, options),
   }
@@ -1635,7 +1663,7 @@ export type MembersServiceOperations = globalThis.ReturnType<typeof createMember
  */
 export function createPagesServiceOperations(client: RpcClient) {
   return {
-    /** Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in. */
+    /** Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere, and so does a template, or a page under one; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in. */
     backlinks: (input: PageBacklinksInput, options?: RpcCallOptions): globalThis.Promise<PageBacklinks> =>
       client.call<PageBacklinks>('/v1/api/pages/page/backlinks', input, options),
     /** A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator. */
@@ -1644,40 +1672,52 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there, in the same edit: a link to it there follows it (D-022), and its comments, with those about its text, leave that page for this one at once, whether or not the caller then deletes the block there (D-035). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. */
     createBlocks: (input: PageBlocksCreateInput, options?: RpcCallOptions): globalThis.Promise<PageBlocksCreated> =>
       client.call<PageBlocksCreated>('/v1/api/pages/page/blocks/create', input, options),
-    /** Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. */
+    /** Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. The copy of a template is a template. */
     createCopy: (input: PageCopyCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/copy/create', input, options),
     /** A new page with its title, icon, tags and blocks, made in one step under `parent_id` after the sibling `after_id`, as `create` places it; its history starts with one edit by the caller, and the tree holds its title and icon at once. `id` is drawn by the caller, so that pages made together can link to each other before they stand, and so that a request sent again after a lost answer makes nothing: a page that already stands under that id, made by the caller, is answered as it is. An id another member's page holds is refused as `page_exists`, one of the caller's pages in the trash as `page_trashed`. The blocks are checked as `createBlocks` checks them, and a block naming `from` is refused: nothing moves into a new page. Tags are cleaned as the page's header cleans them (D-047): a name that cleans to nothing is no tag, and of two giving one tag the first stands; more than 50 tags are refused as `too_many_tags`. A name of a member or a date's reminder in the blocks tells nobody, as in a copy. All or nothing: a refusal leaves no page. With no block the page stands as `create` makes one, titled. */
     createFilled: (input: PageFilledCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/filled/create', input, options),
+    /** A new ordinary page made from the template `id`: a copy of it with every page under it that stands, as `createCopy` copies one but unlocked, titled as the template, standing under `parentId` after the sibling `afterId` as `create` places a page. An id that names no template is `not_found`. */
+    createFromTemplate: (input: PageFromTemplateCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/template/page/create', input, options),
+    /** A new template, last among the pages of the top level, created by the caller: a copy of the page `from` with every page under it that stands, as `createCopy` copies one — its limits, refusals and re-pointed links — but unlocked; the template keeps the copied page's title unless `title` names another. With no `from`, an empty template, titled `title` when one is given. */
+    createTemplate: (input: PageTemplateCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/template/create', input, options),
     /** Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes. */
     delete: (input: PageDeleteInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/delete', input, options),
+    /** Write the template `templateId` into the page `id`, which holds nothing but one empty paragraph or no block, as one edit by the caller that everyone on the page receives: the template's blocks with new ids, the empty paragraph giving way to them; its title, icon, cover and look only where the page has none of its own; its tags beside the page's. The pages under the template are copied under the page, after those already there, as `createCopy` copies them, and the links of the template and of those pages to one another name the copies. A page with content is refused as `page_not_empty`, a locked one as `page_locked`; both are read again as the edit is written, and when that refuses, the pages just copied go to the trash, where any member can restore them. Answers the page. */
+    fillFromTemplate: (input: PageTemplateFillInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/page/content/create', input, options),
     /** One page by id. A trashed page answers too — the trash links straight to what it holds. */
     get: (input: PageGetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/get', input, options),
-    /** Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. */
+    /** Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. A block of a template, or of a page under one, stands as in any page. */
     resolveBlocks: (input: BlockRefsInput, options?: RpcCallOptions): globalThis.Promise<BlockResolved[]> =>
       client.call<BlockResolved[]>('/v1/api/pages/blocks', input, options),
-    /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. */
+    /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. A template comes back as a template. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/restore', input, options),
-    /** Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit. */
+    /** Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit. */
     search: (input: PageSearchInput, options?: RpcCallOptions): globalThis.Promise<PageSearchResult> =>
       client.call<PageSearchResult>('/v1/api/pages/search', input, options),
     /** Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones. */
     setHeader: (input: PageHeaderSetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/header/set', input, options),
-    /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. */
+    /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. A template moved under a page becomes an ordinary page there; moved within the top level, it stays a template. */
     setPlace: (input: PageSetPlaceInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/place/set', input, options),
-    /** Every tag worn by a page that stands — neither in the trash nor under a page there — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet. */
+    /** Every tag worn by a page that stands — neither in the trash nor under a page there, nor a template or under one — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet. */
     tags: (options?: RpcCallOptions): globalThis.Promise<PageTag[]> =>
       client.call<PageTag[]>('/v1/api/pages/tags', {}, options),
+    /** Every template that stands, and every page under one that stands, in the order `tree` answers the workspace: siblings of one parent in their order, the top level first. A template stands at no parent, outside the tree, and pages are made from it; the tree, search, Recent, favourites, the Inbox, reminders, tags, tasks and backlinks leave it out with every page under it. */
+    templates: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
+      client.call<Page[]>('/v1/api/pages/templates', {}, options),
     /** Every page the trash holds, newest trashing first. */
     trash: (options?: RpcCallOptions): globalThis.Promise<TrashedPage[]> =>
       client.call<TrashedPage[]>('/v1/api/pages/trash', {}, options),
-    /** Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first. */
+    /** Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first. A template and the pages under it stand outside the tree and are not here: `templates` answers them. */
     tree: (options?: RpcCallOptions): globalThis.Promise<Page[]> =>
       client.call<Page[]>('/v1/api/pages/tree', {}, options),
   }
@@ -1691,7 +1731,7 @@ export type PagesServiceOperations = globalThis.ReturnType<typeof createPagesSer
  */
 export function createRecentServiceOperations(client: RpcClient) {
   return {
-    /** The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored. */
+    /** The pages the caller opened, the most recently opened first, at most `limit` of them. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored; a template, or a page under one, is left out while it is one. */
     list: (input: RecentListInput, options?: RpcCallOptions): globalThis.Promise<RecentPage[]> =>
       client.call<RecentPage[]>('/v1/api/pages/recent', input, options),
   }
@@ -1715,8 +1755,8 @@ export type SessionServiceOperations = globalThis.ReturnType<typeof createSessio
 
 /**
  * The tasks of the workspace (D-046): the to-dos of every page, read from the search index, and ticked as an edit of
- * their page. A task is a to-do block with some text on a page outside the trash; its day is the first date in its text,
- * and it is the task of the members its text names. Nothing is stored beside the pages.
+ * their page. A task is a to-do block with some text on a page outside the trash and outside templates; its day is the
+ * first date in its text, and it is the task of the members its text names. Nothing is stored beside the pages.
  */
 export function createTasksServiceOperations(client: RpcClient) {
   return {
@@ -1808,7 +1848,10 @@ export function createApi(client: RpcClient) {
       createBlocks: (input: PageBlocksCreateInput) => queryKey('pagesservice', 'createBlocks', input),
       createCopy: (input: PageCopyCreateInput) => queryKey('pagesservice', 'createCopy', input),
       createFilled: (input: PageFilledCreateInput) => queryKey('pagesservice', 'createFilled', input),
+      createFromTemplate: (input: PageFromTemplateCreateInput) => queryKey('pagesservice', 'createFromTemplate', input),
+      createTemplate: (input: PageTemplateCreateInput) => queryKey('pagesservice', 'createTemplate', input),
       delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
+      fillFromTemplate: (input: PageTemplateFillInput) => queryKey('pagesservice', 'fillFromTemplate', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
       resolveBlocks: (input: BlockRefsInput) => queryKey('pagesservice', 'resolveBlocks', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
@@ -1816,6 +1859,7 @@ export function createApi(client: RpcClient) {
       setHeader: (input: PageHeaderSetInput) => queryKey('pagesservice', 'setHeader', input),
       setPlace: (input: PageSetPlaceInput) => queryKey('pagesservice', 'setPlace', input),
       tags: () => queryKey('pagesservice', 'tags', undefined),
+      templates: () => queryKey('pagesservice', 'templates', undefined),
       trash: () => queryKey('pagesservice', 'trash', undefined),
       tree: () => queryKey('pagesservice', 'tree', undefined),
     },
@@ -2072,12 +2116,36 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: PageFilledCreateInput) => ops.pagesservice.createFilled(input),
         }),
       },
+      createFromTemplate: {
+        call: ops.pagesservice.createFromTemplate,
+        queryKey: keys.pagesservice.createFromTemplate,
+        mutationOptions: (): MutationOptionsResult<PageFromTemplateCreateInput, Page> => ({
+          mutationKey: ['pagesservice', 'createFromTemplate'],
+          mutationFn: (input: PageFromTemplateCreateInput) => ops.pagesservice.createFromTemplate(input),
+        }),
+      },
+      createTemplate: {
+        call: ops.pagesservice.createTemplate,
+        queryKey: keys.pagesservice.createTemplate,
+        mutationOptions: (): MutationOptionsResult<PageTemplateCreateInput, Page> => ({
+          mutationKey: ['pagesservice', 'createTemplate'],
+          mutationFn: (input: PageTemplateCreateInput) => ops.pagesservice.createTemplate(input),
+        }),
+      },
       delete: {
         call: ops.pagesservice.delete,
         queryKey: keys.pagesservice.delete,
         mutationOptions: (): MutationOptionsResult<PageDeleteInput, Page> => ({
           mutationKey: ['pagesservice', 'delete'],
           mutationFn: (input: PageDeleteInput) => ops.pagesservice.delete(input),
+        }),
+      },
+      fillFromTemplate: {
+        call: ops.pagesservice.fillFromTemplate,
+        queryKey: keys.pagesservice.fillFromTemplate,
+        mutationOptions: (): MutationOptionsResult<PageTemplateFillInput, Page> => ({
+          mutationKey: ['pagesservice', 'fillFromTemplate'],
+          mutationFn: (input: PageTemplateFillInput) => ops.pagesservice.fillFromTemplate(input),
         }),
       },
       get: {
@@ -2134,6 +2202,14 @@ export function createApi(client: RpcClient) {
         queryOptions: (): QueryOptionsResult<PageTag[]> => ({
           queryKey: keys.pagesservice.tags(),
           queryFn: ({ signal }) => ops.pagesservice.tags({ signal }),
+        }),
+      },
+      templates: {
+        call: ops.pagesservice.templates,
+        queryKey: keys.pagesservice.templates,
+        queryOptions: (): QueryOptionsResult<Page[]> => ({
+          queryKey: keys.pagesservice.templates(),
+          queryFn: ({ signal }) => ops.pagesservice.templates({ signal }),
         }),
       },
       trash: {
@@ -2243,7 +2319,10 @@ export const operationKeys = {
     createBlocks: ['pagesservice', 'createBlocks'] as const,
     createCopy: ['pagesservice', 'createCopy'] as const,
     createFilled: ['pagesservice', 'createFilled'] as const,
+    createFromTemplate: ['pagesservice', 'createFromTemplate'] as const,
+    createTemplate: ['pagesservice', 'createTemplate'] as const,
     delete: ['pagesservice', 'delete'] as const,
+    fillFromTemplate: ['pagesservice', 'fillFromTemplate'] as const,
     get: ['pagesservice', 'get'] as const,
     resolveBlocks: ['pagesservice', 'resolveBlocks'] as const,
     restore: ['pagesservice', 'restore'] as const,
@@ -2251,6 +2330,7 @@ export const operationKeys = {
     setHeader: ['pagesservice', 'setHeader'] as const,
     setPlace: ['pagesservice', 'setPlace'] as const,
     tags: ['pagesservice', 'tags'] as const,
+    templates: ['pagesservice', 'templates'] as const,
     trash: ['pagesservice', 'trash'] as const,
     tree: ['pagesservice', 'tree'] as const,
   },
