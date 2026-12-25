@@ -174,7 +174,7 @@ Order in edit mode:
 | 7 | Add to / Remove from favorites | `toggleFav` | ☆/★ | done: the row after *Move to…*, *Add* or *Remove* by the favourites list, disabled while it has not answered (PageTree.svelte) | yes (favourites) |
 | 8 | Copy link | `pageUrl` | copies `…#p/<id>` | done | no |
 | 9 | Open in new tab | `window.open` | | done | no |
-| 10 | Export… | `openExportDialog(id)` | Markdown / HTML / PDF of the page, optionally with sub-pages | partial: *Export…* in the row menu (and so in Favorites and Recent) opens the dialog: the page, with its sub-pages and its pictures and files if asked, Markdown or HTML, read as it stands; one page alone is one file, anything more one `.zip`, whole or not at all (D-037); PDF in the dialog waits | one page: no |
+| 10 | Export… | `openExportDialog(id)` | Markdown / HTML / PDF of the page, optionally with sub-pages | done: *Export…* in the row menu (and so in Favorites and Recent) and in the open page's `⋯` opens the dialog: the page, with its sub-pages and its pictures and files if asked, Markdown or HTML, read as it stands; one page alone is one file, anything more one `.zip`, whole or not at all; PDF prints the page and its sub-pages through the browser's print dialog, each on a new sheet (D-037) | one page: no |
 | 11 | Save as page template | trash-template-history-common.js `pageMenuTplX` | | later → catalogue | — |
 | 12 | Set as start page | `S.doc.home = id` | the page opened at start (hidden for the current start page) | not planned — `/` opens the latest Recent page (owner's choice, D-033): a start page set by one member would change it for everyone in a shared workspace | — |
 | 13 | Delete (to the trash, danger) | `deletePage` | no confirmation; the trash keeps it | done | done |

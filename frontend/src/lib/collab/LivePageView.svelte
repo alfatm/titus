@@ -21,12 +21,11 @@
 	the Inbox leads to opens where it stands now, and its entries are read once it shows (D-036); a change of the
 	member's Inbox the room tells of asks the Inbox again.
 	The page's history opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
-	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
-	rows, while this view stands.
+	the ⋯'s *Copy as Markdown* and *Export…* rows, while this view stands; *Export…* is the tree's dialog on this page.
 -->
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { Copy, Download, FileCode, MessageSquare, Printer } from '@lucide/svelte';
+	import { Copy, MessageSquare, Upload } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -40,9 +39,8 @@
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import { crumbsOf } from '#lib/editor/breadcrumb';
 	import { workspaceLinks } from '#lib/editor/model/export-links';
-	import { pageToHtml } from '#lib/editor/model/html';
-	import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
-	import { download } from '#lib/export/download';
+	import { pageToMarkdown } from '#lib/editor/model/markdown';
+	import { openExport } from '#lib/export/export-dialog.svelte';
 	import { placeThreads } from '#lib/editor/comments';
 	import type { PageComments, PlacedThread, ThreadView } from '#lib/editor/comments';
 	import { PageUndo } from '#lib/editor/model/undo';
@@ -324,34 +322,19 @@
 		void copyText(text, m.toast_markdown_copied());
 	}
 
-	/** *Download as Markdown*: the text in a one-file `Blob`, handed to a temporary anchor and revoked. */
-	function downloadMarkdown(): void {
-		const blob = new Blob([markdown()], { type: 'text/markdown;charset=utf-8' });
-		download(blob, exportName(live.model.title(), m.editor_ph_title()) + '.md');
-	}
-
-	/** *Download as HTML*: the page as a standalone document, in the current language, its links leading to this
-	 * workspace (D-037), on the same anchor. */
-	function downloadHtml(): void {
-		const links = workspaceLinks(location.origin, m.export_picture());
-		const trail = crumbsOf(ops.trail?.(id), id, live.model.title(), live.model.icon());
-		const text = pageToHtml(live.model.title(), live.model.blocks(), m.editor_ph_title(), titleOf, getLocale(), links, trail);
-		download(new Blob([text], { type: 'text/html;charset=utf-8' }), exportName(live.model.title(), m.editor_ph_title()) + '.html');
-	}
-
-	/** *Print or save as PDF…*: the browser's own dialog does the saving. */
-	function printPage(): void {
-		window.print();
-	}
-
-	/** The ⋯ rows this view offers: the page as Markdown, HTML, print. Disabled until the document has arrived. */
+	/** The ⋯ rows this view offers (offidia's): the page copied as Markdown, and *Export…*, the tree's dialog on this
+	 * page, which reads it from this tab's live model. Disabled until the document has arrived. */
 	function exportEntries(): MenuEntry[] {
 		const waiting = !live.ready;
 		return [
 			{ label: m.page_copy_markdown(), icon: Copy, disabled: waiting, action: copyMarkdown },
-			{ label: m.page_download_markdown(), icon: Download, disabled: waiting, action: downloadMarkdown },
-			{ label: m.page_download_html(), icon: FileCode, disabled: waiting, action: downloadHtml },
-			{ label: m.page_print(), icon: Printer, disabled: waiting, action: printPage }
+			{
+				label: m.tree_export(),
+				icon: Upload,
+				hint: 'Markdown · HTML · PDF',
+				disabled: waiting,
+				action: () => openExport(id)
+			}
 		];
 	}
 

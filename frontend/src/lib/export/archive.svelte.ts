@@ -10,6 +10,7 @@ import { workspaceLinks } from '#lib/editor/model/export-links';
 import { pageToHtml } from '#lib/editor/model/html';
 import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
 import { assetIdOf, mediaUrl } from '#lib/editor/media/src';
+import type { MentionPage } from '#lib/editor/page-ops';
 import { uploads } from '#lib/editor/media/uploads.svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
@@ -17,6 +18,7 @@ import type { TreePage } from '#lib/shell/page-tree';
 import { subtreeIds, treeRows } from '#lib/shell/page-tree';
 import { download } from './download';
 import type { ExportFormat } from './export-dialog.svelte';
+import { PrintFailed, printDocument, printHtml } from './print';
 import type { ReadPage } from './read-page.svelte';
 import { readPage } from './read-page.svelte';
 import type { ZipEntry } from './zip';
@@ -247,6 +249,7 @@ export function archiveLinks(
 
 export type ExportOutcome =
 	| { kind: 'done'; name: string }
+	| { kind: 'printed' }
 	| { kind: 'too-many' }
 	| { kind: 'too-large' }
 	| { kind: 'gone' }
@@ -320,14 +323,39 @@ async function fileBytes(src: string, origin: string, deps: RunDeps, signal: Abo
 	return response.blob();
 }
 
+/** The pictures of the print that did not load, each once per page, named as a file not read: its block's name, else
+ * `file-<first 8 hex>`, with the page it is in. `addresses` are where `links` sent them. */
+function unloaded(
+	pages: readonly ReadPage[],
+	links: ExportLinks,
+	addresses: readonly string[],
+	shownTitle: (id: string) => string
+): { name: string; page: string }[] {
+	const missing = new Set(addresses);
+	const out: { name: string; page: string }[] = [];
+	for (const page of pages) {
+		const seen = new Set<string>();
+		for (const block of page.blocks) {
+			const src = block.src ?? '';
+			if (block.type !== 'image' || seen.has(src) || !missing.has(links.file(src) ?? '')) continue;
+			seen.add(src);
+			const name = block.name ?? '';
+			out.push({ name: name === '' ? unnamed(src) : name, page: shownTitle(page.id) });
+		}
+	}
+	return out;
+}
+
 /** The whole run (D-037): the tree read fresh; the root not in it → `gone`; more than 200 pages → `too-many`
  * before any read; every page read (`readPage`, four at a time); with files, every wanted file fetched
  * (`GET` of its `/v1/assets/<id>` with the session, four at a time) or decoded from its `data:` address, more than
  * 1 GiB in all → `too-large` at once; any page or file not read → `failed` naming all of them, nothing downloaded,
  * and a file this tab still uploads or failed to is one not read, files asked for or not: its block holds nothing yet;
- * else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. `progress` hears
- * each page and file read; `signal` aborts every call. Throws when the tree cannot be read, when the archive is past
- * what a zip holds, and when aborted. */
+ * else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. A PDF fetches no file:
+ * the pages go to `printHtml` as one `printDocument`, its pictures loaded there with the session, and a picture of the
+ * workspace that did not load is a file not read, named with its page. `progress` hears each page and file read;
+ * `signal` aborts every call and the print's wait for its pictures. Throws when the tree cannot be read, when the
+ * archive is past what a zip holds, and when aborted. */
 export async function runExport(
 	opts: {
 		pageId: string;
@@ -347,7 +375,7 @@ export async function runExport(
 
 	const wire = await run.tree(signal);
 	const pages: TreePage[] = wire.map((one) => ({ id: one.id, parentId: one.parent_id ?? null, title: one.title }));
-	const placed = placePages(pages, opts.pageId, opts.subpages, format, untitled);
+	const placed = placePages(pages, opts.pageId, opts.subpages, format === 'md' ? 'md' : 'html', untitled);
 	if (placed.length === 0) return { kind: 'gone' };
 	if (placed.length > MAX_PAGES) return { kind: 'too-many' };
 	const titles = new Map(pages.map((one) => [one.id, one.title]));
@@ -382,7 +410,7 @@ export async function runExport(
 			if (name !== undefined) failedFiles.push({ name: name === '' ? picture : name, page: shownTitle(page.id) });
 		}
 	}
-	if (opts.files) {
+	if (opts.files && format !== 'pdf') {
 		const wanted = wantedFiles(readPages);
 		total += wanted.length;
 		opts.progress(done, total);
@@ -432,15 +460,27 @@ export async function runExport(
 		return { kind: 'failed', pages: failedPages, files: failedFiles };
 	}
 
-	const write = (page: ReadPage, links: ExportLinks): string => {
-		const trail = crumbsOf(trailOf(pages, page.id), page.id, page.title, null);
-		return format === 'md'
-			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links, trail)
-			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, trail);
-	};
+	/** The page's path in the tree read at the press, as its breadcrumb writes it. */
+	const pathOf = (page: ReadPage): MentionPage[] => crumbsOf(trailOf(pages, page.id), page.id, page.title, null);
 	const [root] = placed;
 	const [rootPage] = readPages;
 	if (root === undefined || rootPage === undefined) return { kind: 'gone' };
+	if (format === 'pdf') {
+		// Read inside the app, where an uploaded picture loads with the session.
+		const links = workspaceLinks(origin, picture, true);
+		const html = printDocument(readPages, untitled, titleOf, pathOf, getLocale(), links);
+		try {
+			await printHtml(html, rootPage.title === '' ? untitled : rootPage.title, { picture, signal });
+		} catch (error) {
+			if (!(error instanceof PrintFailed)) throw error;
+			return { kind: 'failed', pages: [], files: unloaded(readPages, links, error.addresses, shownTitle) };
+		}
+		return { kind: 'printed' };
+	}
+	const write = (page: ReadPage, links: ExportLinks): string =>
+		format === 'md'
+			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links, pathOf(page))
+			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, pathOf(page));
 	if (placed.length === 1 && fetched.length === 0) {
 		const type = format === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8';
 		run.download(new Blob([write(rootPage, workspaceLinks(origin, picture))], { type }), root.path);

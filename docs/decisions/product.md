@@ -539,15 +539,15 @@ page that is not open lives on the server, its pictures are uploaded files that 
 
 | What | The export |
 |---|---|
-| Where | *Export…* in a page's row menu in the tree, Favorites and Recent |
-| Formats | Markdown, HTML |
+| Where | *Export…* in a page's row menu in the tree, Favorites and Recent, and in the open page's `⋯`, beside *Copy as Markdown*; Ctrl+P still prints the open editor as it shows |
+| Formats | Markdown, HTML; PDF through the browser's print dialog (*Save as PDF*): the page and its sub-pages as one document, each page on a new sheet, the tab named after the page while the dialog stands |
 | Which pages | the page; with *Include sub-pages*, every page under it that stands in the tree at the press, in its order; pages in the trash stay out |
 | How fresh | the page open in this tab as the tab holds it; every other at its newest stored edit, so every edit acknowledged before the press; edits unsent in another tab are not in it, and the dialog says so |
-| Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; with *Include pictures and files* (on by default): each uploaded file and each `data:` picture a file in the folder of its page, a picture shown from there; an `http(s)` picture stays a picture at its address, never fetched; a caption is a paragraph after its picture or file |
-| Links | to a page or block outside the export: the workspace's address; to a page of the export, or a block of one: a relative path to its page's file; the same whether the link is a mention or a typed address of the workspace |
+| Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; with *Include pictures and files* (on by default): each uploaded file and each `data:` picture a file in the folder of its page, a picture shown from there; an `http(s)` picture stays a picture at its address, never fetched; a caption is a paragraph after its picture or file; in a PDF every picture is shown, an uploaded one loaded with the session, and a file is a link to the workspace's address |
+| Links | to a page or block outside the export: the workspace's address; to a page of the export, or a block of one: a relative path to its page's file, in a PDF to the page inside it; the same whether the link is a mention or a typed address of the workspace |
 | One file or an archive | one page with nothing to fetch is one `.md` / `.html`; anything more is one `<title>.zip`, the page at its top, a folder beside each page for its sub-pages and files |
 | Names | the title, made safe for every system's files and cut to 255 bytes; a clash in one folder, compared as Windows and macOS compare names (case and Unicode form folded), is numbered `(2)`, `(3)` … |
-| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read, nor is one this tab is still uploading or failed to upload |
+| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read, nor is one this tab is still uploading or failed to upload; a PDF is not printed while an uploaded picture does not load, and is named the same way; a picture of another site that does not load is printed as a link to it |
 | Limits | 200 pages, counted before any read; 1 GiB of files, counted as they arrive; past either, refused whole |
 | Remembered | the format and the two boxes, in this browser |
 
@@ -559,10 +559,17 @@ An uploaded picture is a link and not a picture, because the session's cookie is
 link a member presses, never with an `<img>` in a file opened from disk, which would show a broken picture; in an
 archive it travels as a file beside its page, and shows. Names clash as Windows and macOS see them, because an archive
 whose two entries unzip into one file loses one of them without a word.
-An archive missing a page looks complete, so one failure stops the whole export. The cost: every page not open is
-one replay of its history on the server; a large tree is read for seconds while the member waits; the archive is held
-in the browser until it is saved; a picture on two pages is stored twice.
+An archive missing a page looks complete, so one failure stops the whole export. The PDF is the export's own HTML
+printed by the browser, the one PDF writer every member already has; a picture of another site may be gone for good,
+and stopping on it would leave the page never printable, while an uploaded one fails only for a while. The open
+page's `⋯` opens the same dialog, so one path writes every format, and sub-pages and files are reachable from the
+page too. The cost: every page not open is one replay of its history on the server; a large tree is read for seconds
+while the member waits; the archive is held in the browser until it is saved; a picture on two pages is stored twice;
+a download from the open page takes two clicks, not one; the PDF looks like the exported HTML, not like the editor,
+and goes through the browser's print dialog.
 
 **Rejected:** the server writing the files (the renderers twice, in TypeScript and Rust); a zip library (a stored zip
 is a page of code); an archive with the pages that could be read and a list of the rest (it passes for complete
-once the list is overlooked); links to pages outside the export as plain text (offidia's, which had no server).
+once the list is overlooked); links to pages outside the export as plain text (offidia's, which had no server); a
+PDF made on the server by a headless browser (a heavy runtime on every install); the open page's own *Download as
+Markdown*, *Download as HTML* and print rows beside *Export…* (two ways to the same file, and two looks of a print).

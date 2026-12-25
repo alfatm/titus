@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { workspaceLinks } from './export-links';
-import { blocksToHtml, pageToHtml, tableHtml } from './html';
+import { blocksToHtml, EXPORT_STYLE, pageToHtml, tableHtml } from './html';
 import type { BlockView, TableView } from './schema';
 import type { MentionPage } from '../page-ops';
 
@@ -179,6 +179,17 @@ describe('the page as HTML', () => {
 			true
 		);
 		expect(doc.endsWith('<h1>T</h1></body></html>')).toBe(true);
+	});
+
+	it('the page\'s style is the shared one', () => {
+		// Catches: the file written with a style of its own, apart from the print's; the page break between printed
+		// pages dropped from the shared style.
+		const doc = pageToHtml('T', [], 'Untitled', () => null, 'en');
+		expect(doc).toContain(`<style>${EXPORT_STYLE}</style>`);
+		expect(EXPORT_STYLE).toContain('article+article{break-before:page}');
+		// A picture or a code line wider than the sheet is cut at its edge.
+		expect(EXPORT_STYLE).toContain('img{max-width:100%');
+		expect(EXPORT_STYLE).toContain('pre{white-space:pre-wrap}');
 	});
 });
 

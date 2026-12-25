@@ -17,6 +17,10 @@ import { RpcClient, RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
 import { focusAt } from '#lib/editor/editor-test-utils';
 import MenuHost from '#lib/ui/MenuHost.svelte';
+import { isSection } from '#lib/ui/menu';
+import type { MenuItemData } from '#lib/ui/menu';
+import { closeExport, exportDialog } from '#lib/export/export-dialog.svelte';
+import { pageMenu } from '#lib/shell/page-menu.svelte';
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
@@ -904,5 +908,32 @@ describe('the open page', () => {
 		await expect.poll(() => v.title()?.textContent, { timeout: 5000 }).toBe('Gone title');
 		expect(v.title()?.getAttribute('contenteditable')).toBe('false'); // the read-only version is what shows
 		expect(v.container.querySelector('[data-page-meta]')).toBeNull();
+	});
+
+	it('the ⋯ offers Copy as Markdown and Export…', async () => {
+		// Mutation caught: an old download or print row left beside *Export…*; *Export…* opening the dialog on another
+		// page, or offered before the document has arrived.
+		const v = mountView({ roomTitle: 'Room title' });
+		await tick();
+		const rows = (): MenuItemData[] => (pageMenu.entries?.() ?? []).filter((one): one is MenuItemData => !isSection(one));
+		const exportRow = (): MenuItemData | undefined => rows().find((row) => row.label === m.tree_export());
+		expect(exportRow()?.disabled).toBe(true);
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+		expect(rows().map((row) => row.label)).toEqual([
+			m.comments_title(),
+			m.page_copy_markdown(),
+			m.tree_export(),
+			m.history_menu_open(),
+			m.history_menu_name()
+		]);
+		expect(exportRow()?.disabled).toBe(false);
+		expect(exportRow()?.hint).toBe('Markdown · HTML · PDF');
+		exportRow()?.action?.();
+		expect(exportDialog.open).toBe(true);
+		expect(exportDialog.pageId).toBe('abc-123');
+		closeExport();
 	});
 });
