@@ -56,6 +56,9 @@ mod template;
 mod template_tests;
 #[cfg(test)]
 mod test_journal;
+mod values;
+#[cfg(test)]
+mod values_tests;
 mod wire;
 #[cfg(test)]
 mod wire_tests;

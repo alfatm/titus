@@ -26,6 +26,8 @@ pub mod copy;
 #[cfg(test)]
 mod copy_db_tests;
 #[cfg(test)]
+mod databases_db_tests;
+#[cfg(test)]
 mod db_tests;
 pub mod favorites;
 #[cfg(test)]
@@ -88,6 +90,9 @@ pub enum Error {
     /// A page drawn under an id that a page another member made already holds.
     #[error("page {0} is held by a page another member made")]
     Taken(PageId),
+    /// A read that names more pages than it answers at once.
+    #[error("a read names at most {PLACES_MAX} pages, not {0}")]
+    TooMany(usize),
 }
 
 /// A page, with the name of the member who created it.
@@ -102,6 +107,8 @@ pub struct Page {
     pub icon: Option<String>,
     /// The page is a template: it stands at no parent, outside the tree, and pages are made from it.
     pub template: bool,
+    /// The page is a database (D-052): the pages right under it are its rows, which the tree leaves out.
+    pub database: bool,
     pub created_by: UserId,
     /// The display name the creator's last sign-in carried.
     pub created_by_name: String,
@@ -128,15 +135,18 @@ pub struct TrashedPage {
 }
 
 /// Every page that stands: not trashed itself, and with no trashed ancestor hiding it, a template and the pages under
-/// one left out. Ordered by parent — the top level first — then by position within each parent.
+/// one left out, and so the rows of a database and the pages under them (D-052): the walk stops at a database. Ordered
+/// by parent — the top level first — then by position within each parent.
 pub async fn tree(pool: &PgPool) -> erris::Result<Vec<Page>> {
     let rows = sqlx::query(
         "WITH RECURSIVE visible AS (
-             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
+             SELECT id, database FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND NOT template
              UNION ALL
-             SELECT p.id FROM pages p JOIN visible v ON p.parent_id = v.id WHERE p.trashed_at IS NULL
+             SELECT p.id, p.database FROM pages p JOIN visible v ON p.parent_id = v.id
+             WHERE p.trashed_at IS NULL AND NOT v.database
          )
-         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.created_by, c.name AS created_by_name,
+         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+                c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
                 coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
@@ -153,15 +163,18 @@ pub async fn tree(pool: &PgPool) -> erris::Result<Vec<Page>> {
 }
 
 /// Every template that stands and every page under one that stands, in the order [`tree`] answers the workspace's:
-/// by parent, the top level first, then by position within each parent.
+/// by parent, the top level first, then by position within each parent. As in the tree, the walk stops at a database:
+/// its rows and the pages under them are left out (D-052).
 pub async fn templates(pool: &PgPool) -> erris::Result<Vec<Page>> {
     let rows = sqlx::query(
         "WITH RECURSIVE kept AS (
-             SELECT id FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND template
+             SELECT id, database FROM pages WHERE parent_id IS NULL AND trashed_at IS NULL AND template
              UNION ALL
-             SELECT p.id FROM pages p JOIN kept k ON p.parent_id = k.id WHERE p.trashed_at IS NULL
+             SELECT p.id, p.database FROM pages p JOIN kept k ON p.parent_id = k.id
+             WHERE p.trashed_at IS NULL AND NOT k.database
          )
-         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.created_by, c.name AS created_by_name,
+         SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+                c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
                 coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
@@ -192,7 +205,8 @@ pub async fn get(pool: &PgPool, id: PageId) -> erris::Result<Page> {
 pub async fn by_ids(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Page>> {
     let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
     let rows = sqlx::query(
-        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.created_by, c.name AS created_by_name,
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+                c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
                 coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
@@ -206,6 +220,70 @@ pub async fn by_ids(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Page>> {
     .fetch_all(pool)
     .await?;
     Ok(rows.iter().map(page_of).collect())
+}
+
+/// The most pages [`places`] answers at once.
+pub const PLACES_MAX: usize = 100;
+
+/// Where one page stands, as [`places`] answers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    pub page: Page,
+    /// Neither in the trash nor under a page there.
+    pub standing: bool,
+    /// The pages above it, from the top down to its parent.
+    pub above: Vec<Page>,
+}
+
+/// Where each of the pages `ids` stands, in the order asked, an id no page answers to left out: the page, whether it
+/// stands, and the pages above it from the top. The way to read a page [`tree`] leaves out: a row of a database, a page
+/// under one, a template. More than [`PLACES_MAX`] ids are [`Error::TooMany`]. One snapshot answers them all.
+pub async fn places(pool: &PgPool, ids: &[PageId]) -> erris::Result<Vec<Place>> {
+    if ids.len() > PLACES_MAX {
+        return Err(Error::TooMany(ids.len()).into());
+    }
+    let uuids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
+    // Each asked page and the pages above it, one row each: `ord` the place asked, `depth` how far above the page.
+    let rows = sqlx::query(
+        "WITH RECURSIVE up AS (
+             SELECT a.ord, 0 AS depth, p.id, p.parent_id
+             FROM unnest($1::uuid[]) WITH ORDINALITY AS a(id, ord) JOIN pages p ON p.id = a.id
+             UNION ALL
+             SELECT up.ord, up.depth + 1, p.id, p.parent_id FROM pages p JOIN up ON p.id = up.parent_id
+         )
+         SELECT up.ord, up.depth, p.trashed_at IS NOT NULL AS trashed,
+                p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+                c.name AS created_by_name,
+                (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
+                (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
+                coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
+         FROM up
+         JOIN pages p ON p.id = up.id
+         LEFT JOIN search_pages sp ON sp.page_id = p.id
+         JOIN users c ON c.id = p.created_by
+         JOIN users e ON e.id = coalesce(sp.edited_by, p.created_by)
+         ORDER BY up.ord, up.depth DESC",
+    )
+    .bind(uuids)
+    .fetch_all(pool)
+    .await?;
+    // The rows of one place run from the top down to the page itself, the last of them.
+    let mut places: Vec<Place> = Vec::with_capacity(ids.len());
+    let mut above: Vec<Page> = Vec::new();
+    let mut standing = true;
+    for row in &rows {
+        let depth: i32 = row.get("depth");
+        let trashed: bool = row.get("trashed");
+        standing = standing && !trashed;
+        let page = page_of(row);
+        if depth > 0 {
+            above.push(page);
+            continue;
+        }
+        places.push(Place { page, standing, above: std::mem::take(&mut above) });
+        standing = true;
+    }
+    Ok(places)
 }
 
 /// A new page under `parent` — the top level when `parent` is none — standing after the sibling `after`, or
@@ -374,7 +452,8 @@ pub async fn standing(pool: &PgPool, id: PageId) -> erris::Result<Standing> {
 /// Every page the trash holds — the marked pages, whatever stands over them — newest first.
 pub async fn trashed(pool: &PgPool) -> erris::Result<Vec<TrashedPage>> {
     let rows = sqlx::query(
-        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.created_by, c.name AS created_by_name,
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+                c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
                 coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name,
@@ -411,7 +490,8 @@ where
     E: sqlx::Executor<'e, Database = Postgres>,
 {
     let row = sqlx::query(
-        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.created_by, c.name AS created_by_name,
+        "SELECT p.id, p.parent_id, p.position, p.title, p.icon, p.template, p.database, p.created_by,
+                c.name AS created_by_name,
                 (floor(extract(epoch FROM p.created_at) * 1000))::bigint AS created_at_ms,
                 (floor(extract(epoch FROM coalesce(sp.edited_at, p.created_at)) * 1000))::bigint AS edited_at_ms,
                 coalesce(sp.edited_by, p.created_by) AS edited_by, e.name AS edited_by_name
@@ -600,6 +680,7 @@ fn page_of(row: &PgRow) -> Page {
         title: row.get("title"),
         icon: row.get("icon"),
         template: row.get("template"),
+        database: row.get("database"),
         created_by: UserId(row.get("created_by")),
         created_by_name: row.get("created_by_name"),
         created_at_ms: row.get("created_at_ms"),

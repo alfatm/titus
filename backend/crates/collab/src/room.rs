@@ -126,6 +126,10 @@ pub enum Event {
     /// The member's Inbox changed (D-036); carries nothing. Only the sessions of the members concerned are told,
     /// on whatever page they are; the client asks the API for it.
     Inbox,
+    /// Rows of the database this page is came, went, moved, or had their title, icon or values changed (D-052): every
+    /// session on the database's page is told, the writer's own too. It names the rows; none names them all. The
+    /// client asks the API for them.
+    Rows(Arc<[PageId]>),
 }
 
 impl Event {
@@ -134,6 +138,7 @@ impl Event {
         match self {
             Event::Edit(update) => update.len(),
             Event::Presence { payload, .. } => payload.len(),
+            Event::Rows(rows) => rows.len().saturating_mul(16),
             Event::Left { .. } | Event::Comments | Event::Inbox => 0,
         }
     }
@@ -476,6 +481,13 @@ impl<J: Journal> Rooms<J> {
         for room in rooms {
             room.tell_members(members, &|| Event::Inbox);
         }
+    }
+
+    /// Tells every session on the database's page `database` that its rows `rows` changed (D-052), or, past
+    /// 500 of them, that any may have. Only an open room is told: none is opened or loaded for it, since
+    /// whoever opens the database later reads its rows then. Never waits and never fails, as `comments_changed`.
+    pub fn rows_changed(&self, database: PageId, rows: &[PageId]) {
+        tell_rows(&self.registry, database, rows);
     }
 
     /// The limits these rooms were built with.
@@ -1116,13 +1128,14 @@ impl<J: Journal> Room<J> {
     ) -> Result<(), Refusal> {
         // Apply first: an update the document cannot take cleanly was never stored, so the room answers
         // `Malformed` and closes its (clean) document away with a reload that cannot lose anything. The
-        // document's title and icon are read on both sides of the apply, under the same document lock: when
-        // this edit changed one, its copy for the tree rides to the journal with the edit (D-014, D-021).
-        let (applied, title, icon) = {
+        // document's title, icon and values are read on both sides of the apply, under the same document lock: when
+        // this edit changed one, its copy rides to the journal with the edit (D-014, D-021, D-052).
+        let (applied, title, icon, values) = {
             let doc = self.doc.lock();
             let mut txn = doc.transact_mut();
             let title_before = document_title(&txn);
             let icon_before = document_icon(&txn);
+            let values_before = crate::values::values_copy(&txn);
             let decoded = Update::decode_v1(&update);
             let applied = match decoded {
                 Err(_) => Apply::Rejected,
@@ -1149,7 +1162,10 @@ impl<J: Journal> Room<J> {
             let icon_changed = applied == Apply::Applied && icon_before != icon_after;
             let icon: Option<Option<String>> =
                 icon_changed.then(|| icon_after.as_deref().and_then(model::icon::icon_copy));
-            (applied, title, icon)
+            let values_after = crate::values::values_copy(&txn);
+            let values_changed = applied == Apply::Applied && values_before != values_after;
+            let values: Option<Option<serde_json::Value>> = values_changed.then_some(values_after);
+            (applied, title, icon, values)
         };
         if applied != Apply::Applied {
             self.close("an update this room could not apply cleanly to its document arrived");
@@ -1160,6 +1176,7 @@ impl<J: Journal> Room<J> {
         let meta = EditMeta {
             title: title.as_deref(),
             icon: icon.as_ref().map(|icon| icon.as_deref()),
+            values: values.as_ref().map(|values| values.as_ref()),
             restored_from: filed.restored_from,
             forwards: filed.forwards,
             comment: filed.comment,
@@ -1183,7 +1200,34 @@ impl<J: Journal> Room<J> {
         // Under the edit lock still: deliveries of stored edits happen in append order.
         self.fan_out(conn, &move || Event::Edit(Arc::clone(&stored)));
         unfinished.armed = false;
+        let shown = title.is_some() || icon.is_some() || values.is_some();
+        if shown {
+            self.tell_database();
+        }
         Ok(())
+    }
+
+    /// Tells those who have this page's database open that the row changed (D-052), when the page is a row: the
+    /// journal is asked which database that is in a task of its own, so the edit's answer never waits on it and never
+    /// fails with it. A failure to ask is logged and tells nobody.
+    fn tell_database(&self) {
+        let page = self.page;
+        let journal = Arc::clone(&self.journal);
+        let registry = Arc::clone(&self.registry);
+        tokio::spawn(async move {
+            let asked = journal.database_of(page).await;
+            match asked {
+                TrackedResult::Ok(Some(database)) => tell_rows(&registry, database, &[page]),
+                TrackedResult::Ok(None) => {}
+                TrackedResult::Err(report) => {
+                    tracing::warn!(
+                        page = %page,
+                        error = %report,
+                        "the database of an edited page could not be read; nobody was told of its row"
+                    );
+                }
+            }
+        });
     }
 
     /// Stores `payload` as this session's last presence and tells the others.
@@ -1473,6 +1517,24 @@ fn tell_comments<J: Journal>(registry: &Mutex<HashMap<PageId, Arc<Room<J>>>>, pa
     if let Some(room) = room {
         room.tell_all(&|| Event::Comments);
     }
+}
+
+/// The most rows one [`Event::Rows`] names: past them it names none, and the client reads them all.
+const ROWS_TOLD_MAX: usize = 500;
+
+/// Tells every session on the database's page that its rows changed, when a room holds the page; see
+/// [`Rooms::rows_changed`]. Takes the registry lock alone and lets it go before the room's state lock: the module's
+/// lock order.
+fn tell_rows<J: Journal>(registry: &Mutex<HashMap<PageId, Arc<Room<J>>>>, database: PageId, rows: &[PageId]) {
+    let room = {
+        let registry = registry.lock();
+        registry.get(&database).map(Arc::clone)
+    };
+    let Some(room) = room else {
+        return;
+    };
+    let named: Arc<[PageId]> = if rows.len() > ROWS_TOLD_MAX { Arc::from([]) } else { Arc::from(rows) };
+    room.tell_all(&|| Event::Rows(Arc::clone(&named)));
 }
 
 /// What an edit is filed as, beside its bytes and the copies the room reads from it: nothing for a client's own.

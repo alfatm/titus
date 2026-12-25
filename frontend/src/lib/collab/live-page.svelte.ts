@@ -28,23 +28,27 @@ export function collabUrl(id: string, loc: { protocol: string; host: string } = 
 }
 
 /**
- * The provider's `check()` for one page, from one plain `tree()` call — never through the query
- * cache: a cached query failing `unauthorized` makes the session gate take the page, and the tab's
- * unsaved edits, down. The page in the tree (live, reachable) retries; absent from it — unknown,
- * malformed, trashed or hidden under a trashed page — is `'gone'`; a session the server refuses is
- * `'signed-out'`; anything else the call throws (a dropped network included) is `'retry'`.
+ * The provider's `check()` for one page, from one plain `places()` call for it — never through the
+ * query cache: a cached query failing `unauthorized` makes the session gate take the page, and the
+ * tab's unsaved edits, down. A page that stands retries, wherever it stands — in the tree, a template,
+ * a row of a database; one not answered (unknown, malformed) or not standing (trashed, or hidden under a
+ * trashed page) is `'gone'`; a session the server refuses is `'signed-out'`; anything else the call
+ * throws (a dropped network included) is `'retry'`.
  */
-export async function pageCheck(id: string, tree?: () => Promise<{ id: string }[]>): Promise<CheckAnswer> {
-	const read = tree ?? (() => api.pagesservice.tree.call());
-	let pages: { id: string }[];
+export async function pageCheck(
+	id: string,
+	places?: (ids: string[]) => Promise<{ page: { id: string }; standing: boolean }[]>
+): Promise<CheckAnswer> {
+	const read = places ?? ((ids: string[]) => api.pagesservice.places.call({ ids }));
+	let placed: { page: { id: string }; standing: boolean }[];
 	try {
-		pages = await read();
+		placed = await read([id]);
 	} catch (error) {
 		const refused = error instanceof RpcError && error.is('unauthorized');
 		return refused ? 'signed-out' : 'retry';
 	}
-	const held = pages.some((page) => page.id === id);
-	return held ? 'retry' : 'gone';
+	const stands = placed.some((place) => place.page.id === id && place.standing);
+	return stands ? 'retry' : 'gone';
 }
 
 /**
@@ -92,6 +96,9 @@ export class LivePage {
 	commentsAsk = $state(0);
 	/** Grows each time the room says this member's Inbox changed (D-036), on whatever page it was told. 0 before. */
 	inboxAsk = $state(0);
+	/** Told when rows of the database this page is may have changed (D-052): their ids, or null for all of them, as on
+	 * every join. Set by whoever shows the rows; nothing else of the page waits on it. */
+	onRows: ((ids: string[] | null) => void) | null = null;
 
 	private readonly deps: LivePageDeps;
 	private readonly titleText: Y.Text;
@@ -191,6 +198,9 @@ export class LivePage {
 			},
 			onInbox: () => {
 				this.inboxAsk += 1;
+			},
+			onRows: (ids) => {
+				if (this.onRows !== null) this.onRows(ids);
 			}
 		});
 		provider.start();

@@ -193,6 +193,7 @@ pub async fn run<J: Journal>(
         let meta = EditMeta {
             title: Some(&copy),
             icon: Some(copy_of_icon.as_deref()),
+            values: None,
             restored_from: None,
             forwards: &[],
             comment: None,
@@ -230,6 +231,7 @@ pub async fn run<J: Journal>(
             let meta = EditMeta {
                 title: Some(&copy),
                 icon: Some(copy_of_icon.as_deref()),
+                values: None,
                 restored_from: None,
                 forwards: &[],
                 comment: None,

@@ -6,7 +6,8 @@ use crate::wire::{ClientFrame, ServerFrame, WireError};
 use crate::{ConnId, Event};
 use erris::be;
 use erris::prelude::*;
-use model::id::UserId;
+use model::id::{PageId, UserId};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 /// Bytes that stand in for a Yjs update: the wire reads none of them.
@@ -367,5 +368,40 @@ fn a_room_event_becomes_its_frame_whole() -> erris::Result<()> {
 
     let frame = ServerFrame::of_event(&Event::Inbox);
     be::sure!(matches!(frame, ServerFrame::Inbox), "a change of the Inbox rides as Inbox")?;
+    Ok(())
+}
+
+/// A `Rows` carries whole ids, 16 bytes each in RFC 9562 order, to the end: it round-trips, a body that leaves part of
+/// an id is `Truncated`, an empty one names no row, and the room's event rides as it. The bytes are the ones the
+/// browser's `wire.test.ts` pins. Mutation: the ids written in another byte order, the second one dropped, a part of an
+/// id accepted or cut away, an empty body refused, the event carried as another frame.
+#[test]
+fn a_rows_frame_carries_whole_ids() -> erris::Result<()> {
+    let first = PageId(uuid::Uuid::from_bytes(std::array::from_fn(|at| u8::try_from(at).unwrap_or(0))));
+    let second = PageId::generate();
+    let rows = [first, second];
+    let bytes = ServerFrame::Rows(Cow::Borrowed(&rows)).encode();
+    let mut want = vec![0x07u8];
+    want.extend(0u8..16);
+    want.extend_from_slice(second.0.as_bytes());
+    be::eq!(&bytes, &want, "Rows is its tag, then each id's 16 bytes")?;
+    let decoded = be::ok!(ServerFrame::decode(&bytes), "Rows decodes")?;
+    be::sure!(matches!(&decoded, ServerFrame::Rows(ids) if ids.as_ref() == rows), "and answers the same ids")?;
+
+    for prefix in prefixes(&bytes) {
+        let len = prefix.len();
+        if len <= 1 {
+            continue;
+        }
+        let whole = len.saturating_sub(1) % 16 == 0;
+        let answer = ServerFrame::decode(prefix);
+        be::eq!(answer.is_ok(), whole, "a {len}-byte Rows decodes only with whole ids")?;
+    }
+    let none = be::ok!(ServerFrame::decode(&[0x07]), "a Rows naming no row decodes")?;
+    be::sure!(matches!(&none, ServerFrame::Rows(ids) if ids.is_empty()), "and names none")?;
+
+    let event = Event::Rows(Arc::from(rows.as_slice()));
+    let frame = ServerFrame::of_event(&event);
+    be::sure!(matches!(&frame, ServerFrame::Rows(ids) if ids.as_ref() == rows), "the room's word rides as Rows")?;
     Ok(())
 }

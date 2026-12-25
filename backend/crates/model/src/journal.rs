@@ -11,6 +11,9 @@ pub struct EditMeta<'a> {
     /// The page's new icon copy, when this edit changed the document's icon (D-021): `Some(None)` clears the
     /// tree's icon, `None` leaves it.
     pub icon: Option<Option<&'a str>>,
+    /// The page's new copy of its values (D-052, [`crate::values::copy`]), when this edit changed it: `Some(None)`
+    /// removes the copy, the document holding no value it can carry; `None` leaves it.
+    pub values: Option<Option<&'a serde_json::Value>>,
     /// The edit whose page this edit restores, when the page's room made this edit as a restore (D-020); `None`
     /// for every edit a client sent. It must name an earlier edit: the journal refuses any other number.
     pub restored_from: Option<i64>,
@@ -94,4 +97,12 @@ pub trait Journal: Send + Sync + 'static {
         update: &[u8],
         meta: EditMeta<'_>,
     ) -> impl Future<Output = erris::Result<()>> + Send;
+
+    /// The database `page` is a row of (D-052): its parent, when that parent is a database; `None` for any other page,
+    /// and from a journal that keeps no tree. A room asks it only after an edit that changed a row's title, icon or
+    /// values, to tell those who have the database open.
+    fn database_of(&self, page: PageId) -> impl Future<Output = erris::Result<Option<PageId>>> + Send {
+        let _ = page;
+        std::future::ready(erris::Result::Ok(None))
+    }
 }

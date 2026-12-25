@@ -297,6 +297,12 @@ export const PageHeaderSetInputSchema = z.object({
   icon: z.string().nullish(),
 })
 
+/** The pages to place. */
+export const PagePlacesInputSchema = z.object({
+  /** At most 100, in the order to answer them. */
+  ids: z.array(UUIDSchema),
+})
+
 /** How to bring one page out of the trash. */
 export const PageRestoreInputSchema = z.object({
   /** The page's id. */
@@ -485,6 +491,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/content/create': PageTemplateFillInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
+  '/v1/api/pages/places': PagePlacesInputSchema,
   '/v1/api/pages/blocks': BlockRefsInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,
   '/v1/api/pages/search': PageSearchInputSchema,

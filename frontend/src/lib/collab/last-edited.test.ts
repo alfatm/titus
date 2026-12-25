@@ -10,6 +10,7 @@ function row(id: string, editor: string, at: string): Page {
 		id,
 		position: 'a0',
 		template: false,
+		database: false,
 		title: id,
 		created_by: { id: 'u-ann', name: 'Ann' },
 		created_at: '2026-01-01T00:00:00.000Z',

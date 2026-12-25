@@ -8,6 +8,7 @@ version.workspace = true
 erris = { workspace = true }
 model = { workspace = true }
 parking_lot = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 # `rt`: an edit runs in a task of its own, so the edit's answer survives dropping the caller's future (R1).
 tokio = { workspace = true, features = ["rt", "sync"] }

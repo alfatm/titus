@@ -36,6 +36,7 @@ function harness(
 		onLeft?: (conn: bigint) => void;
 		onComments?: () => void;
 		onInbox?: () => void;
+		onRows?: (ids: string[] | null) => void;
 	} = {}
 ): Harness {
 	const room = new Y.Doc();
@@ -61,7 +62,8 @@ function harness(
 		onPresence: options.onPresence,
 		onLeft: options.onLeft,
 		onComments: options.onComments,
-		onInbox: options.onInbox
+		onInbox: options.onInbox,
+		onRows: options.onRows
 	});
 	const h: Harness = {
 		room,
@@ -693,5 +695,32 @@ describe('the provider', () => {
 		second.serverOpen();
 		h.handshake(second);
 		expect(asked).toBe(3);
+	});
+
+	it('a Rows frame hands on its ids, or all of them when it names none, and moves nothing', async () => {
+		// Mutations: the frame read as a `Stored` (an edit in flight would count as saved); its ids dropped; an empty
+		// frame handed on as no row; a rejoin not asked after (a change missed while offline stays unseen).
+		const told: (string[] | null)[] = [];
+		const h = harness({ roomText: 'x', onRows: (ids) => told.push(ids) });
+		const socket = live(h);
+		expect(told).toEqual([null]); // the first `Synced`: this connection may have missed one
+
+		type(h, 'y');
+		const sent = socket.sent.length;
+		const id = Uint8Array.from({ length: 16 }, (_, i) => 0xf0 + i);
+		socket.serverSend(Uint8Array.from([0x07, ...id]));
+		expect(told).toEqual([null, ['f0f1f2f3-f4f5-f6f7-f8f9-fafbfcfdfeff']]);
+		socket.serverSend(Uint8Array.from([0x07]));
+		expect(told.at(-1)).toBe(null);
+		expect(socket.sent.length).toBe(sent);
+		expect(socket.closeCode).toBe(null);
+		expect(h.statuses.at(-1)).toEqual({ kind: 'saving' }); // the edit is still in flight
+
+		socket.serverClose(1006);
+		await vi.advanceTimersByTimeAsync(500);
+		const second = h.last();
+		second.serverOpen();
+		h.handshake(second);
+		expect(told).toEqual([null, ['f0f1f2f3-f4f5-f6f7-f8f9-fafbfcfdfeff'], null, null]);
 	});
 });

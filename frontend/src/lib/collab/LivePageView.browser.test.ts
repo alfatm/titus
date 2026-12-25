@@ -201,6 +201,7 @@ function pageRow(title = 'Gone title', editor?: string) {
 		id: 'abc-123',
 		position: 'a0',
 		template: false,
+		database: false,
 		title,
 		created_by: { id: 'u-1', name: 'U' },
 		edited_by: editor === undefined ? { id: 'u-1', name: 'U' } : { id: `u-${editor}`, name: editor },

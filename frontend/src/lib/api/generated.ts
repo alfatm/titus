@@ -350,6 +350,8 @@ export interface Page {
   icon?: string | null
   /** The page is a template: it stands outside the tree and pages are made from it. */
   template: boolean
+  /** The page is a database: the pages right under it are its rows, which the tree leaves out. */
+  database: boolean
   /** The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything. */
   created_by: PageAuthor
   /** When the page was created, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. */
@@ -533,6 +535,22 @@ export interface PageHit {
   edited_at: string
   /** The tags the page wears, by key, as the search index last read them (D-047). */
   tags: string[]
+}
+
+/** Where one page stands. */
+export interface PagePlace {
+  /** The page, trashed or not. */
+  page: Page
+  /** Neither in the trash nor under a page there. */
+  standing: boolean
+  /** The pages above it, from the top down to its parent; none for a page at the top. */
+  above: Page[]
+}
+
+/** The pages to place. */
+export interface PagePlacesInput {
+  /** At most 100, in the order to answer them. */
+  ids: string[]
 }
 
 /** How to bring one page out of the trash. */
@@ -1693,6 +1711,9 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** One page by id. A trashed page answers too — the trash links straight to what it holds. */
     get: (input: PageGetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/get', input, options),
+    /** Where each of the pages stands, in the order asked, a page that never was left out: the page, whether it stands (neither in the trash nor under a page there), and the pages above it from the top. The way to read a page `tree` leaves out: a row of a database, a page under one, a template. At most 100 at once. */
+    places: (input: PagePlacesInput, options?: RpcCallOptions): globalThis.Promise<PagePlace[]> =>
+      client.call<PagePlace[]>('/v1/api/pages/places', input, options),
     /** Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. A block of a template, or of a page under one, stands as in any page. */
     resolveBlocks: (input: BlockRefsInput, options?: RpcCallOptions): globalThis.Promise<BlockResolved[]> =>
       client.call<BlockResolved[]>('/v1/api/pages/blocks', input, options),
@@ -1853,6 +1874,7 @@ export function createApi(client: RpcClient) {
       delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
       fillFromTemplate: (input: PageTemplateFillInput) => queryKey('pagesservice', 'fillFromTemplate', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
+      places: (input: PagePlacesInput) => queryKey('pagesservice', 'places', input),
       resolveBlocks: (input: BlockRefsInput) => queryKey('pagesservice', 'resolveBlocks', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
       search: (input: PageSearchInput) => queryKey('pagesservice', 'search', input),
@@ -2156,6 +2178,14 @@ export function createApi(client: RpcClient) {
           queryFn: ({ signal }) => ops.pagesservice.get(input, { signal }),
         }),
       },
+      places: {
+        call: ops.pagesservice.places,
+        queryKey: keys.pagesservice.places,
+        queryOptions: (input: PagePlacesInput): QueryOptionsResult<PagePlace[]> => ({
+          queryKey: keys.pagesservice.places(input),
+          queryFn: ({ signal }) => ops.pagesservice.places(input, { signal }),
+        }),
+      },
       resolveBlocks: {
         call: ops.pagesservice.resolveBlocks,
         queryKey: keys.pagesservice.resolveBlocks,
@@ -2324,6 +2354,7 @@ export const operationKeys = {
     delete: ['pagesservice', 'delete'] as const,
     fillFromTemplate: ['pagesservice', 'fillFromTemplate'] as const,
     get: ['pagesservice', 'get'] as const,
+    places: ['pagesservice', 'places'] as const,
     resolveBlocks: ['pagesservice', 'resolveBlocks'] as const,
     restore: ['pagesservice', 'restore'] as const,
     search: ['pagesservice', 'search'] as const,

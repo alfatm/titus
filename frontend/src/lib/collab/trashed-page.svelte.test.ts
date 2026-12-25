@@ -28,6 +28,7 @@ function page(title = 'Gone page'): Page {
 		id: ID,
 		position: 'a0',
 		template: false,
+		database: false,
 		title,
 		created_by: { id: 'u-1', name: 'U' },
 		edited_by: { id: 'u-1', name: 'U' },

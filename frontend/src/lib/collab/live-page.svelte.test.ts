@@ -309,20 +309,46 @@ describe('the live page', () => {
 		h.handshake(second);
 		expect(page.commentsAsk).toBe(3); // a change missed while away is read again
 	});
+
+	it('hands the rows the database room names to `onRows`: all of them after a join, the ids named after a change', () => {
+		// Mutations: `onRows` never called, called before the room has spoken, the ids of a `rows` frame dropped, or an
+		// empty frame handed on as no row instead of all of them.
+		const h = harness({ roomText: 'x' });
+		const page = h.live;
+		const told: (string[] | null)[] = [];
+		page.onRows = (ids) => told.push(ids);
+		const socket = live(h);
+		expect(told).toEqual([null]); // a join may have missed a change
+		const ids = Uint8Array.from({ length: 16 }, (_, i) => i);
+		socket.serverSend(Uint8Array.from([0x07, ...ids]));
+		expect(told).toEqual([null, ['00010203-0405-0607-0809-0a0b0c0d0e0f']]);
+		socket.serverSend(Uint8Array.from([0x07]));
+		expect(told).toEqual([null, ['00010203-0405-0607-0809-0a0b0c0d0e0f'], null]);
+		page.destroy();
+	});
 });
 
 describe('the plain answers', () => {
-	it('pageCheck reads one plain tree call: in the tree retries, absent is gone, a refusal names itself', async () => {
+	it('pageCheck reads one plain places call: a standing page retries wherever it stands, the rest is gone', async () => {
 		// Mutations: an absent page answered `'retry'` (the tab hammers a room that can never open), a
-		// page in the tree answered `'gone'` (a live page is buried), `unauthorized` answered `'retry'`
-		// (it retries a dead session forever), any other failure answered `'signed-out'` or `'gone'`
-		// (a network blip ends the page, taking the unsaved edits with it).
-		const tree =
-			(ids: string[]) =>
-			async () =>
-				ids.map((id) => ({ id }));
-		expect(await pageCheck('a', tree(['a', 'b']))).toBe('retry');
-		expect(await pageCheck('c', tree(['a', 'b']))).toBe('gone');
+		// standing page answered `'gone'` (a live page is buried; a template's page, which the tree leaves out,
+		// was buried so after a dropped connection), a page in the trash answered `'retry'`, the answer of
+		// another id read as this one's, the call asking for anything but this page, `unauthorized`
+		// answered `'retry'` (it retries a dead session forever), any other failure answered `'signed-out'`
+		// or `'gone'` (a network blip ends the page, taking the unsaved edits with it).
+		const asked: string[][] = [];
+		const places =
+			(found: { id: string; standing: boolean }[]) =>
+			async (ids: string[]) => {
+				asked.push(ids);
+				return found.map(({ id, standing }) => ({ page: { id }, standing }));
+			};
+		// A template's page: no tree holds it, `places` finds it standing.
+		expect(await pageCheck('tpl', places([{ id: 'tpl', standing: true }]))).toBe('retry');
+		expect(asked).toEqual([['tpl']]);
+		expect(await pageCheck('a', places([{ id: 'a', standing: false }]))).toBe('gone');
+		expect(await pageCheck('c', places([]))).toBe('gone');
+		expect(await pageCheck('c', places([{ id: 'a', standing: true }]))).toBe('gone');
 		const signedOut = new RpcError(401, [{ code: 'unauthorized' }]);
 		expect(await pageCheck('a', async () => { throw signedOut; })).toBe('signed-out');
 		const broken = new RpcError(500, [{ code: 'internal_error' }]);

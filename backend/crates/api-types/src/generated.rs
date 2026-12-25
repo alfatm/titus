@@ -531,6 +531,8 @@ pub struct Page {
     pub icon: Option<String>,
     /// The page is a template: it stands outside the tree and pages are made from it.
     pub template: bool,
+    /// The page is a database: the pages right under it are its rows, which the tree leaves out.
+    pub database: bool,
     /// The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything.
     pub created_by: PageAuthor,
     /// When the page was created, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`.
@@ -776,6 +778,24 @@ pub struct PageHit {
     pub edited_at: String,
     /// The tags the page wears, by key, as the search index last read them (D-047).
     pub tags: Vec<String>,
+}
+
+/// Where one page stands.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PagePlace {
+    /// The page, trashed or not.
+    pub page: Page,
+    /// Neither in the trash nor under a page there.
+    pub standing: bool,
+    /// The pages above it, from the top down to its parent; none for a page at the top.
+    pub above: Vec<Page>,
+}
+
+/// The pages to place.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PagePlacesInput {
+    /// At most 100, in the order to answer them.
+    pub ids: Vec<uuid::Uuid>,
 }
 
 /// How to bring one page out of the trash.
@@ -1439,6 +1459,14 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `PagesService.places` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServicePlacesCodes := {
+        #[code("limit_out_of_range")] LimitOutOfRange,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `PagesService.resolveBlocks` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -1815,6 +1843,13 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/page/version/restore",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_places",
+            method: "POST",
+            path: "/v1/api/pages/places",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {

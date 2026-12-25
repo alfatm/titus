@@ -14,6 +14,7 @@ function page(id: string, parent: string | null, title: string, icon: string | n
 		parent_id: parent,
 		position: `pos-${id}`,
 		template: false,
+		database: false,
 		title,
 		icon,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

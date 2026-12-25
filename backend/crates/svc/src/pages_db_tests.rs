@@ -1535,3 +1535,69 @@ async fn blocks_create_files_where_each_moved_block_came_from() -> erris::Result
     be::len!(filed, 1, "and filed nothing")?;
     Ok(())
 }
+
+/// A database on the wire (D-052): the tree marks it and leaves its rows out, while search finds a row like any page;
+/// `places` answers where the row stands, the database above it, and refuses more than 100 ids by name.
+///
+/// Mutation this catches: `database` missing or misnamed on the wire, or told from another column; the search taught to
+/// stop at a database as the tree does (a row found nowhere); `places`' fields misnamed, its pages not run through
+/// `to_wire`; 101 ids answered `internal_error` instead of `limit_out_of_range`.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_database_and_the_places_of_its_rows_walk_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let user = be::ok!(member(pool, "pages-places").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, user, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let sign_in = Some(token.as_str());
+
+    let (base_text, base) = made_page(&state, sign_in).await?;
+    sqlx::query("UPDATE pages SET database = true WHERE id = $1").bind(base).execute(pool).await?;
+    let (_, made) = be::ok!(
+        call(&state, "/v1/api/pages/page/create", sign_in, json!({"parent_id": base_text})).await,
+        "a row under it"
+    )?;
+    let row = be::ok!(data_of(&made), "its data")?;
+    let row_text = be::ok!(id_of(&row), "its id")?;
+    let row_id = be::ok!(uuid::Uuid::parse_str(&row_text), "and the id is a uuid")?;
+
+    let (_, tree) = be::ok!(call(&state, "/v1/api/pages/tree", sign_in, json!({})).await, "the tree answers")?;
+    let tree = be::ok!(data_of(&tree), "its data")?;
+    let listed: Vec<(String, Option<Value>)> = be::some!(tree.as_array(), "the tree is a list")?
+        .iter()
+        .map(|page| (text(page, "id"), page.get("database").cloned()))
+        .collect();
+    be::eq!(listed, vec![(base_text.clone(), Some(json!(true)))], "the database stands marked, its row left out")?;
+
+    plant_block(pool, row_id, "b-1", "a needle in a row").await?;
+    let (_, found) =
+        be::ok!(call(&state, "/v1/api/pages/search", sign_in, json!({"query": "needle"})).await, "the search answers")?;
+    let found = be::ok!(data_of(&found), "its data")?;
+    let hit = be::some!(
+        found.get("pages").and_then(Value::as_array).and_then(|pages| pages.first()).and_then(|hit| hit.get("page")),
+        "the row is found: {found}"
+    )?;
+    be::eq!(text(hit, "id"), row_text.clone(), "search finds the row the tree leaves out")?;
+    be::eq!(hit.get("database"), Some(&json!(false)), "and says it is no database")?;
+
+    let (status, placed) =
+        be::ok!(call(&state, "/v1/api/pages/places", sign_in, json!({"ids": [row_text]})).await, "the places answer")?;
+    be::eq!(status, StatusCode::OK, "a read of places answers 200")?;
+    let placed = be::ok!(data_of(&placed), "its data")?;
+    let place = be::some!(placed.as_array().and_then(|places| places.first()), "one place: {placed}")?;
+    let page = be::some!(place.get("page"), "the place carries its page")?;
+    be::eq!(text(page, "id"), row_text.clone(), "the row asked")?;
+    be::eq!(place.get("standing"), Some(&json!(true)), "standing")?;
+    let above: Vec<String> = be::some!(place.get("above").and_then(Value::as_array), "and what stands above it")?
+        .iter()
+        .map(|page| text(page, "id"))
+        .collect();
+    be::eq!(above, vec![base_text], "its database")?;
+
+    let many: Vec<Value> = (0..101).map(|_| json!(row_text)).collect();
+    let (_, envelope) =
+        be::ok!(call(&state, "/v1/api/pages/places", sign_in, json!({"ids": many})).await, "the long read answers")?;
+    be::eq!(code_of(&envelope)?.as_str(), "limit_out_of_range", "101 ids are refused by name")?;
+    Ok(())
+}

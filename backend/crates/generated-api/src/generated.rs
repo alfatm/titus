@@ -442,6 +442,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// One page by id. A trashed page answers too — the trash links straight to what it holds.
     async fn get(&self, ctx: &Self::Ctx, input: PageGetInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceGetCodes>>;
 
+    /// Where each of the pages stands, in the order asked, a page that never was left out: the page, whether it stands (neither in the trash nor under a page there), and the pages above it from the top. The way to read a page `tree` leaves out: a row of a database, a page under one, a template. At most 100 at once.
+    async fn places(&self, ctx: &Self::Ctx, input: PagePlacesInput) -> Result<::treat::ApiResponse<Vec<PagePlace>>, ::treat::ApiError<PagesServicePlacesCodes>>;
+
     /// Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. A block of a template, or of a page under one, stands as in any page.
     async fn resolve_blocks(&self, ctx: &Self::Ctx, input: BlockRefsInput) -> Result<::treat::ApiResponse<Vec<BlockResolved>>, ::treat::ApiError<PagesServiceResolveBlocksCodes>>;
 
@@ -483,6 +486,7 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
         .route("/v1/api/pages/page/content/create", ::axum::routing::post(pages_service_fill_from_template::<S>))
         .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
+        .route("/v1/api/pages/places", ::axum::routing::post(pages_service_places::<S>))
         .route("/v1/api/pages/blocks", ::axum::routing::post(pages_service_resolve_blocks::<S>))
         .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
         .route("/v1/api/pages/search", ::axum::routing::post(pages_service_search::<S>))
@@ -552,6 +556,12 @@ async fn pages_service_fill_from_template<S: PagesServiceService>(::axum::extrac
 async fn pages_service_get<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.get(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_places<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.places(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 
