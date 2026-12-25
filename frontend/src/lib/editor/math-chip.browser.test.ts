@@ -281,6 +281,17 @@ describe('the editor of an equation', () => {
 		peer.destroy();
 	});
 
+	it('saves what was typed when a lock arrives meanwhile', async () => {
+		// Mutation caught: the editor going with the lock and the typed TeX with it (`settle` not called).
+		const user = userEvent.setup();
+		const h = await page(`a ${eq('x')}`);
+		await user.click(chips(h.txt(h.a))[0] as HTMLElement);
+		await expect.poll(popover).not.toBe(null);
+		await user.fill(field(), 'x + y');
+		h.model.setLocked(true);
+		expect(h.model.block(h.a)?.html).toBe(`a ${eq('x + y')}`);
+	});
+
 	it('stays open, saying so, when the block it stood in is gone', async () => {
 		// Mutation caught: the typed TeX vanishing with the block; Enter closing over nothing.
 		const user = userEvent.setup();
@@ -404,6 +415,31 @@ describe('an equation on the clipboard', () => {
 		setCaret(el, 0);
 		clip('paste', el, dt);
 		await expect.poll(() => h.model.block(h.a)?.html).toBe(`a ${eq('x^2')} ba ${eq('x^2')} b`);
+	});
+
+	it('a copy from a locked page gives the equation too', async () => {
+		// Mutation caught: a page that cannot change left to the browser's copy, which writes the drawing's look.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const [a] = model.insert({}, [{ type: 'p', html: `a ${eq('x^2')}`, indent: 0 }]);
+		const { mount, unmount } = await import('svelte');
+		const { default: PageEditor } = await import('./PageEditor.svelte');
+		const { PageUndo } = await import('./model/undo');
+		const undo = new PageUndo(model);
+		const box = document.createElement('div');
+		document.body.append(box);
+		const app = mount(PageEditor, { target: box, props: { model, undo, pageId: 'p', locked: true } });
+		await tick();
+		const el = box.querySelector<HTMLElement>(`.blk[data-id="${a}"] .txt`) as HTMLElement;
+		selectNodes(el, 0, el.childNodes.length);
+		const dt = clip('copy', el);
+		expect(dt.getData('text/html')).toContain(eq('x^2'));
+		expect(dt.getData('text/plain')).toBe('a x^2');
+		expect(clip('cut', el).getData('text/html')).toBe('');
+		void unmount(app);
+		undo.destroy();
+		doc.destroy();
+		box.remove();
 	});
 
 	it('a cut takes the equation whole, as one undo step', async () => {

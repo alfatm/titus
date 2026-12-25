@@ -203,6 +203,9 @@
 		return view.open === true;
 	}
 
+	/** The editor of an equation, on a page that can change. */
+	let texPopover = $state<{ settle: () => void }>();
+
 	// The page's look (D-039), from this editor's own model: a version or the trash's page draws its own.
 	// svelte-ignore state_referenced_locally
 	let look = $state.raw(model.look());
@@ -211,7 +214,11 @@
 		look = model.look();
 		// A lock that arrives while someone types: the focus leaves the page now, before the editor is replaced, so the
 		// editable (a running composition included) hands over what it holds.
-		if (look.locked === true && !still) leaveEditable();
+		// An open equation is saved as a press outside it saves it.
+		if (look.locked === true && !still) {
+			texPopover?.settle();
+			leaveEditable();
+		}
 	});
 	onDestroy(stopLook);
 
@@ -1158,7 +1165,7 @@
 		cardLink = null;
 		// A plain click on an equation in a text that can change opens its editor (D-040), a link around it or not.
 		const plainClick = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-		const chip = !readonly && plainClick ? target.closest<HTMLElement>('span[data-tex]') : null;
+		const chip = !still && plainClick ? target.closest<HTMLElement>('span[data-tex]') : null;
 		const chipText = chip?.closest<HTMLElement>('.txt[data-edit]') ?? null;
 		if (chip !== null && chipText !== null && chipText.isContentEditable && root !== null && root.contains(chipText)) {
 			const ctx = editableCtx({ model, undo, nav }, chipText);
@@ -1229,14 +1236,14 @@
 
 	/** A copy or a cut from any editable of the page: the lit words lose their yellow until the browser has written
 	 * the copied text's computed styles into its HTML, which it does after the event. Else the yellow would land in
-	 * another app, or come back on a paste as a colour. A copy or a cut of commented words, inside one editable of a page
-	 * that can change or across several, not answered already (the selection's sink answers its own), is written here
-	 * instead (`writeMarked`). Whoever wrote a cut, the threads of the marks it put on the clipboard are noted
+	 * another app, or come back on a paste as a colour. A copy or a cut of commented words or of an equation, inside one
+	 * text or across several, not answered already (the selection's sink answers its own), is written here instead
+	 * (`writeMarked`); a page that cannot change answers a copy so too, and no cut. Whoever wrote a cut, the threads of the marks it put on the clipboard are noted
 	 * (`rememberCut`): a paste may keep them before the page's comments are read. */
 	function onPageCopy(event: ClipboardEvent): void {
 		const page = root;
 		if (page === null) return;
-		const written = !still && !event.defaultPrevented && writeMarked(event);
+		const written = (!still || event.type === 'copy') && !event.defaultPrevented && writeMarked(event);
 		if (event.type === 'cut' && !still) {
 			const dt = event.clipboardData;
 			rememberCut(pageId, dt === null ? [] : clipMarks(dt));
@@ -1276,7 +1283,7 @@
 		};
 		const el = markedEditable(range);
 		if (el !== null) {
-			if (!root.contains(el) || !el.isContentEditable) return false;
+			if (!root.contains(el) || (event.type === 'cut' && !el.isContentEditable)) return false;
 			const html = rangeHtml(el, range);
 			take();
 			// an equation's TeX is its text, which the selection's own text (what the screen shows) leaves out
@@ -1372,8 +1379,8 @@
 	{/if}
 </div>
 <!-- Outside the page: a field inside it would send its `beforeinput` to the page's own. -->
-{#if !readonly}
-	<TexPopover />
+{#if !still}
+	<TexPopover bind:this={texPopover} />
 {/if}
 {#if comments !== undefined}
 	<CommentPopover

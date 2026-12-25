@@ -12,6 +12,7 @@ import type { NewBlock, TableData } from './model/schema';
 import { tableFits } from './model/table';
 import { CODE_LANGS } from './code-lang';
 import { texSpanHtml } from './math-chip';
+import { MATH_RUN } from './model/markdown';
 
 /** What a line's start turns into: the block and the rest of the line, inline-marked. */
 interface LineBlock {
@@ -96,10 +97,6 @@ function mdInline(s: string): string {
 		.replace(/~~([^~]+)~~/g, '<s>$1</s>');
 	return out.replace(/\u0001(\d+)\u0001/g, (m0, n: string) => keep[Number(n)] ?? m0);
 }
-
-/** What a reader takes for a formula, by pandoc's rule (`model/markdown.ts` writes by the same): `\\` and `\$` are
- * characters; `$$…$$` within a line; `$…$` with no blank just inside, not followed by a digit. */
-const MATH_RUN = /\\\\|\\\$|\$\$([^\n]+?)\$\$|\$(?![\s$])((?:\\.|[^\\$\n])*?)(?<![\s\\])\$(?!\d)/g;
 
 /** A displayed formula (offidia's block-table.js:409-416): a line that opens with `$$` and holds no other `$$` takes
  * every line down to the one ending in `$$`; a paragraph holding one equation of what stands between, its lines kept.

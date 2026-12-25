@@ -169,6 +169,12 @@
 		finish(true, false);
 	}
 
+	/** Save what is open, as a press outside does: the page is about to stop changing (a lock, D-039), and typed TeX
+	 * never vanishes. */
+	export function settle(): void {
+		finish(true, false);
+	}
+
 	// The preview: the field's TeX drawn as an equation is, through the same shadow root.
 	$effect(() => {
 		const el = previewEl;

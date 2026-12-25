@@ -32,7 +32,7 @@ const ESCAPED = '\u0003';
 
 /** What a reader of the Markdown takes for a formula (`paste-markdown.ts` reads by the same rule, pandoc's): `\\` and
  * `\$` are characters; `$$…$$` within a line; `$…$` with no blank just inside, not followed by a digit. */
-const MATH_RUN = /\\\\|\\\$|\$\$([^\n]+?)\$\$|\$(?![\s$])((?:\\.|[^\\$\n])*?)(?<![\s\\])\$(?!\d)/g;
+export const MATH_RUN = /\\\\|\\\$|\$\$([^\n]+?)\$\$|\$(?![\s$])((?:\\.|[^\\$\n])*?)(?<![\s\\])\$(?!\d)/g;
 
 /** `line` with each text `$` (`DOLLAR`) written: bare, unless a reader would pair it with another into a formula, then
  * as `\$`; looked again after each change, since an escaped `$` pairs no more. */
