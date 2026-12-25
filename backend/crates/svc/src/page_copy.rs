@@ -28,10 +28,13 @@ pub(crate) struct CopyLimits {
     pub(crate) pages: usize,
     /// The most bytes of documents one copy writes.
     pub(crate) bytes: usize,
+    /// The most rows a database the top copy lands in may hold with it (D-052).
+    pub(crate) rows: usize,
 }
 
-/// The limits D-030 names: 200 pages, 64 MiB.
-pub(crate) const COPY_LIMITS: CopyLimits = CopyLimits { pages: COPY_MAX_PAGES, bytes: COPY_MAX_BYTES };
+/// The limits D-030 names: 200 pages, 64 MiB; and a database's 10 000 rows (D-052).
+pub(crate) const COPY_LIMITS: CopyLimits =
+    CopyLimits { pages: COPY_MAX_PAGES, bytes: COPY_MAX_BYTES, rows: pages::databases::ROWS_MAX };
 
 /// How one copy is made: where its top copy stands, what it is titled, and whether it keeps the lock.
 #[derive(Debug, Clone, Copy)]
@@ -77,16 +80,26 @@ pub(crate) async fn copy_page_within<J: Journal>(
     // The rows and the first edits in one transaction: any `?` before the commit drops `tx`, which rolls back, and no
     // copy stands.
     let mut tx = pool.begin().await?;
-    pages::copy::place_copies(&mut tx, by, original, top, copy.top, &prepared.below).await?;
+    pages::copy::place_copies(&mut tx, by, original, top, copy.top, &prepared.below, limits.rows).await?;
     store_first_edits(&mut tx, by, &prepared.copies).await?;
     tx.commit().await?;
     Ok(top)
 }
 
+/// One copy of a copied set, built and not yet written.
+pub(crate) struct Made {
+    /// The copy's id.
+    pub(crate) id: PageId,
+    /// Its document.
+    pub(crate) copied: collab::Copied,
+    /// The copy of the values its document holds (D-052), read from its first edit, which files it.
+    pub(crate) values: Option<serde_json::Value>,
+}
+
 /// A copied set, built and not yet written.
 pub(crate) struct Prepared {
-    /// Every copy's id and document, the top copy first, then parents before their children.
-    pub(crate) copies: Vec<(PageId, collab::Copied)>,
+    /// Every copy, the top copy first, then parents before their children.
+    pub(crate) copies: Vec<Made>,
     /// The copies below the top one, each under its parent's copy, in the subtree's order.
     pub(crate) below: Vec<CopyBelow>,
 }
@@ -146,7 +159,7 @@ pub(crate) async fn prepare<J: Journal>(
     let blocks = Arc::new(blocks);
 
     // 5. Every copy's document built from that map, before anything is written; any failure leaves no copy.
-    let mut copies: Vec<(PageId, collab::Copied)> = Vec::with_capacity(states.len());
+    let mut copies: Vec<Made> = Vec::with_capacity(states.len());
     let mut bytes: usize = 0;
     for (id, state) in states {
         let map = Arc::clone(&remap);
@@ -154,18 +167,24 @@ pub(crate) async fn prepare<J: Journal>(
         let given = if id == original { title.map(str::to_owned) } else { None };
         let built = tokio::task::spawn_blocking(move || {
             let spec = collab::CopySpec { title: given.as_deref(), remap: &map, page: id.0, blocks: &ids, keep_lock };
-            collab::copy_update(&state, &spec)
+            let copied = collab::copy_update(&state, &spec)?;
+            // The copy of its values, read from the very bytes its first edit stores.
+            let values = match copied.update.as_deref() {
+                Some(update) => collab::values_of(update)?,
+                None => None,
+            };
+            erris::Result::Ok((copied, values))
         })
         .await
         .wrap_report(format_args!("page {id}: the copy of its document did not finish"))?;
-        let copied = built?;
+        let (copied, values) = built?;
         let size = copied.update.as_ref().map_or(0, Vec::len);
         bytes = bytes.checked_add(size).ok_or_report("the copy's documents pass the bytes a count holds")?;
         if bytes > limits.bytes {
             return Err(CopyTooLarge.into());
         }
         let copy = *remap.get(&id.0).ok_or_report(format_args!("page {id}: the subtree lists it without a copy"))?;
-        copies.push((PageId(copy), copied));
+        copies.push(Made { id: PageId(copy), copied, values });
     }
 
     // 6. The copies below the top one, each under its parent's copy, in the subtree's order.
@@ -178,34 +197,35 @@ pub(crate) async fn prepare<J: Journal>(
         let copy = *remap.get(&id.0).ok_or_report(format_args!("page {id}: the subtree lists it without a copy"))?;
         let parent = page.parent_id.and_then(|parent| remap.get(&parent.0).copied());
         let parent = parent.ok_or_report(format_args!("page {id}: the subtree lists a page before its parent"))?;
-        below.push(CopyBelow { id: PageId(copy), parent: PageId(parent), position: page.position.clone() });
+        below.push(CopyBelow {
+            id: PageId(copy),
+            parent: PageId(parent),
+            position: page.position.clone(),
+            database: page.database,
+        });
     }
 
     Ok(Prepared { copies, below })
 }
 
-/// Stores each copy's first edit, by `by`, in the caller's transaction, beside the copies' rows; a copy that holds
-/// nothing has none.
-pub(crate) async fn store_first_edits(
-    tx: &mut PgConnection,
-    by: UserId,
-    copies: &[(PageId, collab::Copied)],
-) -> erris::Result<()> {
-    for (copy, copied) in copies {
-        let Some(update) = copied.update.as_deref() else {
+/// Stores each copy's first edit, by `by`, in the caller's transaction, beside the copies' rows, with the copies of its
+/// title, icon and values; a copy that holds nothing has none.
+pub(crate) async fn store_first_edits(tx: &mut PgConnection, by: UserId, copies: &[Made]) -> erris::Result<()> {
+    for made in copies {
+        let Some(update) = made.copied.update.as_deref() else {
             continue;
         };
-        let title = model::title::title_copy(&copied.title);
-        let icon = copied.icon.as_deref().and_then(model::icon::icon_copy);
+        let title = model::title::title_copy(&made.copied.title);
+        let icon = made.copied.icon.as_deref().and_then(model::icon::icon_copy);
         let meta = EditMeta {
             title: Some(&title),
             icon: Some(icon.as_deref()),
-            values: None,
+            values: Some(made.values.as_ref()),
             restored_from: None,
             forwards: &[],
             comment: None,
         };
-        journal::append_in(tx, *copy, by, update, meta).await?;
+        journal::append_in(tx, made.id, by, update, meta).await?;
     }
     Ok(())
 }

@@ -2,18 +2,20 @@
 //! word the database's room is told when a row's title, icon or values change. Every test names the mutation it
 //! catches.
 
-use crate::room::{Event, Limits, Rooms, Session};
+use crate::room::{Event, Limits, Rooms, Session, ValuesSet};
 use crate::test_journal::TestJournal;
+use crate::values::{NewDatabase, NewOption, NewProperty, NewRowPage, NewView};
 use erris::be;
 use erris::prelude::*;
 use model::id::{PageId, UserId};
+use model::values::{VALUES_MAX, Value};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::task::yield_now;
 use tokio::time::{Duration, timeout};
 use yrs::updates::decoder::Decode;
-use yrs::{Any, Doc, Map, MapRef, Text, Transact, Update};
+use yrs::{Any, Doc, GetString, Map, MapRef, Out, ReadTxn, Text, Transact, Update};
 
 /// Long enough that only a broken promise (or a paused clock with nothing else to run) reaches it.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -232,5 +234,317 @@ async fn rows_changed_names_at_most_five_hundred_and_opens_no_room() -> erris::R
     rooms.rows_changed(closed, &five_hundred);
     be::sure!(!rooms.open_pages().contains(&closed), "no room is opened for a database nobody has open")?;
     be::eq!(journal.loads(closed), 0, "and nothing is loaded")?;
+    Ok(())
+}
+
+/// The values every kind writes, as `model::values` holds them, under ids `k0`… in order.
+fn every_kind() -> erris::Result<Vec<(String, Value)>> {
+    let member = UserId(uuid::Uuid::parse_str("0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5")?);
+    let values = vec![
+        Value::Text("a\nb\tc".to_owned()),
+        Value::Number(5.0),
+        Value::Number(-2.5),
+        Value::Check,
+        Value::Options(vec!["o1".to_owned(), "o-2".to_owned()]),
+        Value::Date { date: "2026-12-25".to_owned(), end: Some("2026-12-31T18:00".to_owned()) },
+        Value::People(vec![member]),
+    ];
+    Ok(values.into_iter().enumerate().map(|(at, value)| (format!("k{at}"), value)).collect())
+}
+
+/// The plain object the web editor writes for `value`: JavaScript's whole number an integer, any other a float.
+fn as_client_writes(value: &Value) -> Vec<(&'static str, Any)> {
+    let strings = |items: &[String]| Any::from(items.iter().map(|item| Any::from(item.as_str())).collect::<Vec<_>>());
+    match value {
+        Value::Text(text) => vec![("text", Any::from(text.as_str()))],
+        Value::Number(number) if number.fract() == 0.0 => {
+            #[expect(clippy::cast_possible_truncation, reason = "a whole number of the test's, well inside i64")]
+            let whole = *number as i64;
+            vec![("number", Any::Number(yrs::any::Number::Int(whole)))]
+        }
+        Value::Number(number) => vec![("number", Any::from(*number))],
+        Value::Check => vec![("check", Any::from(true))],
+        Value::Options(options) => vec![("options", strings(options))],
+        Value::Date { date, end } => {
+            let mut fields = vec![("date", Any::from(date.as_str()))];
+            if let Some(end) = end {
+                fields.push(("end", Any::from(end.as_str())));
+            }
+            fields
+        }
+        Value::People(people) => {
+            let ids: Vec<String> = people.iter().map(|member| member.0.to_string()).collect();
+            vec![("people", strings(&ids))]
+        }
+    }
+}
+
+/// A row made on the server holds its title, icon and values as the web editor writes them: each value reads back as
+/// exactly what was written, and a client's document holding the same values gives the same copy.
+///
+/// Mutations: a value written as a shared map instead of a plain object (the copy reads it as nothing), a whole number
+/// written as text or a member's id in another spelling (the copy differs from the client's), the title written outside
+/// the root text or the icon outside the page map, a row with nothing to write answered with an edit.
+#[test]
+fn a_row_made_on_the_server_reads_as_one_a_client_wrote() -> erris::Result<()> {
+    let values = every_kind()?;
+    let made = crate::values::row_update(&NewRowPage {
+        title: "Plan".to_owned(),
+        icon: Some("🧭".to_owned()),
+        values: values.clone(),
+    });
+    let made = be::some!(made, "a row with something in it has a first edit")?;
+    let doc = Doc::new();
+    {
+        let decoded = Update::decode_v1(&made).wrap_report("the first edit decodes")?;
+        doc.transact_mut().apply_update(decoded).wrap_report("and applies")?;
+    }
+    let title = doc.get_or_insert_text("title");
+    let page = doc.get_or_insert_map("page");
+    let root = doc.get_or_insert_map("values");
+    let txn = doc.transact();
+    be::eq!(title.get_string(&txn), "Plan", "the title stands in the root text")?;
+    let icon = page.get(&txn, "icon");
+    be::sure!(matches!(icon, Some(Out::Any(Any::String(icon))) if icon.as_ref() == "🧭"), "the icon in the page map")?;
+    for (key, value) in &values {
+        let held = root.get(&txn, key);
+        let Some(Out::Any(any)) = held else {
+            return Err(erris::report!("{key}: no plain object stands under it: {held:?}"));
+        };
+        let json = be::ok!(serde_json::to_value(&any), "{key}: the object is JSON")?;
+        be::eq!(model::values::read(key, &json), Some(value.clone()), "{key}: it reads back as written")?;
+    }
+    drop(txn);
+
+    let client = Row::new(41);
+    for (key, value) in &values {
+        // The update is the client's to send; its document already holds it.
+        let _sent = client.set(key, &as_client_writes(value));
+    }
+    let client_copy = crate::values::values_of(&client.doc.transact().encode_state_as_update_v1(&Default::default()))?;
+    let server_copy = crate::values::values_of(&made)?;
+    be::sure!(server_copy.is_some(), "the server's row has a copy")?;
+    be::eq!(server_copy, client_copy, "the same values give the same copy, whoever wrote them")?;
+    be::eq!(crate::values::row_update(&NewRowPage::default()), None, "a row with nothing to write has no edit")?;
+    Ok(())
+}
+
+/// Values set through the room: those already so are not written, nothing changed writes nothing, a clear removes the
+/// entry and the copy follows, a locked row refuses what would change it; the database hears of the row it wrote.
+///
+/// Mutations: an unchanged value written again (a needless edit in the history), the comparison made by kind instead of
+/// by the whole value (a change missed), a clear of an absent value writing an edit, the lock unread or read before the
+/// comparison (an unchanged call on a locked row refused), the copy not carried with the edit, the database not told.
+#[tokio::test(start_paused = true)]
+async fn values_set_through_the_room_write_only_what_changed() -> erris::Result<()> {
+    let (journal, rooms) = rooms();
+    let database = PageId::generate();
+    let page = PageId::generate();
+    journal.set_database(page, database);
+    let user = UserId::generate();
+    let watcher = rooms.join(database, UserId::generate()).await;
+    let mut watcher = be::ok!(watcher, "a member opens the database")?;
+    let set = |values: Vec<(&str, Option<Value>)>| {
+        let values: Vec<(String, Option<Value>)> =
+            values.into_iter().map(|(key, value)| (key.to_owned(), value)).collect();
+        rooms.set_values(page, user, values)
+    };
+
+    let first = set(vec![("p1", Some(Value::Text("a".to_owned()))), ("p2", Some(Value::Number(3.0)))]).await?;
+    be::eq!(first, ValuesSet::Written, "new values are written")?;
+    be::eq!(rows_of(next_event(&mut watcher).await)?, vec![page], "and the database hears of its row")?;
+    let again = set(vec![("p1", Some(Value::Text("a".to_owned()))), ("p3", None)]).await?;
+    be::eq!(again, ValuesSet::Unchanged, "values already so, and a clear of none, write nothing")?;
+    let changed = set(vec![("p1", Some(Value::Text("a".to_owned()))), ("p2", Some(Value::Number(4.0)))]).await?;
+    be::eq!(changed, ValuesSet::Written, "a value of the same kind but another is written")?;
+    let cleared = set(vec![("p1", None)]).await?;
+    be::eq!(cleared, ValuesSet::Written, "a clear is written")?;
+    let want = vec![
+        Some(Some(json!({ "p1": { "text": "a" }, "p2": { "number": 3.0 } }))),
+        Some(Some(json!({ "p1": { "text": "a" }, "p2": { "number": 4.0 } }))),
+        Some(Some(json!({ "p2": { "number": 4.0 } }))),
+    ];
+    be::eq!(journal.values(page), want, "three edits, each with its copy")?;
+
+    let session = rooms.join(page, UserId::generate()).await;
+    let session = be::ok!(session, "a member opens the row")?;
+    let lock = {
+        let client = Doc::with_client_id(51);
+        let state = journal.appends(page);
+        let mut txn = client.transact_mut();
+        for update in state {
+            let decoded = Update::decode_v1(&update).wrap_report("a stored update decodes")?;
+            txn.apply_update(decoded).wrap_report("and applies")?;
+        }
+        drop(txn);
+        let page_map = client.get_or_insert_map("page");
+        let mut txn = client.transact_mut();
+        page_map.insert(&mut txn, "locked", true);
+        txn.encode_update_v1()
+    };
+    let took = session.edit(lock).await;
+    be::sure!(took.is_ok(), "the member locks the row")?;
+    let locked = set(vec![("p2", Some(Value::Number(5.0)))]).await?;
+    be::eq!(locked, ValuesSet::Locked, "a locked row refuses a change")?;
+    let calm = set(vec![("p2", Some(Value::Number(4.0)))]).await?;
+    be::eq!(calm, ValuesSet::Unchanged, "and answers a call that changes nothing calmly")?;
+    be::eq!(journal.values(page).len(), 4, "neither wrote anything but the lock")?;
+    Ok(())
+}
+
+/// A row never comes past the values its copy carries: one more is refused with nothing stored, while a value in
+/// another's place, and one set as another is cleared, are written; a clear in a row already past the limit too.
+///
+/// Mutations: the values counted in the call alone (one drops out of the copy unsaid), a replaced value counted as a
+/// new one, a clear not counted, the limit off by one, a row past the limit refusing a clear.
+#[tokio::test(start_paused = true)]
+async fn a_row_is_not_set_past_the_values_its_copy_carries() -> erris::Result<()> {
+    let (journal, rooms) = rooms();
+    let page = PageId::generate();
+    let user = UserId::generate();
+    let wrote = |value: &str| Some(Value::Text(value.to_owned()));
+    let set = |values: Vec<(String, Option<Value>)>| rooms.set_values(page, user, values);
+    let id = |number: usize| format!("p{number:03}");
+    let count = || {
+        let last = journal.values(page).pop().flatten().flatten();
+        last.and_then(|copy| copy.as_object().map(serde_json::Map::len))
+    };
+
+    let full = set((0..VALUES_MAX).map(|number| (id(number), wrote("a"))).collect()).await?;
+    be::eq!(full, ValuesSet::Written, "a row holds as many as the limit")?;
+    let more = set(vec![("a-first".to_owned(), wrote("b"))]).await?;
+    be::eq!(more, ValuesSet::TooMany, "and not one more")?;
+    be::eq!(journal.values(page).len(), 1, "nothing is stored")?;
+    let other = set(vec![(id(0), wrote("b"))]).await?;
+    be::eq!(other, ValuesSet::Written, "a value takes another's place")?;
+    let swapped = set(vec![("a-first".to_owned(), wrote("b")), (id(1), None)]).await?;
+    be::eq!(swapped, ValuesSet::Written, "one is set as another is cleared")?;
+    be::eq!(count(), Some(VALUES_MAX), "and the copy carries them all")?;
+
+    // Past the limit, as only the row's own editor can bring it.
+    let session = rooms.join(page, UserId::generate()).await;
+    let session = be::ok!(session, "a member opens the row")?;
+    let client = Row::new(61);
+    for key in ["y1", "y2"] {
+        let took = session.edit(client.set(key, &[text("c")])).await;
+        be::sure!(took.is_ok(), "the member sets {key}")?;
+    }
+    let cleared = set(vec![(id(2), None)]).await?;
+    be::eq!(cleared, ValuesSet::Written, "a row past the limit takes a clear")?;
+    let still = set(vec![(id(2), wrote("d"))]).await?;
+    be::eq!(still, ValuesSet::TooMany, "and no new value while it is past it")?;
+    Ok(())
+}
+
+/// A database made on the server holds its properties and views as the web client reads them: shared maps under their
+/// ids in `props` and `views`, each with its name, its type or kind and an order key drawn in the order given, a
+/// number's format, the options as a map of maps under `options` with their colour and group, a view's group.
+///
+/// Mutations: an entry written as a plain object (the client's reader skips what is no shared map), the keys drawn out
+/// of order or all alike, the options written for a property that has none, a format or a group dropped.
+#[test]
+fn a_database_is_written_as_the_client_reads_it() -> erris::Result<()> {
+    let option = |id: &str, color: Option<&str>, group: Option<&str>| {
+        NewOption {
+            id: id.to_owned(),
+            name: format!("Option {id}"),
+            color: color.map(str::to_owned),
+            group: group.map(str::to_owned),
+        }
+    };
+    let database = NewDatabase {
+        title: "Tasks".to_owned(),
+        icon: None,
+        properties: vec![
+            NewProperty {
+                id: "status".to_owned(),
+                name: "Status".to_owned(),
+                kind: "status".to_owned(),
+                format: None,
+                options: vec![option("s1", Some("gray"), Some("todo")), option("s2", None, Some("done"))],
+            },
+            NewProperty {
+                id: "cost".to_owned(),
+                name: "Cost".to_owned(),
+                kind: "number".to_owned(),
+                format: Some("comma".to_owned()),
+                options: Vec::new(),
+            },
+            NewProperty {
+                id: "note".to_owned(),
+                name: String::new(),
+                kind: "text".to_owned(),
+                format: None,
+                options: Vec::new(),
+            },
+        ],
+        views: vec![
+            NewView { id: "v1".to_owned(), name: "Board".to_owned(), kind: "board".to_owned(), group: None },
+            NewView {
+                id: "v2".to_owned(),
+                name: String::new(),
+                kind: "table".to_owned(),
+                group: Some("status".to_owned()),
+            },
+        ],
+    };
+    let made = be::some!(crate::values::database_update(&database)?, "a database with something has a first edit")?;
+    let doc = Doc::new();
+    {
+        let decoded = Update::decode_v1(&made).wrap_report("the first edit decodes")?;
+        doc.transact_mut().apply_update(decoded).wrap_report("and applies")?;
+    }
+    let title = doc.get_or_insert_text("title");
+    let props = doc.get_or_insert_map("props");
+    let views = doc.get_or_insert_map("views");
+    let txn = doc.transact();
+    be::eq!(title.get_string(&txn), "Tasks", "the title stands in the root text")?;
+
+    let entry = |root: &MapRef, id: &str| -> erris::Result<MapRef> {
+        match root.get(&txn, id) {
+            Some(Out::YMap(map)) => Ok(map),
+            other => Err(erris::report!("{id}: no shared map stands under it: {other:?}")),
+        }
+    };
+    let text_of = |map: &MapRef, key: &str| -> Option<String> {
+        match map.get(&txn, key) {
+            Some(Out::Any(Any::String(text))) => Some(text.to_string()),
+            _ => None,
+        }
+    };
+    let mut keys: Vec<String> = Vec::new();
+    for (id, kind) in [("status", "status"), ("cost", "number"), ("note", "text")] {
+        let property = entry(&props, id)?;
+        be::eq!(text_of(&property, "type").as_deref(), Some(kind), "{id}: its type")?;
+        be::sure!(text_of(&property, "name").is_some(), "{id}: a name, even empty")?;
+        keys.push(be::some!(text_of(&property, "pos"), "{id}: an order key")?);
+    }
+    let mut sorted = keys.clone();
+    sorted.sort();
+    sorted.dedup();
+    be::eq!(sorted, keys, "the properties' keys rise in the order given")?;
+
+    let cost = entry(&props, "cost")?;
+    be::eq!(text_of(&cost, "format").as_deref(), Some("comma"), "a number keeps its format")?;
+    be::sure!(cost.get(&txn, "options").is_none(), "a property with no options has no options map")?;
+    let status = entry(&props, "status")?;
+    let options = entry(&status, "options")?;
+    let first = entry(&options, "s1")?;
+    let second = entry(&options, "s2")?;
+    be::eq!(text_of(&first, "color").as_deref(), Some("gray"), "an option's colour")?;
+    be::eq!(text_of(&second, "color"), None, "none where none is given")?;
+    be::eq!(text_of(&second, "group").as_deref(), Some("done"), "a status option's group")?;
+    let (one, two) = (be::some!(text_of(&first, "pos"), "a key")?, be::some!(text_of(&second, "pos"), "a key")?);
+    be::sure!(one < two, "the options' keys rise in the order given")?;
+
+    let board = entry(&views, "v1")?;
+    let table = entry(&views, "v2")?;
+    be::eq!(text_of(&board, "kind").as_deref(), Some("board"), "a view's kind")?;
+    be::eq!(text_of(&table, "group").as_deref(), Some("status"), "and its group")?;
+    be::eq!(text_of(&board, "group"), None, "none where none is given")?;
+    let (one, two) = (be::some!(text_of(&board, "pos"), "a key")?, be::some!(text_of(&table, "pos"), "a key")?);
+    be::sure!(one < two, "the views' keys rise in the order given")?;
+    drop(txn);
+    be::eq!(crate::values::database_update(&NewDatabase::default())?, None, "nothing to write is no edit")?;
     Ok(())
 }

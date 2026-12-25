@@ -17,10 +17,11 @@
 //! [`state_at`] replays the journal's stored updates into the read-only page a version opens. A restore
 //! ([`Rooms::restore`]) is computed and stored by the page's room like an edit. The room also writes the blocks
 //! a member moves into its page ([`Rooms::append`]), as one edit by that member, and marks the text a comment on
-//! selected text hangs on, storing its thread with that edit ([`Rooms::comment_text`], D-035), and ticks a to-do from
-//! the list of tasks ([`Rooms::set_checked`], D-046). [`copy_update`]
-//! writes the document of a page's copy (D-030), and [`filled_update`] the first edit of a page made with its content;
-//! [`Rooms::fill_template`] writes a template's copy into an empty page as one edit by the member who chose it.
+//! selected text hangs on, storing its thread with that edit ([`Rooms::comment_text`], D-035), ticks a to-do from
+//! the list of tasks ([`Rooms::set_checked`], D-046), and sets a row's values ([`Rooms::set_values`], D-052).
+//! [`copy_update`] writes the document of a page's copy (D-030), and [`filled_update`] the first edit of a page made
+//! with its content, [`row_update`] a row's and [`database_update`] a database's; [`Rooms::fill_template`] writes a
+//! template's copy into an empty page as one edit by the member who chose it.
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
@@ -86,6 +87,8 @@ pub use room::{
     Session,
     SyncReply,
     TemplateFilled,
+    ValuesSet,
 };
 pub use template::{TemplateFits, template_fits};
+pub use values::{NewDatabase, NewOption, NewProperty, NewRowPage, NewView, database_update, row_update, values_of};
 pub use wire::{ClientFrame, ServerFrame, WireError};

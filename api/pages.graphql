@@ -21,17 +21,17 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/get")
         @throws(codes: ["not_found"])
 
-    "A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator."
+    "A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator. Under a database it is a row of it, refused as `database_full` when the database already holds 10 000 rows outside the trash (D-052)."
     create(input: PageCreateInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/create")
-        @throws(codes: ["not_found", "page_trashed"])
+        @throws(codes: ["not_found", "page_trashed", "database_full"])
 
-    "Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. A template moved under a page becomes an ordinary page there; moved within the top level, it stays a template."
+    "Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. A template moved under a page becomes an ordinary page there; moved within the top level, it stays a template. A page moved under a database it is not in becomes its row, refused as `database_full` when the database already holds 10 000 rows outside the trash; one moved out of a database keeps its values (D-052)."
     setPlace(input: PageSetPlaceInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/place/set")
-        @throws(codes: ["not_found", "page_cycle", "page_trashed"])
+        @throws(codes: ["not_found", "page_cycle", "page_trashed", "database_full"])
 
     "Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes."
     delete(input: PageDeleteInput!): Page!
@@ -39,17 +39,17 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/delete")
         @throws(codes: ["not_found", "page_trashed"])
 
-    "Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. A template comes back as a template."
+    "Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. A template comes back as a template. A row comes back into its database even past its 10 000 rows: nothing that was is ever kept from coming back."
     restore(input: PageRestoreInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/restore")
         @throws(codes: ["not_found"])
 
-    "Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there, in the same edit: a link to it there follows it (D-022), and its comments, with those about its text, leave that page for this one at once, whether or not the caller then deletes the block there (D-035). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first."
+    "Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there, in the same edit: a link to it there follows it (D-022), and its comments, with those about its text, leave that page for this one at once, whether or not the caller then deletes the block there (D-035). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. A database's page shows no blocks, so writing into one is refused as `page_is_database`."
     createBlocks(input: PageBlocksCreateInput!): PageBlocksCreated!
         @mutation
         @rpc(path: "/api/pages/page/blocks/create")
-        @throws(codes: ["not_found", "page_trashed", "blocks_too_large", "block_invalid"])
+        @throws(codes: ["not_found", "page_trashed", "page_is_database", "blocks_too_large", "block_invalid"])
 
     "Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones."
     setHeader(input: PageHeaderSetInput!): Page!
@@ -57,17 +57,17 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/header/set")
         @throws(codes: ["not_found", "page_trashed", "title_too_long", "icon_invalid"])
 
-    "Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. The copy of a template is a template."
+    "Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. The copy of a template is a template, the copy of a database a database with its rows, which keep their values (D-052); a copy that would stand in a database already holding 10 000 rows outside the trash is `database_full`."
     createCopy(input: PageCopyCreateInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/copy/create")
-        @throws(codes: ["not_found", "page_trashed", "copy_too_large"])
+        @throws(codes: ["not_found", "page_trashed", "copy_too_large", "database_full"])
 
-    "A new page with its title, icon, tags and blocks, made in one step under `parent_id` after the sibling `after_id`, as `create` places it; its history starts with one edit by the caller, and the tree holds its title and icon at once. `id` is drawn by the caller, so that pages made together can link to each other before they stand, and so that a request sent again after a lost answer makes nothing: a page that already stands under that id, made by the caller, is answered as it is. An id another member's page holds is refused as `page_exists`, one of the caller's pages in the trash as `page_trashed`. The blocks are checked as `createBlocks` checks them, and a block naming `from` is refused: nothing moves into a new page. Tags are cleaned as the page's header cleans them (D-047): a name that cleans to nothing is no tag, and of two giving one tag the first stands; more than 50 tags are refused as `too_many_tags`. A name of a member or a date's reminder in the blocks tells nobody, as in a copy. All or nothing: a refusal leaves no page. With no block the page stands as `create` makes one, titled."
+    "A new page with its title, icon, tags and blocks, made in one step under `parent_id` after the sibling `after_id`, as `create` places it; its history starts with one edit by the caller, and the tree holds its title and icon at once. `id` is drawn by the caller, so that pages made together can link to each other before they stand, and so that a request sent again after a lost answer makes nothing: a page that already stands under that id, made by the caller, is answered as it is. An id another member's page holds is refused as `page_exists`, one of the caller's pages in the trash as `page_trashed`. The blocks are checked as `createBlocks` checks them, and a block naming `from` is refused: nothing moves into a new page. Tags are cleaned as the page's header cleans them (D-047): a name that cleans to nothing is no tag, and of two giving one tag the first stands; more than 50 tags are refused as `too_many_tags`. A name of a member or a date's reminder in the blocks tells nobody, as in a copy. All or nothing: a refusal leaves no page. With no block the page stands as `create` makes one, titled. Under a database it is a row of it, refused as `database_full` as `create` refuses one."
     createFilled(input: PageFilledCreateInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/filled/create")
-        @throws(codes: ["not_found", "page_trashed", "page_exists", "title_too_long", "icon_invalid", "too_many_tags", "blocks_too_large", "block_invalid"])
+        @throws(codes: ["not_found", "page_trashed", "page_exists", "title_too_long", "icon_invalid", "too_many_tags", "blocks_too_large", "block_invalid", "database_full"])
 
     "Every template that stands, and every page under one that stands, in the order `tree` answers the workspace: siblings of one parent in their order, the top level first. A template stands at no parent, outside the tree, and pages are made from it; the tree, search, Recent, favourites, the Inbox, reminders, tags, tasks and backlinks leave it out with every page under it."
     templates: [Page!]!
@@ -85,13 +85,13 @@ type PagesService @service @version(n: 1) @auth(require: session) {
     createFromTemplate(input: PageFromTemplateCreateInput!): Page!
         @mutation
         @rpc(path: "/api/pages/template/page/create")
-        @throws(codes: ["not_found", "page_trashed", "copy_too_large"])
+        @throws(codes: ["not_found", "page_trashed", "copy_too_large", "database_full"])
 
-    "Write the template `templateId` into the page `id`, which holds nothing but one empty paragraph or no block, as one edit by the caller that everyone on the page receives: the template's blocks with new ids, the empty paragraph giving way to them; its title, icon, cover and look only where the page has none of its own; its tags beside the page's. The pages under the template are copied under the page, after those already there, as `createCopy` copies them, and the links of the template and of those pages to one another name the copies. A page with content is refused as `page_not_empty`, a locked one as `page_locked`; both are read again as the edit is written, and when that refuses, the pages just copied go to the trash, where any member can restore them. Answers the page."
+    "Write the template `templateId` into the page `id`, which holds nothing but one empty paragraph or no block, as one edit by the caller that everyone on the page receives: the template's blocks with new ids, the empty paragraph giving way to them; its title, icon, cover and look only where the page has none of its own; its tags beside the page's. The pages under the template are copied under the page, after those already there, as `createCopy` copies them, and the links of the template and of those pages to one another name the copies. A page with content is refused as `page_not_empty`, a locked one as `page_locked`, a database, or a template that is one, as `page_is_database`; content and lock are read again as the edit is written, and when that refuses, the pages just copied go to the trash, where any member can restore them. Answers the page."
     fillFromTemplate(input: PageTemplateFillInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/content/create")
-        @throws(codes: ["not_found", "page_trashed", "page_not_empty", "page_locked", "copy_too_large"])
+        @throws(codes: ["not_found", "page_trashed", "page_not_empty", "page_locked", "page_is_database", "copy_too_large"])
 
     "Every page the trash holds, newest trashing first."
     trash: [TrashedPage!]!

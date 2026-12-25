@@ -21,7 +21,7 @@ async fn member(pool: &PgPool, name: &str) -> erris::Result<UserId> {
 }
 
 fn original(page: &pages::Page) -> Original {
-    Original { id: page.id, parent_id: page.parent_id, position: page.position.clone() }
+    Original { id: page.id, parent_id: page.parent_id, position: page.position.clone(), database: page.database }
 }
 
 fn refused_as(report: &erris::Report, wanted: impl FnOnce(&Error) -> bool) -> bool {
@@ -90,11 +90,11 @@ async fn the_copies_land_after_the_original_and_stand_only_with_the_commit() -> 
     let b2 = PageId::generate();
     let c2 = PageId::generate();
     let below = [
-        CopyBelow { id: b2, parent: a2, position: b.position.clone() },
-        CopyBelow { id: c2, parent: b2, position: c.position.clone() },
+        CopyBelow { id: b2, parent: a2, position: b.position.clone(), database: false },
+        CopyBelow { id: c2, parent: b2, position: c.position.clone(), database: false },
     ];
     let mut tx = pool.begin().await?;
-    place_copies(&mut tx, copier, a.id, a2, TopAt::Beside, &below).await?;
+    place_copies(&mut tx, copier, a.id, a2, TopAt::Beside, &below, crate::databases::ROWS_MAX).await?;
     tx.rollback().await?;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM pages WHERE id = ANY($1)")
         .bind(vec![a2.0, b2.0, c2.0])
@@ -103,7 +103,7 @@ async fn the_copies_land_after_the_original_and_stand_only_with_the_commit() -> 
     assert_eq!(count, 0);
 
     let mut tx = pool.begin().await?;
-    place_copies(&mut tx, copier, a.id, a2, TopAt::Beside, &below).await?;
+    place_copies(&mut tx, copier, a.id, a2, TopAt::Beside, &below, crate::databases::ROWS_MAX).await?;
     tx.commit().await?;
     let tree = pages::tree(pool).await?;
     let top: Vec<PageId> = tree.iter().filter(|page| page.parent_id.is_none()).map(|page| page.id).collect();
@@ -134,7 +134,7 @@ async fn a_trashed_original_is_refused_and_nothing_is_placed() -> erris::Result<
     pages::trash(pool, a.id, by).await?;
     let copy = PageId::generate();
     let mut tx = pool.begin().await?;
-    let outcome = place_copies(&mut tx, by, a.id, copy, TopAt::Beside, &[]).await;
+    let outcome = place_copies(&mut tx, by, a.id, copy, TopAt::Beside, &[], crate::databases::ROWS_MAX).await;
     let error = be::err!(outcome, "the original is trashed")?;
     assert!(refused_as(&error, |error| matches!(error, Error::Trashed(id) if *id == a.id)));
     tx.rollback().await?;
@@ -155,14 +155,14 @@ async fn a_parent_that_is_no_copy_placed_before_is_refused() -> erris::Result<()
     let x = pages::create(pool, by, None, None).await?;
     let a = pages::create(pool, by, None, Some(x.id)).await?;
     let (a2, b2, c2) = (PageId::generate(), PageId::generate(), PageId::generate());
-    let unrelated = [CopyBelow { id: b2, parent: x.id, position: "a0".to_owned() }];
+    let unrelated = [CopyBelow { id: b2, parent: x.id, position: "a0".to_owned(), database: false }];
     let child_first = [
-        CopyBelow { id: c2, parent: b2, position: "a0".to_owned() },
-        CopyBelow { id: b2, parent: a2, position: "a0".to_owned() },
+        CopyBelow { id: c2, parent: b2, position: "a0".to_owned(), database: false },
+        CopyBelow { id: b2, parent: a2, position: "a0".to_owned(), database: false },
     ];
     for below in [&unrelated[..], &child_first[..]] {
         let mut tx = pool.begin().await?;
-        let outcome = place_copies(&mut tx, by, a.id, a2, TopAt::Beside, below).await;
+        let outcome = place_copies(&mut tx, by, a.id, a2, TopAt::Beside, below, crate::databases::ROWS_MAX).await;
         let error = be::err!(outcome, "a parent that is no copy placed before")?;
         drop(error);
         tx.commit().await?;

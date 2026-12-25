@@ -177,7 +177,7 @@ async fn the_copies_of_a_template_stand_where_asked() -> erris::Result<()> {
 
     let made = PageId::generate();
     let mut tx = pool.begin().await?;
-    place_copies(&mut tx, by, plain, made, TopAt::Template, &[]).await?;
+    place_copies(&mut tx, by, plain, made, TopAt::Template, &[], crate::databases::ROWS_MAX).await?;
     tx.commit().await?;
     let copy = pages::get(pool, made).await?;
     let last = pages::get(pool, kept).await?.position;
@@ -186,13 +186,22 @@ async fn the_copies_of_a_template_stand_where_asked() -> erris::Result<()> {
 
     let twin = PageId::generate();
     let mut tx = pool.begin().await?;
-    place_copies(&mut tx, by, kept, twin, TopAt::Beside, &[]).await?;
+    place_copies(&mut tx, by, kept, twin, TopAt::Beside, &[], crate::databases::ROWS_MAX).await?;
     tx.commit().await?;
     be::sure!(pages::get(pool, twin).await?.template, "a template's duplicate is a template")?;
 
     let out = PageId::generate();
     let mut tx = pool.begin().await?;
-    let refused = place_copies(&mut tx, by, plain, out, TopAt::FromTemplate { parent: None, after: None }, &[]).await;
+    let refused = place_copies(
+        &mut tx,
+        by,
+        plain,
+        out,
+        TopAt::FromTemplate { parent: None, after: None },
+        &[],
+        crate::databases::ROWS_MAX,
+    )
+    .await;
     let report = be::err!(refused, "a page that is no template")?;
     be::sure!(
         report.unwrap_ref::<Error>().is_some_and(|error| matches!(error, Error::NotFound(id) if *id == plain)),
@@ -200,7 +209,16 @@ async fn the_copies_of_a_template_stand_where_asked() -> erris::Result<()> {
     )?;
     drop(tx);
     let mut tx = pool.begin().await?;
-    place_copies(&mut tx, by, kept, out, TopAt::FromTemplate { parent: Some(plain), after: None }, &[]).await?;
+    place_copies(
+        &mut tx,
+        by,
+        kept,
+        out,
+        TopAt::FromTemplate { parent: Some(plain), after: None },
+        &[],
+        crate::databases::ROWS_MAX,
+    )
+    .await?;
     tx.commit().await?;
     let page = pages::get(pool, out).await?;
     be::sure!(!page.template && page.parent_id == Some(plain), "a copy out is an ordinary page where asked")?;
@@ -220,9 +238,9 @@ async fn copies_land_after_the_pages_under_a_page_and_go_to_the_trash_whole() ->
     let own = pages::create(pool, by, Some(page.id), None).await?;
     let (first, second, deeper) = (PageId::generate(), PageId::generate(), PageId::generate());
     let below = [
-        CopyBelow { id: first, parent: page.id, position: own.position.clone() },
-        CopyBelow { id: second, parent: page.id, position: own.position.clone() },
-        CopyBelow { id: deeper, parent: first, position: own.position.clone() },
+        CopyBelow { id: first, parent: page.id, position: own.position.clone(), database: false },
+        CopyBelow { id: second, parent: page.id, position: own.position.clone(), database: false },
+        CopyBelow { id: deeper, parent: first, position: own.position.clone(), database: false },
     ];
     let mut tx = pool.begin().await?;
     place_below(&mut tx, by, page.id, &below).await?;

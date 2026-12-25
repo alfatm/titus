@@ -2,7 +2,7 @@
 //! inserted under it inside the caller's transaction — beside the original, as a template at the top level, as a page
 //! made from a template, or under a page a template's content is written into.
 
-use crate::{Error, ensure_standing, key_between, lock_tree, parent_of, position_for};
+use crate::{Error, databases, ensure_standing, key_between, lock_tree, parent_of, position_for};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use sqlx::{PgConnection, PgPool};
@@ -15,6 +15,8 @@ pub struct Original {
     pub parent_id: Option<PageId>,
     /// Its key among its siblings.
     pub position: String,
+    /// It is a database (D-052): its copy is one too.
+    pub database: bool,
 }
 
 /// A copy to insert below the top copy.
@@ -26,6 +28,8 @@ pub struct CopyBelow {
     pub parent: PageId,
     /// Its original's key: the copies keep their originals' order.
     pub position: String,
+    /// Its original is a database (D-052): the copy is one too.
+    pub database: bool,
 }
 
 /// The page `id` and every page under it that stands, excluding trash and everything hidden under it.
@@ -36,14 +40,14 @@ pub async fn standing_subtree(pool: &PgPool, id: PageId) -> erris::Result<Vec<Or
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY").execute(&mut *tx).await?;
     ensure_standing(&mut tx, id).await?;
-    let rows: Vec<(uuid::Uuid, Option<uuid::Uuid>, String)> = sqlx::query_as(
+    let rows: Vec<(uuid::Uuid, Option<uuid::Uuid>, String, bool)> = sqlx::query_as(
         "WITH RECURSIVE subtree AS (
-             SELECT id, parent_id, position, 0 AS depth FROM pages WHERE id = $1 AND trashed_at IS NULL
+             SELECT id, parent_id, position, database, 0 AS depth FROM pages WHERE id = $1 AND trashed_at IS NULL
              UNION ALL
-             SELECT p.id, p.parent_id, p.position, s.depth + 1
+             SELECT p.id, p.parent_id, p.position, p.database, s.depth + 1
              FROM pages p JOIN subtree s ON p.parent_id = s.id WHERE p.trashed_at IS NULL
          )
-         SELECT id, parent_id, position FROM subtree ORDER BY depth, parent_id NULLS FIRST, position",
+         SELECT id, parent_id, position, database FROM subtree ORDER BY depth, parent_id NULLS FIRST, position",
     )
     .bind(id.0)
     .fetch_all(&mut *tx)
@@ -55,7 +59,9 @@ pub async fn standing_subtree(pool: &PgPool, id: PageId) -> erris::Result<Vec<Or
     tx.commit().await?;
     Ok(rows
         .into_iter()
-        .map(|(id, parent, position)| Original { id: PageId(id), parent_id: parent.map(PageId), position })
+        .map(|(id, parent, position, database)| {
+            Original { id: PageId(id), parent_id: parent.map(PageId), position, database }
+        })
         .collect())
 }
 
@@ -74,7 +80,9 @@ pub enum TopAt {
 
 /// As the first operation in the caller's transaction, locks the tree and refuses unless `original`
 /// stands. Inserts `root` where `top` says, then inserts `below` in order. Every row is untitled and created by `by`,
-/// as [`crate::create`] makes one, and none but `root` is a template.
+/// as [`crate::create`] makes one, and none but `root` is a template. A copy keeps its original's mark of a database
+/// (D-052), the top one read from `original` under the lock. A top copy landing under a database that already holds
+/// `rows_max` rows is [`Error::Full`]; those below land under copies, never under a database of the tree.
 /// A copy whose parent is not `root` or a copy placed before it is refused, before anything is inserted: a copy never
 /// lands under a page of the tree that is not its own set's.
 /// Nothing commits here: the caller's commit or rollback makes all rows stand or leaves none.
@@ -85,6 +93,7 @@ pub async fn place_copies(
     root: PageId,
     top: TopAt,
     below: &[CopyBelow],
+    rows_max: usize,
 ) -> erris::Result<()> {
     ensure_parents_placed(root, below)?;
     lock_tree(conn).await?;
@@ -112,9 +121,12 @@ pub async fn place_copies(
             (parent, position, false)
         }
     };
-    insert_copy(conn, by, root, parent, &position, template).await?;
+    databases::ensure_room(conn, parent, 1, rows_max).await?;
+    let database = is_database(conn, original).await?;
+    insert_copy(conn, by, root, parent, &position, Mark { template, database }).await?;
     for copy in below {
-        insert_copy(conn, by, copy.id, Some(copy.parent), &copy.position, false).await?;
+        let mark = Mark { template: false, database: copy.database };
+        insert_copy(conn, by, copy.id, Some(copy.parent), &copy.position, mark).await?;
     }
     Ok(())
 }
@@ -122,7 +134,8 @@ pub async fn place_copies(
 /// As the first operation in the caller's transaction, locks the tree and refuses unless `page` stands, then inserts
 /// `below` in order: a copy whose parent is `page` stands after the pages already under it, the trashed counted, in the
 /// order `below` lists them; every other keeps its original's key under its own copied parent. Every row is untitled,
-/// created by `by` and no template. A copy whose parent is not `page` or a copy placed before it is refused, before
+/// created by `by` and no template, and keeps its original's mark of a database. `page` itself is never a database:
+/// nothing is written into one. A copy whose parent is not `page` or a copy placed before it is refused, before
 /// anything is inserted. Nothing commits here.
 pub async fn place_below(conn: &mut PgConnection, by: UserId, page: PageId, below: &[CopyBelow]) -> erris::Result<()> {
     ensure_parents_placed(page, below)?;
@@ -130,11 +143,12 @@ pub async fn place_below(conn: &mut PgConnection, by: UserId, page: PageId, belo
     ensure_standing(conn, page).await?;
     let mut last = last_position_after(conn, Some(page)).await?;
     for copy in below {
+        let mark = Mark { template: false, database: copy.database };
         if copy.parent == page {
-            insert_copy(conn, by, copy.id, Some(page), &last, false).await?;
+            insert_copy(conn, by, copy.id, Some(page), &last, mark).await?;
             last = key_between(Some(&last), None)?;
         } else {
-            insert_copy(conn, by, copy.id, Some(copy.parent), &copy.position, false).await?;
+            insert_copy(conn, by, copy.id, Some(copy.parent), &copy.position, mark).await?;
         }
     }
     Ok(())
@@ -160,6 +174,20 @@ async fn is_template(conn: &mut PgConnection, id: PageId) -> erris::Result<bool>
     Ok(template.unwrap_or(false))
 }
 
+/// Whether the page `id` carries the mark of a database; a page the table never saw carries none.
+async fn is_database(conn: &mut PgConnection, id: PageId) -> erris::Result<bool> {
+    let database: Option<bool> =
+        sqlx::query_scalar("SELECT database FROM pages WHERE id = $1").bind(id.0).fetch_optional(&mut *conn).await?;
+    Ok(database.unwrap_or(false))
+}
+
+/// The marks a copy's row carries.
+#[derive(Debug, Clone, Copy)]
+struct Mark {
+    template: bool,
+    database: bool,
+}
+
 /// A key after the last child of `parent` (none: the top level), the trashed counted, for they keep their seats; the
 /// first key when the row is empty.
 async fn last_position_after(conn: &mut PgConnection, parent: Option<PageId>) -> erris::Result<String> {
@@ -180,16 +208,18 @@ async fn insert_copy(
     id: PageId,
     parent: Option<PageId>,
     position: &str,
-    template: bool,
+    mark: Mark,
 ) -> erris::Result<()> {
     sqlx::query(
-        "INSERT INTO pages (id, parent_id, position, title, created_by, template) VALUES ($1, $2, $3, '', $4, $5)",
+        "INSERT INTO pages (id, parent_id, position, title, created_by, template, database)
+         VALUES ($1, $2, $3, '', $4, $5, $6)",
     )
     .bind(id.0)
     .bind(parent.map(|parent_id| parent_id.0))
     .bind(position)
     .bind(by.0)
-    .bind(template)
+    .bind(mark.template)
+    .bind(mark.database)
     .execute(&mut *conn)
     .await?;
     Ok(())
@@ -200,7 +230,7 @@ async fn insert_copy(
 pub async fn place_template(conn: &mut PgConnection, by: UserId, id: PageId) -> erris::Result<()> {
     lock_tree(conn).await?;
     let position = last_position_after(conn, None).await?;
-    insert_copy(conn, by, id, None, &position, true).await
+    insert_copy(conn, by, id, None, &position, Mark { template: true, database: false }).await
 }
 
 /// Sends the copies `ids` to the trash, marked by `by`, in one transaction under the tree lock: copies made for a

@@ -48,6 +48,18 @@ enum ErrorCode {
     "Refused because the page holds content: a template is written only into a page that holds nothing but one empty paragraph."
     page_not_empty @message(text: "page is not empty")
 
+    "Refused because the page is a database, which shows no blocks (D-052): nothing is written into its page, and a template that is one is written into no page."
+    page_is_database @message(text: "page is a database")
+
+    "Refused because a database's properties or views do not fit the stored shape: an id, a name, a type's field, a limit, a group naming no property (D-052)."
+    database_invalid @message(text: "database invalid")
+
+    "Refused because the database already holds 10 000 rows outside the trash (D-052)."
+    database_full @message(text: "database is full")
+
+    "Refused because a row's value does not fit the stored shape (D-052): the message names the property and what is wrong."
+    value_invalid @message(text: "value invalid")
+
     "Refused because a version's name is longer than one hundred characters."
     version_name_too_long @message(text: "version name too long")
 
