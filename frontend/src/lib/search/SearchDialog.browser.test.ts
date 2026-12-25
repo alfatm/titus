@@ -109,6 +109,10 @@ const recentState = vi.hoisted(() => ({
 	pages: [] as Array<{ page: unknown; opened_at: string }>,
 	fail: false
 }));
+/** What `/api/pages/tags` answers for the next test: none unless a test says. Reset every test. */
+const tagState = vi.hoisted(() => ({ tags: [] as Array<{ name: string; count: number }> }));
+/** The *Tags* button in the bar, or null. */
+const tagsBtn = (): HTMLElement | null => document.querySelector<HTMLElement>('.search-dialog .sf [data-search-tags]');
 const headTexts = (): string[] =>
 	[...document.querySelectorAll('.search-dialog .results .sec')].map((one) => one.textContent ?? '');
 /** The words of a row's title: the text before its path, unmarked or inside `mark`s. */
@@ -200,6 +204,7 @@ describe('the search dialog', () => {
 		gotoStub.mockReset();
 		recentState.pages = [];
 		recentState.fail = false;
+		tagState.tags = [];
 		blockJump.pending = null;
 		openDocument.id = null;
 		openDocument.model = null;
@@ -211,8 +216,14 @@ describe('the search dialog', () => {
 				if (recentState.fail) throw new TypeError('Failed to fetch');
 				return envelope({ data: recentState.pages.map((one) => ({ ...one })) });
 			}
+			if (path.endsWith('/api/pages/tags')) return envelope({ data: tagState.tags.map((one) => ({ ...one })) });
 			if (path.endsWith('/api/pages/search')) {
 				const query = String(searchBody(init).query);
+				const asked = searchBody(init).tags;
+				if (Array.isArray(asked) && asked.length > 10)
+					return envelope({ errors: [{ code: 'too_many_tags', message: 'too many tags' }] });
+				if (query === 'tagged')
+					return envelope({ data: { pages: [{ ...hit(NOTES, [['Meeting notes', false]]), tags: ['a', 'b', 'c', 'd', 'e'] }], total: 1 } });
 				if (query === 'boom') throw new TypeError('Failed to fetch');
 				if (query === 'long') return envelope({ errors: [{ code: 'query_too_long', message: 'too long' }] });
 				if (query === 'none') return envelope({ data: { pages: [], total: 0 } });
@@ -690,5 +701,100 @@ describe('the search dialog', () => {
 		await expect.poll(() => dialogEl() === null).toBe(true);
 		expect(gotoStub).not.toHaveBeenCalled();
 		expect(blockJump.pending).toMatchObject({ pageId: 'open-page', blockId: model.blocks()[0]?.id });
+	});
+	it("takes `#name`, `#\"two words\"` and `-#name` out of the words and sends them as the search's tags", async () => {
+		// Mutation caught: the tokens sent among the words; `-#` sent as a tag to wear; a `#` with no name yet sent as a
+		// tag, or narrowing the listing.
+		const input = await open();
+		await userEvent.type(input, '#Work plan -#done #"big plan"');
+		await expect.poll(() => lastSearchBody()).toEqual({
+			query: 'plan',
+			limit: 50,
+			tags: ['Work', 'big plan'],
+			without_tags: ['done']
+		});
+		await userEvent.clear(input);
+		await userEvent.type(input, '#');
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50 });
+	});
+
+	it('more than ten tags of a kind says so under the field', async () => {
+		// Mutation caught: the refusal shown as a failed search, or as no results; the eleventh tag dropped unsaid.
+		const input = await open();
+		await userEvent.type(input, Array.from({ length: 11 }, (_one, i) => `#t${i}`).join(' '));
+		await expect.poll(() => msgText()).toBe(m.search_too_many_tags());
+	});
+
+	it('a hit shows up to four of its page\'s tags', async () => {
+		// Mutation caught: every tag drawn, or none; a tag drawn as markup.
+		const input = await open();
+		await userEvent.type(input, 'tagged');
+		await expect.poll(() => rowEls().length).toBe(1);
+		const shown = [...(rowEls()[0]?.querySelectorAll('[data-row-tags] [data-tag-pill]') ?? [])].map((one) => one.textContent);
+		expect(shown).toEqual(['a', 'b', 'c', 'd']);
+	});
+
+	it('opened on a tag\'s token, the field holds it and the search narrows by it', async () => {
+		// Mutation caught: the opener's query dropped by the clean start of every open; the tag sent among the words.
+		openSearch('#Work ');
+		await expect.poll(() => dialogEl() !== null).toBe(true);
+		expect(inputEl().value).toBe('#Work ');
+		await expect.poll(() => lastSearchBody()).toEqual({ query: '', limit: 50, tags: ['Work'] });
+		closeSearch();
+		await expect.poll(() => dialogEl() === null).toBe(true);
+		await open();
+		expect(inputEl().value).toBe('');
+	});
+
+	it('the Tags button lists the workspace\'s tags with their counts; a pick puts its token in, a second takes it out', async () => {
+		// Mutation caught: the button shown with no tag in the workspace; the counts dropped; the list unranked; the
+		// pick not written into the query, or added twice; the tick missing; the list asked while the dialog is shut.
+		await open();
+		await tick();
+		expect(tagsBtn()).toBeNull();
+		closeSearch();
+		await expect.poll(() => dialogEl() === null).toBe(true);
+		tagState.tags = [
+			{ name: 'Plan', count: 2 },
+			{ name: 'big plan', count: 4 },
+			{ name: 'Work', count: 7 }
+		];
+		const input = await open();
+		await expect.poll(() => tagsBtn() !== null).toBe(true);
+		expect(input.placeholder).toBe(m.search_placeholder_tags());
+		await userEvent.type(input, 'notes');
+		await userEvent.click(tagsBtn() as HTMLElement);
+		await expect.poll(() => popRows().length).toBe(3);
+		expect(popRows().map((one) => one.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Work 7', 'big plan 4', 'Plan 2']);
+		await userEvent.type(popField(), 'plan');
+		await expect.poll(() => popRows().map((one) => one.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Plan 2', 'big plan 4']);
+		await userEvent.keyboard('{ArrowDown}{Enter}');
+		await expect.poll(() => popEl()).toBeNull();
+		expect(inputEl().value).toBe('#"big plan" notes ');
+		await expect.poll(() => document.activeElement === inputEl()).toBe(true);
+		await expect.poll(() => lastSearchBody()).toEqual({ query: 'notes', limit: 50, tags: ['big plan'] });
+		expect(tagsBtn()?.classList.contains('on')).toBe(true);
+		await userEvent.click(tagsBtn() as HTMLElement);
+		await expect.poll(() => popRows().length).toBe(3);
+		const ticked = popRows().find((one) => one.getAttribute('aria-selected') === 'true');
+		expect(ticked?.textContent).toContain('big plan');
+		await userEvent.click(ticked as HTMLElement);
+		expect(inputEl().value).toBe('notes ');
+	});
+
+	it('*In current page* reads a tag token as a plain word', async () => {
+		// Mutation caught: the token taken out in the page too, every block then matching an empty query.
+		const model = new PageModel(new Y.Doc());
+		model.insert({}, [
+			{ type: 'p', html: 'fix #urgent now', indent: 0 },
+			{ type: 'p', html: 'urgent but plain', indent: 0 }
+		]);
+		openDocument.id = 'open-page';
+		openDocument.model = model;
+		await open();
+		await chooseControl(barSelects()[0] as HTMLSelectElement, 'page');
+		await userEvent.type(inputEl(), '#urgent');
+		await expect.poll(() => rowEls().length).toBe(1);
+		expect(rowEls()[0]?.textContent).toContain('fix #urgent now');
 	});
 });

@@ -6,6 +6,7 @@
  */
 import type { PageDateField, PageSearchInput, PageSearchSort } from '#lib/api/generated';
 import { SEARCH_LIMIT } from './search';
+import { tagNames, tagQuery } from './tag-query';
 
 /** Whether to search titles alone, titles and content, or the open page's blocks in the browser
  * (`page` never reaches the server: `searchInput` is not called for it). */
@@ -89,10 +90,17 @@ function windowUntil(filters: SearchFilters): Date | null {
 /**
  * The search's input for `query` under `filters`, with `now` the moment the bar last changed —
  * read there, not on every render, so the query's key holds still. Fields at their default are
- * left out: the server reads their absence as its own default.
+ * left out: the server reads their absence as its own default. The query's tags (`#name`, `-#name`,
+ * D-047) go out of its words into `tags` and `without_tags`, each tag once; more than ten of a kind
+ * are sent as they are, for the server to refuse by name.
  */
 export function searchInput(query: string, filters: SearchFilters, now: Date): PageSearchInput {
-	const input: PageSearchInput = { query: query.trim(), limit: SEARCH_LIMIT };
+	const { tags, rest } = tagQuery(query);
+	const input: PageSearchInput = { query: rest, limit: SEARCH_LIMIT };
+	const worn = tagNames(tags, false);
+	if (worn.length > 0) input.tags = worn;
+	const without = tagNames(tags, true);
+	if (without.length > 0) input.without_tags = without;
 	if (filters.scope === 'titles') input.titles_only = true;
 	if (filters.under !== null) input.under_id = filters.under;
 	if (filters.createdBy.length > 0) input.created_by = filters.createdBy;

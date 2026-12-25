@@ -30,7 +30,12 @@ export interface ResultRow {
 	editedAt: string | null;
 	/** The page's creation, as the tree holds it. */
 	createdAt: string;
+	/** Up to `ROW_TAGS` of the tags the page wears, by key (D-047); none for a block of the open page, or a Recent page the listing lacks. */
+	tags: string[];
 }
+
+/** The most tags a row shows (offidia's four, search.js:229). */
+export const ROW_TAGS = 4;
 
 /** The row after (`delta` 1) or before (-1) `active`, wrapping; 0 when there are no rows. */
 export function stepActive(active: number, delta: 1 | -1, count: number): number {
@@ -71,7 +76,8 @@ export function resultRows(answer: PageSearchResult, tree: readonly Page[], unti
 			snippet: first ? first.snippet : null,
 			blockId: first ? first.block_id : null,
 			editedAt: hit.edited_at,
-			createdAt: hit.page.created_at
+			createdAt: hit.page.created_at,
+			tags: hit.tags.slice(0, ROW_TAGS)
 		};
 	});
 }
@@ -98,6 +104,8 @@ export function emptyQueryRows(
 	untitled: string
 ): EmptyQueryRows {
 	const recentIds = new Set(recent.map((one) => one.page.id));
+	// A Recent page the listing holds too shows the tags the listing found on it.
+	const listedTags = new Map(listed.pages.map((hit) => [hit.page.id, hit.tags]));
 	const rows: ResultRow[] = recent.map((one) => ({
 		id: one.page.id,
 		icon: one.page.icon ?? null,
@@ -106,7 +114,8 @@ export function emptyQueryRows(
 		snippet: null,
 		blockId: null,
 		editedAt: null,
-		createdAt: one.page.created_at
+		createdAt: one.page.created_at,
+		tags: (listedTags.get(one.page.id) ?? []).slice(0, ROW_TAGS)
 	}));
 	const rest = resultRows(listed, tree, untitled).filter((row) => !recentIds.has(row.id));
 	const all = [...rows, ...rest];

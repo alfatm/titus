@@ -195,8 +195,8 @@ describe('the page icon above the title', () => {
 			.toBe('🏳️‍🌈');
 	});
 
-	it('a page with an icon and a cover gains the row only when the live page hands it tools', async () => {
-		// Mutations caught: *Add icon* or *Add cover* offered beside a standing icon or cover; the row drawn on a
+	it('a page with an icon, a cover and a tag gains the row only when the live page hands it tools', async () => {
+		// Mutations caught: *Add icon*, *Add cover* or *Add tag* offered beside a standing icon, cover or tag; the row drawn on a
 		// read-only page (the history preview showing the live page's tools); the tools left out of the row.
 		const tools = createRawSnippet(() => ({ render: () => '<button type="button" class="probe-tool">tool</button>' }));
 		const mounts: Array<{ doc: Y.Doc; undo: PageUndo; container: HTMLElement; app: ReturnType<typeof mount> }> = [];
@@ -205,6 +205,7 @@ describe('the page icon above the title', () => {
 			const model = new PageModel(doc);
 			model.setIcon('🌿');
 			model.setLook({ cover: 'preset:sky' });
+			model.addTag('done');
 			const undo = new PageUndo(model);
 			const container = document.createElement('div');
 			document.body.append(container);

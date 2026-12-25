@@ -1912,6 +1912,46 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/export/archive.svelte.test.ts › an HTML export draws its Mermaid diagrams first and writes each as a picture; Markdown keeps the fence: the export not drawing first; Markdown given a picture.
 - backend/crates/svc/src/pages_tests.rs › a_diagram_view_is_kept_and_an_unknown_one_refused: `mview` dropped on a move; an unknown view stored.
 - backend/crates/seed/src/doc_tests.rs › a_diagram_keeps_its_view: the seed's copy list leaving `mview` out.
+- frontend/src/lib/editor/model/tag.test.ts › cleans a name as offidia cleans it: a control character kept; blanks not folded; one `#` taken; levels not trimmed; the cut in UTF-16 units or after the join; the BOM read as a letter.
+- frontend/src/lib/editor/model/tag.test.ts › leaves a clean name as it is: a second run of `#`s left behind a blank or a slash.
+- frontend/src/lib/editor/model/tag.test.ts › keys a name as its clean form in lower case, by the full mapping: the key uncleaned; ASCII-only or one-to-one lowering.
+- frontend/src/lib/editor/model/tag.test.ts › orders by code point, as the server does: the default UTF-16 order.
+- frontend/src/lib/editor/model/tag.test.ts › reads the key from the value, skips what is no tag, keeps the first stored of one key, and orders by key: the entry's key trusted; a number or blank read; the last of a key kept; stored order kept.
+- frontend/src/lib/editor/model/tag.test.ts › reads at most fifty, the first by key: no limit; the first fifty in stored order.
+- frontend/src/lib/editor/model/tag.test.ts › stands a tag within its parent, never within a mere prefix: a plain `startsWith`; case counted.
+- frontend/src/lib/editor/model/tag.test.ts › colours a tag by its key, the same whatever its case: the colour from the name as typed.
+- frontend/src/lib/editor/model/tag.test.ts › writes a token, quoted when the name holds a blank or a quote: a two-word name bare; quotes kept inside.
+- frontend/src/lib/editor/model/tag.test.ts › ranks equal, then a start, then a level or a word start, then inside; then shallow, worn, by name: the score order swapped; a non-match kept; a tie rule dropped.
+- frontend/src/lib/editor/model/page.svelte.test.ts › puts a tag on as one entry under its key, holding the clean name, and reads the tags by key: one list value; the key in the case typed; the name uncleaned; the order put on.
+- frontend/src/lib/editor/model/page.svelte.test.ts › refuses a tag worn already in any case, a name that cleans to nothing, and a fifty-first, writing nothing: a second case put on; an empty name stored; the limit off by one; a refusal written.
+- frontend/src/lib/editor/model/page.svelte.test.ts › takes a tag off by its key, every entry naming it, and leaves the others: the lookup by the name as given; a peer's second entry left; another tag taken.
+- frontend/src/lib/editor/model/page.svelte.test.ts › reads a peer's entries by their value: a number or blank read; the entry's key trusted; the last of a key kept.
+- frontend/src/lib/editor/model/page.svelte.test.ts › makes each tag put on or taken off one undo step: a tag outside the undo's scope or origin; two merged.
+- frontend/src/lib/editor/model/page.svelte.test.ts › observeTags reports the tags' changes, a peer's included, and stops when released: the prefix filter dropped; a peer's tag unreported; the release not unobserving.
+- frontend/src/lib/search/tag-query.test.ts › takes out `#name`, `#"two words"` and `-#name`, cleaned, and keeps the other words: a quoted name split; `-#` read as worn; `c#` read as a tag; the name uncleaned.
+- frontend/src/lib/search/tag-query.test.ts › takes out a `#` with no name yet, or a quote still open: a bare `#` sent or kept among the words; an open quote unread.
+- frontend/src/lib/search/tag-query.test.ts › puts a tag the query lacks before its words, and takes out one it asks for: added twice; a `-#` taken for it; other tags lost; no trailing blank.
+- frontend/src/lib/search/tag-query.test.ts › ticks the tags the query asks a page to wear, by key: a `-#` ticked; the case compared.
+- frontend/src/lib/search/filters.test.ts › takes the query's tags out of its words: tokens left among the words; `-#` worn; one tag twice; a bare `#` sent; empty lists sent.
+- frontend/src/lib/search/filters.test.ts › sends more than ten tags of a kind as they are: the eleventh dropped in the browser.
+- frontend/src/lib/search/search.test.ts › shows up to four of the tags a hit wears: every tag or none; reordered; a Recent page the listing holds shown without its tags.
+- frontend/src/lib/editor/model/html.svelte.test.ts › draws the page's tags in one line under its title: left out; above the title; a name as markup; the colour from the typed name; an empty line for none.
+- frontend/src/lib/export/print.svelte.test.ts › each page's tags stand in its article under its title: left out; before the title; on another page.
+- frontend/src/lib/export/read-page.svelte.test.ts › carries the page's tags, the open page's and a stored one's alike: the tags left out of the read; raw entries read.
+- frontend/src/lib/editor/page-tags.browser.test.ts › Add tag, after Add cover, opens the row and its picker: missing or misplaced; no picker or focus; the empty row left; the list asked early.
+- frontend/src/lib/editor/page-tags.browser.test.ts › draws the tags as pills in key order, coloured by key, a peer's arriving too: order put on; colour from the typed name; a peer's tag not drawn.
+- frontend/src/lib/editor/page-tags.browser.test.ts › the picker ranks the workspace's tags not worn here with their counts: a worn tag offered; counts dropped; rank lost; *Make* wrong.
+- frontend/src/lib/editor/page-tags.browser.test.ts › a pick takes the workspace's name, keeps the picker open with its field empty, and is one undo step: the typed case stored; the picker closed; two picks one step.
+- frontend/src/lib/editor/page-tags.browser.test.ts › counts this page from the page itself: the list's count shown as it came; a tag only this page wore offered.
+- frontend/src/lib/editor/page-tags.browser.test.ts › × takes a tag off as one step, and a press on a pill opens the search on its token: the wrong tag taken; outside the undo; the bare name searched; no search.
+- frontend/src/lib/editor/page-tags.browser.test.ts › the picker says when the page wears fifty: tags offered past the limit.
+- frontend/src/lib/editor/page-tags.browser.test.ts › locked or in a version, the pills stand alone, and a press still searches: `×` or *+ Tag* offered; *Add tag* on a locked page; the press dropped.
+- frontend/src/lib/search/SearchDialog.browser.test.ts › takes `#name`, `#"two words"` and `-#name` out of the words and sends them as the search's tags: tokens among the words; `-#` worn; a bare `#` sent.
+- frontend/src/lib/search/SearchDialog.browser.test.ts › more than ten tags of a kind says so under the field: shown as a failure or as no results.
+- frontend/src/lib/search/SearchDialog.browser.test.ts › a hit shows up to four of its page's tags: all or none drawn.
+- frontend/src/lib/search/SearchDialog.browser.test.ts › opened on a tag's token, the field holds it and the search narrows by it: the opener's query dropped; the tag sent among the words.
+- frontend/src/lib/search/SearchDialog.browser.test.ts › the Tags button lists the workspace's tags with their counts: shown with no tag; counts dropped; unranked; the pick not written or added twice; no tick.
+- frontend/src/lib/search/SearchDialog.browser.test.ts › *In current page* reads a tag token as a plain word: the token taken out in the page.
 - frontend/src/lib/editor/model/columns.test.ts › reads blocks without a column as full width, one part each: full-width blocks grouped; a block dropped.
 - frontend/src/lib/editor/model/columns.test.ts › reads a run naming one row as its columns, in the order they first appear, each with its share: columns sorted by name; the share from the last block or not read.
 - frontend/src/lib/editor/model/columns.test.ts › puts a deeper block where the nearest depth-0 block before it stands, its own column ignored: a child's own `col` read; a child after a row read at full width; a page opening with a child dropped.

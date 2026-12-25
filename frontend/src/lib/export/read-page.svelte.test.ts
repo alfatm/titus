@@ -58,7 +58,7 @@ describe('a page as an export reads it', () => {
 		const get = vi.fn(async () => stored(pageDoc('Stored', 'old'), 3));
 		const model = new PageModel(pageDoc('Live', 'typed just now'));
 		const read = await readPage(ID, undefined, deps({ list, get }, { id: ID, model }));
-		expect(read).toEqual({ id: ID, title: 'Live', blocks: model.blocks(), look: {} });
+		expect(read).toEqual({ id: ID, title: 'Live', blocks: model.blocks(), look: {}, tags: [] });
 		expect(read.blocks[0]?.html).toBe('typed just now');
 		expect(list).not.toHaveBeenCalled();
 		expect(get).not.toHaveBeenCalled();
@@ -89,6 +89,20 @@ describe('a page as an export reads it', () => {
 		doc.getMap('page').set('font', 'mono');
 		const read = await readPage(ID, undefined, deps({ list: async () => versions(2), get: async () => stored(doc, 2) }));
 		expect(read.look).toEqual({ font: 'mono' });
+	});
+
+	it("carries the page's tags, the open page's and a stored one's alike", async () => {
+		// Catches: the tags left out of the read (the export drawn without them), or read from the raw entries (a
+		// peer's number taken for a tag).
+		const open = new PageModel(pageDoc('Live', 'x'));
+		open.addTag('Work');
+		const live = await readPage(ID, undefined, deps({ list: vi.fn(), get: vi.fn() }, { id: ID, model: open }));
+		expect(live.tags).toEqual(['Work']);
+		const doc = pageDoc('Plan', 'Body');
+		doc.getMap('page').set('tag:home', 'Home');
+		doc.getMap('page').set('tag:n', 7);
+		const read = await readPage(ID, undefined, deps({ list: async () => versions(2), get: async () => stored(doc, 2) }));
+		expect(read.tags).toEqual(['Home']);
 	});
 
 	it('a page with no edit reads as untitled and empty', async () => {

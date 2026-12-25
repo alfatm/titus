@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { anchoredLinks, anchorIds, workspaceLinks } from './export-links';
 import { blocksToHtml, coverHtml, escHtml, EXPORT_STYLE, linkedBlocks, pageToHtml, tableHtml } from './html';
+import { tagColor } from './tag';
 import type { BlockView, TableView } from './schema';
 import { COLOR_NAMES } from './schema';
 import type { MentionPage } from '../page-ops';
@@ -296,6 +297,18 @@ describe('the page as HTML', () => {
 		expect(EXPORT_STYLE).toContain('[data-font=serif]{font-family:Lyon-Text, Georgia');
 		expect(EXPORT_STYLE).toContain('[data-font=mono]{font-family:ui-monospace');
 		expect(EXPORT_STYLE).toContain('[data-small]{font-size:14px}[data-small]>h1:first-of-type{font-size:32px}');
+	});
+
+	it("draws the page's tags in one line under its title, each in its colour, the names as text", () => {
+		// Catches: the tags left out of the file, drawn above the title, or a name written as markup; a colour taken
+		// from the name as typed rather than its key; an empty line for a page with none; the style missing the line.
+		const doc = pageToHtml('T', [], 'Untitled', () => null, 'en', undefined, [], {}, ['<b>x</b>', 'Work']);
+		expect(doc).toContain(
+			`<h1>T</h1><p class="tags"><span data-color="${tagColor('<b>x</b>')}_bg">&lt;b&gt;x&lt;/b&gt;</span> ` +
+				`<span data-color="${tagColor('work')}_bg">Work</span></p></body>`
+		);
+		expect(pageToHtml('T', [], 'Untitled', () => null, 'en')).toContain('<h1>T</h1></body>');
+		expect(EXPORT_STYLE).toContain('.tags{');
 	});
 
 	it('draws the page\'s cover above its title: a preset as its colours, a picture only where it shows', () => {
