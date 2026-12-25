@@ -63,6 +63,12 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/copy/create")
         @throws(codes: ["not_found", "page_trashed", "copy_too_large"])
 
+    "A new page with its title, icon, tags and blocks, made in one step under `parent_id` after the sibling `after_id`, as `create` places it; its history starts with one edit by the caller, and the tree holds its title and icon at once. `id` is drawn by the caller, so that pages made together can link to each other before they stand, and so that a request sent again after a lost answer makes nothing: a page that already stands under that id, made by the caller, is answered as it is. An id another member's page holds is refused as `page_exists`, one of the caller's pages in the trash as `page_trashed`. The blocks are checked as `createBlocks` checks them, and a block naming `from` is refused: nothing moves into a new page. Tags are cleaned as the page's header cleans them (D-047): a name that cleans to nothing is no tag, and of two giving one tag the first stands; more than 50 tags are refused as `too_many_tags`. A name of a member or a date's reminder in the blocks tells nobody, as in a copy. All or nothing: a refusal leaves no page. With no block the page stands as `create` makes one, titled."
+    createFilled(input: PageFilledCreateInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/page/filled/create")
+        @throws(codes: ["not_found", "page_trashed", "page_exists", "title_too_long", "icon_invalid", "too_many_tags", "blocks_too_large", "block_invalid"])
+
     "Every page the trash holds, newest trashing first."
     trash: [TrashedPage!]!
         @query
@@ -415,6 +421,24 @@ input PageCopyCreateInput {
     id: UUID!
     "The top copy's title, as the member's language writes it (`Plan (copy)`); absent or empty keeps the original's."
     title: String
+}
+
+"A page to make with its content."
+input PageFilledCreateInput {
+    "The new page's id, drawn by the caller."
+    id: UUID!
+    "The parent to hang the page under; absent means the top level."
+    parentId: UUID
+    "The sibling to stand behind, a child of `parent_id`; absent means first among the siblings."
+    afterId: UUID
+    "The title, at most 500 characters; each run of control characters becomes one space. Empty leaves the page untitled."
+    title: String!
+    "The icon, as the editor stores one; absent or empty, none."
+    icon: String
+    "The tags the page wears, at most 50; absent, none."
+    tags: [String!]
+    "The blocks, in order; none leaves the page empty."
+    blocks: [PageBlockInput!]!
 }
 
 "How to search."

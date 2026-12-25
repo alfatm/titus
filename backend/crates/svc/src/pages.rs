@@ -5,8 +5,8 @@
 //! caller's word: it is read off the session (D-012). The search reads the tree's titles and the search index,
 //! and answers pages in the same shape as the tree. A page's title and icon are set through its room
 //! (`setHeader`), as typing sets them (D-014). A page is copied with the pages under it in one transaction
-//! (`page_copy`). Backlinks and where a block reference lands are read from the links index the search indexer
-//! keeps (D-034).
+//! (`page_copy`), and made with its content in one transaction too (`page_fill`). Backlinks and where a block
+//! reference lands are read from the links index the search indexer keeps (D-034).
 //!
 //! One wire shape for every `pages` failure: [`classify`] reads the typed [`pages::Error`] out of the report
 //! and names the registry code for it; anything underneath that no domain error explains is the server's own
@@ -35,6 +35,7 @@ use generated_api::generated::{
     PageCreateInput,
     PageDateField,
     PageDeleteInput,
+    PageFilledCreateInput,
     PageGetInput,
     PageHeaderSetInput,
     PageHit,
@@ -48,6 +49,7 @@ use generated_api::generated::{
     PagesServiceCreateBlocksCodes,
     PagesServiceCreateCodes,
     PagesServiceCreateCopyCodes,
+    PagesServiceCreateFilledCodes,
     PagesServiceDeleteCodes,
     PagesServiceGetCodes,
     PagesServiceResolveBlocksCodes,
@@ -280,6 +282,27 @@ impl PagesServiceService for Pages {
         Ok(success(answered(to_wire(page))?))
     }
 
+    async fn create_filled(
+        &self,
+        ctx: &Caller,
+        input: PageFilledCreateInput,
+    ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceCreateFilledCodes>> {
+        let fill = crate::page_fill::Fill {
+            id: PageId(input.id),
+            parent: input.parent_id.map(PageId),
+            after: input.after_id.map(PageId),
+            title: &input.title,
+            icon: input.icon.as_deref(),
+            tags: input.tags.as_deref().unwrap_or_default(),
+            blocks: &input.blocks,
+        };
+        // The limit on one edit from a browser binds: these are the client's bytes, as `createBlocks` writes them.
+        let max_edit = self.rooms.limits().max_update_bytes;
+        let made = answered(crate::page_fill::fill_page(&self.pool, ctx.member.id, &fill, max_edit).await)?;
+        let page = answered(pages::get(&self.pool, made).await)?;
+        Ok(success(answered(to_wire(page))?))
+    }
+
     async fn trash(
         &self,
         _ctx: &Caller,
@@ -451,7 +474,7 @@ fn share_kept(share: f64) -> bool {
 }
 
 /// `raw` with each run of control characters (a line break, `\r\n`, a tab) one space, as the tree's copy folds them.
-fn one_line(raw: &str) -> String {
+pub(crate) fn one_line(raw: &str) -> String {
     let mut line = String::with_capacity(raw.len());
     let mut in_break = false;
     for c in raw.chars() {
@@ -469,7 +492,7 @@ fn one_line(raw: &str) -> String {
 
 /// `raw` trimmed as the editor trims (JavaScript's `trim`), the way [`model::icon::icon_copy`] trims an icon:
 /// the byte-order mark goes, U+0085 stays.
-fn editor_trim(raw: &str) -> &str {
+pub(crate) fn editor_trim(raw: &str) -> &str {
     raw.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
@@ -745,6 +768,26 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
     if too_large.is_some() {
         return error_and_message(ErrorCode::copy_too_large, "a copy holds at most 200 pages and 64 MiB of documents");
     }
+    // A page with its content refused before anything was written answers the code of what was wrong.
+    let unfilled = report.unwrap_ref::<crate::page_fill::FillRefused>();
+    match unfilled {
+        Some(refused @ crate::page_fill::FillRefused::TitleTooLong) => {
+            return error_and_message(ErrorCode::title_too_long, refused.to_string());
+        }
+        Some(refused @ crate::page_fill::FillRefused::IconInvalid) => {
+            return error_and_message(ErrorCode::icon_invalid, refused.to_string());
+        }
+        Some(refused @ crate::page_fill::FillRefused::TooManyTags) => {
+            return error_and_message(ErrorCode::too_many_tags, refused.to_string());
+        }
+        Some(crate::page_fill::FillRefused::BlockInvalid(message)) => {
+            return error_and_message(ErrorCode::block_invalid, message.clone());
+        }
+        Some(refused @ crate::page_fill::FillRefused::TooLarge { .. }) => {
+            return error_and_message(ErrorCode::blocks_too_large, refused.to_string());
+        }
+        None => {}
+    }
     let domain = report.unwrap_ref::<pages::Error>();
     match domain {
         Some(pages::Error::NotFound(id)) => {
@@ -771,6 +814,9 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         Some(pages::Error::CommentInvalid(why)) => error_and_message(ErrorCode::comment_invalid, *why),
         Some(pages::Error::NotYourComment(id)) => {
             error_and_message(ErrorCode::comment_not_yours, format!("comment {id} belongs to another member"))
+        }
+        Some(pages::Error::Taken(id)) => {
+            error_and_message(ErrorCode::page_exists, format!("page {id} is held by a page another member made"))
         }
         None => {
             tracing::warn!(error = %report, "pages: a failure no operation's code explains");

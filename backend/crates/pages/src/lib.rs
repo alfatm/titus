@@ -30,6 +30,7 @@ mod db_tests;
 pub mod favorites;
 #[cfg(test)]
 mod favorites_db_tests;
+pub mod filled;
 pub mod inbox;
 #[cfg(test)]
 mod inbox_db_tests;
@@ -80,6 +81,9 @@ pub enum Error {
     /// Only its author changes or deletes a comment.
     #[error("comment {0} belongs to another member")]
     NotYourComment(CommentId),
+    /// A page drawn under an id that a page another member made already holds.
+    #[error("page {0} is held by a page another member made")]
+    Taken(PageId),
 }
 
 /// A page, with the name of the member who created it.

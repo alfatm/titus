@@ -193,7 +193,6 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ap
         }
     }
     let mut written = false;
-    let mut ids: Vec<String> = Vec::with_capacity(append.blocks.len());
 
     // 2. The title, written only while the page's title is empty: *Turn into page* names the new page, and
     // a titled page keeps its title.
@@ -227,42 +226,55 @@ pub fn append_update(current: &[u8], append: &Append) -> erris::Result<Option<Ap
         }
     }
 
-    // 4. Each block after the last: its key drawn after the previous one's and chained, plus a random tail,
-    // so two writers appending at once draw different keys; a fresh id, for a block keeps no id from the page
-    // it came from (a block moved back would meet its own `deleted` entry). The fields as the editor and
-    // `seed::doc::page_update` write them: `pos`, `type`, `indent` as the integer `Y.Map.set` writes for one,
-    // the other fields, and `html` a shared text from birth.
-    for block in &append.blocks {
-        let base = key_between(prev.as_deref(), None)
-            .wrap_report(format_args!("the page's order keys are spent after {prev:?}"))?;
-        let pos = base + tail().as_str();
-        prev = Some(pos.clone());
-        let id = Uuid::new_v4().to_string();
-        let entry = blocks.insert(&mut txn, id.as_str(), MapPrelim::default());
-        entry.insert(&mut txn, POS, pos.as_str());
-        entry.insert(&mut txn, TYPE, block.kind.as_str());
-        entry.insert(&mut txn, INDENT, Any::from(i64::from(block.indent)));
-        for (key, field) in &block.fields {
-            let value = match field {
-                Field::Text(text) => Any::from(text.as_str()),
-                Field::Flag(flag) => Any::from(*flag),
-                Field::Number(number) => Any::from(*number),
-            };
-            entry.insert(&mut txn, key.as_str(), value);
-        }
-        entry.insert(&mut txn, HTML, TextPrelim::new(block.html.as_str()));
-        if let Some(table) = &block.table {
-            write_table(&mut txn, &entry, table)?;
-        }
-        ids.push(id);
-        written = true;
-    }
+    // 4. Each block after the last, with a fresh id: a block keeps no id from the page it came from (a block moved
+    // back would meet its own `deleted` entry).
+    let ids = write_blocks(&mut txn, &blocks, prev, &append.blocks)?;
+    let written = written || !ids.is_empty();
 
     // 5. Nothing written — no block, no title pushed, nothing marked — writes nothing.
     if !written {
         return Ok(None);
     }
     Ok(Some(AppendEdit { update: txn.encode_update_v1(), ids }))
+}
+
+/// Writes `new` into the page's `blocks` map after the order key `prev` (none: from the start), and answers the id
+/// drawn for each, in order. Each key is drawn after the previous one's and chained, plus a random tail, so two
+/// writers appending at once draw different keys. The fields as the editor and `seed::doc::page_update` write them:
+/// `pos`, `type`, `indent` as the integer `Y.Map.set` writes for one, the other fields, and `html` a shared text
+/// from birth; a table's grid as [`write_table`] writes it.
+pub(crate) fn write_blocks(
+    txn: &mut TransactionMut,
+    blocks: &MapRef,
+    mut prev: Option<String>,
+    new: &[NewBlock],
+) -> erris::Result<Vec<String>> {
+    let mut ids: Vec<String> = Vec::with_capacity(new.len());
+    for block in new {
+        let base = key_between(prev.as_deref(), None)
+            .wrap_report(format_args!("the page's order keys are spent after {prev:?}"))?;
+        let pos = base + tail().as_str();
+        prev = Some(pos.clone());
+        let id = Uuid::new_v4().to_string();
+        let entry = blocks.insert(txn, id.as_str(), MapPrelim::default());
+        entry.insert(txn, POS, pos.as_str());
+        entry.insert(txn, TYPE, block.kind.as_str());
+        entry.insert(txn, INDENT, Any::from(i64::from(block.indent)));
+        for (key, field) in &block.fields {
+            let value = match field {
+                Field::Text(text) => Any::from(text.as_str()),
+                Field::Flag(flag) => Any::from(*flag),
+                Field::Number(number) => Any::from(*number),
+            };
+            entry.insert(txn, key.as_str(), value);
+        }
+        entry.insert(txn, HTML, TextPrelim::new(block.html.as_str()));
+        if let Some(table) = &block.table {
+            write_table(txn, &entry, table)?;
+        }
+        ids.push(id);
+    }
+    Ok(ids)
 }
 
 /// Writes a table's grid into its fresh block map, in the shape the editor's `writeTable` writes (`table.ts`):
