@@ -820,7 +820,7 @@ unsaid.
 | One page or two | Notion's several forms of one page (its Markdown, its HTML, a table's view and its `_all` file) are one page, the others named as duplicates; two files a person named alike in one folder are two pages |
 | Title, icon, tags | the first `# ` heading or front matter's `title`, else the file's name; front matter's `tags`, and a vault's `#tags`; Notion's page icon; a title past 500 characters is cut, and stands whole as the first paragraph; past 50 tags, the rest are named |
 | Front matter | its other keys stand as a code block at the page's end |
-| Links | a relative link or a wiki link (`[[Note]]`, `[[Note\|words]]`) to an imported page becomes a mention of it; one that finds no page stays as typed |
+| Links | a relative link or a wiki link (`[[Note]]`, `[[Note\|words]]`) to an imported page becomes a mention of it; a wiki link that finds none stays as typed, a relative link keeps its words and is named |
 | Obsidian | `![[picture]]` is its block; `%%comments%%` stay as typed; callouts are quotes, `==highlights==` plain text |
 | Pictures and files | each one a page shows is uploaded once, one at a time, at most the install's upload limit a file (D-025); one missing, past the limit or refused leaves its name in its place, and is named |
 | CSV and TSV | a page with a simple table, its first row the header, until databases exist; a row whose page is among the files links to it, and that page stands under the table; past 60 columns, 1 000 rows or one page's size: the rows that fit, a line saying how many of how many, and the CSV itself as a file |
@@ -828,7 +828,7 @@ unsaid.
 | Limits | a zip of at most 20 000 files and 4 GB unpacked, refused whole past either; a text file past 64 MB is not read, its page stands empty and is named |
 | While it runs | one import at a time; *Work meanwhile* folds it into a bar in a corner, which opens it again; leaving the tab asks first |
 | The network | a request whose answer is lost is sent again a few times, then the import stops; a page sent twice is one page; a further part of a page is never sent twice blindly: the page is read back first, and when that cannot tell, the import stops and names the page as perhaps cut short |
-| Refusals | a page the server refuses is named with the server's code, and so is every page under it, never made elsewhere; the rest go on |
+| Refusals | a page the server refuses is named with the server's code, and so is every page under it, never made elsewhere; the rest go on; so does a page the server keeps failing on |
 | *Cancel* and a stop | *Cancel* stops after the page under way; a cancel and a stop leave what was made standing; the outcome offers *Move to trash* for it, with the toast's *Undo*; nothing is deleted |
 | The end | how many pages of how many were made; every file and page not imported or not whole, with its path and why; *Open* |
 | Later | Word, Evernote, the Notion API, Obsidian's bases and canvases, offidia's own documents; a CSV as a database; callouts and highlights as such; pictures made smaller on the way; a preview of what was read |

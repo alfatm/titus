@@ -210,6 +210,31 @@ describe('runImport', () => {
 		expect(out).toMatchObject({ end: 'done', made: 2, total: 4 });
 	});
 
+	it('names one page the server keeps failing on, or this tab cannot write out, and makes the rest', async () => {
+		// catches: a repeated `500` to one page taken for a lost network, which stops the whole import; an error thrown while
+		// a page is written out ending the run, its outcome saying that nothing was made
+		const s = server();
+		const make = s.deps.createFilled;
+		s.deps.createFilled = async (input) => {
+			if (input.title === 'B') throw new RpcError(500, [{ code: 'internal_error', message: '' } as never]);
+			await make(input);
+		};
+		const broken = {
+			type: 'p',
+			indent: 0,
+			get html(): string {
+				throw new RangeError('no such text');
+			}
+		} as NewBlock;
+		const out = await runImport(options(plan([page('A', null), page('B', null), page('C', null, [broken]), page('D', null)])), s.deps);
+		expect(out).toMatchObject({ end: 'done', made: 2, top: 'id-5' });
+		expect(out.problems).toEqual([
+			{ path: 'B', why: 'refused', code: 'internal_error' },
+			{ path: 'C', why: 'refused', code: 'RangeError' }
+		]);
+		expect(s.filled.map((f) => f.title)).toEqual(['Import x, today', 'A', 'D']);
+	});
+
 	it('stops when the place a top page goes to is gone', async () => {
 		// catches: every page tried under a trashed destination, or the run ending as done
 		const s = server();

@@ -33,7 +33,7 @@ export interface ImportProblem {
 	/** The file's path, or the page's key (its path inside the import, without the extension). */
 	path: string;
 	why: ImportProblemWhy;
-	/** The server's code, when it refused. */
+	/** The server's code when it refused, or the name of the tab's own error. */
 	code?: string;
 }
 
@@ -97,8 +97,16 @@ function faultOf(error: unknown): Fault {
 	return error instanceof TypeError ? 'network' : 'refused';
 }
 
+/** What a request that failed on its last try means: a server that answers `500` each time is there and cannot take this
+ * one thing, which is named as refused; the rest goes on. */
+function lastFaultOf(error: unknown): Fault {
+	return error instanceof RpcError && error.status === 500 ? 'refused' : faultOf(error);
+}
+
+/** The server's code, or the name of an error of this tab's own. */
 function codeOf(error: unknown): string | undefined {
-	return error instanceof RpcError ? error.errors[0]?.code : undefined;
+	if (error instanceof RpcError) return error.errors[0]?.code;
+	return error instanceof Error ? error.name : undefined;
 }
 
 /** The types the server takes only from the browser's word (an SVG), or that the client shows by type (a PDF); any
@@ -196,7 +204,7 @@ async function appendPart(deps: RunDeps, id: string, blocks: BlockData[], before
 			if (count === before + blocks.length) return { ok: true };
 			if (count !== before) return { ok: false, fault: 'unsure' };
 			const wait = RETRY_WAITS[attempt];
-			if (wait === undefined) return { ok: false, fault: 'network' };
+			if (wait === undefined) return { ok: false, fault: lastFaultOf(error), code: codeOf(error) };
 			await deps.wait(wait);
 		}
 	}
@@ -214,7 +222,8 @@ const STOPS: Readonly<Record<Fault, NonNullable<ImportOutcome['stop']>>> = {
  * `resolvePlan` (the file's name in its place); then, when the plan holds more than one top page, the page
  * `rootTitle` that holds them, at the place asked; then each page, parents first, by `createFilled` (`makePage`) with
  * its first part, and `createBlocks` for each further part (`appendPart`). A page refused is named, and so is every page
- * under it, never made elsewhere. The run stops when the network stays lost, the session ends, a part's landing cannot
+ * under it, never made elsewhere; a server's repeated `500` to one page or file, and a page this tab cannot write out,
+ * are refusals of that one alone. The run stops when the network stays lost, the session ends, a part's landing cannot
  * be told, or a top page's place goes; the pages not reached are named `not_made`. The signal ends the run after the
  * upload or the page under way.
  */
@@ -270,7 +279,7 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 			const asset = await tried(deps, () => deps.upload(body));
 			assets.set(path, asset.src);
 		} catch (error) {
-			const fault = faultOf(error);
+			const fault = lastFaultOf(error);
 			if (fault === 'network' || fault === 'signed_out') {
 				problems.push({ path, why: 'upload_failed', code: codeOf(error) });
 				notMade(0);
@@ -319,14 +328,17 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 		const atTop = page.parent === null;
 		const parentId = atTop ? (root ?? options.parentId) : (ids.get(page.parent as string) as string);
 		const afterId = lastOf.get(page.parent) ?? (atTop && root === null ? options.afterId : null);
-		const resolved = resolvePlan(page, idOf, assetOf);
-		const extra = new TextEncoder().encode(JSON.stringify([resolved.title, resolved.icon, resolved.tags])).length;
-		const [first = [], ...rest] = splitParts(resolved.blocks, extra).map(wireBlocks);
+		let first: BlockData[];
+		let rest: BlockData[][];
 		try {
+			// a page this tab cannot write out is one page lost, named, and not the end of the run
+			const resolved = resolvePlan(page, idOf, assetOf);
+			const extra = new TextEncoder().encode(JSON.stringify([resolved.title, resolved.icon, resolved.tags])).length;
+			[first = [], ...rest] = splitParts(resolved.blocks, extra).map(wireBlocks);
 			const input = { id, parent_id: parentId, after_id: afterId, title: resolved.title, icon: resolved.icon, tags: resolved.tags };
 			await makePage(deps, { ...input, blocks: first });
 		} catch (error) {
-			const fault = faultOf(error);
+			const fault = lastFaultOf(error);
 			if (fault === 'network' || fault === 'signed_out' || (fault === 'gone' && atTop)) {
 				notMade(index);
 				return outcome('stopped', top, made, STOPS[fault]);
