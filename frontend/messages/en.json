@@ -583,6 +583,7 @@
 	"export_progress": "Reading {done} of {total}…",
 	"export_failed_pages": "Nothing was exported. Could not read: {names}.",
 	"export_failed_files": "Nothing was exported. Could not read these files: {names}.",
+	"export_uploading": "Nothing was exported. These files are still uploading: {names}. Wait until they are uploaded, then export again.",
 	"export_too_many": "Too many pages to export at once: at most 200.",
 	"export_too_large": "Too much to export at once: at most 1 GB of files.",
 	"export_gone": "“{title}” is in the trash or deleted.",

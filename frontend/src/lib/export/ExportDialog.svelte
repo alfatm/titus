@@ -169,6 +169,9 @@
 					{#if ended.files.length > 0}
 						<p>{m.export_failed_files({ names: ended.files.map((one) => `${one.name} (${one.page})`).join(', ') })}</p>
 					{/if}
+					{#if ended.uploading.length > 0}
+						<p>{m.export_uploading({ names: ended.uploading.map((one) => `${one.name} (${one.page})`).join(', ') })}</p>
+					{/if}
 				{:else if ended.kind === 'too-many'}
 					<p>{m.export_too_many()}</p>
 				{:else if ended.kind === 'too-large'}

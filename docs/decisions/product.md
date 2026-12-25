@@ -544,10 +544,11 @@ page that is not open lives on the server, its pictures are uploaded files that 
 | Which pages | the page; with *Include sub-pages*, every page under it that stands in the tree at the press, in its order; pages in the trash stay out |
 | How fresh | the page open in this tab as the tab holds it; every other at its newest stored edit, so every edit acknowledged before the press; edits unsent in another tab are not in it, and the dialog says so |
 | Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; with *Include pictures and files* (on by default): each uploaded file and each `data:` picture a file in the folder of its page, a picture shown from there; an `http(s)` picture stays a picture at its address, never fetched; a caption is a paragraph after its picture or file; in a PDF every picture is shown, an uploaded one loaded with the session, and a file is a link to the workspace's address |
-| Links | to a page or block outside the export: the workspace's address; to a page of the export, or a block of one: a relative path to its page's file, in a PDF to the page inside it; the same whether the link is a mention or a typed address of the workspace |
+| Links | to a page or block outside the export: the workspace's address; to a page of the export: a relative path to its page's file, in a PDF to the page inside it; to a block of one: in HTML and PDF to the block itself, which alone among the blocks carries an id, as do the headings a table of contents lists, its entries leading to them; in Markdown, which has no anchors, and for a block its page no longer holds, to the page's top; the same whether the link is a mention or a typed address of the workspace |
+| Colours | a coloured table cell or coloured words show in HTML and PDF in the light theme's colours, and are printed |
 | One file or an archive | one page with nothing to fetch is one `.md` / `.html`; anything more is one `<title>.zip`, the page at its top, a folder beside each page for its sub-pages and files |
 | Names | the title, made safe for every system's files and cut to 255 bytes; a clash in one folder, compared as Windows and macOS compare names (case and Unicode form folded), is numbered `(2)`, `(3)` … |
-| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read, nor is one this tab is still uploading or failed to upload; a PDF is not printed while an uploaded picture does not load, and is named the same way; a picture of another site that does not load is printed as a link to it |
+| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read, nor is one this tab failed to upload; one this tab is still uploading is named apart, to be waited for; a PDF is not printed while an uploaded picture does not load, and is named the same way; any other picture that does not load is printed as a link to it reading its name, a `data:` one as its name alone |
 | Limits | 200 pages, counted before any read; 1 GiB of files, counted as they arrive; past either, refused whole |
 | Remembered | the format and the two boxes, in this browser |
 
@@ -560,8 +561,10 @@ link a member presses, never with an `<img>` in a file opened from disk, which w
 archive it travels as a file beside its page, and shows. Names clash as Windows and macOS see them, because an archive
 whose two entries unzip into one file loses one of them without a word.
 An archive missing a page looks complete, so one failure stops the whole export. The PDF is the export's own HTML
-printed by the browser, the one PDF writer every member already has; a picture of another site may be gone for good,
-and stopping on it would leave the page never printable, while an uploaded one fails only for a while. The open
+printed by the browser, the one PDF writer every member already has; any picture but an upload, typed with the
+workspace's own address too, may be gone for good, and stopping on it would leave the page never printable, while an
+uploaded one fails only for a while. Only blocks a link leads to carry an id, so a file opened in an editor stays as
+clean as before. The open
 page's `⋯` opens the same dialog, so one path writes every format, and sub-pages and files are reachable from the
 page too. The cost: every page not open is one replay of its history on the server; a large tree is read for seconds
 while the member waits; the archive is held in the browser until it is saved; a picture on two pages is stored twice;

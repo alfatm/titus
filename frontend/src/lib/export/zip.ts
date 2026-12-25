@@ -10,7 +10,8 @@ export interface ZipEntry {
 	data: Blob | Uint8Array | string;
 }
 
-/** An archive past what a zip without ZIP64 holds: more than 65,535 entries, or 4 GiB or more in all. */
+/** An archive past what a zip without ZIP64 holds: more than 65,535 entries, a path of more than 65,535 bytes, or
+ * 4 GiB or more in all. */
 export class ZipTooLarge extends Error {
 	override name = 'ZipTooLarge';
 }
@@ -18,8 +19,9 @@ export class ZipTooLarge extends Error {
 const LOCAL_HEADER = 30;
 const CENTRAL_HEADER = 46;
 const END_RECORD = 22;
-/** The entry counts are 16-bit fields, and the sizes and offsets 32-bit ones. */
+/** The entry counts and a name's length are 16-bit fields, and the sizes and offsets 32-bit ones. */
 const MAX_ENTRIES = 0xffff;
+const MAX_NAME = 0xffff;
 const MAX_BYTES = 2 ** 32;
 /** Version 2.0: what a stored entry needs to be extracted. */
 const VERSION = 20;
@@ -74,10 +76,12 @@ function checkPath(path: string, seen: Set<string>): void {
 	seen.add(path);
 }
 
-/** The DOS time and date fields, in local time; before 1980, which the form cannot hold, 1980-01-01 00:00. */
+/** The DOS time and date fields, in local time; before 1980, which the form cannot hold, 1980-01-01 00:00; after
+ * 2107, its last year, 2107-12-31 23:59:58. */
 function dosDateTime(at: Date): { time: number; date: number } {
 	const year = at.getFullYear();
 	if (Number.isNaN(year) || year < 1980) return { time: 0, date: (1 << 5) | 1 };
+	if (year > 2107) return { time: (23 << 11) | (59 << 5) | 29, date: (127 << 9) | (12 << 5) | 31 };
 	return {
 		time: (at.getHours() << 11) | (at.getMinutes() << 5) | (at.getSeconds() >> 1),
 		date: ((year - 1980) << 9) | ((at.getMonth() + 1) << 5) | at.getDate()
@@ -87,9 +91,10 @@ function dosDateTime(at: Date): { time: number; date: number } {
 /**
  * The entries as one zip, stored without compression (D-037): the names UTF-8 with flag bit 11 set, version 2.0,
  * each entry's CRC-32 and sizes in its local header, the time `at` in its local time in the DOS form (1980 at the
- * earliest), the central directory after the entries, then the end record. Entries in the order given; no folder
+ * earliest, the last moment of 2107 at the latest), the central directory after the entries, then the end record. Entries in the order given; no folder
  * entries. Refuses, before reading any bytes: a path empty, starting with `/`, holding `\`, an empty segment, or a
- * `.` or `..` segment, or seen twice (`Error` naming it); the limits (`ZipTooLarge`). A `Blob` is read once for its
+ * `.` or `..` segment, or seen twice (`Error` naming it); the limits, a path past 65,535 bytes of UTF-8 among them
+ * (`ZipTooLarge`). A `Blob` is read once for its
  * CRC and goes into the result as itself.
  */
 export async function zipStored(entries: readonly ZipEntry[], at: Date): Promise<Blob> {
@@ -102,7 +107,9 @@ export async function zipStored(entries: readonly ZipEntry[], at: Date): Promise
 		checkPath(entry.path, seen);
 		const data = typeof entry.data === 'string' ? encoder.encode(entry.data) : entry.data;
 		const size = data instanceof Blob ? data.size : data.length;
-		return { name: encoder.encode(entry.path), data, size };
+		const name = encoder.encode(entry.path);
+		if (name.length > MAX_NAME) throw new ZipTooLarge(`zip: a path of ${name.length} bytes, more than ${MAX_NAME}`);
+		return { name, data, size };
 	});
 	const total = planned.reduce(
 		(sum, entry) => sum + LOCAL_HEADER + CENTRAL_HEADER + 2 * entry.name.length + entry.size,
