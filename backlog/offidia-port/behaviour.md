@@ -125,7 +125,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Auto-replace on typing `>` or `-` (rich blocks, cells, captions; not in `<code>`, math, or inside an unclosed `$$`) | `<->` and `←>` → ↔, `->` → →, `<-` → ←, `=>` → ⇒, `--` → —; a `p` whose whole text is `--` or `-->` is left alone (keeps `---` reachable). One undo step; Backspace right after takes it back (edit-autoreplace-emoji.js:4-49) | **partial** — the rules run in a table cell too (D-031), the caption does not; none fires inside an unclosed `$$` (D-040) |
 | `:name:` typed (closing colon) | Replaced by the emoji (short names like `:smile:`, `:+1:`, keywords) (edit-autoreplace-emoji.js:99-106) | **done** — a closed `:name:` at the line's start or after a space becomes its emoji, one step; Backspace right after takes it back; in a table cell too (D-031) |
 | `:` at line start or after whitespace, then ≥2 ASCII (≥1 non-ASCII) chars | Suggestion menu: section "Emoji", ≤8 items, label `:name:`, icon the emoji, hint up to 3 other keywords; closes on whitespace, `:`, >24 chars, 2 misses (edit-autoreplace-emoji.js:107-150) | **done** — the menu while the name types: one section, ≤8 rows, `:name:` labels over the emoji, up to three other keywords as the hint; closes on a space, a second `:`, a name past 24 characters or two misses, and a composition's empty answer is no miss; in a table cell too (D-031) |
-| `/`, `[[`, `@` | Slash menu (§5) and page-link menu (§11) | **partial** — the slash menu is in; `[[` and `@` wait for the page-link menu (§11, lane 14) |
+| `/`, `[[`, `@` | Slash menu (§5) and page-link menu (§11) | **done** — the slash menu, and the page-link menu `[[` and `@` open inline (§11) |
 
 ## 5. Slash menu
 
@@ -345,7 +345,7 @@ Block menu items, in order (ui-block-menu.js:2-30). Acts on all selected heads. 
 |---|---|---|
 | Keydown during composition (incl. Safari's commit Enter, keyCode 229) | Ignored (edit-keys.js:26) | **done** — keys.ts:131, Title.svelte:256 |
 | Input during composition | Written to the model; assists (Markdown, inline rules, slash `/`) skipped (edit-input.js:36,43) | **done** — Block.svelte:191-244 |
-| Menus during composition | Slash/link/emoji menus refilled; an empty result does not count as a miss while composing (mention-page.js:41, edit-autoreplace-emoji.js:122) | **partial** — the slash and emoji menus refill mid-composition and the emoji menu counts no miss while composing; the page-link menu does not exist yet |
+| Menus during composition | Slash/link/emoji menus refilled; an empty result does not count as a miss while composing (mention-page.js:41, edit-autoreplace-emoji.js:122) | **done** — the slash, emoji and page-link menus refill mid-composition; the emoji and page-link menus count no miss while composing |
 | Composition end in code | Re-highlight on the next tick unless a new composition began (events.js:7-15) | **partial** — final read done (Block.svelte:246-251), no highlighting |
 | Page-changing global shortcut while composing | Composition committed by blurring first (shortcuts.js:16-21) | **done** — Ctrl+P, Ctrl+\, Ctrl+[ and Ctrl+] blur the composing editable first |
 | Composition in the selection sink / Ctrl+/ filter | Sink resets after composition; filter input ignores keys while composing (select-blocks.js:64-65, events.js:51) | **partial** — the Ctrl+/ filter takes no keys mid-composition; the selection sink waits for block selection (§8) |

@@ -8,7 +8,7 @@
  * singletons start from the cleared `localStorage`: no fold leaks from one test into the next, and test 4's
  * remount is a real read back from storage rather than the same module keeping its memory.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Page } from '#lib/api/generated';
 import { isRow, isSection } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
@@ -712,6 +712,71 @@ describe('PageTree', () => {
 		await testing.waitFor(() => expect(callsFor('/page/delete')).toHaveLength(3));
 		await testing.waitFor(() => expect(toastStub).toHaveBeenCalledTimes(1));
 		expect(toastStub.mock.calls[0]?.[0]).toBe('Could not move the page to the trash.');
+	});
+
+	it('a locked page asks before it goes to the trash, in offidia\'s words; Cancel keeps it', async () => {
+		// Mutation: the lock not read before the trash (a locked page trashed without a word); the question asked of a
+		// page that is not locked; Cancel trashing all the same; the confirm not trashing; the page's name left out.
+		// The kit's dialog waits for its animations to close, which this DOM cannot list: it has none.
+		const proto = Element.prototype as { getAnimations?: () => Animation[] };
+		const hadAnimations = proto.getAnimations !== undefined;
+		if (!hadAnimations) proto.getAnimations = () => [];
+		onTestFinished(() => {
+			if (!hadAnimations) delete proto.getAnimations;
+		});
+		const Y = await import('yjs');
+		const { PageModel } = await import('#lib/editor/model/page');
+		const doc = new Y.Doc();
+		new PageModel(doc).setLocked(true);
+		const update = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc)));
+		doc.destroy();
+		const version = { seq: 4, firstSeq: 1, startedAt: '2026-12-20T10:00:00.000Z', endedAt: '2026-12-20T10:00:00.000Z', authors: [] };
+		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: TREE });
+			if (path.endsWith('/page/version/list')) {
+				const id = (JSON.parse(String(init?.body)) as { id: string }).id;
+				return envelope({ data: { versions: id === 't1' ? [version] : [] } });
+			}
+			if (path.endsWith('/page/version/get')) return envelope({ data: { seq: 4, update } });
+			if (path.endsWith('/page/delete')) return envelope({ data: TREE[0] });
+			throw new Error(`unexpected wire call: ${path}`);
+		});
+		const { view, testing } = await mountTree();
+		await testing.waitFor(() => expect(rowIds(view)).toEqual(['t1', 't2']));
+		const { menuState } = await import('#lib/ui/menu-state.svelte');
+		const trashOf = async (id: string): Promise<void> => {
+			await testing.fireEvent.click(testing.getByRole(rowById(view, id), 'button', { name: 'Page menu' }));
+			const trash = menuState.entries[menuState.entries.length - 1];
+			if (trash === undefined || !isRow(trash)) throw new Error('the last entry is no row');
+			trash.action?.();
+		};
+		const ask = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-locked-trash]');
+		const press = (name: string): void => {
+			const button = [...(ask()?.querySelectorAll('button') ?? [])].find((one) => one.textContent?.trim() === name);
+			if (button === undefined) throw new Error(`no ${name} in the question`);
+			button.click();
+		};
+
+		await trashOf('t2');
+		await testing.waitFor(() => expect(bodiesFor('/page/delete')).toEqual([{ id: 't2' }]));
+		expect(ask()).toBeNull();
+
+		await trashOf('t1');
+		await testing.waitFor(() => expect(ask()).not.toBeNull());
+		expect(ask()?.textContent).toContain('Delete locked page');
+		expect(ask()?.textContent).toContain(
+			'“Top one” is a locked page. Move it to the trash? If you restore it from the trash, it will still be locked.'
+		);
+		press('Cancel');
+		await testing.waitFor(() => expect(ask()).toBeNull());
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(callsFor('/page/delete')).toHaveLength(1);
+
+		await trashOf('t1');
+		await testing.waitFor(() => expect(ask()).not.toBeNull());
+		press('Move to trash');
+		await testing.waitFor(() => expect(bodiesFor('/page/delete')).toEqual([{ id: 't2' }, { id: 't1' }]));
 	});
 
 	it('a refused create, Duplicate or Undo says so in its own words; a page gone says that and reads the tree again', async () => {

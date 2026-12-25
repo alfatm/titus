@@ -313,11 +313,12 @@
 	/** Whether the page is locked (D-039): its editor is drawn locked, made afresh when this changes. */
 	const locked = $derived(live.look.locked === true);
 
-	/** A look row's change, then the menu again in place with the new ticks (offidia's `openMoreMenu(anchor)`). */
-	function changeLook(change: () => void): () => void {
+	/** A look row's change, then the menu again in place with the new ticks (offidia's `openMoreMenu(anchor)`), the
+	 * focus on the row `label` picked. */
+	function changeLook(label: string, change: () => void): () => void {
 		return () => {
 			change();
-			reopenPageMenu();
+			reopenPageMenu(label);
 		};
 	}
 
@@ -332,7 +333,7 @@
 			hint: m.page_lock_hint(),
 			checked: look.locked === true,
 			disabled: off,
-			action: changeLook(() => live.model.setLocked(look.locked !== true))
+			action: changeLook(m.page_lock(), () => live.model.setLocked(look.locked !== true))
 		};
 		if (look.locked === true) return [lockRow];
 		const font = (value: 'serif' | 'mono' | null, label: string, style?: string): MenuEntry => ({
@@ -340,7 +341,7 @@
 			tile: { style },
 			checked: (look.font ?? null) === value,
 			disabled: off,
-			action: changeLook(() => live.model.setLook({ font: value }))
+			action: changeLook(label, () => live.model.setLook({ font: value }))
 		});
 		return [
 			font(null, m.page_font_default()),
@@ -351,14 +352,14 @@
 				icon: ALargeSmall,
 				checked: look.smallText === true,
 				disabled: off,
-				action: changeLook(() => live.model.setLook({ smallText: look.smallText !== true }))
+				action: changeLook(m.page_small_text(), () => live.model.setLook({ smallText: look.smallText !== true }))
 			},
 			{
 				label: m.page_full_width(),
 				icon: MoveHorizontal,
 				checked: look.fullWidth === true,
 				disabled: off,
-				action: changeLook(() => live.model.setLook({ fullWidth: look.fullWidth !== true }))
+				action: changeLook(m.page_full_width(), () => live.model.setLook({ fullWidth: look.fullWidth !== true }))
 			},
 			lockRow
 		];

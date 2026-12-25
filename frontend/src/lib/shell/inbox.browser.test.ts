@@ -414,6 +414,23 @@ describe('the Inbox', () => {
 		expect(said()[2]).toBe(m.inbox_reminder({ date: 'Tomorrow 3:00 PM' }));
 	});
 
+	it('a reminder another tab of this browser said is not said again here', async () => {
+		// Mutation caught: the entries said by another tab (kept in the browser's storage) said in this one as well, or
+		// the one said here not kept for the other tabs.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 11, 25, 12, 0));
+		const said = (): string[] => vi.mocked(toast).mock.calls.map((call) => String(call[0]).replace(/\s/gu, ' '));
+		vi.mocked(toast).mockClear();
+		inboxAnswer = { unread: 0, entries: [] };
+		mountShell();
+		await expect.poll(() => button()).not.toBeNull();
+		localStorage.setItem('titus:inbox-said', JSON.stringify(['n2']));
+
+		answer({ unread: 2, entries: [reminder('n1'), reminder('n2')] });
+		await expect.poll(said).toEqual([m.inbox_reminder({ date: 'Tomorrow 3:00 PM' })]);
+		expect(JSON.parse(localStorage.getItem('titus:inbox-said') ?? '[]')).toEqual(['n2', 'n1']);
+	});
+
 	it('mark all reads up to the newest shown', async () => {
 		// Mutation caught: the first row taken as the newest (a read row was told after the unread ones); the number
 		// kept after the answer; a failure said nothing, or dropped the number; the focus the button held dropped to the

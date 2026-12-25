@@ -63,6 +63,14 @@
 		Trash2,
 		Upload
 	} from '@lucide/svelte';
+	import {
+		AlertDialog,
+		AlertDialogBackdrop,
+		AlertDialogClose,
+		AlertDialogContent,
+		AlertDialogDescription,
+		AlertDialogTitle
+	} from '@ui-sdk/svelte/alert-dialog';
 	import { api } from '#lib/api';
 	import { RpcError } from '#lib/api/generated';
 	import type { Page, PageCreateInput, PageSetPlaceInput } from '#lib/api/generated';
@@ -72,6 +80,7 @@
 	import { noSession } from '#lib/session/session.svelte';
 	import { bodyDrop } from '#lib/editor/page-drop';
 	import { openExport } from '#lib/export/export-dialog.svelte';
+	import { readPage } from '#lib/export/read-page.svelte';
 	import { copyText } from '#lib/ui/clipboard';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
@@ -261,6 +270,28 @@
 		void goto(`/p/${copy.id}`);
 	}
 
+	/** The locked page whose trash waits for the member's word, and whether the question stands. */
+	let lockedAsk = $state.raw<TreePage | null>(null);
+	let asking = $state(false);
+
+	/** A row's *Move to trash*: a locked page asks first, in offidia's words (D-039); one whose lock cannot be read goes
+	 * as any other, the toast's *Undo* and the trash keeping it. */
+	async function askTrash(target: TreePage): Promise<void> {
+		let locked = false;
+		try {
+			const read = await readPage(target.id);
+			locked = read.look?.locked === true;
+		} catch (error) {
+			console.warn('could not read whether the page is locked', target.id, error);
+		}
+		if (!locked) {
+			await moveToTrash(target);
+			return;
+		}
+		lockedAsk = target;
+		asking = true;
+	}
+
 	/**
 	 * A row's trash: the page and its whole subtree leave the tree; the page open inside them goes home.
 	 * Success says so in a toast naming the page (offidia's `trashToast`) and offering *Undo*, 7000ms of
@@ -361,7 +392,7 @@
 				label: m.tree_move_to_trash(),
 				icon: Trash2,
 				danger: true,
-				action: () => void moveToTrash(target)
+				action: () => void askTrash(target)
 			}
 		];
 	}
@@ -892,6 +923,24 @@
 {/if}
 {/if}
 <RenamePopover target={renaming} onclose={() => (renaming = null)} />
+<AlertDialog
+	bind:open={asking}
+	onOpenChange={(open, details) => {
+		if (!open && details.returnValue === 'confirm' && lockedAsk !== null) void moveToTrash(lockedAsk);
+	}}
+>
+	<AlertDialogBackdrop class="tree-ask-backdrop" />
+	<AlertDialogContent class="tree-ask" data-locked-trash>
+		<AlertDialogTitle class="tree-ask-title">{m.tree_trash_locked_title()}</AlertDialogTitle>
+		<AlertDialogDescription class="tree-ask-body"
+			>{m.tree_trash_locked_body({ name: lockedAsk === null ? '' : rowTitle(lockedAsk) })}</AlertDialogDescription
+		>
+		<div class="tree-ask-bar">
+			<AlertDialogClose class="tree-ask-b">{m.tree_trash_locked_cancel()}</AlertDialogClose>
+			<AlertDialogClose class="tree-ask-b danger" value="confirm">{m.tree_move_to_trash()}</AlertDialogClose>
+		</div>
+	</AlertDialogContent>
+</AlertDialog>
 {#if ghost !== null}
 	<!-- The ghost rides the pointer, a hand's width to its right; the line marks the edge the page
 	     would land at, and the row stands lit while the drop would land inside it. -->
@@ -910,6 +959,62 @@
 {/if}
 
 <style>
+	/* The locked page's question, as the history panel's restore question looks (offidia's `.modal`, `.xb`). */
+	:global(.tree-ask-backdrop) {
+		position: fixed;
+		inset: 0;
+		z-index: 60;
+		background: rgba(15, 15, 15, 0.35);
+	}
+	:global(.tree-ask) {
+		position: fixed;
+		z-index: 61;
+		top: 30vh;
+		left: 50%;
+		translate: -50% 0;
+		width: min(420px, calc(100% - 40px));
+		padding: 18px 20px 16px;
+		background: var(--bg);
+		color: var(--fg);
+		border-radius: 12px;
+		box-shadow: var(--glass-shadow);
+		font-family: var(--font);
+	}
+	:global(.tree-ask-title) {
+		margin: 0 0 8px;
+		font-size: 16px;
+		font-weight: 600;
+	}
+	:global(.tree-ask-body) {
+		margin: 0 0 14px;
+		font-size: 14px;
+		line-height: 1.5;
+		color: var(--muted);
+	}
+	:global(.tree-ask-bar) {
+		display: flex;
+		justify-content: flex-end;
+		gap: 8px;
+	}
+	:global(.tree-ask-b) {
+		border: 1px solid var(--line);
+		background: var(--bg);
+		color: inherit;
+		border-radius: 6px;
+		padding: 3px 9px;
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+	}
+	:global(.tree-ask-b:hover) {
+		background: var(--hover);
+	}
+	:global(.tree-ask-b.danger) {
+		background: var(--danger);
+		border-color: var(--danger);
+		color: #fff;
+	}
+
 	/* offidia's css/sidebar.css: the section head and the tree row, `.tw` `.ti` `.tt` `.ta` and their parts. */
 	.side-label {
 		display: flex;

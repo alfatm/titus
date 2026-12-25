@@ -5,7 +5,7 @@
  * encoded as `version-doc.svelte.test.ts` does; the client project, jsdom). Each test names in a
  * comment the mutation it catches.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { PageModel } from '#lib/editor/model/page';
@@ -32,6 +32,29 @@ function startDoc(title: string, htmls: readonly string[]): { doc: Y.Doc; model:
 }
 
 describe('compareModel', () => {
+	it('frees the base and the version on a throw while comparing', () => {
+		// Mutation caught: the base's document left alive (observed, unfreed) when the walk throws, or the version's.
+		const { doc, model } = startDoc('Plan', ['one']);
+		const base = encodeDoc(doc);
+		model.setTitle('Plan two');
+		const update = encodeDoc(doc);
+		const destroy = vi.spyOn(Y.Doc.prototype, 'destroy');
+		let reads = 0;
+		const original = PageModel.prototype.blocks;
+		const blocks = vi.spyOn(PageModel.prototype, 'blocks').mockImplementation(function (this: PageModel) {
+			reads += 1;
+			if (reads === 2) throw new Error('broken walk');
+			return original.call(this);
+		});
+		try {
+			expect(() => compareModel(update, base)).toThrow('broken walk');
+			expect(destroy).toHaveBeenCalledTimes(2);
+		} finally {
+			blocks.mockRestore();
+			destroy.mockRestore();
+		}
+	});
+
 	it('marks the version against the base, with each removed block written back where it stood', () => {
 		// Catches: the removed block placed at the end; the marks read against the wrong side.
 		const { doc, model, ids } = startDoc('Old', ['one', 'gone', 'two']);

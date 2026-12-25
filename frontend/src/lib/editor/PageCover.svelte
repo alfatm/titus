@@ -5,13 +5,19 @@
 	keeping its tools. Over the cover, on hover or focus, the editable page offers *Change cover* (the picker),
 	*Reposition* (pictures only) and *Remove*; a read-only or locked page draws it with none.
 	*Reposition* drags the picture up and down, or moves it with the arrow keys, until *Save position* (one undo step)
-	or *Cancel*; Escape cancels. An upload chosen in the picker shows its progress and its failure on the cover as a
-	picture block's does, and lands as one undo step only over the cover it was started from: a cover changed meanwhile,
-	here or elsewhere, stays. This component's end — the editor made afresh at a lock, another page — ends a drag, a
-	picker and an upload with no write.
+	or *Cancel*; Escape cancels. An upload chosen in the picker goes through the tab's upload queue, filed under the
+	page's id, shows its progress and its failure on the cover as a picture block's does, and lands as one undo step only
+	over the cover it was started from: a cover changed meanwhile, here or elsewhere, stays. This component's end — the
+	editor made afresh at a lock, another page — ends a drag and a picker with no write; an upload under way ends as a
+	block's does then, and the editor made afresh shows it again.
 	Motion is offidia's: a cover set where there was none unfolds from nothing, a changed one fades in from .3, a removed
 	one folds away — a peer's change and an undo alike; opening a page plays none, nor does reduced motion.
 -->
+<script lang="ts" module>
+	/** The last editor's own key, for a cover upload of a page not open in this tab. */
+	let lastOwnKey = 0;
+</script>
+
 <script lang="ts">
 	import { onDestroy, tick, untrack } from 'svelte';
 	import type { ComponentProps } from 'svelte';
@@ -26,10 +32,10 @@
 	import { pickFile } from './media/pick';
 	import { mediaUrl } from './media/src';
 	import UploadNote from './media/UploadNote.svelte';
+	import { openDocument } from '#lib/collab/open-document.svelte';
 	import { uploadAsset } from './media/upload';
 	import type { Uploader } from './media/upload';
-	import { reasonOf } from './media/uploads.svelte';
-	import type { UploadPhase } from './media/uploads.svelte';
+	import { coverKey, uploads } from './media/uploads.svelte';
 	import { DRAWER, EASE_OUT, reducedMotion } from './motion';
 	import type { PageModel } from './model/page';
 	import type { PageUndo } from './model/undo';
@@ -68,9 +74,13 @@
 	let pickerOpen = $state(false);
 	/** *Reposition* stands: the position being dragged, not yet saved. */
 	let moving = $state<number | null>(null);
-	let upload = $state<{ phase: UploadPhase; file: File } | null>(null);
-	/** The upload under way: a later one, or this component's end, leaves an earlier one writing nothing. */
-	let uploadRun: object | null = null;
+	/** The cover's key in the tab's upload queue: by the page's id while it is the page open in this tab (an export asks
+	 * after that), else this editor's own. */
+	const key = (): string => coverKey(openDocument.model === model && openDocument.id !== null ? openDocument.id : ownKey);
+	const ownKey = `editor-${(lastOwnKey += 1)}`;
+	/** The key the last upload went under: its progress and failure show on the cover. */
+	let uploadKey = $state(untrack(key));
+	const upload = $derived(uploads.of(uploadKey));
 	let running: Animation[] = [];
 	let stopDrag: (() => void) | null = null;
 	let destroyed = false;
@@ -87,7 +97,6 @@
 
 	onDestroy(() => {
 		destroyed = true;
-		uploadRun = null;
 		stopDrag?.();
 		for (const one of running) one.cancel();
 	});
@@ -190,50 +199,27 @@
 	function chooseFile(): void {
 		pickerOpen = false;
 		void pickFile('image/*').then((file) => {
-			if (file !== null && !destroyed) void send(file);
+			if (file !== null && !destroyed) send(file);
 		});
 	}
 
-	/** Upload `file`; it lands as one undo step only while the page shows the cover it was started over. */
-	async function send(file: File): Promise<void> {
+	/** Upload `file` through the tab's queue; it lands as one undo step only while the page shows the cover it was
+	 * started over. */
+	function send(file: File): void {
 		if (!IMAGE_TYPES.has(file.type)) {
 			toast(m.cover_not_picture());
 			return;
 		}
-		const run = {};
-		uploadRun = run;
-		const from = model.look().cover;
-		upload = { phase: { phase: 'uploading', name: file.name, size: file.size }, file };
-		let landed: string;
-		try {
-			const asset = await uploader(file);
-			landed = asset.src;
-		} catch (error) {
-			const reason = await reasonOf(error);
-			if (uploadRun !== run) return;
-			uploadRun = null;
-			upload = { phase: { phase: 'failed', name: file.name, size: file.size, reason }, file };
-			return;
-		}
-		if (uploadRun !== run) return;
-		uploadRun = null;
-		upload = null;
-		const now = model.look().cover;
-		if (now !== from) {
-			toast(m.cover_upload_overtaken());
-			return;
-		}
-		setCover(landed);
+		uploadKey = key();
+		void uploads.start({ model, undo }, uploadKey, 'image', file, 'cover', uploader);
 	}
 
 	function retry(): void {
-		const file = upload?.file;
-		if (file !== undefined) void send(file);
+		void uploads.retry(uploadKey);
 	}
 
 	function dismiss(): void {
-		uploadRun = null;
-		upload = null;
+		uploads.dismiss(uploadKey);
 	}
 
 	/** *Reposition*: the picture moves under the pointer or the arrow keys, which the drag area takes the focus for. */
@@ -375,9 +361,9 @@
 					<button type="button" data-cover-remove onclick={remove}>{m.cover_remove()}</button>
 				{/if}
 			</div>
-			{#if upload !== null}
+			{#if upload !== undefined}
 				<div class="cover-upload">
-					<UploadNote phase={upload.phase} onretry={retry} ondismiss={dismiss} onchoose={chooseFile} />
+					<UploadNote phase={upload} onretry={retry} ondismiss={dismiss} onchoose={chooseFile} />
 				</div>
 			{/if}
 		{/if}

@@ -348,6 +348,22 @@ describe('the run', () => {
 		expect(run.downloads).toEqual([]);
 	});
 
+	it('a cover still uploading is waited for as a file; one whose upload failed is no file missing', async () => {
+		// Catches: the cover's upload not asked after (an export written with the cover it had); a failed cover upload,
+		// which left the page's cover as it was, told as a file not read.
+		const page = { id: 'T', title: 'Third', blocks: [] };
+		const answers: Record<string, { name: string; running: boolean }> = { 'cover:T': { name: 'sea.png', running: true } };
+		const run = { ...deps(tree, { T: page }), uploading: (id: string) => answers[id] };
+		expect(await runExport(opts('T', false, true), run)).toEqual({
+			kind: 'failed',
+			pages: [],
+			files: [],
+			uploading: [{ name: 'sea.png', page: 'Third' }]
+		});
+		answers['cover:T'] = { name: 'sea.png', running: false };
+		expect((await runExport(opts('T', false, true), run)).kind).toBe('done');
+	});
+
 	it('a link to a block of an exported page lands at that block in HTML, at its page in Markdown', async () => {
 		// Catches: block links left at the page's file in HTML; every block given an id (only linked ones carry one);
 		// the table of contents written as plain text in HTML; an anchor written into Markdown, which has none; a link
@@ -532,6 +548,29 @@ describe('the run', () => {
 		expect(text).not.toContain('<pre>');
 		await runExport(opts('R', false, false), run);
 		expect(await run.downloads[1]![0].text()).toContain('```mermaid\n' + code + '\n```');
+	});
+
+	it('the diagrams are counted on the progress line as they are drawn, and a cancel stops between two', async () => {
+		// Catches: the drawing left out of the progress (the line stuck on the last page read); the same code counted
+		// twice; a cancel that waits for every diagram to be drawn, or still downloads.
+		const codes = ['flowchart LR\n  P --> Q', 'flowchart LR\n  P --> Q', 'flowchart LR\n  R --> S', 'flowchart LR\n  T --> U'];
+		const blocks: BlockView[] = codes.map((text, i) => ({ id: `d${i}`, type: 'code', pos: `a${i}`, indent: 0, lang: 'mermaid', text }));
+		const run = deps(tree, { R: { id: 'R', title: 'Root', blocks } });
+		const heard: string[] = [];
+		const progress = (done: number, total: number, step: string): void => void heard.push(`${step} ${done}/${total}`);
+		await runExport({ ...opts('R', false, false), format: 'html', progress }, run);
+		expect(heard).toEqual(['read 0/1', 'read 1/1', 'draw 0/3', 'draw 1/3', 'draw 2/3', 'draw 3/3']);
+
+		const stop = new AbortController();
+		heard.length = 0;
+		const stopAtOne = (done: number, total: number, step: string): void => {
+			heard.push(`${step} ${done}/${total}`);
+			if (step === 'draw' && done === 1) stop.abort(new Error('cancelled'));
+		};
+		const outcome = runExport({ ...opts('R', false, false), format: 'html', signal: stop.signal, progress: stopAtOne }, run);
+		await expect(outcome).rejects.toThrow('cancelled');
+		expect(heard.at(-1)).toBe('draw 1/3');
+		expect(run.downloads.length).toBe(1);
 	});
 
 	it('an uploaded cover the archive holds is drawn from there; one not read is named as the cover', async () => {

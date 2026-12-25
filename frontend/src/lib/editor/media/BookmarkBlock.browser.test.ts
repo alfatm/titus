@@ -16,6 +16,7 @@ import { setup } from '../editor-test-utils';
 import { PageModel } from '../model/page';
 import type { NewBlock } from '../model/schema';
 import { PageUndo } from '../model/undo';
+import { fillBookmark } from './bookmark';
 import { closeBookmarkEdit } from './bookmark-edit.svelte';
 
 const THUMB = 'asset:' + 'a'.repeat(64);
@@ -122,6 +123,31 @@ describe('the bookmark block', () => {
 		await user.click(dialog.querySelector('button.save') as HTMLElement);
 		await expect.poll(() => document.querySelector('.bm-edit') === null).toBe(true);
 		expect(ed.model.block(id)).toMatchObject({ name: 'Read', desc: 'Said', thumb: THUMB });
+	});
+
+	it('a preview that answered while the bookmark was gone is asked again once it is back, and only once', async () => {
+		// Mutation caught: the answer dropped for good (the card stays the address alone until *Refresh*); the preview
+		// asked at every return of the card, not once.
+		let answer: (value: { title: string }) => void = () => undefined;
+		const preview = vi
+			.spyOn(api.linksservice.preview, 'call')
+			.mockImplementation(() => new Promise((resolve) => (answer = resolve as typeof answer)) as never);
+		const { ed, id, blk } = bookmarkPage({ src: 'https://example.com/' });
+		await tick();
+		const asked = fillBookmark(ed.model, id);
+		ed.undo.structural(null, () => ed.model.remove([id]));
+		answer({ title: 'Lost on the way' });
+		await asked;
+		expect(ed.model.block(id)).toBeUndefined();
+		ed.undo.undo();
+		await expect.poll(() => preview.mock.calls.length).toBe(2);
+		answer({ title: 'Example' });
+		await expect.poll(() => ed.model.block(id)?.name).toBe('Example');
+		await expect.poll(() => blk().textContent).toContain('Example');
+		ed.undo.structural(null, () => ed.model.remove([id]));
+		ed.undo.undo();
+		await expect.poll(() => blk().textContent).toContain('Example');
+		expect(preview.mock.calls.length).toBe(2);
 	});
 
 	it('read-only, the card stands with no tools', async () => {
