@@ -98,6 +98,13 @@ function withId(html: string, anchor: string | undefined): string {
 	return html.replace(/^<([a-z][a-z0-9]*)/, (_, tag: string) => `<${tag} id="${escHtml(anchor)}"`);
 }
 
+/** `html`, a block's own, with the block's colour as `data-color` on its first element and on every paragraph of it (a
+ * caption, the entries of a table of contents): what `COLOR_STYLE` paints. As it is without a colour. */
+function withColor(html: string, color: string | undefined): string {
+	if (color === undefined) return html;
+	return html.replace(/^<[a-z][a-z0-9]*|<p(?=>)/g, (tag) => `${tag} data-color="${escHtml(color)}"`);
+}
+
 /** A breadcrumb as offidia writes it: one `<p>` of the crumbs of `trail` joined by ` / `, each title escaped,
  * `untitled` for an empty one, no icon (a picture icon is no text). With `links` each ancestor is a link to
  * `links.page`; the page itself, last, is plain text; the clipboard (no `links`) writes them all as text. `''` for an
@@ -163,8 +170,9 @@ function blockHtml(
  * sub-page is a link to `#p/<id>` — to `links.page` when given — under the title `titleOf` answers, `untitled` when
  * it knows none. With `links`, a picture or a file leads to `links.file` and a picture that does not show is written
  * as a file is, reading its name or `links.picture`; null writes nothing. A block in `links.anchors` carries its id
- * on its first element, and a table of contents leads to each heading that carries one. The clipboard passes no
- * `links`. `trail` is the open page's path, the page last, as a breadcrumb writes it. */
+ * on its first element, and a table of contents leads to each heading that carries one. A block's colour
+ * is written as a cell's is. The clipboard passes no `links`: Titus's own paste reads the colour from its JSON. `trail`
+ * is the open page's path, the page last, as a breadcrumb writes it. */
 export function blocksToHtml(
 	blocks: readonly BlockView[],
 	untitled: string,
@@ -182,6 +190,7 @@ export function blocksToHtml(
 		const html = exported(b.html ?? '', links);
 		const lead = links === undefined ? '' : leadHtml(b);
 		const anchor = links?.anchors?.get(b.id);
+		const color = links === undefined ? undefined : b.color;
 		const item: 'ul' | 'ol' | null =
 			b.type === 'number' ? 'ol' : b.type === 'bullet' || b.type === 'todo' ? 'ul' : null;
 		if (item !== null) {
@@ -191,11 +200,11 @@ export function blocksToHtml(
 				out += `<${item}>`;
 				list = item;
 			}
-			out += withId(`<li>${lead}${html}</li>`, anchor);
+			out += withId(withColor(`<li>${lead}${html}</li>`, color), anchor);
 			continue;
 		}
 		close();
-		out += withId(blockHtml(b, html, lead, untitled, titleOf, links, trail, blocks), anchor);
+		out += withId(withColor(blockHtml(b, html, lead, untitled, titleOf, links, trail, blocks), color), anchor);
 	}
 	close();
 	return out;
@@ -251,8 +260,8 @@ const LIGHT: Readonly<Record<string, readonly [string, string]>> = {
 	red: ['#d44c47', '#fdebec']
 };
 
-/** What a `data-color` paints, a table's cell and coloured words alike: `<name>` the text, `<name>_bg` the ground,
- * printed as shown rather than dropped as the browser's print drops grounds to save ink. */
+/** What a `data-color` paints, a block, a table's cell and coloured words alike: `<name>` the text, `<name>_bg`
+ * the ground, printed as shown rather than dropped as the browser's print drops grounds to save ink. */
 const COLOR_STYLE =
 	Object.entries(LIGHT)
 		.map(([name, [text, ground]]) => `[data-color="${name}"]{color:${text}}[data-color="${name}_bg"]{background:${ground}}`)

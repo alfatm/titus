@@ -360,7 +360,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/archive.svelte.ts:473: the dialog's closing while a PDF's pictures load reaches `printHtml` through the run's signal; the browser test aborts `printHtml` itself, and no test closes the dialog mid-load.
 - frontend/src/lib/export/archive.svelte.ts:473: no test pins that a PDF fetches no file however *Include pictures and files* was left, nor that a PDF run names a failed picture once per page; `archive.svelte.test.ts` has no PDF case (the print needs a real frame).
 - frontend/src/lib/export/print.ts:12: *Save as PDF* was tried with the export style in Chromium alone (links between the pages kept, wide pictures, code and tables whole), never in Firefox or Safari, nor from the hidden frame itself.
-- frontend/src/lib/editor/model/html.ts blocksToHtml: a block's own colour (a coloured paragraph, heading, callout) is not written in HTML or PDF at all; only a table's cells and coloured words show their colour there.
 - frontend/src/lib/editor/model/export-links.ts linkTarget: a typed address naming its page's id in upper case is not taken for a page of the export (ids are compared as written), so it leads to the workspace and its block carries no id.
 - frontend/src/lib/shell/sidebar-resize.browser.test.ts: a release outside the window is pinned only by a spy on `setPointerCapture`; no test lets a real pointer go outside the frame.
 - frontend/src/lib/collab/LivePageView.svelte:569: the trash banner's *Restore* button prints under a trashed page's status line, which no longer prints.

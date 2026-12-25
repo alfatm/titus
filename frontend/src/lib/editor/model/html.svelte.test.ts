@@ -304,6 +304,23 @@ describe('a table as HTML', () => {
 		}
 		expect(EXPORT_STYLE).toContain('print-color-adjust:exact');
 	});
+
+	it("a block's colour is on all it writes in an export, and not in the clipboard's HTML", () => {
+		// Catches: the colour dropped from a block or a list item; the entries of a coloured table of contents or a
+		// coloured picture's caption left plain; the clipboard's HTML changed.
+		const blocks: BlockView[] = [
+			{ id: 'a', pos: 'a', indent: 0, type: 'h1', html: 'One', color: 'red' },
+			{ id: 'b', pos: 'b', indent: 0, type: 'bullet', html: 'two', color: 'blue_bg' },
+			{ id: 'c', pos: 'c', indent: 0, type: 'toc', color: 'gray' },
+			{ id: 'd', pos: 'd', indent: 0, type: 'h2', html: 'Three' }
+		];
+		const links = workspaceLinks('https://titus.test', 'Picture');
+		expect(blocksToHtml(blocks, 'Untitled', () => null, links)).toBe(
+			'<h1 data-color="red">One</h1><ul><li data-color="blue_bg">two</li></ul>' +
+				'<p data-color="gray">One</p><p data-color="gray">&nbsp;&nbsp;&nbsp;&nbsp;Three</p><h2>Three</h2>'
+		);
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).not.toContain('data-color');
+	});
 });
 
 describe('comment marks in the export', () => {
