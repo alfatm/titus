@@ -440,6 +440,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | A resolved thread about words | the light goes; the thread is reached from its block's menu and from *Comments* |
 | Commenting right after typing | waits until the typing is stored, for the words must be the server's too |
 | Cut and pasted within the page | the thread goes along |
+| Copied and pasted over all of its own words | the thread stays with the copy: the words it marked leave as the paste comes in, so it still stands in one place |
 | Copied, duplicated, pasted into another page, exported | without comments |
 | A version restored | leaves the comments as they are, and their places in every text that reads the same |
 | A page in the trash | its threads can be read, nothing can be written |
