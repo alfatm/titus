@@ -366,14 +366,14 @@ fn a_cell_is_marked_and_what_is_gone_is_told_apart() -> erris::Result<()> {
     Ok(())
 }
 
-/// An equation's text and the caption of a video, an audio, a PDF, a bookmark and an embed take no comment: each is
-/// `TextChanged`, while a paragraph holding the same text is marked.
+/// An equation's text and the caption of a video, an audio, a PDF, a bookmark and an embed, and the hidden text of a
+/// database block, take no comment: each is `TextChanged`, while a paragraph holding the same text is marked.
 ///
-/// Mutation this catches: any of the six left out of the types that take no comment — a mark written into an
+/// Mutation this catches: any of the seven left out of the types that take no comment — a mark written into an
 /// equation's TeX (which stores no tags) or into a caption the editor never marks.
 #[test]
 fn the_new_blocks_text_takes_no_comment() -> erris::Result<()> {
-    let kinds = ["equation", "video", "audio", "pdf", "bookmark", "embed"];
+    let kinds = ["equation", "video", "audio", "pdf", "bookmark", "embed", "database"];
     let mut blocks: Vec<(&str, &str, &str, bool)> = kinds.iter().map(|kind| (*kind, *kind, "abcd", false)).collect();
     blocks.push(("para", "p", "abcd", false));
     let page = page_state(&blocks);
