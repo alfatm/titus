@@ -12,13 +12,20 @@
 //! would stand before the one it waited for. No tree lock is taken: holding it would serialise every comment with
 //! every tree change, and a page trashed in the moment a comment is written only keeps that comment, which shows
 //! once the page is restored. A page purged for good takes its threads with it (`ON DELETE CASCADE`).
+//!
+//! A comment tells members of it through their Inbox (D-036): a reply tells everyone with an undeleted comment in the
+//! thread, and any comment tells the members its text names, an edit only those it adds. Never its own author. The
+//! entries are written in the comment's own transaction, so they stand or fall with it: a comment never stands
+//! untold, and a refused one tells nobody. Who replies has read the thread: their entries of it are read by the reply.
 
+use crate::inbox::{mark_thread, tell};
 use crate::{Error, ensure_standing, standing};
 use erris::prelude::*;
-use model::comment::comment_body;
+use model::comment::{comment_body, mentions_of};
 use model::id::{CommentId, PageId, ThreadId, UserId};
 use model::link::is_block_id;
 use sqlx::{PgConnection, PgPool, Row as _};
+use std::collections::HashMap;
 
 /// The member as a comment shows them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,12 +37,31 @@ pub struct Author {
     pub picture_url: Option<String>,
 }
 
+/// The members `ids` names that exist, by id. No id: nothing is asked.
+pub(crate) async fn members_named(conn: &mut PgConnection, ids: &[UserId]) -> erris::Result<HashMap<UserId, Author>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let ids: Vec<uuid::Uuid> = ids.iter().map(|id| id.0).collect();
+    let rows = sqlx::query("SELECT id, name, picture_url FROM users WHERE id = ANY($1)")
+        .bind(&ids)
+        .fetch_all(&mut *conn)
+        .await?;
+    let named = rows.iter().map(|row| {
+        let id = UserId(row.get("id"));
+        (id, Author { id, name: row.get("name"), picture_url: row.get("picture_url") })
+    });
+    Ok(named.collect())
+}
+
 /// One comment of a thread, never a deleted one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Comment {
     pub id: CommentId,
     pub author: Author,
     pub body: String,
+    /// The members the text names that exist, in the order they first stand.
+    pub mentions: Vec<Author>,
     /// When it was written, in milliseconds since the Unix epoch.
     pub created_at_ms: i64,
     /// When its text was last changed, in milliseconds since the Unix epoch; none when never.
@@ -114,14 +140,16 @@ pub async fn create(pool: &PgPool, by: UserId, page: PageId, block: Option<&str>
     .bind(block)
     .execute(&mut *tx)
     .await?;
-    insert_comment(&mut tx, thread, by, &body).await?;
+    let comment = insert_comment(&mut tx, thread, by, &body).await?;
+    tell(&mut tx, by, comment, &mentions_of(&body), None).await?;
     let answer = one_thread(&mut tx, thread).await?;
     tx.commit().await?;
     Ok(answer)
 }
 
 /// Add `by`'s comment `body` to the end of `thread`, reopening it when it was resolved. A thread with none of its
-/// comments left is [`Error::NoThread`]: the reply would land where nobody sees it.
+/// comments left is [`Error::NoThread`]: the reply would land where nobody sees it. `by`'s entries of the thread are
+/// read: who answers has read it.
 pub async fn reply(pool: &PgPool, by: UserId, thread: ThreadId, body: &str) -> erris::Result<Thread> {
     let body = checked_body(body)?;
     let mut tx = pool.begin().await?;
@@ -129,7 +157,9 @@ pub async fn reply(pool: &PgPool, by: UserId, thread: ThreadId, body: &str) -> e
     let page = lock_thread(&mut tx, thread).await?;
     ensure_standing(&mut tx, page).await?;
     ensure_shown(&mut tx, thread).await?;
-    insert_comment(&mut tx, thread, by, &body).await?;
+    let comment = insert_comment(&mut tx, thread, by, &body).await?;
+    tell(&mut tx, by, comment, &mentions_of(&body), Some(thread)).await?;
+    mark_thread(&mut tx, by, thread).await?;
     sqlx::query("UPDATE comment_threads SET resolved_at = NULL, resolved_by = NULL WHERE id = $1")
         .bind(thread.0)
         .execute(&mut *tx)
@@ -141,6 +171,7 @@ pub async fn reply(pool: &PgPool, by: UserId, thread: ThreadId, body: &str) -> e
 
 /// Replace the text of `by`'s own `comment` with `body`. The text it already has, once folded, writes nothing and
 /// leaves no edited mark. A deleted comment is [`Error::NoComment`]; another member's is [`Error::NotYourComment`].
+/// A new text tells the members it names that the old one did not, at the edit's moment.
 pub async fn set_body(pool: &PgPool, by: UserId, comment: CommentId, body: &str) -> erris::Result<Thread> {
     let body = checked_body(body)?;
     let mut tx = pool.begin().await?;
@@ -159,6 +190,9 @@ pub async fn set_body(pool: &PgPool, by: UserId, comment: CommentId, body: &str)
             .bind(&body)
             .execute(&mut *tx)
             .await?;
+        let before = mentions_of(&held.body);
+        let added: Vec<UserId> = mentions_of(&body).into_iter().filter(|member| !before.contains(member)).collect();
+        tell(&mut tx, by, comment, &added, None).await?;
     }
     let answer = one_thread(&mut tx, held.thread).await?;
     tx.commit().await?;
@@ -284,18 +318,19 @@ async fn ensure_shown(conn: &mut PgConnection, thread: ThreadId) -> erris::Resul
     Ok(())
 }
 
-/// Add `by`'s comment to the end of `thread`.
-async fn insert_comment(conn: &mut PgConnection, thread: ThreadId, by: UserId, body: &str) -> erris::Result<()> {
+/// Add `by`'s comment to the end of `thread`; answers the comment's id.
+async fn insert_comment(conn: &mut PgConnection, thread: ThreadId, by: UserId, body: &str) -> erris::Result<CommentId> {
+    let comment = CommentId::generate();
     sqlx::query(
         "INSERT INTO comments (id, thread_id, author, body, created_at) VALUES ($1, $2, $3, $4, clock_timestamp())",
     )
-    .bind(CommentId::generate().0)
+    .bind(comment.0)
     .bind(thread.0)
     .bind(by.0)
     .bind(body)
     .execute(&mut *conn)
     .await?;
-    Ok(())
+    Ok(comment)
 }
 
 /// The thread a write answers, as it stands now; [`Error::NoThread`] when none of its comments is left.
@@ -314,7 +349,7 @@ enum Which {
 }
 
 /// The threads `which` names, each with its undeleted comments, a thread with none left out: one read, its rows folded
-/// into threads in the order they come.
+/// into threads in the order they come; then one read of every member the comments name.
 async fn threads_of(conn: &mut PgConnection, which: Which) -> erris::Result<Vec<Thread>> {
     let (page, one) = match which {
         Which::OfPage(page) => (Some(page.0), None),
@@ -350,6 +385,7 @@ async fn threads_of(conn: &mut PgConnection, which: Which) -> erris::Result<Vec<
                 picture_url: row.get("author_picture"),
             },
             body: row.get("body"),
+            mentions: Vec::new(),
             created_at_ms: row.get("created_at_ms"),
             edited_at_ms: row.get("edited_at_ms"),
         };
@@ -378,6 +414,15 @@ async fn threads_of(conn: &mut PgConnection, which: Which) -> erris::Result<Vec<
             resolved,
             comments: vec![comment],
         });
+    }
+    let comments = || threads.iter().flat_map(|thread| thread.comments.iter());
+    let mut ids: Vec<UserId> = comments().flat_map(|comment| mentions_of(&comment.body)).collect();
+    ids.sort_unstable_by_key(|id| id.0);
+    ids.dedup();
+    let named = members_named(conn, &ids).await?;
+    for comment in threads.iter_mut().flat_map(|thread| thread.comments.iter_mut()) {
+        let mentions = mentions_of(&comment.body).into_iter().filter_map(|id| named.get(&id).cloned());
+        comment.mentions = mentions.collect();
     }
     Ok(threads)
 }

@@ -16,6 +16,7 @@
 use crate::segment::{self, Record};
 use crate::store::ObjectStore;
 use erris::prelude::*;
+use model::comment::mentions_of;
 use model::id::{PageId, UserId};
 use model::journal::{EditMeta, Journal};
 use sqlx::postgres::{PgAdvisoryLock, PgConnection};
@@ -552,6 +553,10 @@ pub async fn append_in(
             .bind(&thread.body)
             .execute(&mut *conn)
             .await?;
+        let named: Vec<Uuid> = mentions_of(&thread.body).iter().map(|member| member.0).collect();
+        if !named.is_empty() {
+            sqlx::query(TELL_NAMED).bind(thread.comment.0).bind(&named).bind(author.0).execute(&mut *conn).await?;
+        }
     }
     Ok(())
 }
@@ -721,6 +726,15 @@ const INSERT_THREAD: &str = "
 /// Its first comment, by the edit's author.
 const INSERT_COMMENT: &str = "
     INSERT INTO comments (id, thread_id, author, body, created_at) VALUES ($1, $2, $3, $4, clock_timestamp())
+";
+
+/// Tells the members its text names (D-036), in the same transaction: `$1` the comment, `$2` the members its text
+/// names, `$3` its author, never told. It can refuse nothing a member can type, and it must not, for a failure here
+/// closes the page's room: every id comes out of `users`, so a name no member has is passed over, and the comment is
+/// new, so no entry of it stands to collide with.
+const TELL_NAMED: &str = "
+    INSERT INTO inbox (comment_id, user_id, mention, created_at)
+    SELECT $1, u.id, true, clock_timestamp() FROM users u WHERE u.id = ANY($2) AND u.id <> $3
 ";
 
 /// Opens a version holding edit `$2` alone, by `$3`, marked as the restore of `$4` when it is not NULL.

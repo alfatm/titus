@@ -1,11 +1,20 @@
-//! What a comment's text may be (D-035).
+//! What a comment's text may be (D-035), and the members it names (D-036). A member is named by a mention,
+//! `@[<uuid>]`: the text keeps the id, never the name, so a member who changes their name is shown by the new one.
+//! A mention is text like any other towards the limit: its 39 characters count.
+
+use crate::id::UserId;
+use uuid::Uuid;
 
 /// The longest comment, in characters.
 pub const COMMENT_MAX_CHARS: usize = 10_000;
 
+/// The length of a mention, in characters and in bytes alike: `@[`, the 36 of the uuid, `]`.
+const MENTION_CHARS: usize = 39;
+
 /// The comment as it is kept, or none for a text that is refused: every line break `\n`, every run of other control
 /// characters but the tab one space, trimmed; refused when nothing is left or more than [`COMMENT_MAX_CHARS`]
-/// characters are — never cut, for the end of what a member wrote would be lost without a word.
+/// characters are — never cut, for the end of what a member wrote would be lost without a word. A mention counts its
+/// 39 characters.
 #[must_use]
 pub fn comment_body(raw: &str) -> Option<String> {
     let mut folded = String::with_capacity(raw.len());
@@ -46,10 +55,123 @@ pub fn comment_body(raw: &str) -> Option<String> {
     Some(body.to_owned())
 }
 
+/// The members `body` names, each once, in the order they first stand: `@[<uuid>]`, the uuid in lower case with its
+/// hyphens. Anything else is text. Whether a member has that id is not known here.
+#[must_use]
+pub fn mentions_of(body: &str) -> Vec<UserId> {
+    let mut named: Vec<UserId> = Vec::new();
+    for (at, _) in body.match_indices("@[") {
+        let found = body.get(at..).and_then(mention_at);
+        let Some(member) = found else {
+            continue;
+        };
+        if !named.contains(&member) {
+            named.push(member);
+        }
+    }
+    named
+}
+
+/// The first `max` characters of `body`, a mention counted whole and never cut: one that does not fit ends the text
+/// before it. The whole body when it fits.
+#[must_use]
+pub fn excerpt(body: &str, max: usize) -> String {
+    let mut shown = String::new();
+    let mut count = 0_usize;
+    let mut rest = body;
+    while let Some(next) = rest.chars().next() {
+        let (chars, bytes) = match mention_at(rest) {
+            Some(_) => (MENTION_CHARS, MENTION_CHARS),
+            None => (1, next.len_utf8()),
+        };
+        count = count.saturating_add(chars);
+        if count > max {
+            break;
+        }
+        let Some((piece, after)) = rest.split_at_checked(bytes) else {
+            break;
+        };
+        shown.push_str(piece);
+        rest = after;
+    }
+    shown
+}
+
+/// The member a mention at the very start of `text` names; none when `text` does not start with one.
+fn mention_at(text: &str) -> Option<UserId> {
+    let inner = text.strip_prefix("@[")?;
+    let (id, after) = inner.split_at_checked(36)?;
+    after.strip_prefix(']')?;
+    let exact = id.bytes().enumerate().all(|(at, byte)| {
+        match at {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte),
+        }
+    });
+    if !exact {
+        return None;
+    }
+    Uuid::try_parse(id).ok().map(UserId)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{COMMENT_MAX_CHARS, comment_body};
+    use super::{COMMENT_MAX_CHARS, comment_body, excerpt, mentions_of};
+    use crate::id::UserId;
     use erris::be;
+    use uuid::Uuid;
+
+    /// Two fixed members, so that a test spells their mentions out.
+    const ANN: &str = "0b5f6a1e-2c3d-4e5f-8a9b-0c1d2e3f4a5b";
+    const BEN: &str = "9f8e7d6c-5b4a-4398-8776-655443322110";
+
+    /// The member a fixed id names.
+    fn id(text: &str) -> std::result::Result<UserId, erris::Report> {
+        let parsed = be::ok!(Uuid::try_parse(text), "a fixed id parses")?;
+        Ok(UserId(parsed))
+    }
+
+    /// One mention, two, the same one twice: each member once, in the order of their first mention. An upper-case
+    /// uuid, one cut short, one with no closing bracket, one with no opening bracket: text, nobody named.
+    ///
+    /// Mutation this catches: the brackets not checked (`@ann` or a uuid with no `]` would name a member); repeats
+    /// kept (a member named twice would be told twice); the case not checked (`Uuid::try_parse` alone takes upper
+    /// case, and two spellings of one member would stand).
+    #[test]
+    fn a_mention_is_an_exact_token() -> std::result::Result<(), erris::Report> {
+        let (ann, ben) = (id(ANN)?, id(BEN)?);
+        be::eq!(mentions_of(&format!("hi @[{ANN}]!")), vec![ann], "one mention")?;
+        be::eq!(mentions_of(&format!("@[{BEN}] and @[{ANN}]")), vec![ben, ann], "two, in their order")?;
+        be::eq!(mentions_of(&format!("@[{ANN}] @[{BEN}] @[{ANN}]")), vec![ann, ben], "a repeat is named once")?;
+        be::eq!(mentions_of(&format!("@[@[{ANN}]")), vec![ann], "a stray `@[` before one does not hide it")?;
+        let upper = ANN.to_uppercase();
+        be::eq!(mentions_of(&format!("@[{upper}]")), vec![], "upper case is text")?;
+        let cut = ANN.get(..35).unwrap_or_default();
+        be::eq!(mentions_of(&format!("@[{cut}]")), vec![], "a cut uuid is text")?;
+        be::eq!(mentions_of(&format!("@[{ANN} and more")), vec![], "no closing bracket is text")?;
+        be::eq!(mentions_of(&format!("@{ANN}]")), vec![], "no opening bracket is text")?;
+        let simple = ANN.replace('-', "");
+        be::eq!(mentions_of(&format!("@[{simple}xxxx]")), vec![], "hyphens in their place, or text")?;
+        be::eq!(mentions_of("@[ё"), vec![], "a short tail after `@[` is text, and nothing panics")?;
+        Ok(())
+    }
+
+    /// A body that fits is answered whole; plain text is cut at `max` characters, `ё` counting one; a mention over
+    /// the edge is left out whole, the text ending before it; one that fits to the last character stays.
+    ///
+    /// Mutation this catches: bytes counted for characters (the `ё` text would end at half the length); a mention cut
+    /// at the edge (half a token shown, which no reader can turn back into the member).
+    #[test]
+    fn an_excerpt_never_cuts_a_mention() -> std::result::Result<(), erris::Report> {
+        be::eq!(excerpt("short", 10), "short", "a body that fits is whole")?;
+        be::eq!(excerpt("abcdefgh", 5), "abcde", "plain text is cut at the limit")?;
+        be::eq!(excerpt(&"ё".repeat(8), 5), "ё".repeat(5), "a character is one, whatever its bytes")?;
+        let body = format!("hi @[{ANN}] there");
+        be::eq!(excerpt(&body, 20), "hi ", "a mention over the edge is left out whole")?;
+        be::eq!(excerpt(&body, 42), format!("hi @[{ANN}]"), "one that fits to its last character stays")?;
+        be::eq!(excerpt(&body, 44), format!("hi @[{ANN}] t"), "and the text goes on after it")?;
+        Ok(())
+    }
 
     /// A body keeps its line breaks, each spelled `\n`, and its tabs; a run of other control characters is one
     /// space; the whole is trimmed; nothing left is refused, and so is a body of more than [`COMMENT_MAX_CHARS`]

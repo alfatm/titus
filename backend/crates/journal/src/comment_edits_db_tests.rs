@@ -471,3 +471,34 @@ async fn a_name_answers_its_own_version_when_a_comment_lands_behind_it() -> erri
     be::eq!(ends, 3, "and its end did move behind the name")?;
     Ok(())
 }
+
+/// A comment on selected text whose body names Ben and its own author Ana: one `inbox` row, Ben's, a mention, written
+/// with the edit. The same thread sent again is refused, and leaves no row more.
+///
+/// Mutation this catches: the entries not written by the edit's transaction (no row would stand); the author's own
+/// name told (a second row, Ana's); a refused append leaving an entry behind.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_name_in_a_text_comment_is_told_with_the_edit() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = member(pool).await?;
+    let ben = member(pool).await?;
+    let journal = journal(pool, Arc::new(TestStore::new()), SealLimits::default());
+    let page = PageId::generate();
+    page_row(pool, ana, page).await?;
+    let on = NewThread { body: format!("For @[{}], says @[{}]", ben.0, ana.0), ..thread("b1") };
+    be::ok!(journal.append(page, ana, &blob(1, 4), comment(&on)).await, "a comment naming Ben answers")?;
+
+    let told: Vec<(Uuid, bool)> = sqlx::query_as("SELECT user_id, mention FROM inbox WHERE comment_id = $1")
+        .bind(on.comment.0)
+        .fetch_all(pool)
+        .await?;
+    be::eq!(told, vec![(ben.0, true)], "Ben is told, as named; Ana is not")?;
+
+    let refused = be::err!(journal.append(page, ana, &blob(2, 4), comment(&on)).await, "the same thread is refused")?;
+    drop(refused);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM inbox").fetch_one(pool).await?;
+    be::eq!(rows, 1, "the refusal left no entry")?;
+    Ok(())
+}
