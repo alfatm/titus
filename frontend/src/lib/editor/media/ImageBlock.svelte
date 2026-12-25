@@ -4,22 +4,23 @@
 	`align` places it left or right, offidia's dark tool pill on hover — align, Download, Full screen, Replace,
 	Caption.
 	An empty block offers to add one; a `src` that is not one of the safe forms, or a picture that fails to
-	load, says so instead of showing a broken icon. Under the frame sits the block's own shared text as its
-	caption (D-026), in the `figcaption` offidia gives it: `Block.svelte` owns the editable and hands it in
+	load, says so instead of showing a broken icon; a caption the block holds stays under that offer or note,
+	where it is read and edited as under a picture, but no Caption button asks for one there. Under the frame
+	sits the block's own shared text as its caption (D-026), in the `figcaption` offidia gives it: `Block.svelte` owns the editable and hands it in
 	as `caption`, and `onCaption` is the pill's ask for one. The frame's two dark edge handles drag the
 	picture's width (M11), and a double click on a shown picture (a click where the page cannot change) opens
 	it full screen (M12, `open-lightbox.ts`).
 -->
 <script lang="ts">
 	import {
-		AlignCenterHorizontal,
-		AlignEndHorizontal,
-		AlignStartHorizontal,
 		Captions,
 		Download,
 		ImagePlus,
 		Maximize2,
-		Replace
+		Replace,
+		TextAlignCenter,
+		TextAlignEnd,
+		TextAlignStart
 	} from '@lucide/svelte';
 	import type { Snippet } from 'svelte';
 
@@ -224,9 +225,17 @@
 	});
 </script>
 
+<!-- The caption of a block that shows no picture: under the offer or the note, so its words are never out of
+	 sight (D-026). Only one already shown comes here: there is nothing to put a caption on. -->
+{#snippet bareCaption()}
+	{#if caption !== undefined}
+		<div class="media-caption bare">{@render caption()}</div>
+	{/if}
+{/snippet}
+
 {#if view.src === undefined}
 	{#if readonly}
-		<!-- the history preview of an empty block shows nothing -->
+		<!-- the history preview of an empty block shows nothing but its caption -->
 	{:else if phase !== undefined}
 		<UploadNote
 			{phase}
@@ -240,17 +249,20 @@
 			<span>{m.media_add_image()}</span>
 		</button>
 	{/if}
+	{@render bareCaption()}
 {:else if url === undefined}
 	<div class="media-missing">
 		<span>{m.media_image_unreadable()}</span>
 		<small>{view.src.slice(0, 200)}</small>
 	</div>
+	{@render bareCaption()}
 {:else if broken}
 	<div class="media-missing">
 		<span>{m.media_image_broken()}</span>
 		<small>{view.src.slice(0, 200)}</small>
 		<button class="media-dl" type="button" onmousedown={keepCaret} onclick={download}>{m.media_download()}</button>
 	</div>
+	{@render bareCaption()}
 {:else}
 	<figure data-align={view.align}>
 		<div
@@ -282,7 +294,7 @@
 						aria-pressed={alignNow() === 'left'}
 						onmousedown={keepCaret}
 						onclick={() => setAlign('left')}
-					><AlignStartHorizontal size={14} /></button>
+					><TextAlignStart size={14} /></button>
 					<button
 						type="button"
 						title={m.media_align_center()}
@@ -290,7 +302,7 @@
 						aria-pressed={alignNow() === 'center'}
 						onmousedown={keepCaret}
 						onclick={() => setAlign('center')}
-					><AlignCenterHorizontal size={14} /></button>
+					><TextAlignCenter size={14} /></button>
 					<button
 						type="button"
 						title={m.media_align_right()}
@@ -298,7 +310,7 @@
 						aria-pressed={alignNow() === 'right'}
 						onmousedown={keepCaret}
 						onclick={() => setAlign('right')}
-					><AlignEndHorizontal size={14} /></button>
+					><TextAlignEnd size={14} /></button>
 				{/if}
 				<button
 					type="button"
@@ -465,6 +477,12 @@
 		padding-top: 6px;
 		max-width: 100%;
 		text-align: center;
+	}
+
+	/* Under the offer or the note, which stand at the left: the caption starts there too. */
+	.media-caption.bare {
+		text-align: left;
+		padding-top: 2px;
 	}
 
 	figure[data-align='left'] .media-caption {

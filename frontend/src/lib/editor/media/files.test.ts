@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { fileShape, fmtBytes, kindOfFile } from './files';
+import { fileShape, fmtBytes, kindOfFile, typeExt, unnamedFile, unnamedStem } from './files';
 
 describe('kindOfFile', () => {
 	it('makes a shown picture an image and everything else a file', () => {
@@ -41,5 +41,20 @@ describe('fmtBytes', () => {
 		expect(fmtBytes(1536)).toBe('1.5 KB');
 		expect(fmtBytes(10_485_760)).toBe('10 MB');
 		expect(fmtBytes(5_368_709_120)).toBe('5 GB');
+	});
+});
+
+describe('unnamedFile', () => {
+	it('names a file without a name by its id, with its type\'s extension only where the block knows the type', () => {
+		// the mutation: the card's *Untitled file* saved as the name; the hex taken from the end of the id; an
+		// extension guessed for an asset, whose type the block does not hold; a `data:` picture's type ignored
+		expect(unnamedFile('asset:' + '0123abcd'.repeat(8))).toBe('file-0123abcd');
+		expect(unnamedStem('asset:' + '0123abcd'.repeat(8))).toBe('file-0123abcd');
+		const dot = 'data:image/png;base64,iVBORw0KGgo=';
+		expect(unnamedFile(dot)).toMatch(/^file-[0-9a-f]{8}\.png$/);
+		expect(unnamedFile(dot)).toBe(`${unnamedStem(dot)}.png`);
+		expect(unnamedFile('data:application/x-thing,abc')).toBe(unnamedStem('data:application/x-thing,abc'));
+		expect(typeExt('Application/PDF; charset=binary')).toBe('pdf');
+		expect(typeExt('application/x-thing')).toBeUndefined();
 	});
 });

@@ -424,6 +424,7 @@ an image or a file kept out of sight until now. It is inline rich text, as a par
 |---|---|
 | A caption typed | it shows under the picture or the card; search finds it |
 | An empty caption | nothing shows until someone asks for one |
+| A caption on a block that shows no picture or card (none added yet, or an address no browser opens) | it shows under *Add an image* / *Add a file* or the note, read and edited there; no Caption button asks for a new one |
 | A picture duplicated, moved to another page, or brought back by undo or a restored version | its caption with it |
 | A picture turned into text by the block menu | its caption becomes the paragraph's text |
 

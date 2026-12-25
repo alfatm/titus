@@ -459,6 +459,28 @@ describe('the version view', () => {
 		doc.destroy();
 	});
 
+	it("marks the characters a picture's caption changed, inside the caption", async () => {
+		// Catches: a caption's text left out of the compared text — the picture's row marked changed, with no
+		// character marked in its caption.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		const PNG =
+			'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const [id = ''] = model.insert({}, [{ type: 'image', indent: 0, html: 'cat', src: PNG }]);
+		const base = encodeDoc(doc);
+		model.setText(id, 'cXat');
+		const own = encodeDoc(doc);
+		doc.destroy();
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({
+			seq: input.seq,
+			update: input.seq === 7 ? own : base
+		}));
+		openView(get, 7, 6);
+		await expect.poll(() => container?.querySelector('.blk.d-chg .media-caption ins.d-ins')?.textContent).toBe('X');
+		expect(container?.querySelector('.blk.d-chg .media-caption')?.textContent).toBe('cXat');
+	});
+
 	it("marks a table's added row, removed column and changed cell, and off switches them off", async () => {
 		// Catches: the prop not passed on at one of the three hops (VersionView → PageEditor → Block → TableBlock and
 		// the cell); the marks kept with the toggle off.

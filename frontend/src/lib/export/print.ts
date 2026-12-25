@@ -69,6 +69,12 @@ export interface PrintOptions {
 /** Ends the print that stands, if one does: its frame removed, the tab's title taken back. */
 let standing: (() => void) | null = null;
 
+/** End the print that stands, if one does: an export run calls it first, so a frame a browser never said
+ * `afterprint` for goes at the latest then. */
+export function endPrint(): void {
+	standing?.();
+}
+
 /** The pictures of `images` that did not load, once each has loaded or failed; rejects with the abort's reason as soon
  * as `signal` aborts. */
 async function failedOf(images: readonly HTMLImageElement[], signal?: AbortSignal): Promise<HTMLImageElement[]> {
@@ -97,8 +103,9 @@ function uploaded(image: HTMLImageElement): boolean {
 /** Print `html` in a hidden frame (D-037). Every picture is loaded or failed first: an uploaded one that did not load
  * rejects with `PrintFailed`, naming each such address, and nothing is printed; any other that did not load, which may
  * be gone for good, is replaced by a link to it reading its name, or `picture`, and a `data:` one by that name alone. The tab's title is
- * `title` while the print dialog stands (the default name of *Save as PDF*). On the frame's `afterprint`, or before a
- * second print, the frame is removed and the title taken back, unless the tab has been given another since (a peer
+ * `title` while the print dialog stands (the default name of *Save as PDF*). On the frame's `afterprint`, at the next
+ * focus of the window once `print` has returned (a browser that never says `afterprint`: the dialog took the focus and
+ * gives it back), or at the next export (`endPrint`), the frame is removed and the title taken back, unless the tab has been given another since (a peer
  * renamed the open page): that newer one stands. `signal` aborted while the pictures load rejects with its reason,
  * nothing printed and no frame left. */
 export async function printHtml(html: string, title: string, opts: PrintOptions): Promise<void> {
@@ -156,6 +163,8 @@ export async function printHtml(html: string, title: string, opts: PrintOptions)
 	const end = (): void => {
 		if (standing !== end) return;
 		standing = null;
+		win.removeEventListener('afterprint', end);
+		window.removeEventListener('focus', end);
 		frame.remove();
 		// Asked now: a title written meanwhile is newer than the one from before, and stays.
 		if (document.title === title) document.title = before;
@@ -168,4 +177,6 @@ export async function printHtml(html: string, title: string, opts: PrintOptions)
 		end();
 		throw error;
 	}
+	// Heard only from here: a focus while the dialog stands is no end of it.
+	if (standing === end) window.addEventListener('focus', end, { once: true });
 }
