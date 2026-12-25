@@ -1,12 +1,14 @@
 //! The search itself: a query's words, the SQL reads that score the pages and gather their best
-//! blocks and their tags, and the answer assembled from them. Matching is offidia's — every word somewhere in the page,
-//! a case-insensitive substring found inside other words — and so is the score; among equal scores the
+//! blocks, comments and tags, and the answer assembled from them. Matching is offidia's — every word somewhere in the
+//! page, a case-insensitive substring found inside other words — and so is the score; among equal scores the
 //! most recently edited page leads, as Notion's and Outline's ranking breaks a tie by recency. Titles
-//! come from the tree's own copy (`pages.title`, always current), block text and tags from the index.
+//! come from the tree's own copy (`pages.title`, always current), block text and tags from the index, comments from
+//! their own rows (D-035), found the moment they are written.
 
 use crate::snippet;
 use erris::prelude::*;
-use model::id::{PageId, UserId};
+use model::comment::mentions_of;
+use model::id::{PageId, ThreadId, UserId};
 use sqlx::PgPool;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -17,7 +19,7 @@ pub const QUERY_MAX_CHARS: usize = 200;
 pub const QUERY_MAX_WORDS: usize = 10;
 /// Pages a search may answer at most.
 pub const LIMIT_MAX: i64 = 50;
-/// Blocks a found page may carry at most.
+/// Hits — blocks and comments together — a found page may carry at most.
 pub const BLOCKS_PER_PAGE: i64 = 3;
 /// Tags a search may ask a page to wear, and as many it may ask a page not to wear, at most.
 pub const TAGS_ASKED_MAX: usize = 10;
@@ -108,6 +110,7 @@ pub struct Found {
 pub struct PageFound {
     pub page: pages::Page,
     pub title_parts: Vec<snippet::Part>,
+    /// The blocks and comments that hold words: those holding the most first, a block before a comment among equals.
     pub blocks: Vec<BlockFound>,
     /// The page's last edit as the index last read it, its creation when it has none, in epoch milliseconds:
     /// the moment the `edited` sort and window read.
@@ -116,10 +119,15 @@ pub struct PageFound {
     pub tags: Vec<String>,
 }
 
-/// One block of a found page that holds a word: where to jump, and the text around the first hit.
+/// One block or comment of a found page that holds a word: where to jump, and the text around the first hit.
 #[derive(Debug, PartialEq, Eq)]
 pub struct BlockFound {
-    pub block_id: String,
+    /// The block that holds the words, or the one the comment's thread stands on; none for a comment of the page's
+    /// own discussion.
+    pub block_id: Option<String>,
+    /// The thread of the comment that holds the words; none for a block.
+    pub thread_id: Option<ThreadId>,
+    /// For a comment, over its text with each mention shown as `@` and the member's name.
     pub snippet: Vec<snippet::Part>,
 }
 
@@ -181,6 +189,37 @@ pub fn like_escape(text: &str) -> String {
     escaped
 }
 
+/// `body` with each mention whose member `names` holds shown as `@` and the name, as the comment itself shows it; a
+/// mention of a member `names` lacks stays as it is written.
+pub fn with_names(body: &str, names: &HashMap<UserId, String>) -> String {
+    let mut shown = body.to_owned();
+    for member in mentions_of(body) {
+        let Some(name) = names.get(&member) else {
+            continue;
+        };
+        shown = shown.replace(&format!("@[{}]", member.0), &format!("@{name}"));
+    }
+    shown
+}
+
+/// The names of the members the comments among `rows` name, by id; no comment naming anyone asks nothing.
+async fn mentioned_names(
+    pool: &PgPool,
+    rows: &[(Uuid, Option<String>, Option<Uuid>, String)],
+) -> erris::Result<HashMap<UserId, String>> {
+    let comments = rows.iter().filter(|(_page, _block, thread, _body)| thread.is_some());
+    let mut ids: Vec<Uuid> =
+        comments.flat_map(|(_page, _block, _thread, body)| mentions_of(body)).map(|id| id.0).collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    let named: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, name FROM users WHERE id = ANY ($1)").bind(&ids).fetch_all(pool).await?;
+    Ok(named.into_iter().map(|(id, name)| (UserId(id), name)).collect())
+}
+
 /// The search.
 pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
     let limit = ask.limit.unwrap_or(LIMIT_MAX);
@@ -227,7 +266,7 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
     // Blocks are searched only when there is a word to find in them.
     let has_words = !words.is_empty();
     let search_blocks = has_words && !ask.titles_only;
-    let block_rows: Vec<(Uuid, String, String)> = if search_blocks {
+    let block_rows: Vec<(Uuid, Option<String>, Option<Uuid>, String)> = if search_blocks {
         sqlx::query_as(BLOCKS).bind(&patterns).bind(&ids).bind(BLOCKS_PER_PAGE).fetch_all(pool).await?
     } else {
         Vec::new()
@@ -241,9 +280,15 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
     }
     let mut by_id: HashMap<Uuid, pages::Page> = standing.into_iter().map(|page| (page.id.0, page)).collect();
     let folded_words: Vec<String> = words.iter().map(|word| snippet::fold(word)).collect();
+    let names = mentioned_names(pool, &block_rows).await?;
     let mut best: HashMap<Uuid, Vec<BlockFound>> = HashMap::new();
-    for (page_id, block_id, body) in block_rows {
-        let block = BlockFound { block_id, snippet: snippet::snippet(&body, &folded_words) };
+    for (page_id, block_id, thread_id, body) in block_rows {
+        let shown = match thread_id {
+            Some(_) => with_names(&body, &names),
+            None => body,
+        };
+        let snippet = snippet::snippet(&shown, &folded_words);
+        let block = BlockFound { block_id, thread_id: thread_id.map(ThreadId), snippet };
         best.entry(page_id).or_default().push(block);
     }
     // The pages in the score's order; an id `by_ids` did not answer was purged between the two reads.
@@ -267,8 +312,10 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
 /// filters admit matches, at score 0, and the order asked stands. The `created`, `edited` and `title`
 /// orders run the other way round — earliest first, title Z to A, untitled still last — when `$12`
 /// asks the direction. A word found in the name of a tag the page wears counts as one found in its text
-/// (D-047). A tag asked is worn when the page wears it or one within it: `a/b` within `a`, read as a
-/// range of keys (`/` and `0` are neighbours byte by byte), so the tag index serves both.
+/// (D-047), and so does one found in a comment of a thread on the page that is not deleted (D-035): a thread whose
+/// every comment is deleted is no thread the page answers, and holds none such. A tag asked is worn when the page
+/// wears it or one within it: `a/b` within `a`, read as a range of keys (`/` and `0` are neighbours byte by
+/// byte), so the tag index serves both.
 const PAGES: &str = "
     -- PAGES: $1 text[] LIKE patterns (empty: no word), $2 the words joined by one space, $3 the same LIKE-escaped,
     -- $4 titles only, $5 the page to search under or NULL, $6 how many pages, $7 uuid[] creators (empty: anyone),
@@ -331,6 +378,14 @@ const PAGES: &str = "
         WHERE NOT $4
         UNION
         SELECT pt.page_id, t.ord FROM pats t JOIN page_tags pt ON search_fold(pt.name) LIKE t.pat WHERE NOT $4
+        UNION
+        SELECT c.page_id, t.ord
+        FROM pats t
+        JOIN LATERAL (
+            SELECT ct.page_id FROM comments cm JOIN comment_threads ct ON ct.id = cm.thread_id
+            WHERE cm.folded LIKE t.pat AND cm.deleted_at IS NULL
+        ) c ON true
+        WHERE NOT $4
     ),
     page_terms AS (
         SELECT id, ord FROM title_terms
@@ -371,25 +426,38 @@ const PAGES: &str = "
     LIMIT $6
 ";
 
-/// The best blocks of the pages just found. `$1 text[]` LIKE patterns, `$2 uuid[]` the pages found,
-/// `$3` blocks per page: the blocks holding the most words first, then in page order.
+/// The best blocks and comments of the pages just found. `$1 text[]` LIKE patterns, `$2 uuid[]` the pages found,
+/// `$3` hits per page: those holding the most words first; among equals the blocks first, in page order, then the
+/// comments in the order the page's comments list them (the thread's, then the comment's). A comment answers its
+/// thread and the block the thread stands on; a deleted one is never read.
 const BLOCKS: &str = "
     WITH pats AS (
         SELECT search_fold(t) AS pat FROM unnest($1::text[]) AS t
     ),
     hits AS (
-        SELECT b.page_id, b.block_id, b.pos, b.body,
+        SELECT b.page_id, 0 AS kind, b.block_id, b.pos, NULL::uuid AS thread_id, NULL::timestamptz AS thread_at,
+               NULL::timestamptz AS comment_at, NULL::uuid AS comment_id, b.body,
                (SELECT count(*) FROM pats WHERE b.folded LIKE pats.pat) AS terms
         FROM search_blocks b
         WHERE b.page_id = ANY ($2::uuid[])
+        UNION ALL
+        SELECT t.page_id, 1, t.block_id, NULL, t.id, t.created_at, c.created_at, c.id, c.body,
+               (SELECT count(*) FROM pats WHERE c.folded LIKE pats.pat)
+        FROM comment_threads t
+        JOIN comments c ON c.thread_id = t.id AND c.deleted_at IS NULL
+        WHERE t.page_id = ANY ($2::uuid[])
     ),
     ranked AS (
-        SELECT h.page_id, h.block_id, h.body,
-               row_number() OVER (PARTITION BY h.page_id ORDER BY h.terms DESC, h.pos, h.block_id) AS place
+        SELECT h.page_id, h.block_id, h.thread_id, h.body,
+               row_number() OVER (
+                   PARTITION BY h.page_id
+                   ORDER BY h.terms DESC, h.kind, h.pos COLLATE \"C\", CASE WHEN h.kind = 0 THEN h.block_id END,
+                            h.thread_at, h.thread_id, h.comment_at, h.comment_id
+               ) AS place
         FROM hits h
         WHERE h.terms > 0
     )
-    SELECT page_id, block_id, body FROM ranked WHERE place <= $3 ORDER BY page_id, place
+    SELECT page_id, block_id, thread_id, body FROM ranked WHERE place <= $3 ORDER BY page_id, place
 ";
 
 /// The tags of the pages just found, `$1 uuid[]`: their names, each page's by key.

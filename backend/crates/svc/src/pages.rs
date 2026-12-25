@@ -813,7 +813,11 @@ fn found_to_wire(found: search::query::Found) -> erris::Result<PageSearchResult>
             .blocks
             .into_iter()
             .map(|block| {
-                BlockHit { block_id: block.block_id, snippet: block.snippet.into_iter().map(part_to_wire).collect() }
+                BlockHit {
+                    block_id: block.block_id,
+                    thread_id: block.thread_id.map(|thread| thread.0),
+                    snippet: block.snippet.into_iter().map(part_to_wire).collect(),
+                }
             })
             .collect();
         pages.push(PageHit {

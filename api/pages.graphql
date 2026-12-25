@@ -69,7 +69,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/trash")
         @throws(codes: [])
 
-    "Pages whose title, text or tags hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name counts as found in the text. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit."
+    "Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit."
     search(input: PageSearchInput!): PageSearchResult!
         @query
         @rpc(path: "/api/pages/search")
@@ -162,7 +162,7 @@ type PageHit {
     "The page's title in parts, each saying whether it is a word found: the whole title, nothing cut. Empty for an untitled page."
     titleParts: [SnippetPart!]!
 
-    "Up to three of its blocks that hold words of the query: those holding the most first, then in page order. Empty when only the title matched, or when titles alone were searched."
+    "Up to three of its blocks and comments that hold words of the query: those holding the most first; among equals the blocks first, in page order, then the comments, in the order the page's comments list them. Empty when only the title matched, or when titles alone were searched."
     blocks: [BlockHit!]!
 
     "The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. The moment the `edited` sort and window read."
@@ -181,12 +181,15 @@ type PageTag {
     count: Int!
 }
 
-"""A block a search found words in."""
+"""A block or a comment a search found words in."""
 type BlockHit {
-    "The block's id in the page's document: where to jump."
-    blockId: String!
+    "The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion."
+    blockId: String
 
-    "The stretch of the block's text around the first word found — twenty-four characters before it, ninety from it, whitespace runs as one space, an ellipsis where the text is cut — in parts, each saying whether it is a word found."
+    "For a comment, its thread: open it to show the comment; absent for a block."
+    threadId: UUID
+
+    "The stretch of the block's or the comment's text (a mention shown as `@` and the member's name) around the first word found — twenty-four characters before it, ninety from it, whitespace runs as one space, an ellipsis where the text is cut — in parts, each saying whether it is a word found."
     snippet: [SnippetPart!]!
 }
 

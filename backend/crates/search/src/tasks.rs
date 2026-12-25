@@ -8,7 +8,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 /// Tasks one list answers at most.
-pub const LIMIT_MAX: i64 = 500;
+pub const LIMIT_MAX: i64 = 5_000;
 /// The most characters of a to-do's text a list carries.
 pub const TEXT_MAX_CHARS: i32 = 300;
 

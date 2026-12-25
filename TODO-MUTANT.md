@@ -2027,3 +2027,17 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/Gutter.browser.test.ts › in a narrow window a full-width block still takes a column beside it, a stacked column never: a stacked column offered a new column; the side switched off with the columns.
 - frontend/src/lib/editor/media/drop.browser.test.ts › a drop at the right edge of a makes a row of two, a and the image, the line upright: a file drop never offered a new column; the image put between the rows.
 - frontend/src/lib/editor/page-drop.browser.test.ts › a page dropped at the right edge of a block makes a row of two with it, as one undo step: a sidebar page never offered a new column; two steps.
+- backend/crates/search/src/query_db_tests.rs › comments_are_found_as_text_is: comments left out of the match or the hits; a deleted comment read; a resolved thread left out; the mention's id kept in `comments.folded`; the mention shown as its id; a comment hit's `thread_id` or `block_id` dropped; *Titles only* reading comments.
+- backend/crates/search/src/query_db_tests.rs › comments_score_and_rank_as_text: a comment's word left out of the `+10` of a word in the text; comments ranked before blocks, or by their block's id; more than three hits a page.
+- backend/crates/search/src/query_tests.rs › a_comment_shows_its_mentions_by_name: only the first mention replaced; an unknown member's mention dropped; the `@` left out.
+- backend/crates/search/src/tasks_db_tests.rs › mine_under_and_limit_narrow_the_list: `LIMIT_MAX` left at 500 (5 000 refused) or unchecked (5 001 taken).
+- backend/crates/svc/src/pages_db_tests.rs › search_walks_the_wire: `thread_id` misnamed or missing on the wire; a block's hit given a thread.
+- backend/crates/svc/src/tasks_db_tests.rs › tasks_refuse_by_name_and_write_nothing: 5 001 taken.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_move_reads_the_threads_by_their_block: the index `comment_threads_of_block` dropped, or `MOVE_BLOCK_THREADS` joined on something it cannot answer.
+- frontend/src/lib/search/search.test.ts › takes a comment as the first hit with its thread, and a block without one: `threadId` dropped from the row; a block's row given a thread; an absent block left `undefined`.
+- frontend/src/lib/search/in-page.test.ts › keeps each comment holding every word, read as it shows, in the order of the threads: a thread's comments joined; the mention read as its id; the threads' order lost; a blank query keeping everything.
+- frontend/src/lib/search/SearchDialog.browser.test.ts › a hit in a comment wears the comments glyph and opens its thread on its page: no glyph; a block jump asked instead of the thread's; no navigation.
+- frontend/src/lib/search/SearchDialog.browser.test.ts › *In current page* lists the loaded comments after the blocks, and a comment opens its thread: the page's comments left out; comments before blocks; a block jump instead of the thread's.
+- frontend/src/lib/tasks/tasks.test.ts › nextLimit › steps 100, 500, 2 000, 5 000, then stops: a step skipped or added; a limit past 5 000; no end.
+- frontend/src/lib/tasks/tasks-page.browser.test.ts › steps *Show more* up to the 5 000 a list answers, then says only the first are shown: a step past 5 000; *Show more* left standing at the end; the end saying nothing.
+- frontend/src/lib/tasks/tasks-page.browser.test.ts › shows how many there are in all, and *Show more* asks for more: *Show more* asking 200 (the old step) instead of 500.

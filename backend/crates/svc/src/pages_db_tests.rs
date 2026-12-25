@@ -499,9 +499,11 @@ async fn the_page_answers_the_trees_icon_copy() -> erris::Result<()> {
 }
 
 /// The search, end to end on the wire: a page made through the API, titled on its row and indexed by SQL,
-/// answers by id with its title in marked parts and its block with a marked snippet.
+/// answers by id with its title in marked parts, its block with a marked snippet, and a comment on the block with its
+/// thread.
 ///
-/// Mutation this catches: a wire name wrong (the dialog could read neither the parts nor the block id);
+/// Mutation this catches: a wire name wrong (the dialog could read neither the parts nor the block id, nor a
+/// comment's thread); a thread id told for a block;
 /// blocks or title marks dropped from the answer; `editedAt` missing on the wire, or told from a moment
 /// other than the one the search reads.
 #[tokio::test]
@@ -527,6 +529,20 @@ async fn search_walks_the_wire() -> erris::Result<()> {
         .bind(id)
         .execute(pool)
         .await?;
+    let thread = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO comment_threads (id, page_id, block_id, created_at) VALUES ($1, $2, 'b-1', now())")
+        .bind(thread)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO comments (id, thread_id, author, body, created_at) VALUES (gen_random_uuid(), $1, $2, $3, now())",
+    )
+    .bind(thread)
+    .bind(user.0)
+    .bind("a needle talked of")
+    .execute(pool)
+    .await?;
 
     let (status, found) = be::ok!(
         call(&state, "/v1/api/pages/search", sign_in, json!({"query": "needle"})).await,
@@ -552,6 +568,13 @@ async fn search_walks_the_wire() -> erris::Result<()> {
         "a block answers: {hit}"
     )?;
     be::eq!(text(&block, "block_id").as_str(), "b-1", "the block to jump to, by its id in the document")?;
+    be::sure!(block.get("thread_id").is_none(), "a block names no thread: {block}")?;
+    let comment = be::some!(
+        hit.get("blocks").and_then(Value::as_array).and_then(|rows| rows.get(1)).cloned(),
+        "the comment answers after the block: {hit}"
+    )?;
+    be::eq!(text(&comment, "thread_id"), thread.to_string(), "the comment's thread to open")?;
+    be::eq!(text(&comment, "block_id").as_str(), "b-1", "and the block it stands on")?;
     be::eq!(
         block.get("snippet"),
         Some(&json!([

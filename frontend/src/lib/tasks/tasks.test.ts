@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Task } from '#lib/api/generated';
-import { rowText, sectioned, sectionOf } from './tasks';
+import { nextLimit, rowText, sectioned, sectionOf } from './tasks';
 
 const NOW = new Date(2026, 11, 25, 12, 0);
 /** Every space a language writes (a narrow no-break one in `3:00 PM`) as a plain one. */
@@ -56,5 +56,16 @@ describe('rowText', () => {
 		);
 		expect(rowText(task('b3', '2026-12-26', '2026-12-26'), NOW, 'ru')).toBe('');
 		expect(rowText(task('b4', 'Plain 2026-12-24'), NOW, 'ru')).toBe('Plain Вчера');
+	});
+});
+
+describe('nextLimit', () => {
+	it('steps 100, 500, 2 000, 5 000, then stops', () => {
+		// Mutation caught: a step skipped or added; a limit past 5 000 asked (the server refuses it); no end, so *Show
+		// more* never gives way to the line that says the list is cut.
+		expect(nextLimit(100)).toBe(500);
+		expect(nextLimit(500)).toBe(2000);
+		expect(nextLimit(2000)).toBe(5000);
+		expect(nextLimit(5000)).toBeNull();
 	});
 });

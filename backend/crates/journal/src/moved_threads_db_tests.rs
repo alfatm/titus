@@ -440,3 +440,37 @@ async fn a_moved_block_takes_its_inbox_entries() -> erris::Result<()> {
     be::eq!(&told_rows(pool, &[twice]).await?, &held, "and the entry stays where it was")?;
     Ok(())
 }
+
+/// A move finds the threads of the blocks it takes by the page and the block they left, through the index on both,
+/// not by reading every thread of the source page once per block: here a page of 3 000 threads, a move of one block.
+///
+/// Mutation this catches: the index on `comment_threads (page_id, block_id)` dropped, or the statement's join no longer
+/// one the index can answer.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_move_reads_the_threads_by_their_block() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let from = page_row(pool, author).await?;
+    let to = page_row(pool, author).await?;
+    sqlx::query(
+        "INSERT INTO comment_threads (id, page_id, block_id, created_at)
+         SELECT gen_random_uuid(), $1, 'b' || n, now() FROM generate_series(1, 3000) n",
+    )
+    .bind(from.0)
+    .execute(pool)
+    .await?;
+    sqlx::query("ANALYZE comment_threads").execute(pool).await?;
+    let explained: Vec<String> =
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("EXPLAIN {}", crate::pg::MOVE_BLOCK_THREADS)))
+            .bind(to.0)
+            .bind(vec![from.0])
+            .bind(vec!["b7"])
+            .bind(vec!["c7"])
+            .fetch_all(pool)
+            .await?;
+    let plan = explained.join("\n");
+    be::sure!(plan.contains("comment_threads_of_block"), format!("the plan reads the block's index:\n{plan}"))?;
+    Ok(())
+}
