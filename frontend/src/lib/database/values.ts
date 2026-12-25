@@ -264,7 +264,7 @@ export const NO = /^(?:no|false|n|0|unchecked|нет|н)$/i;
 
 /** One day typed: `2026-12-25`, `2026.12.25`, `2026/12/25`, `25.12.2026`, each with an optional `HH:MM`, or words
  * (`tomorrow`, `25 декабря`) as the editor reads them. */
-function typedDay(part: string, words: Words): string | undefined {
+function typedDay(part: string, words: Pick<Words, 'now' | 'locale'>): string | undefined {
 	const s = part.trim();
 	const iso = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})(?:[T ](\d{1,2}):(\d{2}))?$/.exec(s);
 	if (iso !== null) {
@@ -281,7 +281,7 @@ function typedDay(part: string, words: Words): string | undefined {
 
 /** A date or a range typed: two days joined by `→`, or by a dash with spaces around it; an end before its start
  * swaps with it. */
-function typedDate(text: string, words: Words): Value | undefined {
+export function typedDate(text: string, words: Pick<Words, 'now' | 'locale'>): Value | undefined {
 	const parts = text.split(/\s*→\s*|\s+[-–—]\s+/);
 	if (parts.length > 2) return undefined;
 	const start = typedDay(parts[0], words);

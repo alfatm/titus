@@ -53,6 +53,9 @@ function fakes() {
 			filled.push(input);
 		},
 		createBlocks: async (input) => ({ count: input.blocks.length }),
+		createDatabase: async () => {},
+		createRows: async () => {},
+		setValues: async () => {},
 		upload: async () => ({ src: 'asset:x', size: 1, mediaType: '' }),
 		uploadLimit: async () => 1000,
 		blockCount: async () => 0,
