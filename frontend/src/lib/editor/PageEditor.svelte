@@ -34,6 +34,11 @@
 	follows a band drag — the band swallows that click. Left for lane E1c and
 	after: the arrows between blocks, the remaining Ctrl chords, inline format keys, auto-replace, block drag.
 
+	Handed the page's comments (D-035), a block with open threads shows 💬 N in its right margin, and its comments open
+	at the block (`CommentPopover.svelte`); what is typed there and not sent is kept for as long as this editor lives.
+	Closed by a key, the caret or the block selection goes back to where it stood; the selection stands while its
+	comment is written.
+
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
 	A read-only page can carry the history's marks of what a version changed (`marks`, `titleDiff`, `tables`)
@@ -44,6 +49,7 @@
 	import type { Snippet } from 'svelte';
 
 	import Block from './Block.svelte';
+	import CommentPopover from './CommentPopover.svelte';
 	import FormatBar from './FormatBar.svelte';
 	import Gutter from './Gutter.svelte';
 	import LinkCard from './LinkCard.svelte';
@@ -54,6 +60,8 @@
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
 	import { BlockSelection } from './block-select.svelte';
 	import { caretOffset, setCaret } from './caret';
+	import { openCount } from './comments';
+	import type { PageComments } from './comments';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
@@ -91,6 +99,7 @@
 		headTools,
 		headEnd,
 		blockRefs,
+		comments,
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -113,6 +122,8 @@
 		headEnd?: Snippet;
 		/** The blocks of other pages linking to each block of this one, by block id (the live page only; D-034). */
 		blockRefs?: ReadonlyMap<string, readonly BlockRefSource[]>;
+		/** The threads on this page's blocks, who reads them and the writes they take (D-035); absent: no badge. */
+		comments?: PageComments;
 	} =
 		$props();
 
@@ -234,9 +245,65 @@
 			const node = nav.el(key);
 			if (node === undefined) return;
 			setCaret(node, at === 'end' ? (node.textContent ?? '').length : at);
+		},
+		get comments() {
+			return comments === undefined ? undefined : commentsNav;
 		}
 	};
 	setEditorNav(nav);
+
+	/** The block whose comments stand open, and where the caret or the selection stood as they opened; null: closed. */
+	let commentAt = $state<{ blockId: string; before: Restore } | null>(null);
+	/** The block last opened: the popover keeps showing its threads while it closes. */
+	let commentBlock = $state<string | null>(null);
+	/** What was typed in a comment field and not sent, by field, for as long as this editor lives. */
+	const drafts = new Map<string, string>();
+
+	/** The popover's anchor: the block's badge while it has one, else its row, looked up at each call — the badge
+	 * comes and goes while the popover stands. */
+	function commentAnchor(id: string): { getBoundingClientRect: () => DOMRectReadOnly } {
+		return {
+			getBoundingClientRect: () => {
+				const row = root?.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(id)}"]`) ?? null;
+				const badge = row?.querySelector<HTMLElement>(':scope > .marks > .cm-badge') ?? null;
+				return (badge ?? row)?.getBoundingClientRect() ?? new DOMRect();
+			}
+		};
+	}
+
+	const commentTarget = $derived(
+		commentAt === null ? null : { blockId: commentAt.blockId, anchor: commentAnchor(commentAt.blockId) }
+	);
+
+	/** What the nav answers while this editor shows comments. */
+	const commentsNav: NonNullable<EditorNav['comments']> = {
+		writable: () => !readonly && (comments?.ops ?? null) !== null,
+		open: (id: string, before: Restore): void => {
+			commentAt = { blockId: id, before };
+			commentBlock = id;
+		}
+	};
+
+	/** The popover closed: by a key, the caret or the selection goes back to where it stood; by a press elsewhere or
+	 * the focus leaving, the focus stays where the member put it and a selection it stood over ends. */
+	function closeComments(how: 'key' | 'away'): void {
+		const held = commentAt;
+		if (held === null) return;
+		commentAt = null;
+		if (how === 'key') {
+			applyRestore(held.before);
+			return;
+		}
+		if (held.before !== null && 'selection' in held.before) selection.clear();
+	}
+
+	// The commented block left the rows (deleted by another member, folded away): the popover closes and nothing is
+	// restored; what was typed stays in `drafts`.
+	$effect(() => {
+		const held = commentAt;
+		if (held === null) return;
+		if (!rows.some((row) => row.view.id === held.blockId)) commentAt = null;
+	});
 
 	/** Put the caret the undo/redo step carried back where it belongs, clamped to the text there; a
 	 * selection restore selects those blocks again (offidia keeps the selection at the undo point, so a
@@ -600,6 +667,8 @@
 			const active = document.activeElement;
 			if (!document.hasFocus() || active === sinkEl) return;
 			if (active instanceof HTMLElement && active.classList.contains('menu-filter')) return;
+			// A comment written on the selected blocks: the selection stands while it is written.
+			if (active instanceof HTMLElement && active.closest('.comments-pop') !== null) return;
 			selection.clear();
 		}, 0);
 	}
@@ -793,7 +862,7 @@
 			<Gutter {model} {undo} {nav} area={root} blocks={blocksEl} {version} />
 		{/if}
 		{#each rows as row (row.view.id)}
-			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} />
+			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} {readonly} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} commentCount={openCount(comments?.threads.get(row.view.id))} />
 		{/each}
 	</div>
 	{#if !readonly}
@@ -815,6 +884,17 @@
 		<LinkCard {model} {undo} {nav} blocks={blocksEl} link={cardLink} onclose={() => (cardLink = null)} />
 	{/if}
 </div>
+<!-- Outside the page: a field inside it would send its `beforeinput` to the page's own. -->
+{#if comments !== undefined}
+	<CommentPopover
+		target={commentTarget}
+		threads={commentBlock === null ? [] : (comments.threads.get(commentBlock) ?? [])}
+		me={comments.me}
+		ops={readonly ? null : comments.ops}
+		{drafts}
+		onclose={closeComments}
+	/>
+{/if}
 
 <style>
 	/* offidia's main.css:41 — the page column centred in the scroller. */

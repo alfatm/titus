@@ -3,8 +3,8 @@
 // edit away). There is no offline storage yet — an edit the server has not stored lives only here —
 // so this module also answers the two questions the page route asks around it: what the provider's
 // `check()` should answer after an attempt that closed without opening, and whether a navigation
-// away must be stopped. `LivePageView.svelte` mounts it; the view reads `status`, `ready`, `title`
-// and `icon`.
+// away must be stopped. `LivePageView.svelte` mounts it; the view reads `status`, `ready`, `title`,
+// `icon`, and `commentsAsk`, which tells it when to read the page's comments (D-035).
 
 import * as Y from 'yjs';
 
@@ -82,6 +82,9 @@ export class LivePage {
 	title = $state('');
 	/** The document's icon, or null while the page has none, kept live through the icon's observer. */
 	icon = $state<string | null>(null);
+	/** Grows each time this page's comments must be read (again): once this tab has joined the room, on every change a
+	 * member makes, and after each rejoin. 0 before the first join. */
+	commentsAsk = $state(0);
 
 	private readonly deps: LivePageDeps;
 	private readonly titleText: Y.Text;
@@ -145,7 +148,10 @@ export class LivePage {
 			url,
 			open: this.deps.open,
 			check,
-			onStatus: (status) => this.onStatus(status)
+			onStatus: (status) => this.onStatus(status),
+			onComments: () => {
+				this.commentsAsk += 1;
+			}
 		});
 		provider.start();
 		return provider;

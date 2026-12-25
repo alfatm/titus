@@ -309,7 +309,7 @@ removed in the commit that fixes them.
 - backend/crates/pages/src/comments.rs: a page purged while `create` runs answers `internal_error`, not `not_found`; only an operator's SQL purges a page.
 - backend/crates/model/src/comment.rs: a comment of zero-width characters alone is accepted and shows as empty.
 - backend/crates/svc/src/comments.rs: a write whose commit went through but whose answer fails to map (`to_wire`) has already told the room; the clients ask again and see the change, while the writer gets `internal_error`.
-- frontend/src/lib/collab/provider.ts: `onComments` has no caller yet (`LivePage` passes none); a frame between a `Synced` that stopped the provider (`refused` 1009) and its close still calls it.
+- frontend/src/lib/collab/provider.ts: a frame between a `Synced` that stopped the provider (`refused` 1009) and its close still calls `onComments`: one more read of the comments.
 - backend/crates/journal/src/pg.rs: a sealed object does not say which of its edits were a comment's (D-035); a tool that rebuilds `versions` from the objects would have to read it from the payload.
 - backend/crates/journal/src/pg.rs (`append_in`): an `EditMeta` carrying both `comment` and `restored_from` is not refused: `JOIN_VERSION` drops the restore's marker. The room never sends both; nothing checks it.
 - backend/crates/journal/src/pg.rs (`append_in`): a comment's edit on a page with no version at all opens one listing the commenter, at the comment's time; only a page whose versions the maintainer's tool removed can meet it.
@@ -317,3 +317,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/paste-html.ts:598: no caller hands a paste its `keep` yet, so text cut and pasted within its own page loses its comment's mark until the paste paths are wired.
 - frontend/src/lib/editor/model/page.ts:257: `blockData` keeps the marks, so *Move to* carries them to another page, where they stand for no thread of it until comments move with their blocks.
 - frontend/src/lib/editor/model/sanitize.ts:81: a peer formatting the marked words at the same moment as the server writes the mark can drop it (two diffs of one span, as D-035 says).
+- frontend/src/lib/editor/PageEditor.svelte (`drafts`): a comment typed and not sent is lost, without a question, when the page is left or reloaded; it survives only closing the popover.
+- frontend/src/lib/collab/LivePageView.svelte (`comments` query): a failed read of the threads is said nowhere; the badges keep what the last answer held, offline included.
+- frontend/src/lib/collab/comments.svelte.ts: a write whose answer is lost (the network drops after the server wrote it) and which is sent again makes a second thread or comment (accepted by the lead).
+- frontend/src/lib/editor/CommentPopover.svelte (`onEscape`): Escape is taken in the window's capture before anything else; a menu opened above the popover (none yet) would never see its own Escape.
+- frontend/src/lib/editor/CommentBadge.svelte (`noteBadgePress`): pressing the badge of the open popover closes it because the kit closes on the mouse's `pointerdown`; on touch the kit closes later, so a tap on that badge may close and open again.
+- frontend/src/lib/editor/comments.browser.test.ts › a long discussion scrolls and squeezes no row: the popover's rows show their content overflow, so `min-height: auto` may keep them whole without `flex: none`; the test may not catch that mutation.

@@ -19,6 +19,7 @@ import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { versionStamp } from '#lib/history/history';
 import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
+import { provideMember } from '#lib/session/session.svelte';
 import { anyUnsaved, onAskAgain, signedInAgain } from '#lib/session/unsaved';
 import { openDocument } from './open-document.svelte';
 import { openTitle } from './open-title.svelte';
@@ -80,12 +81,12 @@ interface View {
 	/** The editor's title editable, or null while the editor is not in the DOM. */
 	title: () => HTMLElement | null;
 }
-
-/** The frame that sets the query client on context as `QueryClientProvider` does, then renders the
- * view under it: the browser project mounts with plain Svelte, so there is no `wrapper`, and the
- * view's tree watch reads the client the test seeds. */
+/** The frame that sets the query client on context as `QueryClientProvider` does, and the member as the session
+ * gate does, then renders the view under it: the browser project mounts with plain Svelte, so there is no `wrapper`,
+ * the view's tree watch reads the client the test seeds, and its comments read the member. */
 const frame = ((anchor: unknown, props: { client: QueryClient; viewProps: Record<string, unknown> }) => {
 	setQueryClientContext(props.client);
+	provideMember(() => ({ id: 'u-1', name: 'U' }));
 	(LivePageView as unknown as (anchor: unknown, props: Record<string, never>) => void)(
 		anchor,
 		props.viewProps as Record<string, never>
@@ -228,6 +229,19 @@ function seedBacklinks(v: View): void {
 		total: 1,
 		pages: 1
 	});
+}
+
+/** A comments answer for the page: one open thread on block `blockId`. */
+function seedComments(v: View, blockId: string): void {
+	v.client.setQueryData(api.commentsservice.list.queryKey({ id: 'abc-123' }), [
+		{
+			id: 't-1',
+			block_id: blockId,
+			comments: [
+				{ id: 'c-1', author: { id: 'u-2', name: 'Grace' }, body: 'look here', created_at: '2026-12-18T00:00:00.000Z' }
+			]
+		}
+	]);
 }
 
 /** The banner the view stands for a page in the trash. */
@@ -615,6 +629,29 @@ describe('the open page', () => {
 		const badge = () => v.container.querySelector<HTMLElement>('.blk[data-id="b"] .refs-badge');
 		await expect.poll(() => badge()?.querySelector('span')?.textContent, { timeout: 5000 }).toBe('1');
 		expect(v.container.querySelector('.blk[data-id="a"] .refs-badge')).toBeNull();
+	});
+
+	it("a block's comments show on the live page and in the trash, there to be read only", async () => {
+		// Mutations caught: the prop missing on either editor; `ops` handed to the trash.
+		const v = mountView({ roomBlocks: [{ id: 'a', text: 'first' }, { id: 'b', text: 'second' }] });
+		seedComments(v, 'b');
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		const liveBadge = () => v.container.querySelector<HTMLElement>('.blk[data-id="b"] .cm-badge');
+		await expect.poll(() => liveBadge()?.querySelector('span')?.textContent, { timeout: 5000 }).toBe('1');
+		expect(v.container.querySelector('.blk[data-id="a"] .cm-badge')).toBeNull();
+
+		const gone = mountView({ check: async () => 'gone', trashed: trashedDeps() });
+		seedComments(gone, 'a0');
+		gone.last().serverClose(1006); // never opened: `check()` decides — and answers `gone`
+		const goneBadge = () => gone.container.querySelector<HTMLElement>('.blk[data-id="a0"] .cm-badge');
+		await expect.poll(goneBadge, { timeout: 5000 }).not.toBeNull();
+		goneBadge()?.click();
+		const pop = () => document.querySelector<HTMLElement>('.comments-pop');
+		await expect.poll(pop).not.toBeNull();
+		expect(pop()?.querySelector('.cm-text')?.textContent).toBe('look here');
+		expect(pop()?.querySelector('textarea')).toBeNull();
 	});
 
 	it('Restore clicked: the id of the page goes, and the provider rejoins on a new socket', async () => {

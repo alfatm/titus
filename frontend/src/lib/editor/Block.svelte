@@ -43,7 +43,8 @@
 	`pasteBlocks.ts`; a one-line plain paste and a code editor's HTML (read as its plain text) stay the browser's.
 	The block wears its colour as offidia does:
 	`data-fg` and `--tc` paint its text, `data-bg` and `--bgc` a rounded ground behind the row.
-	A block others link to shows `↩ N` in its right margin, which lists them (`BlockRefs.svelte`, D-034).
+	A block others link to shows `↩ N` in its right margin, which lists them (`BlockRefs.svelte`, D-034); before it, a
+	block with open comments shows 💬 N, which opens them (`CommentBadge.svelte`, D-035).
 
 	An `image` block is offidia's figure — `media/ImageBlock.svelte`: the picture at its natural size or its
 	`width`, placed left, centre or right, with the dark tool pill on hover (add, download, replace).
@@ -95,6 +96,7 @@
 	import { closeMentionIn } from './mention';
 	import { pasteBlockMention } from './block-mention';
 	import BlockRefs from './BlockRefs.svelte';
+	import CommentBadge from './CommentBadge.svelte';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
 	import { cellKey, tableCell } from './table-cell';
@@ -122,7 +124,8 @@
 		mark,
 		before,
 		tableDiff,
-		refs
+		refs,
+		commentCount
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -139,6 +142,8 @@
 		tableDiff?: TableDiff;
 		/** The blocks of other pages linking here; the counter shows while there is one. */
 		refs?: readonly BlockRefSource[];
+		/** How many comments the block's open threads hold (D-035); the badge shows while there is one. */
+		commentCount?: number;
 	} = $props();
 
 	/** The tooltip of a marked block (offidia's `DIFF_LABEL`). */
@@ -702,7 +707,12 @@
 	{:else}
 		{@render text()}
 	{/if}
-	{#if refs !== undefined && refs.length > 0}<BlockRefs {refs} />{/if}
+	{#if (commentCount ?? 0) > 0 || (refs !== undefined && refs.length > 0)}
+		<div class="marks" contenteditable="false">
+			{#if commentCount}<CommentBadge blockId={id} count={commentCount} />{/if}
+			{#if refs !== undefined && refs.length > 0}<BlockRefs {refs} />{/if}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -1209,5 +1219,27 @@
 	.blk[data-type='table'] .body {
 		flex: 1;
 		min-width: 0;
+	}
+
+	/* The row's marks in its right margin at its first line, where offidia stands its comment badge: 💬 N, then
+	   ↩ N, side by side; narrow, closer in. Not on paper. */
+	.marks {
+		position: absolute;
+		left: calc(100% + 6px);
+		top: 3px;
+		display: flex;
+		align-items: center;
+	}
+
+	@media (max-width: 760px) {
+		.marks {
+			left: calc(100% + 2px);
+		}
+	}
+
+	@media print {
+		.marks {
+			display: none;
+		}
 	}
 </style>

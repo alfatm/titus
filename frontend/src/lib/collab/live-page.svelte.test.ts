@@ -9,7 +9,7 @@ import * as Y from 'yjs';
 
 import { RpcError } from '#lib/api/generated';
 import { LOCAL } from '#lib/editor/model/page';
-import { clientFrame, editFrame, FakeSocket, STORED, syncedFrame } from '#lib/test-support/fake-room';
+import { clientFrame, COMMENTS, editFrame, FakeSocket, STORED, syncedFrame } from '#lib/test-support/fake-room';
 import { collabUrl, leaveBlocked, LivePage, pageCheck } from './live-page.svelte';
 import type { CheckAnswer } from './live-page.svelte';
 
@@ -250,6 +250,31 @@ describe('the live page', () => {
 		page.destroy();
 		page.model.setIcon('🌙');
 		expect(page.icon).toBe('🚀'); // the observer left with the page
+	});
+
+	it('asks for the comments after each join and each change', () => {
+		// Mutations caught: asked on every `Stored`; not asked after a rejoin.
+		const h = harness({ roomText: 'x' });
+		const page = h.live;
+		expect(page.commentsAsk).toBe(0); // nothing to read before the room has spoken
+		const first = live(h);
+		expect(page.commentsAsk).toBe(1);
+		first.serverSend(COMMENTS); // a member changed a comment
+		expect(page.commentsAsk).toBe(2);
+		page.doc.transact(() => page.doc.getText('t').insert(0, 'typed '), LOCAL);
+		const edit = clientFrame(first.sent[first.sent.length - 1]);
+		expect(edit.tag).toBe(1);
+		Y.applyUpdate(h.room, edit.body, 'room');
+		first.serverSend(STORED);
+		expect(page.commentsAsk).toBe(2); // an edit and its `Stored` say nothing of comments
+		first.serverClose(1006);
+		expect(page.commentsAsk).toBe(2);
+		vi.advanceTimersByTime(60_000); // the retry opens
+		const second = h.last();
+		expect(second).not.toBe(first);
+		second.serverOpen();
+		h.handshake(second);
+		expect(page.commentsAsk).toBe(3); // a change missed while away is read again
 	});
 });
 

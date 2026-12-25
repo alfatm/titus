@@ -6,6 +6,7 @@
 import { getContext, setContext } from 'svelte';
 
 import type { BlockSelection } from './block-select.svelte';
+import type { Restore } from './model/undo';
 import type { PageOps } from './page-ops';
 
 export interface EditorNav {
@@ -34,6 +35,14 @@ export interface EditorNav {
 	/** Put the caret into the editable keyed `key` (`'title'` or a block id) at a plain-text offset, or at
 	 * its end, once the DOM has caught up with the model. Does nothing if there is no such editable. */
 	focus(key: string, at: number | 'end'): void;
+	/** The comments of this page's blocks (D-035); absent in an editor that shows none. */
+	comments?: {
+		/** Whether a comment can be written now. */
+		writable(): boolean;
+		/** Open block `id`'s comments, ready to write when `writable`. Closed by a key, the caret or the block
+		 * selection goes back to `before`. */
+		open(id: string, before: Restore): void;
+	};
 }
 
 /** The context key. A private symbol: nothing outside this module can read or shadow an editor's nav. */
