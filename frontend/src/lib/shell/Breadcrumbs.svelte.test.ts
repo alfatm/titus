@@ -170,4 +170,39 @@ describe('Breadcrumbs', () => {
 		expect(templatesDialog.open).toBe(true);
 		closeTemplates();
 	});
+
+	it('a row of a database reads its trail from `places`, through its database; a page of the tree asks nothing', async () => {
+		// Mutation caught: a row showing no crumbs (the tree stops at its database); its trail drawn without the
+		// database; `places` asked for a page the tree holds (a request more for every page), or asked twice.
+		const db: Page = { ...wire('db1', null), database: true };
+		const row = wire('row1', 'db1');
+		const client = testQueryClient();
+		client.setQueryData(api.pagesservice.tree.queryKey(), [db]);
+		client.setQueryData(api.pagesservice.templates.queryKey(), []);
+		const asked: unknown[] = [];
+		fetchStub.mockImplementation(async (url: unknown, init?: RequestInit) => {
+			const path = String(url);
+			if (path.endsWith('/api/pages/places')) asked.push(JSON.parse(String(init?.body)));
+			const data = path.endsWith('/api/pages/places')
+				? [{ page: row, standing: true, above: [db] }]
+				: path.endsWith('/api/pages/templates')
+					? []
+					: [db];
+			return { ok: true, status: 200, json: async () => ({ data }) } as Response;
+		});
+		openTitle.id = 'row1';
+		openTitle.title = 'Title row1';
+		const view = render(Breadcrumbs, {}, { wrapper: QueryClientWrapper, wrapperProps: { client } });
+		await vi.waitFor(() => expect(view.container.querySelector('nav')).not.toBeNull());
+		const nav = view.container.querySelector('nav');
+		expect(nav?.textContent?.replace(/\s*\/\s*/g, ' / ').trim()).toBe('Title db1 / Title row1');
+		expect(hrefs(nav as Element)).toEqual(['/p/db1']);
+		expect(asked).toEqual([{ ids: ['row1'] }]);
+		openTitle.id = 'db1';
+		openTitle.title = 'Title db1';
+		await tick();
+		await new Promise((done) => setTimeout(done, 20));
+		expect(view.container.querySelector('nav')?.textContent?.trim()).toBe('Title db1');
+		expect(asked).toHaveLength(1);
+	});
 });

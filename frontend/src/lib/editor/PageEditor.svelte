@@ -112,6 +112,7 @@
 	import { marksOf } from './model/comment-marks';
 	import type { PageTitleOf } from './model/markdown';
 	import type { BlockData, PageModel } from './model/page';
+	import { lookupOf, pageNamed } from './page-ops';
 	import type { BlockRefSource, PageOps } from './page-ops';
 	import { markdownToBlocks, mdLineBlock, mdSplits } from './paste-markdown';
 	import { clipTooLarge, pasteTooLarge, refusePaste } from './paste-blocks';
@@ -1285,9 +1286,9 @@
 		}, 0);
 	}
 
-	/** The title a copied sub-page block reads in the Markdown and HTML: the tree's copy (`ops.pages`), null for a
-	 * page it does not hold, which is then written untitled. */
-	const titleOf: PageTitleOf = (id) => nav.ops?.pages()?.find((one) => one.id === id)?.title ?? null;
+	/** The title a copied sub-page block reads in the Markdown and HTML: the tree's copy (`ops.pages`), else the one
+	 * `ops.page` knows (a row of a database, D-052); null for a page neither holds, which is then written untitled. */
+	const titleOf: PageTitleOf = (id) => pageNamed(nav.ops?.pages(), id, lookupOf(nav.ops))?.title ?? null;
 
 	/** offidia's `bindSink` copy (select-blocks.js:57): the selection's blocks go to the clipboard —
 	 * Titus's own JSON, Markdown and HTML — and the selection stands on. */

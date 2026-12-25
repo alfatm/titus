@@ -21,6 +21,7 @@ import { htmlToText, sanitizeInline } from './model/sanitize';
 import type { NewBlock } from './model/schema';
 import type { PageUndo, Restore } from './model/undo';
 import type { EditorNav } from './nav';
+import { lookupOf } from './page-ops';
 import { clipTooLarge, PASTE_MAX_BYTES, refusePaste } from './paste-blocks';
 import { readPaste } from './paste-html';
 import { clipGrid, putGrid } from './table-clip';
@@ -202,6 +203,7 @@ export function tableCell(
 	const sync = new TextSync(cellTarget(host.model, host.undo, host.id, row, col), {
 		readonly: host.readonly,
 		pages: () => host.nav.ops?.pages(),
+		page: lookupOf(host.nav.ops),
 		blocks: (p, b) => host.nav.ops?.block?.(p, b),
 		people: () => host.nav.ops?.people?.(),
 		openTexts: () => host.nav.comments?.openTexts()
