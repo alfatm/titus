@@ -384,3 +384,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/block-jump.svelte.ts:30: one jump at a time: a search hit or a block link chosen before the page an Inbox entry opens has shown takes the jump's place, and the entry stays unread; the same holds for the 30 s the page has to show.
 - frontend/src/lib/collab/LivePageView.svelte:392: an entry about a page's text opened while that very page is open reveals its block twice, once for the Inbox's ask and once for the hash's, which comes after the first was taken.
 - frontend/src/lib/shell/InboxButton.svelte:87: a narrow sidebar closing at a row's press, a middle-button press, and the two-line excerpt have no browser test.
+- frontend/src/lib/export/zip.ts:125: a path over 65,535 bytes of UTF-8 is not refused: its 16-bit name length wraps and the archive is unreadable.
+- frontend/src/lib/export/zip.ts:74: a time after 2107, the DOS form's last year, wraps the year field instead of being held at 2107-12-31.
+- frontend/src/lib/export/zip.ts:66: two paths differing only in case or Unicode normalisation (`A.md`, `a.md`) both go in and overwrite each other when unzipped on Windows or macOS; only an exact repeat is refused.
+- frontend/src/lib/export/zip.test.ts:1: no test opens the archive with a real unzip tool; the fields are checked against APPNOTE by hand.

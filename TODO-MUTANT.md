@@ -1053,3 +1053,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/mention.browser.test.ts › a member picked in a block’s text is told once: call `tellNamed` from the chip's decoration or from every input; pass `editKey(state.assist)` instead of `state.assist.id`; call it from `pickMention`, from the paste or from the undo's redo.
 - frontend/src/lib/collab/page-ops.svelte.test.ts › tellNamed hands the pick on: pass the member's id instead of the member; always offer `tellNamed`, with or without `tells`.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a name picked and not told is said when the page is closed: drop `tells.close()` from `onDestroy`; build `livePageOps(id)` without `tells`; send another page's id.
+- frontend/src/lib/export/zip.test.ts › crc32 › gives the known answers: build the table unreflected; drop the final xor.
+- frontend/src/lib/export/zip.test.ts › zipStored › writes one entry that reads back: drop the UTF-8 flag; write the seconds unhalved; take the name's length in UTF-16 units.
+- frontend/src/lib/export/zip.test.ts › zipStored › writes two entries, a Blob among them, each where the directory says: count offsets without the name; take a string's size in UTF-16 units; CRC a Blob over something but its bytes.
+- frontend/src/lib/export/zip.test.ts › zipStored › writes a date before 1980 as 1980-01-01: drop the clamp, so the year field goes negative.
+- frontend/src/lib/export/zip.test.ts › zipStored › refuses an unsafe path or one seen twice, naming it, before reading any bytes: accept a `..`, `.`, empty-segment, absolute or backslash path; let a repeat through; check each path only after the Blobs before it were read.
+- frontend/src/lib/export/zip.test.ts › zipStored › refuses more than 65,535 entries at once: compare with `>=` or with 65,536; check the count after reading the Blobs.
+- frontend/src/lib/export/zip.test.ts › zipStored › refuses 4 GiB or more in all, before reading any bytes: drop the size limit; leave the headers out of the total.
