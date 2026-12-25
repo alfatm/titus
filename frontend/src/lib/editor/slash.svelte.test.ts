@@ -280,3 +280,22 @@ describe('ranking', () => {
 		expect(labels(slashEntries('red', () => {}, () => {}, () => {}))).toEqual(['Red', 'Red background', 'Numbered list']);
 	});
 });
+describe('the media rows', () => {
+	it('Media holds Image, Video, Audio, File and PDF in offidia\'s order, each running its kind, found by its Russian words', () => {
+		// Mutation caught: a player's row missing or out of offidia's order; a row wired to another kind (`/video`
+		// making a file block); the Russian keywords left out (`видео` finds nothing).
+		const media = vi.fn();
+		const entries = slashEntries('', () => {}, () => {}, () => {}, false, media);
+		const all = shown(entries);
+		const at = all.indexOf('Media');
+		expect(all.slice(at + 1, at + 6)).toEqual(['Image', 'Video', 'Audio', 'File', 'PDF']);
+		for (const label of ['Video', 'Audio', 'PDF']) rowOf(entries, label).action?.();
+		expect(media.mock.calls).toEqual([['video'], ['audio'], ['pdf']]);
+		const first = (query: string): string | undefined =>
+			labels(slashEntries(query, () => {}, () => {}, () => {}, false, media))[0];
+		expect(first('видео')).toBe('Video');
+		expect(first('музыка')).toBe('Audio');
+		expect(first('пдф')).toBe('PDF');
+		expect(first('movie')).toBe('Video');
+	});
+});

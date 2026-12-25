@@ -146,13 +146,22 @@ function carried(src: string): boolean {
 	return mediaUrl(src)?.startsWith('data:') ?? false;
 }
 
-/** The files the pages point at, each once per page, in block order; `http(s)` and refused `src`s are not wanted. */
+/** The block types whose file the archive packs: a picture, a file, and the three players (D-041). */
+const PACKED: ReadonlySet<string> = new Set(['image', 'file', 'video', 'audio', 'pdf']);
+
+/** The files the pages point at, each once per page: an uploaded cover (D-039) first, then in block order; `http(s)`
+ * and refused `src`s are not wanted. */
 export function wantedFiles(pages: readonly ReadPage[]): Wanted[] {
 	const wanted: Wanted[] = [];
 	for (const page of pages) {
 		const seen = new Set<string>();
+		const cover = page.look?.cover ?? '';
+		if (assetIdOf(cover) !== undefined) {
+			seen.add(cover);
+			wanted.push({ src: cover, pageId: page.id });
+		}
 		for (const block of page.blocks) {
-			if (block.type !== 'image' && block.type !== 'file') continue;
+			if (!PACKED.has(block.type)) continue;
 			const src = block.src ?? '';
 			if (seen.has(src) || !carried(src)) continue;
 			seen.add(src);
@@ -172,7 +181,7 @@ export interface Fetched extends Wanted {
 const NAME_EXT = /^(.+)\.([A-Za-z0-9]{1,10})$/;
 
 /** The file's name in its page's folder: the block's `name` through `exportName`, its extension kept, when it has
- * one, and given the extension of its type (`typeExt`: png, jpg, gif, webp, avif, bmp, svg, pdf) when it has none — an
+ * one, and given the extension of its type (`typeExt`: the pictures, pdf, and the video and audio types) when it has none — an
  * unknown type adds nothing; a nameless file is `file-<first 8 hex of the id>` with the extension of its type, else
  * bin; a clash with a page's folder or another file numbered as `placePages` does. `taken` holds every name given in
  * the archive so far (`takenBy`), and gains this one. */
@@ -201,7 +210,7 @@ export function takenBy(placed: readonly Placed[]): Set<string> {
 /** The links of one page inside the archive: a page of the export by `relPath` from `me`; a block of one at its
  * `#<id>` in its page's file when `anchors` gives it one (by page, then block), else at that file's top; any other
  * page or block, and a file not in `fetched`, as `workspaceLinks(origin, picture)`. A picture the archive holds shows;
- * any other shows as `workspaceLinks` says. `me`'s own blocks of `anchors` carry their ids. */
+ * any other shows as `workspaceLinks` says; `carried` names the files the archive holds. `me`'s own blocks of `anchors` carry their ids. */
 export function archiveLinks(
 	origin: string,
 	me: Placed,
@@ -226,6 +235,7 @@ export function archiveLinks(
 			return to === undefined ? workspace.file(src) : relPath(me.path, to);
 		},
 		shows: (src) => mine.has(src) || workspace.shows(src),
+		carried: (src) => mine.has(src),
 		picture
 	};
 	return anchoredLinks(links, me.id, anchors.get(me.id) ?? new Map());
@@ -402,18 +412,24 @@ async function fileBytes(
 	return countedBody(response, budget, signal);
 }
 
-/** The pictures of the print that did not load, each once per page, named as a file not read: its block's name, else
- * `file-<first 8 hex>`, with the page it is in. `addresses` are where `links` sent them. */
+/** The pictures of the print that did not load, each once per page, named as a file not read: a cover as `cover`, a
+ * block's by its name, else `file-<first 8 hex>`, with the page it is in. `addresses` are where `links` sent them. */
 function unloaded(
 	pages: readonly ReadPage[],
 	links: ExportLinks,
 	addresses: readonly string[],
-	shownTitle: (id: string) => string
+	shownTitle: (id: string) => string,
+	cover: string
 ): { name: string; page: string }[] {
 	const missing = new Set(addresses);
 	const out: { name: string; page: string }[] = [];
 	for (const page of pages) {
 		const seen = new Set<string>();
+		const own = page.look?.cover ?? '';
+		if (own !== '' && missing.has(links.file(own) ?? '')) {
+			seen.add(own);
+			out.push({ name: cover, page: shownTitle(page.id) });
+		}
 		for (const block of page.blocks) {
 			const src = block.src ?? '';
 			if (block.type !== 'image' || seen.has(src) || !missing.has(links.file(src) ?? '')) continue;
@@ -521,7 +537,9 @@ export async function runExport(
 		const taken = takenBy(placed);
 		wanted.forEach((one, index) => {
 			const page = readPages.find((candidate) => candidate.id === one.pageId);
-			const name = page?.blocks.find((block) => block.src === one.src)?.name ?? '';
+			const named = page?.blocks.find((block) => block.src === one.src)?.name ?? '';
+			// A cover no block of its page names goes by the cover's word.
+			const name = named === '' && page?.look?.cover === one.src ? m.export_cover() : named;
 			const blob = blobs[index] ?? null;
 			if (blob === null) {
 				failedFiles.push({ name: name === '' ? unnamedStem(one.src) : name, page: shownTitle(one.pageId) });
@@ -553,7 +571,7 @@ export async function runExport(
 			await printHtml(html, rootPage.title === '' ? untitled : rootPage.title, { picture, signal });
 		} catch (error) {
 			if (!(error instanceof PrintFailed)) throw error;
-			const files = unloaded(readPages, links, error.addresses, shownTitle);
+			const files = unloaded(readPages, links, error.addresses, shownTitle, m.export_cover());
 			return { kind: 'failed', pages: [], files, uploading: [] };
 		}
 		return { kind: 'printed' };

@@ -17,12 +17,12 @@
 // by how well they match, the owner's choice over offidia's fixed order (as Outline and AFFiNE rank theirs),
 // in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
-// the colour rows (`color.ts`), the block actions, the media rows and the page rows (sub-page and
-// page link), the table (D-031), the table of contents, the breadcrumb and an equation inside the text are in. The
-// rows left out come from the lanes that bring them: bookmark, video, audio, PDF, embed, columns, block equations,
-// templates, button, synced block and the databases wait for after the first version.
+// the colour rows (`color.ts`), the block actions, the media rows (picture, video, audio, file, PDF), the page rows
+// (sub-page and page link), the table (D-031), the table of contents, the breadcrumb and an equation inside the text
+// are in. The rows left out come from the lanes that bring them: bookmark, embed, columns, block equations, templates,
+// button, synced block and the databases wait for after the first version.
 
-import { FilePlus, FileSymlink, Image, Paperclip, Repeat } from '@lucide/svelte';
+import { FilePlus, FileSymlink, FileText, Image, Music, Paperclip, Repeat, Video } from '@lucide/svelte';
 import type { LucideIcon } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { isSection } from '#lib/ui/menu';
@@ -38,6 +38,7 @@ import { colorSection } from './color';
 import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, EQUATION_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
+import { ACCEPT } from './media/files';
 import type { MediaKind } from './media/files';
 import { pickFile } from './media/pick';
 import { uploadAsset } from './media/upload';
@@ -283,7 +284,8 @@ function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSec
 	];
 }
 
-/** The *Media* section: the two v1 kinds (offidia's rows 15 and 19), each opening the system's picker at once. */
+/** The *Media* section: offidia's rows 15 and 17-20 (bookmark and embed come with their lanes), each opening the
+ * system's picker at once, offering the files of its kind. */
 function mediaSection(media: (kind: MediaKind) => void): SlashSection {
 	const row = (kind: MediaKind, label: () => string, hint: () => string, icon: LucideIcon, keywords: string): SlashRow => ({
 		item: { label: label(), hint: hint(), icon, action: () => media(kind) },
@@ -293,7 +295,10 @@ function mediaSection(media: (kind: MediaKind) => void): SlashSection {
 		title: m.slash_section_media(),
 		rows: [
 			row('image', m.slash_image, m.slash_image_hint, Image, 'image picture photo img картинка изображение фото рисунок'),
-			row('file', m.slash_file, m.slash_file_hint, Paperclip, 'file attachment upload document файл вложение документ')
+			row('video', m.slash_video, m.slash_video_hint, Video, 'video movie mp4 видео ролик фильм'),
+			row('audio', m.slash_audio, m.slash_audio_hint, Music, 'audio sound music mp3 аудио звук музыка запись'),
+			row('file', m.slash_file, m.slash_file_hint, Paperclip, 'file attachment upload document файл вложение документ'),
+			row('pdf', m.slash_pdf, m.slash_pdf_hint, FileText, 'pdf document документ пдф')
 		]
 	};
 }
@@ -436,8 +441,7 @@ function applyMedia(kind: MediaKind, state: SlashState): void {
 /** The picker for a media row, and the upload its file starts in `fill` mode: the block stays empty and says
  * it is uploading until the asset lands. */
 async function pickInto(ctx: UploadCtx, kind: MediaKind, target: string): Promise<void> {
-	const accept = kind === 'image' ? 'image/*' : '';
-	const file = await pickFile(accept);
+	const file = await pickFile(ACCEPT[kind]);
 	if (file === null) return;
 	await uploads.start(ctx, target, kind, file, 'fill', uploadAsset);
 }

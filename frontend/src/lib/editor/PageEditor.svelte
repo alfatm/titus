@@ -49,7 +49,9 @@
 	With `locked` it draws a locked page (D-039) as read-only, but each toggle opens and closes for this reader alone,
 	starting as stored and writing nothing, and the comments take their writes. The page's look (D-039), read from
 	its own model, rides the root as `data-font`, `data-small` and `data-wide`; a lock arriving while someone types
-	first takes the focus out of the page, so the editable hands over every character before it is replaced.
+	first takes the focus out of the page, so the editable hands over every character before it is replaced. Its cover
+	(`PageCover.svelte`) stands before the page's column, as wide as the scroller, with its tools only where the page
+	can change; *Add cover* in the head's hover row sets a gradient at random, one undo step.
 	A read-only page can carry the history's marks of what a version changed (`marks`, `titleDiff`, `tables`)
 	and the characters changed inside a block.
 -->
@@ -63,10 +65,12 @@
 	import FormatBar from './FormatBar.svelte';
 	import Gutter from './Gutter.svelte';
 	import LinkCard from './LinkCard.svelte';
+	import PageCover from './PageCover.svelte';
 	import PageIcon from './PageIcon.svelte';
 	import TexPopover from './TexPopover.svelte';
 	import Title from './Title.svelte';
 	import { editableCtx } from './assist';
+	import { randomCover } from './cover';
 	import { members, planDelete, planDuplicate, planIndent, planMoveRange, planTurn, runPlan } from './block-actions';
 	import { isCommandKey, openSelectionCommand } from './block-command';
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
@@ -221,6 +225,11 @@
 		}
 	});
 	onDestroy(stopLook);
+
+	/** *Add cover*: a gradient drawn at random, one undo step (offidia's `randomCover`). */
+	function addCover(): void {
+		undo.structural(null, () => model.setLook({ cover: randomCover() }));
+	}
 
 	/** Take the focus out of an editable of this page, which hands its text over on the way out. */
 	function leaveEditable(): void {
@@ -1339,14 +1348,15 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+<PageCover {model} {undo} cover={look.cover} pos={look.coverPos} tools={!still} />
 <!-- svelte-ignore a11y_click_events_have_key_events: the page catches a click on a link wherever it sits
      (D-027); the keys of the cards and fields answer on their own window listeners. -->
 <!-- svelte-ignore a11y_no_static_element_interactions: the listeners over the page are how the link
      rule (D-027), the caret rule and the Shift+click block selection share one gate; every row keeps
      its own keys. -->
-<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly: still, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} style:--page-serif={SERIF_STACK}>
+<div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly: still, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} data-cover={look.cover !== undefined ? '' : undefined} style:--page-serif={SERIF_STACK}>
 	<div class="page-head">
-		<PageIcon {model} {undo} {readonly} {locked} tools={headTools} />
+		<PageIcon {model} {undo} {readonly} {locked} tools={headTools} addCover={still || look.cover !== undefined ? undefined : addCover} />
 		<Title {model} {undo} readonly={still} diff={titleDiff} />
 		{#if meta}<p class="page-meta" data-page-meta>{meta}</p>{/if}
 		{@render headEnd?.()}
@@ -1426,6 +1436,22 @@
 		}
 	}
 
+	/* offidia's page under a cover (page-look.css): the head comes up close, and an icon stands over the cover's lower
+	   edge. */
+	.page[data-cover] {
+		padding-top: 18px;
+	}
+
+	.page[data-cover]:has(> .page-head > :global(.page-icon)) {
+		padding-top: 0;
+	}
+
+	.page[data-cover] > .page-head > :global(.page-icon) {
+		margin-top: -38px;
+		position: relative;
+		z-index: 1;
+	}
+
 	/* offidia's main.css:56 — the faint line under the title. */
 	.page-meta {
 		margin: 2px 2px 14px;
@@ -1491,6 +1517,10 @@
 		.page {
 			max-width: none;
 			padding: 0;
+		}
+
+		.page[data-cover] > .page-head > :global(.page-icon) {
+			margin-top: 0;
 		}
 	}
 </style>

@@ -1,7 +1,21 @@
-// The block menu's and Ctrl+/'s rows over one picture or file (offidia's `imageMenuItems`,
-// block-image-tools.js:72-82): each does what the pill's own button does, through the same functions.
+// The block menu's and Ctrl+/'s rows over one picture, file, video, audio or PDF (offidia's `imageMenuItems`,
+// block-image-tools.js:72-82): each does what the block's own button does, through the same functions; and the rows
+// that show a file as its player or a player as a file (D-041).
 
-import { Captions, Download, Maximize2, MoveHorizontal, Replace, TextAlignCenter, TextAlignEnd, TextAlignStart } from '@lucide/svelte';
+import {
+	Captions,
+	Download,
+	File,
+	FileText,
+	Maximize2,
+	MoveHorizontal,
+	Music,
+	Replace,
+	TextAlignCenter,
+	TextAlignEnd,
+	TextAlignStart,
+	Video
+} from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 
 import type { ActionCtx } from '../block-actions';
@@ -9,21 +23,26 @@ import type { ActionRow } from '../block-menu';
 import type { Restore } from '../model/undo';
 import { openCaption } from './caption.svelte';
 import { downloadUrl } from './download';
-import { unnamedFile } from './files';
+import { ACCEPT, playedKindOfName, unnamedFile } from './files';
+import type { MediaKind, PlayedKind } from './files';
 import { openLightbox } from './open-lightbox';
 import { pickFile } from './pick';
-import { mediaUrl } from './src';
+import { assetIdOf, isRemote, mediaUrl } from './src';
 import { uploads } from './uploads.svelte';
 import { uploadAsset } from './upload';
 
-/** The rows of one picture or file `id` (offidia's `imageMenuItems`, block-image-tools.js:72-82), each running
- * as the pill's button does, a change as one step restoring `before`. Empty for any other type, and for a block
- * whose `src` has no usable address (`mediaUrl` undefined): an empty block offers its own add button. */
+/** The rows of one media block `id` (offidia's `imageMenuItems`, block-image-tools.js:72-82), each running as the
+ * block's own button does, a change as one step restoring `before`: a picture's placement and size, Caption, a
+ * picture's full screen, Download, Replace (the picker offering the block's kind), then *Show as a file* on a video, an
+ * audio or a PDF, and *Show as a video* / *audio* / *PDF* on a file its name says is one (D-041). Empty for any other
+ * type, and for a block whose `src` has no usable address (`mediaUrl` undefined): an empty block offers its own add
+ * button. */
 export function mediaRows(ctx: ActionCtx, id: string, before: Restore): ActionRow[] {
 	const view = ctx.model.block(id);
 	if (view === undefined) return [];
-	const image = view.type === 'image';
-	if (!image && view.type !== 'file') return [];
+	const kind = mediaKindOf(view.type);
+	if (kind === undefined) return [];
+	const image = kind === 'image';
 	const url = mediaUrl(view.src);
 	if (url === undefined) return [];
 	const rows: ActionRow[] = [];
@@ -90,23 +109,90 @@ export function mediaRows(ctx: ActionCtx, id: string, before: Restore): ActionRo
 			icon: Replace,
 			action: () => {
 				void (async () => {
-					const file = await pickFile(image ? 'image/*' : '');
+					const file = await pickFile(ACCEPT[kind]);
 					if (file === null) return;
-					await uploads.start({ model: ctx.model, undo: ctx.undo }, id, image ? 'image' : 'file', file, 'replace', uploadAsset);
+					await uploads.start({ model: ctx.model, undo: ctx.undo }, id, kind, file, 'replace', uploadAsset);
 				})();
 			}
 		},
 		words: ['replace', 'upload', 'заменить', 'загрузить']
 	});
 
+	rows.push(...showAsRows(ctx, id, kind, view.name ?? '', view.src ?? '', before));
 	return rows;
 }
 
-/** The section title for block `id`'s rows: `slash_image()` or `slash_file()`; undefined for any other type. */
+/** The kind of a media block's type; undefined for any other type. */
+function mediaKindOf(type: string): MediaKind | undefined {
+	switch (type) {
+		case 'image':
+		case 'file':
+		case 'video':
+		case 'audio':
+		case 'pdf':
+			return type;
+		default:
+			return undefined;
+	}
+}
+
+/** Each player's *Show as* row: its look and the words it is typed as. */
+const SHOW_AS: Readonly<Record<PlayedKind, { label: () => string; icon: typeof File; words: readonly string[] }>> = {
+	video: {
+		label: m.media_show_as_video,
+		icon: Video,
+		words: ['show as video', 'video', 'play', 'видео', 'показать как видео']
+	},
+	audio: {
+		label: m.media_show_as_audio,
+		icon: Music,
+		words: ['show as audio', 'audio', 'play', 'аудио', 'показать как аудио']
+	},
+	pdf: { label: m.media_show_as_pdf, icon: FileText, words: ['show as pdf', 'pdf', 'пдф', 'показать как pdf'] }
+};
+
+/** The *Show as* rows of block `id` of `kind` (D-041): *Show as a file* on a player; on a file, the player its `name`
+ * says it is — a video or an audio only from an uploaded file or a web address, which a player reads. Each is one undo
+ * step through `PageModel.showAs`. */
+function showAsRows(ctx: ActionCtx, id: string, kind: MediaKind, name: string, src: string, before: Restore): ActionRow[] {
+	const show = (to: 'file' | PlayedKind) => (): void => {
+		ctx.undo.structural(before, () => {
+			ctx.model.showAs(id, to);
+		});
+	};
+	if (kind === 'video' || kind === 'audio' || kind === 'pdf') {
+		return [
+			{
+				item: { label: m.media_show_as_file(), icon: File, action: show('file') },
+				words: ['show as file', 'file', 'card', 'файл', 'показать как файл']
+			}
+		];
+	}
+	if (kind !== 'file') return [];
+	const played = playedKindOfName(name);
+	if (played === undefined) return [];
+	const playable = played === 'pdf' || assetIdOf(src) !== undefined || isRemote(src);
+	if (!playable) return [];
+	const look = SHOW_AS[played];
+	return [{ item: { label: look.label(), icon: look.icon, action: show(played) }, words: look.words }];
+}
+
+/** The section title for block `id`'s rows: the slash menu's name of its type; undefined for any other type. */
 export function mediaTitle(ctx: ActionCtx, id: string): string | undefined {
 	const view = ctx.model.block(id);
 	if (view === undefined) return undefined;
-	if (view.type === 'image') return m.slash_image();
-	if (view.type === 'file') return m.slash_file();
-	return undefined;
+	switch (view.type) {
+		case 'image':
+			return m.slash_image();
+		case 'file':
+			return m.slash_file();
+		case 'video':
+			return m.slash_video();
+		case 'audio':
+			return m.slash_audio();
+		case 'pdf':
+			return m.slash_pdf();
+		default:
+			return undefined;
+	}
 }

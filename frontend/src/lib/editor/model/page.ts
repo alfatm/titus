@@ -1,6 +1,6 @@
 // The page model: one page is one `Y.Doc`. `doc.getText('title')` is the title; `doc.getMap('blocks')` maps a
-// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021) and its look
-// and lock (D-039).
+// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021) and its look,
+// cover and lock (D-039).
 // Blocks are flat with an `indent`, as in offidia (no children arrays); a block's subtree is the
 // following blocks with a larger indent. The page order is ascending `(pos, id)`, where
 // `pos` is a fractional-indexing key — a move rewrites `pos` only, so text typed concurrently in a moved block
@@ -46,6 +46,7 @@ import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
 import { applyStringDiff } from './text-diff';
 import { copyTable, readTable, TableEdit, tableData, tableFits, writeTable } from './table';
 import { drawableIcon } from '#lib/ui/page-icon';
+import { COVER_POS_DEFAULT, coverIsPicture, coverOf, coverPosOf } from '../cover';
 import { assetIdOf, mediaUrl } from '../media/src';
 import {
 	BLOCK_DESC_MAX,
@@ -85,10 +86,23 @@ export interface PageLook {
 	smallText?: true;
 	fullWidth?: true;
 	locked?: true;
+	/** `preset:<name>`, `asset:<id>` or an `https://` address (`coverOf`). */
+	cover?: string;
+	/** Where a picture cover stands, 0 (its top) to 100 (its bottom); absent at the middle and for a preset. */
+	coverPos?: number;
 }
 
-/** The page-wide fields of the look and the lock, under offidia's names. */
-const LOOK_KEYS = ['font', 'smallText', 'fullWidth', 'locked'] as const;
+/** What `setLook` may change; `null` and `false` ask for the default. */
+export interface LookChange {
+	font?: 'serif' | 'mono' | null;
+	smallText?: boolean;
+	fullWidth?: boolean;
+	cover?: string | null;
+	coverPos?: number | null;
+}
+
+/** The page-wide fields of the look, the cover and the lock, under offidia's names. */
+const LOOK_KEYS = ['font', 'smallText', 'fullWidth', 'locked', 'cover', 'coverPos'] as const;
 
 /** The most bytes of UTF-8 an icon may hold: the tree's copy keeps no more (D-021). */
 export const ICON_MAX_BYTES = 64;
@@ -354,7 +368,9 @@ export class PageModel {
 	}
 
 	/** The page's look (D-039): a field reads as set only when it holds one of offidia's values — `font` the string
-	 * `serif` or `mono`, the others `true`; anything else a peer stored reads as absent, the default. */
+	 * `serif` or `mono`, the cover what `coverOf` lets through, the others `true`; anything else a peer stored reads as
+	 * absent, the default. A position reads only beside a picture cover, rounded and held to 0..100, and not at the
+	 * middle. */
 	look(): PageLook {
 		const out: PageLook = {};
 		const font = this.pageMap.get('font');
@@ -362,21 +378,39 @@ export class PageModel {
 		if (this.pageMap.get('smallText') === true) out.smallText = true;
 		if (this.pageMap.get('fullWidth') === true) out.fullWidth = true;
 		if (this.pageMap.get('locked') === true) out.locked = true;
+		const cover = coverOf(this.pageMap.get('cover'));
+		if (cover !== undefined) out.cover = cover;
+		const pos = coverPosOf(this.pageMap.get('coverPos'));
+		if (coverIsPicture(cover) && pos !== COVER_POS_DEFAULT) out.coverPos = pos;
 		return out;
 	}
 
 	/** Change the look's fields `change` names, in one transaction with the `LOCAL` origin: one undo step. The default
-	 * (`null`, `false`) is stored as an absent field; a field that already reads as asked is left as it is, and a change
-	 * asking for nothing new writes nothing. */
-	setLook(change: { font?: 'serif' | 'mono' | null; smallText?: boolean; fullWidth?: boolean }): void {
+	 * (`null`, `false`, the middle) is stored as an absent field; a field that already reads as asked is left as it is,
+	 * and a change asking for nothing new writes nothing. A cover `coverOf` refuses writes nothing; a new cover, or none,
+	 * drops the position, and a position is written only beside a picture cover, rounded and held to 0..100. */
+	setLook(change: LookChange): void {
 		const now = this.look();
-		const writes: Array<[key: 'font' | 'smallText' | 'fullWidth', value: 'serif' | 'mono' | true | null]> = [];
+		type Key = 'font' | 'smallText' | 'fullWidth' | 'cover' | 'coverPos';
+		const writes: Array<[key: Key, value: string | number | true | null]> = [];
 		if (change.font !== undefined && (now.font ?? null) !== change.font) writes.push(['font', change.font]);
 		if (change.smallText !== undefined && (now.smallText === true) !== change.smallText) {
 			writes.push(['smallText', change.smallText ? true : null]);
 		}
 		if (change.fullWidth !== undefined && (now.fullWidth === true) !== change.fullWidth) {
 			writes.push(['fullWidth', change.fullWidth ? true : null]);
+		}
+		let cover = now.cover;
+		const asked = change.cover === null ? null : coverOf(change.cover);
+		if (change.cover !== undefined && asked !== undefined && asked !== (now.cover ?? null)) {
+			cover = asked ?? undefined;
+			writes.push(['cover', asked]);
+			if (this.pageMap.has('coverPos')) writes.push(['coverPos', null]);
+		}
+		if (change.coverPos !== undefined && coverIsPicture(cover)) {
+			const pos = change.coverPos === null ? COVER_POS_DEFAULT : coverPosOf(change.coverPos);
+			const held = cover === now.cover ? (now.coverPos ?? COVER_POS_DEFAULT) : COVER_POS_DEFAULT;
+			if (pos !== held) writes.push(['coverPos', pos === COVER_POS_DEFAULT ? null : pos]);
 		}
 		if (writes.length === 0) return;
 		this.doc.transact(() => {
@@ -397,8 +431,8 @@ export class PageModel {
 		}, LOCK);
 	}
 
-	/** Call `fn` after every transaction that changed a field of the look or the lock, a peer's included. Returns the
-	 * unsubscribe. */
+	/** Call `fn` after every transaction that changed a field of the look, the cover or the lock, a peer's included.
+	 * Returns the unsubscribe. */
 	observeLook(fn: () => void): () => void {
 		const handler = (event: Y.YEvent<Y.Map<unknown>>): void => {
 			const keys = (event as Y.YMapEvent<Y.Map<unknown>>).changes.keys;
@@ -653,6 +687,24 @@ export class PageModel {
 			if (type === 'callout') m.set('icon', '💡');
 			if (type === 'toggle') m.set('open', true);
 		}, LOCAL);
+	}
+
+	/** Shows a file block as a player or a player as a file (D-041): the type alone changes, in one transaction, between
+	 * `file`, `video`, `audio` and `pdf`; the file, its name and size and the caption stay, a PDF's `height` goes with
+	 * the PDF. Answers whether it wrote: false for a block that is not live, is none of the four, or already has `type`. */
+	showAs(id: string, type: 'file' | 'video' | 'audio' | 'pdf'): boolean {
+		let written = false;
+		this.doc.transact(() => {
+			const m = this.live(id);
+			if (m === undefined) return;
+			const from = blockType(m);
+			const shown = from === 'file' || from === 'video' || from === 'audio' || from === 'pdf';
+			if (!shown || from === type) return;
+			m.set('type', type);
+			if (type !== 'pdf') m.delete('height');
+			written = true;
+		}, LOCAL);
+		return written;
 	}
 
 	/** Whether the block may be indented (`delta` 1) or outdented (-1), offidia's `canShift`

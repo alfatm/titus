@@ -59,6 +59,15 @@ export function mediaUrl(src: string | undefined): string | undefined {
 	return picture ? src : undefined;
 }
 
+/** Where a video or an audio is played from (D-041): `/v1/assets/<id>` for an asset, an `https` address as `mediaUrl`
+ * passes it; undefined for anything else — a plain `http` one (a secure page would not load it), a picture's `data:`. */
+export function playUrl(src: string | undefined): string | undefined {
+	const url = mediaUrl(src);
+	if (url === undefined) return undefined;
+	const served = assetIdOf(src) !== undefined || /^https:/i.test(url);
+	return served ? url : undefined;
+}
+
 /** The address `new URL` reads `src` as, undefined when it reads it as nothing. */
 function readAddress(src: string): URL | undefined {
 	try {

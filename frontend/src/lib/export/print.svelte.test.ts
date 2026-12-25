@@ -73,6 +73,17 @@ describe('the print', () => {
 		expect(doc).toContain(`<article id="x-${B}"><h1>Second</h1></article>`);
 	});
 
+	it('each page\'s cover stands in its article above its title', () => {
+		// Catches: the cover left out of the print, or drawn after the title, or one page's cover drawn on another.
+		const pages: ReadPage[] = [
+			{ id: A, title: 'First', blocks: [], look: { cover: 'preset:red' } },
+			{ id: B, title: 'Second', blocks: [] }
+		];
+		const doc = printDocument(pages, 'Untitled', () => null, () => [], 'en', workspaceLinks(ORIGIN, 'Picture', true));
+		expect(doc).toContain(`<article id="x-${A}"><figure class="cover" style="background:#e16259"></figure><h1>First</h1>`);
+		expect(doc).toContain(`<article id="x-${B}"><h1>Second</h1></article>`);
+	});
+
 	it('a link to a block of the set lands at that block, its id holding its page’s', () => {
 		// Catches: a block link sent to its page's top; the page's id left out of the anchor (two pages' block `h`
 		// one id in one document); every block given an id; the contents of a page leading nowhere in the PDF.

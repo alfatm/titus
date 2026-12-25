@@ -20,6 +20,9 @@ export interface ExportLinks {
 	shows(src: string): boolean;
 	/** What a link to a picture without a name reads. */
 	picture: string;
+	/** Whether the export carries the file at `src` beside the page (an archive with its files): a video or an audio
+	 * is then written as its player too. Absent: it carries none. */
+	carried?(src: string): boolean;
 	/** The `id` each block of the page being written carries, by block id: only the blocks some link of the export
 	 * leads to (`linkedBlocks`), so the file stays clean. A table of contents leads to each heading at its `#<id>`.
 	 * Absent: no block carries one (the clipboard; Markdown, which has no anchors). */

@@ -5,7 +5,8 @@
 	picker has no *Remove* — there is nothing to remove. A set and a removal are one `structural` step
 	each; picking the icon already shown writes nothing. The press on either trigger keeps the caret
 	where it stands, as the callout's icon does. A read-only page shows the icon as plain text and
-	offers nothing; a locked one (D-039) shows it so too, and its row keeps the live page's tools. A set icon pops in, a changed one pops from a little smaller, and a removed one
+	offers nothing; a locked one (D-039) shows it so too, and its row keeps the live page's tools. While the page has no
+	cover and can change, the row offers *Add cover* after *Add icon* (D-039). A set icon pops in, a changed one pops from a little smaller, and a removed one
 	shrinks out where it stood — a peer's change and an undo alike, never on opening the page, none under
 	reduced motion. The row also carries the tools the live page hands it (*Backlinks N*); with an icon it
 	stands between the icon and the title, holding those tools only, as offidia's head (`view-page.js:86-99`).
@@ -14,7 +15,7 @@
 	import { onDestroy, tick } from 'svelte';
 	import type { ComponentProps, Snippet } from 'svelte';
 
-	import { SmilePlus } from '@lucide/svelte';
+	import { ImagePlus, SmilePlus } from '@lucide/svelte';
 	import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/svelte/popover';
 
 	import * as m from '#lib/paraglide/messages.js';
@@ -29,7 +30,8 @@
 		undo,
 		readonly = false,
 		locked = false,
-		tools
+		tools,
+		addCover
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -38,6 +40,8 @@
 		locked?: boolean;
 		/** Buttons the live page hands the hover row (*Backlinks N*); with them the row stands under an icon too. */
 		tools?: Snippet;
+		/** *Add cover*, handed only while the page has none and can change. */
+		addCover?: () => void;
 	} = $props();
 
 	/** The icon shown: what the model holds, kept current by `observeIcon`, a peer's change included. */
@@ -129,7 +133,7 @@
 		</Popover>
 	{/if}
 {/if}
-{#if !readonly && ((icon === null && !locked) || tools !== undefined)}
+{#if !readonly && ((icon === null && !locked) || addCover !== undefined || tools !== undefined)}
 	<div class="page-tools" class:shown={addOpen && icon === null}>
 		{#if icon === null && !locked}
 			<Popover bind:open={addOpen}>
@@ -149,6 +153,12 @@
 					<EmojiPicker onPick={pick} icons />
 				</PopoverContent>
 			</Popover>
+		{/if}
+		{#if addCover !== undefined}
+			<button type="button" data-add-cover onmousedown={(event) => event.preventDefault()} onclick={addCover}>
+				<ImagePlus size={16} />
+				{m.page_cover_add()}
+			</button>
 		{/if}
 		{@render tools?.()}
 	</div>

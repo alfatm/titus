@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { fileShape, fmtBytes, kindOfFile, typeExt, unnamedFile, unnamedStem } from './files';
+import { fileShape, fmtBytes, kindOfFile, playedKindOfName, typeExt, unnamedFile, unnamedStem } from './files';
 
 describe('kindOfFile', () => {
 	it('makes a shown picture an image and everything else a file', () => {
@@ -14,8 +14,34 @@ describe('kindOfFile', () => {
 		expect(kindOfFile({ type: 'image/png' })).toBe('image');
 		expect(kindOfFile({ type: 'image/svg+xml' })).toBe('image');
 		expect(kindOfFile({ type: 'image/heic' })).toBe('file');
-		expect(kindOfFile({ type: 'application/pdf' })).toBe('file');
 		expect(kindOfFile({ type: '' })).toBe('file');
+	});
+
+	it('makes a video, an audio and a PDF every browser plays its player, and leaves the rest files', () => {
+		// the mutation: any `video/` or `audio/` type made a player (a QuickTime or Matroska video only some browsers
+		// play would stand as a player that never plays), or the type's parameters and case kept (`Video/MP4;
+		// codecs=…` a file)
+		expect(kindOfFile({ type: 'video/mp4' })).toBe('video');
+		expect(kindOfFile({ type: 'Video/MP4; codecs="avc1"' })).toBe('video');
+		expect(kindOfFile({ type: 'video/webm' })).toBe('video');
+		expect(kindOfFile({ type: 'audio/mpeg' })).toBe('audio');
+		expect(kindOfFile({ type: 'audio/x-m4a' })).toBe('audio');
+		expect(kindOfFile({ type: 'application/pdf' })).toBe('pdf');
+		expect(kindOfFile({ type: 'video/quicktime' })).toBe('file');
+		expect(kindOfFile({ type: 'video/x-matroska' })).toBe('file');
+		expect(kindOfFile({ type: 'audio/x-ms-wma' })).toBe('file');
+	});
+});
+
+describe('playedKindOfName', () => {
+	it('reads the player a file is shown as from its name\'s last extension, case ignored', () => {
+		// the mutation: the extension compared case-sensitively (`Talk.MP4` no video), or a `.mov` offered as a video
+		expect(playedKindOfName('Talk.MP4')).toBe('video');
+		expect(playedKindOfName('song.mp3')).toBe('audio');
+		expect(playedKindOfName('a.tar.ogg')).toBe('audio');
+		expect(playedKindOfName('Report.PDF')).toBe('pdf');
+		expect(playedKindOfName('clip.mov')).toBeUndefined();
+		expect(playedKindOfName('mp4')).toBeUndefined();
 	});
 });
 
@@ -56,6 +82,8 @@ describe('unnamedFile', () => {
 		expect(unnamedFile('data:application/x-thing,abc')).toBe(unnamedStem('data:application/x-thing,abc'));
 		expect(typeExt('Application/PDF; charset=binary')).toBe('pdf');
 		expect(typeExt('application/x-thing')).toBeUndefined();
+		expect(typeExt('video/mp4')).toBe('mp4'); // a nameless video saved and packed as `.mp4`, not `.bin`
+		expect(typeExt('audio/mpeg')).toBe('mp3');
 	});
 
 	it('names a picture without a name `image-` and its hex, with its type\'s extension, as a file takes `file-`', () => {

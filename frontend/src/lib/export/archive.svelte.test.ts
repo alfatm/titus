@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Page } from '#lib/api/generated';
 import { workspaceLinks } from '#lib/editor/model/export-links';
+import { pageToHtml } from '#lib/editor/model/html';
 import { pageToMarkdown } from '#lib/editor/model/markdown';
 import type { BlockView } from '#lib/editor/model/schema';
 import * as m from '#lib/paraglide/messages.js';
@@ -25,7 +26,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const tp = (id: string, title: string, parentId: string | null = null): TreePage => ({ id, title, parentId });
 
 let blockCount = 0;
-function media(type: 'image' | 'file', src: string, name = ''): BlockView {
+function media(type: 'image' | 'file' | 'video' | 'audio' | 'pdf', src: string, name = ''): BlockView {
 	blockCount += 1;
 	return { id: `blk-${blockCount}`, type, pos: `a${blockCount}`, indent: 0, src, name };
 }
@@ -253,6 +254,20 @@ describe('the links of a page in the archive', () => {
 			{ src: `asset:${A1}`, pageId: 'P1' },
 			{ src: PNG, pageId: 'P1' },
 			{ src: `asset:${A1}`, pageId: 'P2' }
+		]);
+	});
+
+	it('an uploaded cover is wanted first, once; a preset or a linked one is not', () => {
+		// Catches: the cover left out of the archive (the HTML pointing at a file it does not hold); the cover fetched
+		// twice when a picture block shows the same file; a linked or preset cover taken for a file.
+		const pages: ReadPage[] = [
+			{ id: 'P1', title: 'P1', blocks: [media('image', `asset:${A2}`), media('image', `asset:${A1}`)], look: { cover: `asset:${A1}` } },
+			{ id: 'P2', title: 'P2', blocks: [], look: { cover: 'https://pics.test/a.jpg' } },
+			{ id: 'P3', title: 'P3', blocks: [], look: { cover: 'preset:mint' } }
+		];
+		expect(wantedFiles(pages)).toEqual([
+			{ src: `asset:${A1}`, pageId: 'P1' },
+			{ src: `asset:${A2}`, pageId: 'P1' }
 		]);
 	});
 
@@ -495,6 +510,24 @@ describe('the run', () => {
 		expect(text).not.toContain('data-tex');
 	});
 
+	it('an uploaded cover the archive holds is drawn from there; one not read is named as the cover', async () => {
+		// Catches: the HTML pointing at the workspace's address (no session outside the app) when the archive holds the
+		// cover; a failed cover named by its hash, which the member cannot tell from any other file. (The zip itself
+		// needs `Blob.stream`, which this project's DOM lacks: its writing is the pictures' path.)
+		const page: ReadPage = { id: 'R', title: 'Root', blocks: [], look: { cover: `asset:${A1}`, coverPos: 30 } };
+		const placed = placePages([tp('R', 'Root')], 'R', false, 'html', UNTITLED);
+		const fetched: Fetched[] = [{ src: `asset:${A1}`, pageId: 'R', path: 'Root/Cover.png', data: new Blob(['x']) }];
+		const links = archiveLinks(ORIGIN, placed[0]!, placed, fetched, 'Picture');
+		expect(pageToHtml('Root', [], UNTITLED, () => null, 'en', links, [], page.look)).toContain(
+			'<body><figure class="cover"><img src="Root/Cover.png" alt="" style="object-position:center 30%"></figure><h1>Root</h1>'
+		);
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const lost = deps([tp('R', 'Root')], { R: page }, assets({ [A1]: { status: 404 } }).fetch);
+		const outcome = await runExport({ ...opts('R', false, true), format: 'html' }, lost);
+		warn.mockRestore();
+		expect(outcome).toEqual({ kind: 'failed', pages: [], files: [{ name: m.export_cover(), page: 'Root' }], uploading: [] });
+	});
+
 	it('an HTML file wears its page\'s font and small text', async () => {
 		// Catches: the look read and then dropped on the way to the HTML (the file in the default font).
 		const page: ReadPage = { id: 'R', title: 'Root', blocks: [], look: { font: 'serif', smallText: true } };
@@ -504,3 +537,32 @@ describe('the run', () => {
 	});
 });
 
+describe('the players in the archive (D-041)', () => {
+	it('packs a video\'s, an audio\'s and a PDF\'s file, and tells the page which files it carries', () => {
+		// Catches: the players left out of the packed types (the archive would link their files at the workspace); a
+		// web address packed; `carried` answering for a file another page's folder holds.
+		const pages: ReadPage[] = [
+			{
+				id: 'P1',
+				title: 'P1',
+				blocks: [
+					media('video', `asset:${A1}`, 'talk.mp4'),
+					media('audio', `asset:${A2}`, 'song.mp3'),
+					media('pdf', `asset:${A3}`, 'doc.pdf'),
+					media('video', 'https://example.com/v.mp4')
+				]
+			}
+		];
+		expect(wantedFiles(pages)).toEqual([
+			{ src: `asset:${A1}`, pageId: 'P1' },
+			{ src: `asset:${A2}`, pageId: 'P1' },
+			{ src: `asset:${A3}`, pageId: 'P1' }
+		]);
+		const placed = placePages([tp('A', 'A'), tp('B', 'B', 'A')], 'A', true, 'html', UNTITLED);
+		const [a, b] = placed;
+		const fetched: Fetched[] = [{ src: `asset:${A1}`, pageId: 'A', path: 'A/talk.mp4', data: new Blob(['x']) }];
+		expect(archiveLinks(ORIGIN, a!, placed, fetched, 'Picture').carried?.(`asset:${A1}`)).toBe(true);
+		expect(archiveLinks(ORIGIN, a!, placed, fetched, 'Picture').carried?.(`asset:${A2}`)).toBe(false);
+		expect(archiveLinks(ORIGIN, b!, placed, fetched, 'Picture').carried?.(`asset:${A1}`)).toBe(false);
+	});
+});

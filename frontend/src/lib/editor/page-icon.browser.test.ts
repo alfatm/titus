@@ -74,11 +74,11 @@ describe('the page icon above the title', () => {
 		expect(shown).not.toBeNull();
 		expect(shown?.textContent).toBe('🔥');
 		expect(shown?.getAttribute('aria-label')).toBe(m.page_icon_change());
-		expect(ed.container.querySelector('.page-tools button')).toBeNull();
+		expect(ed.container.querySelector(`.page-tools [aria-label="${m.page_icon_add()}"]`)).toBeNull();
 		ed.undo.undo();
 		await vi.waitFor(() => expect(ed.model.icon()).toBeNull());
 		await tick();
-		expect(ed.container.querySelector('.page-tools button')).not.toBeNull();
+		expect(ed.container.querySelector(`.page-tools [aria-label="${m.page_icon_add()}"]`)).not.toBeNull();
 		expect(ed.container.querySelector('button.page-icon')).toBeNull();
 	});
 
@@ -195,15 +195,16 @@ describe('the page icon above the title', () => {
 			.toBe('🏳️‍🌈');
 	});
 
-	it('a page with an icon gains the row only when the live page hands it tools', async () => {
-		// Mutations caught: *Add icon* offered beside a standing icon; the row drawn on a read-only page (the history
-		// preview showing the live page's tools); the tools left out of the row.
+	it('a page with an icon and a cover gains the row only when the live page hands it tools', async () => {
+		// Mutations caught: *Add icon* or *Add cover* offered beside a standing icon or cover; the row drawn on a
+		// read-only page (the history preview showing the live page's tools); the tools left out of the row.
 		const tools = createRawSnippet(() => ({ render: () => '<button type="button" class="probe-tool">tool</button>' }));
 		const mounts: Array<{ doc: Y.Doc; undo: PageUndo; container: HTMLElement; app: ReturnType<typeof mount> }> = [];
 		const mountWith = (props: { tools?: typeof tools; readonly?: boolean }): HTMLElement => {
 			const doc = new Y.Doc();
 			const model = new PageModel(doc);
 			model.setIcon('🌿');
+			model.setLook({ cover: 'preset:sky' });
 			const undo = new PageUndo(model);
 			const container = document.createElement('div');
 			document.body.append(container);

@@ -62,6 +62,11 @@ const movedToStub = vi.hoisted(() =>
 );
 vi.mock('./block-forward', () => ({ movedTo: movedToStub }));
 
+/** The system's file picker and the uploader, which the cover's upload goes through. */
+const mediaStubs = vi.hoisted(() => ({ pickFile: vi.fn(), uploadAsset: vi.fn(), uploadLimit: vi.fn() }));
+vi.mock('#lib/editor/media/pick', () => ({ pickFile: mediaStubs.pickFile }));
+vi.mock('#lib/editor/media/upload', () => ({ uploadAsset: mediaStubs.uploadAsset, uploadLimit: mediaStubs.uploadLimit }));
+
 /** A navigation as SvelteKit hands it to the guard, with `cancel` counted. */
 function navigation(type: string, to: string | null): { cancelled: number; nav: unknown } {
 	const out = { cancelled: 0, nav: {} as unknown };
@@ -1362,6 +1367,43 @@ describe('the open page', () => {
 		expect(rows[0]?.label).toBe(m.page_lock());
 		expect(rows[0]?.checked).toBe(true);
 		expect(rows.some((row) => row.label === m.page_small_text() || row.tile !== undefined)).toBe(false);
+	});
+
+	it("a lock arriving while the cover's picker stands and its upload runs: the editor made afresh writes nothing after it", async () => {
+		// Mutation caught: the cover's picker or its upload outliving the editor made afresh at the lock (the upload
+		// landing in a page just locked), or the locked page's cover still offering its tools.
+		const v = mountView({ roomTitle: 'Room title' });
+		v.room.getMap('page').set('cover', 'preset:red');
+		const socket = v.last();
+		socket.serverOpen();
+		v.handshake(socket);
+		const change = (): HTMLElement | null => v.container.querySelector<HTMLElement>('[data-cover-change]');
+		const picker = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-cover-picker]');
+		await expect.poll(() => change(), { timeout: 5000 }).not.toBeNull();
+		let land: (asset: { src: string; size: number; mediaType: string }) => void = () => {};
+		mediaStubs.uploadAsset.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+		mediaStubs.pickFile.mockResolvedValueOnce(new File(['x'], 'sea.png', { type: 'image/png' }));
+		await userEvent.click(change() as HTMLElement);
+		await expect.poll(() => picker()).not.toBeNull();
+		await userEvent.click([...(picker() as HTMLElement).querySelectorAll('[role="tab"]')][1] as HTMLElement);
+		await userEvent.click((picker() as HTMLElement).querySelector('[data-cover-upload]') as HTMLElement);
+		await expect.poll(() => mediaStubs.uploadAsset.mock.calls.length).toBe(1);
+		await expect.poll(() => picker()).toBeNull();
+		await userEvent.click(change() as HTMLElement);
+		await expect.poll(() => picker()).not.toBeNull();
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(v.room));
+		peer.getMap('page').set('locked', true);
+		socket.serverSend(editFrame(Y.encodeStateAsUpdate(peer, Y.encodeStateVector(v.room))));
+		await expect.poll(() => v.title()?.getAttribute('contenteditable')).toBe('false');
+		await expect.poll(() => picker()).toBeNull();
+		expect(change()).toBeNull();
+		land({ src: `asset:${'f'.repeat(64)}`, size: 1, mediaType: 'image/png' });
+		await new Promise((done) => setTimeout(done, 20));
+		const cover = v.container.querySelector<HTMLElement>('[data-page-cover]');
+		expect(cover?.querySelector('img')).toBeNull();
+		expect(cover?.style.background).toBe('rgb(225, 98, 89)');
+		expect(cover?.querySelector('.cover-tools')).toBeNull();
 	});
 
 	it('the badge stands while the page is locked; its click unlocks and offers to lock again, until clicked', async () => {

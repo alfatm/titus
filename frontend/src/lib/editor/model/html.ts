@@ -9,8 +9,9 @@
 // they say; without them the stored links are written as they stand, which only the clipboard wants. An export
 // writes each equation as its MathML (D-040), one that does not parse as its source; the clipboard keeps the stored
 // span, which Titus's own paste reads back. The page's font and small text (D-039) ride the document's body, or each
-// page's article, as `data-font` and `data-small`.
+// page's article, as `data-font` and `data-small`; its cover stands above its title, a picture one only where it shows.
 
+import { COVER_POS_DEFAULT, coverBackground } from '../cover';
 import type { MentionPage } from '../page-ops';
 import { tocEntries } from '../toc';
 import { filterMarks } from './comment-marks';
@@ -71,8 +72,10 @@ export function tableHtml(table: TableView, links?: ExportLinks): string {
 	return out + '</tbody></table>';
 }
 
-/** An `image` or `file` block as HTML: without `links`, at its stored `src`; with them, at `links.file`, a picture
- * that does not show written as a link reading its name or `links.picture`, and `''` when `links.file` answers null. */
+/** A media block as HTML: without `links`, at its stored `src`; with them, at `links.file`, a picture that does not
+ * show written as a link reading its name or `links.picture`, and `''` when `links.file` answers null. A video, an
+ * audio and a PDF are a file's link (D-041); a video or an audio whose file the export carries (`links.carried`) is
+ * its `<video controls>` / `<audio controls>` at that file first, the link after it. */
 function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
 	const src = b.src ?? '';
 	const name = b.name ?? '';
@@ -82,7 +85,10 @@ function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
 		return `<img src="${escHtml(url)}" alt="${escHtml(name)}">`;
 	}
 	const label = b.type === 'image' && name === '' && links !== undefined ? links.picture : name;
-	return `<a href="${escHtml(url)}">${escHtml(label)}</a>`;
+	const link = `<a href="${escHtml(url)}">${escHtml(label)}</a>`;
+	const player = (b.type === 'video' || b.type === 'audio') && links?.carried?.(src) === true;
+	if (!player) return link;
+	return `<${b.type} controls preload="metadata" src="${escHtml(url)}"></${b.type}><p>${link}</p>`;
 }
 
 /** What an export writes in front of a block's text: a to-do's box, a callout's icon. The clipboard writes neither, as
@@ -168,8 +174,8 @@ function blockHtml(
 		case 'pdf':
 		case 'bookmark':
 		case 'embed':
-			// the caption, a paragraph of its own, written also when the source is not; the media and the web's
-			// cards as a file is, until they are drawn
+			// the caption, a paragraph of its own, written also when the source is not; a video, an audio and a PDF as a
+			// file is (D-041), the web's cards too until they are drawn
 			return mediaHtml(b, links) + (htmlToText(html).trim() === '' ? '' : `<p>${html}</p>`);
 		case 'page': {
 			// the title read like Markdown's: the placeholder stands for a known-empty one too
@@ -300,6 +306,20 @@ export function lookAttrs(look: PageLook): string {
 	return (look.font === undefined ? '' : ` data-font="${look.font}"`) + (look.smallText === true ? ' data-small' : '');
 }
 
+/** A page's cover as the export draws it above the title (D-039): a preset as its colour or gradient; a picture at
+ * `links.file`, standing as the page shows it, only when `links.shows` it (an uploaded one outside the app shows only
+ * from the archive's own copy); nothing for no cover. */
+export function coverHtml(look: PageLook, links?: ExportLinks): string {
+	const cover = look.cover;
+	if (cover === undefined) return '';
+	const background = coverBackground(cover);
+	if (background !== undefined) return `<figure class="cover" style="background:${background}"></figure>`;
+	const url = links === undefined ? cover : links.file(cover);
+	if (url === null || (links !== undefined && !links.shows(cover))) return '';
+	const pos = look.coverPos ?? COVER_POS_DEFAULT;
+	return `<figure class="cover"><img src="${escHtml(url)}" alt="" style="object-position:center ${pos}%"></figure>`;
+}
+
 /** The style of an exported document, the HTML file's and the print's alike: the reading width, the system font, a
  * picture no wider than the text, the monospace of the code, the table's rules, the colours of `COLOR_STYLE`; printed,
  * the full sheet, each page after the first on a new one, and long lines broken, since what passes a sheet's edge is
@@ -313,13 +333,17 @@ export const EXPORT_STYLE =
 	`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}` +
 	`img{max-width:100%;height:auto}.tex-source{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
 	`[data-font=serif]{font-family:${SERIF_STACK}}[data-font=mono]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
-	`[data-small]{font-size:14px}[data-small]>h1:first-child{font-size:32px}` +
+	`[data-small]{font-size:14px}[data-small]>h1:first-of-type{font-size:32px}` +
+	`.cover{margin:0 0 24px;height:200px;overflow:hidden;background-size:cover;` +
+	`-webkit-print-color-adjust:exact;print-color-adjust:exact}` +
+	`.cover img{display:block;width:100%;height:100%;max-width:none;object-fit:cover}` +
 	COLOR_STYLE +
 	`@media print{body{max-width:none;padding:0;overflow-wrap:anywhere}pre{white-space:pre-wrap}` +
-	`article+article{break-before:page}}`;
+	`article+article{break-before:page}.cover{height:180px;margin-bottom:12px}}`;
 
 /** A standalone document (offidia's exported HTML file): the language on `<html>`, the title in
- * `<title>` and an `<h1>`, `EXPORT_STYLE`, then the blocks; the page's font and small text on `<body>`. */
+ * `<title>` and an `<h1>`, `EXPORT_STYLE`, then the blocks; the page's font and small text on `<body>`, its cover
+ * above the `<h1>`. */
 export function pageToHtml(
 	title: string,
 	blocks: readonly BlockView[],
@@ -334,6 +358,6 @@ export function pageToHtml(
 	return (
 		`<!doctype html><html lang="${escHtml(lang)}"><head><meta charset="utf-8"><title>${head}</title>` +
 		`<style>${EXPORT_STYLE}</style>` +
-		`</head><body${lookAttrs(look)}><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
+		`</head><body${lookAttrs(look)}>${coverHtml(look, links)}<h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
 	);
 }
