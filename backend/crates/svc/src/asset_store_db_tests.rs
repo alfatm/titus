@@ -1,9 +1,10 @@
-//! `svc::asset_store::keep` and `read` against a real PostgreSQL and an in-memory [`ObjectStore`]: the
+//! `svc::asset_store::keep`, `open` and `open_range` against a real PostgreSQL and an in-memory [`ObjectStore`]: the
 //! bytes and the row together, a refused put leaving no row, a row without its bytes an error, and the same
 //! bytes twice being one asset. They take a database of their own from `testkit` and carry
 //! `#[ignore = "database"]`, running under `just test-db`.
 
 use crate::asset_store;
+use crate::asset_store_tests::drained;
 use erris::be;
 use erris::prelude::*;
 use journal::ObjectStore;
@@ -85,10 +86,10 @@ fn png() -> Vec<u8> {
 const UNUSED_ID: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 /// Kept bytes read back whole: the row says png and its size, the store holds the object under `assets/<id>`,
-/// `read` answers the row and the very bytes, and an unknown valid id is nothing.
+/// `open` answers the row and the very bytes, and an unknown valid id is nothing.
 ///
 /// Mutation this catches: the key without its `assets/` prefix (the store would hold the object somewhere
-/// `read` never looks, and the read-back would fail on the kept bytes).
+/// `open` never looks, and the read-back would fail on the kept bytes).
 #[tokio::test]
 #[ignore = "database"]
 async fn kept_bytes_read_back_whole() -> erris::Result<()> {
@@ -106,13 +107,14 @@ async fn kept_bytes_read_back_whole() -> erris::Result<()> {
     let held = be::some!(store.holds(&format!("assets/{want_id}")).await, "the store holds the object")?;
     be::eq!(held, bytes, "under `assets/<id>` — the prefix written here, not read off `object_key`")?;
 
-    let read = be::ok!(asset_store::read(pool, &store, &want_id).await, "the read answers")?;
-    let (row, read) = be::some!(read, "the row names the asset")?;
-    be::eq!(&row, &want_row(&want_id, &bytes), "the read answers the standing row")?;
-    be::eq!(read, bytes, "and the very bytes kept")?;
+    let read = be::ok!(asset_store::open(pool, &store, &want_id).await, "the read answers")?;
+    let reading = be::some!(read, "the row names the asset")?;
+    be::eq!(&reading.row, &want_row(&want_id, &bytes), "the read answers the standing row")?;
+    be::eq!((reading.start, reading.len), (0, bytes.len() as u64), "the whole file")?;
+    be::eq!(drained(reading.chunks).await?, bytes, "and the very bytes kept")?;
 
-    let read = be::ok!(asset_store::read(pool, &store, UNUSED_ID).await, "the read answers")?;
-    be::eq!(read, None, "an unknown valid id is nothing")?;
+    let read = be::ok!(asset_store::open(pool, &store, UNUSED_ID).await, "the read answers")?;
+    be::sure!(read.is_none(), "an unknown valid id is nothing")?;
     Ok(())
 }
 
@@ -125,7 +127,7 @@ fn want_row(id: &str, bytes: &[u8]) -> pages::assets::AssetRow {
 /// keeps a row never naming missing bytes.
 ///
 /// Mutation this catches: the row recorded before the put (a refused put would leave a row naming an object
-/// that never landed, and `read` would answer an error where the caller offered bytes).
+/// that never landed, and `open` would answer an error where the caller offered bytes).
 #[tokio::test]
 #[ignore = "database"]
 async fn a_refused_put_writes_no_row() -> erris::Result<()> {
@@ -144,7 +146,7 @@ async fn a_refused_put_writes_no_row() -> erris::Result<()> {
     Ok(())
 }
 
-/// A row without its bytes is an error: the row stands but the store holds no object, so `read` must refuse
+/// A row without its bytes is an error: the row stands but the store holds no object, so `open` must refuse
 /// with the id named — a fault the operator must see, never a calm "no such asset".
 ///
 /// Mutation this catches: `None` answered for a lost object (a block naming the asset would answer "gone"
@@ -161,7 +163,10 @@ async fn a_row_without_its_bytes_is_an_error() -> erris::Result<()> {
         pages::assets::record(pool, &want_row(UNUSED_ID, b"never put"), member).await,
         "the row is recorded by hand"
     )?;
-    let report = be::err!(asset_store::read(pool, &store, &row.id).await, "a row without its bytes is a fault")?;
+    let report = be::err!(
+        asset_store::open(pool, &store, &row.id).await.map(|read| read.map(|reading| reading.len)),
+        "a row without its bytes is a fault"
+    )?;
     be::contains!(&report.to_string(), UNUSED_ID, "the error names the id")?;
     Ok(())
 }
@@ -169,7 +174,7 @@ async fn a_row_without_its_bytes_is_an_error() -> erris::Result<()> {
 /// An object whose length is not its row's `size` is an error naming the asset and both lengths: a damaged
 /// file is a fault the operator must see, never bytes served as if whole.
 ///
-/// Mutation this catches: the length check dropped from `read` (the short object would be answered as the asset).
+/// Mutation this catches: the length check dropped from `open` (the short object would be answered as the asset).
 #[tokio::test]
 #[ignore = "database"]
 async fn an_object_of_another_length_than_its_row_is_an_error() -> erris::Result<()> {
@@ -183,7 +188,10 @@ async fn an_object_of_another_length_than_its_row_is_an_error() -> erris::Result
         "the row is recorded by hand"
     )?;
     be::ok!(store.put(&asset_store::object_key(UNUSED_ID), b"cut".to_vec()).await, "a shorter object")?;
-    let report = be::err!(asset_store::read(pool, &store, &row.id).await, "a damaged object is a fault")?;
+    let report = be::err!(
+        asset_store::open(pool, &store, &row.id).await.map(|read| read.map(|reading| reading.len)),
+        "a damaged object is a fault"
+    )?;
     let told = report.to_string();
     be::contains!(&told, UNUSED_ID, "the error names the asset")?;
     be::contains!(&told, "12", "the error names the expected length")?;
@@ -196,7 +204,7 @@ async fn an_object_of_another_length_than_its_row_is_an_error() -> erris::Result
 /// naming the asset, never a short part; an unknown id is nothing.
 ///
 /// Mutation this catches: the range set against the object instead of the row (a short object answered as a short
-/// part); the length check dropped from `read_range`; an unsatisfiable range read from the store.
+/// part); the length check dropped from `open_range`; an unsatisfiable range read from the store.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_range_is_read_against_the_row() -> erris::Result<()> {
@@ -207,21 +215,22 @@ async fn a_range_is_read_against_the_row() -> erris::Result<()> {
     let bytes = png();
     let row = be::ok!(asset_store::keep(pool, &store, member, "text/plain", bytes.clone()).await, "the keep")?;
 
-    let read = asset_store::read_range(pool, &store, &row.id, asset_store::ByteRange::FromTo(1, 3)).await?;
-    let Some(asset_store::Ranged::Part { start, bytes: part, .. }) = read else {
+    let read = asset_store::open_range(pool, &store, &row.id, asset_store::ByteRange::FromTo(1, 3)).await?;
+    let Some(asset_store::Ranged::Part(reading)) = read else {
         return Err(erris::report!("a range inside the file is a part: {read:?}"));
     };
-    be::eq!(start, 1, "from the asked byte")?;
+    be::eq!((reading.start, reading.len), (1, 3), "from the asked byte, its length")?;
+    let part = drained(reading.chunks).await?;
     be::eq!(part.as_slice(), bytes.get(1..4).unwrap_or_default(), "the asked bytes")?;
-    let past = asset_store::read_range(pool, &store, &row.id, asset_store::ByteRange::From(99)).await?;
+    let past = asset_store::open_range(pool, &store, &row.id, asset_store::ByteRange::From(99)).await?;
     be::sure!(matches!(past, Some(asset_store::Ranged::Unsatisfiable { .. })), "past the end: {past:?}")?;
-    let none = asset_store::read_range(pool, &store, UNUSED_ID, asset_store::ByteRange::From(0)).await?;
+    let none = asset_store::open_range(pool, &store, UNUSED_ID, asset_store::ByteRange::From(0)).await?;
     be::sure!(none.is_none(), "an unknown id is nothing")?;
 
     let damaged = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
     be::ok!(pages::assets::record(pool, &want_row(damaged, b"twelve bytes"), member).await, "a row by hand")?;
     be::ok!(store.put(&asset_store::object_key(damaged), b"cut".to_vec()).await, "a shorter object")?;
-    let short = asset_store::read_range(pool, &store, damaged, asset_store::ByteRange::From(1)).await;
+    let short = asset_store::open_range(pool, &store, damaged, asset_store::ByteRange::From(1)).await;
     let report = be::err!(short, "a short object is a fault")?;
     be::contains!(&report.to_string(), damaged, "the error names the asset")?;
     Ok(())

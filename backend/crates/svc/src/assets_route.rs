@@ -18,6 +18,7 @@ use axum::http::header::{self, HeaderMap, HeaderValue};
 use axum::http::{HeaderName, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use futures_util::StreamExt;
 use journal::ObjectStore;
 use std::sync::Arc;
 
@@ -91,9 +92,9 @@ fn not_found() -> Response {
 
 /// The whole file, `200`.
 async fn whole<S: ObjectStore>(state: &State, store: &S, id: &str) -> Response {
-    let read = asset_store::read(&state.pool, store, id).await.into_std();
-    let found = match read {
-        Ok(Some(found)) => found,
+    let read = asset_store::open(&state.pool, store, id).await.into_std();
+    let reading = match read {
+        Ok(Some(reading)) => reading,
         Ok(None) => return not_found(),
         // The store failed, or a row names bytes it does not hold whole.
         Err(report) => {
@@ -101,13 +102,12 @@ async fn whole<S: ObjectStore>(state: &State, store: &S, id: &str) -> Response {
             return unreadable();
         }
     };
-    let (row, bytes) = found;
-    served(id, &row, StatusCode::OK, None, bytes)
+    served(id, StatusCode::OK, None, reading)
 }
 
 /// The bytes `range` asks for, `206`; `416` when the file holds none of them.
 async fn part<S: ObjectStore>(state: &State, store: &S, id: &str, range: asset_store::ByteRange) -> Response {
-    let read = asset_store::read_range(&state.pool, store, id, range).await.into_std();
+    let read = asset_store::open_range(&state.pool, store, id, range).await.into_std();
     let ranged = match read {
         Ok(Some(ranged)) => ranged,
         Ok(None) => return not_found(),
@@ -117,11 +117,10 @@ async fn part<S: ObjectStore>(state: &State, store: &S, id: &str, range: asset_s
         }
     };
     match ranged {
-        asset_store::Ranged::Part { row, start, bytes } => {
-            let len = u64::try_from(bytes.len()).unwrap_or_default();
-            let last = start.saturating_add(len).saturating_sub(1);
-            let content_range = format!("bytes {start}-{last}/{}", row.size);
-            served(id, &row, StatusCode::PARTIAL_CONTENT, Some(content_range), bytes)
+        asset_store::Ranged::Part(reading) => {
+            let last = reading.start.saturating_add(reading.len).saturating_sub(1);
+            let content_range = format!("bytes {}-{last}/{}", reading.start, reading.row.size);
+            served(id, StatusCode::PARTIAL_CONTENT, Some(content_range), reading)
         }
         asset_store::Ranged::Unsatisfiable { row } => {
             // The registry's own code for a thing named that does not stand: here, the bytes of the range.
@@ -139,16 +138,13 @@ async fn part<S: ObjectStore>(state: &State, store: &S, id: &str, range: asset_s
     }
 }
 
-/// `bytes` of asset `id` answered with `status`, the `Content-Range` given for a part, and every header the contract
-/// promises: the row's type, the byte count, a year of `immutable`, `nosniff`, the policy, the disposition, and that
-/// ranges are answered.
-fn served(
-    id: &str,
-    row: &pages::assets::AssetRow,
-    status: StatusCode,
-    content_range: Option<String>,
-    bytes: Vec<u8>,
-) -> Response {
+/// The reading of asset `id` answered with `status`, the `Content-Range` given for a part, and every header the
+/// contract promises: the row's type, the byte count, a year of `immutable`, `nosniff`, the policy, the disposition,
+/// and that ranges are answered. The bytes flow as the store reads them; a store that fails once they flow is logged
+/// once and ends the body as an error, which cuts the connection short of its `Content-Length`: the reader sees a cut
+/// download, never a file that looks whole.
+fn served(id: &str, status: StatusCode, content_range: Option<String>, reading: asset_store::Reading) -> Response {
+    let asset_store::Reading { row, len, chunks, .. } = reading;
     // A row recorded outside `keep` can name a type that is no header value; bytes that cannot say what
     // they are are not served as a guess — the same fault line as a row without its object.
     let served_type = HeaderValue::from_str(&row.media_type);
@@ -170,8 +166,16 @@ fn served(
     };
     let shows_inline = asset_store::IMAGE_TYPES.contains(&row.media_type.as_str());
     let disposition = if shows_inline { "inline" } else { "attachment" };
-    let length = HeaderValue::from(bytes.len());
-    let mut response = Response::new(Body::from(bytes));
+    let length = HeaderValue::from(len);
+    let logged_id = id.to_owned();
+    let pieces = chunks.map(move |piece| match piece {
+        erris::TrackedResult::Ok(bytes) => std::result::Result::Ok(bytes),
+        erris::TrackedResult::Err(report) => {
+            tracing::error!(asset = %logged_id, error = ?report, "assets: the store failed while the bytes were sent");
+            std::result::Result::Err(report)
+        }
+    });
+    let mut response = Response::new(Body::from_stream(pieces));
     *response.status_mut() = status;
     let response_headers = response.headers_mut();
     response_headers.insert(header::CONTENT_TYPE, served_type);

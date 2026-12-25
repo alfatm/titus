@@ -1,6 +1,7 @@
 //! `GET /v1/assets/{id}` against a real PostgreSQL and an in-memory store: a picture served inline with
 //! every promised header, every other file as a download, the sign-in gate, ids that are not ids, and a row
-//! whose bytes the store does not hold. They take a database of their own from `testkit`, serve the route
+//! whose bytes the store does not hold; over a real socket, a file streamed as the store reads it and a store failing
+//! midway cutting the connection. They take a database of their own from `testkit`, serve the route
 //! directly over [`MemStore`], and carry `#[ignore = "database"]`, running under `just test-db`.
 
 use crate::asset_store_db_tests::MemStore;
@@ -12,13 +13,17 @@ use axum::http::header::{self, HeaderValue};
 use axum::http::{HeaderName, StatusCode};
 use erris::be;
 use erris::prelude::*;
-use journal::ObjectStore;
+use futures_util::{StreamExt, stream};
+use journal::{ObjectStore, Opened};
 use model::id::UserId;
 use oidc::Profile;
 use sqlx::PgPool;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use testkit::Database;
-use tokio::sync::watch;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Semaphore, watch};
 use tokio_util::task::TaskTracker;
 use tower::ServiceExt;
 
@@ -372,5 +377,217 @@ async fn a_row_whose_type_is_no_header_value_is_a_failure() -> erris::Result<()>
     let answer = be::ok!(get_asset(&state, &store, &id, Some(token.as_str())).await, "the GET answers")?;
     be::eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "a type that is no header value is a fault")?;
     be::contains!(&answer.text(), "internal_error", "the envelope says so")?;
+    Ok(())
+}
+
+/// An object kept by hand whose length is not its row's, and a row with no object, read whole and by range: `503
+/// internal_error` each time, decided before any byte is sent.
+///
+/// Mutation this catches: the length check dropped from the opening, whole or by range (a cut file served as whole,
+/// or a short part as the range); a missing object read by range answered `404` or an empty `206`.
+#[tokio::test]
+#[ignore = "database"]
+async fn an_object_of_another_length_is_a_failure_whole_and_by_range() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = be::ok!(member(pool, "assets-damaged").await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let store = Arc::new(MemStore::new());
+    let token = Some(token.as_str());
+
+    let damaged = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    let row = pages::assets::AssetRow {
+        id: damaged.to_owned(),
+        size: TWELVE.len() as i64,
+        media_type: asset_store::OCTET_STREAM.to_owned(),
+    };
+    be::ok!(pages::assets::record(pool, &row, author).await, "a row by hand")?;
+    be::ok!(store.put(&asset_store::object_key(damaged), b"cut".to_vec()).await, "a shorter object")?;
+    let lost = pages::assets::AssetRow { id: UNUSED_ID.to_owned(), ..row };
+    be::ok!(pages::assets::record(pool, &lost, author).await, "a row with no object")?;
+
+    for id in [damaged, UNUSED_ID] {
+        let whole = get_asset(&state, &store, id, token).await?;
+        be::eq!(whole.status, StatusCode::SERVICE_UNAVAILABLE, "{id}: whole")?;
+        be::contains!(&whole.text(), "internal_error", "{id}: the envelope says so")?;
+        let part = get_asset_with(&state, &store, id, token, &[(header::RANGE, "bytes=1-")]).await?;
+        be::eq!(part.status, StatusCode::SERVICE_UNAVAILABLE, "{id}: by range")?;
+        be::contains!(&part.text(), "internal_error", "{id}: the envelope says so")?;
+    }
+    Ok(())
+}
+
+/// The bytes of the file the socket tests serve: two pieces of six.
+const TWELVE: &[u8] = b"first-second";
+
+/// A store whose every object comes in two pieces of [`TWELVE`]: the second held back until `gate` gives a permit, and
+/// a failure in its place when `breaks` — after the wait, as a real store fails while the answer is under way. Only
+/// opened: a put or a whole get is refused.
+struct TwoPieces {
+    breaks: bool,
+    gate: Arc<Semaphore>,
+}
+
+impl ObjectStore for TwoPieces {
+    async fn put(&self, _key: &str, _bytes: Vec<u8>) -> erris::Result<()> {
+        Err(erris::report!("this test store takes no puts"))
+    }
+
+    async fn get(&self, _key: &str) -> erris::Result<Option<Vec<u8>>> {
+        Err(erris::report!("this test store is only opened"))
+    }
+
+    async fn open(&self, _key: &str, _range: Option<(u64, u64)>) -> erris::Result<Option<Opened>> {
+        let (first, second) = TWELVE.split_at(6);
+        let (first, second) = (first.to_vec(), second.to_vec());
+        let breaks = self.breaks;
+        let gate = Arc::clone(&self.gate);
+        let tail = async move {
+            let opened = gate.acquire().await;
+            if opened.is_err() {
+                return Err(erris::report!("the gate was closed"));
+            }
+            if breaks {
+                return Err(erris::report!("the test store broke off"));
+            }
+            Ok(second)
+        };
+        let chunks = stream::once(std::future::ready(Ok(first))).chain(stream::once(tail)).boxed();
+        Ok(Some(Opened { len: TWELVE.len() as u64, chunks }))
+    }
+}
+
+/// The asset route over `store` served on `127.0.0.1:0` in a task of its own, a row for [`TWELVE`] under
+/// [`UNUSED_ID`], and a live session: the address and the session's token.
+async fn serve_twelve(pool: &PgPool, subject: &str, store: TwoPieces) -> erris::Result<(SocketAddr, String)> {
+    let author = be::ok!(member(pool, subject).await, "a signed-in member")?;
+    let token = be::ok!(auth::session::issue(pool, author, 1).await, "a live session")?;
+    let row = pages::assets::AssetRow {
+        id: UNUSED_ID.to_owned(),
+        size: TWELVE.len() as i64,
+        media_type: asset_store::OCTET_STREAM.to_owned(),
+    };
+    be::ok!(pages::assets::record(pool, &row, author).await, "the row by hand")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let listener = be::ok!(TcpListener::bind("127.0.0.1:0").await, "the test server binds")?;
+    let addr = be::ok!(listener.local_addr(), "the bound address answers")?;
+    let app = router(state, Arc::new(store));
+    tokio::spawn(async move {
+        let served = axum::serve(listener, app).await;
+        // The server only ends because the test process is ending; its report matters to nobody then.
+        drop(served);
+    });
+    Ok((addr, token.as_str().to_owned()))
+}
+
+/// `GET /v1/assets/<UNUSED_ID>` written to a plain socket with the session cookie and `Connection: close`.
+async fn ask_twelve(addr: SocketAddr, token: &str) -> erris::Result<TcpStream> {
+    let mut socket = be::ok!(TcpStream::connect(addr).await, "the test server answers the dial")?;
+    let request = format!(
+        "GET /v1/assets/{UNUSED_ID} HTTP/1.1\r\nHost: {addr}\r\nCookie: titus_session={token}\r\n\
+         Connection: close\r\n\r\n"
+    );
+    be::ok!(socket.write_all(request.as_bytes()).await, "the request is written")?;
+    Ok(socket)
+}
+
+/// Everything the socket sends until it closes, within [`SOCKET_GRACE`]; a connection reset ends it as a close does.
+async fn read_to_close(socket: &mut TcpStream, got: &mut Vec<u8>) -> erris::Result<()> {
+    let read = tokio::time::timeout(SOCKET_GRACE, socket.read_to_end(got)).await;
+    let read = be::ok!(read, "the connection closed within the grace")?;
+    let closed = match &read {
+        std::result::Result::Ok(_count) => true,
+        std::result::Result::Err(err) => err.kind() == std::io::ErrorKind::ConnectionReset,
+    };
+    be::sure!(closed, "the socket ended in a close or a reset: {read:?}")?;
+    Ok(())
+}
+
+/// Reads from `socket` into `got` until the head and the first piece of [`TWELVE`] are in, each read within
+/// [`SOCKET_GRACE`]: the store still holds the second piece back, so they can only have come streamed.
+async fn read_first_piece(socket: &mut TcpStream, got: &mut Vec<u8>) -> erris::Result<()> {
+    let mut buffer = [0u8; 4096];
+    while !head_and_body(got).is_ok_and(|(_head, body)| body.len() >= 6) {
+        let read = tokio::time::timeout(SOCKET_GRACE, socket.read(&mut buffer)).await;
+        let read = be::ok!(read, "the first piece came while the second was held back")?;
+        let count = be::ok!(read, "the socket reads")?;
+        be::sure!(count > 0, "the socket closed before the first piece")?;
+        got.extend(buffer.get(..count).unwrap_or_default());
+    }
+    let (_head, body) = head_and_body(got)?;
+    be::eq!(body.as_slice(), b"first-", "the first piece, and nothing of the held one")?;
+    Ok(())
+}
+
+/// The answer's head, lower-cased, and its body, split at the blank line.
+fn head_and_body(raw: &[u8]) -> erris::Result<(String, Vec<u8>)> {
+    let at = be::some!(raw.windows(4).position(|window| window == b"\r\n\r\n"), "the head ends")?;
+    let head = String::from_utf8_lossy(raw.get(..at).unwrap_or_default()).to_lowercase();
+    let body = raw.get(at.saturating_add(4)..).unwrap_or_default().to_vec();
+    Ok((head, body))
+}
+
+/// How long a socket test waits for what the server must send at once.
+const SOCKET_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// A store that fails after the first piece has gone out: the answer is `200` with the whole file's `Content-Length`,
+/// the body stops short at the first piece, and the connection closes. Beside it the same store not failing sends
+/// every byte.
+///
+/// Mutation this catches: the store's failure swallowed and the body ended cleanly (a cut file that looks whole to a
+/// reader whose client does not count); the body padded to its length; the `Content-Length` taken from what came
+/// instead of the row.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_store_that_fails_midway_cuts_the_connection() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let gate = Arc::new(Semaphore::new(0));
+    let breaking = TwoPieces { breaks: true, gate: Arc::clone(&gate) };
+    let (addr, token) = serve_twelve(pool, "assets-cut", breaking).await?;
+    let mut socket = ask_twelve(addr, &token).await?;
+    let mut got = Vec::new();
+    read_first_piece(&mut socket, &mut got).await?;
+    gate.add_permits(1);
+    read_to_close(&mut socket, &mut got).await?;
+    let (head, body) = head_and_body(&got)?;
+    be::sure!(head.starts_with("http/1.1 200"), "the answer had begun: {head}")?;
+    be::contains!(&head, "content-length: 12", "the whole file's length")?;
+    be::eq!(body.as_slice(), b"first-", "the first piece alone, short of the length")?;
+
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let whole = TwoPieces { breaks: false, gate: Arc::new(Semaphore::new(1)) };
+    let (addr, token) = serve_twelve(pool, "assets-whole", whole).await?;
+    let mut socket = ask_twelve(addr, &token).await?;
+    let mut got = Vec::new();
+    read_to_close(&mut socket, &mut got).await?;
+    let (head, body) = head_and_body(&got)?;
+    be::sure!(head.starts_with("http/1.1 200"), "the answer: {head}")?;
+    be::eq!(body.as_slice(), TWELVE, "every byte")?;
+    Ok(())
+}
+
+/// The first piece reaches the reader while the store still holds the second one back; once the store lets it go,
+/// the rest follows. This is the test that says the file is streamed.
+///
+/// Mutation this catches: the store's pieces collected before the answer is sent (the reader would get nothing until
+/// the gate opens, and the read of the first piece runs out its grace).
+#[tokio::test]
+#[ignore = "database"]
+async fn the_first_piece_arrives_before_the_store_sends_the_second() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let gate = Arc::new(Semaphore::new(0));
+    let gated = TwoPieces { breaks: false, gate: Arc::clone(&gate) };
+    let (addr, token) = serve_twelve(pool, "assets-streamed", gated).await?;
+    let mut socket = ask_twelve(addr, &token).await?;
+    let mut got = Vec::new();
+    read_first_piece(&mut socket, &mut got).await?;
+    gate.add_permits(1);
+    read_to_close(&mut socket, &mut got).await?;
+    let (_head, body) = head_and_body(&got)?;
+    be::eq!(body.as_slice(), TWELVE, "the rest followed once the store let it go")?;
     Ok(())
 }
