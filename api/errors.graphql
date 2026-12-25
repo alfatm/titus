@@ -39,6 +39,9 @@ enum ErrorCode {
     "Refused because the page is in the trash, where the operation cannot reach it: restore it first."
     page_trashed @message(text: "page is in the trash")
 
+    "Refused because the id the caller drew for a new page is held by a page another member made, in the trash or not."
+    page_exists @message(text: "a page with this id exists")
+
     "Refused because the page is locked against accidents (D-039): unlock it in the page first."
     page_locked @message(text: "page is locked")
 
@@ -48,7 +51,7 @@ enum ErrorCode {
     "Refused because a search holds more than two hundred characters or more than ten words."
     query_too_long @message(text: "search too long")
 
-    "Refused because a search names more than ten tags to wear, or more than ten not to wear."
+    "Refused because a search names more than ten tags to wear, or more than ten not to wear; or because a page made with its content would wear more than fifty."
     too_many_tags @message(text: "too many tags")
 
     "Refused because a search asked for fewer than one page or more than fifty, a read named more than a hundred blocks, or a list of tasks asked for fewer than one or more than five thousand."

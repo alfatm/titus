@@ -31,7 +31,7 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_locked', 'version_name_too_long', 'query_too_long', 'too_many_tags', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_exists', 'page_locked', 'version_name_too_long', 'query_too_long', 'too_many_tags', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -253,6 +253,24 @@ export const PageDeleteInputSchema = z.object({
   id: UUIDSchema,
 })
 
+/** A page to make with its content. */
+export const PageFilledCreateInputSchema = z.object({
+  /** The new page's id, drawn by the caller. */
+  id: UUIDSchema,
+  /** The parent to hang the page under; absent means the top level. */
+  parent_id: UUIDSchema.nullish(),
+  /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
+  after_id: UUIDSchema.nullish(),
+  /** The title, at most 500 characters; each run of control characters becomes one space. Empty leaves the page untitled. */
+  title: z.string(),
+  /** The icon, as the editor stores one; absent or empty, none. */
+  icon: z.string().nullish(),
+  /** The tags the page wears, at most 50; absent, none. */
+  tags: z.array(z.string()).nullish(),
+  /** The blocks, in order; none leaves the page empty. */
+  blocks: z.array(z.lazy(() => PageBlockInputSchema)),
+})
+
 /** How to name one page. */
 export const PageGetInputSchema = z.object({
   /** The page's id. */
@@ -435,6 +453,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/blocks/create': PageBlocksCreateInputSchema,
   '/v1/api/pages/page/copy/create': PageCopyCreateInputSchema,
+  '/v1/api/pages/page/filled/create': PageFilledCreateInputSchema,
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
   '/v1/api/pages/blocks': BlockRefsInputSchema,

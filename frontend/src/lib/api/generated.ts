@@ -182,7 +182,7 @@ export interface CommentThread {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'page_locked' | 'version_name_too_long' | 'query_too_long' | 'too_many_tags' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'page_exists' | 'page_locked' | 'version_name_too_long' | 'query_too_long' | 'too_many_tags' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -473,6 +473,24 @@ export type PageDateField = 'edited' | 'created'
 export interface PageDeleteInput {
   /** The page's id. */
   id: string
+}
+
+/** A page to make with its content. */
+export interface PageFilledCreateInput {
+  /** The new page's id, drawn by the caller. */
+  id: string
+  /** The parent to hang the page under; absent means the top level. */
+  parent_id?: string | null
+  /** The sibling to stand behind, a child of `parent_id`; absent means first among the siblings. */
+  after_id?: string | null
+  /** The title, at most 500 characters; each run of control characters becomes one space. Empty leaves the page untitled. */
+  title: string
+  /** The icon, as the editor stores one; absent or empty, none. */
+  icon?: string | null
+  /** The tags the page wears, at most 50; absent, none. */
+  tags?: string[] | null
+  /** The blocks, in order; none leaves the page empty. */
+  blocks: PageBlockInput[]
 }
 
 /** How to name one page. */
@@ -1629,6 +1647,9 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. */
     createCopy: (input: PageCopyCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/copy/create', input, options),
+    /** A new page with its title, icon, tags and blocks, made in one step under `parent_id` after the sibling `after_id`, as `create` places it; its history starts with one edit by the caller, and the tree holds its title and icon at once. `id` is drawn by the caller, so that pages made together can link to each other before they stand, and so that a request sent again after a lost answer makes nothing: a page that already stands under that id, made by the caller, is answered as it is. An id another member's page holds is refused as `page_exists`, one of the caller's pages in the trash as `page_trashed`. The blocks are checked as `createBlocks` checks them, and a block naming `from` is refused: nothing moves into a new page. Tags are cleaned as the page's header cleans them (D-047): a name that cleans to nothing is no tag, and of two giving one tag the first stands; more than 50 tags are refused as `too_many_tags`. A name of a member or a date's reminder in the blocks tells nobody, as in a copy. All or nothing: a refusal leaves no page. With no block the page stands as `create` makes one, titled. */
+    createFilled: (input: PageFilledCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
+      client.call<Page>('/v1/api/pages/page/filled/create', input, options),
     /** Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes. */
     delete: (input: PageDeleteInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/delete', input, options),
@@ -1786,6 +1807,7 @@ export function createApi(client: RpcClient) {
       create: (input: PageCreateInput) => queryKey('pagesservice', 'create', input),
       createBlocks: (input: PageBlocksCreateInput) => queryKey('pagesservice', 'createBlocks', input),
       createCopy: (input: PageCopyCreateInput) => queryKey('pagesservice', 'createCopy', input),
+      createFilled: (input: PageFilledCreateInput) => queryKey('pagesservice', 'createFilled', input),
       delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
       resolveBlocks: (input: BlockRefsInput) => queryKey('pagesservice', 'resolveBlocks', input),
@@ -2042,6 +2064,14 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: PageCopyCreateInput) => ops.pagesservice.createCopy(input),
         }),
       },
+      createFilled: {
+        call: ops.pagesservice.createFilled,
+        queryKey: keys.pagesservice.createFilled,
+        mutationOptions: (): MutationOptionsResult<PageFilledCreateInput, Page> => ({
+          mutationKey: ['pagesservice', 'createFilled'],
+          mutationFn: (input: PageFilledCreateInput) => ops.pagesservice.createFilled(input),
+        }),
+      },
       delete: {
         call: ops.pagesservice.delete,
         queryKey: keys.pagesservice.delete,
@@ -2212,6 +2242,7 @@ export const operationKeys = {
     create: ['pagesservice', 'create'] as const,
     createBlocks: ['pagesservice', 'createBlocks'] as const,
     createCopy: ['pagesservice', 'createCopy'] as const,
+    createFilled: ['pagesservice', 'createFilled'] as const,
     delete: ['pagesservice', 'delete'] as const,
     get: ['pagesservice', 'get'] as const,
     resolveBlocks: ['pagesservice', 'resolveBlocks'] as const,

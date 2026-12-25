@@ -180,3 +180,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/page.ts (`newColumn`): "where it already stands" compares the blocks and their grouping, not the shares: a column of share 1.5 dropped in place writes nothing and keeps 1.5, but one moved to another edge comes back at share 1.
 - frontend/src/lib/editor/Gutter.svelte (`endDrag`): a drop that makes a column in place still closes the typing run (`undo.structural` around a write that writes nothing).
 - frontend/src/lib/editor/Gutter.svelte: the drag scrolls nothing at the window's edge (offidia's `autoScrollAt`), so a column beside a block out of sight cannot be made in one drag.
+- docs/API-STYLE.md (Paths, rule 3): `/api/pages/page/filled/create` brings the resource word `filled` (a page made by `create` with its content), which the list of resource words does not hold yet.
+- backend/crates/svc/src/page_fill_db_tests.rs: two identical `createFilled` requests at the same instant are not tested; the tree lock around the id's read and the insert is what makes them one page.
+- backend/crates/svc/src/page_fill.rs (`filled_of`): a tag name past 60 characters is cut, as the editor cuts one, and a name that cleans to nothing is dropped, both unsaid; only more than fifty tags is refused.
+- backend/crates/svc/src/page_fill.rs (`fill_page`): the content is checked and built before the id is looked up, so a repeat after a lost answer rebuilds the whole edit before it learns the page stands.

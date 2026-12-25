@@ -19,7 +19,7 @@
 //! a member moves into its page ([`Rooms::append`]), as one edit by that member, and marks the text a comment on
 //! selected text hangs on, storing its thread with that edit ([`Rooms::comment_text`], D-035), and ticks a to-do from
 //! the list of tasks ([`Rooms::set_checked`], D-046). [`copy_update`]
-//! writes the document of a page's copy (D-030).
+//! writes the document of a page's copy (D-030), and [`filled_update`] the first edit of a page made with its content.
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
@@ -32,6 +32,7 @@ mod check_tests;
 mod copy;
 #[cfg(test)]
 mod copy_tests;
+mod fill;
 mod header;
 #[cfg(test)]
 mod header_tests;
@@ -57,6 +58,7 @@ mod wire_tests;
 
 pub use append::{Append, AppendEdit, Field, NewBlock, NewCell, NewColumn, NewRow, NewTable, append_update};
 pub use copy::{Copied, CopySpec, FreshIds, copy_update, fresh_block_ids};
+pub use fill::{Filled, filled_update};
 pub use header::{Header, header_update};
 pub use mark::TextComment;
 pub use replay::state_at;
