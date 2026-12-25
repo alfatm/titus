@@ -1,4 +1,4 @@
-// The arithmetic of a long table's window. Each test names in a comment the mutation it catches.
+// The arithmetic of a long view's window. Each test names in a comment the mutation it catches.
 import { describe, expect, it } from 'vitest';
 
 import { anchorShift, chunkCount, chunkHeights, chunkLines, chunkOf, chunkTops, chunksIn, drawnChunks, segments, widened } from './window';

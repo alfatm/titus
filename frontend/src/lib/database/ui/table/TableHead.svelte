@@ -9,7 +9,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import type { Sort } from '../../types';
 	import { fieldName, typeIcon } from '../labels';
-	import type { TableColumn } from './lines';
+	import type { TableColumn } from './columns';
 
 	let {
 		columns,

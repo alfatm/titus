@@ -5,9 +5,8 @@
 	and its *New*; the calculations of all, or the count when none shows. It shows what it is given and calls back: the
 	owner searches, filters, sorts, groups and stores.
 
-	Long tables: the lines are cut into chunks and only those near the scroller's window are drawn, each other run of
-	chunks standing as a gap of its height; a chunk drawn once keeps its measured height, and one above the window that
-	changes moves the scroller by as much. The line holding the focus or an editor is always drawn. Printing draws all.
+	Long tables: only the lines near the scroller's window are drawn (`LinesWindow`), and the line holding the focus or
+	an editor; printing draws all.
 
 	The keyboard is a grid's (one Tab stop, arrows, Home, End, PageUp, PageDown, Tab through the cells); Enter, F2, a
 	press or typing begins an edit through `CellEditor`; Delete clears, Space ticks, Ctrl+C and Ctrl+V copy and paste one
@@ -38,13 +37,13 @@
 	import { cellAt, moveFor } from './table/grid-keys';
 	import type { GridAt, GridShape } from './table/grid-keys';
 	import { groupLabel } from './group-label';
-	import GroupHead from './table/GroupHead.svelte';
-	import { LINE_HEIGHT, columnsOf, tableLines } from './table/lines';
-	import type { Line, LineCache } from './table/lines';
-	import { scrollerOf, windowOf } from './scroller';
+	import GroupHead from './GroupHead.svelte';
+	import { LINE_HEIGHT, viewLines } from './lines';
+	import type { Line, LineCache } from './lines';
+	import { LinesWindow } from './lines-window.svelte';
+	import { columnsOf } from './table/columns';
 	import TableHead from './table/TableHead.svelte';
 	import TableRow from './table/TableRow.svelte';
-	import { CHUNK, anchorShift, chunkCount, chunkHeights, chunkOf, chunkTops, chunksIn, drawnChunks, segments, widened } from './table/window';
 
 	interface Props {
 		database: Database;
@@ -123,7 +122,7 @@
 	const groupField = $derived(view.group === undefined ? undefined : fieldOf(database, view.group));
 	const cache: LineCache = new Map();
 	const lines = $derived(
-		tableLines(rows, groups, folded, { add: !readonly, groupFoot: anyCalc, foot: anyCalc || shaping }, cache)
+		viewLines(rows, groups, folded, { add: !readonly, groupFoot: anyCalc, foot: anyCalc || shaping }, cache)
 	);
 	const keyIndex = $derived(new Map(lines.map((line, i) => [line.key, i])));
 	const byId = $derived(new Map(rows.map((row) => [row.id, row])));
@@ -133,14 +132,13 @@
 		return line !== undefined && (line.kind === 'row' || line.kind === 'foot') ? columns.length : 1;
 	}
 
-	/** Lines a page is: the window's height in rows. */
-	let pageLines = $state(20);
-	const shape: GridShape = $derived({
+	/** A page is the window's height in rows. */
+	const shape: GridShape = $derived.by(() => ({
 		lines: lines.length,
 		header: Math.max(1, columns.length + (shaping ? 1 : 0)),
 		cells: (line: number) => cellsOf(lines[line]),
-		page: pageLines
-	});
+		page: win.pageLines
+	}));
 
 	// ---- The grid's one Tab stop -----------------------------------------------------------------------------------
 
@@ -242,185 +240,31 @@
 
 	// ---- The window --------------------------------------------------------------------------------------------------
 
-	const count = $derived(chunkCount(lines.length));
-	const estimates = $derived.by(() => {
-		const out = new Array<number>(count).fill(0);
-		for (let i = 0; i < lines.length; i++) out[chunkOf(i)] += LINE_HEIGHT[lines[i].kind];
-		return out;
+	const win = new LinesWindow<Line>({
+		lines: () => lines,
+		estimate: (line) => LINE_HEIGHT[line.kind],
+		pinned: () => [...(at.line >= 0 ? [at.line] : []), ...(editLineIndex === undefined ? [] : [editLineIndex])],
+		layout: () => columns.map((c) => `${c.field.id}:${c.width}:${c.wrap ? 1 : 0}`).join(','),
+		host: () => grid,
+		body: () => body,
+		lineHeight: LINE_HEIGHT.row
 	});
-	/** Heights measured, by chunk: kept while the columns' layout stands. */
-	const measured = new Map<number, number>();
-	let measures = $state(0);
-	let layoutKey = '';
-	const heights = $derived.by(() => {
-		void measures;
-		for (const index of [...measured.keys()]) if (index >= count) measured.delete(index);
-		return chunkHeights(estimates, measured);
-	});
-	let range = $state<{ first: number; last: number } | null>({ first: 0, last: 1 });
-	let printing = $state(false);
-	const pinned = $derived([
-		...(at.line >= 0 ? [chunkOf(at.line)] : []),
-		...(editLineIndex === undefined ? [] : [chunkOf(editLineIndex)])
-	]);
-	const drawn = $derived(drawnChunks(range, pinned, count, printing));
-
-	type Item =
-		| { kind: 'gap'; key: string; height: number }
-		| { kind: 'line'; key: string; line: Line; index: number; chunk: number };
-	/** Items made before, by key: one is used again while its line and place are the same. */
-	let itemCache = new Map<string, Item & { kind: 'line' }>();
-	const items: Item[] = $derived.by(() => {
-		const out: Item[] = [];
-		const next = new Map<string, Item & { kind: 'line' }>();
-		for (const s of segments(heights, drawn)) {
-			if (s.kind === 'gap') {
-				out.push({ kind: 'gap', key: `gap:${s.first}`, height: s.height });
-				continue;
-			}
-			const to = Math.min(lines.length, (s.index + 1) * CHUNK);
-			for (let i = s.index * CHUNK; i < to; i++) {
-				const line = lines[i];
-				const was = itemCache.get(line.key);
-				const item = was !== undefined && was.line === line && was.index === i ? was : { kind: 'line' as const, key: line.key, line, index: i, chunk: s.index };
-				next.set(line.key, item);
-				out.push(item);
-			}
-		}
-		itemCache = next;
-		return out;
-	});
-
-	let scroller: Element | null = null;
-	/** Whether the scroller stood at its end when last scrolled: a change of heights keeps it there. */
-	let atEnd = false;
-	let frame = 0;
-
-	/** The window in the table's own height, before it is widened. */
-	function viewSpan(): { from: number; to: number } | null {
-		if (!body || scroller === null) return null;
-		const b = body.getBoundingClientRect();
-		const w = windowOf(scroller);
-		return { from: w.top - b.top, to: w.bottom - b.top };
-	}
-
-	/** Draw what is near the scroller's window now; the scroller is found again, as the page around the table may change. */
-	function updateWindow(): void {
-		if (!grid) return;
-		scroller = scrollerOf(grid);
-		const span = viewSpan();
-		if (span === null) return;
-		pageLines = Math.max(1, Math.floor((span.to - span.from) / LINE_HEIGHT.row) - 1);
-		const wide = widened(span.from, span.to, 1);
-		const next = chunksIn(chunkTops(heights), wide.from, wide.to);
-		if (next?.first !== range?.first || next?.last !== range?.last) range = next;
-	}
-
-	function scheduleWindow(): void {
-		if (frame !== 0) return;
-		frame = requestAnimationFrame(() => {
-			frame = 0;
-			updateWindow();
-		});
-	}
-
-	/** A scroll of the page or of an element around the table (not the table's own, sideways). */
-	function onScroll(event: Event): void {
-		const target = event.target;
-		const around = target === document || (target instanceof Element && target !== grid && grid?.contains(target) !== true && target.contains(grid ?? null));
-		if (!around || !grid) return;
-		const s = scrollerOf(grid);
-		scroller = s;
-		atEnd = s.scrollTop + s.clientHeight >= s.scrollHeight - 2;
-		scheduleWindow();
-	}
-
-	/** Measure the drawn chunks; a change above the window moves the scroller by as much, one at its end stays there. */
-	function measure(): void {
-		const el = body;
-		if (!el || printing) return;
-		const key = columns.map((c) => `${c.field.id}:${c.width}:${c.wrap ? 1 : 0}`).join(',');
-		if (key !== layoutKey) {
-			layoutKey = key;
-			measured.clear();
-		}
-		const spans = new Map<number, { top: number; bottom: number }>();
-		for (const child of el.children) {
-			const chunk = (child as HTMLElement).dataset.chunk;
-			if (chunk === undefined) continue;
-			const c = Number(chunk);
-			const top = (child as HTMLElement).offsetTop;
-			const bottom = top + (child as HTMLElement).offsetHeight;
-			const was = spans.get(c);
-			spans.set(c, was === undefined ? { top, bottom } : { top: Math.min(was.top, top), bottom: Math.max(was.bottom, bottom) });
-		}
-		const before = heights;
-		let changed = false;
-		for (const [c, s] of spans) {
-			const h = s.bottom - s.top;
-			if (Math.abs((measured.get(c) ?? -1) - h) > 0.5) {
-				measured.set(c, h);
-				changed = true;
-			}
-		}
-		if (!changed) return;
-		const after = chunkHeights(estimates, measured);
-		const span = viewSpan();
-		const shift = span === null || atEnd ? 0 : anchorShift(before, after, span.from);
-		const stick = atEnd;
-		measures++;
-		void tick().then(() => {
-			const s = scroller;
-			if (s === null) return;
-			if (stick) s.scrollTop = s.scrollHeight;
-			else if (shift !== 0) s.scrollTop += shift;
-			updateWindow();
-		});
-	}
-
-	// Each draw is measured once it stands.
-	$effect(() => {
-		void items;
-		untrack(measure);
-	});
+	const items = $derived(win.items);
 
 	onMount(() => {
 		const el = grid;
 		if (el === undefined) return;
-		scroller = scrollerOf(el);
-		// Scroll events do not bubble: they are heard on their way down, from whichever scroller holds the table.
-		document.addEventListener('scroll', onScroll, { capture: true, passive: true });
-		const sizes = new ResizeObserver(() => {
-			measure();
-			scheduleWindow();
-		});
-		if (body !== undefined) sizes.observe(body);
-		const before = (): void => {
-			printing = true;
-			flushSync();
-		};
-		const after = (): void => {
-			printing = false;
-		};
-		window.addEventListener('resize', scheduleWindow);
-		window.addEventListener('beforeprint', before);
-		window.addEventListener('afterprint', after);
+		const stop = win.attach();
 		// A cell is no field: the browser offers copy and paste on it only when the page says it takes them.
 		const takes = (event: Event): void => {
 			if (focusedCell() !== null) event.preventDefault();
 		};
 		el.addEventListener('beforecopy', takes);
 		el.addEventListener('beforepaste', takes);
-		updateWindow();
 		return () => {
-			document.removeEventListener('scroll', onScroll, { capture: true });
-			sizes.disconnect();
-			window.removeEventListener('resize', scheduleWindow);
-			window.removeEventListener('beforeprint', before);
-			window.removeEventListener('afterprint', after);
+			stop();
 			el.removeEventListener('beforecopy', takes);
 			el.removeEventListener('beforepaste', takes);
-			if (frame !== 0) cancelAnimationFrame(frame);
 		};
 	});
 

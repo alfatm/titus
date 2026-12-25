@@ -7,9 +7,9 @@
 	import { ChevronDown, ChevronRight } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
-	import type { Field, Words } from '../../types';
-	import OptionPill from '../OptionPill.svelte';
-	import { groupLabel } from '../group-label';
+	import type { Field, Words } from '../types';
+	import OptionPill from './OptionPill.svelte';
+	import { groupLabel } from './group-label';
 	import type { Line } from './lines';
 
 	let {

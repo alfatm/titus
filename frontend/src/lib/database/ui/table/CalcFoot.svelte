@@ -8,7 +8,8 @@
 	import { calculate } from '../../calc';
 	import type { Database, Row, Words } from '../../types';
 	import { calcLabel, fieldName } from '../labels';
-	import type { Line, TableColumn } from './lines';
+	import type { Line } from '../lines';
+	import type { TableColumn } from './columns';
 
 	let {
 		line,

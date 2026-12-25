@@ -11,7 +11,8 @@
 	import { COMPUTED_TYPES } from '../../types';
 	import type { Words } from '../../types';
 	import CellValue from '../CellValue.svelte';
-	import type { Line, TableColumn } from './lines';
+	import type { Line } from '../lines';
+	import type { TableColumn } from './columns';
 
 	let {
 		line,
