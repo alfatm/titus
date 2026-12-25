@@ -10,7 +10,8 @@
 // `<a href="#p/ID" data-page="ID">title</a>` with one space in their place — one `structural` step, the caret after
 // the space; the chip then shows the page's current title (`mention-chip.ts`) and a plain click opens it (D-027). A
 // person's pick puts `<span data-person="ID">@Name</span>` the same way; it shows the member's current name and
-// opens nothing. An `@` that finds neither three inputs in a row gives up: an e-mail address is no mention. Escape
+// opens nothing; once the chip is written the member is told (`ops.tellNamed`, D-036), and nothing else in the editor
+// tells anyone. An `@` that finds neither three inputs in a row gives up: an e-mail address is no mention. Escape
 // closes the menu and keeps the typed text.
 //
 // A change from elsewhere to the block or table cell closes the menu (Titus only, `closeMentionIn`), as with the
@@ -201,12 +202,13 @@ function pickable(state: MentionMenuState): boolean {
 }
 
 /** A row's pick (offidia's `pickLink`): one `structural` step anchored at the trigger's start as a caret
- * cuts the trigger and query and puts `chip` and one space — the place the caret stands — in their place. */
-function putChip(state: MentionMenuState, chip: HTMLElement): void {
+ * cuts the trigger and query and puts `chip` and one space — the place the caret stands — in their place. True when
+ * the step ran (a cell whose row or column is gone takes none). */
+function putChip(state: MentionMenuState, chip: HTMLElement): boolean {
 	const { nav, el } = state.assist;
 	const label = chip.textContent ?? '';
 	const end = Math.max(caretOffset(el), state.start + state.len);
-	textStep(state.assist, state.start, () => {
+	const written = textStep(state.assist, state.start, () => {
 		const cut = rangeOf(el, state.start, end);
 		cut.deleteContents();
 		const sp = document.createTextNode(' '); // the space the caret stands after (offidia)
@@ -214,6 +216,7 @@ function putChip(state: MentionMenuState, chip: HTMLElement): void {
 		cut.insertNode(chip);
 	});
 	nav.focus(editKey(state.assist), state.start + label.length + 1);
+	return written;
 }
 
 /** A page row's pick: its chip put in (`putChip`). On a block no longer there, or a page the tree gave up since the
@@ -229,14 +232,17 @@ function pickMention(state: MentionMenuState, pageId: string): void {
 	putChip(state, a);
 }
 
-/** A member row's pick: `<span data-person="ID">@Name</span>` put in (`putChip`), the name as the list has it now.
- * On a block no longer there, or a member no longer in the list since the row was drawn, nothing. */
+/** A member row's pick: `<span data-person="ID">@Name</span>` put in (`putChip`), the name as the list has it now, and
+ * the member told under the block that holds the text — for a cell, its table. On a block no longer there, a member no
+ * longer in the list since the row was drawn, or a step not taken, nothing, and nobody told. */
 function pickPerson(state: MentionMenuState, personId: string): void {
 	if (!pickable(state)) return;
-	const person = state.assist.nav.ops?.people?.()?.find((one) => one.id === personId);
+	const ops = state.assist.nav.ops;
+	const person = ops?.people?.()?.find((one) => one.id === personId);
 	if (person === undefined) return;
 	const span = document.createElement('span');
 	span.setAttribute('data-person', personId);
 	span.textContent = '@' + person.name;
-	putChip(state, span);
+	const written = putChip(state, span);
+	if (written) ops?.tellNamed?.(state.assist.id, person);
 }

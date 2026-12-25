@@ -345,6 +345,7 @@
 
 	"mention_section": "Ссылка на страницу",
 	"mention_people": "Люди",
+	"mention_not_told": "Не удалось уведомить: {names}. Выберите имя ещё раз.",
 	"mention_missing": "Эта страница в корзине или удалена",
 	"block_mention_fallback": "Блок",
 	"block_mention_open": "Перейти к блоку на странице «{title}»",

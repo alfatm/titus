@@ -345,6 +345,7 @@
 
 	"mention_section": "Link to page",
 	"mention_people": "People",
+	"mention_not_told": "Not told: {names}. Pick the name again.",
 	"mention_missing": "This page is in the trash or deleted",
 	"block_mention_fallback": "Block",
 	"block_mention_open": "Go to the block in “{title}”",

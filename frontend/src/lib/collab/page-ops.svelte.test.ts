@@ -7,17 +7,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { BlockData } from '#lib/editor/model/page';
+import type { MentionTells } from './mention-tells';
 
 function jsonResponse(body: unknown): Response {
 	return { ok: true, status: 200, json: async () => body } as Response;
 }
 
-/** `livePageOps(openId)` over a fresh client bound to `fetch`. */
-async function opsOver(fetch: typeof globalThis.fetch, openId: string) {
+/** `livePageOps(openId, tells)` over a fresh client bound to `fetch`. */
+async function opsOver(fetch: typeof globalThis.fetch, openId: string, tells?: Pick<MentionTells, 'tell'>) {
 	vi.resetModules();
 	vi.stubGlobal('fetch', fetch);
 	const mod = await import('./page-ops');
-	return mod.livePageOps(openId);
+	return mod.livePageOps(openId, tells);
 }
 
 /** A page id the input schema takes (it validates the id as a GUID before `fetch` is reached). */
@@ -222,5 +223,23 @@ describe('livePageOps', () => {
 			{ id: A, name: 'Ann', email: null }
 		]);
 		expect(urls).toEqual(['/v1/api/members/list']);
+	});
+
+	it('tellNamed hands the pick on', async () => {
+		// Mutations caught: the block or the member changed on the way (a cell's key, the member's id alone); a
+		// `tellNamed` offered with nothing behind it, so a pick in a page without one would seem told.
+		const noCall = async (): Promise<Response> => {
+			throw new Error('no call expected');
+		};
+		const tell = vi.fn();
+		const ops = await opsOver(noCall, T, { tell });
+		const ann = { id: 'm-1', name: 'Ann', email: null };
+		ops.tellNamed?.('b-1', ann);
+		expect(tell).toHaveBeenCalledTimes(1);
+		expect(tell).toHaveBeenCalledWith('b-1', ann);
+		expect(tell.mock.calls[0]?.[1]).toBe(ann);
+
+		const bare = await opsOver(noCall, T);
+		expect('tellNamed' in bare).toBe(false);
 	});
 });

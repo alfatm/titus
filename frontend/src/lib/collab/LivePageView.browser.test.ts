@@ -10,9 +10,13 @@ import type { QueryClient } from '@tanstack/svelte-query';
 import { mount, tick, unmount } from 'svelte';
 import type { Component } from 'svelte';
 import * as Y from 'yjs';
+import { userEvent } from 'vitest/browser';
 
 import { api } from '#lib/api';
-import { RpcError } from '#lib/api/generated';
+import { RpcClient, RpcError } from '#lib/api/generated';
+import { queryClient } from '#lib/api/query-client';
+import { focusAt } from '#lib/editor/editor-test-utils';
+import MenuHost from '#lib/ui/MenuHost.svelte';
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
@@ -381,6 +385,57 @@ describe('the open page', () => {
 		await unmount(v.app);
 		v.container.remove();
 		expect(anyUnsaved()).toBe(false);
+	});
+
+	it('a name picked and not told is said when the page is closed', async () => {
+		// Mutations caught: `close` not called on destroy (the pick waiting on its timer would die with the page, unsaid);
+		// the call sent under another page's id or the cell's key; the pick told through nothing at all.
+		const MENTION = '/v1/api/pages/block/mention/create';
+		const P = '33333333-3333-4333-8333-333333333333';
+		const sent: Array<{ path: string; input: unknown }> = [];
+		const lostCall = async (path: string, input: unknown): Promise<never> => {
+			sent.push({ path, input });
+			throw new TypeError('network down');
+		};
+		const spy = vi.spyOn(RpcClient.prototype, 'call').mockImplementation(lostCall);
+		const told = (): number => sent.filter((one) => one.path === MENTION).length;
+		const notTold = m.mention_not_told({ names: 'Ann' });
+		queryClient.setQueryData(api.pagesservice.tree.queryKey(), []);
+		queryClient.setQueryData(api.membersservice.list.queryKey(), [{ id: P, name: 'Ann', email: 'ann@x.y' }]);
+		toastStub.mockClear();
+		const host = mount(MenuHost, { target: document.body });
+		try {
+			const v = mountView({ roomTitle: 'T', roomBlocks: [{ id: 'b-1', text: '' }] });
+			const socket = v.last();
+			socket.serverOpen();
+			v.handshake(socket);
+			const text = (): HTMLElement | null => v.container.querySelector<HTMLElement>('.blk[data-id="b-1"] .txt');
+			await expect.poll(text, { timeout: 5000 }).not.toBeNull();
+			const user = userEvent.setup();
+			await focusAt(user, text() as HTMLElement, 0);
+			await user.keyboard('@an');
+			await expect.poll(() => document.querySelector('.menu[data-slot="menu-content"] .item')).not.toBeNull();
+			await user.keyboard('{Enter}');
+			await expect.poll(told).toBe(1);
+			expect(sent.find((one) => one.path === MENTION)?.input).toEqual({
+				page_id: 'abc-123',
+				block_id: 'b-1',
+				member_id: P
+			});
+			await tick();
+			expect(toastStub).not.toHaveBeenCalledWith(notTold); // lost once: it waits, nobody is told of it yet
+
+			open.splice(open.indexOf(v), 1);
+			await unmount(v.app);
+			v.container.remove();
+			await expect.poll(told).toBe(2); // the last try, at the close
+			await expect.poll(() => toastStub.mock.calls.filter(([word]) => word === notTold).length).toBe(1);
+		} finally {
+			spy.mockRestore();
+			void unmount(host);
+			queryClient.removeQueries({ queryKey: api.pagesservice.tree.queryKey() });
+			queryClient.removeQueries({ queryKey: api.membersservice.list.queryKey() });
+		}
 	});
 
 	it('claims the open title only once the room has spoken, keeps it live, and lets it go', async () => {
