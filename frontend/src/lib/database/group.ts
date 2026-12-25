@@ -213,3 +213,35 @@ export function presetValues(
 	}
 	return out;
 }
+
+/**
+ * What `row` is to hold in `field` once its card goes from group `from` to group `to` (keys as `groupRows` gives them),
+ * offidia's `groupValueFor`: a multi-select or a person loses `from` and gains `to`, once; anything else becomes `to`;
+ * null clears, and the group of no value clears whole, so the card lands where it was dropped. Undefined: nothing to
+ * write (the same group, an option that no longer stands), or it cannot be said: a date by month (which day?), a
+ * moment, who made or last edited the row.
+ */
+export function movedValue(field: Field, row: Row, from: string, to: string): Value | null | undefined {
+	if (from === to || field.type === 'title' || !GROUPED_TYPES.has(field.type)) return undefined;
+	if (field.type === 'created_at' || field.type === 'created_by' || field.type === 'edited_at' || field.type === 'edited_by') return undefined;
+	if (to === '') return null;
+	switch (field.type) {
+		case 'checkbox':
+			return to === '1' ? { check: true } : null;
+		case 'date':
+			return undefined;
+		case 'person': {
+			const v = rowValue(field, row);
+			const kept = (v !== undefined && 'people' in v ? v.people : []).filter((id) => id !== from && id !== to);
+			return { people: [...kept, to] };
+		}
+		case 'multi_select': {
+			if (!field.options.some((o) => o.id === to)) return undefined;
+			const v = rowValue(field, row);
+			const kept = (v !== undefined && 'options' in v ? v.options : []).filter((id) => id !== from && id !== to);
+			return { options: [...kept, to] };
+		}
+		default:
+			return field.options.some((o) => o.id === to) ? { options: [to] } : undefined;
+	}
+}
