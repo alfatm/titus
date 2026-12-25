@@ -424,6 +424,7 @@ an image or a file kept out of sight until now. It is inline rich text, as a par
 |---|---|
 | A caption typed | it shows under the picture or the card; search finds it |
 | An empty caption | nothing shows until someone asks for one |
+| A caption on a block that shows no picture or card (none added yet, or an address no browser opens) | it shows under *Add an image* / *Add a file* or the note, read and edited there; no Caption button asks for a new one |
 | A picture duplicated, moved to another page, or brought back by undo or a restored version | its caption with it |
 | A picture turned into text by the block menu | its caption becomes the paragraph's text |
 
@@ -442,7 +443,7 @@ block is copied; plain text (AFFiNE's): Notion and offidia format captions.
 | A plain click on a link | the caret where it was put, and the card under the link: *Open*, *Edit*, *Remove* |
 | A Ctrl/⌘+click on a link | it opens at once |
 | A middle click or a Shift+click on a link | no card |
-| A page mention | it opens in this tab; any other link opens in a new tab |
+| A page mention, or a link to a page or a block of this workspace by its web address | it opens in this tab, in a new one on a Ctrl/⌘+click or a middle click; any other link opens in a new tab |
 | A plain click on a page mention chip | it opens at once: no caret goes inside a chip |
 | A block mention chip | it opens the block in this tab, the page scrolled to it and the block flashed (D-034) |
 | A middle click on a page mention or a block mention chip | the page, or the block, opens in a new tab; this tab stays where it is |

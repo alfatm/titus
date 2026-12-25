@@ -63,6 +63,16 @@ describe('the file block', () => {
 		expect(card?.querySelector('svg.lucide-file-text')).not.toBeNull();
 	});
 
+	it('a file without a name saves as `file-<first 8 hex of its id>`, the card still reading *Untitled file*', async () => {
+		// Mutation caught: the placeholder words given to `download` — the saved file would be called "Untitled
+		// file" (or "Файл без названия"), no name an export or a second download agrees with.
+		const { blk } = filePage({ src: PLAN });
+		await tick();
+		const card = blk().querySelector('a.file-card');
+		expect(card?.getAttribute('download')).toBe('file-ffffffff');
+		expect(card?.textContent).toContain(m.media_file_unnamed());
+	});
+
 	it('a remote file opens in a new tab: target blank, noopener, no download, its host small, the label Open', async () => {
 		// Mutation caught: the remote link opened in the same tab (the page is gone) or given `download`
 		// (which a cross-origin link ignores, so the label would promise a save that never happens).

@@ -162,6 +162,26 @@ describe('the click below the last block', () => {
 		expect(ed.undo.canUndo()).toBe(false);
 	});
 
+	it('with the last block hidden in a closed toggle, a new p comes after it, outside the toggle, with the caret', async () => {
+		// Mutation caught: the empty-last-`p` rule losing its indent check (it would try to enter the hidden row, and
+		// the click would do nothing), or the new row given the hidden block's indent (it would land inside the
+		// closed toggle, unseen).
+		const ed = setup((model) => {
+			model.insert({}, [{ type: 'toggle', html: 'more', indent: 0 }]);
+			model.insert({}, [{ type: 'p', html: '', indent: 1 }]);
+		});
+		await tick();
+		const point = below(ed);
+		clickAt(point.el, point.x, point.y);
+		await tick();
+		expect(shape(ed.model)).toEqual([
+			['toggle', 'more', 0],
+			['p', '', 1],
+			['p', '', 0]
+		]);
+		expect(caretState()).toEqual([ed.model.blocks()[2].id, 0]);
+	});
+
 	it('an empty page gets its first p from a click below the title', async () => {
 		// Mutation caught: the rule gated on a standing last block (an empty page would answer
 		// nothing), or the page's zero-height rows box taken as “click is inside the rows”.

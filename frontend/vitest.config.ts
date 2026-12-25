@@ -79,6 +79,25 @@ export default defineConfig(async (env) => {
 						// Svelte answers the `browser` condition with the client build; without it the
 						// browser project loads the server build and `mount` refuses to run.
 						resolve: { conditions: ['browser'] },
+						// Named, not left to Vite's scan: a run that meets a half-written file fails the scan and keeps a
+						// partial cache, and the next clean run then finds the rest midway and reloads the page under its
+						// tests. A package first used in a component joins this list.
+						optimizeDeps: {
+							include: [
+								'@lucide/svelte',
+								'@tanstack/svelte-query',
+								'@ui-sdk/svelte/alert-dialog',
+								'@ui-sdk/svelte/button',
+								'@ui-sdk/svelte/dialog',
+								'@ui-sdk/svelte/menu',
+								'@ui-sdk/svelte/popover',
+								'@ui-sdk/svelte/toast',
+								'@ui-sdk/svelte/tooltip',
+								'fractional-indexing',
+								'yjs',
+								'zod'
+							]
+						},
 						test: {
 							name: 'browser',
 							include: BROWSER_TESTS,

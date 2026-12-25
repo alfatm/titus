@@ -1,10 +1,13 @@
 // What a chosen file becomes and how it shows: the block its type decides, the look of a file card by the
 // name's extension (offidia's `fileIcon`, block-media.js:94-105) and its size written for people (offidia's
 // `fmtBytes`, block-media.js:72-78) — the units through the `media_size_*` messages, the number through
-// `Intl` in the interface language.
+// `Intl` in the interface language; and the name a file its block gives none is saved under, in a download and
+// in an export alike.
 
+import { crc32 } from '#lib/export/zip';
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import { assetIdOf } from './src';
 
 /** The picture types a browser shows and the server serves inline (D-025). */
 export const IMAGE_TYPES: ReadonlySet<string> = new Set([
@@ -72,6 +75,42 @@ const SHAPE_BY_EXT: Readonly<Record<string, FileShape>> = {
 	bmp: 'image',
 	heic: 'image'
 };
+
+/** The extension a file of a type is saved with: the picture types a block shows, and PDF. */
+const TYPE_EXT: Readonly<Record<string, string>> = {
+	'image/png': 'png',
+	'image/jpeg': 'jpg',
+	'image/gif': 'gif',
+	'image/webp': 'webp',
+	'image/avif': 'avif',
+	'image/bmp': 'bmp',
+	'image/svg+xml': 'svg',
+	'application/pdf': 'pdf'
+};
+
+/** The extension of `type` (its parameters and case ignored) in TYPE_EXT; undefined for any other type. */
+export function typeExt(type: string): string | undefined {
+	return TYPE_EXT[type.split(';')[0]?.trim().toLowerCase() ?? ''];
+}
+
+const encoder = new TextEncoder();
+
+/** The stem of a file its block gives no name: `file-` and the first 8 hex of its asset id, or of the CRC-32 of a
+ * `data:` address. Never the card's *Untitled file*: those words are no name to save a file under. */
+export function unnamedStem(src: string): string {
+	const id = assetIdOf(src);
+	const hex = id === undefined ? crc32(encoder.encode(src)).toString(16).padStart(8, '0') : id.slice(0, 8);
+	return `file-${hex}`;
+}
+
+/** The name a file its block gives no name downloads as: `unnamedStem`, with the extension of its type when the
+ * block knows it — a `data:` address names it; an asset's is known only once it is read. */
+export function unnamedFile(src: string): string {
+	const type = /^data:([^;,]*)/i.exec(src)?.[1] ?? '';
+	const ext = typeExt(type);
+	const stem = unnamedStem(src);
+	return ext === undefined ? stem : `${stem}.${ext}`;
+}
 
 export function fileShape(name: string): FileShape {
 	const found = /\.(\w+)$/.exec(name.toLowerCase());

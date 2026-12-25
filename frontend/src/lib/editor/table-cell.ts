@@ -287,9 +287,10 @@ export function cellCaret(id: string): Restore {
 
 /** A `+` bar's click: one `undo.structural(cellCaret(host.id), …)` step running `model.editTable` — `col`:
  * `addCol({})`; `row`: `addRow({})`; `both`: `addCol({})` then `addRow({})` (the new row gets the new column's cell),
- * both or nothing — no row when the column answered `''`, and the new column removed again in the same step when the
- * row answered `''` (a limit). Then the caret at 0 in the new row's first live column (`row`, `both`) or the first
- * live row's new column (`col`), through `host.nav.focus(cellKey(...), 0)`; nothing when an add answered `''`. */
+ * each adding what it can: at the column limit the corner adds the row alone, at the row limit the column alone, so
+ * the step's Ctrl+Z takes back exactly what was seen added; at both limits nothing is written and no step recorded.
+ * Then the caret at 0 in the new row's first live column when a row was added, else in the first live row's new
+ * column, through `host.nav.focus(cellKey(...), 0)`; nothing when nothing was added. */
 export function addFromBar(host: CellHost, kind: 'row' | 'col' | 'both'): void {
 	const { model, undo, nav, id } = host;
 	let row = '';
@@ -297,16 +298,14 @@ export function addFromBar(host: CellHost, kind: 'row' | 'col' | 'both'): void {
 	undo.structural(cellCaret(id), () => {
 		model.editTable(id, (table) => {
 			if (kind !== 'row') col = table.addCol({});
-			if (kind === 'col' || (kind === 'both' && col === '')) return;
-			row = table.addRow({});
-			if (kind === 'both' && row === '') table.removeCol(col);
+			if (kind !== 'col') row = table.addRow({});
 		});
 	});
-	if ((kind !== 'row' && col === '') || (kind !== 'col' && row === '')) return;
+	if (row === '' && col === '') return;
 	const grid = model.block(id)?.table;
 	if (grid === undefined) return;
-	const focusRow = kind === 'col' ? grid.rows[0]?.id : row;
-	const focusCol = kind === 'col' ? col : grid.cols[0]?.id;
+	const focusRow = row !== '' ? row : grid.rows[0]?.id;
+	const focusCol = row !== '' ? grid.cols[0]?.id : col;
 	if (focusRow === undefined || focusCol === undefined) return;
 	nav.focus(cellKey(id, focusRow, focusCol), 0);
 }

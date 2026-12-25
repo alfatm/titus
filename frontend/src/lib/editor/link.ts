@@ -14,7 +14,7 @@ import { toast } from '#lib/ui/toast.svelte';
 import type { AssistCtx } from './assist';
 import { rangeOf, textStep } from './assist';
 import { requestBlockJump } from './block-jump.svelte';
-import { blockMentionRef } from './model/block-ref';
+import { blockMentionRef, pastedBlockRef } from './model/block-ref';
 import { safeHref } from './model/sanitize';
 
 /** The `<a href>` inside `el` that holds the selection's start (or the caret), or null. */
@@ -108,13 +108,29 @@ export function removeLink(ctx: AssistCtx, a: HTMLAnchorElement): void {
  * twice still jumps, the hash not changing — then goes to `/p/<page>#<block>` in this tab (D-034); a page mention
  * (`#p/<id>`) goes to `/p/<id>` in this tab; anything else opens in a new tab, offidia's `location.hash` /
  * `window.open` pair (import-html-blocks.js:438-440). An address in the mention's shape that names no page (`#p/`,
- * or a further `/` in it: a block that is no id) goes nowhere, and the toast says so in the chip's own words. */
-export function openHref(href: string): void {
+ * or a further `/` in it: a block that is no id) goes nowhere, and the toast says so in the chip's own words.
+ *
+ * A web address of a page or a block of this workspace — this tab's origin, then `/p/<page>`, or `/p/<page>#<block>`
+ * with a block that is an id — goes there in this tab as the mention does (a pasted *Copy as Markdown* writes
+ * mentions so). Any other path of this origin is any other link. With `newTab`, a Ctrl/⌘+click, whatever the link
+ * leads to opens in a new tab. */
+export function openHref(href: string, opts: { newTab?: boolean } = {}): void {
+	const own = opts.newTab === true ? null : ownPagePath(href);
+	if (own !== null) {
+		if (own.blockId !== null) requestBlockJump(own.pageId, own.blockId);
+		void goto(own.blockId === null ? `/p/${own.pageId}` : `/p/${own.pageId}#${own.blockId}`);
+		return;
+	}
 	const block = blockMentionRef(href);
 	if (block !== null) {
+		const path = `/p/${block.pageId}#${block.blockId}`;
+		if (opts.newTab === true) {
+			window.open(path, '_blank', 'noopener');
+			return;
+		}
 		// A block mention: the jump is asked first, so the same address twice still jumps (the hash would not change).
 		requestBlockJump(block.pageId, block.blockId);
-		void goto(`/p/${block.pageId}#${block.blockId}`);
+		void goto(path);
 		return;
 	}
 	if (href.startsWith('#p/')) {
@@ -123,8 +139,20 @@ export function openHref(href: string): void {
 			toast(page.includes('/b/') ? m.block_mention_missing() : m.mention_missing());
 			return;
 		}
-		void goto('/p/' + page);
+		if (opts.newTab === true) window.open('/p/' + page, '_blank', 'noopener');
+		else void goto('/p/' + page);
 		return;
 	}
 	window.open(href, '_blank', 'noopener,noreferrer');
+}
+
+/** The page, and the block, that a web address of this workspace names (`<origin>/p/<page>`, or `…#<block>` with
+ * a block that is an id), or null for anything else. */
+function ownPagePath(href: string): { pageId: string; blockId: string | null } | null {
+	const prefix = location.origin + '/p/';
+	if (!href.startsWith(prefix)) return null;
+	const rest = href.slice(prefix.length);
+	if (/^[^/?#]+$/.test(rest)) return { pageId: rest, blockId: null };
+	const ref = pastedBlockRef(href, location.origin);
+	return ref === null ? null : { pageId: ref.pageId, blockId: ref.blockId };
 }

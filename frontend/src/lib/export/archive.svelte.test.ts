@@ -35,23 +35,54 @@ function wire(pages: TreePage[]): Page[] {
 	return pages.map((one) => ({ id: one.id, parent_id: one.parentId, title: one.title }) as Page);
 }
 
-/** A fake fetch answering each asset by its status and bytes, and the asset ids it was asked for. */
-function assets(answers: Record<string, { status: number; blob?: Blob }>): { fetch: RunDeps['fetch']; asked: string[] } {
+/** How a fake asset answers: its status, its bytes (`x` by default) or a `body` of its own, and the
+ * `Content-Length` it announces, if any. */
+interface Answer {
+	status: number;
+	blob?: Blob;
+	body?: ReadableStream<Uint8Array>;
+	length?: number;
+}
+
+/** A fake fetch answering each asset as `answers` says, and the asset ids it was asked for. */
+function assets(answers: Record<string, Answer>): { fetch: RunDeps['fetch']; asked: string[] } {
 	const asked: string[] = [];
 	const fetch: RunDeps['fetch'] = async (url) => {
 		const id = url.slice(`${ORIGIN}/v1/assets/`.length);
 		asked.push(id);
 		const answer = answers[id] ?? { status: 404 };
-		return { status: answer.status, blob: async () => answer.blob ?? new Blob(['x']) } as Response;
+		if (answer.status !== 200) return new Response(null, { status: answer.status });
+		const blob = answer.blob ?? new Blob(['x']);
+		const headers = new Headers();
+		if (blob.type !== '') headers.set('content-type', blob.type);
+		if (answer.length !== undefined) headers.set('content-length', String(answer.length));
+		return new Response(answer.body ?? blob, { status: 200, headers });
 	};
 	return { fetch, asked };
 }
 
-/** A Blob that says it weighs `size` bytes. */
-function weighing(size: number): Blob {
-	const blob = new Blob(['x'], { type: 'image/png' });
-	Object.defineProperty(blob, 'size', { value: size });
-	return blob;
+/** A body that sends `bytes` (none when absent) and then never ends, reading nothing ahead of its reader; `cancelled`
+ * once its read is called off, `pulled` once anything asked for its bytes. */
+function hanging(bytes?: Uint8Array): { body: ReadableStream<Uint8Array>; cancelled: () => boolean; pulled: () => boolean } {
+	let cancelled = false;
+	let pulled = false;
+	let sent = false;
+	const body = new ReadableStream<Uint8Array>(
+		{
+			pull: (controller) => {
+				pulled = true;
+				if (sent || bytes === undefined) return new Promise<void>(() => {});
+				sent = true;
+				controller.enqueue(bytes);
+				return undefined;
+			},
+			cancel: () => {
+				cancelled = true;
+			}
+		},
+		{ highWaterMark: 0 }
+	);
+	return { body, cancelled: () => cancelled, pulled: () => pulled };
 }
 
 /** Deps over `tree`, the pages `read` holds (an Error: that page fails), and `fetch`. */
@@ -235,6 +266,9 @@ describe('the links of a page in the archive', () => {
 		expect(fileName(`asset:${A3}`, '', 'image/jpeg', 'A/', taken)).toBe(`file-${A3.slice(0, 8)}.jpg`);
 		expect(fileName(`asset:${A3}`, '', 'application/x-thing', 'A/', taken)).toBe(`file-${A3.slice(0, 8)}.bin`);
 		expect(fileName(`asset:${A1}`, 'b', '', 'A/', taken)).toBe('b (2)');
+		// A name without an extension takes its type's; an unknown type adds nothing.
+		expect(fileName(`asset:${A2}`, 'report', 'application/pdf', 'A/', taken)).toBe('report.pdf');
+		expect(fileName(`asset:${A2}`, 'notes', 'application/x-thing', 'A/', taken)).toBe('notes');
 		expect(fileName(`asset:${A1}`, 'B.md', '', 'A/', taken)).toBe('B (2).md');
 	});
 });
@@ -358,17 +392,43 @@ describe('the run', () => {
 		const three = [media('image', `asset:${A1}`), media('image', `asset:${A2}`), media('image', `asset:${A3}`)];
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		// Exactly 1 GiB is let through: the third file's 404 is what stops it.
-		const atLimit = assets({ [A1]: { status: 200, blob: weighing(2 ** 29) }, [A2]: { status: 200, blob: weighing(2 ** 29) } });
+		const atLimit = assets({ [A1]: { status: 200, length: 2 ** 29 }, [A2]: { status: 200, length: 2 ** 29 } });
 		const exact = deps([tp('R', 'Root')], page(three), atLimit.fetch);
 		expect((await runExport(opts('R', false, true), exact)).kind).toBe('failed');
 		const pastLimit = assets({
-			[A1]: { status: 200, blob: weighing(2 ** 29) },
-			[A2]: { status: 200, blob: weighing(2 ** 29 + 1) },
+			[A1]: { status: 200, length: 2 ** 29 },
+			[A2]: { status: 200, length: 2 ** 29 + 1 },
 			[A3]: { status: 200 }
 		});
 		const past = deps([tp('R', 'Root')], page(three), pastLimit.fetch);
 		expect(await runExport(opts('R', false, true), past)).toEqual({ kind: 'too-large' });
 		expect(past.downloads).toEqual([]);
+		warn.mockRestore();
+	});
+
+	it('the limit stops a file while it is read, and an announced size before its body', async () => {
+		// Catches: a file counted only once whole (a body that never ends would hold the export for ever, and the
+		// reads under way would carry on past the limit); `Content-Length` ignored, the body read before the refusal.
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const page = (blocks: BlockView[]) => ({ R: { id: 'R', title: 'Root', blocks } });
+		// One announces all but 4 bytes of the limit and never ends; the other sends 8 bytes, announcing nothing.
+		const big = hanging();
+		const small = hanging(new Uint8Array(8));
+		const streams = assets({
+			[A1]: { status: 200, length: 2 ** 30 - 4, body: big.body },
+			[A2]: { status: 200, body: small.body }
+		});
+		const pair = [media('file', `asset:${A1}`, 'a.bin'), media('file', `asset:${A2}`, 'b.bin')];
+		const run = deps([tp('R', 'Root')], page(pair), streams.fetch);
+		expect(await runExport(opts('R', false, true), run)).toEqual({ kind: 'too-large' });
+		expect(big.cancelled() || small.cancelled()).toBe(true); // the read still under way called off
+		expect(run.downloads).toEqual([]);
+		// Announced past the limit: refused before a byte of the body is asked for.
+		const huge = hanging(new Uint8Array(1));
+		const announced = assets({ [A3]: { status: 200, length: 2 ** 30 + 1, body: huge.body } });
+		const one = deps([tp('R', 'Root')], page([media('file', `asset:${A3}`, 'c.bin')]), announced.fetch);
+		expect(await runExport(opts('R', false, true), one)).toEqual({ kind: 'too-large' });
+		expect(huge.pulled()).toBe(false);
 		warn.mockRestore();
 	});
 

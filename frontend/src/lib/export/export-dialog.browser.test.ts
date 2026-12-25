@@ -20,6 +20,7 @@ import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import '../../app.css';
 import { closeExport, exportDialog } from './export-dialog.svelte';
+import { runExport } from './archive.svelte';
 import { printHtml } from './print';
 
 const fetchStub = vi.hoisted(() => vi.fn());
@@ -167,8 +168,8 @@ interface PrintWatch {
 }
 
 /** Watch for the print's frames: each one's `print` is replaced, before the pictures have loaded, by a record of what
- * the print dialog would show. */
-function watchPrint(): PrintWatch {
+ * the print dialog would show, then `during`, what the browser does while its dialog stands. */
+function watchPrint(during: () => void = () => {}): PrintWatch {
 	const frames: HTMLIFrameElement[] = [];
 	const prints: { title: string; body: string }[] = [];
 	const observer = new MutationObserver((records) => {
@@ -180,6 +181,7 @@ function watchPrint(): PrintWatch {
 				if (win === null) continue;
 				win.print = () => {
 					prints.push({ title: document.title, body: node.contentDocument?.body.innerHTML ?? '' });
+					during();
 				};
 			}
 		}
@@ -358,6 +360,22 @@ describe('Export… in the tree', () => {
 		expect(toastSpy.mock.calls).toEqual([[m.toast_exported({ name: 'Plan.zip' })]]);
 	});
 
+	it('a file named without an extension is saved, and linked, with its type\'s', async () => {
+		// Catches: the type's extension given only to a nameless file (`report` saved bare); the page's link naming
+		// another file than the one saved; the type lost while the bytes are counted on their way in.
+		planPictures = [{ src: `asset:${ASSET}`, name: 'report' }];
+		assetAnswer = async () => new Response(PNG_BYTES, { status: 200, headers: { 'content-type': 'image/png' } });
+		mountShell();
+		await openFromTree(PLAN);
+		button(m.export_run())!.click();
+		await expect.poll(() => downloadStub.mock.calls.length).toBe(1);
+		const [blob, name] = downloadStub.mock.calls[0] as [Blob, string];
+		expect(name).toBe('Plan.zip');
+		const text = new TextDecoder().decode(await blob.arrayBuffer());
+		expect(text).toContain('![report](Plan/report.png)');
+		expect(text).toContain('Plan/report.png�PNG');
+	});
+
 	it('a shell that goes away mid-run takes the export with it', async () => {
 		// Catches: a run left going when the session ends (a sign-out in another tab): it downloads the pages on the
 		// sign-in page, and the next session finds the dialog open.
@@ -514,6 +532,42 @@ describe('Export… in the tree', () => {
 		expect(printing.frames).toHaveLength(1);
 		expect(printing.prints).toEqual([]);
 		expect(printFrame()).toBeNull();
+	});
+
+	it('with no `afterprint`, the frame goes at the first focus after the dialog, or at the next export', async () => {
+		// Catches: a browser that never says `afterprint` leaving the frame and the page's title standing until the
+		// next PDF; the focus the dialog itself gives back while `print` runs taken for its end; an export of another
+		// format leaving the print's frame.
+		printing = watchPrint(() => window.dispatchEvent(new Event('focus')));
+		const before = document.title;
+		await printHtml('<!doctype html><p>x</p>', 'Plan', { picture: 'Picture' });
+		expect(printing.prints).toHaveLength(1);
+		expect(printFrame()).not.toBeNull(); // the focus inside `print` ended nothing
+		expect(document.title).toBe('Plan');
+		window.dispatchEvent(new Event('focus'));
+		expect(printFrame()).toBeNull();
+		expect(document.title).toBe(before);
+
+		await printHtml('<!doctype html><p>y</p>', 'Plan', { picture: 'Picture' });
+		expect(printFrame()).not.toBeNull();
+		const outcome = await runExport(
+			{
+				pageId: 'R',
+				format: 'md',
+				subpages: false,
+				files: false,
+				signal: new AbortController().signal,
+				progress: () => {}
+			},
+			{
+				tree: async () => [{ id: 'R', parent_id: null, title: 'R' } as Page],
+				readPage: async () => ({ id: 'R', title: 'R', blocks: [] }),
+				download: () => {}
+			}
+		);
+		expect(outcome).toEqual({ kind: 'done', name: 'R.md' });
+		expect(printFrame()).toBeNull();
+		expect(document.title).toBe(before);
 	});
 
 	it('a title the tab was given while the print stood stays', async () => {

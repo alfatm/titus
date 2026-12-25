@@ -65,6 +65,23 @@ describe('ImageBlock', () => {
 		expect(second.container.querySelector(`.blk[data-id="${unsafe}"] img`)).toBeNull();
 	});
 
+	it('the align buttons draw the usual three signs: the middle bar flush left, centred, flush right', async () => {
+		// Mutation caught: the icons swapped back to `Align*Horizontal`'s boxes on a line (or one button given
+		// another's sign), which read as distributing objects, not placing the picture.
+		let id = '';
+		const ed = setup((model) => {
+			const [img] = model.insert({}, [{ type: 'image', indent: 0, html: '', src: PNG }]);
+			id = img as string;
+		});
+		await tick();
+		const middle = (button: HTMLButtonElement | undefined): string | null | undefined =>
+			button?.querySelectorAll('svg path')[1]?.getAttribute('d');
+		const [left, center, right] = pillButtons(ed.container, id);
+		expect(middle(left)).toBe('M15 12H3');
+		expect(middle(center)).toBe('M17 12H7');
+		expect(middle(right)).toBe('M21 12H9');
+	});
+
 	it('align right is one undo step and back, the pressed button marks the current one, and a repeat records no step', async () => {
 		// Mutation caught: the align written outside `structural` — one Ctrl+Z would not bring it back;
 		// a step recorded for no change — the repeat of the current align would take back the real one.
