@@ -132,7 +132,7 @@ fn chip(member: UserId) -> String {
     format!("<span data-person=\"{member}\">@Name</span>")
 }
 
-/// The open tasks of everybody on every page, at most 500.
+/// The open tasks of everybody on every page, at most 5 000.
 fn open_all() -> Ask {
     Ask { done: false, mine: None, under: None, limit: tasks::LIMIT_MAX }
 }
@@ -203,10 +203,11 @@ async fn open_tasks_are_listed_by_day_then_page() -> erris::Result<()> {
 
 /// A to-do naming Ann and Ben, one naming Ben, one naming nobody, on a page and the page under it: *mine* for Ann
 /// lists hers alone, with both names; under the child lists the child's alone; the limit cuts the list and the total
-/// still counts every task; a limit outside 1 to 500 and a page that does not exist are refused.
+/// still counts every task; a limit outside 1 to 5 000 and a page that does not exist are refused.
 ///
 /// Mutation this catches: *mine* ignored or read as any name; the people dropped or not joined to their names; the
-/// subtree read from the parent instead of the page named; `total` counted after the limit; the limit unchecked.
+/// subtree read from the parent instead of the page named; `total` counted after the limit; the limit unchecked, or
+/// left at 500.
 #[tokio::test]
 #[ignore = "database"]
 async fn mine_under_and_limit_narrow_the_list() -> erris::Result<()> {
@@ -242,10 +243,12 @@ async fn mine_under_and_limit_narrow_the_list() -> erris::Result<()> {
 
     let cut = tasks::list(pool, Ask { limit: 1, ..open_all() }).await?;
     be::eq!((cut.tasks.len(), cut.total), (1, 3), "one shown, three counted")?;
+    let most = tasks::list(pool, Ask { limit: 5_000, ..open_all() }).await?;
+    be::eq!(most.tasks.len(), 3, "a list of 5 000 is asked for")?;
 
-    for limit in [0, 501] {
+    for limit in [0, 5_001] {
         let refused = tasks::list(pool, Ask { limit, ..open_all() }).await;
-        let report = be::err!(refused, "a limit outside 1 to 500")?;
+        let report = be::err!(refused, "a limit outside 1 to 5 000")?;
         let named = report.unwrap_ref::<tasks::Error>();
         be::sure!(matches!(named, Some(tasks::Error::LimitOutOfRange(asked)) if *asked == limit), "named as such")?;
     }

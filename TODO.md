@@ -44,7 +44,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/backlinks.svelte.ts:32: offidia's per-page *Customize page* backlinks setting (folded / open / hidden) is not ported; Titus has no customize menu, and the fold state lives in this tab only.
 - frontend/src/lib/collab/backlinks.svelte.ts:27: every tree answer (a focus refetch, a rename anywhere) refetches the open page's backlinks; and a link typed elsewhere shows only once the index read it and some tree answer came after.
 - frontend/src/lib/collab/backlinks.svelte.ts:67: backlinks answer at most 500 entries, so on a page linked more than that a block's counter can read low; nothing tells the reader the count was cut.
-- backend/crates/search/src/query.rs:155: search does not read comments' text; offidia's search finds it (D-035).
 - backend/crates/pages/src/comments.rs:92: `create` checks a block id's form only, not that the page holds the block, so a thread may name a block that never stood on the page.
 - backend/crates/pages/src/comments_db_tests.rs:341: only a reply racing the last comment's delete is pinned; a resolve racing a reply (the thread's lock ordering them, the last one winning) is not.
 - backend/crates/pages/src/comments.rs: `clock_timestamp()` against `now()` is pinned by no test: a write that waited for the lock would stand before the one it waited for.
@@ -62,7 +61,6 @@ removed in the commit that fixes them.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_THREADS`, `MOVE_TEXT_THREADS`): two moves of one block at the same moment are ordered by the row locks (the second, waking on a moved row, re-reads its `page_id` and leaves it); no test races them.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_THREADS`): any member's `blocks/create` naming a `from` takes that block's threads, and those its text marks, off the source page, whether or not the browser removes the block there afterwards: a forged request moves a discussion away from a block that stays.
 - backend/crates/model/src/inline.rs (`marks_of`): a mark whose quoted id the text ends inside (`<span data-comment="<id>` with no closing quote) is no mark here, as the browser drops such a tag; the editor's `markOf` takes it. A forged text cut so brings no thread along, and its mark stands unlit in the target.
-- backend/crates/journal/src/pg.rs (`MOVE_BLOCK_THREADS`): no index holds `block_id`, so a move reads the source page's threads once per moved block: about a second for 5 000 blocks off a page of 3 000 threads. An index on `(page_id, block_id)` can come with the next migration.
 - frontend/src/lib/editor/PageEditor.svelte (`markAnchor`): an open thread hanging only on a link or a chip (the click is the link's) cannot be opened at its words; it is reached from *Comments* alone.
 - backend/crates/model/src/inline.rs (`strip_marks`): a mark the editor's `filterMarks` takes and the server does not (a start tag the text ends inside its quoted id) stays in a page's copy, and counts as a difference in a restore.
 - backend/crates/collab/src/revert.rs (`set_rich`): a text holding an embed is compared with its marks, as before: a comment made since in such a text loses its place on a restore. The editor writes no embed.
@@ -158,7 +156,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/ui/Calendar.svelte:107: no key moves the calendar by a year (offidia and the grid pattern use Shift+PageUp/PageDown); a far date is reached month by month or typed after `@`.
 - frontend/src/lib/editor/date-chip.ts:109: the minute ticker redraws every date of the open pages each minute, a tab in the background included; it stops only when no date is left.
 - frontend/src/lib/editor/date-words.ts (`parseDate`): a relative day word is read from two letters, so `@з` or `@t` alone lists no date (only the three of an empty query vanish); the brief said "from the start of the word".
-- frontend/src/lib/tasks/TasksPage.svelte (`LIMIT_MAX`): past the 500 a list answers, *Show more* goes and the rest cannot be reached from the page; it says "500 of N".
 - frontend/src/lib/tasks/tasks.ts (`rowText`): the day is found in the text by its stored form, so a day-only date typed as text right before a time (`2026-12-26` then ` 15:00` typed) cannot be told from a date with its time.
 - frontend/src/lib/search/SearchDialog.svelte:418: the rows of *In current page* say their dates in words too, untested.
 - frontend/src/lib/editor/BlockRefs.svelte:139: the sources of a block's links say their dates in words, untested.

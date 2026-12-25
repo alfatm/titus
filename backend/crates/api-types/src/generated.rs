@@ -40,12 +40,16 @@ pub struct AssetCreateInput {
     pub body: Vec<u8>,
 }
 
-/// A block a search found words in.
+/// A block or a comment a search found words in.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct BlockHit {
-    /// The block's id in the page's document: where to jump.
-    pub block_id: String,
-    /// The stretch of the block's text around the first word found — twenty-four characters before it, ninety from it, whitespace runs as one space, an ellipsis where the text is cut — in parts, each saying whether it is a word found.
+    /// The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_id: Option<String>,
+    /// For a comment, its thread: open it to show the comment; absent for a block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<uuid::Uuid>,
+    /// The stretch of the block's or the comment's text (a mention shown as `@` and the member's name) around the first word found — twenty-four characters before it, ninety from it, whitespace runs as one space, an ellipsis where the text is cut — in parts, each saying whether it is a word found.
     pub snippet: Vec<SnippetPart>,
 }
 
@@ -277,7 +281,7 @@ pub enum ErrorCode {
     /// Refused because a search names more than ten tags to wear, or more than ten not to wear.
     #[message("too many tags")]
     too_many_tags,
-    /// Refused because a search asked for fewer than one page or more than fifty, a read named more than a hundred blocks, or a list of tasks asked for fewer than one or more than five hundred.
+    /// Refused because a search asked for fewer than one page or more than fifty, a read named more than a hundred blocks, or a list of tasks asked for fewer than one or more than five thousand.
     #[message("limit out of range")]
     limit_out_of_range,
     /// Refused because the blocks, written as one edit, would pass the limit on one edit (1 MiB).
@@ -721,7 +725,7 @@ pub struct PageHit {
     pub page: Page,
     /// The page's title in parts, each saying whether it is a word found: the whole title, nothing cut. Empty for an untitled page.
     pub title_parts: Vec<SnippetPart>,
-    /// Up to three of its blocks that hold words of the query: those holding the most first, then in page order. Empty when only the title matched, or when titles alone were searched.
+    /// Up to three of its blocks and comments that hold words of the query: those holding the most first; among equals the blocks first, in page order, then the comments, in the order the page's comments list them. Empty when only the title matched, or when titles alone were searched.
     pub blocks: Vec<BlockHit>,
     /// The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. The moment the `edited` sort and window read.
     pub edited_at: String,
@@ -1056,7 +1060,7 @@ pub struct TasksListInput {
     /// Only those on this page and the pages under it; absent: every page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_id: Option<uuid::Uuid>,
-    /// How many to answer at most, 1 to 500.
+    /// How many to answer at most, 1 to 5000.
     pub limit: i32,
 }
 

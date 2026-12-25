@@ -681,7 +681,7 @@ const SET_FORWARDS: &str = "
 ///
 /// A thread's `created_at`, quote and state stay as they are. A page `$1` that is gone never gets here: `append_in`
 /// refuses the move before anything is written, and holds the page's row until the commit.
-const MOVE_BLOCK_THREADS: &str = "
+pub(crate) const MOVE_BLOCK_THREADS: &str = "
     WITH moved AS (
         SELECT t.id, f.to_block
         FROM comment_threads t

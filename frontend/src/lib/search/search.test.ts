@@ -121,6 +121,21 @@ describe('resultRows', () => {
 		expect(rows[1]?.icon).toBe('📄');
 		expect(resultRows(answer([hit(page('p3', null, 'x', null), [])], 1), [], 'Untitled')[0]?.icon).toBeNull();
 	});
+
+	it('takes a comment as the first hit with its thread, and a block without one', () => {
+		// Mutation caught: the hit's thread dropped (the row could not open the comment); a block's row given a thread;
+		// a comment of the page's own discussion, with no block, given an `undefined` block instead of null.
+		const talk: PageHit = {
+			...hit(notes, []),
+			blocks: [{ block_id: null, thread_id: 't1', snippet: [{ text: 'said', hit: true }] }]
+		};
+		const rows = resultRows(answer([talk, hit(bare, [], ['b1'])], 2), [], 'Untitled');
+		expect(rows[0]?.threadId).toBe('t1');
+		expect(rows[0]?.blockId).toBeNull();
+		expect(rows[0]?.snippet).toEqual([{ text: 'said', hit: true }]);
+		expect(rows[1]?.threadId).toBeNull();
+		expect(rows[1]?.blockId).toBe('b1');
+	});
 });
 
 describe("a row's tags", () => {

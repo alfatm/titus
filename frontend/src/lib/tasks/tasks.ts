@@ -51,3 +51,11 @@ export function rowText(task: Task, now: Date, locale: string): string {
 export function taskKey(task: { page_id: string; block_id: string }): string {
 	return `${task.page_id} ${task.block_id}`;
 }
+
+/** How many a list asks for, step by step: the first, then each *Show more*; the last is the most a list answers. */
+export const LIMIT_STEPS = [100, 500, 2000, 5000] as const;
+
+/** The limit *Show more* asks for after `limit`: the next step; null once the most a list answers is asked. */
+export function nextLimit(limit: number): number | null {
+	return LIMIT_STEPS.find((step) => step > limit) ?? null;
+}

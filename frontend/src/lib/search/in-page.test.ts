@@ -5,8 +5,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import type { CommentThread } from '#lib/api/generated';
 import type { BlockView } from '#lib/editor/model/schema';
-import { blockText, fold, inPageHits, inPageSnippet } from './in-page';
+import { blockText, fold, inPageCommentHits, inPageHits, inPageSnippet } from './in-page';
 
 /** A paragraph block carrying this html. */
 function para(id: string, html: string): BlockView {
@@ -101,5 +102,41 @@ describe('inPageSnippet', () => {
 			{ text: 'abc', hit: true },
 			{ text: ' def', hit: false }
 		]);
+	});
+});
+
+describe('inPageCommentHits', () => {
+	/** A thread of comments, each `[id, body]`, every mention naming Ann. */
+	function thread(id: string, bodies: Array<[string, string]>): CommentThread {
+		return {
+			id,
+			comments: bodies.map(([commentId, body]) => ({
+				id: commentId,
+				author: { id: 'm1', name: 'Ada' },
+				body,
+				mentions: [{ id: 'u1', name: 'Ann' }],
+				created_at: '2026-12-17T08:00:00.000Z'
+			}))
+		};
+	}
+
+	it('keeps each comment holding every word, read as it shows, in the order of the threads', () => {
+		// Mutation caught: a thread's comments joined (words found across two comments); the mention read as its id, so
+		// the name is not found and the id is; the threads' order lost; a blank query keeping everything.
+		const threads = [
+			thread('t1', [
+				['c1', 'ask @[u1] about the plan'],
+				['c2', 'plan only']
+			]),
+			thread('t2', [['c3', 'the plan, said Ann']])
+		];
+		const hits = inPageCommentHits(threads, 'plan ann');
+		expect(hits.map((one) => [one.threadId, one.commentId])).toEqual([
+			['t1', 'c1'],
+			['t2', 'c3']
+		]);
+		expect(hits[0]?.snippet.map((part) => part.text).join('')).toBe('ask @Ann about the plan');
+		expect(inPageCommentHits(threads, 'u1')).toEqual([]);
+		expect(inPageCommentHits(threads, '  ')).toEqual([]);
 	});
 });

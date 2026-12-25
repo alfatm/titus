@@ -3,9 +3,11 @@
  * browser, as offidia does it (`js/search.js:174-178` for the hits, `163-168` for the snippet) —
  * no server asked, the browser already holds the open document. The words and the text are the
  * server's (D-018), and the fold and the window keep offidia's, over code points: a position in
- * the folded text is the same position in the original.
+ * the folded text is the same position in the original. Its comments are searched too, as offidia's `commentsOf`
+ * does: those the page's view has loaded, each comment as its text shows, a mention by the member's name.
  */
-import type { SnippetPart } from '#lib/api/generated';
+import type { CommentThread, SnippetPart } from '#lib/api/generated';
+import { bodyParts } from '#lib/editor/comment-mentions';
 import { htmlToText } from '#lib/editor/model/sanitize';
 import { PLAIN_TYPES } from '#lib/editor/model/schema';
 import type { BlockView } from '#lib/editor/model/schema';
@@ -63,9 +65,14 @@ export interface InPageHit {
 	snippet: SnippetPart[];
 }
 
+/** The words of `query`, folded; none for a blank one. */
+function foldedWords(query: string): string[] {
+	return fold(query).split(/\s+/).filter((one) => one !== '');
+}
+
 /** The blocks of `blocks` (page order) holding every word of `query`. No word → []. */
 export function inPageHits(blocks: readonly BlockView[], query: string): InPageHit[] {
-	const words = fold(query).split(/\s+/).filter((one) => one !== '');
+	const words = foldedWords(query);
 	if (words.length === 0) return [];
 	const hits: InPageHit[] = [];
 	for (const block of blocks) {
@@ -73,6 +80,31 @@ export function inPageHits(blocks: readonly BlockView[], query: string): InPageH
 		const low = fold(text);
 		if (words.every((word) => low.includes(word))) {
 			hits.push({ blockId: block.id, snippet: inPageSnippet(text, words) });
+		}
+	}
+	return hits;
+}
+
+/** One comment of the open page that holds every word, with its snippet. */
+export interface InPageCommentHit {
+	commentId: string;
+	threadId: string;
+	snippet: SnippetPart[];
+}
+
+/** The comments of `threads` (the order the page's comments list them) holding every word of `query`, each read as it
+ * shows: a mention as `@` and the member's name. No word → []. */
+export function inPageCommentHits(threads: readonly CommentThread[], query: string): InPageCommentHit[] {
+	const words = foldedWords(query);
+	if (words.length === 0) return [];
+	const hits: InPageCommentHit[] = [];
+	for (const thread of threads) {
+		for (const comment of thread.comments) {
+			const text = bodyParts(comment.body, comment.mentions).map((part) => part.text).join('');
+			const low = fold(text);
+			if (words.every((word) => low.includes(word))) {
+				hits.push({ commentId: comment.id, threadId: thread.id, snippet: inPageSnippet(text, words) });
+			}
 		}
 	}
 	return hits;

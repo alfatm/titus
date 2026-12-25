@@ -18,7 +18,9 @@ import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import SearchDialogProbe from '#lib/test-support/SearchDialogProbe.svelte';
 import { blockJump } from '#lib/editor/block-jump.svelte';
 import { PageModel } from '#lib/editor/model/page';
+import { commentsOptions } from '#lib/collab/comments.svelte';
 import { openDocument } from '#lib/collab/open-document.svelte';
+import { threadJump } from '#lib/collab/thread-jump.svelte';
 import { closeSearch, openSearch, searchDialog } from '#lib/search/search-dialog.svelte';
 
 const gotoStub = vi.hoisted(() => vi.fn());
@@ -89,6 +91,8 @@ const searchBody = (init: unknown): Record<string, unknown> =>
 	JSON.parse(String((init as { body: string }).body)) as Record<string, unknown>;
 
 let app: ReturnType<typeof mount> | null = null;
+/** The query client the probe mounts under, made afresh every test. */
+let client = testQueryClient();
 
 const dialogEl = (): HTMLElement | null => document.querySelector<HTMLElement>('.search-dialog');
 const inputEl = (): HTMLInputElement => {
@@ -206,6 +210,7 @@ describe('the search dialog', () => {
 		recentState.fail = false;
 		tagState.tags = [];
 		blockJump.pending = null;
+		threadJump.pending = null;
 		openDocument.id = null;
 		openDocument.model = null;
 		for (const key of Object.keys(pageParams)) delete pageParams[key];
@@ -227,6 +232,17 @@ describe('the search dialog', () => {
 				if (query === 'boom') throw new TypeError('Failed to fetch');
 				if (query === 'long') return envelope({ errors: [{ code: 'query_too_long', message: 'too long' }] });
 				if (query === 'none') return envelope({ data: { pages: [], total: 0 } });
+				if (query === 'said')
+					return envelope({
+						data: {
+							pages: [
+								hit(NOTES, [['Meeting notes', false]], [
+									{ block_id: null, thread_id: 'th1', snippet: [{ text: 'said', hit: true }, { text: ' by @Ann', hit: false }] }
+								])
+							],
+							total: 1
+						}
+					});
 				if (query === 'many') return envelope({ data: { pages: MANY, total: 120 } });
 				if (query === 'dated')
 					return envelope({
@@ -270,7 +286,8 @@ describe('the search dialog', () => {
 			}
 			throw new Error(`unexpected request: ${path}`);
 		});
-		app = mount(SearchDialogProbe, { target: document.body, props: { client: testQueryClient() } });
+		client = testQueryClient();
+		app = mount(SearchDialogProbe, { target: document.body, props: { client } });
 	});
 
 	afterEach(async () => {
@@ -473,6 +490,61 @@ describe('the search dialog', () => {
 		await userEvent.click(rowEls()[0] as HTMLElement); // NOTES in the empty listing, no block
 		await expect.poll(() => gotoStub.mock.calls.flat()).toEqual([`/p/${NOTES.id}`]);
 		expect(blockJump.pending).toBeNull();
+	});
+
+	it('a hit in a comment wears the comments glyph and opens its thread on its page', async () => {
+		// Mutation caught: a comment's row drawn as a block's (no glyph); its press asking a block jump, or none, so the
+		// page opens with the thread closed; no navigation to the page.
+		await open();
+		await userEvent.type(inputEl(), 'said');
+		await expect.poll(() => rowEls().length).toBe(1);
+		const row = rowEls()[0] as HTMLElement;
+		expect(row.querySelector('.rs .rc')).not.toBeNull();
+		expect(row.querySelector('.rs')?.textContent).toContain('said by @Ann');
+		await userEvent.click(row);
+		await expect.poll(() => gotoStub.mock.calls.flat()).toEqual([`/p/${NOTES.id}`]);
+		expect(threadJump.pending).toMatchObject({ pageId: NOTES.id, threadId: 'th1' });
+		expect(blockJump.pending).toBeNull();
+	});
+
+	it('*In current page* lists the loaded comments after the blocks, and a comment opens its thread', async () => {
+		// Mutation caught: the page's comments left out of the in-page scope; a comment's mention matched or shown as
+		// its id; a comment row's press asking a block jump instead of its thread.
+		const model = openPageModel();
+		openDocument.id = 'open-page';
+		openDocument.model = model;
+		client.setQueryData(commentsOptions('open-page').queryKey, [
+			{
+				id: 'th9',
+				block_id: null,
+				comments: [
+					{
+						id: 'c9',
+						author: { id: 'm1', name: 'Ada Lovelace' },
+						body: 'hay for @[u1]',
+						mentions: [{ id: 'u1', name: 'Ann' }],
+						created_at: '2026-12-17T08:00:00.000Z'
+					}
+				]
+			}
+		]);
+		await open();
+		await chooseControl(barSelects()[0] as HTMLSelectElement, 'page');
+		await userEvent.type(inputEl(), 'hay ann');
+		await expect.poll(() => rowEls().length).toBe(1);
+		expect(rowEls()[0]?.querySelector('.ri svg')).not.toBeNull();
+		expect(rowEls()[0]?.querySelector('.rb')?.textContent).toContain('hay for @Ann');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => dialogEl() === null).toBe(true);
+		expect(gotoStub).not.toHaveBeenCalled();
+		expect(threadJump.pending).toMatchObject({ pageId: 'open-page', threadId: 'th9' });
+		expect(blockJump.pending).toBeNull();
+
+		await open();
+		await chooseControl(barSelects()[0] as HTMLSelectElement, 'page');
+		await userEvent.type(inputEl(), 'hay');
+		await expect.poll(() => rowEls().length).toBe(3);
+		expect(rowEls().map((one) => one.querySelector('.ri')?.textContent)).toEqual(['¶', '¶', '']);
 	});
 
 	it('the scope select narrows the search and wears on, and the field keeps the focus', async () => {
