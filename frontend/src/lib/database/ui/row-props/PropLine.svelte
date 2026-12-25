@@ -59,7 +59,15 @@
 				<CellValue {field} {row} {words} wrap />
 			</div>
 		{:else if edited}
-			<div class="v ed" class:editing role="button" tabindex="0" data-value={field.id}>
+			<div
+				class="v ed"
+				class:editing
+				role="button"
+				tabindex="0"
+				id={`${nameId}-v`}
+				aria-labelledby={`${nameId} ${nameId}-v`}
+				data-value={field.id}
+			>
 				<CellValue {field} {row} {words} wrap />
 				{#if empty}<span class="faint">{m.db_value_empty()}</span>{/if}
 			</div>
