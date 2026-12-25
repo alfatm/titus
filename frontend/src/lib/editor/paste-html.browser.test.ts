@@ -366,6 +366,12 @@ describe('a formula or a drawn picture in another app’s HTML', () => {
 		expect(flat(htmlToBlocks(alt))).toEqual([['p', 'a+b', 0]]);
 	});
 
+	it('a formula inside a sentence takes no neighbour of the paragraph with it', () => {
+		// Mutation caught: the hidden siblings of any parent dropped, not only of a wrapper that holds the formula alone.
+		const html = '<div><p>Area <math alttext="x^2"><mi>x</mi></math> here</p><p aria-hidden="true">drawn note</p></div>';
+		expect(flat(htmlToBlocks(html))).toEqual([['p', 'Area x^2 here', 0], ['p', 'drawn note', 0]]);
+	});
+
 	it('a picture gives its title or label, but not inside a link that has text of its own', () => {
 		// Mutation caught: the `<title>` or `aria-label` dropped (`Go  now`); a decorative icon beside a link's
 		// text read too (`Docs Open`); a picture's drawn `<text>` read as text (`Go chart 42 now`).

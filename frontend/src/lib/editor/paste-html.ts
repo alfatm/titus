@@ -186,13 +186,15 @@ function mathSource(m: Element): string {
 /**
  * Every `<math>` and `<svg>` of `doc` turned into text before the walk. A formula is its `mathSource`, once: KaTeX,
  * MathJax and Wikipedia draw it a second time beside a hidden MathML, and that drawn copy (an `aria-hidden` sibling of
- * the `<math>` or of its parent) goes. A picture keeps its `<title>` or `aria-label` as its text, unless it stands in a
- * link or a button that has text of its own; else it goes, as do both elements' subtrees.
+ * the `<math>`, or of the wrapper that holds nothing else) goes. A picture keeps its `<title>` or `aria-label` as its
+ * text, unless it stands in a link or a button that has text of its own; else it goes, as do both elements' subtrees.
  */
 function formulasAsText(doc: Document): void {
 	for (const m of Array.from(doc.querySelectorAll('math'))) {
-		for (const at of [m, m.parentElement]) {
-			for (const sib of Array.from(at?.parentElement?.children ?? [])) {
+		const wrapper = m.parentElement;
+		const alone = wrapper !== null && wrapper.textContent?.trim() === m.textContent?.trim();
+		for (const at of alone ? [m, wrapper] : [m]) {
+			for (const sib of Array.from(at.parentElement?.children ?? [])) {
 				if (sib !== at && sib.getAttribute('aria-hidden') === 'true') sib.remove();
 			}
 		}

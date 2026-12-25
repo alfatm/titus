@@ -320,18 +320,13 @@
 		endPress = cancel;
 	}
 
-<<<<<<< HEAD
-	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth, how
-	 * many levels the carried rows reach below it, the `Restore` taken at the press, the press's x, the ghost and the
-=======
 	/** The handle press in flight ends as a cancel, or null while none is: the editor destroyed mid-press or
 	 * mid-drag takes its window listeners, the ghost, the drop line and the drag's body class with it. */
 	let endPress: (() => void) | null = null;
 	$effect(() => () => endPress?.());
 
-	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth,
-	 * the `Restore` taken at the press, the press's x, the ghost and the
->>>>>>> main
+	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth, how
+	 * many levels the carried rows reach below it, the `Restore` taken at the press, the press's x, the ghost and the
 	 * line, the last drop target, the rendered rows wearing `data-dragging`, and `next` — the first rendered row
 	 * after the dragged ones — for the in-place check. */
 	interface DragState {

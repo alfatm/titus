@@ -1307,3 +1307,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/shell/page-tree-drag.browser.test.ts › *Move down* works its place out from the tree as it stands when picked, not when the menu opened: send the `down` place computed in `pageMenu`.
 - frontend/src/lib/session/SessionGate.svelte.test.ts › two pages asking at once share one question and one decision: let `ask` call `askOnce` each time; clear `asking` before the answer lands.
 - frontend/src/lib/editor/mention.browser.test.ts › a chip whose icon is not drawn yet holds an empty box of the mark’s size, and keeps its width: never set `drawing`; drop the rule's `width`; keep `drawing` after the icon is painted.
+- frontend/src/lib/editor/paste-html.browser.test.ts › a formula inside a sentence takes no neighbour of the paragraph with it: drop the hidden siblings of any parent, not only of a wrapper holding the formula alone.
