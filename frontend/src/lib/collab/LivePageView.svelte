@@ -16,7 +16,8 @@
 	(D-034), and a block others link to shows how many, in its right margin; before that, a block with open comments
 	shows how many, and they open there to be read and answered, or only read while the page is in the trash (D-035).
 	The open threads of the page as a whole stand under the title, after the backlinks list; *Add comment* above the
-	title opens the field for a new one.
+	title opens the field for a new one. The ⋯'s *Comments* row, with how many threads are open, opens every thread of the
+	page in one panel, where each leads to its place, and those whose text was deleted can still be answered.
 	The page's history opens from here — the topbar ⋯'s *Version history* row and Ctrl+Alt+H — and so does its export:
 	the ⋯'s *Copy as Markdown*, *Download as Markdown*, *Download as HTML* and *Print or save as PDF…*
 	rows, while this view stands.
@@ -37,10 +38,10 @@
 	import { blockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import { pageToHtml } from '#lib/editor/model/html';
 	import { markdownFileName, pageToMarkdown } from '#lib/editor/model/markdown';
-	import type { PageComments } from '#lib/editor/comments';
+	import type { PageComments, PlacedThread, ThreadView } from '#lib/editor/comments';
 	import { PageUndo } from '#lib/editor/model/undo';
 	import PageEditor from '#lib/editor/PageEditor.svelte';
-	import { revealBlock } from '#lib/editor/reveal';
+	import { FLASH_KEYFRAMES, FLASH_MS, revealBlock } from '#lib/editor/reveal';
 	import PageHistory from '#lib/history/PageHistory.svelte';
 	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
 	import { useMember } from '#lib/session/session.svelte';
@@ -53,7 +54,8 @@
 	import BacklinksList from './BacklinksList.svelte';
 	import BacklinksTool from './BacklinksTool.svelte';
 	import { backlinksOptions, refsByBlock, watchTreeForBacklinks } from './backlinks.svelte';
-	import { commentOps, commentsOptions, pageThreads, threadsByBlock } from './comments.svelte';
+	import { commentOps, commentsOptions, pageThreads, threadsByBlock, viewOf } from './comments.svelte';
+	import CommentsPanel from './CommentsPanel.svelte';
 	import PageDiscussion from './PageDiscussion.svelte';
 	import { movedTo } from './block-forward';
 	import { openDocument } from './open-document.svelte';
@@ -216,6 +218,57 @@
 	let composing = $state(false);
 	let discussion = $state<PageDiscussion | undefined>();
 
+	// Every thread of the page in one panel, from the ⋯'s *Comments*: where each stands is read from the page shown,
+	// the live one or the trash's version, which takes no writes.
+	const allThreads = $derived((comments.data ?? []).map(viewOf));
+	let panelOpen = $state(false);
+	const shownModel = $derived(
+		live.ready ? live.model : trashedView?.kind === 'version' && trashedUndo !== null ? trashedView.model : null
+	);
+	const shownUndo = $derived(live.ready ? live.undo : trashedUndo);
+	// The titles a page block reads, asked again each time the tree answers; none before its first answer.
+	const panelPages = $derived(tree.data === undefined ? undefined : ops.pages());
+
+	/** The ⋯'s *Comments*, with how many threads are open; disabled until the threads were answered. */
+	function commentsEntries(): MenuEntry[] {
+		const answer = comments.data;
+		const open = answer === undefined ? 0 : answer.filter((thread) => (thread.resolved_at ?? null) === null).length;
+		return [
+			{
+				label: m.comments_title(),
+				icon: MessageSquare,
+				hint: open > 0 ? m.comments_tab_open({ count: open }) : undefined,
+				disabled: answer === undefined,
+				action: () => {
+					panelOpen = true;
+				}
+			}
+		];
+	}
+
+	// The offer stands while this view lives, at rank 5: before the export rows, as offidia's *View comments*.
+	const releaseCommentsMenu = offerPageMenu(commentsEntries, 5);
+
+	/** A thread's place, from the panel: a block revealed and flashed; the page's open discussion scrolled to and
+	 * flashed; the title, for a resolved thread of the page, which the discussion does not show. */
+	function goToThread(at: PlacedThread['at'], thread: ThreadView): void {
+		const model = shownModel;
+		const undo = shownUndo;
+		if (at.kind === 'block') {
+			if (model !== null && undo !== null) revealBlock(document, model, undo, at.blockId);
+			return;
+		}
+		if (at.kind !== 'page') return;
+		const box = thread.resolved === null ? document.querySelector<HTMLElement>('.page-discussion') : null;
+		if (box === null) {
+			document.querySelector<HTMLElement>('[data-edit="title"]')?.scrollIntoView({ block: 'center' });
+			return;
+		}
+		box.scrollIntoView({ block: 'center' });
+		const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		if (!reduced) box.animate(FLASH_KEYFRAMES, { duration: FLASH_MS, easing: 'ease-out' });
+	}
+
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes
 	// a `signed-out` or a `gone` stop — a sign-in resumes a gone page too, harmless: unless the page was
@@ -365,6 +418,7 @@
 		releaseUnsaved();
 		releaseSignedIn();
 		releaseMdMenu();
+		releaseCommentsMenu();
 		// Let the id go only if it is still this view's own: a new id mounts its view before the old one is
 		// destroyed, and that view's claim must stand. The document goes with it, by the same rule.
 		if (openTitle.id === id) openTitle.id = null;
@@ -478,6 +532,18 @@
 		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly headEnd={trashedHeadEnd} comments={trashedComments} />
 	</div>
 {/if}
+
+<CommentsPanel
+	open={panelOpen}
+	model={shownModel}
+	threads={allThreads}
+	{me}
+	ops={live.ready ? liveComments.ops : null}
+	{drafts}
+	pages={panelPages}
+	onclose={() => (panelOpen = false)}
+	ongo={goToThread}
+/>
 
 <PageHistory {id} {live} />
 

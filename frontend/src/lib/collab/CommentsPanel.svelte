@@ -1,0 +1,355 @@
+<!--
+	@component
+	Every comment of the page in one panel (D-035), offidia's *View comments* (comments.js:340-403): a popover under the
+	topbar's ⋯, with the open threads and the resolved ones in two tabs, each counted. Each thread stands where it is now,
+	in the page's order: the page's own first, then by block, and those whose block or text was deleted last, under *The
+	text was deleted*, where they can still be read and answered. Above each thread a button says where it stands and
+	leads there; a thread whose place is gone shows its quote instead. A thread shows as it does everywhere
+	(`CommentThread.svelte`), without its own quote; a resolve or a reopen moves it to the other tab and leaves the panel
+	open. Without writes (a page in the trash) the threads are read only.
+
+	The places follow the page while the panel stands open. The popover has no trigger, its open state the host's alone
+	(as `CommentPopover`): the ⋯ menu that opened it is closing, so it takes the focus itself, on its current tab, and
+	gives none back. Escape answers here, before the editor hears it: it cancels an edit under way, else closes.
+-->
+<script lang="ts">
+	import { tick } from 'svelte';
+	import { FileText, Highlighter, MessageSquare } from '@lucide/svelte';
+	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
+
+	import * as m from '#lib/paraglide/messages.js';
+	import { blockLabel } from '#lib/editor/block-mention';
+	import CommentThread from '#lib/editor/CommentThread.svelte';
+	import { placeThreads } from '#lib/editor/comments';
+	import type { CommentOps, PlacedThread, ThreadView } from '#lib/editor/comments';
+	import type { PageModel } from '#lib/editor/model/page';
+	import type { BlockView } from '#lib/editor/model/schema';
+	import type { MentionPage } from '#lib/editor/page-ops';
+	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
+
+	let {
+		open,
+		model,
+		threads,
+		me,
+		ops,
+		drafts,
+		pages,
+		onclose,
+		ongo
+	}: {
+		open: boolean;
+		/** The page shown: where the threads stand is read from it. */
+		model: PageModel | null;
+		/** Every thread of the page, in the answer's order, resolved ones included. */
+		threads: ThreadView[];
+		me: string | null;
+		ops: CommentOps | null;
+		/** What was typed and not sent, by field; the page's. */
+		drafts: Map<string, string>;
+		/** The tree's pages, for the title a page block reads. */
+		pages: MentionPage[] | undefined;
+		onclose: () => void;
+		/** A thread's place asked for; the panel has closed first. */
+		ongo: (at: PlacedThread['at'], thread: ThreadView) => void;
+	} = $props();
+
+	type Tab = 'open' | 'resolved';
+
+	/** The tab shown; *Open* at every opening. */
+	let tab = $state<Tab>('open');
+	/** The comment being edited, one at a time; null: none. */
+	let editing = $state<string | null>(null);
+	/** When the stamps are read against: the moment the panel opened. */
+	let now = $state(new Date());
+	/** The page's blocks, read at the opening and again at each change while the panel is open. */
+	let blocks = $state.raw<BlockView[]>([]);
+	/** The tabs' buttons: the current one takes the focus as the panel opens. */
+	const tabButtons: Partial<Record<Tab, HTMLButtonElement>> = {};
+	/** The threads on screen, by id. */
+	const boxes: Record<string, CommentThread | undefined> = {};
+
+	// Each opening shows *Open*, the stamps against that moment, and no edit under way (its draft is kept).
+	let wasOpen = false;
+	$effect.pre(() => {
+		const opened = open;
+		if (opened === wasOpen) return;
+		wasOpen = opened;
+		if (!opened) return;
+		tab = 'open';
+		editing = null;
+		now = new Date();
+	});
+
+	// The places follow the page while the panel stands open; the watch is taken back on close.
+	$effect(() => {
+		const page = model;
+		if (!open || page === null) return;
+		blocks = page.blocks();
+		return page.observe(() => {
+			blocks = page.blocks();
+		});
+	});
+
+	const placed = $derived(placeThreads(blocks, threads));
+	const byBlock = $derived(new Map(blocks.map((block) => [block.id, block])));
+	const openPlaced = $derived(placed.filter((one) => one.thread.resolved === null));
+	const resolvedPlaced = $derived(placed.filter((one) => one.thread.resolved !== null));
+	const listed = $derived(tab === 'open' ? openPlaced : resolvedPlaced);
+	const standing = $derived(listed.filter((one) => one.at.kind !== 'gone'));
+	const gone = $derived(listed.filter((one) => one.at.kind === 'gone'));
+
+	const commentKey = shortcutLabel('Ctrl+Shift+M', isApplePlatform());
+
+	/** The anchor: the ⋯ button, looked up at each call. */
+	const anchor = {
+		getBoundingClientRect: (): DOMRectReadOnly =>
+			document.querySelector('[data-page-more]')?.getBoundingClientRect() ?? new DOMRect()
+	};
+
+	function show(next: Tab): void {
+		if (next === tab) return;
+		tab = next;
+		editing = null;
+	}
+
+	/** *Go to*: the panel closes, then the host shows the place. */
+	function go(entry: PlacedThread): void {
+		onclose();
+		ongo(entry.at, entry.thread);
+	}
+
+	/** Escape, before the page and the block hear it: an edit under way is cancelled, else the panel closes. A
+	 * composition's Escape is the IME's. */
+	function onEscape(event: KeyboardEvent): void {
+		if (!open || event.key !== 'Escape') return;
+		if (event.isComposing || event.keyCode === 229) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const id = editing;
+		if (id === null) {
+			onclose();
+			return;
+		}
+		const thread = threads.find((one) => one.comments.some((comment) => comment.id === id));
+		const box = thread === undefined ? undefined : boxes[thread.id];
+		if (box !== undefined) {
+			box.cancelEdit();
+			return;
+		}
+		drafts.delete(`edit:${id}`);
+		editing = null;
+		void tick().then(() => tabButtons[tab]?.focus());
+	}
+</script>
+
+<svelte:window onkeydowncapture={onEscape} />
+
+{#snippet where(entry: PlacedThread)}
+	{@const at = entry.at}
+	{@const quote = entry.thread.quote}
+	{#if at.kind === 'gone'}
+		{#if quote !== null}<p class="cm-quote">{quote}</p>{/if}
+	{:else}
+		<button type="button" class="cm-where" title={m.comments_go_to()} onclick={() => go(entry)}>
+			{#if at.kind === 'page'}
+				<FileText size={14} /><span>{m.comments_where_page()}</span>
+			{:else if quote === null}
+				{@const view = byBlock.get(at.blockId)}
+				<MessageSquare size={14} /><span>{view === undefined ? '' : blockLabel(view, pages)}</span>
+			{:else}
+				<Highlighter size={14} /><span>“{quote}”</span>
+			{/if}
+		</button>
+	{/if}
+{/snippet}
+
+{#snippet entryOf(entry: PlacedThread)}
+	<div class="cm-entry">
+		{@render where(entry)}
+		<CommentThread
+			bind:this={boxes[entry.thread.id]}
+			bind:editing
+			thread={entry.thread}
+			{me}
+			{ops}
+			{drafts}
+			{now}
+			live={open}
+		/>
+	</div>
+{/snippet}
+
+<!-- The open state is the host's alone: a getter binding, so the kit's own close never leaves the prop overridden
+     here and the next opening opens it again. -->
+<Popover bind:open={() => open, () => {}} onOpenChange={(next) => !next && onclose()}>
+	{#if open}
+		<PopoverContent
+			class="comments-panel"
+			{anchor}
+			side="bottom"
+			align="end"
+			sideOffset={4}
+			finalFocus="none"
+			initialFocus={() => tabButtons[tab] ?? null}
+			aria-label={m.comments_title()}
+		>
+			<div class="cm-tabs">
+				<button
+					bind:this={tabButtons.open}
+					type="button"
+					class="cm-tab"
+					aria-pressed={tab === 'open'}
+					onclick={() => show('open')}
+				>
+					{m.comments_tab_open({ count: openPlaced.length })}
+				</button>
+				<button
+					bind:this={tabButtons.resolved}
+					type="button"
+					class="cm-tab"
+					aria-pressed={tab === 'resolved'}
+					onclick={() => show('resolved')}
+				>
+					{m.comments_tab_resolved({ count: resolvedPlaced.length })}
+				</button>
+			</div>
+			{#each standing as entry (entry.thread.id)}
+				{@render entryOf(entry)}
+			{/each}
+			{#if gone.length > 0}
+				<p class="cm-gone">{m.comments_gone()}</p>
+				{#each gone as entry (entry.thread.id)}
+					{@render entryOf(entry)}
+				{/each}
+			{/if}
+			{#if listed.length === 0}
+				<p class="cm-empty">
+					{tab === 'open' ? m.comments_none_open({ key: commentKey }) : m.comments_none_resolved()}
+				</p>
+			{/if}
+		</PopoverContent>
+	{/if}
+</Popover>
+
+<style>
+	/* offidia's comments.css: `.comments-pop`'s box, wider and taller. It scrolls as a whole, so no row of it may
+	   shrink. The content is the kit's element, reached globally under its own class. */
+	:global(.comments-panel[data-slot='popover-content']) {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		width: 390px;
+		max-width: calc(100vw - 16px);
+		max-height: min(560px, 75vh);
+		overflow-y: auto;
+		box-sizing: border-box;
+		padding: 10px;
+		background: var(--bg);
+		color: var(--fg);
+		box-shadow: var(--shadow);
+		border-radius: 8px;
+		font-family: var(--font);
+		font-size: 14px;
+	}
+
+	:global(.comments-panel[data-slot='popover-content'] > *) {
+		flex: none;
+	}
+
+	/* offidia's `.cm-tabs`, `.cm-tab`, `.cm-entry`, `.cm-where`, `.cm-empty`. */
+	.cm-tabs {
+		display: flex;
+		gap: 4px;
+		padding-bottom: 6px;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.cm-tab {
+		padding: 4px 10px;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		color: var(--muted);
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+	}
+
+	.cm-tab:hover {
+		background: var(--hover);
+	}
+
+	.cm-tab[aria-pressed='true'] {
+		background: var(--hover);
+		color: var(--fg);
+		font-weight: 600;
+	}
+
+	.cm-entry {
+		padding: 0 2px 10px;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.cm-entry:last-child {
+		border-bottom: 0;
+	}
+
+	.cm-where {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
+		margin: 0 0 4px -6px;
+		padding: 3px 6px;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--muted);
+		font: inherit;
+		font-size: 12px;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.cm-where span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.cm-where :global(svg) {
+		flex: none;
+	}
+
+	.cm-where:hover {
+		background: var(--hover);
+		color: var(--fg);
+	}
+
+	/* The quote of a thread whose text was deleted, as the thread's own quote reads. */
+	.cm-quote {
+		margin: 0 0 8px;
+		padding-left: 8px;
+		border-left: 3px solid rgba(255, 196, 0, 0.85);
+		color: var(--muted);
+		font-size: 13px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.cm-gone {
+		margin: 4px 0 0;
+		color: var(--faint);
+		font-size: 12px;
+		font-weight: 600;
+	}
+
+	.cm-empty {
+		margin: 0;
+		padding: 14px 6px;
+		color: var(--faint);
+		line-height: 1.5;
+	}
+</style>
