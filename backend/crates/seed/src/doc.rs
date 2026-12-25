@@ -21,9 +21,9 @@ const HREF: &str = "href=\"";
 /// The block types Titus's editor knows — `BLOCK_TYPES` of
 /// `frontend/src/lib/editor/model/schema.ts`. A block of any other type offidia's demo carries waits for
 /// the wave that ports it.
-const BLOCK_TYPES: [&str; 16] = [
+const BLOCK_TYPES: [&str; 17] = [
     "p", "h1", "h2", "h3", "bullet", "number", "todo", "toggle", "quote", "callout", "code", "divider", "image",
-    "file", "page", "table",
+    "file", "page", "table", "toc",
 ];
 
 /// What a field must be for the document to keep it, as the editor's `createBlock` writes it.

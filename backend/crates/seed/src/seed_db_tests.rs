@@ -102,8 +102,9 @@ async fn a_full_run_fills_an_empty_database_with_offidias_demo() -> erris::Resul
     be::eq!(outcome.subpages, 0, "every sub-page block named a page that was written")?;
     be::eq!(outcome.icons, 1, "one page is marked with an `asset:` picture")?;
     let skipped: usize = outcome.blocks.values().sum();
-    be::eq!(skipped, 29, "blocks of types Titus has none for")?;
+    be::eq!(skipped, 27, "blocks of types Titus has none for")?;
     be::eq!(outcome.blocks.get("table"), None, "tables are written now")?;
+    be::eq!(outcome.blocks.get("toc"), None, "tables of contents are written now")?;
     be::eq!(outcome.blocks.get("synced"), Some(&3), "offidia's synced blocks among them")?;
     be::eq!(outcome.blocks.get("p"), None, "a type Titus has loses no block")?;
 

@@ -96,6 +96,23 @@ describe('the page as HTML', () => {
 		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe('<p><a href="#p/sub-1">Untitled</a></p>');
 	});
 
+	it('writes a table of contents as one `<p>` per heading, four `&nbsp;` in per level, the text escaped', () => {
+		// Catches: the indent read from the depth instead of the level, or missing; the heading's text written raw
+		// (`<b>` typed as text would become markup); an empty `<p>` for a toc with no heading.
+		const blocks: BlockView[] = [
+			{ id: 'a', type: 'h2', pos: 'a', indent: 0, html: 'Two &lt;b&gt;' },
+			{ id: 'b', type: 'h3', pos: 'b', indent: 0, html: 'Three' },
+			{ id: 'c', type: 'toc', pos: 'c', indent: 0 }
+		];
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe(
+			'<h2>Two &lt;b&gt;</h2><h3>Three</h3>' +
+				'<p>&nbsp;&nbsp;&nbsp;&nbsp;Two &lt;b&gt;</p>' +
+				'<p>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Three</p>'
+		);
+		const lone: BlockView[] = [{ id: 'c', type: 'toc', pos: 'a', indent: 0 }];
+		expect(blocksToHtml(lone, 'Untitled', () => null)).toBe('');
+	});
+
 	it('keeps a block chip as its stored anchor', () => {
 		// Catches: an export path dropping the chip, or one of its two attributes.
 		const P = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';

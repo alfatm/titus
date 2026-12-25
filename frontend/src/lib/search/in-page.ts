@@ -16,7 +16,7 @@ const AFTER = 90;
 
 /** A block's searchable text (D-018's "What text"). */
 export function blockText(view: BlockView): string {
-	if (view.type === 'divider' || view.type === 'image' || view.type === 'page') return '';
+	if (view.type === 'divider' || view.type === 'image' || view.type === 'page' || view.type === 'toc') return '';
 	if (view.type === 'file') return view.name ?? '';
 	// A code block's text is its html's plain text, the one the model carries under `text`.
 	if (view.type === 'code') return view.text ?? '';

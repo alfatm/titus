@@ -1075,3 +1075,23 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/export/export-dialog.browser.test.ts › a failed read names the page: swallow the error and close; download nothing as if done; *Try again* not reading again.
 - frontend/src/lib/export/export-dialog.browser.test.ts › the format is remembered: skip `saveChoices`; open with `md` whatever is stored.
 - frontend/src/lib/shell/language-and-row-menu.browser.test.ts › a right-click on a Favorites row opens that page’s menu: drop *Export…* or put it after *Move to trash*.
+- frontend/src/lib/editor/toc.svelte.test.ts › the headings with text, in page order: skip toggle headings or headings under a closed toggle; list an empty heading; take the depth from the level alone; keep a `<br>` as a line break in the text.
+- frontend/src/lib/editor/toc.svelte.test.ts › what can change the list: answer true for every change; drop the `listed` check (a heading turned into a paragraph or removed missed); drop the "is a heading now" check (a paragraph turned into a heading missed).
+- frontend/src/lib/editor/toc.browser.test.ts › /toc places the block and the caret goes on: drop `toc` from `CARETLESS` (the caret left in the toc); convert a written paragraph instead of inserting after it; split the cut and the convert into two undo steps.
+- frontend/src/lib/editor/toc.browser.test.ts › the list follows the page, a peer’s change included: compute the entries once at mount; drop the `model.observe` subscription; skip changes with a non-local origin; drop the empty state.
+- frontend/src/lib/editor/toc.browser.test.ts › a click shows the heading and puts the caret there: pass `document` as the root; drop `nav.focus(id, 0)`; open the folds outside `structural` or not at all.
+- frontend/src/lib/editor/toc.browser.test.ts › a read-only page opens nothing: call `revealBlock` when `readonly`; move the focus to the heading when `readonly`.
+- frontend/src/lib/editor/toc.browser.test.ts › Backspace after a toc selects it; Delete before one selects it: drop `toc` from `SELECTED_FIRST`; drop the empty childless row's removal.
+- frontend/src/lib/editor/reveal.browser.test.ts › showRow opens nothing: open the folds above the block in `showRow`; record an undo step in it; answer true for a row not drawn.
+- frontend/src/lib/editor/slash.svelte.test.ts › an empty query shows Basic blocks … the table of contents …: drop `TOC_ITEM` from Advanced blocks; place it before the table.
+- frontend/src/lib/editor/slash.svelte.test.ts › a query matches the labels, the keywords and the kinds: drop `headings` / `заголовки` from the toc's keywords.
+- frontend/src/lib/editor/slash.svelte.test.ts › slashEntries under a query: drop the kind `toc` from the row's words.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › exports a page holding every block type, exactly: drop the toc case (written as a `p`); nest the list by indent instead of depth.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › a table of contents lists the headings of the blocks exported, and none leaves no line: read the whole page instead of the exported blocks; write an empty line for no entry; drop `mdEsc`.
+- frontend/src/lib/editor/model/html.svelte.test.ts › writes a table of contents as one `<p>` per heading: indent by depth instead of level; drop `escHtml`; write an empty `<p>` for no entry.
+- frontend/src/lib/search/in-page.test.ts › a table of contents is not searched: drop `toc` from `blockText`'s empty types.
+- backend/crates/svc/src/pages_tests.rs › a_table_of_contents_converts_with_its_type_alone: drop `"toc"` from `BLOCK_TYPES`; match types by prefix.
+- backend/crates/search/src/text_tests.rs › blocks_hold_what_a_reader_sees: put `"toc"` in `TEXT_TYPES`; drop it from `KNOWN_TYPES` (indexed as a paragraph).
+- backend/crates/collab/src/mark_tests.rs › a_cell_is_marked_and_what_is_gone_is_told_apart: drop `"toc"` from `NO_COMMENT`.
+- backend/crates/seed/src/doc_tests.rs › a_table_of_contents_is_written_with_its_type_alone: drop `"toc"` from the seed's `BLOCK_TYPES`; copy a field the toc does not carry.
+- backend/crates/seed/src/seed_db_tests.rs › a_full_run_fills_an_empty_database_with_offidias_demo: drop `"toc"` from the seed's `BLOCK_TYPES` (29 skipped).

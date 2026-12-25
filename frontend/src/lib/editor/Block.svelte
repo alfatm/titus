@@ -61,6 +61,8 @@
 	A `table` block is `TableBlock.svelte` (D-031), its cells this component's `.txt` snippet `cellText`. Each
 	cell has its own typing path over the cell's text (`table-cell.ts`).
 
+	A `toc` block is `TocBlock.svelte`: the page's headings as links, following every change to them.
+
 	A known limit: a peer's change to this block while an IME composition is open rewrites the DOM under
 	the composition. Nothing is lost (the composed-so-far text is already stored), but the IME may then
 	insert its word a second time; a real-IME browser test, and patching text nodes in place while composing,
@@ -100,6 +102,7 @@
 	import CommentBadge from './CommentBadge.svelte';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
+	import TocBlock from './TocBlock.svelte';
 	import { cellKey, tableCell } from './table-cell';
 	import type { CellHost } from './table-cell';
 	import { LOCAL } from './model/page';
@@ -734,6 +737,8 @@
 		<div class="body"><TableBlock {model} {undo} {id} table={view.table} {readonly} diff={tableDiff} cell={cellText} /></div>
 	{:else if view.type === 'page'}
 		<div class="body"><PageLinkBlock pageId={view.page} {pages} /></div>
+	{:else if view.type === 'toc'}
+		<div class="body"><TocBlock {model} {undo} {readonly} /></div>
 	{:else}
 		{@render text()}
 	{/if}
@@ -1256,7 +1261,8 @@
 	.blk[data-type='image'] .body,
 	.blk[data-type='file'] .body,
 	.blk[data-type='page'] .body,
-	.blk[data-type='table'] .body {
+	.blk[data-type='table'] .body,
+	.blk[data-type='toc'] .body {
 		flex: 1;
 		min-width: 0;
 	}

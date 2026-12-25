@@ -8,6 +8,7 @@
 
 import type { ExportLinks } from './export-links';
 import { relinkHtml } from './export-links';
+import { tocEntries } from '../toc';
 import type { BlockView, TableView } from './schema';
 
 /** What the page's links read: a sub-page block's title by page id, null when unknown. */
@@ -107,6 +108,14 @@ export function tableMarkdown(table: TableView, links?: ExportLinks): string | n
 	return [head, line(table.cols.map(() => '---')), ...body].join('\n');
 }
 
+/** A table of contents as offidia's `md` writes it: the headings of `blocks` (the blocks exported, so a copy of a
+ * selection lists that selection's headings) as a nested list; null when there is none. */
+function tocMarkdown(blocks: readonly BlockView[]): string | null {
+	const entries = tocEntries(blocks);
+	if (entries.length === 0) return null;
+	return entries.map((one) => '  '.repeat(one.depth) + '- ' + mdLineEsc(mdEsc(one.text), true)).join('\n');
+}
+
 /** The block lines of offidia's `blocksToMarkdown`, for Titus's types. Exported for the clipboard
  * (`block-clipboard.ts`), which writes a selection's blocks as Markdown beside its own JSON, and passes no `links`. */
 export function blocksToMarkdown(
@@ -172,6 +181,9 @@ export function blocksToMarkdown(
 			}
 			case 'table':
 				line = b.table === undefined ? null : tableMarkdown(b.table, links);
+				break;
+			case 'toc':
+				line = tocMarkdown(blocks);
 				break;
 			default:
 				line = pad + mdLineEsc(t); // `p`

@@ -38,7 +38,7 @@ import {
 } from './caret';
 import { lastCodeLang } from './code-lang';
 import type { PageModel } from './model/page';
-import { CAPTIONED, MAX_INDENT, TEXT_TYPES } from './model/schema';
+import { CAPTIONED, MAX_INDENT, SELECTED_FIRST, TEXT_TYPES } from './model/schema';
 import type { BlockType, BlockView, NewBlock } from './model/schema';
 import type { EditorNav } from './nav';
 import type { PageUndo, Restore } from './model/undo';
@@ -592,9 +592,10 @@ function onBackspace(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	}
 	const pv = model.block(prev);
 	if (pv === undefined) return true;
-	if (pv.type === 'table') {
-		// offidia edit-keys.js:209-213 — a table above is selected, not deleted: a second Backspace deletes it. An
-		// empty row with no children goes first, in its own step.
+	if (SELECTED_FIRST.has(pv.type)) {
+		// offidia edit-keys.js:209-213 — one of offidia's registered kinds above (a table, a table of contents) is
+		// selected, not deleted: a second Backspace deletes it. An empty row with no children goes first, in its
+		// own step.
 		if (empty && model.subtreeEnd(id) === model.index(id) + 1) {
 			ctx.undo.structural({ caret: { id, offset: 0 } }, () => model.remove([id]));
 		}
@@ -636,8 +637,9 @@ function onDelete(ctx: KeyCtx, event: KeyboardEvent, v: BlockView): boolean {
 	if (nv === undefined) return false;
 	if (nv.type === 'code') return false; // offidia :235 — code is not pulled into a text row by Delete
 	event.preventDefault();
-	if (nv.type === 'table') {
-		// offidia :235 — a table below is selected, not deleted; the text stays.
+	if (SELECTED_FIRST.has(nv.type)) {
+		// offidia :234-235 — one of offidia's registered kinds below (a table, a table of contents) is selected,
+		// not deleted; the text stays.
 		ctx.nav.selection?.select([next]);
 		return true;
 	}

@@ -354,7 +354,7 @@ export interface PageBacklinksInput {
 
 /** One block as the editor stores it. */
 export interface PageBlockInput {
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, image, file or page. */
   type: string
   /** The depth, 0 to 8. */
   indent: number
