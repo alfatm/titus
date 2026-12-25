@@ -279,6 +279,7 @@ afterEach(() => {
 		view.container.remove();
 	}
 	while (extras.length > 0) extras.pop()?.remove();
+	localStorage.clear(); // a draft typed and not sent is kept in this browser, and would show in the next test
 	vi.restoreAllMocks();
 });
 
@@ -321,6 +322,27 @@ describe("the page's comments panel", () => {
 
 		tab(m.comments_tab_resolved({ count: 1 }))?.click();
 		await expect.poll(() => panelIds()).toEqual(['t-a']);
+	});
+
+	it('threads that cannot be read are said, with Retry', async () => {
+		// Mutations caught: the row left disabled when the read failed (the member never learns why there is nothing);
+		// the panel's empty tabs shown for a failed read (*No open comments*, which is not so); *Retry* asking nothing.
+		const v = mountView({ roomTitle: 'Plan' });
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		await joined(v); // nothing seeded: the read reaches no server and fails
+		await openPanel();
+		await expect.poll(() => panel()?.querySelector('[role="alert"]')?.textContent).toBe(m.comments_load_failed());
+		expect(tabTexts()).toEqual([]);
+		const retry = (): HTMLButtonElement | null => panel()?.querySelector<HTMLButtonElement>('button.cm-retry') ?? null;
+		await expect.poll(() => document.activeElement).toBe(retry());
+		const failures = (): number => v.client.getQueryState(commentsOptions('abc-123').queryKey)?.errorUpdateCount ?? 0;
+		const before = failures();
+		retry()?.click();
+		await expect.poll(failures).toBeGreaterThan(before); // asked again, and failed again
+
+		seedThreads(v, [wire('t-page', null, 'about the page')]);
+		await expect.poll(() => panelIds()).toEqual(['t-page']);
+		expect(panel()?.querySelector('[role="alert"]')).toBeNull();
 	});
 
 	it('a thread leads to its place', async () => {

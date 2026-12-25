@@ -80,6 +80,7 @@
 	import * as m from '#lib/paraglide/messages.js';
 	import EmojiPicker from '#lib/ui/EmojiPicker.svelte';
 	import { dropZwsp } from './assist';
+	import { members, restoreAt } from './block-actions';
 	import { insertBlocks, readBlocks, rebaseIndents } from './block-clipboard';
 	import { caretInside } from './caret';
 	import { openLangMenu } from './code-lang';
@@ -519,8 +520,27 @@
 		if (checked) popIn(box, 0.6);
 	}
 
+	/** The row of this toggle's subtree, the toggle itself aside, that holds the caret; undefined when none does. */
+	function caretChild(): string | undefined {
+		const at = document.getSelection()?.anchorNode ?? null;
+		const el = at instanceof Element ? at : (at?.parentElement ?? null);
+		const row = el?.closest<HTMLElement>('.blk[data-id]')?.dataset.id;
+		if (row === undefined || row === id) return undefined;
+		return members(model, [id]).includes(row) ? row : undefined;
+	}
+
+	/** The marker opens or closes the toggle as one step. A close that hides the caret's row sends the caret to
+	 * the end of the toggle's own text; a caret that stays in sight is left where it is (offidia's
+	 * `toggleOpen`, view-page.js:277-283, moves it either way — a visible caret moved surprises). */
 	function onToggleMarker(): void {
-		structural(() => model.set(id, { open: view.open !== true }));
+		const open = view.open !== true;
+		const hidden = open ? undefined : caretChild();
+		if (hidden === undefined) {
+			structural(() => model.set(id, { open }));
+			return;
+		}
+		undo.structural(restoreAt({ model, undo, nav }, hidden), () => model.set(id, { open }));
+		nav.focus(id, 'end');
 	}
 
 	/** The language button opens the language menu under itself (`code-lang.ts`, offidia's `openLangMenu`). */
@@ -540,16 +560,21 @@
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** The copy button (offidia's `copyCode`): copy the code, then hold the button at *Copied ✓* for
-	 * 1.5 s; a click meanwhile copies again and restarts the pause. */
-	function onCopy(): void {
-		void copyCode(model, id);
+	 * 1.5 s once it is on the clipboard; a click meanwhile copies again and restarts the pause. */
+	async function onCopy(): Promise<void> {
+		const copied = await copyCode(model, id);
+		if (!copied || gone) return;
 		copyDone = true;
 		clearTimeout(copyTimer);
 		copyTimer = setTimeout(() => {
 			copyDone = false;
 		}, 1500);
 	}
-	onDestroy(() => clearTimeout(copyTimer));
+	let gone = false;
+	onDestroy(() => {
+		gone = true;
+		clearTimeout(copyTimer);
+	});
 
 	/** The wrap button (offidia's `toggleCodeWrap`): one `structural` step restoring the caret where it
 	 * sits (`code-tools.ts`); `selfEdit` keeps the observer from rewriting the text under that caret. */
@@ -691,16 +716,17 @@
 		</div>
 	{:else if isCode}
 		<div class="body">
-			<button
-				class="lang"
-				type="button"
-				tabindex="-1"
-				onmousedown={readonly ? undefined : keepCaret}
-				onclick={readonly ? undefined : onLang}
-			>{view.lang ?? m.editor_code_plain()}</button>
+			<!-- Read-only, the language is a word to read, not a button that answers nothing. -->
+			{#if readonly}
+				<span class="lang">{view.lang ?? m.editor_code_plain()}</span>
+			{:else}
+				<button class="lang" type="button" tabindex="-1" onmousedown={keepCaret} onclick={onLang}
+					>{view.lang ?? m.editor_code_plain()}</button
+				>
+			{/if}
 			<!-- offidia's `codeExtras`: the tools at the block's top right, the caret kept by `keepCaret`. -->
 			<div class="code-tools" contenteditable="false">
-				<button type="button" tabindex="-1" class:done={copyDone} onmousedown={keepCaret} onclick={onCopy}>
+				<button type="button" tabindex="-1" class:done={copyDone} onmousedown={keepCaret} onclick={() => void onCopy()}>
 					{copyDone ? m.code_copied() : m.code_copy()}
 				</button>
 				{#if !readonly}
@@ -1195,10 +1221,13 @@
 		background: none;
 		padding: 2px 4px;
 		border-radius: 4px;
+	}
+
+	.blk[data-type='code'] button.lang {
 		cursor: pointer;
 	}
 
-	.blk[data-type='code'] .lang:hover {
+	.blk[data-type='code'] button.lang:hover {
 		background: var(--hover);
 	}
 

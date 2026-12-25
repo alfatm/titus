@@ -125,14 +125,22 @@ function textRefusal(error: unknown): TextCommentResult {
 }
 
 /** The writes over page `id`, their answers in `client`'s cache, and the members from it. `settled` answers once this tab's own edits are
- * stored (true) or could not be (false); a comment on a text waits for it, for the server reads the words it holds. */
+ * stored (true) or could not be (false); a comment on a text waits for it, for the server reads the words it holds.
+ * `offline` answers whether this tab cannot reach the server now: a write that fails meanwhile says so (`offline`). */
 export function commentOps(
 	id: string,
 	client: QueryClient,
 	calls: CommentCalls = API_CALLS,
-	settled: () => Promise<boolean> = async () => true
+	settled: () => Promise<boolean> = async () => true,
+	offline: () => boolean = () => false
 ): CommentOps {
 	const key = commentsOptions(id).queryKey;
+
+	/** A write that failed while this tab cannot reach the server, said as that; any other answer as it is. */
+	function said<R extends CommentResult | TextCommentResult>(result: R): R {
+		if (result.ok || result.reason !== 'failed' || !offline()) return result;
+		return { ok: false, reason: 'offline' } as R;
+	}
 
 	/** A write's answer put into the cache at once, then the page's threads asked again. */
 	function take(answer: CommentThread | null, commentId?: string): void {
@@ -148,7 +156,7 @@ export function commentOps(
 		try {
 			answer = await run();
 		} catch (error) {
-			return refusal(error);
+			return said(refusal(error));
 		}
 		take(answer, commentId);
 		return { ok: true };
@@ -166,14 +174,14 @@ export function commentOps(
 		} catch {
 			stored = false;
 		}
-		if (!stored) return { ok: false, reason: 'failed' };
+		if (!stored) return said<TextCommentResult>({ ok: false, reason: 'failed' });
 		const at = range();
 		if (at === null) return { ok: false, reason: 'changed' };
 		let answer: CommentThread;
 		try {
 			answer = await calls.create({ page_id: id, block_id: blockId, body, range: at });
 		} catch (error) {
-			return textRefusal(error);
+			return said(textRefusal(error));
 		}
 		take(answer);
 		return { ok: true, thread: answer.id };

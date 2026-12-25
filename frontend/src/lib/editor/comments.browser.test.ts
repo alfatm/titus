@@ -1,10 +1,10 @@
 /**
  * The Chromium project (see `vitest.config.ts`): a block's comments (D-035) over the real editor — the badge `💬 N`
- * beside `↩ N`, the popover it opens, sending, a refused send, editing and deleting one's own comment, Escape, a long
- * discussion, and a page whose threads can only be read; then a comment started by Ctrl+Shift+M (in a block, a code
- * block, a cell, over a block selection, on another layout), by Ctrl+/ and by the block menu, and the chord left
- * alone where nothing can be written. The writes are stubs; the threads a `SvelteMap` the stubs
- * write to, as the page's query would. Each test names in a comment the mutation it catches.
+ * beside `↩ N`, the popover it opens, sending, a refused send (offline included), a text that shows nothing, editing
+ * and deleting one's own comment, Escape, a long discussion, and a page whose threads can only be read; then a comment
+ * started by Ctrl+Shift+M (in a block, a code block, a cell, over a block selection, on another layout), by Ctrl+/ and
+ * by the block menu, and the chord left alone where nothing can be written. The writes are stubs; the threads a
+ * `SvelteMap` the stubs write to, as the page's query would. Each test names in a comment the mutation it catches.
  */
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -279,6 +279,35 @@ describe("a block's comments", () => {
 		expect(focusedField()?.readOnly).toBe(true);
 		answer(OK);
 		await expect.poll(() => focusedField()?.value).toBe('');
+	});
+
+	it('a send refused while offline says that there is no connection', async () => {
+		// Mutation caught: `offline` read as any other failure (the general *Not sent* words, not the missing connection).
+		const ops = stubOps();
+		ops.reply.mockResolvedValue({ ok: false, reason: 'offline' });
+		const h = await pageWith((_a, b) => [[b, [thread('t1', b, [comment('u-2', 'words')])]]], { ops });
+		const user = userEvent.setup();
+		const box = await openThrough(user, h, h.b);
+		await expect.poll(focusedField).not.toBeNull();
+		await user.keyboard('keep me{Enter}');
+		await expect.poll(() => box.querySelector('[role="alert"]')?.textContent).toBe(m.comments_failed_offline());
+		expect(focusedField()?.value).toBe('keep me');
+	});
+
+	it('a text that shows nothing is not sent', async () => {
+		// Mutation caught: only `trim`'s whitespace taken for empty (zero-width characters and a byte-order mark sent, to
+		// be refused by the server as an empty comment, in words about a comment too long).
+		const ops = stubOps();
+		const h = await pageWith((_a, b) => [[b, [thread('t1', b, [comment('u-2', 'words')])]]], { ops });
+		const user = userEvent.setup();
+		const box = await openThrough(user, h, h.b);
+		await expect.poll(focusedField).not.toBeNull();
+		await userEvent.fill(focusedField() as HTMLTextAreaElement, ' ​‍﻿  ');
+		await user.keyboard('{Enter}');
+		expect(ops.reply).not.toHaveBeenCalled();
+		expect(box.querySelector('[role="alert"]')).toBeNull();
+		await user.keyboard('x{Enter}');
+		expect(ops.reply).toHaveBeenCalledTimes(1);
 	});
 
 	it('only the author sees Edit and Delete, and everyone Resolve', async () => {

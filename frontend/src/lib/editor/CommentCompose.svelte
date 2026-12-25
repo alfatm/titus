@@ -3,9 +3,10 @@
 	One comment field (D-035) with its refusal line and its buttons: a new thread, a reply, or the edit of one's own
 	comment. What is typed is kept in the page's `drafts` under the field's name until it is sent, so a field closed and
 	opened again, or the same field shown in another place, holds the same text. A send the server refuses keeps the
-	text and says why under the field, or in a toast once its place has closed. An edit's empty or unchanged text
-	cancels instead of being sent. A member the field names by their label is sent as the member (`toBody`); the draft,
-	and what is compared, is the text as the field shows it.
+	text and says why under the field, or in a toast once its place has closed. A text that shows nothing (whitespace,
+	zero-width characters) is empty, as the server reads it: not sent, and an edit's empty or unchanged text cancels.
+	A member the field names by their label is sent as the member (`toBody`); the draft, and what is compared, is the
+	text as the field shows it.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
@@ -54,6 +55,10 @@
 	/** The line under the field saying what was refused; null: none. */
 	let error = $state<string | null>(null);
 
+	/** A text of characters that show nothing, as the server reads an empty comment: whitespace, the zero-width space
+	 * and joiners, the word joiner, the soft hyphen and the byte-order mark. */
+	const SHOWS_NOTHING = /^[\s\u{ad}\u{200b}-\u{200d}\u{2060}\u{feff}]*$/u;
+
 	let destroyed = false;
 	onDestroy(() => {
 		destroyed = true;
@@ -75,10 +80,11 @@
 	}
 
 	/** The words for a refused send. */
-	function refusedWords(reason: 'gone' | 'invalid' | 'failed' | 'changed'): string {
+	function refusedWords(reason: 'gone' | 'invalid' | 'offline' | 'failed' | 'changed'): string {
 		if (reason === 'gone') return m.comments_failed_gone();
 		if (reason === 'invalid') return m.comments_failed_invalid();
 		if (reason === 'changed') return m.comments_failed_changed();
+		if (reason === 'offline') return m.comments_failed_offline();
 		return m.comments_failed_send();
 	}
 
@@ -88,11 +94,12 @@
 	async function submit(): Promise<void> {
 		if (sending) return;
 		const body = text.trim();
-		if (edit !== undefined && (body === '' || body === edit.initial)) {
+		const empty = SHOWS_NOTHING.test(body);
+		if (edit !== undefined && (empty || body === edit.initial)) {
 			edit.oncancel();
 			return;
 		}
-		if (body === '') return;
+		if (empty) return;
 		error = null;
 		sending = true;
 		const result = await send(toBody(body));

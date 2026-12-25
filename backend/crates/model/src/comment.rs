@@ -12,9 +12,9 @@ pub const COMMENT_MAX_CHARS: usize = 10_000;
 const MENTION_CHARS: usize = 39;
 
 /// The comment as it is kept, or none for a text that is refused: every line break `\n`, every run of other control
-/// characters but the tab one space, trimmed; refused when nothing is left or more than [`COMMENT_MAX_CHARS`]
-/// characters are — never cut, for the end of what a member wrote would be lost without a word. A mention counts its
-/// 39 characters.
+/// characters but the tab one space, trimmed; refused when nothing that shows is left (see [`shows_nothing`]) or more
+/// than [`COMMENT_MAX_CHARS`] characters are — never cut, for the end of what a member wrote would be lost without a
+/// word. A mention counts its 39 characters.
 #[must_use]
 pub fn comment_body(raw: &str) -> Option<String> {
     let mut folded = String::with_capacity(raw.len());
@@ -49,10 +49,16 @@ pub fn comment_body(raw: &str) -> Option<String> {
     }
     let body = folded.trim();
     let count = body.chars().count();
-    if body.is_empty() || count > COMMENT_MAX_CHARS {
+    if body.chars().all(shows_nothing) || count > COMMENT_MAX_CHARS {
         return None;
     }
     Some(body.to_owned())
+}
+
+/// A character that shows nothing on its own: whitespace, the zero-width space and joiners, the word joiner, the soft
+/// hyphen and the byte-order mark. A comment of these alone reads as empty, and is as empty as one of nothing.
+fn shows_nothing(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{00ad}' | '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}')
 }
 
 /// The members `body` names, each once, in the order they first stand: `@[<uuid>]`, the uuid in lower case with its
@@ -195,6 +201,21 @@ mod tests {
         be::eq!(comment_body(&longest).as_deref(), Some(longest.as_str()), "the longest body is kept whole")?;
         let longer = "ё".repeat(COMMENT_MAX_CHARS + 1);
         be::eq!(comment_body(&longer), None, "one character more is refused, not cut")?;
+        Ok(())
+    }
+
+    /// A body of characters that show nothing (a no-break space, the zero-width space, joiners, the word joiner, the
+    /// soft hyphen, the byte-order mark) is refused as an empty one is; one visible character among them keeps the
+    /// body as it was written.
+    ///
+    /// Mutation this catches: only `trim`'s whitespace taken for empty (`\u{200b}` alone would be kept, a comment
+    /// that shows as nothing); the invisible characters stripped from a body that has text (what was written changed).
+    #[test]
+    fn a_body_that_shows_nothing_is_refused() -> std::result::Result<(), erris::Report> {
+        for blank in ["\u{200b}", " \u{feff}\u{200c} ", "\u{a0}\u{200d}\u{2060}", "\u{ad}\n\u{200b}"] {
+            be::eq!(comment_body(blank), None, "{blank:?} shows nothing and is refused")?;
+        }
+        be::eq!(comment_body("\u{200b}x\u{feff}").as_deref(), Some("\u{200b}x\u{feff}"), "a letter among them stays")?;
         Ok(())
     }
 }

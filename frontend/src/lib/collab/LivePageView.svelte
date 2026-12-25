@@ -28,7 +28,6 @@
 	import { Copy, MessageSquare, Upload } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
-	import { SvelteMap } from 'svelte/reactivity';
 
 	import { api } from '#lib/api';
 	import type { CommentThread as CommentThreadWire, Page } from '#lib/api/generated';
@@ -59,6 +58,7 @@
 	import BacklinksList from './BacklinksList.svelte';
 	import BacklinksTool from './BacklinksTool.svelte';
 	import { backlinksOptions, refsByBlock, watchTreeForBacklinks } from './backlinks.svelte';
+	import { PageDrafts } from './comment-drafts.svelte';
 	import { commentOps, commentsOptions, pageThreads, threadsByBlock, viewOf } from './comments.svelte';
 	import CommentsPanel from './CommentsPanel.svelte';
 	import PageDiscussion from './PageDiscussion.svelte';
@@ -209,13 +209,20 @@
 		if (live.commentsAsk > 1) untrack(() => void client.invalidateQueries({ queryKey: commentsOptions(id).queryKey }));
 	});
 	const member = useMember();
-	// A comment on selected text waits for this tab's own edits to be stored: the server reads the words it holds.
+	// A comment on selected text waits for this tab's own edits to be stored: the server reads the words it holds. A
+	// write that fails while the tab is offline says so.
 	// svelte-ignore state_referenced_locally
-	const writes = commentOps(id, client, undefined, () => live.saved());
+	const writes = commentOps(id, client, undefined, () => live.saved(), () => live.offline());
 	const threads = $derived(threadsByBlock(comments.data));
 	const me = $derived(member.member?.id ?? null);
-	// What was typed in a comment field and not sent, one map for the page while it stands open.
-	const drafts = new SvelteMap<string, string>();
+	// What was typed in a comment field and not sent: the signed-in member's, kept in this browser beyond the page.
+	// svelte-ignore state_referenced_locally
+	const pageDrafts = new PageDrafts(id);
+	$effect.pre(() => {
+		const who = me;
+		untrack(() => pageDrafts.follow(who));
+	});
+	const drafts = $derived(pageDrafts.map);
 	const liveComments = $derived<PageComments>({
 		threads,
 		me,
@@ -238,6 +245,12 @@
 	// Every thread of the page in one panel, from the ⋯'s *Comments*: where each stands is read from the page shown,
 	// the live one or the trash's version, which takes no writes.
 	const allThreads = $derived((comments.data ?? []).map(viewOf));
+	// The threads could not be read and none are on hand: the panel says so, with *Retry*; the badges stay as they are.
+	const commentsFailed = $derived(
+		comments.isError && comments.data === undefined
+			? { retry: () => void comments.refetch(), retrying: comments.isFetching }
+			: null
+	);
 	let panelOpen = $state(false);
 	/** The thread the panel opens at; null: none, as from the ⋯. */
 	let panelAt = $state<string | null>(null);
@@ -248,7 +261,8 @@
 	// The titles a page block reads, asked again each time the tree answers; none before its first answer.
 	const panelPages = $derived(tree.data === undefined ? undefined : ops.pages());
 
-	/** The ⋯'s *Comments*, with how many threads are open; disabled until the threads were answered. */
+	/** The ⋯'s *Comments*, with how many threads are open; disabled until the threads were answered, or could not be
+	 * read. */
 	function commentsEntries(): MenuEntry[] {
 		const answer = comments.data;
 		const open = answer === undefined ? 0 : answer.filter((thread) => (thread.resolved_at ?? null) === null).length;
@@ -257,7 +271,7 @@
 				label: m.comments_title(),
 				icon: MessageSquare,
 				hint: open > 0 ? m.comments_tab_open({ count: open }) : undefined,
-				disabled: answer === undefined,
+				disabled: answer === undefined && commentsFailed === null,
 				action: () => {
 					panelAt = null;
 					panelOpen = true;
@@ -604,6 +618,7 @@
 	onclose={() => (panelOpen = false)}
 	ongo={goToThread}
 	at={panelAt}
+	failed={commentsFailed}
 />
 
 <PageHistory {id} {live} />

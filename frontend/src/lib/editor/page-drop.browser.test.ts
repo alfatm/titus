@@ -125,6 +125,21 @@ describe('the editor body seam', () => {
 		expect(undo?.canUndo()).toBe(false);
 	});
 
+	it('the page’s empty area below the last block takes the page block after it', async () => {
+		// Mutation caught: the body's hit test kept to the rows' box — the padding below them refused.
+		const ed = editor();
+		await tick();
+		const seam = bodyDrop();
+		if (seam === null) throw new Error('no seam');
+		const pageEl = container?.querySelector<HTMLElement>('.page');
+		const rows = pageEl?.querySelector<HTMLElement>(':scope > .blocks')?.getBoundingClientRect();
+		if (pageEl === undefined || pageEl === null || rows === undefined) throw new Error('no page');
+		const area = pageEl.getBoundingClientRect();
+		expect(seam.over(area.left + 4, rows.bottom + 40, 'child')).toBe(true);
+		expect(seam.drop('child')).toBe(true);
+		expect(ed.model.blocks().map((b) => b.page ?? b.id)).toEqual([ed.ids[0], ed.ids[1], 'child']);
+	});
+
 	it('moves an existing page block with its subtree instead of duplicating it', async () => {
 		// Mutation caught: insert a duplicate or move only the page block.
 		const ed = editor(true);

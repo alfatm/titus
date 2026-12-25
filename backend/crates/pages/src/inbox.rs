@@ -2,6 +2,7 @@
 //! in the text, and the blocks of pages whose text a member picked them in. [`tell`] writes the entries of a comment
 //! inside the comment's own transaction, so they stand or fall with it; [`tell_on_block`] writes the entry of a block
 //! at the pick; [`list`] reads both kinds, and [`read_thread`], [`read_block`] and [`read_through`] mark them read.
+//! [`told_of`] and [`told_under`] answer whose Inbox an edit, a delete or a trash elsewhere changes.
 //!
 //! An entry only points at its comment: the text, the author, the thread's page and the names are read through it
 //! at each read, so an edit, a delete and a move need no repair here. A deleted comment and a page in the trash are
@@ -276,6 +277,39 @@ pub async fn read_through(pool: &PgPool, member: UserId, through: Uuid) -> erris
     .execute(pool)
     .await?;
     list(pool, member).await
+}
+
+/// The members with an entry of `comment`, read or not, its comment deleted or not, each once: those whose Inbox shows
+/// it differently once it is edited or deleted. An edit only ever adds entries, so after it this is everyone the
+/// comment told before it and since.
+pub async fn told_of(pool: &PgPool, comment: CommentId) -> erris::Result<Vec<UserId>> {
+    let rows =
+        sqlx::query("SELECT DISTINCT user_id FROM inbox WHERE comment_id = $1").bind(comment.0).fetch_all(pool).await?;
+    Ok(rows.iter().map(|row| UserId(row.get("user_id"))).collect())
+}
+
+/// The members with an entry, of a comment or of a block, on `page` or on a page under it, each once: those whose Inbox
+/// changes when `page` goes to the trash or comes back. A page under it in the trash by its own mark is passed over,
+/// with what is under it: it stays hidden either way.
+pub async fn told_under(pool: &PgPool, page: PageId) -> erris::Result<Vec<UserId>> {
+    let rows = sqlx::query(
+        "WITH RECURSIVE moved AS (
+             SELECT id FROM pages WHERE id = $1
+             UNION ALL
+             SELECT p.id FROM pages p JOIN moved m ON p.parent_id = m.id WHERE p.trashed_at IS NULL
+         )
+         SELECT i.user_id
+         FROM moved m
+         JOIN comment_threads t ON t.page_id = m.id
+         JOIN comments c ON c.thread_id = t.id
+         JOIN inbox i ON i.comment_id = c.id
+         UNION
+         SELECT i.user_id FROM moved m JOIN inbox i ON i.page_id = m.id",
+    )
+    .bind(page.0)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.iter().map(|row| UserId(row.get("user_id"))).collect())
 }
 
 /// Tell the members `comment` is for, inside its write's transaction: those in `named` and, for a reply, those with an
