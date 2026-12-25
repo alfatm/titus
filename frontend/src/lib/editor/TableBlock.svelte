@@ -87,9 +87,10 @@
 		syncCells(host);
 		if (held !== null) void tick().then(() => restoreCaret(nav, model, id, held));
 		// a range whose anchor's or focus's row or column is gone goes with it; when it held the focus, the caret
-		// goes to its focus cell, or the neighbour standing in its place, so the next key acts in a cell
+		// goes to its focus cell, or the neighbour standing in its place, so the next key acts in a cell. A read-only
+		// copy of the table (the history's preview of this page) leaves the live range alone.
 		const fresh = model.block(id)?.table;
-		if (cellRange.id === id && (fresh === undefined || rangeBox(id, fresh) === null)) {
+		if (!readonly && cellRange.id === id && (fresh === undefined || rangeBox(id, fresh) === null)) {
 			const back = document.activeElement === sinkEl ? heldFocus() : null;
 			clearRange();
 			if (back !== null) {
@@ -101,11 +102,12 @@
 	});
 	onDestroy(() => {
 		stopObserve();
-		if (cellRange.id === id) clearRange();
+		if (!readonly && cellRange.id === id) clearRange();
 	});
 
-	/** The range standing on this table, over the grid drawn. */
-	const box = $derived(rangeBox(id, table));
+	/** The range standing on this table, over the grid drawn; none on a read-only copy, whose block id is the live
+	 * table's when it previews the same page. */
+	const box = $derived(readonly ? null : rangeBox(id, table));
 	let sinkEl: HTMLTextAreaElement | undefined = $state();
 
 	/** The range's focus cell as the DOM still draws it (read before the view re-renders), as `holdCaret` holds a

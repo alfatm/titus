@@ -17,7 +17,7 @@ import { caretOffset } from './caret';
 import { caretState, focusAt, setup, shape, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
-import { TABLE_MAX_COLS } from './model/schema';
+import { TABLE_MAX_COLS, TABLE_MAX_ROWS } from './model/schema';
 import type { TableData, TableView } from './model/schema';
 import { PageUndo } from './model/undo';
 import { cellKey } from './table-cell';
@@ -269,18 +269,36 @@ describe('the grid drawn', () => {
 		});
 	});
 
-	it('the corner bar at the column limit adds nothing', async () => {
-		// Mutation caught: the row added alone.
-		const { ed, user, t } = await tablePage({
+	it('the corner bar at a limit adds what it can, as one step whose Ctrl+Z takes back exactly that', async () => {
+		// Mutation caught: the corner adding nothing at one limit (both or nothing); the column added and marked deleted
+		// again in the step at the row limit (its Ctrl+Z changing nothing on screen, a step left behind).
+		const wide = await tablePage({
 			cols: Array.from({ length: TABLE_MAX_COLS }, () => ({})),
 			rows: [{ cells: Array.from({ length: TABLE_MAX_COLS }, () => ({ html: '' })) }]
 		});
-		expect(ed.undo.canUndo()).toBe(false);
-		await user.click(ed.container.querySelector<HTMLElement>('.tbl-add-both') as HTMLElement);
-		await tick();
-		const now = grid(ed.model, t);
-		expect([now.rows.length, now.cols.length]).toEqual([1, TABLE_MAX_COLS]);
-		expect(ed.undo.canUndo()).toBe(false);
+		const w0 = grid(wide.ed.model, wide.t);
+		await focusAt(wide.user, cellEl(wide.ed.container, cellKey(wide.t, w0.rows[0].id, w0.cols[0].id)), 0);
+		await wide.user.click(wide.ed.container.querySelector<HTMLElement>('.tbl-add-both') as HTMLElement);
+		const w1 = grid(wide.ed.model, wide.t);
+		expect([w1.rows.length, w1.cols.length]).toEqual([2, TABLE_MAX_COLS]);
+		expect(caretState()).toEqual([cellKey(wide.t, w1.rows[1].id, w1.cols[0].id), 0]);
+		await wide.user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(grid(wide.ed.model, wide.t).rows.length).toBe(1));
+		expect(wide.ed.undo.canUndo()).toBe(false);
+
+		const tall = await tablePage({
+			cols: [{}],
+			rows: Array.from({ length: TABLE_MAX_ROWS }, () => ({ cells: [{ html: '' }] }))
+		});
+		const t0 = grid(tall.ed.model, tall.t);
+		await focusAt(tall.user, cellEl(tall.ed.container, cellKey(tall.t, t0.rows[0].id, t0.cols[0].id)), 0);
+		await tall.user.click(tall.ed.container.querySelector<HTMLElement>('.tbl-add-both') as HTMLElement);
+		const t1 = grid(tall.ed.model, tall.t);
+		expect([t1.rows.length, t1.cols.length]).toEqual([TABLE_MAX_ROWS, 2]);
+		expect(caretState()).toEqual([cellKey(tall.t, t1.rows[0].id, t1.cols[1].id), 0]);
+		await tall.user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(grid(tall.ed.model, tall.t).cols.length).toBe(1));
+		expect(tall.ed.undo.canUndo()).toBe(false);
 	});
 
 	it('a table with no live row draws an empty grid whose row bar brings one back', async () => {

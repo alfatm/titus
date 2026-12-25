@@ -205,6 +205,37 @@ describe('the handle drags', () => {
 		expect(grid(ed.model, t).rows[0].cells.map((c) => c.html)).toEqual(['b', 'c', 'a']);
 		expect(ed.undo.canUndo()).toBe(true);
 	});
+
+	it("a row dropped by its handle lands between the line's two neighbours, or before the one after it once a peer parted them", async () => {
+		// Mutation caught: the drop placed by the gap's index in the live order rather than by its neighbour (the
+		// row lands one off once a peer moved a row before the gap).
+		const cases: Array<{ peer: (ids: string[]) => [string, { before?: string; after?: string }]; out: string[] }> = [
+			// the neighbours c and d still stand together: between them
+			{ peer: ([, b, , d]) => [b, { after: d }], out: ['c', 'a', 'd', 'b'] },
+			// d moved to the top: before d, where it now stands
+			{ peer: ([a, , , d]) => [d, { before: a }], out: ['a', 'd', 'b', 'c'] }
+		];
+		for (const { peer: change, out } of cases) {
+			const { ed, user, t } = await tablePage(cellsOf([['a'], ['b'], ['c'], ['d']]));
+			const ids = grid(ed.model, t).rows.map((row) => row.id);
+			await user.hover(cellEl(ed.container, cellKey(t, ids[0], grid(ed.model, t).cols[0].id)));
+			const handle = el(ed.container, '.tbl-rh');
+			const [, hy] = centre(handle);
+			const d = el(ed.container, `tr[data-row="${ids[3]}"]`).getBoundingClientRect();
+			const move = press(handle);
+			await move.to(0, 10);
+			await move.to(0, d.top + d.height * 0.25 - hy);
+			const peer = peerOf(ed);
+			const [row, place] = change(ids);
+			peer.model.editTable(t, (table) => {
+				table.moveRow(row, place);
+			});
+			syncInto(peer.doc, ed.doc);
+			await tick();
+			await move.up();
+			expect(column0(ed.model, t)).toEqual(out);
+		}
+	});
 });
 
 describe('the column border', () => {
@@ -318,6 +349,78 @@ describe('the + bars', () => {
 		await tick();
 		await up.up();
 		expect(column0(ed.model, t)).toEqual(['x', '', 'p']);
+	});
+
+	it('a bar dragged back takes away the uneven rows and columns the pointer passed, by their drawn edges', async () => {
+		// Mutation caught: the inward steps the last row's height (last column's width) for every row (column) — the
+		// tall row (wide column) before it taken away once the pointer passed the short one only; a row passed by its
+		// top edge rather than its middle.
+		const { ed, t } = await tablePage(cellsOf([['x', '', ''], ['', '', ''], ['', '', '']], [{ width: 60 }, { width: 200 }, { width: 60 }]));
+		const { rows, cols } = grid(ed.model, t);
+		el(ed.container, `tr[data-row="${rows[1].id}"]`).style.height = '120px';
+		const tall = el(ed.container, `tr[data-row="${rows[1].id}"]`).getBoundingClientRect();
+		const hidden = (): number => ed.container.querySelectorAll('.tbl tr[data-row][hidden]').length;
+		const bar = el(ed.container, '.tbl-add-row');
+		const [, by] = centre(bar);
+		const up = press(bar);
+		await up.to(0, -10);
+		await up.to(0, tall.bottom - 10 - by);
+		expect(hidden()).toBe(1);
+		await up.to(0, tall.top + tall.height / 2 + 5 - by);
+		expect(hidden()).toBe(1);
+		await up.to(0, tall.top + tall.height / 2 - 5 - by);
+		expect(hidden()).toBe(2);
+		await up.to(0, tall.bottom - 10 - by);
+		await up.up();
+		expect(column0(ed.model, t)).toEqual(['x', '']);
+
+		const wide = firstCell(ed.container, cols[1].id).getBoundingClientRect();
+		const right = el(ed.container, '.tbl-add-col');
+		const [bx] = centre(right);
+		const back = press(right);
+		await back.to(-10, 0);
+		await back.to(wide.right - 60 - bx, 0);
+		await back.up();
+		expect(grid(ed.model, t).cols.map((c) => c.id)).toEqual([cols[0].id, cols[1].id]);
+	});
+
+	it('a peer adding or removing rows during a bar drag leaves the release adding or taking away what the preview showed', async () => {
+		// Mutation caught: the release bringing the table to the previewed count rather than by the previewed
+		// difference (one row too few added after a peer's add; none taken away after a peer's removal).
+		const grow = await tablePage(cellsOf([['x', ''], ['', ''], ['', '']]));
+		const g = grid(grow.ed.model, grow.t);
+		const h = rowHeight(grow.ed.container);
+		const down = press(el(grow.ed.container, '.tbl-add-row'));
+		await down.to(0, 10);
+		await down.to(0, 2 * h);
+		expect(grow.ed.container.querySelectorAll('.tbl tr.tbl-new').length).toBe(2);
+		const adder = peerOf(grow.ed);
+		adder.model.editTable(grow.t, (table) => {
+			table.addRow({});
+		});
+		syncInto(adder.doc, grow.ed.doc);
+		await tick();
+		await down.up();
+		expect(grid(grow.ed.model, grow.t).rows.length).toBe(6);
+		expect(grid(grow.ed.model, grow.t).rows.slice(0, 3).map((row) => row.id)).toEqual(g.rows.map((row) => row.id));
+
+		const shrink = await tablePage(cellsOf([['x', ''], ['', ''], ['', '']]));
+		const s = grid(shrink.ed.model, shrink.t);
+		const bar = el(shrink.ed.container, '.tbl-add-row');
+		const [, by] = centre(bar);
+		const last = el(shrink.ed.container, `tr[data-row="${s.rows[2].id}"]`).getBoundingClientRect();
+		const up = press(bar);
+		await up.to(0, -10);
+		await up.to(0, last.top + 5 - by);
+		expect(shrink.ed.container.querySelectorAll('.tbl tr[data-row][hidden]').length).toBe(1);
+		const remover = peerOf(shrink.ed);
+		remover.model.editTable(shrink.t, (table) => {
+			table.removeRow(s.rows[1].id);
+		});
+		syncInto(remover.doc, shrink.ed.doc);
+		await tick();
+		await up.up();
+		expect(grid(shrink.ed.model, shrink.t).rows.map((row) => row.id)).toEqual([s.rows[0].id]);
 	});
 
 	it('dragging the corner bar adds rows and columns together, and a column bar drag stops at the limit', async () => {

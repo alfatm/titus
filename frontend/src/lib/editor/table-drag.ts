@@ -221,14 +221,29 @@ export function fitCol(host: CellHost, col: string, table: HTMLTableElement): vo
 	step(host, (t) => t.setWidth(col, width));
 }
 
+/** How many entries a bar drag's `travel` px (from the press, outward positive) adds or takes away: outward, one per
+ * `step` px, rounded; inward, the trailing entries of `sizes` (their drawn heights or widths at the press, in order)
+ * whose middle the pointer has passed once past the table's edge, `gap` px from the press, so a tall last row goes
+ * only once the pointer is past half of it. Negative when taking away. */
+function stepsOf(travel: number, step: number, sizes: number[], gap: number): number {
+	if (travel >= 0) return Math.round(travel / step);
+	let passed = 0;
+	let edge = gap;
+	for (let i = sizes.length - 1; i >= 0; i--) {
+		if (-travel <= edge + sizes[i] / 2) break;
+		edge += sizes[i];
+		passed++;
+	}
+	return -passed;
+}
+
 /** A press on a `+` bar (`kind` as `addFromBar`'s). Under 4 px at release: `addFromBar(host, kind)`. Past it: the
- * target counts follow the pointer in steps of the last row's height (at least 24 px) and the last column's width
- * (at least 60 px) — rows for `row` and `both`, columns for `col` and `both` —, never above the limits, never below
- * the trailing empty rows (columns) counted at the press (at least 1); `preview({ rows, cols })` on each change.
- * Release, one step: columns added at the end (`addCol({})`) up to the target, or trailing live columns removed
- * (`removeCol`) down to it — each only while its cells all read empty in the model at that moment (`htmlToText` of
- * each cell's `html`, trimmed, is `''`), the first that does not stopping the removal —; then rows the same way;
- * then `preview(null)`. A target equal to the counts at the press writes nothing. Escape cancels. */
+ * target counts follow the pointer (`stepsOf`) — rows for `row` and `both`, columns for `col` and `both` —: outward
+ * in steps of the last row's height (at least 24 px) and the last column's width (at least 60 px), inward by the
+ * drawn rows (columns) passed, uneven ones too; never above the limits, never below the trailing empty rows
+ * (columns) counted at the press (at least 1); `preview({ rows, cols })` on each change. Release: `regrid` by the
+ * difference between the target and the counts at the press, so a peer adding or removing rows meanwhile changes
+ * nothing of what the member saw added or taken away; then `preview(null)`. Escape cancels. */
 export function barDown(
 	host: CellHost,
 	kind: Axis,
@@ -247,12 +262,17 @@ export function barDown(
 	while (minR > 1 && grid.rows[minR - 1].cells.every((cell) => blank(cell.html))) minR--;
 	minC = Math.max(1, minC);
 	minR = Math.max(1, minR);
-	const lastRow = drawnRows(table).at(-1);
-	const lastCell = firstRowCells(table).at(-1);
-	const stepY = Math.max(ROW_STEP, lastRow?.getBoundingClientRect().height ?? 0);
-	const stepX = Math.max(COL_STEP, lastCell?.getBoundingClientRect().width ?? 0);
+	const rowBoxes = drawnRows(table).map((row) => row.getBoundingClientRect());
+	const colBoxes = firstRowCells(table).map((cell) => cell.getBoundingClientRect());
+	const heights = rowBoxes.map((box) => box.height);
+	const widths = colBoxes.map((box) => box.width);
+	const stepY = Math.max(ROW_STEP, heights.at(-1) ?? 0);
+	const stepX = Math.max(COL_STEP, widths.at(-1) ?? 0);
 	const x0 = event.clientX;
 	const y0 = event.clientY;
+	// the bars stand past the table's far edges; a column the table's scroll hides beyond the bar has no gap
+	const gapY = Math.max(0, y0 - (rowBoxes.at(-1)?.bottom ?? y0));
+	const gapX = Math.max(0, x0 - (colBoxes.at(-1)?.right ?? x0));
 	let started = false;
 	let rows = nR;
 	let cols = nC;
@@ -266,8 +286,8 @@ export function barDown(
 				begin(kind);
 				preview({ rows, cols });
 			}
-			const c = kind === 'row' ? nC : Math.max(minC, Math.min(TABLE_MAX_COLS, nC + Math.round(dx / stepX)));
-			const r = kind === 'col' ? nR : Math.max(minR, Math.min(TABLE_MAX_ROWS, nR + Math.round(dy / stepY)));
+			const c = kind === 'row' ? nC : Math.max(minC, Math.min(TABLE_MAX_COLS, nC + stepsOf(dx, stepX, widths, gapX)));
+			const r = kind === 'col' ? nR : Math.max(minR, Math.min(TABLE_MAX_ROWS, nR + stepsOf(dy, stepY, heights, gapY)));
 			if (c === cols && r === rows) return;
 			cols = c;
 			rows = r;
@@ -280,28 +300,28 @@ export function barDown(
 				return;
 			}
 			finish(kind);
-			if (ok && (rows !== nR || cols !== nC)) regrid(host, rows, cols);
+			if (ok && (rows !== nR || cols !== nC)) regrid(host, rows - nR, cols - nC);
 			preview(null);
 		}
 	});
 }
 
-/** One step bringing table `host.id` to `rows` × `cols` live entries, read from the model now: entries added at the
- * end, or trailing empty ones removed — never the first, and none past the first that holds text. Nothing written
- * when nothing would change. */
+/** One step adding `rows` (`cols`) entries at the end of table `host.id` as it stands now, up to the limits, or, when
+ * negative, removing as many trailing ones — never the first, and none past the first that holds text (read from
+ * the model now). Nothing written when nothing would change. */
 function regrid(host: CellHost, rows: number, cols: number): void {
 	const grid = host.model.block(host.id)?.table;
 	if (grid === undefined) return;
-	const addCols = Math.max(0, cols - grid.cols.length);
+	const addCols = Math.max(0, Math.min(cols, TABLE_MAX_COLS - grid.cols.length));
 	const dropCols: string[] = [];
-	for (let x = grid.cols.length - 1; x > 0 && grid.cols.length - dropCols.length > cols; x--) {
+	for (let x = grid.cols.length - 1; x > 0 && dropCols.length < -cols; x--) {
 		const empty = grid.rows.every((row) => blank(row.cells[x]?.html));
 		if (!empty) break;
 		dropCols.push(grid.cols[x].id);
 	}
-	const addRows = Math.max(0, rows - grid.rows.length);
+	const addRows = Math.max(0, Math.min(rows, TABLE_MAX_ROWS - grid.rows.length));
 	const dropRows: string[] = [];
-	for (let y = grid.rows.length - 1; y > 0 && grid.rows.length - dropRows.length > rows; y--) {
+	for (let y = grid.rows.length - 1; y > 0 && dropRows.length < -rows; y--) {
 		const empty = grid.rows[y].cells.every((cell) => blank(cell.html));
 		if (!empty) break;
 		dropRows.push(grid.rows[y].id);
