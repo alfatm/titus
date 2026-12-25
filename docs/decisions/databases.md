@@ -1,0 +1,112 @@
+# Decisions: databases
+
+Settled before the code: **nothing here is built yet**. The owner left these choices to the lead, who took them by
+offidia's behaviour, the principles of [PRODUCT.md](../PRODUCT.md) and what Notion does; any may be proposed against
+freely.
+
+## D-052. A database is a page, its rows are pages, and a row's values live in the row's document (2026-12-25)
+
+**Problem:** a table of records needs typed values, filters and a board, which a simple table (D-031) has not. In
+offidia the whole notebook is one document in the browser, so where a row's values live is no question there. In Titus
+every page is a document of its own on the server (D-008), and a database is drawn from the values of all its rows at
+once.
+
+**Decision:** the values are fields of the row's own document. The server copies them into PostgreSQL in the
+transaction that stores the edit, as it does a page's title and icon (D-014, D-021), and a database opens from those
+copies in one request.
+
+| What | The contract |
+|---|---|
+| A database | a page whose document holds its properties and views; it stands in the tree, or is shown as a block inside another page, whose sub-page it then is |
+| A row | a page right under the database: a body, comments, history, search, links, the trash, as any page has |
+| In the tree | the database, never its rows nor the pages under them; the breadcrumbs of a row name its database |
+| Rows' own order | the pages' order among their siblings (D-012); it shows where no sort does |
+| A cell edited in a view | one edit of the row's page by the member, stored before it is acknowledged, in the page's history; shown at once to the one who made it, to the others once stored |
+| Two members change one cell at once | the last stored value stands, whole; the other stays in the row's history |
+| A cell whose edit is refused or cannot be sent | keeps what was typed, marked, until it is sent again or given up |
+| Ctrl+Z in a view | takes back this member's own cell changes made in this tab, each only while the cell still holds what they wrote (D-006) |
+| A property's type changed | no row is written: a value the new type cannot read shows as empty and is kept, so changing back brings it back; typing over it replaces it |
+| A property or an option deleted | leaves the database, with *Undo*; the values stay in the rows, unseen |
+| A page moved under a database | becomes its row; a row moved out becomes an ordinary page and keeps its values, shown again if it returns |
+| The database in the trash | its rows go out of sight and come back with it (D-012) |
+| Restoring a version | of a row: its values with its text; of the database: its properties and views, never the rows' values |
+| Duplicate, a template made from it | the rows with it, within a copy's limits (D-030): past 200 pages, refused whole |
+| The lock (D-039) | on the database: its properties and shared views; on a row: its values and its text |
+| Search | finds a row by its title, its body and the text of its values |
+| A date value | a wall clock's words, as a date in text (D-044); no reminder |
+| A person value | tells nobody: the Inbox tells what D-036 lists |
+| A status | is no task: *Tasks* are the to-dos of the text (D-046) |
+| Limit | 10 000 rows a database, those in the trash not counted; one more is refused and said |
+
+Filters, sorts, grouping and calculations are worked out in the browser over the rows it was sent, as in offidia.
+
+**Why:**
+- The document stays the only truth, as for the title: history, restore, copy and move carry the values with nothing
+  to keep in step, and the copy in PostgreSQL never shows what the journal does not hold.
+- A row that is a page gets its body, comments, links and trash from what is already built.
+- Deleting or retyping a property touches one document, not ten thousand, and loses nothing.
+- Filtering in the browser answers at once and needs no query language on the server. It is also what sets the limit.
+- The cost: an edit of 200 rows at once is 200 edits of 200 pages; every new row waits for the tree's one lock; a
+  database of thousands of rows is sent whole when opened; values of a deleted property stay in the documents for
+  good; a database of more than 200 rows cannot be duplicated until a copy's limits are raised.
+
+**Rejected:**
+- Every value in the database page's document, as AFFiNE has it: live merging of cells for free, but the document
+  grows with every edit and is loaded whole, and a row's history, search, comments and trash would be built anew.
+- Values in PostgreSQL alone: the quickest reads, but no history, and restoring a version would not bring them back; a
+  second truth beside the document.
+- Filters worked out by the server: no limit of rows, but a request for each change of a filter and a second
+  implementation of every operator, for sizes a team's database rarely reaches.
+- Values converted when a property changes its type, as offidia does: a write into every row, and what does not
+  convert is lost.
+
+## D-053. The first wave of databases is a table, a board and a list over plain properties (2026-12-25)
+
+**Problem:** offidia's databases are its largest part, some 9 000 lines. Carried over whole, they would be long in
+coming, and the storage of D-052 would be tried only after relations and formulas stood on it.
+
+**Decision:** three waves, the later two taken up when the team misses them.
+
+| | First | Second | As missed |
+|---|---|---|---|
+| Properties | title, text, number, checkbox, select, multi-select, status, date and date range, person, URL, e-mail, phone, created and last edited: when and by whom | files, relation, rollup, ID | formula, button |
+| Views | table, board, list | calendar, gallery, a database shown on another page with views of its own | timeline, chart, form, feed |
+| Working with rows | filters with and/or groups, sorts, grouping, calculations, a search box; adding, duplicating, trashing and dragging rows; a row opened in a side panel or as a page, its properties above its text | row templates, cell ranges with copy and paste, many rows edited at once | sub-items, dependencies, automations, a customised row layout |
+| CSV | export; import as rows, or as a new database | merging by a key column | |
+
+A new database starts as in offidia: the title and three empty rows for a table or a list, and a *Status* property for
+a board. A CSV follows the rules of an import (D-051): what does not fit is named, never dropped unsaid.
+
+**Why:** with the first wave a team can already keep its tasks, contacts or plans, and what the later waves need
+(D-052, the views, the filters) is by then in use. The cost: until the second wave two databases cannot be joined, and
+the import turns Notion's relations into text.
+
+**Rejected:** relations in the first wave (paired writes into another database's rows are the hardest part to get
+right, and the rest is useful without them); a table alone (a board by status is what most teams open a database for).
+
+## D-054. A filter is the member's own until saved for everyone (2026-12-25)
+
+**Problem:** offidia has one user, so a filter is simply part of the view. In Titus everyone opens the same view
+(D-002): one member narrowing a board to their own rows would narrow it for the whole team, in the middle of their
+work.
+
+**Decision:** filters and sorts act for the member who set them until they press *Save for everyone*; everything else
+of a view is shared at once.
+
+| What | Whose |
+|---|---|
+| Views, their names, order and kind; which properties show, their order and width; grouping; calculations | everyone's, at once |
+| A filter or a sort changed | the member's own, kept by this browser for that view; the view says it differs, beside *Save for everyone* and *Reset* |
+| *Save for everyone* | replaces the view's filters and sorts with the member's, one edit in the database's history |
+| *Reset* | back to the view's own |
+| The view's filters saved by someone else meanwhile | the member keeps theirs until *Reset* |
+| A locked database | filters and sorts of one's own still work; *Save for everyone* does not |
+| The search box | the member's own, never kept |
+
+**Why:** filtering is how one reads, and reading must not move the page under the others; a shared view such as *Open
+tasks* is still one press away. Notion does the same. The cost: two members may see different rows in one view, which
+the mark beside it tells each about their own; and a filter not saved does not follow the member to another browser.
+
+**Rejected:** every change shared at once (members would undo each other's filters); filters never shared (no view a
+team agrees on); own grouping and columns too (a board is its grouping, and two members talking of "the third column"
+have to see the same one).

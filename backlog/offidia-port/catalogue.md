@@ -21,7 +21,7 @@ Paths are offidia's `src/js/` unless given otherwise; `file:a-b` are rough line 
    task list, tag list and reminder inbox simply scans `S.doc.pages`. Titus keeps one Yjs document per page and loads
    one page at a time. Each "cross-page" row below needs either a server index (Postgres, fed from the journal or from
    the client) or the data kept in one document (for databases: the row properties in the database page's document,
-   the row bodies in their own pages). For databases this is the first design question of the wave.
+   the row bodies in their own pages). For databases D-052 settles it: a row's values live in the row's own page.
 2. **Assets.** offidia embeds every image and file as a `data:` URL inside the HTML file (100 MB cap per file, images
    scaled to 1800 px). In Titus they go to S3. One upload/serve API (needed for v1 image and file blocks) covers covers,
    image icons, custom emoji, the files property, media blocks, attachments and every import.

@@ -6,7 +6,7 @@
 
 **Decision:** Owner decision. The first version ports the interface: the page tree, the blocks listed in
 [PRODUCT.md](../PRODUCT.md), history, trash, search and comments (D-035). Page templates (D-050) and imports (D-051)
-came later at the owner's word. Databases come in a later wave; the AI chat is not planned.
+came later at the owner's word. Databases come in a later wave (D-052, D-053); the AI chat is not planned.
 
 **Why:** the product is to stay small, and the editor is what the team needs first. The cost: a page cannot hold a
 table of records until the next wave.
