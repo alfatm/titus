@@ -157,6 +157,12 @@
 	"tree_favorite_remove": "Убрать из избранного",
 	"tree_load_failed": "Не удалось загрузить страницы.",
 	"tree_move_failed": "Не удалось переместить страницу.",
+	"tree_create_failed": "Не удалось создать страницу.",
+	"tree_duplicate_failed": "Не удалось дублировать страницу.",
+	"tree_trash_failed": "Не удалось переместить страницу в корзину.",
+	"tree_page_gone": "Этой страницы больше нет.",
+	"tree_moved_under": "Перемещено внутрь «{title}».",
+	"tree_moved_top": "Перемещено на верхний уровень.",
 	"tree_expand": "Развернуть",
 	"tree_collapse": "Свернуть",
 
@@ -561,6 +567,7 @@
 	"history_restored": "Восстановлена версия от {when}",
 	"history_restore_same": "Страница уже совпадает с этой версией.",
 	"history_restore_failed": "Не удалось восстановить версию.",
+	"history_restore_unsaved": "Ничего не восстановлено: последние правки страницы ещё не сохранены.",
 	"history_blocked_trashed": "Страница в корзине: её историю можно читать, но не менять.",
 
 	"menu_no_results": "Ничего не найдено",

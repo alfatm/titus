@@ -264,6 +264,44 @@ describe('the version view', () => {
 		});
 	});
 
+	it('switching *Show changes* keeps the preview\'s scroll', async () => {
+		// Catches: a redraw on the switch that passes through an empty or loading box (a fetch again, an
+		// `await` between dropping the old editor and drawing the new one) — the scroll then falls to the top.
+		// The editor's remount itself keeps the place: the box never empties between the two.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('Long');
+		const ids = model.insert(
+			{},
+			Array.from({ length: 80 }, (_, n) => ({ type: 'p' as const, html: `line ${n}`, indent: 0 }))
+		);
+		const base = encodeDoc(doc);
+		model.setText(ids[70] ?? '', 'changed line');
+		const own = encodeDoc(doc);
+		doc.destroy();
+		const get = vi.fn(async (input: { id: string; seq: number }) => ({ seq: input.seq, update: input.seq === 7 ? own : base }));
+		closeView();
+		container = document.createElement('div');
+		container.dataset.histPrev = '';
+		container.style.cssText = 'height: 300px; overflow: auto;';
+		document.body.append(container);
+		app = mount(VersionView, { target: container, props: { id: 'p1', seq: 7, base: 6, api: fakeApi(get) } });
+		const scroller = container;
+		await expect.poll(() => container?.querySelectorAll('.blk').length ?? 0).toBeGreaterThan(70);
+		scroller.scrollTop = 900;
+		await expect.poll(() => scroller.scrollTop).toBe(900);
+		const toggle = container.querySelector<HTMLInputElement>('[data-hist-diff]');
+		if (toggle === null) throw new Error('no Show changes box');
+		toggle.click(); // the box's own click: a pointer's would scroll it into view first
+		await expect.poll(() => container?.querySelector('[data-hist-legend]') ?? null).toBeNull();
+		await wait(50);
+		expect(scroller.scrollTop).toBe(900);
+		toggle.click(); // the box's own click: a pointer's would scroll it into view first
+		await expect.poll(() => container?.querySelector('[data-hist-legend]') !== null).toBe(true);
+		await wait(50);
+		expect(scroller.scrollTop).toBe(900);
+	});
+
 	it('reads the first version alone and an equal base unmarked, and aborts both reads on leaving', async () => {
 		// Catches: the first version unmarked; a read left running.
 		const doc = new Y.Doc();

@@ -213,8 +213,10 @@ describe('the tree body drag', () => {
 		// Mutation caught: dropping after a server refusal.
 		const seam = await setup(true);
 		await treeDrag('dragged');
+		const clears = vi.mocked(seam.clear).mock.calls.length;
 		event('pointerup', 370, 40);
-		await expect.poll(() => document.querySelector('[role="alert"]')).not.toBeNull();
+		// The seam is cleared once the refusal has come back.
+		await expect.poll(() => vi.mocked(seam.clear).mock.calls.length).toBeGreaterThan(clears);
 		expect(seam.drop).not.toHaveBeenCalled();
 	});
 
