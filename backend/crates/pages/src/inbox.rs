@@ -364,17 +364,26 @@ pub async fn told_under(pool: &PgPool, page: PageId) -> erris::Result<Vec<UserId
     Ok(rows.iter().map(|row| UserId(row.get("user_id"))).collect())
 }
 
+/// What one round of [`remind_due`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    /// How many reminders it took; fewer than it was allowed: none is left due.
+    pub taken: i64,
+    /// Whom it told anew, each once.
+    pub told: Vec<UserId>,
+}
+
 /// Tell the members whose reminders' moment has come, at most `limit` reminders, in one transaction: each reminder
 /// taken is no longer pending, and its member, when they exist, has an entry of it, unread, told now. An entry already
 /// standing for that member, block and moment (the block moved here with it, from where it was told) is left as it is.
-/// Answers whom it told anew, each once.
+/// Answers how many it took and whom it told anew.
 ///
 /// The reminders are taken soonest first under `FOR UPDATE SKIP LOCKED`: two servers telling at once share the work
 /// and never tell one twice, and a crash before the commit leaves every one of them pending for the next round. A page
 /// in the trash is told too, hidden by [`list`] until it is restored.
-pub async fn remind_due(pool: &PgPool, limit: i64) -> erris::Result<Vec<UserId>> {
+pub async fn remind_due(pool: &PgPool, limit: i64) -> erris::Result<Round> {
     let mut tx = pool.begin().await?;
-    let told: Vec<Uuid> = sqlx::query_scalar(
+    let (taken, told): (i64, Vec<Uuid>) = sqlx::query_as(
         "WITH due AS (
              SELECT page_id, block_id, member_id, at, date
              FROM block_reminders
@@ -395,13 +404,13 @@ pub async fn remind_due(pool: &PgPool, limit: i64) -> erris::Result<Vec<UserId>>
              ON CONFLICT (page_id, block_id, user_id, remind_at) WHERE remind_at IS NOT NULL DO NOTHING
              RETURNING user_id
          )
-         SELECT DISTINCT user_id FROM told",
+         SELECT (SELECT count(*) FROM due), ARRAY(SELECT DISTINCT user_id FROM told)",
     )
     .bind(limit)
-    .fetch_all(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(told.into_iter().map(UserId).collect())
+    Ok(Round { taken, told: told.into_iter().map(UserId).collect() })
 }
 
 /// `member`'s next [`UPCOMING`] reminders whose moment is still to come, on pages outside the trash, the soonest first.

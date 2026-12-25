@@ -902,7 +902,7 @@ async fn a_reminder_whose_moment_came_is_told_once() -> erris::Result<()> {
     reminder(pool, here, "blk-1", UserId::generate(), GONE, "2000-01-01T11:00", true).await?;
     reminder(pool, here, "blk-1", ben, AHEAD, "2199-01-01T11:00", true).await?;
 
-    let told = be::ok!(inbox::remind_due(pool, 100).await, "a round")?;
+    let told = be::ok!(inbox::remind_due(pool, 100).await, "a round")?.told;
     be::eq!(told, vec![ann], "Ann is told, once")?;
     let found = be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?;
     be::eq!(found.unread, 2, "two entries, unread")?;
@@ -919,7 +919,7 @@ async fn a_reminder_whose_moment_came_is_told_once() -> erris::Result<()> {
     let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM block_reminders WHERE pending").fetch_one(pool).await?;
     be::eq!(pending, 1, "only Ben's reminder to come stays pending")?;
     be::eq!(pending_of(pool, ben).await?, vec!["2199-01-01 10:00".to_owned()], "Ben's")?;
-    be::eq!(be::ok!(inbox::remind_due(pool, 100).await, "a second round")?, vec![], "tells nobody")?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 100).await, "a second round")?.told, vec![], "tells nobody")?;
     be::eq!(be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?.unread, 2, "still two")?;
     Ok(())
 }
@@ -941,7 +941,7 @@ async fn a_round_takes_its_limit_and_passes_over_what_is_held() -> erris::Result
     {
         reminder(pool, here, block, ann, at, "2000-01-01", true).await?;
     }
-    be::eq!(be::ok!(inbox::remind_due(pool, 2).await, "a round of two")?, vec![ann], "Ann told")?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 2).await, "a round of two")?.told, vec![ann], "Ann told")?;
     be::eq!(pending_of(pool, ann).await?, vec!["2000-01-01 11:00".to_owned()], "the latest left for later")?;
 
     reminder(pool, here, "blk-4", ann, "2000-01-01 12:00+00", "2000-01-01", true).await?;
@@ -949,10 +949,10 @@ async fn a_round_takes_its_limit_and_passes_over_what_is_held() -> erris::Result
     sqlx::query("SELECT 1 FROM block_reminders WHERE block_id = 'blk-3' FOR UPDATE").execute(&mut *held).await?;
     let round = tokio::time::timeout(std::time::Duration::from_secs(5), inbox::remind_due(pool, 10)).await;
     let round = be::some!(round.ok(), "the round does not wait on the held reminder")?;
-    be::eq!(be::ok!(round, "the round answers")?, vec![ann], "the free one told")?;
+    be::eq!(be::ok!(round, "the round answers")?.told, vec![ann], "the free one told")?;
     be::eq!(pending_of(pool, ann).await?, vec!["2000-01-01 11:00".to_owned()], "the held one still pending")?;
     held.rollback().await?;
-    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "the next round")?, vec![ann], "the held one told now")?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "the next round")?.told, vec![ann], "the held one told now")?;
     be::empty!(&pending_of(pool, ann).await?, "none left")?;
     Ok(())
 }
@@ -992,7 +992,7 @@ async fn a_reminders_entry_follows_the_index_and_the_trash() -> erris::Result<()
 
     be::ok!(pages::trash(pool, here, ann).await, "the page goes to the trash")?;
     reminder(pool, here, "blk-2", ann, "2000-01-03 10:00+00", "2000-01-03", true).await?;
-    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "due in the trash")?, vec![ann], "told even so")?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "due in the trash")?.told, vec![ann], "told even so")?;
     be::eq!(be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?.unread, 0, "hidden in the trash")?;
     be::ok!(pages::restore(pool, here).await, "the page comes back")?;
     be::eq!(be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?.unread, 2, "both back, unread")?;
@@ -1006,7 +1006,7 @@ async fn a_reminders_entry_follows_the_index_and_the_trash() -> erris::Result<()
     .execute(pool)
     .await?;
     reminder(pool, here, "blk-3", ann, "2000-01-04 10:00+00", "2000-01-04", true).await?;
-    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "a moved one due")?, vec![], "nobody told anew")?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "a moved one due")?.told, vec![], "nobody told anew")?;
     let found = be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?;
     let moved = be::some!(found.entries.iter().find(|entry| entry.block.as_deref() == Some("blk-3")), "blk-3's")?;
     be::sure!(moved.read, "left read, as it stood")?;

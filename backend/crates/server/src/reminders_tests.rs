@@ -52,11 +52,12 @@ async fn page_reminding(pool: &PgPool, author: UserId, members: &[UserId]) -> er
     Ok(page)
 }
 
-/// Three members' reminders due, rounds of one, a tick an hour away after the first: the first tick tells all three,
-/// each heard by the callback, each with an entry, and the stop returns the task.
+/// Three members' reminders due behind one of a member who does not exist, rounds of one, a tick an hour away after
+/// the first: the first tick tells all three, each heard by the callback, each with an entry, and the stop returns the
+/// task.
 ///
-/// Mutation this catches: one round a tick (two members wait an hour); the callback not called, or called with nobody;
-/// a stop not heard.
+/// Mutation this catches: one round a tick, or a full round that tells nobody taken for the last (members wait an
+/// hour); the callback not called, or called with nobody; a stop not heard.
 #[tokio::test]
 #[ignore = "database"]
 async fn the_first_tick_tells_everything_due_in_rounds() -> erris::Result<()> {
@@ -65,6 +66,12 @@ async fn the_first_tick_tells_everything_due_in_rounds() -> erris::Result<()> {
     let author = member(pool).await?;
     let members = [member(pool).await?, member(pool).await?, member(pool).await?];
     page_reminding(pool, author, &members).await?;
+    let ghost = UserId::generate();
+    page_reminding(pool, author, &[ghost]).await?;
+    sqlx::query("UPDATE block_reminders SET at = '1999-01-01 10:00+00' WHERE member_id = $1")
+        .bind(ghost.0)
+        .execute(pool)
+        .await?;
 
     let (heard_tx, mut heard_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<UserId>>();
     let told = move |members: &[UserId]| {

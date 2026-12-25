@@ -56,18 +56,18 @@ pub(crate) async fn run(
     tracing::info!("the reminders' clock stopped");
 }
 
-/// One tick's work: rounds of at most `round` reminders, until a round tells nobody, a round fails, or a stop arrives
+/// One tick's work: rounds of at most `round` reminders, until a round is not full, a round fails, or a stop arrives
 /// between two rounds.
 async fn remind(pool: &PgPool, round: i64, stop: &watch::Receiver<bool>, told: &(impl Fn(&[UserId]) + Send + Sync)) {
     let mut more = true;
     while more && !*stop.borrow() {
         let answered = pages::inbox::remind_due(pool, round).await;
         more = match answered {
-            TrackedResult::Ok(members) => {
-                if !members.is_empty() {
-                    told(&members);
+            TrackedResult::Ok(done) => {
+                if !done.told.is_empty() {
+                    told(&done.told);
                 }
-                !members.is_empty()
+                done.taken >= round
             }
             TrackedResult::Err(report) => {
                 tracing::warn!(error = ?report, "the reminders could not be told; the next tick tries again");

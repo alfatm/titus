@@ -631,7 +631,7 @@ that needs one turns previews off).
 browser that set them and raises them only while that browser is open. In a workspace the members it names must be
 told at the moment, with no page open, in all their tabs, and the reminder must follow its date as the text changes.
 
-**Decision:** Owner decision (offidia's reminders, told in the Inbox, no e-mail).
+**Decision:** Derived (the editor behaves as offidia's; no e-mail and no browser notification, by D-036).
 
 | What | Behaviour |
 |---|---|
