@@ -218,6 +218,32 @@ describe('Uploads', () => {
 		expect(uploads.of(id)).toBeUndefined();
 	});
 
+	it('an earlier replace landing first writes nothing, and two fills of one block both land', async () => {
+		// Mutation: the `current` check dropped — the earlier replace writes its file into the block, and the later one,
+		// finding the picture changed, lands beside it; or a superseded `fill` dropped, its file shown nowhere.
+		const { model, ctx } = page();
+		const [id] = inserted(model, ctx.undo, { type: 'image', indent: 0, html: '', src: PEER });
+		const first = deferred(), second = deferred();
+		const doneA = uploads.start(ctx, id, 'image', png('a.png'), 'replace', first.uploader);
+		const doneB = uploads.start(ctx, id, 'image', png('b.png'), 'replace', second.uploader);
+		first.resolve({ src: FRESH, size: 7, mediaType: 'image/png' });
+		await doneA;
+		expect(model.block(id)?.src).toBe(PEER);
+		second.resolve({ src: ASSET, size: 42, mediaType: 'image/png' });
+		await doneB;
+		expect(model.blocks().map((b) => [b.id, b.src])).toEqual([[id, ASSET]]);
+
+		const [empty] = inserted(model, ctx.undo, { type: 'image', indent: 0 });
+		const third = deferred(), fourth = deferred();
+		const doneC = uploads.start(ctx, empty, 'image', png('c.png'), 'fill', third.uploader);
+		const doneD = uploads.start(ctx, empty, 'image', png('d.png'), 'fill', fourth.uploader);
+		third.resolve({ src: FRESH, size: 7, mediaType: 'image/png' });
+		fourth.resolve({ src: ASSET, size: 42, mediaType: 'image/png' });
+		await Promise.all([doneC, doneD]);
+		expect(model.blocks().slice(1).map((b) => [b.src, b.name])).toEqual([[FRESH, 'c.png'], [ASSET, 'd.png']]);
+		expect(uploads.of(empty)).toBeUndefined();
+	});
+
 	it('a failure whose reason waits on the network never covers a later start', async () => {
 		// Mutation: the `current` check made before `reasonOf` — the earlier failure, resuming after the limit
 		// is read, sets `failed` over the later upload, drops it from `current`, and the later replace writes nothing.

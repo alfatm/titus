@@ -166,6 +166,30 @@ describe('compareModel', () => {
 		compared.model.doc.destroy();
 	});
 
+	it('a cell the version emptied and one whose words only changed their marks both read as changed', () => {
+		// Catches: a cell compared by its plain text alone (the marks-only change would show no bar), or an emptied cell
+		// left out because it has no characters to mark — either change would be invisible in the preview.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		const [id = ''] = model.insert({}, [{ type: 'table', indent: 0 }]); // 3 × 2
+		const grid = model.block(id)?.table;
+		const [r0 = ''] = grid?.rows.map((r) => r.id) ?? [];
+		const [c0 = '', c1 = ''] = grid?.cols.map((c) => c.id) ?? [];
+		model.setCell(id, r0, c0, 'gone');
+		model.setCell(id, r0, c1, 'same');
+		const baseUpdate = encodeDoc(doc);
+		model.setCell(id, r0, c0, '');
+		model.setCell(id, r0, c1, '<b>same</b>');
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+
+		const compared = compareModel(versionUpdate, baseUpdate);
+		const diff = compared.tables.get(id);
+		expect(diff === undefined ? null : [...diff.cells.keys()].sort()).toEqual([`${r0}:${c0}`, `${r0}:${c1}`].sort());
+		compared.model.doc.destroy();
+	});
+
 	it('a table whose only change is its header toggle has no table diff, and an unchanged table none either', () => {
 		// Catches: an empty diff stored (marks drawn for nothing).
 		const doc = new Y.Doc();

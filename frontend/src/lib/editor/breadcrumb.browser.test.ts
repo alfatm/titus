@@ -118,6 +118,35 @@ describe('the breadcrumb block', () => {
 		expect(current(container).textContent?.trim()).toBe('Me');
 	});
 
+	it('a real click on an ancestor, plain or with Ctrl, is left to the link', async () => {
+		// Mutation caught: the editor's press or click handling taking a click inside the block's non-editable body
+		// (prevented, the router never sees it and the ancestor does not open), whatever chord it carries.
+		const trail: MentionPage[] = [
+			{ id: 'r', title: 'Root', icon: null, path: '' },
+			{ id: 'page-1', title: 'Me', icon: null, path: 'Root' }
+		];
+		const { ops } = stubOps(() => trail);
+		const { container } = await pageWith(CRUMB, 'Me', ops);
+		const link = container.querySelector<HTMLAnchorElement>('.bcrumb a') as HTMLAnchorElement;
+		const seen: Array<[boolean, boolean]> = [];
+		// the window hears the click last: it notes whether anything prevented it, then keeps the test page from leaving
+		const onWindowClick = (event: MouseEvent): void => {
+			if (event.target instanceof Node && link.contains(event.target)) seen.push([event.ctrlKey, event.defaultPrevented]);
+			event.preventDefault();
+		};
+		window.addEventListener('click', onWindowClick);
+		try {
+			const user = userEvent.setup();
+			await user.click(link);
+			await user.keyboard('{Control>}');
+			await user.click(link);
+			await user.keyboard('{/Control}');
+			expect(seen).toEqual([[false, false], [true, false]]);
+		} finally {
+			window.removeEventListener('click', onWindowClick);
+		}
+	});
+
 	it("the page's own title follows the typing", async () => {
 		// Mutation caught: the last crumb read from the tree, so a title being typed shows only after the server's
 		// copy catches up; the icon not followed; an empty title drawn empty instead of *Untitled*.

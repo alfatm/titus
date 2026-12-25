@@ -7,7 +7,7 @@
  * catches.
  */
 import { userEvent } from 'vitest/browser';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
@@ -21,6 +21,7 @@ import { PageModel } from './model/page';
 import type { NewBlock, TableData, TableView } from './model/schema';
 import { PageUndo } from './model/undo';
 import type { MentionPage, MentionPerson, PageOps } from './page-ops';
+import { setCaret } from './caret';
 import { cellKey } from './table-cell';
 
 /** The open menu's content, or null while none stands. */
@@ -231,6 +232,32 @@ describe('the typing assists in a table cell', () => {
 		await expect.poll(caretState).toEqual([second, 2]);
 	});
 
+	it('the mention menu open in a cell refills as a composition types its query', async () => {
+		// Mutation caught: the cell's input path skipping the menus while composing (the rows would stay those of the
+		// empty query, and Enter would pick a page the member did not mean).
+		const pages: MentionPage[] = [
+			{ id: 'p1', title: 'Annual plan', icon: null, path: '' },
+			{ id: 'p2', title: 'Budget', icon: null, path: '' }
+		];
+		const { ops } = mentionOps(() => pages);
+		const h = await page([tableBlock([['', ''], ['', '']])], ops);
+		const [t] = h.ids;
+		const el = h.el(h.keyAt(t, 0, 0));
+		await focusAt(h.user, el, 0);
+		await h.user.keyboard('{[}{[}');
+		const box = await opened();
+		const labels = (): string[] =>
+			[...box.querySelectorAll('.item .lb')].map((lb) => lb.firstChild?.textContent?.trim() ?? '');
+		expect(labels()).toEqual(['Annual plan', 'Budget']);
+		el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+		el.textContent = '[[bu';
+		setCaret(el, 4);
+		el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertCompositionText', data: 'bu', isComposing: true }));
+		await expect.poll(labels).toEqual(['Budget']);
+		el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'bu' }));
+		await expect.poll(() => h.cellAt(t, 0, 0)).toBe('[[bu');
+	});
+
 	it('a person picked in a cell is stored in the cell', async () => {
 		// Mutation caught: the person's chip stored anywhere but the cell; the cell's `TextSync` given no `people` (its
 		// chip would keep the stored name after a rename).
@@ -301,6 +328,55 @@ describe('the typing assists in a table cell', () => {
 		syncInto(doc, h.doc);
 		await expect.poll(() => h.cellAt(t, 0, 0)).toBe('Z@');
 		await closedMenu();
+	});
+
+	it('a peer deleting the row of the cell where the mention menu listens closes it', async () => {
+		// Mutation caught: the cell's `destroy` leaving the menu standing (its pick would write into a cell no longer
+		// drawn, or nowhere).
+		const pages: MentionPage[] = [{ id: 'p1', title: 'P', icon: null, path: '' }];
+		const { ops } = mentionOps(() => pages);
+		const h = await page([tableBlock([['', ''], ['', '']])], ops);
+		const [t] = h.ids;
+		await focusAt(h.user, h.el(h.keyAt(t, 0, 0)), 0);
+		await h.user.keyboard('@');
+		await opened();
+		const doc = new Y.Doc();
+		peers.push(doc);
+		syncInto(h.doc, doc);
+		const [r0] = h.rowCol(t, 0, 0);
+		new PageModel(doc).editTable(t, (edit) => { edit.removeRow(r0); });
+		syncInto(doc, h.doc);
+		await closedMenu();
+		expect(h.cellAt(t, 0, 0)).toBe('');
+	});
+
+	it('a person picked in a cell whose row went while the menu stood is written nowhere and told nothing', async () => {
+		// Mutation caught: `tellNamed` called whatever `putChip` answered — the member would be told of a name that
+		// stands nowhere; `textStep` writing although `makeCell` refused (the chip lands in the deleted row's cell).
+		const P = '33333333-3333-4333-8333-333333333333';
+		const { ops } = mentionOps(() => [], () => [{ id: P, name: 'Ann', email: null }]);
+		const told = vi.fn<NonNullable<PageOps['tellNamed']>>();
+		ops.tellNamed = told;
+		const h = await page([tableBlock([['', ''], ['', '']])], ops);
+		const [t] = h.ids;
+		const key = h.keyAt(t, 0, 0);
+		const [r0] = h.rowCol(t, 0, 0);
+		await focusAt(h.user, h.el(key), 0);
+		await h.user.keyboard('@an');
+		await opened();
+		const cell = h.el(key);
+		// the row goes in the model, and Enter comes before the page has redrawn
+		h.model.editTable(t, (edit) => { edit.removeRow(r0); });
+		expect(menuBox()).not.toBeNull();
+		const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+		cell.dispatchEvent(enter);
+		expect(enter.defaultPrevented).toBe(true); // the menu took the key: the pick ran
+		await tick();
+		expect(told).not.toHaveBeenCalled();
+		// nothing written, not even into the deleted row's own cell (which comes back if the deletion is undone)
+		const rows = (h.doc.getMap('blocks').get(t) as Y.Map<unknown>).get('rows') as Y.Map<Y.Map<unknown>>;
+		const [, c0] = h.rowCol(t, 0, 0);
+		expect(((rows.get(r0)?.get('cells') as Y.Map<Y.Text>).get(c0) ?? '').toString()).toBe('@an');
 	});
 
 	it('typing in a paragraph still runs every assist', async () => {

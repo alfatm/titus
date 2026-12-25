@@ -219,6 +219,38 @@ describe('the format bar', () => {
 		expect(second.txt(p).querySelector('span span')).toBeNull();
 	});
 
+	it("bold and a colour over a person's chip leave the chip whole, its name inside it as stored", async () => {
+		// Mutation caught: a format the browser or the colour writes inside the chip's `contenteditable="false"` span kept
+		// (the chip's name split by a tag, read back as a broken chip), or the chip unwrapped to plain text.
+		const P = '33333333-3333-4333-8333-333333333333';
+		const chip = `<span data-person="${P}">@Ann</span>`;
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: `a ${chip} b`, indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const el = ed.txt(a);
+		const all = async (): Promise<void> => {
+			await focusAt(user, el, 0);
+			document.getSelection()?.removeAllRanges();
+			document.getSelection()?.addRange(rangeOf(el, 0, (el.textContent ?? '').length));
+			await tick();
+		};
+		await all();
+		document.execCommand('bold'); // Ctrl+B is the browser's own
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toContain('<b>'));
+		expect(ed.model.block(a)?.html).toContain(chip);
+		await all();
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+		await user.click(btn('color'));
+		pickRow(m.color_red());
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toContain('data-color="red"'));
+		const html = ed.model.block(a)?.html ?? '';
+		expect(html).toContain(chip);
+		expect(html.replace(/<[^>]+>/g, '')).toBe('a @Ann b');
+	});
+
 	it('Turn into → Heading 1 turns the block into an h1 with its text; one undo takes it back', async () => {
 		// Mutation caught: the turn recorded no step of its own, the text lost in the conversion, or
 		// the menu's row running the wrong kind.

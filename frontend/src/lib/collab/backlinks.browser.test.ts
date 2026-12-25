@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
+import { QueryClient } from '@tanstack/svelte-query';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
@@ -180,6 +181,17 @@ describe('the backlinks bar', () => {
 		expect(seenPrevented).toEqual([false, true]);
 		expect(blockJump.pending?.pageId).toBe('A');
 		expect(blockJump.pending?.blockId).toBe('a1');
+	});
+
+	it('a second view of the page asks again under the app\'s default freshness', async () => {
+		// Mutation caught: `staleTime: 0` dropped from `backlinksOptions` — under the app's 30 s default, a page opened
+		// again (or beside itself) would show the list from its first view, missing links made since.
+		answers = { p1: THREE };
+		const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: false } } });
+		probe('p1', client);
+		await expect.poll(() => calls('p1')).toBe(1);
+		probe('p1', client);
+		await expect.poll(() => calls('p1')).toBe(2);
 	});
 
 	it('a fresh tree answer asks again', async () => {
