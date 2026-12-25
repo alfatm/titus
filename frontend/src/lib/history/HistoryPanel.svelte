@@ -4,8 +4,9 @@
 	Google Docs, where offidia puts it left), grouped by day, paged with `next`; the preview box at the
 	left draws the selected version read-only (lane H11c); the list's keys are the menu kit's (D-016).
 	Naming (D-019) and restoring (D-020) ride the preview header: a name field over the chosen version,
-	*Name current version* at the head of the list and on Ctrl+Alt+S, and a restore asked first in an alert
-	dialog. Both are off, with the reason under the header, while the page is in the trash or the tab
+	*Name current version* at the head of the list and on Ctrl+Alt+S (the newest page read again, so the
+	version named is the newest then), and a restore asked first in an alert dialog and sent once this tab's
+	own edits are stored. Both are off, with the reason under the header, while the page is in the trash or the tab
 	cannot reach the server.
 	Mounted only while shown: each opening loads the list afresh; it calls `onClose` once its closing has
 	finished.
@@ -23,7 +24,7 @@
 	import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from '@ui-sdk/svelte/dialog';
 	import { onMount, tick } from 'svelte';
 	import { RpcError } from '#lib/api/generated';
-	import type { PageVersion } from '#lib/api/generated';
+	import type { PageVersion, PageVersions } from '#lib/api/generated';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { baseSeq, groupByDay, headLines, historyApi, rowLines, versionStamp } from './history';
@@ -37,6 +38,7 @@
 		api = historyApi,
 		blocked = null,
 		nameOnOpen = false,
+		saved = () => Promise.resolve(true),
 		onClose
 	}: {
 		/** The page's id. */
@@ -48,6 +50,8 @@
 		blocked?: string | null;
 		/** Open the newest version's name field once the list has loaded (Ctrl+Alt+S from the page). */
 		nameOnOpen?: boolean;
+		/** Whether this tab's own edits are stored, once they are (`LivePage.saved`); absent: none to wait on. */
+		saved?: () => Promise<boolean>;
 		/** Runs once the dialog has finished closing; the owner unmounts the panel then. */
 		onClose: () => void;
 	} = $props();
@@ -64,6 +68,7 @@
 	let saving = $state(false);
 	let confirming = $state(false);
 	let restoring = $state(false);
+	let rereading = $state(false);
 	let pending = $state.raw<PageVersion | null>(null);
 	// On the first successful load only: Ctrl+Alt+S from the page asks to name the newest version.
 	let namedOnOpen = false;
@@ -91,7 +96,8 @@
 			phase = 'ready';
 			if (first) {
 				namedOnOpen = true;
-				if (nameOnOpen) nameNewest();
+				// The list was read this very moment: its newest is the newest now.
+				if (nameOnOpen) void nameNewest(false);
 			}
 		} catch (error) {
 			console.warn('could not load the history', error);
@@ -134,8 +140,49 @@
 		editing = true;
 	}
 
-	/** *Name current version*: the newest version's name field (offidia's *Save version now*). */
-	function nameNewest(): void {
+	/**
+	 * The list's newest page read again, so the version named is the newest now (a pause may have closed
+	 * the one loaded at open). The older pages already loaded stay where they still join on — the loaded
+	 * list reaches the fresh page's oldest version, so it holds every one older than it down to its cursor;
+	 * a loaded list wholly newer than that (many versions made since) is dropped with its cursor. When the
+	 * fresh page reaches the first edit, it is the whole list. False when the read failed, said in a toast;
+	 * the list stays as it was.
+	 */
+	async function rereadNewest(): Promise<boolean> {
+		let answer: PageVersions;
+		try {
+			answer = await api.list({ id });
+		} catch (error) {
+			console.warn('could not read the newest versions again', error);
+			toast(m.history_load_failed());
+			return false;
+		}
+		const fresh = answer.versions;
+		const freshNext = answer.next ?? null;
+		const oldest = fresh.at(-1);
+		// A version is known by its first edit: its last one grows while it is the newest.
+		const joins =
+			freshNext !== null && oldest !== undefined && versions.some((one) => one.first_seq >= oldest.first_seq);
+		const tail = joins && oldest !== undefined ? versions.filter((one) => one.first_seq < oldest.first_seq) : [];
+		versions = [...fresh, ...tail];
+		next = tail.length > 0 ? next : freshNext;
+		return true;
+	}
+
+	/** *Name current version*: the newest version's name field (offidia's *Save version now*). The reason
+	 * naming is off comes first; then the newest page is read again (`reread`) and its newest is named. */
+	async function nameNewest(reread = true): Promise<void> {
+		if (stop !== null) {
+			toast(stop);
+			return;
+		}
+		if (rereading) return;
+		if (reread) {
+			rereading = true;
+			const read = await rereadNewest();
+			rereading = false;
+			if (!read) return;
+		}
 		if (versions.length === 0) {
 			toast(m.history_nothing_to_name());
 			return;
@@ -186,10 +233,17 @@
 		confirming = true;
 	}
 
+	/** The restore, once this tab's own edits are stored: sent before, they would merge on top of the
+	 * version. Edits that cannot be stored stop it, said in a toast; the button stands disabled meanwhile. */
 	async function restore(target: PageVersion): Promise<void> {
 		if (restoring) return;
 		restoring = true;
 		try {
+			const stored = await saved();
+			if (!stored) {
+				toast(m.history_restore_unsaved());
+				return;
+			}
 			const answer = await api.restore({ id, seq: target.seq });
 			if (answer.changed) {
 				const restamped = versionStamp(target.ended_at, now, locale);
@@ -249,7 +303,7 @@
 		if (!mod || !event.altKey || event.shiftKey) return;
 		if ((event.key ?? '').toLowerCase() !== 's') return;
 		event.preventDefault();
-		nameNewest();
+		void nameNewest();
 	}
 
 	/** The name field opens focused, its text selected: the writer types over it at once. */
@@ -378,8 +432,8 @@
 					type="button"
 					class="xb hist-name-now"
 					data-hist-name-now
-					disabled={stop !== null || phase !== 'ready'}
-					onclick={nameNewest}
+					disabled={stop !== null || phase !== 'ready' || rereading}
+					onclick={() => void nameNewest()}
 					>{m.history_menu_name()}</button
 				>
 				<div

@@ -420,10 +420,21 @@
 		};
 		const result = await writes.createOnText(held.blockId, body, range);
 		if (result.ok && commentAt === held) {
+			madeOnText = { thread: result.thread, answer: comments?.threads };
 			commentAt = { blockId: held.blockId, before: null, thread: result.thread };
 			commentThread = result.thread;
 		}
 		return result;
+	}
+
+	/** The thread last made on selected words, and the threads' answer that stood when it was made: until a newer answer
+	 * comes, the thread missing from it is that answer being older than the thread, not the thread gone. Null once the
+	 * thread has been seen in an answer. */
+	let madeOnText: { thread: string; answer: PageComments['threads'] | undefined } | null = null;
+
+	/** Whether thread `id`, missing from the threads, may only not have reached them yet. */
+	function notArrived(id: string): boolean {
+		return madeOnText !== null && madeOnText.thread === id && madeOnText.answer === comments?.threads;
 	}
 
 	const commentTarget = $derived(
@@ -545,17 +556,20 @@
 	// A thread opened at its words is resolved or gone from the answer, by anyone: the popover closes. One's own
 	// *Resolve* or *Delete* closes it as a key does once its answer is in (the popover's own rule), so this waits a
 	// turn for that; otherwise, the focus in the popover (a reply being written) closes it as a key too, and the
-	// caret goes back to the words, else the focus stays where it is.
+	// caret goes back to the words, else the focus stays where it is. A thread just made on selected words and missing
+	// from an answer older than it is waited for, however late the next answer comes.
 	$effect(() => {
 		const held = commentAt;
 		if (held === null || held.thread === undefined || comments === undefined) return;
 		const thread = threadOf(comments.threads, held.thread);
+		if (thread !== undefined && madeOnText?.thread === thread.id) madeOnText = null; // it has arrived
 		if (thread !== undefined && thread.resolved === null) return;
+		if (thread === undefined && notArrived(held.thread)) return;
 		setTimeout(() => {
-			if (destroyed || commentAt !== held) return;
-			// A thread just made on selected words may reach the answer only now.
-			const now = comments === undefined || held.thread === undefined ? undefined : threadOf(comments.threads, held.thread);
+			if (destroyed || commentAt !== held || held.thread === undefined) return;
+			const now = comments === undefined ? undefined : threadOf(comments.threads, held.thread);
 			if (now !== undefined && now.resolved === null) return;
+			if (now === undefined && notArrived(held.thread)) return;
 			const active = document.activeElement;
 			closeComments(active !== null && active.closest('.comments-pop') !== null ? 'key' : 'away');
 		}, 0);

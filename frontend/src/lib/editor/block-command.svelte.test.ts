@@ -105,6 +105,17 @@ describe('the block command', () => {
 		expect(titles([ids[0], file])).not.toContain('File');
 	});
 
+	it('Move up and Move down over a selection move it whole, and stand disabled when it is not one run', () => {
+		// Mutations caught: the command's rows moving the first head alone; enabled rows over a broken selection.
+		const { ctx, ids, model } = page();
+		const row = (blocks: string[], label: string) =>
+			blockCommandSections(ctx, blocks, 'P', { selection: blocks })[1]?.rows.find((r) => r.item.label === label)?.item;
+		row([ids[0], ids[1]], 'Move down')?.action?.();
+		expect(model.blocks().map((v) => v.html)).toEqual(['D', 'A', 'B', 'C']);
+		expect(row([ids[3], ids[1]], 'Move up')?.disabled).toBe(true);
+		expect(row([ids[3], ids[1]], 'Move down')?.disabled).toBe(true);
+	});
+
 	it('Comment is found by its words among the Actions', () => {
 		// Mutation caught: the words missing.
 		const { ctx, ids } = page();

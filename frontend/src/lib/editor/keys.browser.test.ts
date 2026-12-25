@@ -91,6 +91,26 @@ describe('Enter', () => {
 		expect(b0).toBeDefined();
 	});
 
+	it('in a bullet holding only a line break splits it as a row with text, neither outdenting nor turning it', async () => {
+		// Mutation caught: the empty-row branch reading `text.trim()` alone — a row of one Shift+Enter break
+		// would outdent (or turn into a `p`) where it splits.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [, b1] = ed.model.insert({}, [
+			{ type: 'bullet', html: 'one', indent: 0 },
+			{ type: 'bullet', html: '', indent: 1 }
+		]);
+		await tick();
+		await focusAt(user, ed.txt(b1), 0);
+		await user.keyboard('{Shift>}{Enter}{/Shift}');
+		await user.keyboard('{Enter}');
+		await expect.poll(() => ed.model.blocks().map((b) => [b.type, b.indent])).toEqual([
+			['bullet', 0],
+			['bullet', 1],
+			['bullet', 1]
+		]);
+	});
+
 	it('in an open toggle sends the tail in as its first child', async () => {
 		// Mutation caught: the child rule dropped, placing the tail at the toggle's own indent — off
 		// the toggle — or forgetting the indent clamp source (`indent + 1`).

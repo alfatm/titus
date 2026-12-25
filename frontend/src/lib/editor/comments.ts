@@ -32,8 +32,8 @@ export interface ThreadView {
 }
 
 /** How a comment write ended: `gone` — the page or the comment is no longer there to write to; `invalid` — the text
- * is empty or too long; `failed` — anything else. */
-export type CommentResult = { ok: true } | { ok: false; reason: 'gone' | 'invalid' | 'failed' };
+ * is empty or too long; `offline` — it failed while this tab could not reach the server; `failed` — anything else. */
+export type CommentResult = { ok: true } | { ok: false; reason: 'gone' | 'invalid' | 'offline' | 'failed' };
 
 /** `CommentRangeInput`, as the editor hands it over. */
 export interface CommentRange {
@@ -44,10 +44,11 @@ export interface CommentRange {
 	text: string;
 }
 
-/** `changed`: the words no longer read as they did; `failed` too when this tab's edits could not be stored first. */
+/** `changed`: the words no longer read as they did; `failed` too when this tab's edits could not be stored first, or
+ * `offline` when that is because this tab cannot reach the server. */
 export type TextCommentResult =
 	| { ok: true; thread: string }
-	| { ok: false; reason: 'gone' | 'invalid' | 'failed' | 'changed' };
+	| { ok: false; reason: 'gone' | 'invalid' | 'offline' | 'failed' | 'changed' };
 
 /** The writes a page's comments take, none of which rejects, and the members a comment may name. */
 export interface CommentOps {
@@ -72,8 +73,8 @@ export interface PageComments {
 	me: string | null;
 	/** Null: the threads can be read only (the page is in the trash). */
 	ops: CommentOps | null;
-	/** What was typed in a comment field and not sent, by field, for as long as the page stands open. Reactive: the same
-	 * thread shown in two places has one unsent reply. */
+	/** What was typed in a comment field and not sent, by field: the member's, kept in this browser beyond the page.
+	 * Reactive: the same thread shown in two places has one unsent reply. */
 	drafts: Map<string, string>;
 }
 

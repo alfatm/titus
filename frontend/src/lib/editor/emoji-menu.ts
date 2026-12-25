@@ -1,6 +1,6 @@
 // The emoji menu while a `:name` is typed: offidia's `emojiSuggest` context (edit-autoreplace-emoji.js
 // :84-151) over Titus's menu kit. The closed `:fire:` becoming 🔥 is ES1's (`assist.ts`); this module
-// watches the half-typed name: a `:` at the line's start or after a space starts the listening, and the
+// watches the half-typed name: a `:` at a line's start or after a space starts the listening, and the
 // menu shows only once the name has typed to what matches. While it shows, the menu takes the block's or
 // cell's inputs — a pick cuts `:name` out and puts the emoji in its place, one `structural` step, the caret
 // right after the emoji. The listening stops on a second input that finds nothing (offidia's two
@@ -41,14 +41,28 @@ function stopListening(): void {
 	if (state !== null && state.open) closeMenu();
 }
 
+/** Whether a line break (`<br>`, a Shift+Enter) stands right before the character just typed in `el`, the one
+ * before the caret: plain-text offsets count a `<br>` as nothing, so only the DOM can tell. */
+function afterBreak(el: HTMLElement): boolean {
+	const sel = document.getSelection();
+	const range = sel !== null && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+	if (range === null || range.startContainer.nodeType !== Node.TEXT_NODE || range.startOffset !== 1) return false;
+	// the typed character opens its text node: the node before it in the text, climbing out of inline marks
+	let node: Node | null = range.startContainer;
+	while (node !== null && node !== el && node.previousSibling === null) node = node.parentNode;
+	let prev = node === null || node === el ? null : node.previousSibling;
+	while (prev !== null && prev.nodeName !== 'BR' && prev.lastChild !== null) prev = prev.lastChild;
+	return prev !== null && prev.nodeName === 'BR';
+}
+
 /** After a `:` typed into a rich block or a table cell that `afterTextInput` did not replace (offidia's `emojiColon`,
- * its second half): when it stands at the line's start or after a space, the emoji menu starts
- * listening — no menu shows yet. */
+ * its second half): when it stands at a line's start — the block's, or one a Shift+Enter made — or after a
+ * space, the emoji menu starts listening — no menu shows yet. */
 export function emojiTrigger(ctx: AssistCtx): void {
 	stopListening();
 	const at = caretOffset(ctx.el);
 	const text = ctx.el.textContent ?? '';
-	if (at === 1 || /\s/.test(text.charAt(at - 2))) {
+	if (at === 1 || /\s/.test(text.charAt(at - 2)) || afterBreak(ctx.el)) {
 		emojiCtx = { assist: ctx, start: at - 1, miss: 0, open: false };
 	}
 }

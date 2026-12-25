@@ -1,15 +1,25 @@
 // Files from the desktop dropped onto a page (offidia's `onWindowDrop`, drop-files.js:23-49): every file drag is
 // prevented, inside the editor or not, so the browser never navigates away to the file. Over the page's `.blocks`
-// box the block drag's line shows where they land — `dropTarget` over the rendered rows, the drag's start taken as
-// the pointer, so the depth follows the row above — and the drop writes one block per file there through
-// `insertFiles` (images as image blocks, the rest as file blocks). A drag without files — text, a link, the block
-// drag — is left entirely alone.
+// box, and over the page's own empty area below it (`overDropArea`), the block drag's line shows where they land —
+// `dropTarget` over the rendered rows, the drag's start taken as the pointer, so the depth follows the row above — and
+// the drop writes one block per file there through `insertFiles` (images as image blocks, the rest as file
+// blocks). A drag without files — text, a link, the block drag — is left entirely alone.
 
 import { dropTarget } from '../gutter';
 import type { DropRow } from '../gutter';
 import type { PageModel } from '../model/page';
 import type { PageUndo } from '../model/undo';
 import { insertFiles } from './insert';
+
+/** Whether the point (x, y) stands where a drop lands in page `page`: over the rows' box `box`, or in the page's own
+ * empty area below the last row — its padding, between the page's left and right edges (offidia takes a file
+ * dropped there at the page's end, drop-files.js:43-48). The title above and the sidebar beside are not it. */
+export function overDropArea(page: HTMLElement, box: HTMLElement, x: number, y: number): boolean {
+	const rows = box.getBoundingClientRect();
+	if (x >= rows.left && x <= rows.right && y >= rows.top && y <= rows.bottom) return true;
+	const area = page.getBoundingClientRect();
+	return y > rows.bottom && y <= area.bottom && x >= area.left && x <= area.right;
+}
 
 /** True when the drag carries files from outside the page (the desktop, another program). */
 export function hasFiles(dt: DataTransfer | null): boolean {
@@ -32,15 +42,9 @@ export function fileDrop(
 
 	const blocksBox = (): HTMLElement | null => node.querySelector<HTMLElement>(':scope > .blocks');
 
-	/** True when the pointer stands over the `.blocks` box. */
+	/** True when the pointer stands over the rows or the page's empty area below them. */
 	function inside(box: HTMLElement, event: DragEvent): boolean {
-		const rect = box.getBoundingClientRect();
-		return (
-			event.clientX >= rect.left &&
-			event.clientX <= rect.right &&
-			event.clientY >= rect.top &&
-			event.clientY <= rect.bottom
-		);
+		return overDropArea(node, box, event.clientX, event.clientY);
 	}
 
 	/** The rows as `Gutter.svelte`'s `dragTo` reads them; a file drag drags no rows, so none is excluded. */

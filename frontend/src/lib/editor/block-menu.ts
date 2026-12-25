@@ -5,7 +5,7 @@
 import { ArrowDown, ArrowUp, Copy, CornerUpRight, FileText, Link, MessageSquare, Palette, Trash2 } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
 import type { MenuEntry, MenuItemData } from '#lib/ui/menu';
-import { copyBlockLink, planDelete, planDuplicate, planMove, planPaint, planTurn, runPlan } from './block-actions';
+import { copyBlockLink, oneRun, planDelete, planDuplicate, planMove, planMoveRange, planPaint, planTurn, runPlan } from './block-actions';
 import type { ActionCtx, Plan } from './block-actions';
 import { codeRows } from './code-tools';
 import { colorEntries } from './color';
@@ -73,8 +73,9 @@ function run(ctx: ActionCtx, before: Restore, plan: Plan | null): void {
 }
 
 /** The action rows over `ids` (offidia ui-block-menu.js:12-19): each runs its plan as one step restoring `before`.
- * Move up / down move `ids[0]`, the caret following when `before` holds it in that block; *Comment* opens `ids[0]`'s
- * comments, closed by a key back to `before`. */
+ * Move up / down move one block with the caret following when `before` holds it in that block, and several by
+ * `planMoveRange`, as Ctrl+Shift+↑↓ does; a selection that is not one run of the page moves nothing, and its two
+ * rows stand disabled. *Comment* opens `ids[0]`'s comments, closed by a key back to `before`. */
 export function actionRows(
 	ctx: ActionCtx,
 	ids: readonly string[],
@@ -86,11 +87,17 @@ export function actionRows(
 		item: actionItem(name, action),
 		words: ACTION_WORDS[name]
 	});
+	const many = ids.length > 1;
+	const move = (name: 'up' | 'down', dir: 1 | -1): ActionRow => {
+		if (!many) return row(name, () => run(ctx, before, planMove(ctx, ids[0], dir, at)));
+		const moved = row(name, () => run(ctx, before, planMoveRange(ctx, ids, dir)));
+		return oneRun(ctx.model, ids) ? moved : { ...moved, item: { ...moved.item, disabled: true } };
+	};
 	return {
 		delete: row('delete', () => run(ctx, before, planDelete(ctx, ids))),
 		duplicate: row('duplicate', () => run(ctx, before, planDuplicate(ctx, ids))),
-		up: row('up', () => run(ctx, before, planMove(ctx, ids[0], -1, at))),
-		down: row('down', () => run(ctx, before, planMove(ctx, ids[0], 1, at))),
+		up: move('up', -1),
+		down: move('down', 1),
 		comment: row('comment', () => ctx.nav.comments?.open(ids[0], before)),
 		link: row('link', () => copyBlockLink(pageId, ids[0])),
 		moveto: row('moveto', () => openMoveTo(ctx, ids, before)),

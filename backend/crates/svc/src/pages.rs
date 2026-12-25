@@ -83,6 +83,13 @@ impl Pages {
     pub fn new(pool: PgPool, rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>) -> Self {
         Self { pool, rooms }
     }
+
+    /// Page `id` went to the trash or came back: everyone with an entry on it or under it hears that their Inbox
+    /// changed, for its entries hide or show with it.
+    async fn inbox_moved(&self, id: PageId) {
+        let told = pages::inbox::told_under(&self.pool, id).await;
+        self.rooms.inbox_changed(&crate::comments::told_or_none(told, "a page trashed or restored"));
+    }
 }
 
 #[async_trait]
@@ -133,6 +140,7 @@ impl PagesServiceService for Pages {
     ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceDeleteCodes>> {
         let id = PageId(input.id);
         answered(pages::trash(&self.pool, id, ctx.member.id).await)?;
+        self.inbox_moved(id).await;
         let page = answered(pages::get(&self.pool, id).await)?;
         Ok(success(answered(to_wire(page))?))
     }
@@ -144,6 +152,7 @@ impl PagesServiceService for Pages {
     ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceRestoreCodes>> {
         let id = PageId(input.id);
         answered(pages::restore(&self.pool, id).await)?;
+        self.inbox_moved(id).await;
         let page = answered(pages::get(&self.pool, id).await)?;
         Ok(success(answered(to_wire(page))?))
     }

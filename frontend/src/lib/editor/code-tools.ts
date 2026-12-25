@@ -13,11 +13,11 @@ import type { Restore } from './model/undo';
 
 /**
  * Copy the code block `id`'s text (offidia's `copyCode`): the model's `text`, `\n` as stored, with
- * `copyText(text, m.code_copied_toast())`. A block gone or not `code` copies nothing.
+ * `copyText(text, m.code_copied_toast())`. A block gone or not `code` copies nothing. Whether it was copied.
  */
-export function copyCode(model: PageModel, id: string): Promise<void> {
+export function copyCode(model: PageModel, id: string): Promise<boolean> {
 	const block = model.block(id);
-	if (block === undefined || block.type !== 'code') return Promise.resolve();
+	if (block === undefined || block.type !== 'code') return Promise.resolve(false);
 	return copyText(block.text ?? '', m.code_copied_toast());
 }
 
