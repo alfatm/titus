@@ -289,6 +289,22 @@ describe('typing', () => {
 		expect(ed.model.block(id)?.html).toBe('ab<br>Xcd');
 	});
 
+	it('setCaret between the halves of an emoji puts the caret after the emoji', async () => {
+		// Mutation caught: `setCaret` resting the caret at the offset as given, inside the surrogate pair — the
+		// next character would split the emoji, and the caret would read back as 3.
+		const ed = setup();
+		const user = userEvent.setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'a 🔥b', indent: 0 }]);
+		await tick();
+		const el = ed.txt(id);
+		await user.click(el);
+		setCaret(el, 3);
+		expect(caretOffset(el)).toBe(4);
+		await user.keyboard('X');
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('a 🔥Xb');
+	});
+
 	it('the title: typing reaches the model, and undo takes it back with the caret', async () => {
 		// Mutation caught: the title wired to `typing` (wrong undo run) instead of `typingTitle`, or the
 		// undo’s restore not finding the `[data-edit="title"]` element.

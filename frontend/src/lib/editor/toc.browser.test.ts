@@ -193,15 +193,16 @@ describe('the table of contents', () => {
 		const { ed, user, ids } = await page([
 			{ type: 'p', html: 'top', indent: 0 },
 			{ type: 'toc', indent: 0 },
-			{ type: 'p', html: '', indent: 0 }
+			{ type: 'p', html: '', indent: 0 },
+			{ type: 'p', html: 'end', indent: 0 }
 		]);
-		const [top, toc, p] = ids;
+		const [top, toc, p, end] = ids;
 		const selected = (container: HTMLElement): string[] =>
 			[...container.querySelectorAll<HTMLElement>('.blk[data-selected]')].map((el) => el.getAttribute('data-id') ?? '');
 		await focusAt(user, ed.txt(p), 0);
 		await user.keyboard('{Backspace}');
 		await tick();
-		expect(ed.model.blocks().map((b) => b.id)).toEqual([top, toc]);
+		expect(ed.model.blocks().map((b) => b.id)).toEqual([top, toc, end]);
 		expect(selected(ed.container)).toEqual([toc]);
 		await user.keyboard('{Backspace}');
 		await vi.waitFor(() => expect(ed.model.blocks().some((b) => b.type === 'toc')).toBe(false));

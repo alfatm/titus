@@ -748,6 +748,90 @@ describe('the block selection', () => {
 		}
 	});
 
+	it('a text drag over other rows keeps the focus and the scroll until the release, where the sink takes the focus', async () => {
+		// Mutation caught: the text drag's `range` without `keepFocus` (the caret's block would lose the focus to the
+		// sink on the first move) or without `scroll: false` (the focus row scrolled into view on every move).
+		before();
+		const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
+		try {
+			const ids: string[] = [];
+			const ed = setup((model) => {
+				for (const text of ['one', 'two', 'three']) ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			});
+			const [a, b, c] = ids;
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 1);
+			spy.mockClear();
+			const aBox = blk(ed, a).getBoundingClientRect();
+			pressAt(ed.txt(a), aBox.left + 4, aBox.top + 4);
+			dragTo(aBox.left + 4, blk(ed, b).getBoundingClientRect().top + 4);
+			dragTo(aBox.left + 4, blk(ed, c).getBoundingClientRect().top + 4);
+			await tick();
+			expect(selected(ed)).toEqual(ids);
+			expect(document.activeElement).toBe(ed.txt(a));
+			expect(spy).not.toHaveBeenCalled();
+			releaseAt(aBox.left + 4, blk(ed, c).getBoundingClientRect().top + 4);
+			await tick();
+			expect(selected(ed)).toEqual(ids);
+			expect(document.activeElement).toBe(sink());
+		} finally {
+			spy.mockRestore();
+			await after();
+		}
+	});
+
+	it('after a text drag or a band the gutter stays hidden until the pointer moves, then stands at the row under it', async () => {
+		// Mutation caught: the drag's start not hiding the gutter (it would come back on the row the drag began on at
+		// the release, before any move), or the hide kept past the next move (no gutter at all).
+		before();
+		try {
+			const ids: string[] = [];
+			const ed = setup((model) => {
+				for (const text of ['one', 'two', 'three']) ids.push(model.insert({}, [{ type: 'p', html: text, indent: 0 }])[0] ?? '');
+			});
+			const [a, b, c] = ids;
+			await tick();
+			const hidden = (): boolean => gutter(ed).hasAttribute('hidden');
+			const gutterRow = (): number => gutter(ed).getBoundingClientRect().top;
+
+			// the text drag
+			moveTo(ed.txt(a));
+			await expect.poll(hidden).toBe(false);
+			const aBox = blk(ed, a).getBoundingClientRect();
+			const cBox = blk(ed, c).getBoundingClientRect();
+			pressAt(ed.txt(a), aBox.left + 4, aBox.top + 4);
+			dragTo(aBox.left + 4, cBox.top + 4);
+			releaseAt(aBox.left + 4, cBox.top + 4);
+			await tick();
+			expect(hidden()).toBe(true);
+			moveTo(ed.txt(c));
+			await expect.poll(hidden).toBe(false);
+			const atC = gutterRow();
+			expect(atC).toBeGreaterThan(cBox.top - 12);
+
+			// the band from the page's own area, the gutter standing at `a`
+			moveTo(ed.txt(a));
+			await expect.poll(gutterRow).toBeLessThan(atC);
+			const page = ed.container.querySelector<HTMLElement>('.page');
+			if (page === null) throw new Error('no page');
+			const x = page.getBoundingClientRect().left + 10;
+			pressAt(page, x, cBox.bottom + 30);
+			dragTo(x, aBox.top + 2);
+			releaseAt(x, aBox.top + 2);
+			await tick();
+			await settle();
+			expect(hidden()).toBe(true);
+			moveTo(ed.txt(b));
+			await expect.poll(hidden).toBe(false);
+			const bBox = blk(ed, b).getBoundingClientRect();
+			expect(gutterRow()).toBeGreaterThan(bBox.top - 12);
+			expect(gutterRow()).toBeLessThan(bBox.bottom);
+		} finally {
+			await after();
+		}
+	});
+
 	it('a drag from the gutter `+` selects the rows it crosses; a plain `+` click still adds and opens the menu', async () => {
 		// Mutation caught: the `+` press reaching the page's own rubber gate as well (two watches on one
 		// press), the click after a band drag not swallowed (the `+` would add a block), or the plain
@@ -776,6 +860,10 @@ describe('the block selection', () => {
 			await tick();
 			expect(selected(ed)).toEqual(ids);
 			await settle(); // the swallowed click's removal timer runs out
+			// The band hid the gutter: the pointer's next move stands it again by the first row.
+			expect(gutter(ed).hasAttribute('hidden')).toBe(true);
+			moveTo(blk(ed, a));
+			await expect.poll(() => !gutter(ed).hasAttribute('hidden')).toBe(true);
 			// The plain press: no move, so the click stands and `+` does what it does today.
 			expect(pressAt(add, x, y).defaultPrevented).toBe(true);
 			releaseAt(x, y);

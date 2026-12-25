@@ -46,9 +46,12 @@ export class BlockSelection {
 	/** Select `ids` (ids no longer in the page dropped; none left = clear): anchor and focus default to
 	 * the first and last. Hides the format bar and closes the open menu (offidia's `closeSlash`,
 	 * select-blocks.js:73 — the slash and emoji menus take the block's inputs, and the sink is not the
-	 * block), puts the focus on the sink unless `keepFocus`, and scrolls the focus row into view
-	 * (offidia's `selectBlocks`, :70-81). */
-	select(ids: readonly string[], opts: { anchor?: string; focus?: string; keepFocus?: boolean } = {}): void {
+	 * block), puts the focus on the sink unless `keepFocus`, and scrolls the focus row into view unless
+	 * `scroll` is false (offidia's `selectBlocks`, :70-81). */
+	select(
+		ids: readonly string[],
+		opts: { anchor?: string; focus?: string; keepFocus?: boolean; scroll?: boolean } = {}
+	): void {
 		const live = ids.filter((id) => this.model.block(id) !== undefined);
 		if (live.length === 0) {
 			this.clear();
@@ -62,19 +65,20 @@ export class BlockSelection {
 		this.focus =
 			opts.focus !== undefined && this.model.block(opts.focus) !== undefined ? opts.focus : live[live.length - 1];
 		if (opts.keepFocus !== true) this.focusSink();
+		if (opts.scroll === false) return;
 		document
 			.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(this.focus)}"]`)
 			?.scrollIntoView({ block: 'nearest' });
 	}
 
-	/** Select every visible row from `a` to `b` inclusive, anchor `a`, focus `b` (offidia's `selectRange`,
-	 * :83-87); a row not on screen selects nothing. */
-	range(a: string, b: string): void {
+	/** Select every visible row from `a` to `b` inclusive, anchor `a`, focus `b`, with `select`'s focus and
+	 * scroll options (offidia's `selectRange`, :83-87); a row not on screen selects nothing. */
+	range(a: string, b: string, opts: { keepFocus?: boolean; scroll?: boolean } = {}): void {
 		const visible = this.visible();
 		const i = visible.indexOf(a);
 		const j = visible.indexOf(b);
 		if (i < 0 || j < 0) return;
-		this.select(visible.slice(Math.min(i, j), Math.max(i, j) + 1), { anchor: a, focus: b });
+		this.select(visible.slice(Math.min(i, j), Math.max(i, j) + 1), { anchor: a, focus: b, ...opts });
 	}
 
 	/** Select every visible row (offidia's `selectAllBlocks`, :88). */

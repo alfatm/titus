@@ -190,7 +190,9 @@
 		shownId = id;
 	}
 
-	function hide(): void {
+	/** The gutter goes until the pointer next moves over a row with no button down; a pinned one stays. The
+	 * editor calls it as a band or a text drag begins. */
+	export function hide(): void {
 		if (!pinned) shownId = null;
 	}
 
@@ -232,7 +234,7 @@
 			event.preventDefault();
 			return;
 		}
-		startRubberBand(event, { selection: sel, blocks: () => blocks }, findScroller(from), 4);
+		startRubberBand(event, { selection: sel, blocks: () => blocks, hideGutter: hide }, findScroller(from), 4);
 	}
 
 	/** `+` (ui-gutter.js:86-98, with the in-place rule of D-023): the row's indent and its whole subtree kept;
@@ -264,7 +266,8 @@
 	/** `⋮⋮` (drag-blocks.js:6-34): the press is prevented, so the caret stays where it was; a release before the
 	 * pointer moved 4px opens the block menu, a press that moved drags the covered selection or the block and
 	 * its subtree between rows or onto a sidebar page. Escape — caught before the editor's keys — or a pointercancel
-	 * cancels; every listener goes with the end of the press, however it ends. */
+	 * cancels; every listener goes with the end of the press, however it ends — the editor's destruction
+	 * included. */
 	function onHandleDown(event: PointerEvent): void {
 		if (event.button !== 0 || shownId === null) return;
 		event.preventDefault();
@@ -298,6 +301,7 @@
 			endDrag(false);
 		};
 		const done = (): void => {
+			endPress = null;
 			window.removeEventListener('pointermove', move);
 			window.removeEventListener('pointerup', up);
 			window.removeEventListener('pointercancel', cancel);
@@ -307,7 +311,13 @@
 		window.addEventListener('pointerup', up);
 		window.addEventListener('pointercancel', cancel);
 		window.addEventListener('keydown', key, true);
+		endPress = cancel;
 	}
+
+	/** The handle press in flight ends as a cancel, or null while none is: the editor destroyed mid-press or
+	 * mid-drag takes its window listeners, the ghost, the drop line and the drag's body class with it. */
+	let endPress: (() => void) | null = null;
+	$effect(() => () => endPress?.());
 
 	/** The drag in flight, or null. A module-private state object: the carried ids, the first head's depth,
 	 * the `Restore` taken at the press, the press's x, the ghost and the

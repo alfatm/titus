@@ -10,12 +10,16 @@
 import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
+import * as Y from 'yjs';
 
 import '../../app.css';
 import MenuHost from '#lib/ui/MenuHost.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import { caretState, focusAt, setup, shape } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
+import { PageModel } from './model/page';
+import { PageUndo } from './model/undo';
+import PageEditor from './PageEditor.svelte';
 
 const ids = { a: '', b: '', c: '', e: '' };
 const dids = { a: '', b: '', c: '', d: '' };
@@ -455,5 +459,51 @@ describe('the gutter', () => {
 			['p', 'X', 1],
 			['p', 'D', 0]
 		]);
+	});
+});
+describe('the gutter of a destroyed editor', () => {
+	it('an editor destroyed during a handle press or drag leaves no listener, ghost, drop line or body class', async () => {
+		// Mutation caught: the destroy not ending the press — its window listeners would start a drag over a gone
+		// editor on the next move, and a drag in flight would leave its ghost, its drop line and `block-dragging`.
+		for (const moved of [false, true]) {
+			const doc = new Y.Doc();
+			const model = new PageModel(doc);
+			const [a, b] = model.insert({}, [
+				{ type: 'p', html: 'A', indent: 0 },
+				{ type: 'p', html: 'B', indent: 0 }
+			]);
+			const undo = new PageUndo(model);
+			const container = document.createElement('div');
+			document.body.append(container);
+			const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1' } });
+			try {
+				await tick();
+				const find = (key: string): HTMLElement => {
+					const el = container.querySelector<HTMLElement>(`[data-edit="${CSS.escape(key)}"]`);
+					if (el === null) throw new Error(`no editable for ${key}`);
+					return el;
+				};
+				const ed: Editor = { doc, model, undo, container, app, txt: find, title: () => find('title') };
+				moveTo(ed.txt(b));
+				await expect.poll(() => shown(ed)).toBe(true);
+				const { x0, y0 } = pressGrip(ed, b);
+				const top = blk(ed, a).getBoundingClientRect().top + 2;
+				if (moved) {
+					dragTo(x0, top);
+					expect(ghost()).not.toBeNull();
+				}
+				await unmount(app);
+				dragTo(x0, y0 - 40);
+				release(x0, y0 - 40);
+				expect(ghost()).toBeNull();
+				expect(line()).toBeNull();
+				expect(document.body.classList.contains('block-dragging')).toBe(false);
+				expect(model.blocks().map((one) => one.id)).toEqual([a, b]);
+			} finally {
+				undo.destroy();
+				doc.destroy();
+				container.remove();
+			}
+		}
 	});
 });
