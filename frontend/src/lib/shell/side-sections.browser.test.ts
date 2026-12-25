@@ -21,6 +21,7 @@ import { closeLibrary, libraryDialog } from './library-dialog.svelte';
 import { SHOW_DEFAULT, sideSections } from './side-sections.svelte';
 import type { SectionKey } from './side-sections.svelte';
 import Shell from './Shell.svelte';
+import { goto } from '$app/navigation';
 
 const fetchStub = vi.hoisted(() => vi.fn());
 
@@ -188,6 +189,63 @@ describe('the sidebar sections’ menu', () => {
 		expect(menuLabels()).toEqual([m.side_show(), m.tree_move_up(), m.tree_move_down(), m.side_hide()]);
 		expect(menuRow(m.tree_move_up())?.hasAttribute('data-disabled')).toBe(true);
 		expect(menuRow(m.tree_move_down())?.hasAttribute('data-disabled')).toBe(false);
+	});
+
+	it('New database makes an empty database with three empty rows, opens it, and the tree marks it', async () => {
+		// Mutation: the rows not made (the database opens empty) or made in three requests; the database opened before
+		// its rows were asked for; the page not opened; its row in the tree wearing no mark, or one a screen reader is
+		// not told of.
+		const made: Page = { ...wire('db1', '08'), title: '', database: true };
+		let created = false;
+		const answer = fetchStub.getMockImplementation() as (url: unknown) => Promise<Response>;
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/databases/database/create')) {
+				created = true;
+				return envelope({ data: made });
+			}
+			if (path.endsWith('/api/databases/rows/create')) return envelope({ data: [] });
+			if (path.endsWith('/api/pages/tree')) return envelope({ data: created ? [...TREE, made] : TREE });
+			return answer(url);
+		});
+		const sent = (end: string): Array<Record<string, unknown>> =>
+			fetchStub.mock.calls
+				.filter(([url]) => String(url).endsWith(end))
+				.map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+		mountShell();
+		await openSectionMenuOf(m.tree_section_pages());
+		await pick(m.db_new_database());
+		await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe('/p/db1');
+		expect(sent('/api/databases/database/create')).toEqual([expect.objectContaining({ title: '', views: [] })]);
+		const rows = sent('/api/databases/rows/create');
+		expect(rows).toHaveLength(1);
+		expect(rows[0].database_id).toBe('db1');
+		expect(rows[0].rows).toEqual([expect.objectContaining({ title: '' }), expect.objectContaining({ title: '' }), expect.objectContaining({ title: '' })]);
+		const mark = async (): Promise<string | null> =>
+			container?.querySelector('.tree .tnode[data-id="db1"] [role="img"]')?.getAttribute('aria-label') ?? null;
+		await expect.poll(mark).toBe(m.db_mark());
+	});
+
+	it('New database whose rows are refused leaves the database, says so, and opens it', async () => {
+		// Mutation: a refused first rows taking the database back, or said by no toast; the page left unopened.
+		const made: Page = { ...wire('db2', '08'), title: '', database: true };
+		const answer = fetchStub.getMockImplementation() as (url: unknown) => Promise<Response>;
+		fetchStub.mockImplementation(async (url: unknown) => {
+			const path = String(url);
+			if (path.endsWith('/api/databases/database/create')) return envelope({ data: made });
+			if (path.endsWith('/api/databases/rows/create')) {
+				return { ok: false, status: 400, json: async () => ({ errors: [{ code: 'database_full', message: 'full' }] }) } as Response;
+			}
+			return answer(url);
+		});
+		mountShell();
+		await openSectionMenuOf(m.tree_section_pages());
+		await pick(m.db_new_database());
+		await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe('/p/db2');
+		await expect
+			.poll(() => document.querySelector('[data-slot="toast"]')?.textContent ?? '')
+			.toContain(m.db_rows_start_failed({ fault: m.db_fault_full() }));
+		expect(fetchStub.mock.calls.some(([url]) => String(url).includes('/delete'))).toBe(false);
 	});
 
 	it('while a section’s menu is open its ⋯ stays shown and says so, and lets go when the menu closes', async () => {

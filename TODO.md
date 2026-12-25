@@ -234,3 +234,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/row-drop.ts:43: a row let go over a gap (lines not drawn yet while the view scrolls fast under a drag) lands at the next line drawn below it.
 - frontend/src/lib/database/ui/list/ListLine.svelte:79: a line's ⋯ is no Tab stop; the menu is reached by Shift+F10 or the context-menu key, and Alt+↑ ↓ moves the row, which nothing on screen tells.
 - frontend/src/lib/database/ui/DatabaseTable.svelte:702: a column moved by Alt+Shift+← → steps over hidden columns (it lands beside the next one shown), and a hidden column keeps its place among all.
+- frontend/src/lib/database/ui/DatabaseView.svelte:118: a refused creation (its toast kept until answered, the page held unsaved meanwhile, *Try again* making the rows anew with what was typed) has no browser test; only the store's own tests hold it.
+- frontend/src/lib/database/ui/DatabaseView.svelte:481: the *Undo* of a deleted property, option or view (bringing back exactly that) has no browser test.
+- frontend/src/lib/database/ui/DatabaseView.svelte:437: the row menu's *Open*, *Copy link*, *Duplicate* and *Move to trash* with its *Undo* have no browser test on the page.
+- frontend/src/lib/database/ui/DatabaseView.svelte:225: the view kept in the browser, `?v=` winning and following the tab, and the bar's overflow into its ⋯ have no browser test.
+- frontend/src/lib/collab/LivePageView.svelte:893: a database trashed by another member while a cell is on its way keeps the cell marked `trashed` in the store; no page-level test covers it, nor the tab closing (`beforeunload`) with a cell editor open.
+- frontend/src/lib/database/ui/ViewTabs.svelte:50: the tabs' arrows, Home and End have no browser test.
