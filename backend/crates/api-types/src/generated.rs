@@ -619,6 +619,12 @@ pub struct PageBlockInput {
     /// A bookmark's picture of the page it names: `asset:` and the asset's 64 hex digits, nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb: Option<String>,
+    /// The column the block stands in, `<row>/<column>`, each 1 to 16 characters of `a-z0-9`; anything else is refused. Absent: the page's full width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub col: Option<String>,
+    /// Its column's share of the width: 0.1 to 10, in thousandths; anything else is refused. Absent: 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colw: Option<f64>,
     /// A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type.
     #[validate(nested)]
     #[serde(default, skip_serializing_if = "Option::is_none")]

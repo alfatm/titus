@@ -34,12 +34,17 @@
 // model runs under plain node and under jsdom alike.
 // A table block keeps its rows and columns in maps keyed by their own ids under the block, ordered and deleted
 // as blocks are, each cell a `Y.Text` (D-031).
+// A block at depth 0 says which column it stands in (`col`, `colw`, D-049); `columnsOf` alone reads them. Every write
+// that places a block at depth 0 writes its column with it: an insert or a move takes the column of the block it lands
+// beside, a page's end is full width, and a set holding two or more columns of one row keeps them at full width.
 
 import * as Y from 'yjs';
 
 import { tagEnd } from './caret-map';
 import type { TextDelta } from './caret-map';
 import { filterMarks } from './comment-marks';
+import { columnsOf, isRow, newName, placesOf, splitCol, validCol, validShare } from './columns';
+import type { PagePart, Placed } from './columns';
 import { byPos, drawKeys, rekeyed } from './order';
 import { ownMarkup } from './own-markup';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
@@ -122,11 +127,21 @@ export interface Readded {
 	clock: number;
 }
 
-/** The ordering facts of a stored block; the page order is ascending `(pos, id)`. */
+/** The ordering facts of a stored block, and its column as stored; the page order is ascending `(pos, id)`. */
 interface OrderedBlock {
 	id: string;
 	pos: string;
 	indent: number;
+	col?: string;
+	colw?: number;
+}
+
+/** Where to put blocks: before or after a block, or (with neither) at the page's end; `col` names the column they take
+ * (`null`: full width), else they take the column of the block they land beside, and full width at the end. */
+export interface Place {
+	before?: string;
+	after?: string;
+	col?: string | null;
 }
 
 /** Anything shared with a parent, as far as the walk to a block's id needs to see. */
@@ -194,6 +209,8 @@ const COPY_KEYS: readonly string[] = [
 	'height',
 	'desc',
 	'thumb',
+	'col',
+	'colw',
 	'html'
 ];
 
@@ -256,6 +273,9 @@ export interface BlockData {
 	desc?: string;
 	thumb?: string;
 	table?: TableData;
+	/** The column it stands in, only where the set holds two or more columns of its row (D-049). */
+	col?: string;
+	colw?: number;
 }
 
 export class PageModel {
@@ -318,7 +338,18 @@ export class PageModel {
 	 * read with `toString()` and never through the sanitiser; the other fields come from the validated view.
 	 */
 	blockData(ids: readonly string[]): BlockData[] {
-		return this.taken(ids).map((entry) => this.dataOf(entry.id, entry.indent));
+		const entries = this.taken(ids);
+		const places = placesOf(this.sorted());
+		const kept = rowsKept(columnsOf(entries.map((entry) => withPlace(entry, places.get(entry.id)))), (row) => row);
+		return entries.map((entry) => {
+			const data = this.dataOf(entry.id, entry.indent);
+			const place = kept.get(entry.id);
+			if (place !== undefined) {
+				data.col = `${place.row}/${place.key}`;
+				if (place.share !== 1) data.colw = place.share;
+			}
+			return data;
+		});
 	}
 
 	/** The ids of the blocks `blockData(ids)` answers, one for one and in its order. */
@@ -449,14 +480,18 @@ export class PageModel {
 	/**
 	 * Insert `blocks` in order at the place given by `at`: before / after a block, or (with neither) at the
 	 * end. An anchor that is not in the page inserts nothing. Returns the new ids, in page order.
+	 * The blocks at depth 0 take the column `at.col` names, else the anchor's, else full width (D-049); at full width,
+	 * the rows the blocks themselves hold (two or more columns of one row, as `col` reads among them) stay rows, each
+	 * under a new name, and inside a column every block stands in that column.
 	 */
-	insert(at: { before?: string; after?: string }, blocks: NewBlock[]): string[] {
+	insert(at: Place, blocks: NewBlock[]): string[] {
 		if (blocks.length === 0) return [];
 		if (blocks.some((block) => block.type === 'table' && block.table !== undefined && !tableFits(block.table))) return [];
 		const ids = blocks.map(() => crypto.randomUUID());
 		let placed = false;
 		this.doc.transact(() => {
 			const order = this.placeable();
+			const places = placesOf(order);
 			let prev: string | null = null;
 			let next: string | null = null;
 			if (at.before !== undefined) {
@@ -473,7 +508,16 @@ export class PageModel {
 				prev = order[order.length - 1].pos;
 			}
 			const positions = drawKeys(prev, next, blocks.length);
-			blocks.forEach((nb, k) => this.createBlock(ids[k], nb, positions[k]));
+			const target = targetOf(at, places);
+			const depths = blocks.map((nb) => clampIndent(nb.indent));
+			const own =
+				target === null
+					? rowsKept(columnsOf(blocks.map((nb, k) => ({ id: ids[k], indent: depths[k], col: nb.col, colw: nb.colw }))), newName)
+					: new Map<string, Placed>();
+			blocks.forEach((nb, k) => {
+				const m = this.createBlock(ids[k], nb, positions[k]);
+				if (depths[k] === 0) writePlace(m, target ?? own.get(ids[k]) ?? null);
+			});
 			placed = true;
 		}, LOCAL);
 		return placed ? ids : [];
@@ -493,13 +537,17 @@ export class PageModel {
 
 	/**
 	 * Place the listed blocks at `at` (before / after a block, or at the end), keeping their relative order,
-	 * and shift each one's `indent` by `indentDelta`. Only `pos` and `indent` are rewritten, so concurrent
+	 * and shift each one's `indent` by `indentDelta`. Only `pos`, `indent` and the column are rewritten, so concurrent
 	 * typing in a moved block survives the move. The anchor must be in the page and not among the moved ids.
+	 * Each block landing at depth 0 takes the column `at.col` names, else the anchor's, else full width (D-049); at
+	 * full width, blocks of a row the moved set holds two or more columns of keep their columns, under a new name
+	 * while a block left behind still stands in that row.
 	 */
-	move(ids: string[], at: { before?: string; after?: string }, indentDelta = 0): void {
+	move(ids: string[], at: Place, indentDelta = 0): void {
 		this.doc.transact(() => {
 			const moving = new Set(ids);
 			const order = this.placeable();
+			const places = placesOf(order);
 			const chunk = order.filter((b) => moving.has(b.id)); // their current order, not the caller's
 			if (chunk.length === 0) return;
 			const rest = order.filter((b) => !moving.has(b.id));
@@ -520,16 +568,45 @@ export class PageModel {
 				next = null;
 			}
 			const positions = drawKeys(prev, next, chunk.length);
+			const depths = chunk.map((b) => clampIndent(b.indent + indentDelta));
+			const target = targetOf(at, places);
+			let own = new Map<string, Placed>();
+			if (target === null) {
+				// a block left behind in a row the set takes columns of: the moved ones form a row of their own
+				const stays = new Set(rest.map((b) => places.get(b.id)?.row));
+				const landed = chunk.map((b, k) => withPlace({ id: b.id, indent: depths[k] }, places.get(b.id)));
+				own = rowsKept(columnsOf(landed), (row) => (stays.has(row) ? newName() : row));
+			}
 			chunk.forEach((b, k) => {
 				const m = this.blocksMap.get(b.id);
 				if (!(m instanceof Y.Map)) return;
 				m.set('pos', positions[k]);
 				if (indentDelta !== 0) {
-					const n = Math.max(0, Math.min(MAX_INDENT, b.indent + indentDelta));
+					const n = depths[k];
 					if (n > 0) m.set('indent', n);
 					else m.delete('indent');
 				}
+				if (depths[k] === 0) writePlace(m, target ?? own.get(b.id) ?? null);
 			});
+		}, LOCAL);
+	}
+
+	/**
+	 * Give the columns of row `row` their shares of the width, by column key (D-049), in one transaction: every depth-0
+	 * block read in such a column carries the share, a share of 1 as no field. A share outside 0.1 to 10 is skipped.
+	 */
+	setShares(row: string, shares: Readonly<Record<string, number>>): void {
+		this.doc.transact(() => {
+			const order = this.sorted();
+			const places = placesOf(order);
+			for (const b of order) {
+				const place = places.get(b.id);
+				if (b.indent !== 0 || place == null || place.row !== row || !Object.hasOwn(shares, place.key)) continue;
+				const share = validShare(shares[place.key]);
+				const m = this.blocksMap.get(b.id);
+				if (share === undefined || !(m instanceof Y.Map)) continue;
+				writePlace(m, { ...place, share });
+			}
 		}, LOCAL);
 	}
 
@@ -558,13 +635,21 @@ export class PageModel {
 	/**
 	 * Set plain fields of a block (`html` and `text` go through `setText`; a type change goes through
 	 * `convert`). A value of undefined, false, 0 or the empty string deletes the key, leaving the default.
+	 * A `col` or `colw` that `validCol` or `validShare` refuses, and a share of 1, delete the key; an indent that brings
+	 * the block to depth 0 writes the column it stood in, as an outdent does (D-049).
 	 */
 	set(id: string, fields: Partial<Omit<BlockView, 'id' | 'pos' | 'html' | 'text' | 'type' | 'table'>>): void {
 		this.doc.transact(() => {
 			const m = this.live(id);
 			if (m === undefined) return;
+			const before = indentOf(m);
+			const place = before > 0 ? placesOf(this.sorted()).get(id) : undefined;
 			for (const [key, value] of Object.entries(fields)) {
-				if (value === undefined || value === false || value === 0 || value === '') {
+				if (key === 'col' || key === 'colw') {
+					const valid = key === 'col' ? validCol(value) : validShare(value);
+					if (valid !== undefined && valid !== 1) m.set(key, valid);
+					else m.delete(key);
+				} else if (value === undefined || value === false || value === 0 || value === '') {
 					m.delete(key);
 				} else if (key === 'color') {
 					const color = validColor(value);
@@ -578,6 +663,8 @@ export class PageModel {
 					m.set(key, value);
 				}
 			}
+			const reachedTop = before > 0 && indentOf(m) === 0 && !('col' in fields);
+			if (reachedTop) writePlace(m, place ?? null);
 		}, LOCAL);
 	}
 
@@ -759,24 +846,30 @@ export class PageModel {
 		const i = order.findIndex((b) => b.id === id);
 		if (i < 0) return false;
 		const cur = order[i].indent;
-		if (delta > 0) return i > 0 && cur < MAX_INDENT && cur <= order[i - 1].indent;
-		return cur > 0;
+		if (delta < 0) return cur > 0;
+		if (!(i > 0 && cur < MAX_INDENT && cur <= order[i - 1].indent)) return false;
+		if (cur > 0) return true;
+		// a depth-0 block indented would stand where the block before it stands: never into another column or row
+		const places = placesOf(order);
+		return samePlace(places.get(id) ?? null, places.get(order[i - 1].id) ?? null);
 	}
 
 	/** Indent or outdent a block and its whole subtree, when `canShift` allows it (offidia's `shiftIndent`,
-	 * edit-block-ops.js:53-59). */
+	 * edit-block-ops.js:53-59). A block brought to depth 0 takes the column of the depth-0 block it stood under. */
 	shiftIndent(id: string, delta: 1 | -1): void {
 		this.doc.transact(() => {
 			if (!this.canShift(id, delta)) return;
 			const order = this.sorted();
 			const i = order.findIndex((b) => b.id === id);
 			if (i < 0) return;
+			const places = placesOf(order);
 			for (const member of order.slice(i, subtreeEndOf(order, i))) {
 				const m = this.blocksMap.get(member.id);
 				if (!m) continue;
 				const n = Math.max(0, Math.min(MAX_INDENT, member.indent + delta));
 				if (n > 0) m.set('indent', n);
 				else m.delete('indent');
+				if (n === 0 && member.indent > 0) writePlace(m, places.get(member.id) ?? null);
 			}
 		}, LOCAL);
 	}
@@ -798,6 +891,7 @@ export class PageModel {
 			const prevPos = order[end - 1].pos;
 			const nextPos = end < order.length ? order[end].pos : null;
 			const positions = drawKeys(prevPos, nextPos, members.length);
+			const place = placesOf(order).get(id) ?? null;
 			copyId = crypto.randomUUID();
 			members.forEach((member, k) => {
 				const src = this.blocksMap.get(member.id);
@@ -822,6 +916,8 @@ export class PageModel {
 					}
 				}
 				if (blockType(src) === 'table') copyTable(src, fresh);
+				// the copy stands in the column its block is read in, whatever that one names
+				if (k === 0 && member.indent === 0) writePlace(fresh, place);
 			});
 		}, LOCAL);
 		return copyId;
@@ -829,8 +925,8 @@ export class PageModel {
 
 	/**
 	 * Move a block and its subtree one row up or down, past the neighbour block with its whole subtree
-	 * (offidia's `moveBlockBy` / `moveChunk`, edit-block-ops.js:76-94, without columns); at an edge, nothing
-	 * happens.
+	 * (offidia's `moveBlockBy` / `moveChunk`, edit-block-ops.js:76-94); at an edge, nothing happens. A block at depth 0
+	 * takes the column of the neighbour it passes (D-049): it walks page order, into and out of columns.
 	 */
 	moveBy(id: string, delta: 1 | -1): void {
 		this.doc.transact(() => {
@@ -840,12 +936,15 @@ export class PageModel {
 			const ind = order[i].indent;
 			const end = subtreeEndOf(order, i);
 			const chunk = order.slice(i, end).map((b) => b.id);
+			const places = placesOf(order);
+			let passed: string;
 			if (delta < 0) {
 				// the row above: the nearest preceding block at the chunk's depth or shallower
 				let j = i - 1;
 				while (j >= 0 && order[j].indent > ind) j--;
 				if (j < 0) return;
 				this.reposition(chunk, j > 0 ? order[j - 1].pos : null, order[j].pos);
+				passed = order[j].id;
 			} else {
 				// the row below: the block after the subtree, and its whole subtree too
 				if (end >= order.length) return;
@@ -853,7 +952,10 @@ export class PageModel {
 				const prevPos = order[nEnd - 1].pos;
 				const nextPos = nEnd < order.length ? order[nEnd].pos : null;
 				this.reposition(chunk, prevPos, nextPos);
+				passed = order[nEnd - 1].id;
 			}
+			const head = this.blocksMap.get(id);
+			if (ind === 0 && head instanceof Y.Map) writePlace(head, places.get(passed) ?? null);
 		}, LOCAL);
 	}
 
@@ -1003,7 +1105,9 @@ export class PageModel {
 			out.push({
 				id,
 				pos: typeof m.get('pos') === 'string' ? (m.get('pos') as string) : '',
-				indent: indentOf(m)
+				indent: indentOf(m),
+				col: validCol(m.get('col')),
+				colw: validShare(m.get('colw'))
 			});
 		});
 		out.sort(byPos);
@@ -1113,6 +1217,10 @@ export class PageModel {
 		const thumb = strField(m, 'thumb');
 		if (assetIdOf(thumb) !== undefined) view.thumb = thumb;
 		if (align === 'left' || align === 'right') view.align = align;
+		const col = validCol(m.get('col'));
+		if (col !== undefined) view.col = col;
+		const colw = validShare(m.get('colw'));
+		if (colw !== undefined) view.colw = colw;
 		return view;
 	}
 
@@ -1148,7 +1256,8 @@ export class PageModel {
 		if (left !== canonical) applyStringDiff(y, canonical);
 	}
 
-	private createBlock(id: string, nb: NewBlock, pos: string): void {
+	/** A new block's map, its column left to the caller. */
+	private createBlock(id: string, nb: NewBlock, pos: string): YBlock {
 		const m = new Y.Map<unknown>();
 		this.blocksMap.set(id, m);
 		m.set('type', nb.type);
@@ -1190,6 +1299,7 @@ export class PageModel {
 		if (nb.height) m.set('height', nb.height);
 		if (nb.desc) m.set('desc', nb.desc);
 		if (nb.thumb) m.set('thumb', nb.thumb);
+		return m;
 	}
 
 	private reposition(ids: string[], prev: string | null, next: string | null): void {
@@ -1237,4 +1347,70 @@ function hasColumn(cells: Y.Map<unknown>, col: string): boolean {
 function indentOf(m: YBlock): number {
 	const n = m.get('indent');
 	return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.min(MAX_INDENT, Math.floor(n))) : 0;
+}
+
+/** A depth as the model keeps it: a whole number 0..MAX_INDENT; anything else is 0. */
+function clampIndent(n: number | undefined): number {
+	return typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.min(MAX_INDENT, Math.floor(n))) : 0;
+}
+
+/** Whether two blocks are read in one place: both full width, or one column of one row. */
+function samePlace(a: Placed | null, b: Placed | null): boolean {
+	return a === null || b === null ? a === b : a.row === b.row && a.key === b.key;
+}
+
+/** An entry carrying the column it is read in, for `columnsOf` to read a set by. */
+function withPlace<E extends { id: string; indent: number }>(
+	entry: E,
+	place: Placed | null | undefined
+): E & { col?: string; colw?: number } {
+	return place == null ? entry : { ...entry, col: `${place.row}/${place.key}`, colw: place.share };
+}
+
+/** The column the place names: `col` when given (`null` or a malformed one: full width; a column the page shows: with
+ * its share), else the anchor's, else full width. */
+function targetOf(at: Place, places: ReadonlyMap<string, Placed | null>): Placed | null {
+	if (at.col !== undefined) {
+		const named = splitCol(validCol(at.col));
+		if (named === undefined) return null;
+		for (const place of places.values()) {
+			if (place !== null && place.row === named.row && place.key === named.key) return { ...named, share: place.share };
+		}
+		return { ...named, share: 1 };
+	}
+	const anchor = at.before ?? at.after;
+	return anchor === undefined ? null : (places.get(anchor) ?? null);
+}
+
+/** The depth-0 blocks of the rows among `parts`, by id, each with its column, the row under the name `name` gives it:
+ * one call per row, so a row met twice gets two names when `name` draws them. */
+function rowsKept<B extends { id: string; indent: number }>(
+	parts: readonly PagePart<B>[],
+	name: (row: string) => string
+): Map<string, Placed> {
+	const out = new Map<string, Placed>();
+	for (const part of parts) {
+		if (!isRow(part)) continue;
+		const row = name(part.row);
+		for (const c of part.cols) {
+			for (const b of c.blocks) if (b.indent === 0) out.set(b.id, { row, key: c.key, share: c.share });
+		}
+	}
+	return out;
+}
+
+/** Write the column a depth-0 block stands in (`null`: full width), touching only the fields that change. */
+function writePlace(m: YBlock, place: Placed | null): void {
+	const col = place === null ? undefined : `${place.row}/${place.key}`;
+	const share = place === null || place.share === 1 ? undefined : place.share;
+	if (col === undefined) {
+		if (m.has('col')) m.delete('col');
+	} else if (m.get('col') !== col) {
+		m.set('col', col);
+	}
+	if (share === undefined) {
+		if (m.has('colw')) m.delete('colw');
+	} else if (m.get('colw') !== share) {
+		m.set('colw', share);
+	}
 }

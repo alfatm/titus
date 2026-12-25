@@ -280,6 +280,44 @@ describe('reading another app’s HTML into blocks', () => {
 		]);
 	});
 
+	it('reads a column-list back as a row of columns with their shares, Notion’s widths and Titus’s grow alike', async () => {
+		// Mutation caught: the columns read as plain paragraphs (the row lost on the way back); every column under one
+		// name (one column, no row); a share not read from `flex` or from Notion's percent; a child given a column; a
+		// row inside a column kept as columns of its own; a column-list inside a list item read as a row.
+		const cols = (blocks: readonly NewBlock[]): Array<[string, string | undefined, number | undefined]> =>
+			blocks.map((one) => [one.html ?? '', one.col?.split('/')[1], one.colw]);
+		const ours = htmlToBlocks(
+			'<p>top</p><div class="column-list"><div class="column" style="flex:2 1 0"><p>L</p><ul><li>k<ul><li>kk</li></ul></li></ul></div>' +
+				'<div class="column" style="flex:1 1 0"><div class="column-list"><div class="column"><p>x</p></div>' +
+				'<div class="column"><p>y</p></div></div></div></div><p>end</p>'
+		);
+		const keys = cols(ours);
+		expect(keys.map(([html, , share]) => [html, share])).toEqual([
+			['top', undefined],
+			['L', 2],
+			['k', 2],
+			['kk', undefined],
+			['x', undefined],
+			['y', undefined],
+			['end', undefined]
+		]);
+		const [, left, k, kk, x, y] = ours;
+		expect(left?.col).toBeDefined();
+		expect(k?.col).toBe(left?.col);
+		expect(kk?.col).toBeUndefined();
+		expect(x?.col).toBe(y?.col);
+		expect(x?.col?.split('/')[0]).toBe(left?.col?.split('/')[0]);
+		expect(x?.col).not.toBe(left?.col);
+		expect(ours[0]?.col).toBeUndefined();
+		const notion = htmlToBlocks(
+			'<div class="column-list"><div class="column" style="width:25%"><p>a</p></div>' +
+				'<div class="column" style="width:75%"><p>b</p></div></div>'
+		);
+		expect(notion.map((one) => one.colw)).toEqual([0.5, 1.5]);
+		const deep = htmlToBlocks('<ul><li>item<div class="column-list"><div class="column"><p>c</p></div></div></li></ul>');
+		expect(deep.every((one) => one.col === undefined)).toBe(true);
+	});
+
 	it('pastes Notion’s exported to-dos as to-dos, checked as they were', async () => {
 		// Mutation caught: `checkbox-on` not read (a done item pasting unchecked); `checkbox-off` read as checked; the
 		// box-less mark not read (a bullet); a nested item's mark deciding its parent's state.

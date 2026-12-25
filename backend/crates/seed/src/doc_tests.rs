@@ -848,3 +848,95 @@ fn a_pages_tags_become_one_key_a_tag() -> erris::Result<()> {
     be::eq!(page_look(&many).len(), model::tag::TAGS_PER_PAGE, "fifty at most")?;
     Ok(())
 }
+
+/// One block `unfold_columns` gives back, as `(id, indent, col, colw)`.
+type Unfolded = (String, u64, Option<String>, Option<f64>);
+
+/// The blocks `unfold_columns` gives back.
+fn unfolded(list: serde_json::Value) -> erris::Result<Vec<Unfolded>> {
+    let items = be::some!(list.as_array(), "the test's blocks are a JSON array")?;
+    let mut blocks = Vec::with_capacity(items.len());
+    for item in items {
+        blocks.push(be::some!(item.as_object(), "the test's block is a JSON object")?.clone());
+    }
+    Ok(doc::unfold_columns(&blocks)
+        .iter()
+        .map(|block| {
+            let id = block.get("id").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+            let indent = block.get("indent").and_then(serde_json::Value::as_u64).unwrap_or(0);
+            let col = block.get("col").and_then(serde_json::Value::as_str).map(str::to_owned);
+            let colw = block.get("colw").and_then(serde_json::Value::as_f64);
+            (id, indent, col, colw)
+        })
+        .collect())
+}
+
+/// offidia's row of columns at the page's top: the `columns` and `column` blocks go, each column's content comes up by
+/// two and says its column at depth 0 (a child keeps its depth under it, with no column of its own), a share is kept
+/// rounded and a share of 1 or out of range is none, and a block after the row stands at full width; an own `col` of
+/// offidia's goes.
+///
+/// Mutation this catches: the markers written (or counted as skipped); the depth left as it was (the content two levels
+/// in); a child given a `col`; `w` not read, or a `w` of 1 or 40 written; a block after the row still in its last
+/// column; a stray `col` of offidia's kept.
+#[test]
+fn a_row_of_columns_becomes_blocks_that_name_their_column() -> erris::Result<()> {
+    let got = unfolded(json!([
+        { "id": "a", "type": "p", "col": "x/y" },
+        { "id": "row", "type": "columns" },
+        { "id": "c1", "type": "column", "indent": 1, "w": 1.4004 },
+        { "id": "l", "type": "p", "indent": 2 },
+        { "id": "lk", "type": "p", "indent": 3 },
+        { "id": "c2", "type": "column", "indent": 1, "w": 1 },
+        { "id": "r", "type": "h2", "indent": 2 },
+        { "id": "c3", "type": "column", "indent": 1, "w": 40 },
+        { "id": "s", "type": "p", "indent": 2 },
+        { "id": "after", "type": "p" },
+    ]))?;
+    let want = vec![
+        ("a".to_owned(), 0, None, None),
+        ("l".to_owned(), 0, Some("r1/c1".to_owned()), Some(1.4)),
+        ("lk".to_owned(), 1, None, None),
+        ("r".to_owned(), 0, Some("r1/c2".to_owned()), None),
+        ("s".to_owned(), 0, Some("r1/c3".to_owned()), None),
+        ("after".to_owned(), 0, None, None),
+    ];
+    be::eq!(got, want, "the markers gone, the content up by two, each top block naming its column")?;
+    Ok(())
+}
+
+/// A row inside a toggle, and a row inside a column, are written one block after another: the first inside the toggle,
+/// up by two, with no column; the second in the outer column, up by four.
+///
+/// Mutation this catches: a deeper row read as columns (a `col` on blocks under a toggle, which the editor would ignore
+/// but a later outdent would not); an inner row's blocks given columns of their own, or left two levels too deep.
+#[test]
+fn a_row_deeper_or_inside_a_column_stands_one_block_after_another() -> erris::Result<()> {
+    let got = unfolded(json!([
+        { "id": "t", "type": "toggle" },
+        { "id": "row", "type": "columns", "indent": 1 },
+        { "id": "c1", "type": "column", "indent": 2 },
+        { "id": "a", "type": "p", "indent": 3 },
+        { "id": "c2", "type": "column", "indent": 2 },
+        { "id": "b", "type": "p", "indent": 3 },
+        { "id": "outer", "type": "columns" },
+        { "id": "o1", "type": "column", "indent": 1 },
+        { "id": "inner", "type": "columns", "indent": 2 },
+        { "id": "i1", "type": "column", "indent": 3 },
+        { "id": "x", "type": "p", "indent": 4 },
+        { "id": "i2", "type": "column", "indent": 3 },
+        { "id": "y", "type": "p", "indent": 4 },
+        { "id": "o2", "type": "column", "indent": 1 },
+        { "id": "z", "type": "p", "indent": 2 },
+    ]))?;
+    let want = vec![
+        ("t".to_owned(), 0, None, None),
+        ("a".to_owned(), 1, None, None),
+        ("b".to_owned(), 1, None, None),
+        ("x".to_owned(), 0, Some("r6/c1".to_owned()), None),
+        ("y".to_owned(), 0, Some("r6/c1".to_owned()), None),
+        ("z".to_owned(), 0, Some("r6/c2".to_owned()), None),
+    ];
+    be::eq!(got, want, "a deeper row inside its toggle, an inner row in the outer column")?;
+    Ok(())
+}

@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
+import { columnsOf, isRow } from './columns';
 import { LOCAL, LOCK, PageModel, UPLOADED } from './page';
 import type { NewBlock } from './schema';
 import { PageUndo } from './undo';
@@ -1517,5 +1518,224 @@ describe('fillPreview and turnLink', () => {
 		expect(model.turnLink(id, 'bookmark')).toBe(false);
 		const [para] = model.insert({}, [p('x')]);
 		expect(model.turnLink(para, 'embed')).toBe(false);
+	});
+});
+
+describe('columns (D-049)', () => {
+	/** The page as read: a full-width block's text, or a row as its columns' texts. */
+	function read(model: PageModel): Array<string | string[][]> {
+		return columnsOf(model.blocks()).map((part) =>
+			isRow(part) ? part.cols.map((c) => c.blocks.map((one) => one.html ?? '')) : (part.block.html ?? '')
+		);
+	}
+
+	/** The row the page reads first, by name. */
+	function firstRow(model: PageModel): string {
+		const row = columnsOf(model.blocks()).find(isRow);
+		if (row === undefined) throw new Error('no row');
+		return row.row;
+	}
+
+	/** A page of `top`, a row of the columns `cols` (each a list of texts), then `end`; the ids by text. */
+	function rowPage(cols: string[][], top = 'top', end = 'end'): { doc: Y.Doc; model: PageModel; id: (html: string) => string } {
+		const { doc, model } = freshPage();
+		model.insert({}, [p(top)]);
+		model.insert(
+			{},
+			cols.flatMap((texts, k) => texts.map((html): NewBlock => ({ ...p(html), col: `x/c${k}` })))
+		);
+		model.insert({}, [p(end)]);
+		const id = (html: string): string => {
+			const found = model.blocks().find((one) => one.html === html);
+			if (found === undefined) throw new Error(`no ${html}`);
+			return found.id;
+		};
+		return { doc, model, id };
+	}
+
+	it('inserts after a block in its column, and before a column’s first block in that column', () => {
+		// Mutation caught: an insert taking no column (the row split by a full-width block), or "after the last block of a
+		// column" landing in the next column.
+		const { model, id } = rowPage([['a1', 'a2'], ['b1']]);
+		model.insert({ after: id('a2') }, [p('a3')]);
+		model.insert({ before: id('b1') }, [p('b0')]);
+		model.insert({ after: id('b1') }, [p('b2')]);
+		expect(read(model)).toEqual(['top', [['a1', 'a2', 'a3'], ['b0', 'b1', 'b2']], 'end']);
+	});
+
+	it('inserts at the page’s end, or where the place says full width, at full width; into a column it names, with its share', () => {
+		// Mutation caught: the end taking the last block's column (the page could never leave a row it ends with); `col:
+		// null` ignored; a named column written without the share its blocks carry.
+		const { model, id } = rowPage([['a1'], ['b1']], 'top', 'end');
+		model.remove([id('end')]);
+		model.insert({}, [p('after')]);
+		model.insert({ before: id('a1'), col: null }, [p('wide')]);
+		model.setShares(firstRow(model), { c1: 2 });
+		const row = firstRow(model);
+		model.insert({ after: id('top'), col: `${row}/c1` }, [p('named')]);
+		// alone away from its row, a column is no row: full width, but it carries the column and its share
+		expect(read(model)).toEqual(['top', 'named', 'wide', [['a1'], ['b1']], 'after']);
+		expect(model.block(id('named'))).toMatchObject({ col: `${row}/c1`, colw: 2 });
+	});
+
+	it('pastes a row at full width as a row under a new name, and into a column one block after another', () => {
+		// Mutation caught: a pasted row keeping its name (pasted beside the row it was copied from, the two merge into
+		// one); a row pasted into a column kept as columns (a row inside a column).
+		const { model, id } = rowPage([['a1'], ['b1']]);
+		const copied = model.blockData([id('a1'), id('b1')]);
+		expect(copied.map((one) => one.col)).toEqual([`${firstRow(model)}/c0`, `${firstRow(model)}/c1`]);
+		const asNew = (html: string): NewBlock[] => copied.map((one, k) => ({ ...p(`${html}${k}`), col: one.col }));
+		model.insert({ after: id('b1'), col: null }, asNew('p'));
+		model.insert({ after: id('a1') }, asNew('in'));
+		expect(read(model)).toEqual(['top', [['a1', 'in0', 'in1'], ['b1']], [['p0'], ['p1']], 'end']);
+	});
+
+	it('moves blocks into the column of the block they land beside', () => {
+		// Mutation caught: a move keeping the block's old column (it lands among one column but reads in another); a move
+		// to full width keeping one lone column's name.
+		const { model, id } = rowPage([['a1', 'a2'], ['b1']]);
+		model.move([id('top')], { after: id('b1') });
+		model.move([id('a2')], { after: id('end') });
+		expect(read(model)).toEqual([[['a1'], ['b1', 'top']], 'end', 'a2']);
+		expect(model.block(id('a2'))?.col).toBeUndefined();
+	});
+
+	it('keeps the columns of a whole row moved to full width, and renames them when part of the row stays', () => {
+		// Mutation caught: a moved row flattened into one run of full-width blocks; two columns taken out of a row landing
+		// beside its rest and merging back into it under the shared name.
+		const { model, id } = rowPage([['a1'], ['b1']]);
+		model.move([id('a1'), id('b1')], { after: id('end') });
+		expect(read(model)).toEqual(['top', 'end', [['a1'], ['b1']]]);
+		const three = rowPage([['a1'], ['b1'], ['c1']]);
+		three.model.move([three.id('a1'), three.id('b1')], { after: three.id('c1'), col: null });
+		expect(read(three.model)).toEqual(['top', 'c1', [['a1'], ['b1']], 'end']);
+	});
+
+	it('brings a block outdented to depth 0 into the column it stood under, and never indents one into another column', () => {
+		// Mutation caught: an outdent leaving a stale or no column (the block jumping to full width or to the column it
+		// once stood in); a first block of a column indented under the last block of the column before it; `set` of an
+		// indent bypassing the rule.
+		const { model, id } = rowPage([['a1'], ['b1']]);
+		const [kid] = model.insert({ after: id('a1') }, [{ ...p('kid'), indent: 1, col: 'old/z' }]);
+		const [kid2] = model.insert({ after: id('b1') }, [{ ...p('kid2'), indent: 1 }]);
+		model.shiftIndent(kid, -1);
+		model.set(kid2, { indent: 0 });
+		expect(read(model)).toEqual(['top', [['a1', 'kid'], ['b1', 'kid2']], 'end']);
+		expect(model.canShift(id('b1'), 1)).toBe(false);
+		expect(model.canShift(id('end'), 1)).toBe(false);
+		expect(model.canShift(kid, 1)).toBe(true);
+	});
+
+	it('keeps a block’s column when it is duplicated or turned into another type, and walks one step at a time with moveBy', () => {
+		// Mutation caught: a copy at full width (the row cut in two), a type change clearing the column, a moveBy keeping
+		// the old column (a block passing into another column reading back in its own and reordering the rows).
+		const { model, id } = rowPage([['a1'], ['b1']]);
+		model.duplicate(id('a1'));
+		model.convert(id('b1'), 'h2');
+		expect(read(model)).toEqual(['top', [['a1', 'a1'], ['b1']], 'end']);
+		// b1 passes the copy into the first column, the last block leaving the second: the row is gone, nothing reordered
+		model.moveBy(id('b1'), -1);
+		expect(read(model)).toEqual(['top', 'a1', 'b1', 'a1', 'end']);
+		const [c1] = model.insert({ after: id('end'), col: 'y/b' }, [p('c1')]);
+		model.insert({ before: c1, col: 'y/a' }, [p('c0')]);
+		model.moveBy(id('end'), 1);
+		expect(read(model)).toEqual(['top', 'a1', 'b1', 'a1', [['c0', 'end'], ['c1']]]);
+	});
+
+	it('gives a row new shares in one undo step, a share of 1 stored as none', () => {
+		// Mutation caught: shares written block by block (several steps), on a column's first block only (a later block
+		// keeping its old share), or a 1 stored.
+		const { model, id } = rowPage([['a1', 'a2'], ['b1']]);
+		const undo = new PageUndo(model);
+		undo.structural(null, () => model.setShares(firstRow(model), { c0: 1.5, c1: 0.5 }));
+		expect([model.block(id('a1'))?.colw, model.block(id('a2'))?.colw, model.block(id('b1'))?.colw]).toEqual([1.5, 1.5, 0.5]);
+		model.setShares(firstRow(model), { c0: 1, c1: 99 });
+		expect(model.block(id('a2'))?.colw).toBeUndefined();
+		expect(model.block(id('b1'))?.colw).toBe(0.5);
+		undo.undo();
+		expect(model.block(id('a1'))?.colw).toBe(1.5);
+		undo.undo();
+		expect(model.block(id('a1'))?.colw).toBeUndefined();
+		undo.destroy();
+	});
+
+	it('copies only the rows a set holds two or more columns of', () => {
+		// Mutation caught: a single column copied with its name (pasted at full width, it would rejoin a row of that
+		// name); a share lost on the way.
+		const { model, id } = rowPage([['a1'], ['b1']]);
+		model.setShares(firstRow(model), { c0: 3 });
+		expect(model.blockData([id('a1')]).map((one) => one.col)).toEqual([undefined]);
+		const both = model.blockData([id('top'), id('a1'), id('b1')]);
+		expect(both.map((one) => [one.col !== undefined, one.colw])).toEqual([[false, undefined], [true, 3], [true, undefined]]);
+	});
+
+	it('reads a peer’s malformed column or share as absent', () => {
+		// Mutation caught: a peer's `col` or `colw` passed to the view unchecked.
+		const { doc, model } = freshPage();
+		const [id] = model.insert({}, [p('a')]);
+		doc.transact(() => {
+			const m = doc.getMap('blocks').get(id) as Y.Map<unknown>;
+			m.set('col', 'X/<b>');
+			m.set('colw', 'wide');
+		}, REMOTE);
+		expect(model.block(id)?.col).toBeUndefined();
+		expect(model.block(id)?.colw).toBeUndefined();
+	});
+
+	it('two people writing columns at once read the same blocks, in the same order, in the same columns, and lose no typing', () => {
+		// Mutation caught: a write that rewrites anything but `pos`, `indent`, `col` and `colw` (concurrent typing lost);
+		// a reading that depends on more than the merged fields (the two sides drawing different rows); an order that
+		// differs between the two sides.
+		let state = 0x1b873593;
+		const roll = (n: number): number => {
+			state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+			return Math.floor((state / 0x100000000) * n);
+		};
+		for (let round = 0; round < 60; round++) {
+			const a = freshPage();
+			const b = freshPage();
+			a.model.insert({}, [p('s0'), { ...p('s1'), col: 'r/a' }, { ...p('s2'), col: 'r/b' }, p('s3')]);
+			syncInto(a.doc, b.doc);
+			const typed = new Map<string, string>(); // a char → the block it was typed into
+			let next = 0;
+			const step = (model: PageModel): void => {
+				const blocks = model.blocks();
+				const any = (): string => blocks[roll(blocks.length)]?.id ?? '';
+				const op = roll(9);
+				if (op === 0) model.insert({ after: any() }, [p('n')]);
+				else if (op === 1) model.insert({ before: any(), col: roll(2) === 0 ? null : `r/${'abcdefg'.charAt(roll(7))}` }, [p('m')]);
+				else if (op === 2) {
+					const one = any();
+					const at = any();
+					if (one !== at) model.move([one], roll(2) === 0 ? { after: at } : { before: at }, roll(3) - 1);
+				} else if (op === 3) model.moveBy(any(), roll(2) === 0 ? 1 : -1);
+				else if (op === 4) model.shiftIndent(any(), roll(2) === 0 ? 1 : -1);
+				else if (op === 5) model.duplicate(any());
+				else if (op === 6) {
+					const row = columnsOf(blocks).find(isRow);
+					if (row !== undefined) model.setShares(row.row, { [row.cols[0].key]: 0.5 + roll(5) });
+				} else {
+					const one = any();
+					const ch = String.fromCharCode(0x4e00 + next++);
+					typed.set(ch, one);
+					model.setText(one, (model.block(one)?.html ?? '') + ch);
+				}
+			};
+			for (let k = 0; k < 24; k++) {
+				step(a.model);
+				step(b.model);
+				if (roll(3) === 0) syncInto(a.doc, b.doc);
+				if (roll(3) === 0) syncInto(b.doc, a.doc);
+			}
+			syncInto(a.doc, b.doc);
+			syncInto(b.doc, a.doc);
+			expect(ids(a.model)).toEqual(ids(b.model));
+			const parts = (model: PageModel): unknown =>
+				columnsOf(model.blocks()).map((part) =>
+					isRow(part) ? [part.row, part.cols.map((c) => [c.key, c.share, c.blocks.map((one) => one.id)])] : part.block.id
+				);
+			expect(parts(a.model)).toEqual(parts(b.model));
+			for (const [ch, id] of typed) expect(a.model.block(id)?.html ?? '').toContain(ch);
+		}
 	});
 });

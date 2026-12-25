@@ -11,7 +11,9 @@
 // span, which Titus's own paste reads back. An export writes each date (D-044) as `<time datetime>` holding the whole
 // date in the exporter's language, and never whom it reminds; the clipboard keeps its stored span. An equation block is a paragraph of its displayed MathML, on the clipboard
 // too (its TeX annotation is what a paste reads back), and nothing when it is empty. An export writes a Mermaid diagram as
-// its picture (D-048), the clipboard its code. The page's font and small text
+// its picture (D-048), the clipboard its code. A row of columns (D-049) is a `column-list` of `column`s, each growing by
+// its share, as Notion's export writes them: stacked on a narrow screen, side by side on a wide one and in print. The
+// page's font and small text
 // (D-039) ride the document's body, or each page's article, as `data-font` and `data-small`; its cover stands above its
 // title, a picture one only where it shows.
 
@@ -30,6 +32,7 @@ import { dateWhole } from '../date-words';
 import { diagramTitle, exportDrawing, isMermaid, svgDataUrl } from '../mermaid';
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import { columnsOf, isRow } from './columns';
 import { readDate } from './date';
 import type { BlockView, TableView } from './schema';
 import { cellColor } from './table';
@@ -261,7 +264,8 @@ function blockHtml(
  * as a file is, reading its name or `links.picture`; null writes nothing. A block in `links.anchors` carries its id
  * on its first element, and a table of contents leads to each heading that carries one. A block's colour
  * is written as a cell's is. The clipboard passes no `links`: Titus's own paste reads the colour from its JSON. `trail`
- * is the open page's path, the page last, as a breadcrumb writes it. */
+ * is the open page's path, the page last, as a breadcrumb writes it. A row of columns is a `column-list` holding one
+ * `column` per column, growing by its share. */
 export function blocksToHtml(
 	blocks: readonly BlockView[],
 	untitled: string,
@@ -270,12 +274,44 @@ export function blocksToHtml(
 	trail: readonly MentionPage[] = []
 ): string {
 	let out = '';
+	// neighbouring full-width blocks are one run, so a list's items share one list
+	let wide: BlockView[] = [];
+	const flush = (): void => {
+		if (wide.length > 0) out += runHtml(wide, blocks, untitled, titleOf, links, trail);
+		wide = [];
+	};
+	for (const part of columnsOf(blocks)) {
+		if (!isRow(part)) {
+			wide.push(part.block);
+			continue;
+		}
+		flush();
+		out += '<div class="column-list">';
+		for (const c of part.cols) {
+			out += `<div class="column" style="flex:${c.share} 1 0">${runHtml(c.blocks, blocks, untitled, titleOf, links, trail)}</div>`;
+		}
+		out += '</div>';
+	}
+	flush();
+	return out;
+}
+
+/** `run`, blocks standing one under another, as HTML; `blocks` is the whole set, which a table of contents reads. */
+function runHtml(
+	run: readonly BlockView[],
+	blocks: readonly BlockView[],
+	untitled: string,
+	titleOf: PageTitleOf,
+	links: ExportLinks | undefined,
+	trail: readonly MentionPage[]
+): string {
+	let out = '';
 	let list: 'ul' | 'ol' | null = null;
 	const close = (): void => {
 		if (list !== null) out += `</${list}>`;
 		list = null;
 	};
-	for (const b of blocks) {
+	for (const b of run) {
 		const html = exported(b.html ?? '', links);
 		const lead = links === undefined ? '' : leadHtml(b);
 		const anchor = links?.anchors?.get(b.id);
@@ -390,6 +426,7 @@ export const EXPORT_STYLE =
 	`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}` +
 	`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
 	`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}` +
+	`.column{min-width:0}@media (min-width:640px){.column-list{display:flex;gap:24px}}` +
 	`img{max-width:100%;height:auto}.diagram{text-align:center}.tex-source{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
 	`[data-font=serif]{font-family:${SERIF_STACK}}[data-font=mono]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
 	`[data-small]{font-size:14px}[data-small]>h1:first-of-type{font-size:32px}` +
@@ -398,6 +435,7 @@ export const EXPORT_STYLE =
 	`.cover img{display:block;width:100%;height:100%;max-width:none;object-fit:cover}` +
 	COLOR_STYLE +
 	`@media print{body{max-width:none;padding:0;overflow-wrap:anywhere}pre{white-space:pre-wrap}` +
+	`.column-list{display:flex;gap:24px}` +
 	`article+article{break-before:page}.cover{height:180px;margin-bottom:12px}}`;
 
 /** A standalone document (offidia's exported HTML file): the language on `<html>`, the title in

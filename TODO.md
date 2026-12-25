@@ -168,3 +168,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/mermaid.ts: a code that does not parse shows the library's own reason, in English whatever the member's language; only an unknown kind and the length limit are said in our words.
 - frontend/src/lib/export/archive.svelte.ts:580: an HTML or PDF export draws every diagram of every page one after another before it writes, with no progress shown and no way to stop it.
 - frontend/src/lib/editor/MermaidView.svelte: a diagram's drawing is a picture, so its words are not found by the browser's own search and a screen reader hears only its title or *Diagram*.
+- frontend/src/lib/editor/Gutter.svelte:130: a drop places blocks "before the block under the line", so at a column's border it lands in the next column; drops learn columns with the dragging of columns.
+- frontend/src/lib/editor/model/page.ts (moveBy): a full-width block moved one step up into a row lands at the top of the row's last column (it swaps with that column's last block's place in page order), not at its bottom.
+- frontend/src/lib/editor/keys.ts: Backspace at the start of a column's first block still joins it into the last block of the column before; the keys learn columns when columns are drawn.
+- backend/crates/collab/src/append.rs: blocks appended at a page's end keep their row's name; moved back to the page they came from beside the rest of that row, they join it again. No test of append or of a page's copy pins `col` and `colw` (both carry every field as it is).

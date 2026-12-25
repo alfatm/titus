@@ -23,7 +23,9 @@ const DATA_FIELDS = [
 	'lang',
 	'height',
 	'desc',
-	'thumb'
+	'thumb',
+	'col',
+	'colw'
 ] as const;
 
 function sameBlock(a: BlockData, b: BlockData): boolean {

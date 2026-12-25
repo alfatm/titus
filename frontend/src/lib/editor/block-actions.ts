@@ -52,12 +52,13 @@ export function restoreAt(ctx: ActionCtx, id: string): Restore {
 	return { caret: { id, offset } };
 }
 
-/** The anchor for a block that goes after `id`'s whole subtree: the block at `subtreeEnd`, else the page's end
- * (offidia splices there for a closed toggle, edit-keys.js:169-171). */
-export function afterSubtree(model: PageModel, id: string): { before?: string } {
+/** The anchor for a block that goes after `id`'s whole subtree: after its last block, in the column it stands in
+ * (offidia splices there for a closed toggle, edit-keys.js:169-171); never "before the next block", which at a column's
+ * end is another column (D-049). The page's end when `id` is not in the page. */
+export function afterSubtree(model: PageModel, id: string): { after?: string } {
 	const order = model.blocks();
-	const next = order[model.subtreeEnd(id)];
-	return next === undefined ? {} : { before: next.id };
+	const last = order[model.subtreeEnd(id) - 1];
+	return last === undefined || model.index(id) < 0 ? {} : { after: last.id };
 }
 
 /** Whether block `id` can move one row up (-1) or down (1): at the page's edge it cannot (the logic of
@@ -210,7 +211,7 @@ export function planMoveRange(ctx: ActionCtx, heads: readonly string[], dir: 1 |
 	const i = ctx.model.index(heads[0]);
 	const ids = members(ctx.model, heads);
 	const ind = order[i].indent;
-	let at: { before?: string };
+	let at: { before?: string; after?: string };
 	if (dir < 0) {
 		// the row above: the nearest preceding block at the run's depth or shallower (as `canMoveBy`)
 		let j = i - 1;
@@ -218,11 +219,11 @@ export function planMoveRange(ctx: ActionCtx, heads: readonly string[], dir: 1 |
 		if (j < 0) return null;
 		at = { before: order[j].id };
 	} else {
-		// below the next block's whole subtree (as `moveBy`); at the page's end nothing moves
+		// below the next block's whole subtree (as `moveBy`), in its column; at the page's end nothing moves
 		const end = ctx.model.subtreeEnd(heads[heads.length - 1]);
 		if (end >= order.length) return null;
 		const nEnd = ctx.model.subtreeEnd(order[end].id);
-		at = nEnd < order.length ? { before: order[nEnd].id } : {};
+		at = { after: order[nEnd - 1].id };
 	}
 	return {
 		run: () => ctx.model.move(ids, at),

@@ -188,6 +188,11 @@ export interface BlockView {
 	/** A bookmark's picture: an uploaded file's `asset:` address. */
 	thumb?: string;
 	table?: TableView;
+	/** The column the block stands in (D-049), `<row>/<column>`; read only by `columnsOf`, and only at depth 0. Absent:
+	 * the page's full width. */
+	col?: string;
+	/** Its column's share of the width, 0.1 to 10; absent is 1. */
+	colw?: number;
 }
 
 /** A block to insert, before it has a place: no id, no pos. */

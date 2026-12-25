@@ -954,3 +954,72 @@ The drawing's limits, set by the site and out of reach of the code's own setting
   become ours to trust.
 - A diagram block of its own: a second kind of block holding what a code block already holds; the language menu, the
   Markdown fence and *Turn into* would each have to learn it.
+
+## D-049. A block says which column it stands in (2026-12-25)
+
+**Problem:** members lay blocks out side by side, two to five columns in a row, as offidia and Notion do, and paste such
+rows from both. offidia keeps marker blocks (a `columns` block, a `column` block per column) with the content indented
+under them, and repairs that structure after every change. Here two members change a page at once (D-011): two repairs
+running at once each add or remove markers, and the structure the repair exists to keep breaks, while a column's content
+must survive a peer moving it, indenting it or typing in it.
+
+**Decision:** no marker block. A block at the page's top says itself which column it stands in, as two ordinary fields:
+
+| Field of a block | Holds |
+|---|---|
+| `col` | `<row>/<column>`, each 1 to 16 characters of `a-z0-9`, made at random: the row of columns and the column in it. Absent: the page's full width |
+| `colw` | the column's share of the width, 0.1 to 10, rounded to a thousandth, 1 not stored; the same on every block of the column that carries `col` |
+
+The page is read from those fields alone, over the blocks in page order, and the reading never changes that order:
+
+| Rule | What it reads |
+|---|---|
+| A deeper block | stands where the nearest top-level block before it stands, its own `col` ignored; one with none before it is full width |
+| A row | a run of neighbouring blocks naming one row; the same name after a break is another row |
+| The columns | in the order they first appear in the run; a block naming a column already left is read in the column it stands after |
+| Their number | at most 5: a sixth and later are read in the fifth; a run of one column is no row, its blocks full width |
+| A column's share | the first valid `colw` among its blocks, else 1 |
+| A field a peer wrote wrong | read as absent |
+
+So nothing needs repair: a column is there while a block stands in it, and the last block leaving it takes it away.
+Every write is an ordinary field of an ordinary block:
+
+| What | The column it takes |
+|---|---|
+| Blocks inserted after or before a block, without a column named | that block's |
+| Blocks moved there | that block's; but a set carried whole that holds two or more columns of one row, landing at full width, keeps them, under a new name while a block of that row stays behind |
+| At the page's end | full width, unless the place names a column |
+| Enter in the title | full width, above every block |
+| A deeper block brought to the top | that of the top-level block it stood under |
+| A top-level block indented | only under a block of its own column, or of the full width |
+| Moved one step up or down | the column of the block it passes: it walks page order, into and out of columns |
+| Split by Enter, duplicated, turned into another type, a mark at a line's start | stays |
+| A copy or a paste holding a row | at full width: the row under a new name; inside a column: its blocks one after another in that column |
+| Moved to another page, a page duplicated, a version restored | carried as every field (the server checks both like the other fields); a single column of a row goes as full-width blocks |
+| A removed block shown in the history | in the column it stood in |
+| An offidia page seeded | its `columns` and `column` blocks become the fields, their content two levels up; a row inside a deeper block or inside a column stands one block after another |
+
+| Where | How a row is written |
+|---|---|
+| HTML export, print, the clipboard's HTML | a `column-list` of `column`s, each growing by its share: stacked on a narrow screen, side by side on a wide one and on paper |
+| Markdown | page order, one column after another |
+| A paste of HTML | a `column-list` of `column`s, Notion's or ours, is a row; a column's share from its `flex`, or its `width` in percent against an even split |
+
+**Why:**
+- Each change is one field of one block, which the document merges as it merges any field: two members moving blocks
+  into and out of columns at once can only cross at a border, where page order, not the name, decides. Nothing is ever
+  lost, repeated or reordered by reading, so every rule of the page (selection, history, search, links, moving to another
+  page) keeps working on page order unchanged.
+- A move rewrites `pos`, the depth and the column, never the text (D-011): typing in a block while a peer moves it into a
+  column survives.
+- The cost: a row can show what nobody chose at once, when two members write at one border (a block read in the column
+  before the one it names), and a column alone away from its row reads as full width until a neighbour joins it; a
+  random name is drawn for every new row, so a row copied and pasted is another row, and its shares are written on each
+  of its blocks.
+
+**Rejected:**
+- offidia's marker blocks with a repair after every change: two repairs at once double the markers or drop them, and a
+  repair is a write nobody asked for, on every change of every page.
+- A block holding its columns' content (Notion's model): a block could not be moved between a column and the page, or
+  between columns, without being removed and inserted again, which loses typing that lands meanwhile (D-011).
+- Columns as a page-level list of block ids: a second order beside `pos` that two members can make disagree with it.

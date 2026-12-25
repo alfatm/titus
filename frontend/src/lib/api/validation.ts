@@ -211,6 +211,10 @@ export const PageBlockInputSchema = z.object({
   desc: z.string().nullish(),
   /** A bookmark's picture of the page it names: `asset:` and the asset's 64 hex digits, nothing else. */
   thumb: z.string().nullish(),
+  /** The column the block stands in, `<row>/<column>`, each 1 to 16 characters of `a-z0-9`; anything else is refused. Absent: the page's full width. */
+  col: z.string().nullish(),
+  /** Its column's share of the width: 0.1 to 10, in thousandths; anything else is refused. Absent: 1. */
+  colw: z.number().nullish(),
   /** A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type. */
   table: z.lazy(() => PageTableInputSchema).nullish(),
   /** Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it, and takes its comments off that page to this block. Absent for a block written fresh, and for a copy of a block that stays: its comments stay with it. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused. */

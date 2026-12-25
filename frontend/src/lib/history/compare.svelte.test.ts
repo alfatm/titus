@@ -57,6 +57,28 @@ describe('compareModel', () => {
 		compared.model.doc.destroy();
 	});
 
+	it('writes a removed block back in the column it stood in, not in its neighbour’s', () => {
+		// Catches: the removed block written back with no column, taking the column of the block before it (a block
+		// removed from the second column shown in the first).
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const [, , b2] = model.insert({}, [
+			{ type: 'p', html: 'a1', indent: 0, col: 'r/a' },
+			{ type: 'p', html: 'b1', indent: 0, col: 'r/b' },
+			{ type: 'p', html: 'b2', indent: 0, col: 'r/b' }
+		]);
+		model.move([b2 ?? ''], { after: model.blocks()[0]?.id ?? '', col: model.blocks()[1]?.col ?? null });
+		const baseUpdate = encodeDoc(doc);
+		model.remove([b2 ?? '']);
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+		const compared = compareModel(versionUpdate, baseUpdate);
+		const [a1, gone, b1] = compared.model.blocks();
+		expect([a1?.html, gone?.html, b1?.html]).toEqual(['a1', 'b2', 'b1']);
+		expect(gone?.col).toBe(b1?.col);
+		compared.model.doc.destroy();
+	});
+
 	it('reads the first version, an equal base, an icon-only change, and a removal at the very top', () => {
 		// Catches: the first version unmarked; the icon ignored; the top anchor missing.
 		const { doc, model, ids } = startDoc('New', ['one', 'two']);

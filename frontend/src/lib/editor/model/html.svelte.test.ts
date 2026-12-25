@@ -323,6 +323,29 @@ describe('the page as HTML', () => {
 		expect(EXPORT_STYLE).toContain('print-color-adjust:exact}.cover img{');
 	});
 
+	it('writes a row of columns as a column-list of columns growing by their shares, a list inside a column its own', () => {
+		// Catches: columns written one after another with no box (the row lost in the file); a share not written, or
+		// written to the wrong column; a list's items split by the row or joined across it; a child written outside its
+		// column; full-width items around a row no longer one list.
+		const blocks: BlockView[] = [
+			{ id: 'w1', type: 'bullet', pos: 'a', indent: 0, html: 'w1' },
+			{ id: 'w2', type: 'bullet', pos: 'b', indent: 0, html: 'w2' },
+			{ id: 'a1', type: 'bullet', pos: 'c', indent: 0, html: 'a1', col: 'r/a', colw: 2 },
+			{ id: 'a2', type: 'bullet', pos: 'd', indent: 0, html: 'a2', col: 'r/a' },
+			{ id: 'b1', type: 'p', pos: 'e', indent: 0, html: 'b1', col: 'r/b' },
+			{ id: 'b1k', type: 'p', pos: 'f', indent: 1, html: 'kid' },
+			{ id: 'z', type: 'bullet', pos: 'g', indent: 0, html: 'z' }
+		];
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe(
+			'<ul><li>w1</li><li>w2</li></ul><div class="column-list">' +
+				'<div class="column" style="flex:2 1 0"><ul><li>a1</li><li>a2</li></ul></div>' +
+				'<div class="column" style="flex:1 1 0"><p>b1</p><p>kid</p></div></div><ul><li>z</li></ul>'
+		);
+		// stacked on a narrow screen, side by side on a wide one and on paper
+		expect(EXPORT_STYLE).toContain('@media (min-width:640px){.column-list{display:flex;gap:24px}}');
+		expect(EXPORT_STYLE).toMatch(/@media print\{[^@]*\.column-list\{display:flex;gap:24px\}/);
+	});
+
 	it('the page\'s style is the shared one', () => {
 		// Catches: the file written with a style of its own, apart from the print's; the page break between printed
 		// pages dropped from the shared style.

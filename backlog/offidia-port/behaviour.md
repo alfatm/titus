@@ -69,7 +69,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 | Ctrl/Cmd+Enter in toggle / toggle heading | `toggleOpen` → one step, caret moved to the **end** of the toggle text (edit-keys.js:70, view-page.js:281) | **done** — `onCtrlEnter` flips the fold and takes the caret to the text's end |
 | Ctrl/Cmd+Enter in any other text block | Same as Enter (falls through to `onEnter`) | **done** — keys.ts:233 |
 | Ctrl/Cmd+D | Duplicates block + subtree after the subtree, comments stripped, caret at end of the copy (edit-keys.js:81, edit-block-ops.js:60-65) | **done** — keys.ts:238-247 |
-| Ctrl/Cmd+Shift+↑/↓ | Moves block + subtree past the neighbouring chunk (a column's first block never leaves the column); caret keeps its offset (edit-keys.js:83, edit-block-ops.js:76-95) | **done** — keys.ts:254-277 |
+| Ctrl/Cmd+Shift+↑/↓ | Moves block + subtree past the neighbouring chunk (a column's first block never leaves the column); caret keeps its offset (edit-keys.js:83, edit-block-ops.js:76-95) | **done** — keys.ts:254-277; with columns the block walks page order, into and out of a column, taking the column of the block it passes (D-049) |
 | Ctrl/Cmd+Alt+0…8 (not AltGr text) | Turn into p, h1, h2, h3, todo, bullet, number, toggle, code; caret to end; same type = nothing (edit-keys.js:3,46-50, ui-color.js:65-70) | **done** — keys.ts:48-58,137-141,284-288 |
 | Ctrl/Cmd+Shift+0…8, Ctrl+Shift+9 (global) | Same turn-into on the caret block or the selected blocks; 9 = turn into subpage (shortcuts.js:3,35-41) | **done** — keys.ts:186-191 (`blockKeydown` → `onTurn`/`onTurnPage`), PageEditor.svelte:318-335 (`selectionKeydown`) |
 | Ctrl/Cmd+A in a block | Text present and not all selected → browser selects the block's text; block empty or all its text already selected → select all blocks (edit-keys.js:62-67) | **done** — keys.ts:213-223 (`blockKeydown`, `coversWholeText`) |
@@ -88,7 +88,7 @@ shell/Shell.svelte, shell/Sidebar.svelte, shell/PageTree.svelte, collab/LivePage
 
 | Trigger | offidia behaviour | Titus status |
 |---|---|---|
-| Tab in a rich block | Always prevented; indents the block and its subtree by 1 when allowed: a previous block exists, own indent ≤ previous indent, < 8, and the block above at the same depth is not a columns container; caret kept (edit-keys.js:238-243, edit-block-ops.js:41-59) | **done** — keys.ts:483-497, model/page.ts:350-360 (no columns) |
+| Tab in a rich block | Always prevented; indents the block and its subtree by 1 when allowed: a previous block exists, own indent ≤ previous indent, < 8, and the block above at the same depth is not a columns container; caret kept (edit-keys.js:238-243, edit-block-ops.js:41-59) | **done** — keys.ts:483-497; a block at depth 0 is never indented under the last block of another column or of a row (D-049) |
 | Shift+Tab in a rich block | Outdents block + subtree while its visual indent (inside a column: relative to the column) > 0 (edit-block-ops.js:51) | **done** |
 | Tab in code | Inserts two spaces at the caret (replacing a selection); Shift+Tab swallowed, nothing (edit-keys.js:240) | **done** — keys.ts:484-490 |
 | Tab / Shift+Tab with blocks selected | Indents/outdents every selected head that can shift, one step (select-blocks.js:129,174-178) | **done** — PageEditor.svelte:418-427 (`selectionKeydown`, Tab case, via `planIndent`) |

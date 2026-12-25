@@ -56,6 +56,15 @@ describe('sameBlocks', () => {
 		expect(sameBlocks([sent], [{ ...sent, height: 400 }])).toBe(false);
 	});
 
+	it('falls for a changed column or share', () => {
+		// Mutations caught: `col` or `colw` left out of the comparison (a block a peer moved into another column while
+		// *Move to* ran is removed, and the target holds it in the column it left).
+		const sent = block({ type: 'p', html: 'A', col: 'r/a', colw: 2 });
+		expect(sameBlocks([sent], [{ ...sent }])).toBe(true);
+		expect(sameBlocks([sent], [{ ...sent, col: 'r/b' }])).toBe(false);
+		expect(sameBlocks([sent], [{ ...sent, colw: 3 }])).toBe(false);
+	});
+
 	it('falls for a different length — a child added or gone', () => {
 		// Mutations caught: the length check dropped (an added child is removed unseen).
 		const one = [block({ type: 'p', html: 'A' })];

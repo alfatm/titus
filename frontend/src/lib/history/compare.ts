@@ -63,7 +63,8 @@ export function compareModel(update: string, baseUpdate: string | null): Compare
 		if (row.mark === 'del') {
 			const { id: _id, pos: _pos, ...fields } = row.block;
 			const anchor = prev !== null ? { after: prev } : first !== undefined ? { before: first } : {};
-			const ids = model.insert(anchor, [fields]);
+			// shown in the column it stood in, not in its neighbour's (D-049)
+			const ids = model.insert({ ...anchor, col: fields.col ?? null }, [fields]);
 			if (ids.length > 0) id = ids[0] ?? null;
 		} else {
 			id = row.block.id;
