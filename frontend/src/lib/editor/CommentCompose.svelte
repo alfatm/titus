@@ -76,8 +76,9 @@
 		return m.comments_failed_send();
 	}
 
-	/** Nothing for an empty text or while a send is under way; sent, the draft goes and `onsent` runs; refused, the
-	 * text stays and the refusal is said under the field, or in a toast once its place has closed. */
+	/** Nothing for an empty text or while a send is under way; sent, the draft goes and `onsent` runs, unless the field,
+	 * closed and opened again meanwhile, holds another text by then, which stays as it is; refused, the text stays and
+	 * the refusal is said under the field, or in a toast once its place has closed. */
 	async function submit(): Promise<void> {
 		if (sending) return;
 		const body = text.trim();
@@ -91,6 +92,8 @@
 		const result = await send(body);
 		sending = false;
 		if (result.ok) {
+			const kept = drafts.get(name);
+			if (kept !== undefined && kept.trim() !== body) return;
 			drafts.delete(name);
 			onsent?.();
 			return;

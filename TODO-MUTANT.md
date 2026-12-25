@@ -968,3 +968,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/page-discussion.browser.test.ts › Ctrl+Z in the field is the field's: drop the `beforeinput` stop on `.page-discussion`.
 - frontend/src/lib/collab/page-discussion.browser.test.ts › a refused send keeps the text: delete the draft before `send` answers in `CommentCompose.svelte`.
 - frontend/src/lib/collab/page-discussion.browser.test.ts › in the trash it is read only: hand `writes` to `trashedHeadEnd`'s discussion, or to the live one while `live.status` is `gone`; show *Add comment* without the `ops` test.
+- frontend/src/lib/collab/page-discussion.browser.test.ts › what is typed while a send is under way stays: delete the draft and run `onsent` in `CommentCompose.svelte` whatever the field holds once the send is answered.

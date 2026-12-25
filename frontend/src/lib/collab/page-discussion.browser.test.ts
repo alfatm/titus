@@ -346,6 +346,35 @@ describe("the page's discussion", () => {
 		expect(newField(v)?.value).toBe('keep me');
 	});
 
+	it('what is typed while a send is under way stays', async () => {
+		// Mutation caught: the draft dropped once the send is answered, whatever it holds by then.
+		const v = mountView({ roomTitle: 'Plan' });
+		seedThreads(v, []);
+		let answer: (thread: CommentThread) => void = () => {};
+		const create = vi.spyOn(api.commentsservice.create, 'call').mockImplementation(
+			() =>
+				new Promise<CommentThread>((resolve) => {
+					answer = resolve;
+				})
+		);
+		await joined(v);
+		await expect.poll(() => addButton(v)).not.toBeNull();
+		addButton(v)?.click();
+		await expect.poll(() => fieldFocused(v)).toBe(true);
+		await userEvent.fill(newField(v) as HTMLTextAreaElement, 'first');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => create.mock.calls.length).toBe(1);
+		await userEvent.keyboard('{Escape}');
+		await expect.poll(() => newField(v)).toBeNull();
+		addButton(v)?.click();
+		await expect.poll(() => fieldFocused(v)).toBe(true);
+		await userEvent.fill(newField(v) as HTMLTextAreaElement, 'second');
+		answer(wire('t-new', null, 'first'));
+		await expect.poll(() => threadIds(v)).toEqual(['t-new']);
+		await tick();
+		expect(newField(v)?.value).toBe('second');
+	});
+
 	it('in the trash it is read only', async () => {
 		// Mutation caught: `ops` handed to the trash's discussion, or kept on the live page once it went to the trash.
 		const trashed = mountView({ check: async () => 'gone', trashed: trashedDeps() });
