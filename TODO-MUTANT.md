@@ -1075,6 +1075,20 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/export/export-dialog.browser.test.ts › a failed read names the page: swallow the error and close; download nothing as if done; *Try again* not reading again.
 - frontend/src/lib/export/export-dialog.browser.test.ts › the format is remembered: skip `saveChoices`; open with `md` whatever is stored.
 - frontend/src/lib/shell/language-and-row-menu.browser.test.ts › a right-click on a Favorites row opens that page’s menu: drop *Export…* or put it after *Move to trash*.
+- frontend/src/lib/export/archive.svelte.test.ts › where the pages go › pages placed in folders: compare names case-sensitively; place a sub-page outside its parent's folder; keep `..` as a name; take in pages outside the root's subtree; take in sub-pages with the box off.
+- frontend/src/lib/export/archive.svelte.test.ts › where the pages go › names that are one file on Windows and macOS are numbered: drop the `normalize('NFC')`; reserve only a page's file, not its folder.
+- frontend/src/lib/export/archive.svelte.test.ts › where the pages go › a name stays within 255 bytes, its number and extension whole: cap by characters; cut the number or the extension; cut inside a surrogate pair.
+- frontend/src/lib/export/archive.svelte.test.ts › where the pages go › relative paths: count `..` with the file's own segment; leave a space, `#` or `(` unencoded; encode letters past ASCII.
+- frontend/src/lib/export/archive.svelte.test.ts › the links of a page in the archive › links in the archive: write an outside page relative; leave a block of an exported page at the workspace; link a file from another page's folder; write a held picture as a link.
+- frontend/src/lib/export/archive.svelte.test.ts › the links of a page in the archive › wanted files: want an `http` picture or a refused `src`; dedupe across pages or not within one; leave a `data:` picture out.
+- frontend/src/lib/export/archive.svelte.test.ts › the links of a page in the archive › file names: number over the extension; drop a nameless file's type extension; skip the page folders in the taken names.
+- frontend/src/lib/export/archive.svelte.test.ts › the run › one failure stops everything: stop at the first failure; download what was read; take `ok` for `status === 200`.
+- frontend/src/lib/export/archive.svelte.test.ts › the run › the limits: count pages after reading them; `>=` for `>` on either limit; count the files' bytes only after all arrived.
+- frontend/src/lib/export/archive.svelte.test.ts › the run › the root gone: export the sub-pages without their root, or an empty file.
+- frontend/src/lib/export/archive.svelte.test.ts › the run › a tree that cannot be read throws: read a failed tree as an empty one (`gone`).
+- frontend/src/lib/export/archive.svelte.test.ts › the run › one page, nothing to fetch, is one file: always zip; drop a `data:` picture with the files box off; link the one file into an archive.
+- frontend/src/lib/export/export-dialog.browser.test.ts › a page with sub-pages and a picture becomes one zip: hide the sub-pages box or count wrong; leave the sub-page or the picture out; link at the workspace inside the archive; show no progress.
+- frontend/src/lib/export/export-dialog.browser.test.ts › a failed file is named and nothing downloads: write a refused asset's error text as the file; drop the page from the file's name; *Try again* not running again.
 - frontend/src/lib/editor/toc.svelte.test.ts › the headings with text, in page order: skip toggle headings or headings under a closed toggle; list an empty heading; take the depth from the level alone; keep a `<br>` as a line break in the text.
 - frontend/src/lib/editor/toc.svelte.test.ts › what can change the list: answer true for every change; drop the `listed` check (a heading turned into a paragraph or removed missed); drop the "is a heading now" check (a paragraph turned into a heading missed).
 - frontend/src/lib/editor/toc.browser.test.ts › /toc places the block and the caret goes on: drop `toc` from `CARETLESS` (the caret left in the toc); convert a written paragraph instead of inserting after it; split the cut and the convert into two undo steps.
@@ -1095,3 +1109,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/collab/src/mark_tests.rs › a_cell_is_marked_and_what_is_gone_is_told_apart: drop `"toc"` from `NO_COMMENT`.
 - backend/crates/seed/src/doc_tests.rs › a_table_of_contents_is_written_with_its_type_alone: drop `"toc"` from the seed's `BLOCK_TYPES`; copy a field the toc does not carry.
 - backend/crates/seed/src/seed_db_tests.rs › a_full_run_fills_an_empty_database_with_offidias_demo: drop `"toc"` from the seed's `BLOCK_TYPES` (29 skipped).
+- frontend/src/lib/export/archive.svelte.test.ts › the run › a file still uploading, or whose upload failed, is a file not read: skip a block without a `src`; ask only with the files box on; take an empty picture block for a failure.
+- frontend/src/lib/export/export-dialog.browser.test.ts › a shell that goes away mid-run takes the export with it: drop the abort, or `closeExport`, from `onDestroy`.
+- frontend/src/lib/editor/model/export-links.svelte.test.ts › an address without the workspace’s origin gets it, and a page is a page however it is named: relink only `#p/`; drop the block's id; prefix `//site` with the origin.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › a caption follows its picture or file, and stands alone when there is no source: drop the caption; return early on a null source; write an empty one.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › brackets and stars in a title or a file’s name are escaped: drop `mdEsc` from the page's title, the sub-page's or the file's name.
+- frontend/src/lib/editor/model/html.svelte.test.ts › a caption follows its picture, and stands alone when there is no source: drop the caption; write it only beside a source; write an empty one.
+- frontend/src/lib/editor/model/html.svelte.test.ts › a to-do keeps its box and a callout its icon, in an export alone: ignore `checked`; write either without `links`.

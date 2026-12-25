@@ -56,4 +56,23 @@ describe('the links of an exported file', () => {
 		// A parse would close the open `<b>`: the same string back means none was made.
 		expect(relinkHtml('a <b>bold', links)).toBe('a <b>bold');
 	});
+
+	it('an address without the workspace’s origin gets it, and a page is a page however it is named', () => {
+		// Catches: `/p/<id>` left as it stands (`file:///p/…` on a disk); a page named by its whole address not handed
+		// to `links.page`, so an archive's page is opened in the workspace; a block's id lost; another site's address or
+		// a relative one touched; `//site` read as a path of the workspace.
+		const links = { ...workspaceLinks(ORIGIN, 'Picture'), page: (id: string, block?: string) => `page:${id}:${block ?? ''}` };
+		const to = (href: string): string | null | undefined => {
+			const box = document.createElement('template');
+			box.innerHTML = relinkHtml(`<a href="${href}">x</a>`, links);
+			return box.content.querySelector('a')?.getAttribute('href');
+		};
+		expect(to(`/p/${P}`)).toBe(`page:${P}:`);
+		expect(to(`/p/${P}#b1`)).toBe(`page:${P}:b1`);
+		expect(to(`${ORIGIN}/p/${P}`)).toBe(`page:${P}:`);
+		expect(to('/v1/assets/x')).toBe(`${ORIGIN}/v1/assets/x`);
+		expect(to('//x.y/z')).toBe('https://x.y/z');
+		expect(to('https://x.y/p/q')).toBe('https://x.y/p/q');
+		expect(to('mailto:a@b.c')).toBe('mailto:a@b.c');
+	});
 });

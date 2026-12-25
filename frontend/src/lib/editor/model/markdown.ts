@@ -79,9 +79,9 @@ function inlineOf(html: string, links: ExportLinks | undefined): string {
 /** An `image` or `file` block's line, `pad` in front of a link: without `links`, its `src` as stored when `exportable`;
  * with them, at `links.file`, a picture that does not show written as a link reading its name or `links.picture`;
  * null writes nothing. */
-function mediaMarkdown(b: BlockView, pad: string, links: ExportLinks | undefined): string | null {
+function sourceMarkdown(b: BlockView, pad: string, links: ExportLinks | undefined): string | null {
 	const src = b.src ?? '';
-	const name = b.name ?? '';
+	const name = mdEsc(b.name ?? '');
 	if (links === undefined) {
 		if (!exportable(src)) return null;
 		return b.type === 'image' ? `![${name}](${src})` : pad + `[${name}](${src})`;
@@ -90,6 +90,16 @@ function mediaMarkdown(b: BlockView, pad: string, links: ExportLinks | undefined
 	if (url === null) return null;
 	if (b.type !== 'image') return pad + `[${name}](${url})`;
 	return links.shows(src) ? `![${name}](${url})` : pad + `[${name === '' ? links.picture : name}](${url})`;
+}
+
+/** An `image` or `file` block's lines: what `sourceMarkdown` writes, then its caption as a paragraph of its own, which
+ * is written also when the source is not; null when there is neither. */
+function mediaMarkdown(b: BlockView, pad: string, links: ExportLinks | undefined): string | null {
+	const source = sourceMarkdown(b, pad, links);
+	const caption = inlineOf(b.html ?? '', links);
+	if (caption.trim() === '') return source;
+	const line = pad + mdLineEsc(caption);
+	return source === null ? line : source + '\n\n' + line;
 }
 
 /** A table block as a GFM pipe table (offidia's `md`, block-table.js:394-399): the header row first, else an empty
@@ -174,7 +184,7 @@ export function blocksToMarkdown(
 				break;
 			case 'page': {
 				const title = titleOf(b.page ?? '');
-				const name = title === null || title === '' ? untitled : title;
+				const name = mdEsc(title === null || title === '' ? untitled : title);
 				const href = links === undefined ? `/p/${b.page ?? ''}` : links.page(b.page ?? '');
 				line = pad + `[${name}](${href})`;
 				break;
@@ -204,7 +214,7 @@ export function pageToMarkdown(
 	titleOf: PageTitleOf,
 	links?: ExportLinks
 ): string {
-	return '# ' + (title === '' ? untitled : title) + '\n\n' + blocksToMarkdown(blocks, untitled, titleOf, links) + '\n';
+	return '# ' + mdEsc(title === '' ? untitled : title) + '\n\n' + blocksToMarkdown(blocks, untitled, titleOf, links) + '\n';
 }
 
 /** A Windows device name, alone or before an extension: no file on Windows may be called so. */

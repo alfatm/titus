@@ -45,6 +45,33 @@ describe('the page as HTML, exported with the workspace’s links', () => {
 	});
 });
 
+describe('what an exported block says beside its text, as HTML', () => {
+	const links = workspaceLinks('https://titus.example', 'Picture');
+
+	it('a caption follows its picture, and stands alone when there is no source', () => {
+		// Catches: the caption dropped; lost with a source nothing is written for; an empty `<p>` for an empty caption.
+		const picture: BlockView = { id: 'im', type: 'image', pos: 'a', indent: 0, src: 'https://x.y/p.png', name: 'p', html: '<b>c</b>' };
+		const img = '<img src="https://x.y/p.png" alt="p">';
+		expect(blocksToHtml([picture], 'Untitled', () => null, links)).toBe(`${img}<p><b>c</b></p>`);
+		expect(blocksToHtml([{ ...picture, src: 'javascript:x' }], 'Untitled', () => null, links)).toBe('<p><b>c</b></p>');
+		expect(blocksToHtml([{ ...picture, html: '<br>' }], 'Untitled', () => null, links)).toBe(img);
+	});
+
+	it('a to-do keeps its box and a callout its icon, in an export alone', () => {
+		// Catches: a done task exported as an undone one; the icon dropped; either written on the clipboard.
+		const blocks: BlockView[] = [
+			{ id: 't1', type: 'todo', pos: 'a', indent: 0, html: 'done', checked: true },
+			{ id: 't2', type: 'todo', pos: 'b', indent: 0, html: 'open' },
+			{ id: 'c1', type: 'callout', pos: 'c', indent: 0, html: 'note', icon: '⭐' }
+		];
+		expect(blocksToHtml(blocks, 'Untitled', () => null, links)).toBe(
+			'<ul><li><input type="checkbox" disabled checked> done</li><li><input type="checkbox" disabled> open</li></ul>' +
+				'<aside>⭐ note</aside>'
+		);
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe('<ul><li>done</li><li>open</li></ul><aside>note</aside>');
+	});
+});
+
 describe('the page as HTML', () => {
 	it('escapes a title wearing markup in `<title>` and `<h1>`', () => {
 		// Catches: the title written unescaped — `<b>` living in the exported document, or a quote

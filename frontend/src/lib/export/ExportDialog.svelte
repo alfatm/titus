@@ -1,31 +1,43 @@
 <script lang="ts">
-	// *Export…* (D-037): one page, as it stands at the press, written as Markdown or HTML whose pages, pictures and
-	// files lead to this workspace. A read that fails downloads nothing and names the page; the run is aborted when
-	// the dialog closes, and closes with it when the page leaves the tree, as the row menu does.
-	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+	// *Export…* (D-037): a page, with its sub-pages and files if asked, as it stands at the press, written as Markdown
+	// or HTML: one file, or one archive. The run is `runExport`'s; the dialog shows how far it is and what it ended in.
+	// The run is aborted when the dialog closes, and the dialog closes when the page leaves the tree, as the row menu
+	// does. Every end of a run, a throw included, leaves the dialog no longer running.
+	import { createQuery } from '@tanstack/svelte-query';
 	import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/svelte/dialog';
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { api } from '#lib/api';
-	import type { Page } from '#lib/api/generated';
-	import { workspaceLinks } from '#lib/editor/model/export-links';
-	import { pageToHtml } from '#lib/editor/model/html';
-	import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
 	import * as m from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { subtreeIds } from '#lib/shell/page-tree';
 	import { toast } from '#lib/ui/toast.svelte';
-	import { download } from './download';
+	import type { ExportOutcome } from './archive.svelte';
+	import { runExport } from './archive.svelte';
 	import type { ExportFormat } from './export-dialog.svelte';
 	import { closeExport, exportDialog, loadChoices, saveChoices } from './export-dialog.svelte';
-	import { readPage } from './read-page.svelte';
 
-	const queryClient = useQueryClient();
+	/** What the last run ended in, when it did not download: an outcome, or `error` for a throw. */
+	type Ended = Exclude<ExportOutcome, { kind: 'done' }> | { kind: 'error' };
+
 	const tree = createQuery(() => ({ ...api.pagesservice.tree.queryOptions(), enabled: exportDialog.open }));
 
 	let format = $state<ExportFormat>('md');
+	let subpages = $state(false);
+	let files = $state(true);
 	/** The run under way; null while none is. */
 	let running = $state<AbortController | null>(null);
-	/** The title the last failed run could not read; null when none failed. */
-	let failed = $state<string | null>(null);
+	/** How far the run under way is; null before it has counted what it reads. */
+	let progress = $state<{ done: number; total: number } | null>(null);
+	/** What the last run ended in; null while none ended short of a download. */
+	let ended = $state<Ended | null>(null);
+
+	/** The pages under this one in the tree as it stands. */
+	const below = $derived.by(() => {
+		const id = exportDialog.pageId;
+		const pages = tree.data;
+		if (id === null || pages === undefined) return 0;
+		const shaped = pages.map((one) => ({ id: one.id, parentId: one.parent_id ?? null, title: one.title }));
+		return subtreeIds(shaped, id).size - 1;
+	});
 
 	/** The page's title as the tree holds it now, the placeholder when blank or unknown. */
 	const title = $derived.by(() => {
@@ -40,9 +52,20 @@
 		untrack(() => {
 			running?.abort();
 			running = null;
-			failed = null;
-			if (open) format = loadChoices().format;
+			progress = null;
+			ended = null;
+			if (!open) return;
+			const choices = loadChoices();
+			format = choices.format;
+			subpages = choices.subpages;
+			files = choices.files;
 		});
+	});
+
+	// The session may end under the dialog: the run goes with it, and the next one does not find the dialog open.
+	onDestroy(() => {
+		running?.abort();
+		closeExport();
 	});
 
 	// The dialog must not outlive its page: when the page leaves the tree, the export goes with it.
@@ -53,45 +76,50 @@
 		if (!pages.some((one) => one.id === id)) untrack(closeExport);
 	});
 
-	/** A sub-page's title as the cached tree holds it now, null for a page it does not hold. */
-	function titleOf(pageId: string): string | null {
-		const pages = queryClient.getQueryData<Page[]>(api.pagesservice.tree.queryKey());
-		const here = pages?.find((one) => one.id === pageId);
-		return here === undefined ? null : here.title;
-	}
-
-	/** *Export*: the page read now, written, downloaded; the dialog closes. A failure downloads nothing and stays. */
+	/** *Export* (or *Try again*): the whole run, from the tree read afresh; done, the dialog closes with a toast,
+	 * else it stays and says why. */
 	async function run(): Promise<void> {
 		const id = exportDialog.pageId;
 		if (id === null || running !== null) return;
-		const chosen = format;
-		saveChoices({ format: chosen });
+		const choices = { format, subpages, files };
+		saveChoices(choices);
 		const controller = new AbortController();
 		running = controller;
-		failed = null;
-		const named = title;
+		progress = null;
+		ended = null;
+		const report = (done: number, total: number): void => {
+			if (running === controller) progress = { done, total };
+		};
 		try {
-			const page = await readPage(id, controller.signal);
+			// The box is not shown for a page with none under it: a remembered choice must not bring any unsaid.
+			const asked = { ...choices, subpages: subpages && below > 0 };
+			const outcome = await runExport({ pageId: id, ...asked, signal: controller.signal, progress: report });
 			if (running !== controller) return;
-			const untitled = m.editor_ph_title();
-			const links = workspaceLinks(location.origin, m.export_picture());
-			const text =
-				chosen === 'md'
-					? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links)
-					: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links);
-			const type = chosen === 'md' ? 'text/markdown;charset=utf-8' : 'text/html;charset=utf-8';
-			const name = exportName(page.title, untitled) + '.' + chosen;
-			download(new Blob([text], { type }), name);
 			running = null;
+			progress = null;
+			if (outcome.kind !== 'done') {
+				if (outcome.kind === 'failed') console.warn('could not export', outcome);
+				ended = outcome;
+				return;
+			}
 			closeExport();
-			toast(m.toast_exported({ name }));
+			toast(m.toast_exported({ name: outcome.name }));
 		} catch (error) {
 			if (running !== controller) return;
-			console.warn('could not export a page', error);
+			console.warn('could not export', error);
 			running = null;
-			failed = named;
+			progress = null;
+			ended = { kind: 'error' };
 		}
 	}
+
+	/** The run button's words: how far a run is, *Try again* after one ended short, else *Export*. */
+	const runLabel = $derived.by(() => {
+		if (running !== null) {
+			return progress === null ? m.export_running() : m.export_progress({ done: progress.done, total: progress.total });
+		}
+		return ended === null ? m.export_run() : m.export_retry();
+	});
 
 	/** *Cancel*: the run under way, if any, aborted with the closing. */
 	function cancel(): void {
@@ -110,16 +138,39 @@
 			<label><input type="radio" name="export-format" value="html" bind:group={format} disabled={running !== null} />
 				{m.export_html()}</label>
 		</fieldset>
-		<p class="note">{m.export_note_one()}</p>
+		<div class="boxes">
+			{#if below > 0}
+				<label><input type="checkbox" name="export-subpages" bind:checked={subpages} disabled={running !== null} />
+					{m.export_subpages({ n: below })}</label>
+			{/if}
+			<label><input type="checkbox" name="export-files" bind:checked={files} disabled={running !== null} />
+				{m.export_files()}</label>
+		</div>
+		<p class="note">{format === 'md' ? m.export_note_md() : m.export_note_html()}</p>
 		<p class="note">{m.export_note_now()}</p>
-		{#if failed !== null}
-			<p class="failed" role="alert">{m.export_failed_pages({ names: failed })}</p>
+		{#if ended !== null}
+			<div class="failed" role="alert">
+				{#if ended.kind === 'failed'}
+					{#if ended.pages.length > 0}
+						<p>{m.export_failed_pages({ names: ended.pages.join(', ') })}</p>
+					{/if}
+					{#if ended.files.length > 0}
+						<p>{m.export_failed_files({ names: ended.files.map((one) => `${one.name} (${one.page})`).join(', ') })}</p>
+					{/if}
+				{:else if ended.kind === 'too-many'}
+					<p>{m.export_too_many()}</p>
+				{:else if ended.kind === 'too-large'}
+					<p>{m.export_too_large()}</p>
+				{:else if ended.kind === 'gone'}
+					<p>{m.export_gone({ title })}</p>
+				{:else}
+					<p>{m.export_failed()}</p>
+				{/if}
+			</div>
 		{/if}
 		<div class="buttons">
 			<button type="button" onclick={cancel}>{m.export_cancel()}</button>
-			<button type="button" class="run" disabled={running !== null} onclick={() => void run()}>
-				{running !== null ? m.export_running() : failed !== null ? m.export_retry() : m.export_run()}
-			</button>
+			<button type="button" class="run" disabled={running !== null} onclick={() => void run()}>{runLabel}</button>
 		</div>
 	</DialogContent>
 </Dialog>
@@ -139,7 +190,10 @@
 	:global(.export-dialog legend) { float: left; margin-right: 4px; color: var(--muted); }
 	:global(.export-dialog label) { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 	:global(.export-dialog .note) { margin: 10px 0 0; color: var(--muted); }
+	:global(.export-dialog .boxes) { margin: 10px 0 0; display: flex; flex-direction: column; gap: 6px; }
 	:global(.export-dialog .failed) { margin: 10px 0 0; color: var(--danger, #d44c47); }
+	:global(.export-dialog .failed p) { margin: 0; }
+	:global(.export-dialog .failed p + p) { margin-top: 6px; }
 	:global(.export-dialog .buttons) { display: flex; justify-content: flex-end; gap: 8px; }
 	:global(.export-dialog button) {
 		margin-top: 16px; padding: 5px 12px; border: 0; border-radius: 5px;

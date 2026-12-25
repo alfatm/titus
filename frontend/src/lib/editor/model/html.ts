@@ -13,6 +13,7 @@ import { filterMarks } from './comment-marks';
 import type { ExportLinks } from './export-links';
 import { relinkHtml } from './export-links';
 import type { PageTitleOf } from './markdown';
+import { htmlToText } from './sanitize';
 import type { BlockView, TableView } from './schema';
 import { cellColor } from './table';
 
@@ -68,6 +69,14 @@ function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
 	return `<a href="${escHtml(url)}">${escHtml(label)}</a>`;
 }
 
+/** What an export writes in front of a block's text: a to-do's box, a callout's icon. The clipboard writes neither, as
+ * offidia's does: Titus's own paste reads its JSON, and another app the text. */
+function leadHtml(b: BlockView): string {
+	if (b.type === 'todo') return `<input type="checkbox" disabled${b.checked === true ? ' checked' : ''}> `;
+	if (b.type === 'callout') return escHtml(b.icon || '💡') + ' ';
+	return '';
+}
+
 /** A table of contents as offidia writes it: one `<p>` per heading of `blocks`, four `&nbsp;` in per level below the
  * first, the text escaped; `''` when there is none. */
 function tocHtml(blocks: readonly BlockView[]): string {
@@ -95,6 +104,7 @@ export function blocksToHtml(
 	};
 	for (const b of blocks) {
 		const html = exported(b.html ?? '', links);
+		const lead = links === undefined ? '' : leadHtml(b);
 		const item: 'ul' | 'ol' | null =
 			b.type === 'number' ? 'ol' : b.type === 'bullet' || b.type === 'todo' ? 'ul' : null;
 		if (item !== null) {
@@ -104,7 +114,7 @@ export function blocksToHtml(
 				out += `<${item}>`;
 				list = item;
 			}
-			out += `<li>${html}</li>`;
+			out += `<li>${lead}${html}</li>`;
 			continue;
 		}
 		close();
@@ -118,7 +128,7 @@ export function blocksToHtml(
 				out += `<blockquote>${html}</blockquote>`;
 				break;
 			case 'callout':
-				out += `<aside>${html}</aside>`;
+				out += `<aside>${lead}${html}</aside>`;
 				break;
 			case 'code':
 				out += `<pre><code>${escHtml(b.text ?? '')}</code></pre>`;
@@ -129,6 +139,8 @@ export function blocksToHtml(
 			case 'image':
 			case 'file':
 				out += mediaHtml(b, links);
+				// the caption, a paragraph of its own, written also when the source is not
+				if (htmlToText(html).trim() !== '') out += `<p>${html}</p>`;
 				break;
 			case 'page': {
 				// the title read like Markdown's: the placeholder stands for a known-empty one too
