@@ -41,6 +41,8 @@ let lastPress: { event: Event; target: Node } | null = null;
 let onClose: (() => void) | null = null;
 /** Whether an open keyboard menu answers `menuKeydown`. */
 let keysLive = false;
+/** The row just picked opens a submenu: the close it brings is not the end of the menu. */
+let continues = false;
 
 /** The rows of `entries`, sections and notes left out: what `active` indexes. */
 function rowsOf(entries: MenuEntry[]): MenuItemData[] {
@@ -49,6 +51,7 @@ function rowsOf(entries: MenuEntry[]): MenuItemData[] {
 
 /** The open menu is gone: its keys stop and its `onClose` runs, once. */
 function closed(): void {
+	continues = false;
 	keysLive = false;
 	const run = onClose;
 	onClose = null;
@@ -145,8 +148,18 @@ export function setActive(index: number): void {
 	menuState.active = index;
 }
 
-/** Host only: show `entries` as a fresh menu at the current anchor (a submenu). */
+/** Host only: the row picked opens a submenu, before its menu closes. A submenu is the same menu going on, so `onClose`
+ * waits for its end: what the opener holds while its menu stands (the gutter on its row, which is the anchor) must
+ * outlive the moment between the two, or the submenu loses its anchor and goes. */
+export function continueInSubmenu(): void {
+	continues = true;
+}
+
+/** Host only: show `entries` as a fresh menu at the current anchor (a submenu); nothing when the menu was closed for
+ * good since its row was picked. */
 export function showEntries(entries: MenuEntry[]): void {
+	if (!continues) return;
+	continues = false;
 	menuState.entries = entries;
 	menuState.generation += 1;
 }
@@ -154,7 +167,7 @@ export function showEntries(entries: MenuEntry[]): void {
 /** Host only: the SDK's open state, reported from `onOpenChange`. */
 export function menuOpenChanged(open: boolean): void {
 	menuState.open = open;
-	if (!open) closed();
+	if (!open && !continues) closed();
 }
 
 /** Host only: the outside press that just closed the menu. */

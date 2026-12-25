@@ -21,6 +21,7 @@
 	import type { MenuItemData, MenuRow } from './menu';
 	import {
 		closeMenu,
+		continueInSubmenu,
 		forgetPress,
 		menuOpenChanged,
 		menuState,
@@ -177,9 +178,10 @@
 
 	/**
 	 * Choosing closes the menu, then runs the action (ui-menu.js:125-126): the microtask keeps an action
-	 * that opens another menu from being closed by this one's closing.
+	 * that opens another menu from being closed by this one's closing. A submenu goes on with the same menu.
 	 */
 	function choose(item: MenuItemData): void {
+		if (item.submenu !== undefined) continueInSubmenu();
 		queueMicrotask(() => {
 			if (item.submenu !== undefined) showEntries(item.submenu);
 			else item.action?.();

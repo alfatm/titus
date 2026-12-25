@@ -319,6 +319,29 @@ describe('the gutter', () => {
 		await expect.poll(() => blk(ed, ids.b).getAttribute('data-fg')).toBe('red');
 	});
 
+	it('the submenu keeps the gutter on its row: a pointer leaving the page between the two closes nothing', async () => {
+		// Mutation caught: the first menu's `onClose` run as the submenu opens, so the gutter lets go of its row, a move
+		// of the pointer hides the handle, and the submenu, its anchor gone, closes by itself.
+		const ed = page();
+		await tick();
+		const user = userEvent.setup();
+		await hover(ed, ids.b);
+		await user.click(gripBtn(ed));
+		await opened();
+		(rowFor('Color') as HTMLElement).click();
+		await expect.poll(() => rowFor('Red') !== null).toBe(true);
+		const area = ed.container.querySelector<HTMLElement>('.blocks')?.parentElement;
+		for (let el = area ?? null; el !== null; el = el.parentElement) el.dispatchEvent(new PointerEvent('pointerleave'));
+		await wait(300);
+		expect(gripBtn(ed).getBoundingClientRect().width).toBeGreaterThan(0);
+		expect(rowFor('Red')).not.toBeNull();
+		expect(blk(ed, ids.b).hasAttribute('data-picked')).toBe(true);
+		rowFor('Red')?.click();
+		await closedMenu();
+		expect(blk(ed, ids.b).hasAttribute('data-picked')).toBe(false);
+		expect(blk(ed, ids.b).getAttribute('data-fg')).toBe('red');
+	});
+
 	it('a press on `⋮⋮` that moved 10px opens no menu', async () => {
 		// Mutation caught: the 4px rule missing.
 		const ed = page();
