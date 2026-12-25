@@ -217,11 +217,17 @@
 	let kindAsk = $state(0);
 	/** A retry of the kind has come round and it is still unknown: said where the blocks would stand. */
 	let kindLate = $state(false);
+	/** The kind could not be read: a read failed, or a retry came round with nothing told. Set here from the start, not
+	 * worked out where it is shown: a query tells only of the fields read before they changed, and nothing is shown
+	 * before the room has spoken. */
+	let kindFailed = $state(false);
 	$effect(() => {
 		void kindAsk;
 		if (isDatabase !== null) return;
 		const known = databaseKind(id, tree.data, templates.data);
 		if (known !== undefined) isDatabase = known;
+		const failed = (tree.isError && tree.data === undefined) || (templates.isError && templates.data === undefined);
+		kindFailed = known === undefined && (kindLate || failed);
 	});
 	$effect(() => {
 		if (isDatabase !== null) return;
@@ -233,11 +239,6 @@
 		}, KIND_RETRY_MS);
 		return () => clearInterval(timer);
 	});
-	/** The kind could not be read: a read failed, or a retry came round with nothing told. */
-	const kindFailed = $derived(
-		isDatabase === null &&
-			(kindLate || (tree.isError && tree.data === undefined) || (templates.isError && templates.data === undefined))
-	);
 
 	/** The rows of this database, made once the page is known to be one and kept while the page stands: the editor and
 	 * the view in it are made afresh at each lock and unlock, and what was typed in a cell must not go with them. */
