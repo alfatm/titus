@@ -701,6 +701,30 @@ describe('commented words on the clipboard', () => {
 		expect(textOf(a).replace(/\s/g, '')).toBe('words');
 	});
 
+	it('words dropped from elsewhere as a move leave the selection standing here alone', async () => {
+		// Mutation caught: every move taken for a move of the selection (words dragged in from another window deleting
+		// whatever happened to be selected in the page).
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: 'mine' },
+				{ type: 'p', indent: 0, html: 'target' }
+			],
+			() => []
+		);
+		const [a, b] = h.ids;
+		selectAcross(h.edit(a), 0, h.edit(a), 4);
+		const dt = new DataTransfer();
+		dt.setData('text/html', '<b>foreign</b>');
+		dt.setData('text/plain', 'foreign');
+		Object.defineProperty(dt, 'dropEffect', { value: 'move' }); // a made transfer keeps `none`
+		const box = h.edit(b).getBoundingClientRect();
+		const drop = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: box.left + 5, clientY: box.top + box.height / 2 });
+		h.edit(b).dispatchEvent(drop);
+		expect(drop.dataTransfer?.dropEffect).toBe('move');
+		expect(drop.defaultPrevented).toBe(false);
+		expect(h.model.block(a)?.html).toBe('mine');
+	});
+
 	it('the selection being exactly the marked words, in a block and in a cell', async () => {
 		// Mutations caught: the browser's own copy left to drop the mark; the copy's marks not filtered on paste.
 		const h = await pageWith(

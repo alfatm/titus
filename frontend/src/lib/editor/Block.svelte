@@ -111,7 +111,7 @@
 	import { clipTooLarge, PASTE_MAX_BYTES, pasteBlocksAt, pasteCaret, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
 	import { readPaste } from './paste-html';
-	import { dropCaret, markedPaste, rangeHtml, wholeChips } from './mark-clip';
+	import { dropCaret, isOwnDrag, markedPaste, markOwnDrag, rangeHtml, wholeChips } from './mark-clip';
 	import { closeSlashIn } from './slash';
 	import { closeMentionIn } from './mention';
 	import { pasteBlockMention } from './block-mention';
@@ -615,6 +615,7 @@
 		const html = rangeHtml(el, whole);
 		dt.setData('text/html', html);
 		dt.setData('text/plain', /data-(tex|date)/.test(html) ? htmlToText(html) : whole.toString());
+		markOwnDrag(dt);
 	}
 
 	/** The text editable of the page holding the whole of `range`, when it can change; null otherwise. */
@@ -640,7 +641,7 @@
 		if (dt === null || !(el instanceof HTMLElement)) return;
 		const html = dt.getData('text/html');
 		if (dt.dropEffect === 'move') {
-			if (html !== '' && !(el === txt && isCode)) dropMove(event, el, html);
+			if (html !== '' && isOwnDrag(dt) && !(el === txt && isCode)) dropMove(event, el, html);
 			return;
 		}
 		if (!html.includes('data-comment')) return;

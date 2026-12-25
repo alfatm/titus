@@ -2053,3 +2053,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/block-menu.svelte.test.ts › over one equation block Edit equation stands before Turn into and opens its editor; over text, none: the row missing; shown over another type or two blocks; its action opening nothing.
 - frontend/src/lib/editor/EquationBlock.browser.test.ts › redraws as its TeX is typed, storing nothing until the save, and Escape draws it as stored again: the stored drawing kept while the editor is open; the TeX stored before the save; the draft left after Escape.
 - frontend/src/lib/ui/Calendar.browser.test.ts › Shift+PageDown and Shift+PageUp move a year, the day kept within the month: no key for a year; the 29th of February past its month.
+- frontend/src/lib/editor/comment-text.browser.test.ts › words dropped from elsewhere as a move leave the selection standing here alone: `isOwnDrag` always true.

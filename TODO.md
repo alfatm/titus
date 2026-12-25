@@ -168,3 +168,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/page.ts (`newColumn`): "where it already stands" compares the blocks and their grouping, not the shares: a column of share 1.5 dropped in place writes nothing and keeps 1.5, but one moved to another edge comes back at share 1.
 - frontend/src/lib/editor/Gutter.svelte (`endDrag`): a drop that makes a column in place still closes the typing run (`undo.structural` around a write that writes nothing).
 - frontend/src/lib/editor/Gutter.svelte: the drag scrolls nothing at the window's edge (offidia's `autoScrollAt`), so a column beside a block out of sight cannot be made in one drag.
+- frontend/src/lib/editor/mark-clip.ts (`acrossClip`): words cut or copied across blocks go on the clipboard as paragraphs, so a heading or a list item cut whole between two others comes back from a paste as plain text of its formatting.

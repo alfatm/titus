@@ -118,6 +118,23 @@ export function dropCaret(el: HTMLElement, x: number, y: number): Range | null {
 	return range;
 }
 
+/** The type a drag of the page's own words carries beside their HTML; what it holds names that one drag. */
+const OWN_DRAG = 'application/x-titus-words';
+/** The drag of words last begun in this tab. */
+let ownDrag = '';
+
+/** Name the drag `dt` as this tab's own words, being the selection. */
+export function markOwnDrag(dt: DataTransfer): void {
+	ownDrag = `${Date.now()}-${Math.random()}`;
+	dt.setData(OWN_DRAG, ownDrag);
+}
+
+/** Whether `dt` drags the words this tab last began to drag: only then is the selection what a move takes away. A drag
+ * from another window or tab, or of a link, leaves whatever is selected here alone. */
+export function isOwnDrag(dt: DataTransfer): boolean {
+	return ownDrag !== '' && dt.getData(OWN_DRAG) === ownDrag;
+}
+
 /** What a paste of the clipboard's `html` types at the caret, its marks through `keep` (none kept without it). */
 export function markedPaste(html: string, keep: MarkFilter | undefined): string {
 	return filterMarks(sanitizeInline(html), keep);
