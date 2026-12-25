@@ -56,6 +56,8 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     // The indexer keeps its own handle on the pool before the state takes it: it is a background task,
     // not part of any request's state.
     let index_pool = pool.clone();
+    // And its own handle on the rooms, to tell the members whose name a read of a page brought or took away.
+    let index_rooms = Arc::clone(&rooms);
     // The stop signal every co-editing socket watches, and the tracker holding the running drivers, of
     // which the serve below keeps a clone to wait on.
     let (stopping_tx, stopping_rx) = watch::channel(false);
@@ -89,6 +91,7 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
         Arc::clone(&journal),
         crate::indexer::Timing::default(),
         stop_rx.clone(),
+        move |members: &[model::id::UserId]| index_rooms.inbox_changed(members),
     ));
     let sealing = tokio::spawn(crate::seal::run(journal, config.seal_interval, stop_rx));
     tracing::info!(%addr, "titus-server listening");

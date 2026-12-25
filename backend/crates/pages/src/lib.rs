@@ -71,6 +71,9 @@ pub enum Error {
     /// No comment answers to that id, or it was deleted.
     #[error("comment {0} does not exist")]
     NoComment(CommentId),
+    /// No member answers to that id.
+    #[error("member {0} does not exist")]
+    NoMember(UserId),
     /// The text or the block id of a comment is none; what is wrong with it.
     #[error("comment refused: {0}")]
     CommentInvalid(&'static str),

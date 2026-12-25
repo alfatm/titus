@@ -21,6 +21,24 @@ type InboxService @service @version(n: 1) @auth(require: session) {
         @mutation
         @rpc(path: "/api/pages/inbox/read/set")
         @throws(codes: [])
+
+    "Tell a member that the caller named them in the text of a block of a page. Called when a member is picked from the page's `@` list, and by nothing else: a name brought by an undo, a restore, a copy, a move or a paste tells nobody. The latest pick wins: an entry already standing for that member and block is unread again, by the caller, at this moment. Naming oneself tells nobody. The block need not be stored yet: the entry is shown while the page's text, as the search index last read it, holds the member's name in that block, a few seconds after the typing pauses. A page that is gone, or a member who does not exist: `not_found`; a page in the trash: `page_trashed`; a `blockId` no block can have: `comment_invalid`."
+    tell(input: InboxTellInput!): InboxTold!
+        @mutation
+        @rpc(path: "/api/pages/block/mention/create")
+        @throws(codes: ["not_found", "page_trashed", "comment_invalid"])
+
+    "Read the caller's entry about the text of the block. A block they have no entry of changes nothing."
+    setBlockRead(input: InboxBlockReadSetInput!): Inbox!
+        @mutation
+        @rpc(path: "/api/pages/block/read/set")
+        @throws(codes: [])
+}
+
+"""Who was told."""
+type InboxTold {
+    "The member told."
+    memberId: UUID!
 }
 
 """The caller's Inbox."""
@@ -87,4 +105,25 @@ input InboxThreadReadSetInput {
 input InboxReadSetInput {
     "The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing."
     through: UUID!
+}
+
+"Whom the caller named, and where."
+input InboxTellInput {
+    "The page the block is on."
+    pageId: UUID!
+
+    "The block whose text names the member, by its id in the page."
+    blockId: String!
+
+    "The member picked."
+    memberId: UUID!
+}
+
+"How to name the block whose entry to read."
+input InboxBlockReadSetInput {
+    "The page the block is on."
+    pageId: UUID!
+
+    "The block, by its id in the page."
+    blockId: String!
 }

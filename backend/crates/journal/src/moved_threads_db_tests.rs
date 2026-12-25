@@ -303,3 +303,92 @@ async fn a_page_that_is_gone_refuses_the_move() -> erris::Result<()> {
     be::eq!(&rows(pool, &threads.all()).await?, &before, "every thread stays on S")?;
     Ok(())
 }
+
+/// An Inbox entry of a page's text where the move found it: `(page, block, created_at, read_at)` as text.
+type Told = (Uuid, String, String, Option<String>);
+
+/// `member`'s entry about the text of `block` of `page`, told in the past, read then when `read`; answers its id.
+async fn told_on(
+    pool: &PgPool,
+    page: PageId,
+    block: &str,
+    member: UserId,
+    by: UserId,
+    read: bool,
+) -> erris::Result<Uuid> {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO inbox (page_id, block_id, user_id, author, mention, created_at, read_at)
+         VALUES ($1, $2, $3, $4, true, now() - interval '1 day', CASE WHEN $5 THEN now() - interval '1 hour' END)
+         RETURNING id",
+    )
+    .bind(page.0)
+    .bind(block)
+    .bind(member.0)
+    .bind(by.0)
+    .bind(read)
+    .fetch_one(pool)
+    .await?;
+    Ok(id)
+}
+
+/// The entries' rows as [`Told`] reads them, in the order of `ids`.
+async fn told_rows(pool: &PgPool, ids: &[Uuid]) -> erris::Result<Vec<Told>> {
+    let mut out = Vec::new();
+    for id in ids {
+        let row: Told =
+            sqlx::query_as("SELECT page_id, block_id, created_at::text, read_at::text FROM inbox WHERE id = $1")
+                .bind(id)
+                .fetch_one(pool)
+                .await?;
+        out.push(row);
+    }
+    Ok(out)
+}
+
+/// A move of `b1` from S to T as `n1` takes the entries of `b1`'s text, Ann's read one and Ben's unread one, each
+/// keeping its id, its time and whether it was read; Ann's entry of `b2` and of another page's `b1` stay. An edit with
+/// two forwards from one block, `b3`, is refused whole by the forwards' own key before any move, and its entry stays.
+///
+/// Mutation this catches: the Inbox left out of the move (the entries stay on S); the page the block left not compared
+/// (another page's `b1` pulled along); `read_at` or `created_at` rewritten by the move.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_moved_block_takes_its_inbox_entries() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool).await?;
+    let ben = member(pool).await?;
+    let source = page_row(pool, ann).await?;
+    let target = page_row(pool, ann).await?;
+    let bystander = page_row(pool, ann).await?;
+    let ann_b1 = told_on(pool, source, "b1", ann, ben, true).await?;
+    let ben_b1 = told_on(pool, source, "b1", ben, ann, false).await?;
+    let ann_b2 = told_on(pool, source, "b2", ann, ben, false).await?;
+    let elsewhere = told_on(pool, bystander, "b1", ann, ben, false).await?;
+    let ids = [ann_b1, ben_b1, ann_b2, elsewhere];
+    let before = told_rows(pool, &ids).await?;
+    let journal = journal(pool);
+
+    let forwards = [forward(source, "b1", "n1", &[])];
+    let meta = EditMeta { forwards: &forwards, ..EditMeta::default() };
+    be::ok!(journal.append(target, ann, &blob(1, 8), meta).await, "the move is stored")?;
+    let after = told_rows(pool, &ids).await?;
+    for (index, (was, now)) in before.iter().zip(&after).enumerate() {
+        let (_, _, created, read) = was.clone();
+        let goes = index < 2;
+        let wanted = if goes { (target.0, "n1".to_owned(), created, read) } else { was.clone() };
+        be::eq!(now, &wanted, "entry {index}: {}", if goes { "on the moved block" } else { "where it was" })?;
+    }
+
+    let twice = told_on(pool, source, "b3", ann, ben, false).await?;
+    let held = told_rows(pool, &[twice]).await?;
+    let forwards = [forward(source, "b3", "n2", &[]), forward(source, "b3", "n3", &[])];
+    let meta = EditMeta { forwards: &forwards, ..EditMeta::default() };
+    let refusal = be::err!(
+        journal.append(target, ann, &blob(2, 8), meta).await,
+        "two forwards from one block: the forwards' key refuses the edit whole, as the API refuses it at the door"
+    )?;
+    be::sure!(format!("{refusal:?}").contains("ON CONFLICT"), "refused by the forwards, not the Inbox: {refusal:?}")?;
+    be::eq!(&told_rows(pool, &[twice]).await?, &held, "and the entry stays where it was")?;
+    Ok(())
+}

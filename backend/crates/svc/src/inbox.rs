@@ -2,6 +2,9 @@
 //! session's member is whose Inbox is read and marked, never a name the body carries. Each answers the Inbox as it
 //! stands after it, so the number and the list come from one read. A mark that went through tells the member's other
 //! tabs, on whatever page they are, that their Inbox changed.
+//!
+//! `tell` is the one operation about another member: the caller names whom they picked in a page's text, and that
+//! member's tabs are told. It answers who was told, not an Inbox: the caller's own did not change.
 
 use crate::Caller;
 use crate::comments::author_to_wire;
@@ -11,16 +14,21 @@ use generated_api::generated::{
     ApiError,
     ApiResponse,
     Inbox as WireInbox,
+    InboxBlockReadSetInput,
     InboxEntry,
     InboxReadSetInput,
     InboxServiceListCodes,
     InboxServiceService,
+    InboxServiceSetBlockReadCodes,
     InboxServiceSetReadCodes,
     InboxServiceSetThreadReadCodes,
+    InboxServiceTellCodes,
+    InboxTellInput,
     InboxThreadReadSetInput,
+    InboxTold,
     success,
 };
-use model::id::ThreadId;
+use model::id::{PageId, ThreadId, UserId};
 use sqlx::PgPool;
 use std::sync::Arc;
 
@@ -64,6 +72,32 @@ impl InboxServiceService for Inbox {
         input: InboxThreadReadSetInput,
     ) -> Result<ApiResponse<WireInbox>, ApiError<InboxServiceSetThreadReadCodes>> {
         let read = pages::inbox::read_thread(&self.pool, ctx.member.id, ThreadId(input.thread_id)).await;
+        let inbox = answered(read)?;
+        self.rooms.inbox_changed(&[ctx.member.id]);
+        Ok(success(answered(to_wire(inbox))?))
+    }
+
+    async fn tell(
+        &self,
+        ctx: &Caller,
+        input: InboxTellInput,
+    ) -> Result<ApiResponse<InboxTold>, ApiError<InboxServiceTellCodes>> {
+        let member = UserId(input.member_id);
+        let page = PageId(input.page_id);
+        let told = pages::inbox::tell_on_block(&self.pool, ctx.member.id, page, &input.block_id, member).await;
+        answered(told)?;
+        // The index may have read the name before the pick came: the member's tabs ask again now, not at its next read.
+        self.rooms.inbox_changed(&[member]);
+        Ok(success(InboxTold { member_id: member.0 }))
+    }
+
+    async fn set_block_read(
+        &self,
+        ctx: &Caller,
+        input: InboxBlockReadSetInput,
+    ) -> Result<ApiResponse<WireInbox>, ApiError<InboxServiceSetBlockReadCodes>> {
+        let page = PageId(input.page_id);
+        let read = pages::inbox::read_block(&self.pool, ctx.member.id, page, &input.block_id).await;
         let inbox = answered(read)?;
         self.rooms.inbox_changed(&[ctx.member.id]);
         Ok(success(answered(to_wire(inbox))?))

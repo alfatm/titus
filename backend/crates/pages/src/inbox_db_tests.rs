@@ -1,6 +1,8 @@
 //! `pages::inbox` against a real PostgreSQL: who a reply and a name tell, an edit telling only the names it adds, the
 //! deleted comment and the trashed page neither shown nor counted, a reply and the two reads marking exactly their
-//! entries, the unread first and all counted, and an entry reading its page and names as they are now. They take a
+//! entries, the unread first and all counted, and an entry reading its page and names as they are now; a member picked
+//! in a page's text shown while the index holds the name, the latest pick winning, and both kinds in one order and one
+//! number. The index's rows are put in by hand, as the search indexer would leave them. They take a
 //! database of their own from `testkit` and carry `#[ignore = "database"]`, running under `just test-db`.
 
 use crate as pages;
@@ -397,5 +399,255 @@ async fn a_comment_answers_whom_it_names_by_their_name_now() -> erris::Result<()
     be::eq!(names, vec![(ben, "Benjamin"), (cid, "Cid")], "the members by their name now, the stranger left out")?;
     let entry = entry_of(pool, cid, comment.id).await?;
     be::eq!(entry.mentions, comment.mentions, "the entry names them alike")?;
+    Ok(())
+}
+
+/// Whether `report` carries the pages error `wanted` accepts.
+fn refused_as(report: &erris::Report, wanted: impl FnOnce(&pages::Error) -> bool) -> bool {
+    report.unwrap_ref::<pages::Error>().is_some_and(wanted)
+}
+
+/// The index's reading of `block` of `page`, as the search indexer leaves it: its text `body`, naming `people`. A
+/// reading before replaces the block's rows whole.
+async fn indexed(pool: &PgPool, page: PageId, block: &str, body: &str, people: &[UserId]) -> erris::Result<()> {
+    sqlx::query("INSERT INTO search_pages (page_id, indexed_seq) VALUES ($1, 0) ON CONFLICT (page_id) DO NOTHING")
+        .bind(page.0)
+        .execute(pool)
+        .await?;
+    sqlx::query("DELETE FROM search_blocks WHERE page_id = $1 AND block_id = $2")
+        .bind(page.0)
+        .bind(block)
+        .execute(pool)
+        .await?;
+    sqlx::query("INSERT INTO search_blocks (page_id, block_id, pos, body) VALUES ($1, $2, $2, $3)")
+        .bind(page.0)
+        .bind(block)
+        .bind(body)
+        .execute(pool)
+        .await?;
+    let ids: Vec<uuid::Uuid> = people.iter().map(|member| member.0).collect();
+    sqlx::query("INSERT INTO block_people (page_id, block_id, member_id) SELECT $1, $2, unnest($3::uuid[])")
+        .bind(page.0)
+        .bind(block)
+        .bind(&ids)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// What an entry is about, to compare orders by: its comment, or its block.
+fn about(entry: &Entry) -> String {
+    match &entry.comment {
+        Some(of) => format!("comment {}", of.id),
+        None => format!("block {:?}", entry.block),
+    }
+}
+
+/// `member`'s Inbox as what each entry is about, in its order, and its number.
+async fn abouts(pool: &PgPool, member: UserId) -> erris::Result<(Vec<String>, i64)> {
+    let found = be::ok!(inbox::list(pool, member).await, "the Inbox answers")?;
+    Ok((found.entries.iter().map(about).collect(), found.unread))
+}
+
+/// How many entries of pages' text the table holds.
+async fn block_rows(pool: &PgPool) -> erris::Result<i64> {
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM inbox WHERE page_id IS NOT NULL").fetch_one(pool).await?;
+    Ok(rows)
+}
+
+/// Ben picks Ann in `blk-1` before the index has read it: neither a row nor the number shows it. Once the index holds
+/// her name there, one entry: a mention by Ben, the block's text as the excerpt, no comment. Her name gone from the
+/// block, or the page in the trash: none again; back, it is still unread. A text longer than an excerpt is cut at its
+/// characters.
+///
+/// Mutation this catches: the entry shown without the index's row (`block_people` left out of the join: it would show
+/// at once and after the name is gone); the page's entries left out of either arm or of the number; `visible` left out
+/// of the block's arm (shown in the trash); the excerpt uncut, or cut by bytes; the author taken from anyone but
+/// `inbox.author`.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_name_in_a_page_shows_once_the_index_holds_it() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let page = page(pool, ben).await?;
+    be::ok!(inbox::tell_on_block(pool, ben, page, "blk-1", ann).await, "Ben picks Ann")?;
+    let found = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
+    be::eq!((found.entries.len(), found.unread), (0, 0), "not read by the index yet: neither row nor number")?;
+
+    indexed(pool, page, "blk-1", "ask Ann", &[ann]).await?;
+    let found = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
+    be::eq!(found.unread, 1, "counted")?;
+    let entry = be::some!(found.entries.first(), "one entry")?;
+    be::eq!(found.entries.len(), 1, "and only one")?;
+    be::eq!(entry.comment, None, "about no comment")?;
+    be::eq!((entry.page, entry.block.as_deref()), (page, Some("blk-1")), "on the block")?;
+    be::eq!((entry.author.id, entry.author.name.as_str()), (ben, "Ben"), "by Ben")?;
+    be::eq!(entry.excerpt.as_str(), "ask Ann", "the block's text")?;
+    be::eq!((entry.mention, entry.read, entry.mentions.len()), (true, false, 0), "a mention, unread, naming none")?;
+    be::eq!(told(pool, ben).await?, vec![], "Ben is told of nothing")?;
+
+    indexed(pool, page, "blk-1", "ask", &[]).await?;
+    be::eq!(abouts(pool, ann).await?, (vec![], 0), "her name gone from the block: none")?;
+    let long = "é".repeat(400);
+    indexed(pool, page, "blk-1", &long, &[ann]).await?;
+    let found = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
+    let entry = be::some!(found.entries.first(), "the entry is back")?;
+    be::eq!(entry.read, false, "still unread")?;
+    be::eq!(entry.excerpt, "é".repeat(inbox::EXCERPT_CHARS), "cut at its characters")?;
+
+    be::ok!(pages::trash(pool, page, ben).await, "the page goes to the trash")?;
+    be::eq!(abouts(pool, ann).await?, (vec![], 0), "a page in the trash: none")?;
+    be::ok!(pages::restore(pool, page).await, "the page comes back")?;
+    be::eq!(abouts(pool, ann).await?.1, 1, "and so does the entry")?;
+    Ok(())
+}
+
+/// Ben picks Ann in `blk-1`, she reads it; Cid picks her in the same block: one entry, unread, by Cid, under a new id.
+/// Cid picks her in `blk-2`: a second entry.
+///
+/// Mutation this catches: `DO NOTHING` on the conflict (the entry would stay read, by Ben); the id kept (a list seen
+/// before would read the new pick); the author or the time kept; the key not the block's (the second block would
+/// replace the first).
+#[tokio::test]
+#[ignore = "database"]
+async fn the_latest_pick_wins() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let page = page(pool, ben).await?;
+    indexed(pool, page, "blk-1", "Ann", &[ann]).await?;
+    indexed(pool, page, "blk-2", "Ann", &[ann]).await?;
+    be::ok!(inbox::tell_on_block(pool, ben, page, "blk-1", ann).await, "Ben picks Ann")?;
+    let read = be::ok!(inbox::read_block(pool, ann, page, "blk-1").await, "Ann reads it")?;
+    let first = be::some!(read.entries.first(), "the entry")?.clone();
+    be::eq!((read.unread, first.read), (0, true), "read")?;
+
+    be::ok!(inbox::tell_on_block(pool, cid, page, "blk-1", ann).await, "Cid picks Ann in the same block")?;
+    let found = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
+    let again = be::some!(found.entries.first(), "the entry")?;
+    be::eq!(found.entries.len(), 1, "one entry")?;
+    be::eq!((again.read, again.author.id), (false, cid), "unread, by Cid")?;
+    be::sure!(again.id != first.id, "under a new id")?;
+    be::sure!(again.told_at_ms >= first.told_at_ms, "at the new pick's moment")?;
+
+    be::ok!(inbox::tell_on_block(pool, cid, page, "blk-2", ann).await, "Cid picks Ann in another block")?;
+    let found = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
+    be::eq!(found.unread, 2, "a second entry")?;
+    let blocks: Vec<Option<&str>> = found.entries.iter().map(|entry| entry.block.as_deref()).collect();
+    be::eq!(blocks, vec![Some("blk-2"), Some("blk-1")], "the newest first")?;
+    Ok(())
+}
+
+/// Ann picking herself writes nothing; a member who does not exist is `NoMember`, a page that is gone `NotFound`, a
+/// page in the trash `Trashed`, a text that is no block id refused as a comment's; none of them leaves a row.
+///
+/// Mutation this catches: `by` told of their own pick; the member not looked for (the foreign key would answer an
+/// internal error); the page's standing not checked (an entry written on a trashed or missing page); the block id not
+/// checked.
+#[tokio::test]
+#[ignore = "database"]
+async fn naming_oneself_a_stranger_or_a_page_in_the_trash() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let here = page(pool, ann).await?;
+    let stranger = UserId::generate();
+    indexed(pool, here, "blk-1", "Ann", &[ann, stranger]).await?;
+    be::ok!(inbox::tell_on_block(pool, ann, here, "blk-1", ann).await, "Ann picks herself")?;
+    be::eq!(abouts(pool, ann).await?, (vec![], 0), "and is told nothing")?;
+
+    let report = be::err!(inbox::tell_on_block(pool, ann, here, "blk-1", stranger).await, "a stranger")?;
+    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NoMember(id) if *id == stranger)), "{report:?}")?;
+    let gone = PageId::generate();
+    let report = be::err!(inbox::tell_on_block(pool, ann, gone, "blk-1", ben).await, "a page that is gone")?;
+    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NotFound(id) if *id == gone)), "NotFound")?;
+    let report = be::err!(inbox::tell_on_block(pool, ann, here, "a b", ben).await, "no block id")?;
+    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::CommentInvalid(_))), "refused: {report:?}")?;
+    be::ok!(pages::trash(pool, here, ann).await, "the page goes to the trash")?;
+    let report = be::err!(inbox::tell_on_block(pool, ann, here, "blk-1", ben).await, "a page in the trash")?;
+    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::Trashed(id) if *id == here)), "Trashed")?;
+    be::eq!(block_rows(pool).await?, 0, "no row in any")?;
+    Ok(())
+}
+
+/// Replies to Ann and picks of her in blocks, one after the other, 51 together: one order across both kinds, the newest
+/// first, 50 shown and 51 counted; the same 50 once all are read, and none counted.
+///
+/// Mutation this catches: the two kinds ordered apart (all the blocks after all the comments); no limit once they are
+/// in one order (51 rows); the number counting one kind (26 or 25); one kind left out of the read entries.
+#[tokio::test]
+#[ignore = "database"]
+async fn both_kinds_stand_in_one_order_and_one_number() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let page = page(pool, ann).await?;
+    let thread = be::ok!(comments::create(pool, ann, page, None, "start").await, "Ann's thread")?;
+    let mut told_of = Vec::new();
+    for n in 0..51 {
+        if n % 2 == 0 {
+            let replied = be::ok!(comments::reply(pool, ben, thread.id, &format!("r{n}")).await, "Ben replies")?;
+            told_of.push(format!("comment {}", last_of(&replied)?));
+        } else {
+            let block = format!("blk-{n}");
+            indexed(pool, page, &block, "Ann", &[ann]).await?;
+            be::ok!(inbox::tell_on_block(pool, ben, page, &block, ann).await, "Ben picks Ann")?;
+            told_of.push(format!("block {:?}", Some(block)));
+        }
+    }
+    let (shown, unread) = abouts(pool, ann).await?;
+    be::eq!(unread, 51, "both kinds counted together")?;
+    let newest: Vec<String> = told_of.iter().rev().take(50).cloned().collect();
+    be::eq!(shown, newest, "50 shown, the newest first, both kinds in one order")?;
+    let listed = be::ok!(inbox::list(pool, ann).await, "her Inbox")?;
+    let first = be::some!(listed.entries.first(), "its newest entry")?;
+    be::ok!(inbox::read_through(pool, ann, first.id).await, "all of it read")?;
+    let (shown, unread) = abouts(pool, ann).await?;
+    be::eq!(unread, 0, "none left unread")?;
+    be::eq!(shown, newest, "the read ones in the same one order")?;
+    Ok(())
+}
+
+/// Ann's entries of `blk-1` and `blk-2` and of a reply, Cid's of `blk-1`: `read_block` of `blk-1` reads Ann's entry of
+/// it alone; `read_through` her newest then reads both kinds.
+///
+/// Mutation this catches: `read_block` not kept to the member (Cid's read) or to the block (`blk-2` read) or to the
+/// page; `read_through` kept to comments.
+#[tokio::test]
+#[ignore = "database"]
+async fn read_through_and_read_block() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let cid = member(pool, "Cid").await?;
+    let other = page(pool, ann).await?;
+    let page = page(pool, ann).await?;
+    let thread = be::ok!(comments::create(pool, ann, page, None, "start").await, "Ann's thread")?;
+    be::ok!(comments::reply(pool, ben, thread.id, "reply").await, "Ben replies")?;
+    for (on, block) in [(page, "blk-1"), (page, "blk-2"), (other, "blk-1")] {
+        indexed(pool, on, block, "Ann and Cid", &[ann, cid]).await?;
+        be::ok!(inbox::tell_on_block(pool, ben, on, block, ann).await, "Ben picks Ann")?;
+    }
+    be::ok!(inbox::tell_on_block(pool, ben, page, "blk-1", cid).await, "Ben picks Cid")?;
+
+    let read = be::ok!(inbox::read_block(pool, ann, page, "blk-1").await, "Ann reads blk-1")?;
+    be::eq!(read.unread, 3, "three of Ann's four stay unread")?;
+    let read_ones: Vec<(PageId, Option<&str>)> =
+        read.entries.iter().filter(|entry| entry.read).map(|entry| (entry.page, entry.block.as_deref())).collect();
+    be::eq!(read_ones, vec![(page, Some("blk-1"))], "that block's entry alone")?;
+    be::eq!(abouts(pool, cid).await?.1, 1, "Cid's stays unread")?;
+
+    let newest = be::some!(read.entries.first(), "Ann's newest")?;
+    let read = be::ok!(inbox::read_through(pool, ann, newest.id).await, "Ann marks all as read")?;
+    be::eq!(read.unread, 0, "both kinds read")?;
+    be::sure!(read.entries.iter().all(|entry| entry.read), "every entry shown read")?;
+    be::eq!(read.entries.len(), 4, "all four still shown")?;
     Ok(())
 }

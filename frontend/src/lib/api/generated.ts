@@ -206,6 +206,14 @@ export interface Inbox {
   entries: InboxEntry[]
 }
 
+/** How to name the block whose entry to read. */
+export interface InboxBlockReadSetInput {
+  /** The page the block is on. */
+  page_id: string
+  /** The block, by its id in the page. */
+  block_id: string
+}
+
 /** One thing the caller was told of. */
 export interface InboxEntry {
   /** The entry itself: what *Mark all as read* names. */
@@ -244,10 +252,26 @@ export interface InboxReadSetInput {
   through: string
 }
 
+/** Whom the caller named, and where. */
+export interface InboxTellInput {
+  /** The page the block is on. */
+  page_id: string
+  /** The block whose text names the member, by its id in the page. */
+  block_id: string
+  /** The member picked. */
+  member_id: string
+}
+
 /** How to name the thread whose entries to read. */
 export interface InboxThreadReadSetInput {
   /** The thread. */
   thread_id: string
+}
+
+/** Who was told. */
+export interface InboxTold {
+  /** The member told. */
+  member_id: string
 }
 
 /** What the install answers about itself. */
@@ -1390,12 +1414,18 @@ export function createInboxServiceOperations(client: RpcClient) {
     /** The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted. */
     list: (options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/inbox', {}, options),
+    /** Read the caller's entry about the text of the block. A block they have no entry of changes nothing. */
+    setBlockRead: (input: InboxBlockReadSetInput, options?: RpcCallOptions): globalThis.Promise<Inbox> =>
+      client.call<Inbox>('/v1/api/pages/block/read/set', input, options),
     /** Read every entry of the caller's told no later than the entry `through`: *Mark all as read*. An entry the caller was told of after the list they saw stays unread. */
     setRead: (input: InboxReadSetInput, options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/inbox/read/set', input, options),
     /** Read every entry of the caller's about the thread. A thread they have no entry of, or none at all, changes nothing. */
     setThreadRead: (input: InboxThreadReadSetInput, options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/thread/read/set', input, options),
+    /** Tell a member that the caller named them in the text of a block of a page. Called when a member is picked from the page's `@` list, and by nothing else: a name brought by an undo, a restore, a copy, a move or a paste tells nobody. The latest pick wins: an entry already standing for that member and block is unread again, by the caller, at this moment. Naming oneself tells nobody. The block need not be stored yet: the entry is shown while the page's text, as the search index last read it, holds the member's name in that block, a few seconds after the typing pauses. A page that is gone, or a member who does not exist: `not_found`; a page in the trash: `page_trashed`; a `blockId` no block can have: `comment_invalid`. */
+    tell: (input: InboxTellInput, options?: RpcCallOptions): globalThis.Promise<InboxTold> =>
+      client.call<InboxTold>('/v1/api/pages/block/mention/create', input, options),
   }
 }
 
@@ -1567,8 +1597,10 @@ export function createApi(client: RpcClient) {
     },
     inboxservice: {
       list: () => queryKey('inboxservice', 'list', undefined),
+      setBlockRead: (input: InboxBlockReadSetInput) => queryKey('inboxservice', 'setBlockRead', input),
       setRead: (input: InboxReadSetInput) => queryKey('inboxservice', 'setRead', input),
       setThreadRead: (input: InboxThreadReadSetInput) => queryKey('inboxservice', 'setThreadRead', input),
+      tell: (input: InboxTellInput) => queryKey('inboxservice', 'tell', input),
     },
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
@@ -1728,6 +1760,14 @@ export function createApi(client: RpcClient) {
           queryFn: ({ signal }) => ops.inboxservice.list({ signal }),
         }),
       },
+      setBlockRead: {
+        call: ops.inboxservice.setBlockRead,
+        queryKey: keys.inboxservice.setBlockRead,
+        mutationOptions: (): MutationOptionsResult<InboxBlockReadSetInput, Inbox> => ({
+          mutationKey: ['inboxservice', 'setBlockRead'],
+          mutationFn: (input: InboxBlockReadSetInput) => ops.inboxservice.setBlockRead(input),
+        }),
+      },
       setRead: {
         call: ops.inboxservice.setRead,
         queryKey: keys.inboxservice.setRead,
@@ -1742,6 +1782,14 @@ export function createApi(client: RpcClient) {
         mutationOptions: (): MutationOptionsResult<InboxThreadReadSetInput, Inbox> => ({
           mutationKey: ['inboxservice', 'setThreadRead'],
           mutationFn: (input: InboxThreadReadSetInput) => ops.inboxservice.setThreadRead(input),
+        }),
+      },
+      tell: {
+        call: ops.inboxservice.tell,
+        queryKey: keys.inboxservice.tell,
+        mutationOptions: (): MutationOptionsResult<InboxTellInput, InboxTold> => ({
+          mutationKey: ['inboxservice', 'tell'],
+          mutationFn: (input: InboxTellInput) => ops.inboxservice.tell(input),
         }),
       },
     },
@@ -1922,8 +1970,10 @@ export const operationKeys = {
   },
   inboxservice: {
     list: ['inboxservice', 'list'] as const,
+    setBlockRead: ['inboxservice', 'setBlockRead'] as const,
     setRead: ['inboxservice', 'setRead'] as const,
     setThreadRead: ['inboxservice', 'setThreadRead'] as const,
+    tell: ['inboxservice', 'tell'] as const,
   },
   instanceservice: {
     info: ['instanceservice', 'info'] as const,
