@@ -865,3 +865,20 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/journal/src/comment_edits_db_tests.rs › the_page_reads_and_restores_through_a_comments_edit: skip comments' edits in `EDITS_OF`, or refuse a comment's number as a restore's source.
 - backend/crates/search/src/index_db_tests.rs › a_comments_edit_leaves_last_edited_alone: drop `AND NOT comment` from `HEAD_OF`, or set `indexed_seq` to the last edit that is no comment's.
 - backend/crates/search/src/index_db_tests.rs › last_edited_reads_past_a_sealed_run_of_comments: drop `last_by IS NOT NULL` from `HEAD_OF`'s segment read.
+- frontend/src/lib/editor/model/comment-marks.test.ts › takes the marks out and leaves the text and its formatting: pop the wrong entry of the open-span stack (the colour's `</span>` dropped), or drop every `</span>` once a mark was seen.
+- frontend/src/lib/editor/model/comment-marks.test.ts › a malformed text loses no character: skip the text after a stray `</span>`, or throw on an unclosed start tag.
+- frontend/src/lib/editor/model/comment-marks.test.ts › names each thread once, and nothing that is no thread: match `data-comment="…"` anywhere in the string instead of in a span's own attributes, or accept an upper-case id.
+- frontend/src/lib/editor/model/comment-marks.test.ts › filters the text and every cell, and hands back the same object when nothing changes: write the filtered html into the block handed in, or skip the cells.
+- frontend/src/lib/editor/model/sanitize.svelte.test.ts › keeps a comment's mark, and nothing else on it: keep `data-comment` without `threadId`, or write the colour on the mark's own span.
+- frontend/src/lib/editor/model/sanitize.svelte.test.ts › leaves what the server writes as it is: merge two adjacent marks of one thread, or put the mark inside a colour it came outside of.
+- frontend/src/lib/editor/model/diff.test.ts › a comment on a text changes nothing in it: drop `filterBlock` from `blockSig` or `filterMarks` from `diffTable`'s cell comparison, or store the filtered HTML as the earlier cell.
+- frontend/src/lib/history/compare.svelte.test.ts › a version that only holds a new comment marks nothing: the same mutations, through `compareModel`.
+- frontend/src/lib/editor/model/html.svelte.test.ts › exports without comment marks: write `b.html` or `cell.html` as stored.
+- frontend/src/lib/editor/model/page.svelte.test.ts › a duplicate carries no comment: copy the text in `duplicate` or a cell in `copyTable` without `filterMarks`, or filter the original's text.
+- frontend/src/lib/editor/paste-html.browser.test.ts › a pasted mark goes, or stays when asked for, and its ground is no colour: read `colorOf` on a mark span, or leave `readPaste`'s blocks unfiltered.
+- frontend/src/lib/editor/block-clipboard.browser.test.ts › own blocks lose their marks unless asked: push `dataBlock`'s answer unfiltered, or filter before `sanitizeInline` (the colour lost with a span carrying both).
+- frontend/src/lib/editor/table-clip.browser.test.ts › one marked value over many cells carries no mark: write `grid[0][0]` unfiltered into a fill, or filter a value written into one cell; `clipGrid` not handing `keep` on.
+- frontend/src/lib/editor/comment-marks.browser.test.ts › typing inside a mark keeps it: unwrap a span without a colour in `cleanTree`, as before.
+- frontend/src/lib/editor/comment-marks.browser.test.ts › Enter in the middle of a mark leaves both halves marked, and Backspace joins them: drop the mark from either half of a split.
+- frontend/src/lib/editor/comment-marks.browser.test.ts › formatting across a mark's edge keeps it: make the colour's removal unwrap every span the range touches, or rebuild a `code` or link without its children's spans.
+- frontend/src/lib/editor/comment-marks.browser.test.ts › one Ctrl+Z after a comment takes back the typing, not the mark: track a remote origin in the page's undo.

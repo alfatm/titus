@@ -13,12 +13,13 @@ import * as Y from 'yjs';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
-import { readBlocks } from './block-clipboard';
+import { BLOCKS_MIME, readBlocks } from './block-clipboard';
 import { caretState, focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
 import type { TableData, TableView } from './model/schema';
 import { PASTE_MAX_BYTES } from './paste-blocks';
+import { clipGrid, putGrid } from './table-clip';
 import { cellKey } from './table-cell';
 import { clearRange, setRange } from './table-range.svelte';
 import type { CellId, RangeHost } from './table-range.svelte';
@@ -329,5 +330,25 @@ describe('a grid pasted', () => {
 		expect(event.defaultPrevented).toBe(true);
 		await vi.waitFor(() => expect(ed.model.blocks().map((b) => b.type)).toEqual(['table', 'image']));
 		expect(texts(ed, t)).toEqual([['a', 'b'], ['c', 'd']]);
+	});
+});
+
+describe("a comment's mark pasted into a table", () => {
+	it('one marked value over many cells carries no mark', async () => {
+		// Catches: one thread standing in four places after a fill.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const value = `a<span data-comment="${U}">b</span>`;
+		const clip = new DataTransfer();
+		clip.setData(BLOCKS_MIME, JSON.stringify({ titus: 1, blocks: [{ type: 'p', indent: 0, html: value }] }));
+		expect(clipGrid(clip, true)).toEqual([['ab']]);
+		const kept = clipGrid(clip, true, () => true);
+		expect(kept).toEqual([[value]]);
+
+		const { ed, t } = await tablePage(cellsOf([['', ''], ['', '']]));
+		const host = { model: ed.model, undo: ed.undo, id: t } as unknown as RangeHost;
+		expect(putGrid(host, null, [0, 0], kept ?? [], { r0: 0, c0: 0, r1: 1, c1: 1 }, null)).toBe(true);
+		expect(texts(ed, t)).toEqual([['ab', 'ab'], ['ab', 'ab']]);
+		expect(putGrid(host, null, [1, 1], kept ?? [], null, null)).toBe(true);
+		expect(texts(ed, t)).toEqual([['ab', 'ab'], ['ab', value]]);
 	});
 });

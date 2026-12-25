@@ -387,6 +387,7 @@ How the changes read, in both themes:
 | a block changed | an amber bar; inside it, inserted characters underlined on green, deleted ones struck through on red where they stood |
 | the title or the icon | the bar beside the title, its characters marked as a block's; the tooltip names the title and icon before |
 | a move, a fold, formatting alone | a move and a fold are not marked; formatting alone marks the block changed, with no character marked |
+| a comment on selected text (D-035) | nothing |
 | the version before cannot be read | the version reads unmarked, and the panel says why and offers to try again |
 
 **Why:** the history answers "who changed what, and when", as Google Docs and Notion read it: each version shows its

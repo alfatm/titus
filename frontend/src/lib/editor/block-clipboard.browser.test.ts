@@ -407,3 +407,22 @@ describe('own blocks: the caret after a table, and the 1 MiB bound', () => {
 		expect(ed.undo.undo()).toBeUndefined();
 	});
 });
+
+describe("a comment's mark in Titus's own clipboard", () => {
+	it('own blocks lose their marks unless asked', () => {
+		// Catches: the JSON path forgotten, so a thread of one page pasted into another; a span holding a colour too
+		// read past whole, the colour lost with the mark.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const mk = (x: string): string => `<span data-comment="${U}">${x}</span>`;
+		const dt = ownDt([
+			{ type: 'p', indent: 0, html: `a${mk('b')}<span data-comment="${U}" data-color="red">c</span>` },
+			{ type: 'table', indent: 0, html: '', table: { cols: [{}], rows: [{ cells: [{ html: mk('x') }] }] } }
+		]);
+		const plain = readBlocks(dt);
+		expect(plain?.[0].html).toBe('ab<span data-color="red">c</span>');
+		expect(plain?.[1].table?.rows[0].cells[0].html).toBe('x');
+		const kept = readBlocks(dt, () => true);
+		expect(kept?.[0].html).toBe(`a${mk('b')}${mk('<span data-color="red">c</span>')}`);
+		expect(kept?.[1].table?.rows[0].cells[0].html).toBe(mk('x'));
+	});
+});

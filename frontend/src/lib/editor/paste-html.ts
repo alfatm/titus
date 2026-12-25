@@ -7,6 +7,8 @@
 // boxes) and its Notion-palette class names — the holes stand in `TODO.md`.
 
 import { CODE_LANGS } from './code-lang';
+import { filterBlock, threadId } from './model/comment-marks';
+import type { MarkFilter } from './model/comment-marks';
 import { htmlToText, safeHref, sanitizeInline, textToHtml } from './model/sanitize';
 import { validColor } from './model/schema';
 import { tableFits } from './model/table';
@@ -144,7 +146,8 @@ function inertDiv(): HTMLElement {
  * Inline nodes → HTML of allowed marks only (offidia's `inlineHtmlOf`, import-html-blocks.js:53-84,
  * without math spans, date chips and Notion's inline-code container): sites that style with attributes
  * rather than tags (Google Docs) are read from the `style` — and a `font-weight: normal` on a `<b>`
- * (Google Docs' outer shell) un-bold it. Every link goes through `safeHref`; a refused one leaves text.
+ * (Google Docs' outer shell) un-bold it. Every link goes through `safeHref`; a refused one leaves text. A
+ * comment's mark (D-035) is written back around its content, outside the other marks, its `style` unread.
  */
 function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 	let s = '';
@@ -172,7 +175,9 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 		let bold = tag === 'B' || tag === 'STRONG';
 		const fw = st.match(/font-weight\s*:\s*([a-z0-9]+)/i);
 		if (fw !== null) bold = /^(bold|bolder|[6-9]00)$/i.test(fw[1] ?? ''); // offidia :70
-		const color = colorOf(el);
+		// a comment's mark (D-035): the browser writes its painted ground into a copy, which is no colour
+		const mark = tag === 'SPAN' ? threadId(el.getAttribute('data-comment')) : undefined;
+		const color = mark === undefined ? colorOf(el) : null;
 		const href = tag === 'A' ? safeHref(el.getAttribute('href') ?? '') : undefined;
 		if (/^(CODE|KBD|SAMP|TT)$/.test(tag)) inner = `<code>${inner}</code>`;
 		if (/^(S|DEL|STRIKE)$/.test(tag) || /text-decoration[^;]*line-through/i.test(st)) inner = `<s>${inner}</s>`;
@@ -182,6 +187,7 @@ function inlineHtmlOf(nodes: readonly Node[], pre = false): string {
 		if (tag === 'MARK' && color === null) inner = `<mark>${inner}</mark>`;
 		if (color !== null) inner = `<span data-color="${color}">${inner}</span>`;
 		if (href !== undefined) inner = `<a href="${escAttr(href)}">${inner}</a>`;
+		if (mark !== undefined) inner = `<span data-comment="${mark}">${inner}</span>`;
 		s += inner;
 	}
 	return s;
@@ -586,14 +592,18 @@ export function fromCodeEditor(html: string): boolean {
 /**
  * What a foreign clipboard asks for (offidia's `readClipboard`, edit-paste.js:151-160, from its HTML step
  * on — Titus's own blocks and files are read before this, by the callers): HTML that is not a code
- * editor's becomes blocks; failing that, the plain text stands; with neither, null.
+ * editor's becomes blocks, without the comment marks `keep` refuses (all of them by default: a mark stands for
+ * a thread of the page it was copied from, D-035); failing that, the plain text stands; with neither, null.
  */
-export function readPaste(dt: DataTransfer): { blocks: NewBlock[] } | { text: string } | null {
+export function readPaste(
+	dt: DataTransfer,
+	keep?: MarkFilter
+): { blocks: NewBlock[] } | { text: string } | null {
 	const html = dt.getData('text/html');
 	const text = dt.getData('text/plain');
 	if (html !== '' && !fromCodeEditor(html)) {
 		const blocks = htmlToBlocks(html);
-		if (blocks.length > 0) return { blocks };
+		if (blocks.length > 0) return { blocks: blocks.map((b) => filterBlock(b, keep)) };
 	}
 	if (text.trim() !== '') return { text };
 	return null;

@@ -24,6 +24,7 @@
 import { generateNKeysBetween } from 'fractional-indexing';
 import * as Y from 'yjs';
 
+import { filterMarks } from './comment-marks';
 import { byPos, drawKeys, rekeyed } from './order';
 import type { Keyed } from './order';
 import { sanitizeInline } from './sanitize';
@@ -195,7 +196,8 @@ export function writeTable(block: Y.Map<unknown>, data: TableData): void {
 	});
 }
 
-/** Copy a table's live entries with their ids and new independent cell texts. */
+/** Copy a table's live entries with their ids and new independent cell texts, without comment marks: a thread
+ * stands in one place (D-035). */
 export function copyTable(from: Y.Map<unknown>, to: Y.Map<unknown>): void {
 	const pair = maps(from);
 	const cols: EntryMap = new Y.Map();
@@ -221,7 +223,7 @@ export function copyTable(from: Y.Map<unknown>, to: Y.Map<unknown>): void {
 		m.set('cells', cells);
 		m.set('colors', colors);
 		for (const cell of row.cells) {
-			cells.set(cell.col, new Y.Text(cell.html));
+			cells.set(cell.col, new Y.Text(filterMarks(cell.html)));
 			if (cell.color !== undefined) colors.set(cell.col, cell.color);
 		}
 	}

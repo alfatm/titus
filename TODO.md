@@ -314,3 +314,6 @@ removed in the commit that fixes them.
 - backend/crates/journal/src/pg.rs (`append_in`): an `EditMeta` carrying both `comment` and `restored_from` is not refused: `JOIN_VERSION` drops the restore's marker. The room never sends both; nothing checks it.
 - backend/crates/journal/src/pg.rs (`append_in`): a comment's edit on a page with no version at all opens one listing the commenter, at the comment's time; only a page whose versions the maintainer's tool removed can meet it.
 - backend/crates/search/src/index.rs (`HEAD_OF`): `NOT comment` has no index; the lateral read walks `edits` backwards past every unsealed comment's edit at the head, bounded by the page's unsealed edits (a seal is due past 500).
+- frontend/src/lib/editor/paste-html.ts:598: no caller hands a paste its `keep` yet, so text cut and pasted within its own page loses its comment's mark until the paste paths are wired.
+- frontend/src/lib/editor/model/page.ts:257: `blockData` keeps the marks, so *Move to* carries them to another page, where they stand for no thread of it until comments move with their blocks.
+- frontend/src/lib/editor/model/sanitize.ts:81: a peer formatting the marked words at the same moment as the server writes the mark can drop it (two diffs of one span, as D-035 says).

@@ -172,3 +172,30 @@ describe('compareModel', () => {
 		compared.model.doc.destroy();
 	});
 });
+
+describe('comment marks', () => {
+	it('a version that only holds a new comment marks nothing', () => {
+		// Catches: marks compared through the real path, so a comment reads as an edit of its block or cell.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		const [para = '', table = ''] = model.insert({}, [
+			{ type: 'p', html: 'abcd', indent: 0 },
+			{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: 'cell' }] }] } }
+		]);
+		const baseUpdate = encodeDoc(doc);
+		model.setText(para, `a<span data-comment="${U}">bc</span>d`);
+		const grid = model.block(table)?.table;
+		model.setCell(table, grid?.rows[0]?.id ?? '', grid?.cols[0]?.id ?? '', `<span data-comment="${U}">cell</span>`);
+		expect(model.block(para)?.html).toContain('data-comment');
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+
+		const compared = compareModel(versionUpdate, baseUpdate);
+		expect(compared.counts).toEqual({ add: 0, del: 0, chg: 0 });
+		expect(compared.marks.size).toBe(0);
+		expect(compared.tables.size).toBe(0);
+		compared.model.doc.destroy();
+	});
+});

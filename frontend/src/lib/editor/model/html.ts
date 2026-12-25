@@ -1,10 +1,12 @@
 // The page as HTML: `escHtml` and `blocksToHtml` moved out of `block-clipboard.ts` (offidia's
 // `blocksToHtml`, ui-more-menu.js:68-112, which names its sub-page in the export too), and
 // `pageToHtml`, which wraps the blocks in a standalone document for *Download as HTML*. A block's
-// inline HTML goes in as stored — the model sanitised it on the way in — and only the code's text,
-// the media addresses and the written titles are escaped. A table (D-031) is a `<table>` with `<th>`
-// for its header cells and the colour a cell shows as `data-color`; its widths are not written.
+// inline HTML goes in as stored — the model sanitised it on the way in — less its comment marks (a comment is the
+// page's, never a copy's, D-035), and only the code's text, the media addresses and the written titles are
+// escaped. A table (D-031) is a `<table>` with `<th>` for its header cells and the colour a cell shows as
+// `data-color`; its widths are not written.
 
+import { filterMarks } from './comment-marks';
 import type { PageTitleOf } from './markdown';
 import type { BlockView, TableView } from './schema';
 import { cellColor } from './table';
@@ -16,7 +18,8 @@ export function escHtml(s: string): string {
 
 /** A table block as HTML (offidia's export, export.js:283-286): `<table><tbody>`, one `<tr>` per row, `<th>` for a
  * cell of the header row (`hrow`, the first row) or the header column (`hcol`, the first column), else `<td>`; a cell
- * whose `cellColor` is set carries it as `data-color` (escaped); its inline HTML as stored. `''` for an empty grid. */
+ * whose `cellColor` is set carries it as `data-color` (escaped); its inline HTML as stored, without comment marks.
+ * `''` for an empty grid. */
 export function tableHtml(table: TableView): string {
 	if (table.rows.length === 0 || table.cols.length === 0) return '';
 	let out = '<table><tbody>';
@@ -26,7 +29,7 @@ export function tableHtml(table: TableView): string {
 			const tag = (table.hrow === true && r === 0) || (table.hcol === true && c === 0) ? 'th' : 'td';
 			const color = cellColor(table, r, c);
 			const attr = color === undefined ? '' : ` data-color="${escHtml(color)}"`;
-			out += `<${tag}${attr}>${cell.html}</${tag}>`;
+			out += `<${tag}${attr}>${filterMarks(cell.html)}</${tag}>`;
 		});
 		out += '</tr>';
 	});
@@ -34,8 +37,8 @@ export function tableHtml(table: TableView): string {
 }
 
 /** The blocks as HTML: each block one element — the list kinds as `<li>` with one `<ul>`/`<ol>` per
- * run — the inline HTML as stored, only the code's text and the attributes escaped. A sub-page is a
- * link to `#p/<id>` under the title `titleOf` answers, `untitled` when it knows none. */
+ * run — the inline HTML as stored less its comment marks, only the code's text and the attributes escaped. A
+ * sub-page is a link to `#p/<id>` under the title `titleOf` answers, `untitled` when it knows none. */
 export function blocksToHtml(blocks: readonly BlockView[], untitled: string, titleOf: PageTitleOf): string {
 	let out = '';
 	let list: 'ul' | 'ol' | null = null;
@@ -44,7 +47,7 @@ export function blocksToHtml(blocks: readonly BlockView[], untitled: string, tit
 		list = null;
 	};
 	for (const b of blocks) {
-		const html = b.html ?? '';
+		const html = filterMarks(b.html ?? '');
 		const item: 'ul' | 'ol' | null =
 			b.type === 'number' ? 'ol' : b.type === 'bullet' || b.type === 'todo' ? 'ul' : null;
 		if (item !== null) {

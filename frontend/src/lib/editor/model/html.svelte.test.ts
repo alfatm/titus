@@ -101,3 +101,24 @@ describe('a table as HTML', () => {
 		expect(tableHtml({ cols: [{ id: 'c1' }], rows: [] })).toBe('');
 	});
 });
+
+describe('comment marks in the export', () => {
+	it('exports without comment marks', () => {
+		// Catches: the stored string written, a thread's id landing in another app or a downloaded file.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const mk = (x: string): string => `<span data-comment="${U}">${x}</span>`;
+		const table: TableView = {
+			cols: [{ id: 'c1' }],
+			rows: [{ id: 'r1', cells: [{ col: 'c1', html: `c${mk('<b>e</b>')}ll` }] }]
+		};
+		const blocks: BlockView[] = [
+			{ id: 'p', type: 'p', pos: 'a', indent: 0, html: `a${mk('b')}c` },
+			{ id: 'l', type: 'bullet', pos: 'b', indent: 0, html: mk('item') },
+			{ id: 't', type: 'table', pos: 'c', indent: 0, html: '', table }
+		];
+		expect(blocksToHtml(blocks, 'Untitled', () => null)).toBe(
+			'<p>abc</p><ul><li>item</li></ul><table><tbody><tr><td>c<b>e</b>ll</td></tr></tbody></table>'
+		);
+		expect(tableHtml(table)).not.toContain('data-comment');
+	});
+});

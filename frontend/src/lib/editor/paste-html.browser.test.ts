@@ -336,3 +336,21 @@ describe('pasting another app’s HTML at the caret', () => {
 		);
 	});
 });
+
+describe("a comment's mark on the clipboard", () => {
+	it('a pasted mark goes, or stays when asked for, and its ground is no colour', () => {
+		// Catches: the mark's yellow ground, which the browser writes into a copy, read as a background colour; the
+		// mark kept when nobody asked for it.
+		const U = '11111111-1111-4111-8111-111111111111';
+		const dt = htmlDt(
+			`<p>a<span data-comment="${U}" style="background-color: rgba(255, 212, 0, .16)">b</span></p>`,
+			'ab'
+		);
+		const plain = readPaste(dt);
+		expect(plain).toEqual({ blocks: [{ type: 'p', indent: 0, html: 'ab' }] });
+		const kept = readPaste(dt, (thread) => thread === U);
+		expect(kept).toEqual({ blocks: [{ type: 'p', indent: 0, html: `a<span data-comment="${U}">b</span>` }] });
+		expect(JSON.stringify(plain)).not.toContain('data-color');
+		expect(JSON.stringify(kept)).not.toContain('data-color');
+	});
+});

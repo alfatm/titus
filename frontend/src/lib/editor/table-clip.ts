@@ -4,6 +4,8 @@
 // edit, so it is bound by D-022's 1 MiB: measured as one table before the step and refused whole past it.
 
 import { BLOCKS_MIME, readBlocks } from './block-clipboard';
+import { filterMarks } from './model/comment-marks';
+import type { MarkFilter } from './model/comment-marks';
 import { escHtml, tableHtml } from './model/html';
 import { htmlToText } from './model/sanitize';
 import { TABLE_MAX_COLS, TABLE_MAX_ROWS, TEXT_TYPES } from './model/schema';
@@ -70,10 +72,11 @@ function emptyText(b: ClipBlock): boolean {
  * - else the plain text: `\r\n?` → `\n`, trailing line breaks dropped; '' → null; without `loose` and without a tab
  *   → null; split by `\n` into rows and by `\t` into cells, each through `escHtml`.
  * Without `loose`, a clipboard carrying `text/html` that read as no blocks (a code editor's) is null too, as
- * offidia's: formatted text holding tabs stays text in one cell. */
-export function clipGrid(dt: DataTransfer, loose: boolean): Grid | null {
-	const own = readBlocks(dt);
-	const read = own === null ? readPaste(dt) : null;
+ * offidia's: formatted text holding tabs stays text in one cell. Both block readers get `keep`: without it, no
+ * comment mark of the clipboard stays (D-035). */
+export function clipGrid(dt: DataTransfer, loose: boolean, keep?: MarkFilter): Grid | null {
+	const own = readBlocks(dt, keep);
+	const read = own === null ? readPaste(dt, keep) : null;
 	const blocks: readonly ClipBlock[] | null = own ?? (read !== null && 'blocks' in read ? read.blocks : null);
 	if (blocks !== null && blocks.length > 0) {
 		const tables = blocks.filter((b) => b.type === 'table');
@@ -91,7 +94,8 @@ export function clipGrid(dt: DataTransfer, loose: boolean): Grid | null {
 }
 
 /** Write `grid` into table `host.id` (offidia's `tblPutGrid`), one step anchored at `before`:
- * - `fill` given and `grid` 1 × 1: its value into every cell of `fill`;
+ * - `fill` given and `grid` 1 × 1: its value into every cell of `fill`, without its comment marks when `fill` is more
+ *   than one cell: a thread stands in one place (D-035);
  * - else from the cell at `at` (row, column indexes in the live grid): `nr = min(grid rows, TABLE_MAX_ROWS - at.row)`
  *   rows and `nc = min(longest grid row, TABLE_MAX_COLS - at.col)` columns; the rows, then the columns missing for
  *   that are added at the table's end (`addRow({})`, `addCol({})`, in that order, so every new cell exists); each
@@ -121,14 +125,17 @@ export function putGrid(
 		if (nr < 1 || nc < 1) return false;
 		box = { r0: at[0], c0: at[1], r1: at[0] + nr - 1, c1: at[1] + nc - 1 };
 	}
+	// one value over many cells loses its comment marks, whoever asked to keep them: a thread stands in one place
+	const many = one && (box.r1 > box.r0 || box.c1 > box.c0);
+	const filled = !one ? '' : many ? filterMarks(grid[0][0]) : grid[0][0];
 	/** The value for cell (`r`, `c`) of the live grid, or undefined where the grid has none. */
-	const value = (r: number, c: number): string | undefined => (one ? grid[0][0] : grid[r - box.r0]?.[c - box.c0]);
+	const value = (r: number, c: number): string | undefined => (one ? filled : grid[r - box.r0]?.[c - box.c0]);
 
 	// a fill repeats one value over every cell of the box: refused on its byte count before a document of its
 	// copies is built (Ctrl+A on a full table and a large value would build gigabytes)
 	if (one) {
 		const cells = (box.r1 - box.r0 + 1) * (box.c1 - box.c0 + 1);
-		const bytes = new TextEncoder().encode(grid[0][0]).length * cells;
+		const bytes = new TextEncoder().encode(filled).length * cells;
 		if (bytes > PASTE_MAX_BYTES) return false;
 	}
 	// D-022: the box written, measured as one table of its values
