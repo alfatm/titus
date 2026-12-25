@@ -931,3 +931,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/collab/src/revert_tests.rs › a_text_that_changed_reads_as_the_version: keep the current marks in a changed text; compare the strings past their words.
 - backend/crates/collab/src/revert_tests.rs › marks_alone_are_no_difference: report `changed` for a text left alone in `set_rich`.
 - backend/crates/collab/src/revert_tests.rs › a_title_is_no_marked_text: call `set_rich` for the title.
+- backend/crates/collab/src/copy_tests.rs › a_copy_carries_no_comment: skip `strip_marks` in `copy_nested` or in `copy_block`; count the unstripped text in `text_bytes`.

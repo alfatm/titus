@@ -1,8 +1,11 @@
 //! The document of a page's copy (D-030): an original's document as one update for a new, empty document —
 //! its title, its page-wide fields and every block not deleted, with new block ids, and the links to pages and
-//! blocks of the copied set re-pointed at their copies. Deleted blocks and the history stay behind.
+//! blocks of the copied set re-pointed at their copies. Deleted blocks and the history stay behind, and so do the
+//! comments with their marks in the text (D-035): the discussion is the original's, and a copy's block moved back
+//! into it would otherwise light a thread in two places.
 
 use erris::prelude::*;
+use model::inline::strip_marks;
 use model::link::{Target, anchors, attribute, attribute_range, target_of};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
@@ -71,8 +74,8 @@ const SUB_PAGE: &str = "page";
 pub struct FreshIds {
     /// Each live block's key → the fresh `Uuid::new_v4` id its copy takes.
     pub ids: HashMap<String, String>,
-    /// The bytes of the live blocks' text: the copy's update holds at least these, so a set whose sum passes the
-    /// limit can be refused before the rest of it is read.
+    /// The bytes of the live blocks' text without the marks of comments, which the copy does not carry: the copy's
+    /// update holds at least these, so a set whose sum passes the limit can be refused before the rest of it is read.
     pub text_bytes: usize,
 }
 
@@ -94,7 +97,7 @@ pub fn fresh_block_ids(source: &[u8]) -> erris::Result<FreshIds> {
             continue;
         }
         if let Some(Out::YText(text)) = block.get(&read, HTML) {
-            text_bytes = text_bytes.saturating_add(text.get_string(&read).len());
+            text_bytes = text_bytes.saturating_add(strip_marks(&text.get_string(&read)).len());
         }
         ids.insert(id.to_owned(), Uuid::new_v4().to_string());
     }
@@ -196,10 +199,10 @@ fn is_deleted<T: ReadTxn>(map: &MapRef, txn: &T) -> bool {
     matches!(map.get(txn, DELETED), Some(Out::Any(Any::Bool(true))))
 }
 
-/// Writes every field of the block `source` into `entry`: its `html` text with its links re-pointed, its
-/// `page` re-pointed when the copied set holds it, a nested map (a table's `cols`, `rows`) copied whole, every
-/// other plain value as it is. A text under another key, or any other shared type, refuses the copy, naming the
-/// block `id` and the key.
+/// Writes every field of the block `source` into `entry`: its `html` text, and a table's cells, without the marks of
+/// comments, which stay with the original (D-035), and with its links re-pointed; its `page` re-pointed when the
+/// copied set holds it; a nested map (a table's `cols`, `rows`) copied whole; every other plain value as it is. A text
+/// under another key, or any other shared type, refuses the copy, naming the block `id` and the key.
 fn copy_block<T: ReadTxn>(
     source: &MapRef,
     read: &T,
@@ -213,7 +216,7 @@ fn copy_block<T: ReadTxn>(
     for (key, value) in source.iter(read) {
         match value {
             Out::YText(text) if key == HTML => {
-                let remapped = remap_links(&text.get_string(read), spec);
+                let remapped = remap_links(&strip_marks(&text.get_string(read)), spec);
                 entry.insert(txn, key, TextPrelim::new(remapped));
             }
             Out::Any(Any::String(held)) if key == SUB_PAGE => {
@@ -240,9 +243,9 @@ fn copy_block<T: ReadTxn>(
 }
 
 /// Copies a map nested in block `id` under `path` (a table's `cols` or `rows`, a row's `cells` or `colors`):
-/// plain values as they are, texts (a table's cells) with their links re-pointed, nested maps recursively —
-/// a nested map marked deleted (a table's row or column) left behind, and in a row's `cells` and `colors` the
-/// entries under a column of `dead_cols` with it. Any other shared type refuses the copy.
+/// plain values as they are, texts (a table's cells) without the marks of comments and with their links re-pointed,
+/// nested maps recursively — a nested map marked deleted (a table's row or column) left behind, and in a row's `cells`
+/// and `colors` the entries under a column of `dead_cols` with it. Any other shared type refuses the copy.
 #[expect(clippy::too_many_arguments, reason = "the recursion carries the copy's whole context")]
 fn copy_nested<T: ReadTxn>(
     source: &MapRef,
@@ -264,7 +267,7 @@ fn copy_nested<T: ReadTxn>(
                 entry.insert(txn, key, held);
             }
             Out::YText(text) => {
-                let remapped = remap_links(&text.get_string(read), spec);
+                let remapped = remap_links(&strip_marks(&text.get_string(read)), spec);
                 entry.insert(txn, key, TextPrelim::new(remapped));
             }
             Out::YMap(nested) => {
