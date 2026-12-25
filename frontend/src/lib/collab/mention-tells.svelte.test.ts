@@ -273,7 +273,8 @@ describe('MentionTells', () => {
 			new Promise((resolve, reject) => {
 				calls.push({ args: [page, block, member], ok: () => resolve({}), fail: reject });
 			});
-		sendLeftPicks('m-me', call);
+		let signedIn = 'm-me';
+		sendLeftPicks('m-me', call, () => signedIn);
 		expect(calls.map((one) => one.args).sort()).toEqual([
 			['p-1', 'b-1', 'm-ann'],
 			['p-2', 'b-2', 'm-bob']
@@ -289,7 +290,17 @@ describe('MentionTells', () => {
 		await vi.advanceTimersByTimeAsync(2000);
 		expect(calls).toHaveLength(3);
 		expect(calls[2]?.args).toEqual(['p-2', 'b-2', 'm-bob']);
-		calls[2]?.ok();
+		// lost again, and another member signs in meanwhile: the pick waits for its writer (mutation caught: the retry
+		// sent in the name of whoever is signed in)
+		calls[2]?.fail(lost());
+		await settle();
+		signedIn = 'm-other';
+		await vi.advanceTimersByTimeAsync(4000);
+		expect(calls).toHaveLength(3);
+		expect(keptPicks()).toEqual({ 'm-other:p-1:b-1:m-ann': 'm-ann', 'm-me:p-2:b-2:m-bob': 'm-bob' });
+		signedIn = 'm-me';
+		sendLeftPicks('m-me', call, () => signedIn);
+		calls[3]?.ok();
 		await settle();
 		expect(keptPicks()).toEqual({ 'm-other:p-1:b-1:m-ann': 'm-ann' });
 	});

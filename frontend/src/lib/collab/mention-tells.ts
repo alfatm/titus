@@ -135,8 +135,9 @@ function storeKeys(): string[] {
 }
 
 /** One late call for the pick taken out under `key`: told or refused, it is done, quietly; lost, it is put back and
- * tried again after `wait`, once it is still there; an ended session puts it back for the next sign-in. */
-async function sendLate(key: string, kept: Kept, call: TellCall, wait: number): Promise<void> {
+ * tried again after `wait`, if it is still there and its writer still signed in (`mine`): a call goes in the name of
+ * whoever is. An ended session puts it back for the next sign-in. */
+async function sendLate(key: string, kept: Kept, call: TellCall, wait: number, mine: () => boolean): Promise<void> {
 	let outcome: Outcome = 'told';
 	try {
 		await call(kept.page, kept.block, kept.person.id);
@@ -147,14 +148,16 @@ async function sendLate(key: string, kept: Kept, call: TellCall, wait: number): 
 	keep(key, kept);
 	if (outcome === 'signed-out') return;
 	setTimeout(() => {
+		if (!mine()) return;
 		const again = take(key);
-		if (again !== null) void sendLate(key, again, call, Math.min(wait * 2, LAST_WAIT_MS));
+		if (again !== null) void sendLate(key, again, call, Math.min(wait * 2, LAST_WAIT_MS), mine);
 	}, wait);
 }
 
 /** What the store holds for member `writer`, sent now: each pick taken out before its call. A pick older than
- * `KEEP_MS` is dropped, whoever made it; one of another member stays. */
-export function sendLeftPicks(writer: string, call: TellCall = tellOverWire): void {
+ * `KEEP_MS` is dropped, whoever made it; one of another member stays. `who`: the member signed in now. */
+export function sendLeftPicks(writer: string, call: TellCall = tellOverWire, who: () => string | null = signedIn): void {
+	const mine = (): boolean => who() === writer;
 	const now = Date.now();
 	const own = `${STORE_PREFIX}${writer}:`;
 	for (const key of storeKeys()) {
@@ -172,7 +175,7 @@ export function sendLeftPicks(writer: string, call: TellCall = tellOverWire): vo
 		}
 		if (!key.startsWith(own)) continue;
 		const taken = take(key);
-		if (taken !== null) void sendLate(key, taken, call, FIRST_WAIT_MS);
+		if (taken !== null) void sendLate(key, taken, call, FIRST_WAIT_MS, mine);
 	}
 }
 
