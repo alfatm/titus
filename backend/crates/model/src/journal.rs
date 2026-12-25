@@ -1,6 +1,6 @@
 //! Where a page's edits are kept (D-007, D-008): every edit, in the order it was taken, never dropped on its own.
 
-use crate::id::{PageId, UserId};
+use crate::id::{CommentId, PageId, ThreadId, UserId};
 use std::future::Future;
 
 /// What the room knows about one edit besides its bytes, stored with it in the same transaction.
@@ -18,6 +18,28 @@ pub struct EditMeta<'a> {
     /// edit's own transaction, a later one from the same place replacing the earlier. Empty for every edit but a
     /// move's.
     pub forwards: &'a [Forward],
+    /// The thread this edit's mark belongs to, when the page's room made the edit for a comment on selected text
+    /// (D-035); `None` for every other edit. The journal stores it with its first comment in the edit's transaction.
+    /// Such an edit changes nothing the page says: it joins the newest version adding neither its author nor its time
+    /// (D-019), and "last edited" does not see it (D-032).
+    pub comment: Option<&'a NewThread>,
+}
+
+/// A thread a comment on selected text opens, with its first comment by the edit's author (D-035): the journal stores
+/// both in the transaction of the edit that marks the text, so neither the mark nor the thread stands without the
+/// other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewThread {
+    /// The thread's id: what the mark in the text names.
+    pub id: ThreadId,
+    /// The first comment's id.
+    pub comment: CommentId,
+    /// The block the text stands in; for a cell, its table.
+    pub block: String,
+    /// The text commented on as it read then: at most 120 characters, no control character, never blank.
+    pub quote: String,
+    /// The first comment, as `model::comment::comment_body` keeps it.
+    pub body: String,
 }
 
 /// A block a move wrote into the edit's page, and where it stood before (D-022): a link naming it there follows it
@@ -56,10 +78,10 @@ pub trait Journal: Send + Sync + 'static {
     fn load_through(&self, page: PageId, seq: i64) -> impl Future<Output = erris::Result<Option<Vec<Vec<u8>>>>> + Send;
 
     /// Stores one edit of `author` after every edit stored before it. What the room knows about the edit in
-    /// `meta` — the title's copy, the icon's copy, the edit a restore restores and the forwards of the blocks a
-    /// move wrote — is written in the edit's own transaction, so the tree never shows a copy the journal does not
-    /// hold, nor misses one it does; a `restored_from` naming no earlier edit refuses the append, and the whole
-    /// edit rolls back with the refusal.
+    /// `meta` — the title's copy, the icon's copy, the edit a restore restores, the forwards of the blocks a move
+    /// wrote and the thread a comment on selected text opens — is written in the edit's own transaction, so the
+    /// tree never shows a copy the journal does not hold, nor misses one it does; a `restored_from` naming no
+    /// earlier edit refuses the append, and the whole edit rolls back with the refusal.
     fn append(
         &self,
         page: PageId,

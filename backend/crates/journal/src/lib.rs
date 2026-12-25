@@ -20,6 +20,8 @@
 #[cfg(test)]
 mod append_in_db_tests;
 #[cfg(test)]
+mod comment_edits_db_tests;
+#[cfg(test)]
 mod history_db_tests;
 #[cfg(test)]
 mod journal_db_tests;

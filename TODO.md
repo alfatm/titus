@@ -308,3 +308,8 @@ removed in the commit that fixes them.
 - backend/crates/pages/src/comments_db_tests.rs › a_page_lists_its_threads_oldest_first_open_and_resolved: "order threads by id" is caught only when the random ids fall out of order, five runs in six.
 - backend/crates/pages/src/comments.rs: a page purged while `create` runs answers `internal_error`, not `not_found`; only an operator's SQL purges a page.
 - backend/crates/model/src/comment.rs: a comment of zero-width characters alone is accepted and shows as empty.
+- backend/crates/journal/src/pg.rs: a sealed object does not say which of its edits were a comment's (D-035); a tool that rebuilds `versions` from the objects would have to read it from the payload.
+- backend/crates/journal/src/pg.rs (`append_in`): an `EditMeta` carrying both `comment` and `restored_from` is not refused: `JOIN_VERSION` drops the restore's marker. The room never sends both; nothing checks it.
+- backend/crates/journal/src/pg.rs (`append_in`): a comment's edit on a page with no version at all opens one listing the commenter, at the comment's time; only a page whose versions the maintainer's tool removed can meet it.
+- backend/crates/search/src/index.rs:1: the module doc still says the mark names "the head edit's" time and author; since comments' edits (D-035) it names the last edit that is no comment's. Out of the lane's scope.
+- backend/crates/search/src/index.rs (`HEAD_OF`): `NOT comment` has no index; the lateral read walks `edits` backwards past every unsealed comment's edit at the head, bounded by the page's unsealed edits (a seal is due past 500).

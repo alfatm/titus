@@ -9,8 +9,8 @@ use crate::index::Reindexed;
 use erris::be;
 use erris::prelude::*;
 use journal::{ObjectStore, PgJournal, SealLimits};
-use model::id::{PageId, UserId};
-use model::journal::{EditMeta, Journal};
+use model::id::{CommentId, PageId, ThreadId, UserId};
+use model::journal::{EditMeta, Journal, NewThread};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -441,6 +441,116 @@ async fn a_sealed_head_is_named_from_its_segment() -> erris::Result<()> {
     sqlx::query("UPDATE page_heads SET last_seq = 4 WHERE page_id = $1").bind(page.0).execute(pool).await?;
     let head = index::head_of(pool, page).await?;
     be::eq!((head.seq, head.edited_by), (4, Some(later)), "an unsealed head past the run is named from `edits`")?;
+    Ok(())
+}
+
+/// Ana edits, Ben comments on her words (D-035): the comment's edit moves the mark to the head, 2, while who and
+/// when stay Ana's edit 1 (D-032), and the page is no longer stale; a rebuild answers the same.
+///
+/// Mutation this catches: the head's own author and time taken (`NOT comment` dropped from `HEAD_OF`: Ben, and edit
+/// 2's time); `indexed_seq` set to the last edit that is no comment's (1: the page stale forever).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_comments_edit_leaves_last_edited_alone() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = member(pool).await?;
+    let ben = member(pool).await?;
+    let journal = journal(pool);
+
+    let page = PageId::generate();
+    tree_page(pool, page, ana).await?;
+    let doc = page_doc(&[("A", "one block", false)]);
+    journal.append(page, ana, &full_state(&doc), EditMeta::default()).await?;
+    let thread = NewThread {
+        id: ThreadId::generate(),
+        comment: CommentId::generate(),
+        block: "A".to_owned(),
+        quote: "one".to_owned(),
+        body: "Which one?".to_owned(),
+    };
+    set_body(&doc, "A", &format!("<span data-comment=\"{}\">one</span> block", thread.id))?;
+    let meta = EditMeta { comment: Some(&thread), ..EditMeta::default() };
+    journal.append(page, ben, &full_state(&doc), meta).await?;
+
+    let reindexed = index::reindex(pool, &journal, page).await?;
+    be::eq!(reindexed.seq, 2, "the mark reaches the head, the comment's edit included")?;
+    let (by, exact) = mark_of(pool, page, 1).await?;
+    be::eq!(by, Some(ana), "the page was last edited by Ana, not by Ben's comment")?;
+    be::sure!(exact, "and `edited_at` is edit 1's time")?;
+    let stale = index::stale(pool).await?;
+    be::empty!(&stale, "the page is caught up: its mark stands at the head")?;
+
+    let rebuilt = index::rebuild(pool, &journal).await?;
+    be::eq!(rebuilt.indexed, 1, "the rebuild reads the page")?;
+    let (by, exact) = mark_of(pool, page, 1).await?;
+    be::eq!(by, Some(ana), "a rebuild names Ana too")?;
+    be::sure!(exact, "with edit 1's time")?;
+    let indexed: i64 = sqlx::query_scalar("SELECT indexed_seq FROM search_pages WHERE page_id = $1")
+        .bind(page.0)
+        .fetch_one(pool)
+        .await?;
+    be::eq!(indexed, 2, "and the mark at the head")?;
+    let stale = index::stale(pool).await?;
+    be::empty!(&stale, "still caught up after the rebuild")?;
+    Ok(())
+}
+
+/// A sealed run of nothing but comments' edits names no edit (NULL `last_at`, `last_by`): the head past it is named,
+/// and timed, from the run before it. A page whose only sealed run is such a run is named by nobody.
+///
+/// Mutation this catches: the newest segment read without `last_by IS NOT NULL` (the page named by nobody, or its time
+/// lost, as soon as a run of comments is sealed).
+#[tokio::test]
+#[ignore = "database"]
+async fn last_edited_reads_past_a_sealed_run_of_comments() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ana = member(pool).await?;
+    let page = PageId::generate();
+
+    sqlx::query("INSERT INTO page_heads (page_id, last_seq) VALUES ($1, 5)").bind(page.0).execute(pool).await?;
+    sqlx::query(
+        "INSERT INTO segments (page_id, first_seq, last_seq, first_at, last_at, object_key, bytes, checksum, last_by) \
+         VALUES ($1, 1, 3, now() - interval '1 hour', now() - interval '1 hour', 'k1', 0, 'x', $2), \
+                ($1, 4, 5, now(), NULL, 'k2', 0, 'x', NULL)",
+    )
+    .bind(page.0)
+    .bind(ana.0)
+    .execute(pool)
+    .await?;
+    let last_ms: i64 = sqlx::query_scalar(
+        "SELECT (floor(extract(epoch FROM last_at) * 1000))::bigint FROM segments \
+         WHERE page_id = $1 AND first_seq = 1",
+    )
+    .bind(page.0)
+    .fetch_one(pool)
+    .await?;
+    let head = index::head_of(pool, page).await?;
+    be::eq!(
+        head,
+        index::Head { seq: 5, edited_ms: Some(last_ms), edited_by: Some(ana) },
+        "the head past a sealed run of comments is named, and timed, from the run before it"
+    )?;
+
+    let comments_only = PageId::generate();
+    sqlx::query("INSERT INTO page_heads (page_id, last_seq) VALUES ($1, 2)")
+        .bind(comments_only.0)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO segments (page_id, first_seq, last_seq, first_at, last_at, object_key, bytes, checksum, last_by) \
+         VALUES ($1, 1, 2, now(), NULL, 'k3', 0, 'x', NULL)",
+    )
+    .bind(comments_only.0)
+    .execute(pool)
+    .await?;
+    let head = index::head_of(pool, comments_only).await?;
+    be::eq!(
+        head,
+        index::Head { seq: 2, edited_ms: None, edited_by: None },
+        "a page sealed with nothing but comments' edits is named by nobody"
+    )?;
     Ok(())
 }
 

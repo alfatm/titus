@@ -92,18 +92,23 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
     Ok(Reindexed { seq, blocks: count, links: link_count })
 }
 
-/// Where a page's history ends, as the index reads it before loading the page.
+/// Where a page's history ends, as the index reads it before loading the page, and who last changed what the page
+/// says. A comment on selected text is an edit of the page but no change of it (D-035): it moves `seq` — the mark
+/// must reach the head, or the page would stay stale forever — while the time and the author stay those of the last
+/// edit that is not a comment's (D-032).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Head {
-    /// The head edit's number; 0 for a page with no edit.
+    /// The head edit's number, a comment's edit included; 0 for a page with no edit.
     pub(crate) seq: i64,
-    /// When the head edit was stored, in milliseconds since the epoch; `None` for a page with no edit.
+    /// When the page's last edit that is not a comment's was stored, in milliseconds since the epoch; `None` for a
+    /// page with no such edit.
     pub(crate) edited_ms: Option<i64>,
-    /// Who made the head edit; `None` for a page with no edit.
+    /// Who made the page's last edit that is not a comment's; `None` for a page with no such edit.
     pub(crate) edited_by: Option<UserId>,
 }
 
-/// The page's head edit, its time and its author, read in one statement from `edits` or from the last sealed run.
+/// The page's head edit's number, and the time and the author of its last edit that is not a comment's, read in one
+/// statement from `page_heads`, `edits` and the sealed runs.
 pub(crate) async fn head_of(pool: &PgPool, page: PageId) -> erris::Result<Head> {
     let row: Option<(i64, Option<i64>, Option<Uuid>)> =
         sqlx::query_as(HEAD_OF).bind(page.0).fetch_optional(pool).await?;
@@ -137,20 +142,28 @@ pub async fn rebuild<J: Journal>(pool: &PgPool, journal: &J) -> erris::Result<Re
     Ok(rebuilt)
 }
 
-/// The head edit lives either in `edits` or as the last edit of a sealed run; one statement reads both
-/// under one snapshot. Times cross as epoch milliseconds: this workspace's sqlx carries no date feature,
-/// and `pages` crosses its own times the same way.
+/// The head edit's number lives in `page_heads`; the page's last edit that is not a comment's (D-035) lives either
+/// in `edits` or as the last such edit of a sealed run, and one statement reads all three under one snapshot. The
+/// unsealed edit wins: every unsealed edit is newer than every sealed one. A sealed run of nothing but comments'
+/// edits names no edit (`last_by` NULL), so the run before it answers. Times cross as epoch milliseconds: this
+/// workspace's sqlx carries no date feature, and `pages` crosses its own times the same way.
 const HEAD_OF: &str = "
     SELECT h.last_seq,
-           (floor(extract(epoch FROM coalesce(
-               (SELECT e.at FROM edits e WHERE e.page_id = h.page_id AND e.seq = h.last_seq),
-               (SELECT s.last_at FROM segments s WHERE s.page_id = h.page_id AND s.last_seq = h.last_seq)
-           )) * 1000))::bigint AS edited_ms,
-           coalesce(
-               (SELECT e.author_id FROM edits e WHERE e.page_id = h.page_id AND e.seq = h.last_seq),
-               (SELECT s.last_by FROM segments s WHERE s.page_id = h.page_id AND s.last_seq = h.last_seq)
-           ) AS edited_by
+           (floor(extract(epoch FROM coalesce(e.at, s.last_at)) * 1000))::bigint AS edited_ms,
+           coalesce(e.author_id, s.last_by) AS edited_by
     FROM page_heads h
+    LEFT JOIN LATERAL (
+        SELECT at, author_id FROM edits
+        WHERE page_id = h.page_id AND NOT comment
+        ORDER BY seq DESC
+        LIMIT 1
+    ) e ON true
+    LEFT JOIN LATERAL (
+        SELECT last_at, last_by FROM segments
+        WHERE page_id = h.page_id AND last_by IS NOT NULL
+        ORDER BY first_seq DESC
+        LIMIT 1
+    ) s ON true
     WHERE h.page_id = $1
 ";
 
