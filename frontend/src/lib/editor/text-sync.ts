@@ -1,6 +1,7 @@
 // The typing path of one text editable, moved out of `Block.svelte` so a block and a table cell store typing the
 // same way: the caret taken on `beforeinput`, the editable read and written on every `input`, the sanitiser's
-// strips re-synced out of the DOM, a change from elsewhere shown with the caret after the same character, and the
+// strips re-synced out of the DOM, a change from elsewhere shown with the caret after the same character (or the same
+// words selected), and the
 // editable's own write never rewriting its DOM. Which text it reads and writes is a `TextTarget`.
 //
 // While an IME composition is open the DOM is the IME's: a change from elsewhere is stored as ever but not drawn
@@ -11,7 +12,19 @@
 // that cannot be followed (no delta, or a delta that does not fit the text the DOM shows) is drawn at once, as
 // before: nothing is lost then either, since every keystroke is stored already.
 
-import { caretInside, caretOffset, codeCaretOffset, mapCaretOffset, readCodeText, setCaret } from './caret';
+import {
+	caretInside,
+	caretOffset,
+	codeCaretOffset,
+	codeOffsetAt,
+	holdSelection,
+	mapCaretOffset,
+	mapStartOffset,
+	offsetOf,
+	putSelection,
+	readCodeText,
+	setCaret
+} from './caret';
 import { highlightCode } from './code-highlight';
 import { paintMarks, paintedMarksHtml } from './comment-paint';
 import { decorateMentions, decoratedMentionsHtml } from './mention-chip';
@@ -409,22 +422,27 @@ export class TextSync {
 		return true;
 	}
 
-	/** Replace the editable's content from the model. When the caret sits inside, it is restored after the same
-	 * character it was after (clamped to the new text), mapped as `mapCaret` says. Mid-composition a change it can
+	/** Replace the editable's content from the model. A caret inside is restored after the same character it was after
+	 * (clamped to the new text), and a selection with an end inside over the same words, mapped as `mapCaret` says. Mid-composition a change it can
 	 * follow is held back instead (`holdBack`). */
 	sync(node: HTMLElement): void {
 		const v = this.target.shown();
 		if (v === undefined) return; // removed: the list takes the row away
 		if (this.composing && this.holdBack(v)) return;
 		this.behind = null;
-		const keep = caretInside(node);
 		// A code block is measured in its own text, where a `<br>` the browser left is the `\n` it reads as.
 		const asCode = v.kind === 'code';
-		const offset = !keep ? 0 : asCode ? codeCaretOffset(node) : caretOffset(node);
 		const before = asCode ? readCodeText(node) : (node.textContent ?? '');
+		const held = holdSelection(node, (at, offset) =>
+			asCode ? Math.min(before.length, codeOffsetAt(node, at, offset)) : offsetOf(node, at, offset)
+		);
 		const was = this.drawn;
 		if (!this.draw(node, v)) return; // a type that shows no text
-		if (keep) setCaret(node, this.mapCaret(was, before, offset, asCode) ?? mapCaretOffset(before, node.textContent ?? '', offset));
+		if (held === null) return;
+		const after = node.textContent ?? '';
+		putSelection(node, held, (offset, start) =>
+			this.mapCaret(was, before, offset, asCode, start) ?? (start ? mapStartOffset : mapCaretOffset)(before, after, offset)
+		);
 	}
 
 	/** The editable's content drawn from `v`; false for a type that shows no text. */
@@ -447,14 +465,14 @@ export class TextSync {
 	 * the DOM did not show `was` letter for letter (a chip drawn with a newer name), and when the delta deleted a
 	 * character next to the caret: a change that rewrites the markup around the caret (a format, an undo putting a
 	 * whole text back) comes as a deletion and an insertion, which would drop the caret to the deletion's start,
-	 * while the comparison keeps it after the same character.
+	 * while the comparison keeps it after the same character. `start`: the offset selected words begin at (`mapIndex`).
 	 */
-	private mapCaret(was: string | undefined, before: string, offset: number, code: boolean): number | undefined {
+	private mapCaret(was: string | undefined, before: string, offset: number, code: boolean, start: boolean): number | undefined {
 		const delta = this.target.delta?.();
 		const now = this.drawn;
 		if (delta === undefined || was === undefined || now === undefined) return undefined;
 		if (applyDelta(was, delta) !== now || offsetAt(was, was.length, code) !== before.length) return undefined;
-		const at = mapIndex(delta, indexAt(was, offset, code));
+		const at = mapIndex(delta, indexAt(was, offset, code), start);
 		return at === undefined ? undefined : offsetAt(now, at, code);
 	}
 

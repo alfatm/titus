@@ -124,6 +124,28 @@ describe('a comment names a member', () => {
 		expect(ops.create).toHaveBeenCalledWith('b', '@[u-2]');
 	});
 
+	it('ArrowDown and ArrowUp walk the list round its ends, and Enter names the member walked to', async () => {
+		// Mutation caught: the arrows not taken by the open list (the caret moves, Enter names the first member), or the
+		// walk stopping at an end instead of going round (ArrowUp from the first row would stay on it).
+		const ops = stubOps();
+		await popover(ops);
+		await focusPopoverField();
+		const field = fieldIn('.comments-pop') as HTMLTextAreaElement;
+		await userEvent.keyboard('@');
+		await expect.poll(names).toEqual(['Ada', 'Grace']);
+		const active = (): string | null => field.getAttribute('aria-activedescendant');
+		const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map((row) => row.id);
+		expect(active()).toBe(rows[0]);
+		await userEvent.keyboard('{ArrowUp}');
+		await expect.poll(active).toBe(rows[1]);
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.poll(active).toBe(rows[0]);
+		await userEvent.keyboard('{ArrowDown}');
+		await expect.poll(active).toBe(rows[1]);
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => field.value).toBe('@Grace ');
+	});
+
 	it('Escape closes the list, then the popover', async () => {
 		// Mutation caught: the window's capture handler first — the first Escape closing the popover, the new thread's
 		// field or the panel instead of the list alone.

@@ -333,6 +333,33 @@ describe('block selection drag', () => {
 		expect(tree?.classList.contains('block-drop')).toBe(false);
 	});
 
+	it('a sidebar page the move may not take, or a pointercancel over it, moves nothing', async () => {
+		// Mutation caught: the dropped row's page taken without finding it among `targets()` (a page the block may not
+		// go to, the page's own child say, would get it), or a pointercancel ending the drag as a drop.
+		for (const end of ['refused', 'cancel'] as const) {
+			const ops = operations(true);
+			vi.mocked(ops.targets).mockResolvedValue([{ id: 'p3', title: 'Other', icon: null, parentTitle: '' }]);
+			const ed = page(ops);
+			await tick();
+			await press(ed, ed.ids[0]);
+			const { x, y } = sidebar();
+			move(x, y);
+			if (end === 'cancel') window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
+			release(x, y);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(ops.append).not.toHaveBeenCalled();
+			expect(order(ed)).toEqual(ed.ids);
+			expect(tree?.classList.contains('block-drop')).toBe(false);
+			tree?.remove();
+			tree = null;
+			await unmount(current?.app ?? {});
+			current?.undo.destroy();
+			current?.doc.destroy();
+			current?.container.remove();
+			current = null;
+		}
+	});
+
 	it('Escape over a sidebar row cancels and removes its highlight', async () => {
 		// Mutation caught: letting Escape write to the page or leave the highlight behind.
 		const ops = operations(true);

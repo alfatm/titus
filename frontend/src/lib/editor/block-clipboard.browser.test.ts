@@ -143,6 +143,51 @@ describe('the block clipboard', () => {
 		}
 	});
 
+	it("a copied breadcrumb writes the page's path in the Markdown and the HTML", async () => {
+		// Catches: the copy handing `writeBlocks` no trail (the pasted breadcrumb would read as the bare page, its
+		// ancestors lost).
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('Me');
+		const [a] = model.insert({}, [
+			{ type: 'p', html: 'one', indent: 0 },
+			{ type: 'breadcrumb', indent: 0 }
+		]);
+		const undo = new PageUndo(model);
+		const ops: PageOps = {
+			targets: async () => [],
+			append: async () => ({ ok: true, count: 0 }),
+			createChild: async () => null,
+			pages: () => [],
+			trail: () => [
+				{ id: 'r', title: 'Rootward', icon: null, path: '' },
+				{ id: 'page-1', title: 'Me', icon: null, path: 'Rootward' }
+			],
+			watchPages: () => () => {}
+		};
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', ops } });
+		try {
+			await tick();
+			const txt = container.querySelector<HTMLElement>(`.blk[data-id="${a}"] .txt`);
+			if (txt === null) throw new Error('no editable');
+			const user = userEvent.setup();
+			await focusAt(user, txt, 0);
+			await user.keyboard('{Escape}');
+			await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+			const dt = new DataTransfer();
+			fire(sink(), 'copy', dt);
+			expect(dt.getData('text/plain')).toContain('Rootward');
+			expect(dt.getData('text/html')).toContain('Rootward');
+		} finally {
+			void unmount(app);
+			undo.destroy();
+			doc.destroy();
+			container.remove();
+		}
+	});
+
 	it('cut removes the blocks in one step and writes the clipboard; Ctrl+Z brings them back selected', async () => {
 		// Mutation caught: the cut deleting without writing (the JSON type missing), the delete not
 		// prevented from also eating the sink's space, the delete split into per-block steps (one Ctrl+Z

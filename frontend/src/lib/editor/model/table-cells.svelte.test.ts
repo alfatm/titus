@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { sameBlocks } from './block-data';
 import { CROSSING, LOCAL, PageModel } from './page';
-import type { TableData, TableView } from './schema';
+import { TABLE_MAX_COLS, type TableData, type TableView } from './schema';
 import { PageUndo } from './undo';
 
 const REMOTE = Symbol('titus.test.remote');
@@ -336,6 +336,22 @@ describe('table cells', () => {
 			expect(now.cols.find((c) => c.id === copiedCol)).toEqual({ id: copiedCol, width: 300 });
 			expect(now.cols.find((c) => c.id === copiedPlain)).toEqual({ id: copiedPlain });
 		}
+	});
+
+	// Mutation: copy only the live columns' cells (a deleted column brought back shows an empty cell in the copy), or
+	// drop the column limit from `duplicateCol` (a 61st column stands).
+	it("a duplicated row keeps a deleted column's text for its return, and a duplicate at the limit adds nothing", () => {
+		const { a, id } = setup({ cols: [{}, {}], rows: [{ cells: [{ html: 'kept' }, { html: 'two' }] }] });
+		const view = grid(a.model, id), row = view.rows[0].id, gone = view.cols[0].id;
+		let copy = '';
+		a.model.editTable(id, (t) => { t.removeCol(gone); copy = t.duplicateRow(row); });
+		a.model.editTable(id, (t) => { t.revive('cols', gone); });
+		expect(a.model.cell(id, copy, gone)).toBe('kept');
+		a.model.editTable(id, (t) => { for (let i = 2; i < TABLE_MAX_COLS; i++) t.addCol({}); });
+		let over = 'unset';
+		a.model.editTable(id, (t) => { over = t.duplicateCol(gone); });
+		expect(over).toBe('');
+		expect(grid(a.model, id).cols).toHaveLength(TABLE_MAX_COLS);
 	});
 
 	// Mutation: clear by replacing the text, discarding a concurrent insertion.

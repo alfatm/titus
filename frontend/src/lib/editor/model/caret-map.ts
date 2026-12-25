@@ -147,14 +147,15 @@ export function applyDelta(before: string, delta: TextDelta): string | undefined
 }
 
 /** Where index `at` of the text before `delta` stands after it; text inserted exactly at `at` stands after it (a
- * caret stays after the character it was after). Undefined when the change deleted the character on either side of
+ * caret stays after the character it was after), or before it with `start` (the words a selection begins with stay its
+ * first). Undefined when the change deleted the character on either side of
  * `at`: the delta then cannot say where it belongs. */
-export function mapIndex(delta: TextDelta, at: number): number | undefined {
+export function mapIndex(delta: TextDelta, at: number, start = false): number | undefined {
 	let old = 0;
 	let now = 0;
 	for (const op of delta) {
 		if (op.insert !== undefined) {
-			if (old >= at) return now;
+			if (old > at || (old === at && !start)) return now;
 			now += typeof op.insert === 'string' ? op.insert.length : 1;
 		} else if (op.delete !== undefined) {
 			if (old <= at && old + op.delete >= at) return undefined;

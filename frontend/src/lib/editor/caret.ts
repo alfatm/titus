@@ -12,9 +12,14 @@ export function caretOffset(el: HTMLElement): number {
 	if (!sel || sel.rangeCount === 0) return 0;
 	const range = sel.getRangeAt(0);
 	if (!el.contains(range.startContainer)) return 0;
+	return offsetOf(el, range.startContainer, range.startOffset);
+}
+
+/** The plain-text offset of the point (`node`, `offset`) inside `el`. */
+export function offsetOf(el: HTMLElement, node: Node, offset: number): number {
 	const pre = document.createRange();
 	pre.selectNodeContents(el);
-	pre.setEnd(range.startContainer, range.startOffset);
+	pre.setEnd(node, offset);
 	return pre.toString().length;
 }
 
@@ -68,6 +73,51 @@ export function setCaret(el: HTMLElement, offset: number): void {
 		: scroller.getBoundingClientRect();
 	const rect = el.getBoundingClientRect();
 	if (rect.top < box.top + 40 || rect.bottom > box.bottom - 40) el.scrollIntoView({ block: 'nearest' });
+}
+
+/** An end of a selection: an offset inside the editable that is about to be redrawn, or a point outside it. */
+type HeldEnd = number | [Node, number];
+
+/** The selection as it stood before an editable was redrawn: its two ends, and which of them comes first. */
+export interface HeldSelection {
+	anchor: HeldEnd;
+	focus: HeldEnd;
+	collapsed: boolean;
+	backward: boolean;
+}
+
+/** The selection with its ends inside `el` as offsets counted by `count`, taken before `el` is redrawn; null when
+ * neither end stands inside `el`. */
+export function holdSelection(el: HTMLElement, count: (node: Node, offset: number) => number): HeldSelection | null {
+	const sel = document.getSelection();
+	if (sel === null || sel.rangeCount === 0 || sel.anchorNode === null || sel.focusNode === null) return null;
+	if (!el.contains(sel.anchorNode) && !el.contains(sel.focusNode)) return null;
+	const end = (node: Node, offset: number): HeldEnd => (el.contains(node) ? count(node, offset) : [node, offset]);
+	const range = sel.getRangeAt(0);
+	return {
+		anchor: end(sel.anchorNode, sel.anchorOffset),
+		focus: end(sel.focusNode, sel.focusOffset),
+		collapsed: sel.isCollapsed,
+		backward: range.startContainer !== sel.anchorNode || range.startOffset !== sel.anchorOffset
+	};
+}
+
+/** Put `held` back into the redrawn `el`, each offset moved by `map` (`start`: the end the selected words begin at).
+ * The words stay selected, in the direction they were; a caret, or a selection whose words all went, stands as a
+ * caret. */
+export function putSelection(el: HTMLElement, held: HeldSelection, map: (offset: number, start: boolean) => number): void {
+	const moved = (end: HeldEnd, start: boolean): HeldEnd => (typeof end === 'number' ? map(end, start) : end);
+	const anchor = moved(held.anchor, !held.collapsed && !held.backward);
+	const focus = moved(held.focus, !held.collapsed && held.backward);
+	if (typeof anchor === 'number' && typeof focus === 'number') {
+		const empty = held.collapsed || (held.backward ? focus >= anchor : anchor >= focus);
+		if (empty) {
+			setCaret(el, Math.min(anchor, focus));
+			return;
+		}
+	}
+	const point = (end: HeldEnd): [Node, number] => (typeof end === 'number' ? pointAt(el, end) : end);
+	document.getSelection()?.setBaseAndExtent(...point(anchor), ...point(focus));
 }
 
 /** The collapsed caret inside `el` as a point, undefined for a non-collapsed selection or one whose
@@ -241,6 +291,14 @@ export function mapCaretOffset(before: string, after: string, offset: number): n
 		} else if (pos < caret) caret--; // the deleted character sat before the caret
 	}
 	return Math.max(0, Math.min(caret, after.length));
+}
+
+/** `mapCaretOffset` for the offset a selection's words begin at: before the same character it was before, so text put in
+ * right there stays outside the selection. Where that character went, the caret's own answer. */
+export function mapStartOffset(before: string, after: string, offset: number): number {
+	const next = mapCaretOffset(before, after, offset + 1) - 1;
+	const same = offset < before.length && next >= 0 && after[next] === before[offset];
+	return same ? next : mapCaretOffset(before, after, offset);
 }
 
 /** The index of the frontier for diagonal `k` in a trace vector. */
