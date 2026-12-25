@@ -1,0 +1,148 @@
+// The rows of a database on the wire (D-052): a row as the server answers it, a value as it is sent, why a write was
+// not stored, and the calls the rows' store makes. Nothing here is kept: every call goes straight to the server, never
+// through the query cache, since the store is the one holder of what a database's rows are in this tab.
+
+import { api } from '#lib/api';
+import { RpcError } from '#lib/api/generated';
+import type { DatabaseRow, RowValue, RowValueInput } from '#lib/api/generated';
+import { readValue } from './values';
+import type { Row, Value } from './types';
+
+/** A row as the server answers it; a value the stored shape does not allow (two kinds, past a limit) is left out. */
+export function rowOf(wire: DatabaseRow): Row {
+	const values = new Map<string, Value>();
+	for (const v of wire.values) {
+		const value = readValue(rawOf(v));
+		if (value !== undefined) values.set(v.property_id, value);
+	}
+	return {
+		id: wire.id,
+		title: wire.title,
+		icon: wire.icon === undefined || wire.icon === null || wire.icon === '' ? null : wire.icon,
+		position: wire.position,
+		createdBy: wire.created_by,
+		createdAt: wire.created_at,
+		editedBy: wire.edited_by,
+		editedAt: wire.edited_at,
+		values
+	};
+}
+
+/** The value as the document stores it: each field the wire set, under the key the stored shape names it by. */
+function rawOf(v: RowValue): Record<string, unknown> {
+	const raw: Record<string, unknown> = {};
+	if (v.text !== undefined && v.text !== null) raw.text = v.text;
+	if (v.number !== undefined && v.number !== null) raw.number = v.number;
+	if (v.checked !== undefined && v.checked !== null) raw.check = v.checked;
+	if (v.options !== undefined && v.options !== null) raw.options = v.options;
+	if (v.date !== undefined && v.date !== null) raw.date = v.date;
+	if (v.date_end !== undefined && v.date_end !== null) raw.end = v.date_end;
+	if (v.people !== undefined && v.people !== null) raw.people = v.people;
+	return raw;
+}
+
+/** A value to send for the property `prop`; null clears it. */
+export function valueInput(prop: string, value: Value | null): RowValueInput {
+	if (value === null) return { property_id: prop };
+	if ('text' in value) return { property_id: prop, text: value.text };
+	if ('number' in value) return { property_id: prop, number: value.number };
+	if ('check' in value) return { property_id: prop, checked: true };
+	if ('options' in value) return { property_id: prop, options: [...value.options] };
+	if ('people' in value) return { property_id: prop, people: [...value.people] };
+	return value.end === undefined
+		? { property_id: prop, date: value.date }
+		: { property_id: prop, date: value.date, date_end: value.end };
+}
+
+/** Why a write was not stored. `unsent`: no answer came (the network): it may be sent again unasked. */
+export type Fault = 'unsent' | 'signed-out' | 'locked' | 'trashed' | 'gone' | 'full' | 'invalid' | 'too-long' | 'refused';
+
+/** The statuses a gateway answers with when the server behind it did not: no answer of the server's came. */
+const NO_SERVER = new Set([502, 503, 504]);
+
+/** Why a call failed: by the server's code; `unsent` when no answer of the server's came; `refused` for any other answer
+ * of the server's, a failure of its own included. */
+export function faultOf(error: unknown): Fault {
+	if (!(error instanceof RpcError)) {
+		// `fetch` rejects with a TypeError when no server answered, and with an AbortError when the request was cut.
+		const lost = error instanceof TypeError || (error instanceof Error && error.name === 'AbortError');
+		return lost ? 'unsent' : 'refused';
+	}
+	if (error.is('unauthorized')) return 'signed-out';
+	if (error.is('page_locked')) return 'locked';
+	if (error.is('page_trashed')) return 'trashed';
+	if (error.is('not_found')) return 'gone';
+	if (error.is('database_full')) return 'full';
+	if (error.is('value_invalid') || error.is('icon_invalid') || error.is('invalid_body')) return 'invalid';
+	if (error.is('title_too_long')) return 'too-long';
+	if (error.is('internal_error') && NO_SERVER.has(error.status)) return 'unsent';
+	return 'refused';
+}
+
+/** A row to make: its id drawn by the caller, so a request sent again makes nothing. */
+export interface NewRow {
+	id: string;
+	title: string;
+	icon: string | null;
+	values: ReadonlyMap<string, Value>;
+}
+
+/** What the rows' store asks of the server. */
+export interface RowsCalls {
+	/** The rows named, or all of them (null); the caller keeps to 500 ids. */
+	read(ids: readonly string[] | null): Promise<Row[]>;
+	setValues(row: string, values: ReadonlyMap<string, Value | null>): Promise<Row>;
+	/** The title as stored. */
+	setTitle(row: string, title: string): Promise<string>;
+	/** The caller keeps to 200 rows. */
+	create(after: string | null, rows: readonly NewRow[]): Promise<Row[]>;
+	trash(row: string): Promise<void>;
+	restore(row: string): Promise<void>;
+	/** The copy's id. */
+	copy(row: string): Promise<string>;
+	/** Its new position. */
+	place(row: string, after: string | null): Promise<string>;
+}
+
+/** The calls over the API for the database `database`. */
+export function rowsCalls(database: string): RowsCalls {
+	return {
+		read: async (ids) => {
+			const wire = await api.databasesservice.rows.call({
+				database_id: database,
+				ids: ids === null ? undefined : [...ids]
+			});
+			return wire.map(rowOf);
+		},
+		setValues: async (row, values) => {
+			const wire = await api.databasesservice.setValues.call({
+				id: row,
+				values: [...values].map(([prop, value]) => valueInput(prop, value))
+			});
+			return rowOf(wire);
+		},
+		setTitle: async (row, title) => (await api.pagesservice.setHeader.call({ id: row, title })).title,
+		create: async (after, rows) => {
+			const wire = await api.databasesservice.createRows.call({
+				database_id: database,
+				after_id: after ?? undefined,
+				rows: rows.map((r) => ({
+					id: r.id,
+					title: r.title,
+					icon: r.icon ?? undefined,
+					values: [...r.values].map(([prop, value]) => valueInput(prop, value))
+				}))
+			});
+			return wire.map(rowOf);
+		},
+		trash: async (row) => {
+			await api.pagesservice.delete.call({ id: row });
+		},
+		restore: async (row) => {
+			await api.pagesservice.restore.call({ id: row });
+		},
+		copy: async (row) => (await api.pagesservice.createCopy.call({ id: row })).id,
+		place: async (row, after) =>
+			(await api.pagesservice.setPlace.call({ id: row, parent_id: database, after_id: after ?? undefined })).position
+	};
+}

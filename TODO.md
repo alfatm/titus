@@ -203,6 +203,17 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/FilterPopover.svelte:222: the property and the operator are picked from the browser's own `<select>`, which shows no type marks (offidia's selects show them).
 - frontend/src/lib/database/own-view.svelte.ts:69: the member's own filter of a view deleted since stays in `localStorage` for good; nothing reads it again, nothing removes it.
 - frontend/src/lib/database/ui/drag-order.ts:6: dragging a sort or a column in a popover is tried with a mouse's pointer events only; a touch drag is not tested.
+- frontend/src/lib/database/rows-api.ts:78: an answer whose body could not be read after a 2xx status is `refused`, though the server may have applied it; only a gateway's 502–504 count as no answer.
+- frontend/src/lib/database/rows.svelte.ts:316: restoring a row never seen in this tab shows nothing until the server's word about it is read.
+- frontend/src/lib/database/rows.svelte.ts:721: a row being made has no maker (`createdBy` empty) until its creation is answered: a *Created by* column shows it empty meanwhile.
+- frontend/src/lib/database/rows.svelte.ts:886: the wait before sending again what got no answer is one for the whole store: a row failing again and again lengthens another row's first wait.
+- frontend/src/lib/database/ui/DatabaseTable.svelte:785: a character typed on a select, multi-select, status, person or date cell opens its picker, but the character does not reach the picker's field (the pickers focus it after they mount); only the text-like editors begin with it.
+- frontend/src/lib/database/ui/DatabaseTable.svelte:408: a real Ctrl+C and Ctrl+V on a focused cell lean on `beforecopy`/`beforepaste` and on the selection brought into the cell; the tests dispatch the clipboard events themselves, a real key press is not tried.
+- frontend/src/lib/database/ui/DatabaseTable.svelte:874: a link in a cell is no Tab stop and has no key of its own; from the keyboard it is reached only by editing the cell or opening the row.
+- frontend/src/lib/database/ui/table/TableRow.svelte:58: the row's handle is hidden from a screen reader; its menu is reached from the keyboard by Shift+F10 or the context-menu key on a cell, which nothing on screen tells.
+- frontend/src/lib/database/ui/DatabaseTable.svelte:675: a double click on an edge fits the column to the rows drawn now (offidia measures every row): a wider value in a row not drawn is not counted.
+- frontend/src/lib/database/ui/table/window.ts:120: only chunks wholly above the window move the scroller when they change height; a change in the chunk the window's top cuts still nudges what is read.
+- frontend/src/lib/database/ui/DatabaseTable.svelte:251: measured heights are kept by chunk number: after the rows are filtered or sorted, a chunk not drawn keeps the height of the lines it held before until it is drawn again.
 - frontend/src/lib/database/ui/drag-items.ts:26: the touch drag (a long press begins it, a swipe scrolls, `pointercancel` drops nothing) has no test: the browser project dispatches mouse pointers only, and a real touch needs a device.
 - frontend/src/lib/database/ui/drag-items.ts:94: scrolling by itself near the edges of the page and of the board has no test (it runs on animation frames over real geometry).
 - frontend/src/lib/database/ui/DatabaseBoard.svelte:203: a card moved into a column past its first 100 stays drawn there for as long as the board stands, even once it has moved on; the set is never trimmed.
