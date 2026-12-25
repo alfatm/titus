@@ -110,7 +110,7 @@ pub struct Comment {
     pub id: uuid::Uuid,
     /// The member who wrote it.
     pub author: CommentAuthor,
-    /// Its plain text, 1 to 10 000 characters, line breaks and tabs kept.
+    /// Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept.
     pub body: String,
     /// When it was written, ISO-8601 UTC.
     pub created_at: String,

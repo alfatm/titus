@@ -66,7 +66,7 @@ export interface Comment {
   id: string
   /** The member who wrote it. */
   author: CommentAuthor
-  /** Its plain text, 1 to 10 000 characters, line breaks and tabs kept. */
+  /** Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept. */
   body: string
   /** When it was written, ISO-8601 UTC. */
   created_at: string

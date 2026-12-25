@@ -846,5 +846,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/pages/src/comments_db_tests.rs › a_deleted_comment_keeps_its_row_and_an_empty_thread_shows_nowhere: `DELETE FROM comments` instead of the mark, answer a thread with no comment left, or move `deleted_at` on a second delete.
 - backend/crates/pages/src/comments_db_tests.rs › a_trashed_page_shows_its_threads_and_takes_no_write: drop `ensure_standing` from one of the five writes, or make `list` refuse a trashed page.
 - backend/crates/pages/src/comments_db_tests.rs › a_reply_waits_for_the_thread_and_sees_what_became_of_it: read the thread's comments before locking its row (or lock it without `FOR UPDATE`).
+- backend/crates/pages/src/comments_db_tests.rs › an_edit_waits_for_the_thread_and_sees_its_comment_deleted: read the comment (its author, text or deleted mark) before locking its thread.
 - backend/crates/svc/src/comments_db_tests.rs › comments_walk_the_wire: leave the service unmounted or unguarded, take the author from anywhere but the session, or answer a refusal under the wrong code.
 - backend/crates/svc/src/pages_tests.rs › classify_names_the_code_each_refusal_earns: map one of the four comment refusals to another code, or drop its id from the message.

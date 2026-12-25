@@ -372,3 +372,42 @@ async fn a_reply_waits_for_the_thread_and_sees_what_became_of_it() -> erris::Res
     be::eq!(rows, 1, "and no row was added")?;
     Ok(())
 }
+
+/// A transaction of the test's own holds the thread's lock and deletes the comment: its author's edit waits for it,
+/// and once it commits the edit sees the comment deleted and answers `NoComment`, changing no text.
+///
+/// Mutation this catches: the comment read before its thread is locked (the edit would act on the row as it stood
+/// before the delete, and write into a comment nobody sees).
+#[tokio::test]
+#[ignore = "database"]
+async fn an_edit_waits_for_the_thread_and_sees_its_comment_deleted() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Ann", None).await, "Ann")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+    let thread = be::ok!(comments::create(pool, ann, page.id, None, "as written").await, "a thread")?;
+    let hers = comment_at(&thread, 0)?;
+
+    let mut holder = pool.begin().await?;
+    sqlx::query("SELECT id FROM comment_threads WHERE id = $1 FOR UPDATE")
+        .bind(thread.id.0)
+        .execute(&mut *holder)
+        .await?;
+    sqlx::query("UPDATE comments SET deleted_at = clock_timestamp() WHERE id = $1")
+        .bind(hers.0)
+        .execute(&mut *holder)
+        .await?;
+
+    let edit = comments::set_body(pool, ann, hers, "too late");
+    tokio::pin!(edit);
+    let early = tokio::time::timeout(Duration::from_millis(300), &mut edit).await;
+    be::sure!(early.is_err(), "the edit waits for the thread's lock")?;
+    holder.commit().await?;
+    let outcome = edit.await.into_std();
+    let report = be::err!(outcome, "the edit sees the comment deleted")?;
+    be::sure!(refused_as(&report, |err| matches!(err, pages::Error::NoComment(id) if *id == hers)), "NoComment")?;
+    let body: String =
+        sqlx::query_scalar("SELECT body FROM comments WHERE id = $1").bind(hers.0).fetch_one(pool).await?;
+    be::eq!(body, "as written", "and its text was not changed")?;
+    Ok(())
+}

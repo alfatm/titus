@@ -423,15 +423,16 @@ document, as personal notes without an author, and deletes a thread with its blo
 | The block goes | the thread stays |
 | A version restored | leaves the comments as they are |
 | A page in the trash | its threads can be read, nothing can be written |
-| The text | plain, 1 to 10 000 characters; a longer one is refused, never cut |
+| The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut |
 
 **Why:** the author of a comment must be the member who was signed in, and a document any member's browser writes
 cannot vouch for that; restoring yesterday's text must not take back today's discussion. AFFiNE and Outline keep
 comments beside the document for the same reasons. One exception to D-002: words under a member's name are changed by
 that member only, for a sentence altered by another would still be signed by its author. The cost: a page's history
 does not hold its discussion, and an export of the page does not either. A deleted comment keeps its row, as nothing
-in the web deletes for good (D-002), but no screen brings it back. A comment written in the moment its page goes to
-the trash is kept and shows once the page is restored.
+in the web deletes for good (D-002), but no screen brings it back. Changing a comment replaces its text: the earlier
+words are not kept, and of two tabs of the author the last to save wins. A comment written in the moment its page
+goes to the trash is kept and shows once the page is restored.
 
 **Rejected:** comments in the page's document, as offidia's (no author to trust, and a restore rolls the discussion
 back); deleting a thread with its block, as offidia does (a discussion lost with an edit); roles, or any member

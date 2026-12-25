@@ -44,5 +44,5 @@ and Google Drive saving, the self-update and the mobile wrapper.
 
 | What | Where | Why there |
 |---|---|---|
-| members, the page tree, the index of history, the newest edits of each page | PostgreSQL | small, transactional, queried |
+| members, the page tree, comments, the index of history, the newest edits of each page | PostgreSQL | small, transactional, queried |
 | page content, sealed history, images and files | S3 | large, immutable once written |
