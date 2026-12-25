@@ -14,6 +14,7 @@ import * as Y from 'yjs';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
+import { closeMenu } from '#lib/ui/menu-state.svelte';
 import PageEditor from './PageEditor.svelte';
 import { rangeOf } from './assist';
 import { blockJump } from './block-jump.svelte';
@@ -167,17 +168,25 @@ describe('a pasted block address', () => {
 		await expect.poll(() => h.model.block(a)?.html).toBe(`keep ${chipHtml(PAGE, b, label)}  keep`);
 	});
 
-	it("another page's block gets the fallback label; a page the tree lacks, another origin, a bare path paste plainly", async () => {
-		// Mutation caught: a chip for a page nobody has; another origin's address or a bare path taken.
+	it("another page's block gets the fallback label; a page the tree lacks and a bare path paste plainly, another origin as a link", async () => {
+		// Mutation caught: a chip for a page nobody has; another origin's address or a bare path taken for a chip.
 		const h = await pageOf([{ type: 'p', html: '', indent: 0 }]);
 		const [a] = h.ids;
 		const user = userEvent.setup();
-		for (const text of [`#p/${UNKNOWN}/b/x`, `https://elsewhere.example/p/${P2}#x`, `/p/${P2}#x`]) {
+		for (const text of [`#p/${UNKNOWN}/b/x`, `/p/${P2}#x`]) {
 			await focusAt(user, h.txt(a), 0);
 			const event = paste(h.txt(a), text);
 			expect(event.defaultPrevented, text).toBe(false);
 			expect(h.model.block(a)?.html, text).toBe('');
 		}
+		// another site's address is a web address like any other: a link (D-043), never a chip
+		const elsewhere = `https://elsewhere.example/p/${P2}#x`;
+		await focusAt(user, h.txt(a), 0);
+		paste(h.txt(a), elsewhere);
+		await expect.poll(() => h.model.block(a)?.html).toBe(`<a href="${elsewhere}">${elsewhere}</a>`);
+		closeMenu();
+		h.model.setText(a, '');
+		await tick();
 		await focusAt(user, h.txt(a), 0);
 		expect(paste(h.txt(a), `#p/${P2}/b/x`).defaultPrevented).toBe(true);
 		await expect.poll(() => h.model.block(a)?.html).toBe(`${chipHtml(P2, 'x', m.block_mention_fallback())} `);

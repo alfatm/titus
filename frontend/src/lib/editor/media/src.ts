@@ -68,6 +68,13 @@ export function playUrl(src: string | undefined): string | undefined {
 	return served ? url : undefined;
 }
 
+/** A bookmark's or an embed's address (D-043): `src` when it is an `http(s)` address `mediaUrl` passes, else
+ * undefined — never an upload or a picture's `data:`. */
+export function webSrc(src: string | undefined): string | undefined {
+	if (!isRemote(src)) return undefined;
+	return mediaUrl(src);
+}
+
 /** The address `new URL` reads `src` as, undefined when it reads it as nothing. */
 function readAddress(src: string): URL | undefined {
 	try {

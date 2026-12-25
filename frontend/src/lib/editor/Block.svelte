@@ -54,7 +54,8 @@
 	A `file` block is offidia's file card, `media/FileBlock.svelte`: the icon its extension picks, the name,
 	the size, and Download or Open.
 	A `video` and an `audio` block are the browser's own player, `media/PlayerBlock.svelte`, and a `pdf` block the
-	browser's viewer over the file card, `media/PdfBlock.svelte` (D-041).
+	browser's viewer over the file card, `media/PdfBlock.svelte` (D-041). A `bookmark` is offidia's link card and an
+	`embed` another site's page in a sandboxed frame, `media/BookmarkBlock.svelte` and `media/EmbedBlock.svelte` (D-043).
 	All of them show the block's own shared text as a caption under what they draw, once it has text or once the
 	person asks for one (`media/caption.svelte.ts`, D-026): the caption is the block's `.txt` editable, so it
 	edits, undoes and searches like a paragraph's text, and an empty one asked for closes when it is left.
@@ -97,6 +98,8 @@
 	import { closeEmojiIn } from './emoji-menu';
 	import { blockKeydown } from './keys';
 	import { closeCaption, openCaption, openCaptions } from './media/caption.svelte';
+	import BookmarkBlock from './media/BookmarkBlock.svelte';
+	import EmbedBlock from './media/EmbedBlock.svelte';
 	import FileBlock from './media/FileBlock.svelte';
 	import ImageBlock from './media/ImageBlock.svelte';
 	import PdfBlock from './media/PdfBlock.svelte';
@@ -112,6 +115,7 @@
 	import { closeSlashIn } from './slash';
 	import { closeMentionIn } from './mention';
 	import { pasteBlockMention } from './block-mention';
+	import { pasteAddress } from './media/link-place';
 	import BlockRefs from './BlockRefs.svelte';
 	import BreadcrumbBlock from './BreadcrumbBlock.svelte';
 	import CommentBadge from './CommentBadge.svelte';
@@ -554,6 +558,9 @@
 		if (editable !== null && !isCode && !captioned && TEXT_TYPES.has(view.type) && !readonly) {
 			const chip = pasteBlockMention({ model, undo, nav, id, el: editable, selfEdit: setSelfEdit }, event);
 			if (chip) return;
+			// one bare web address: a link, and a menu to make it a bookmark, an embed or a player (D-043)
+			const address = pasteAddress({ model, undo, nav, id, el: editable, selfEdit: setSelfEdit }, event, typePaste);
+			if (address) return;
 		}
 		const files = pastedFiles(event.clipboardData);
 		if (files.length === 0) {
@@ -890,6 +897,30 @@
 	{:else if view.type === 'pdf'}
 		<div class="body">
 			<PdfBlock
+				{model}
+				{undo}
+				{id}
+				{view}
+				{readonly}
+				caption={showCaption ? text : undefined}
+				onCaption={readonly ? undefined : () => openCaption(nav, id)}
+			/>
+		</div>
+	{:else if view.type === 'bookmark'}
+		<div class="body">
+			<BookmarkBlock
+				{model}
+				{undo}
+				{id}
+				{view}
+				{readonly}
+				caption={showCaption ? text : undefined}
+				onCaption={readonly ? undefined : () => openCaption(nav, id)}
+			/>
+		</div>
+	{:else if view.type === 'embed'}
+		<div class="body">
+			<EmbedBlock
 				{model}
 				{undo}
 				{id}

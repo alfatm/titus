@@ -300,4 +300,22 @@ describe('the media rows', () => {
 		expect(first('пдф')).toBe('PDF');
 		expect(first('movie')).toBe('Video');
 	});
+
+	it('Web bookmark and Embed follow PDF, each running its kind, found by their Russian words and the services', () => {
+		// Mutation caught: the two rows missing, out of offidia's order or wired to a file kind; the services or the
+		// Russian keywords left out (`закладка`, `youtube` finding nothing).
+		const media = vi.fn();
+		const entries = slashEntries('', () => {}, () => {}, () => {}, false, media);
+		const all = shown(entries);
+		const at = all.indexOf('PDF');
+		expect(all.slice(at + 1, at + 3)).toEqual(['Web bookmark', 'Embed']);
+		rowOf(entries, 'Web bookmark').action?.();
+		rowOf(entries, 'Embed').action?.();
+		expect(media.mock.calls).toEqual([['bookmark'], ['embed']]);
+		const first = (query: string): string | undefined =>
+			labels(slashEntries(query, () => {}, () => {}, () => {}, false, media))[0];
+		expect(first('закладка')).toBe('Web bookmark');
+		expect(first('youtube')).toBe('Embed');
+		expect(first('встроить')).toBe('Embed');
+	});
 });

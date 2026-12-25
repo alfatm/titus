@@ -21,6 +21,10 @@ const NEW = 'asset:' + 'b'.repeat(64);
 vi.mock('./upload', () => ({
 	uploadAsset: vi.fn(async () => ({ src: NEW, size: 3, mediaType: 'image/png' }))
 }));
+const previewCall = vi.hoisted(() => vi.fn());
+vi.mock('#lib/api', () => ({ api: { linksservice: { preview: { call: previewCall } } } }));
+const copyText = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('#lib/ui/clipboard', () => ({ copyText }));
 
 import type { ActionRow } from '../block-menu';
 import { mediaRows, mediaTitle } from './menu-rows';
@@ -187,5 +191,65 @@ describe('the players\' rows (D-041)', () => {
 		await settled();
 		expect(pickFile).toHaveBeenCalledWith('video/*');
 		expect(model.block(ids[0])).toMatchObject({ type: 'video', src: NEW });
+	});
+
+	it('a bookmark offers Edit bookmark, Refresh, Turn into embed, Caption and Copy address; an embed Change address, Default height while it keeps one, Turn into bookmark, Caption and Copy address', () => {
+		// Mutation caught: a row missing or offered on the wrong kind; *Default height* offered with no height to
+		// forget; the rows offered over an address that is no web address (its own offer asks for one).
+		const bm = page({ type: 'bookmark', indent: 0, src: 'https://example.com/' });
+		expect(mediaRows(bm.ctx, bm.ids[0], null).map((row) => row.item.label)).toEqual([
+			'Edit bookmark',
+			'Refresh',
+			'Turn into embed',
+			'Caption',
+			'Copy address'
+		]);
+		expect(mediaTitle(bm.ctx, bm.ids[0])).toBe('Web bookmark');
+		const em = page({ type: 'embed', indent: 0, src: 'https://example.com/' }, { type: 'embed', indent: 0, src: 'https://example.com/', height: 700 });
+		expect(mediaRows(em.ctx, em.ids[0], null).map((row) => row.item.label)).toEqual([
+			'Change address',
+			'Turn into bookmark',
+			'Caption',
+			'Copy address'
+		]);
+		expect(mediaRows(em.ctx, em.ids[1], null).map((row) => row.item.label)).toContain('Default height');
+		const bad = page({ type: 'embed', indent: 0, src: 'javascript:alert(1)' });
+		expect(mediaRows(bad.ctx, bad.ids[0], null)).toEqual([]);
+	});
+
+	it('Turn into embed and back is one step keeping the address and caption; Default height forgets the height; Copy address copies it', () => {
+		// Mutation caught: the turn going through `convert` (the address lost) or as two steps; the height written
+		// as a value instead of deleted; the copy taking the caption or the title instead of the address.
+		previewCall.mockRejectedValue(new Error('refused'));
+		const { model, undo, ctx, ids } = page({ type: 'bookmark', indent: 0, html: 'mine', src: 'https://example.com/', name: 'T' });
+		rowOf(mediaRows(ctx, ids[0], null), 'Turn into embed').item.action?.();
+		expect(model.block(ids[0])).toMatchObject({ type: 'embed', src: 'https://example.com/', html: 'mine' });
+		expect(model.block(ids[0])?.name).toBeUndefined();
+		model.set(ids[0], { height: 900 });
+		rowOf(mediaRows(ctx, ids[0], null), 'Default height').item.action?.();
+		expect(model.block(ids[0])?.height).toBeUndefined();
+		undo.undo();
+		expect(model.block(ids[0])?.height).toBe(900);
+		rowOf(mediaRows(ctx, ids[0], null), 'Copy address').item.action?.();
+		expect(copyText).toHaveBeenCalledWith('https://example.com/', 'Address copied');
+		rowOf(mediaRows(ctx, ids[0], null), 'Turn into bookmark').item.action?.();
+		expect(model.block(ids[0])).toMatchObject({ type: 'bookmark', src: 'https://example.com/' });
+		expect(previewCall).toHaveBeenCalledWith({ url: 'https://example.com/' });
+	});
+
+	it('Refresh writes what the server answers over the card as one undo step; a refusal changes nothing', async () => {
+		// Mutation caught: the refresh written outside undo (no way back from a worse title), or only into empty
+		// fields (a refresh that never refreshes); a refusal clearing the card.
+		const { model, undo, ctx, ids } = page({ type: 'bookmark', indent: 0, src: 'https://example.com/', name: 'Old', desc: 'Kept' });
+		previewCall.mockResolvedValueOnce({ url: 'https://example.com/', title: 'New' });
+		rowOf(mediaRows(ctx, ids[0], null), 'Refresh').item.action?.();
+		await settled();
+		expect(model.block(ids[0])).toMatchObject({ name: 'New', desc: 'Kept' });
+		undo.undo();
+		expect(model.block(ids[0])?.name).toBe('Old');
+		previewCall.mockRejectedValueOnce(new Error('link_unreadable'));
+		rowOf(mediaRows(ctx, ids[0], null), 'Refresh').item.action?.();
+		await settled();
+		expect(model.block(ids[0])).toMatchObject({ name: 'Old', desc: 'Kept' });
 	});
 });

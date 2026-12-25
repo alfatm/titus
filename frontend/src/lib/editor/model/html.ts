@@ -22,6 +22,7 @@ import { relinkHtml } from './export-links';
 import type { PageTitleOf } from './markdown';
 import type { PageLook } from './page';
 import { htmlToText } from './sanitize';
+import { assetIdOf, webSrc } from '../media/src';
 import { texMarkup, texOf } from '../tex';
 import type { BlockView, TableView } from './schema';
 import { cellColor } from './table';
@@ -79,6 +80,7 @@ export function tableHtml(table: TableView, links?: ExportLinks): string {
  * audio and a PDF are a file's link (D-041); a video or an audio whose file the export carries (`links.carried`) is
  * its `<video controls>` / `<audio controls>` at that file first, the link after it. */
 function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
+	if (b.type === 'bookmark' || b.type === 'embed') return webHtml(b, links);
 	const src = b.src ?? '';
 	const name = b.name ?? '';
 	const url = links === undefined ? src : links.file(src);
@@ -91,6 +93,26 @@ function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
 	const player = (b.type === 'video' || b.type === 'audio') && links?.carried?.(src) === true;
 	if (!player) return link;
 	return `<${b.type} controls preload="metadata" src="${escHtml(url)}"></${b.type}><p>${link}</p>`;
+}
+
+/** A bookmark or an embed as offidia's `mediaHtml` writes it (block-media.js:770-776), D-043: a paragraph with the link
+ * to its address — a bookmark's title as its words, else the address — and a bookmark's description after a line
+ * break; with `links`, a bookmark's icon before the link and its picture after, each where the export shows it (an
+ * archive carrying it, the print). `''` for a `src` that is no web address. */
+function webHtml(b: BlockView, links: ExportLinks | undefined): string {
+	const url = webSrc(b.src);
+	if (url === undefined) return '';
+	const href = escHtml(url);
+	if (b.type === 'embed') return `<p><a href="${href}">${href}</a></p>`;
+	const picture = (src: string | undefined, attrs: string): string => {
+		if (links === undefined || assetIdOf(src) === undefined || src === undefined || !links.shows(src)) return '';
+		const at = links.file(src);
+		return at === null ? '' : `<img src="${escHtml(at)}" alt=""${attrs}>`;
+	};
+	const icon = picture(b.icon, ' width="16" height="16"');
+	const desc = b.desc === undefined ? '' : `<br>${escHtml(b.desc)}`;
+	const thumb = picture(b.thumb, '');
+	return `<p>${icon === '' ? '' : icon + ' '}<a href="${href}">${escHtml(b.name || url)}</a>${desc}</p>` + (thumb === '' ? '' : `<p>${thumb}</p>`);
 }
 
 /** What an export writes in front of a block's text: a to-do's box, a callout's icon. The clipboard writes neither, as
@@ -180,7 +202,7 @@ function blockHtml(
 		case 'bookmark':
 		case 'embed':
 			// the caption, a paragraph of its own, written also when the source is not; a video, an audio and a PDF as a
-			// file is (D-041), the web's cards too until they are drawn
+			// file is (D-041); a bookmark and an embed as a link (D-043)
 			return mediaHtml(b, links) + (htmlToText(html).trim() === '' ? '' : `<p>${html}</p>`);
 		case 'page': {
 			// the title read like Markdown's: the placeholder stands for a known-empty one too

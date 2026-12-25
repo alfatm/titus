@@ -785,3 +785,68 @@ play stays a card that downloads.
 inline (any upload named `.pdf` would run on the install's origin); a PDF from a web address in a frame (another
 site's page inside ours, with no check of its bytes); the player made again on every change (playing would stop at
 each keystroke).
+
+## D-043. An embed is another site's page in a sandboxed frame (2026-12-25)
+
+**Problem:** members put web pages into a page: an article to come back to, a video, a design, a map. A bare link
+says nothing of what is behind it, and the page itself can only be shown in a frame, where another site's code runs
+inside the app's window, beside the member's session.
+
+**Decision:** Derived (the editor behaves as offidia's), with the frame's rights narrowed where offidia trusts any
+site. A link becomes one of two blocks, each holding its address and the caption (D-026).
+
+| The block | What it shows |
+|---|---|
+| Bookmark | a card: title, description, the address with the site's small icon, the picture at the right; it stands at once with the address, and the server's preview (D-042) fills only the fields still empty, while the address is the same, outside undo; a refused or unreadable preview leaves the card as it is and says nothing |
+| Embed | the page in a frame, the service's name and the address under it; the bottom edge sets the height, 120 to 2000 px, as a PDF's does |
+
+| The frame | Value |
+|---|---|
+| `sandbox`, a known service (YouTube, Vimeo, Figma, Google Maps, Docs and Drive, CodePen, Loom, Spotify, CodeSandbox, RuTube, VK Video, Yandex Maps) | `allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-presentation` |
+| `sandbox`, any other site | the same without `allow-same-origin`: the page runs as an origin of its own, with no storage and no cookies of its site |
+| `allow` | `fullscreen; picture-in-picture; encrypted-media; clipboard-write` |
+| `referrerpolicy` | `strict-origin-when-cross-origin` |
+| `loading` | `lazy` |
+| A known service's address | rewritten to the service's own embed address, built from the video's, design's or place's id alone |
+
+| The embed shows the link card instead | Why |
+|---|---|
+| An address of this install, by its host on any port or scheme, or a service address that rewrites to one | the app would run inside itself |
+| An `http` address on an `https` page | the browser would block it as mixed content |
+| Offline | nothing would load |
+| A map address no service embeds (a short link, an address naming no place) | the card says which address to take instead |
+| Print | paper cannot hold a frame |
+
+| Way in | What happens |
+|---|---|
+| The slash menu | *Web bookmark* and *Embed* under *Media*, each asking for the address in a field at the block: Enter makes the block, Escape leaves the typed command as it was |
+| One bare web address pasted into text, nothing selected | it lands as a link, and a menu offers *Keep as a link* (the default: typing on, or Escape), *Bookmark*, *Embed*, and *Video* or *Audio* for an `https` address of such a file; a pick replaces the link in one undo step while the link still stands |
+| Pasted `<iframe>` code in an address field | only its `src` is read |
+| An address of this install, or an address pasted over selected words | as before: an inner link, or the words linked |
+| The block menu, bookmark | *Edit bookmark* (address, title, description, the picture uploaded or none), *Refresh*, *Turn into embed*, *Copy address* |
+| The block menu, embed | *Change address*, *Default height*, *Turn into bookmark*, *Copy address* |
+| Locked, the trash, a version | drawn, with nothing that writes |
+| Search, Markdown and HTML export | the title, description and address of a bookmark, an embed's address as a link; an archive carries a bookmark's picture and icon |
+
+**Why:**
+- A card that stands at once, filled later, never waits on a site that may be slow or gone, and a member's own words
+  in a field are never overwritten by a preview that arrives later. *Refresh* is the member asking, so it overwrites,
+  as one undo step, and says when the page cannot be read.
+- A known service's page needs its own origin to play (a player's settings, a sign-in to a private design), and its
+  address is one we build from an id, on the service's host. Any other site gets no `allow-same-origin`: if its
+  address redirects to this install, the app's page loads in an origin of its own: it cannot reach the app's
+  window or storage, its requests to the install are another origin's, which send no session cookie and are
+  answered no cross-origin read, so it runs signed out.
+  The frame is made with its sandbox before its address, so it never loads unsandboxed.
+- No frame may navigate the app's window: `allow-top-navigation` is never given. Popups open outside the sandbox,
+  since a video's "watch on YouTube" must open a working page.
+- The cost: a site outside the list that needs its own storage (a sign-in, a saved setting) does not work in the
+  frame, and is a bookmark instead; a site that refuses to be framed shows the browser's own refusal.
+
+**Rejected:**
+- offidia's rights for every site (`allow-same-origin` with scripts): any address could redirect to this install and
+  run as the app inside it.
+- Frames with no scripts: no player or board works without them.
+- The server checking that a site allows framing: another request to every embedded site, and an answer that can
+  change after it is read.
+- A pasted address becoming a bookmark at once (Notion's way): a member pasting a link into a sentence wants a link.

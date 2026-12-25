@@ -1,13 +1,20 @@
 // The block menu's and Ctrl+/'s rows over one picture, file, video, audio or PDF (offidia's `imageMenuItems`,
-// block-image-tools.js:72-82): each does what the block's own button does, through the same functions; and the rows
-// that show a file as its player or a player as a file (D-041).
+// block-image-tools.js:72-82): each does what the block's own button does, through the same functions; the rows
+// that show a file as its player or a player as a file (D-041); and over a bookmark or an embed offidia's
+// `mediaMenuItems` (block-media.js:645-665) (D-043).
 
 import {
+	Bookmark,
 	Captions,
 	Download,
 	File,
 	FileText,
+	Globe,
+	Link,
 	Maximize2,
+	MoveVertical,
+	Pencil,
+	RefreshCw,
 	MoveHorizontal,
 	Music,
 	Replace,
@@ -17,17 +24,21 @@ import {
 	Video
 } from '@lucide/svelte';
 import * as m from '#lib/paraglide/messages.js';
+import { copyText } from '#lib/ui/clipboard';
 
 import type { ActionCtx } from '../block-actions';
 import type { ActionRow } from '../block-menu';
 import type { Restore } from '../model/undo';
+import { fillBookmark, refreshBookmark } from './bookmark';
+import { editBookmark } from './bookmark-edit.svelte';
 import { openCaption } from './caption.svelte';
 import { downloadUrl } from './download';
 import { ACCEPT, playedKindOfName, unnamedFile } from './files';
+import { changeAddress } from './link-place';
 import type { MediaKind, PlayedKind } from './files';
 import { openLightbox } from './open-lightbox';
 import { pickFile } from './pick';
-import { assetIdOf, isRemote, mediaUrl } from './src';
+import { assetIdOf, isRemote, mediaUrl, webSrc } from './src';
 import { uploads } from './uploads.svelte';
 import { uploadAsset } from './upload';
 
@@ -40,6 +51,7 @@ import { uploadAsset } from './upload';
 export function mediaRows(ctx: ActionCtx, id: string, before: Restore): ActionRow[] {
 	const view = ctx.model.block(id);
 	if (view === undefined) return [];
+	if (view.type === 'bookmark' || view.type === 'embed') return linkRows(ctx, id, view.type, view.src, view.height, before);
 	const kind = mediaKindOf(view.type);
 	if (kind === undefined) return [];
 	const image = kind === 'image';
@@ -122,6 +134,75 @@ export function mediaRows(ctx: ActionCtx, id: string, before: Restore): ActionRo
 	return rows;
 }
 
+/** The rows of bookmark or embed `id` (offidia's `mediaMenuItems`, block-media.js:645-665), a change as one step
+ * restoring `before`: a bookmark's *Edit bookmark*, *Refresh* and *Turn into embed*; an embed's *Change address*,
+ * *Default height* (while it keeps one) and *Turn into bookmark*; then Caption and *Copy address*. Empty for a block
+ * whose `src` is no web address: its own offer asks for one. */
+function linkRows(
+	ctx: ActionCtx,
+	id: string,
+	type: 'bookmark' | 'embed',
+	src: string | undefined,
+	height: number | undefined,
+	before: Restore
+): ActionRow[] {
+	const url = webSrc(src);
+	if (url === undefined) return [];
+	const rows: ActionRow[] = [];
+	const turn = (to: 'bookmark' | 'embed') => (): void => {
+		ctx.undo.structural(before, () => {
+			ctx.model.turnLink(id, to);
+		});
+		if (to === 'bookmark') void fillBookmark(ctx.model, id);
+	};
+	if (type === 'bookmark') {
+		rows.push(
+			{
+				item: { label: m.bookmark_edit(), icon: Pencil, hint: m.bookmark_edit_hint(), action: () => editBookmark(id, before) },
+				words: ['edit bookmark', 'edit', 'title', 'изменить закладку', 'изменить', 'заголовок']
+			},
+			{
+				item: { label: m.bookmark_refresh(), icon: RefreshCw, action: () => void refreshBookmark(ctx, id, before) },
+				words: ['refresh', 'reload', 'обновить']
+			},
+			{
+				item: { label: m.bookmark_turn_embed(), icon: Globe, action: turn('embed') },
+				words: ['turn into embed', 'embed', 'встроить']
+			}
+		);
+	} else {
+		rows.push({
+			item: { label: m.embed_change_address(), icon: Pencil, action: () => changeAddress(ctx, id, 'embed', before) },
+			words: ['change address', 'address', 'url', 'изменить адрес', 'адрес']
+		});
+		if (height !== undefined) {
+			rows.push({
+				item: {
+					label: m.embed_default_height(),
+					icon: MoveVertical,
+					action: () => ctx.undo.structural(before, () => ctx.model.set(id, { height: undefined }))
+				},
+				words: ['default height', 'height', 'высота', 'высота по умолчанию']
+			});
+		}
+		rows.push({
+			item: { label: m.embed_turn_bookmark(), icon: Bookmark, action: turn('bookmark') },
+			words: ['turn into bookmark', 'bookmark', 'закладка']
+		});
+	}
+	rows.push(
+		{
+			item: { label: m.media_caption(), icon: Captions, action: () => openCaption(ctx.nav, id) },
+			words: ['caption', 'подпись']
+		},
+		{
+			item: { label: m.link_copy_address(), icon: Link, action: () => void copyText(url, m.link_copied()) },
+			words: ['copy address', 'copy url', 'копировать адрес']
+		}
+	);
+	return rows;
+}
+
 /** The kind of a media block's type; undefined for any other type. */
 function mediaKindOf(type: string): MediaKind | undefined {
 	switch (type) {
@@ -192,6 +273,10 @@ export function mediaTitle(ctx: ActionCtx, id: string): string | undefined {
 			return m.slash_audio();
 		case 'pdf':
 			return m.slash_pdf();
+		case 'bookmark':
+			return m.slash_bookmark();
+		case 'embed':
+			return m.slash_embed();
 		default:
 			return undefined;
 	}

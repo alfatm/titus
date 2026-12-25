@@ -14,6 +14,7 @@ import { relinkHtml } from './export-links';
 import type { MentionPage } from '../page-ops';
 import { texOf } from '../tex';
 import { tocEntries } from '../toc';
+import { webSrc } from '../media/src';
 import type { BlockView, TableView } from './schema';
 
 /** What the page's links read: a sub-page block's title by page id, null when unknown. */
@@ -145,6 +146,7 @@ function inlineOf(html: string, links: ExportLinks | undefined): string {
  * with them, at `links.file`, a picture that does not show written as a link reading its name or `links.picture`;
  * null writes nothing. */
 function sourceMarkdown(b: BlockView, pad: string, links: ExportLinks | undefined): string | null {
+	if (b.type === 'bookmark' || b.type === 'embed') return webMarkdown(b, pad, links);
 	const src = b.src ?? '';
 	const name = mdEsc(b.name ?? '');
 	if (links === undefined) {
@@ -155,6 +157,21 @@ function sourceMarkdown(b: BlockView, pad: string, links: ExportLinks | undefine
 	if (url === null) return null;
 	if (b.type !== 'image') return pad + `[${name}](${url})`;
 	return links.shows(src) ? `![${name}](${url})` : pad + `[${name === '' ? links.picture : name}](${url})`;
+}
+
+/** A bookmark or an embed as offidia's `mediaMarkdown` writes it (block-media.js:757-760), D-043: a link to its
+ * address under a bookmark's title, else the address; a bookmark's description as a quote line after it, and with
+ * `links` its picture where the export shows it. Null for a `src` that is no web address. */
+function webMarkdown(b: BlockView, pad: string, links: ExportLinks | undefined): string | null {
+	const url = webSrc(b.src);
+	if (url === undefined) return null;
+	if (b.type === 'embed') return pad + `[${mdEsc(url)}](${url})`;
+	let out = pad + `[${mdEsc(b.name || url)}](${url})`;
+	if (b.desc !== undefined) out += `\n\n${pad}> ${mdLineEsc(b.desc.replace(/\s*\n\s*/g, ' '))}`;
+	const thumb = b.thumb;
+	const at = links !== undefined && thumb !== undefined && links.shows(thumb) ? links.file(thumb) : null;
+	if (at !== null) out += `\n\n${pad}![](${at})`;
+	return out;
 }
 
 /** An `image` or `file` block's lines: what `sourceMarkdown` writes, then its caption as a paragraph of its own, which
@@ -270,7 +287,7 @@ export function blocksToMarkdown(
 			case 'pdf':
 			case 'bookmark':
 			case 'embed':
-				// a video, an audio and a PDF as a file is (D-041); the web's cards too, until they are drawn
+				// a video, an audio and a PDF as a file is (D-041); a bookmark and an embed as a link (D-043)
 				line = mediaMarkdown(b, pad, links);
 				break;
 			case 'page': {

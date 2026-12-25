@@ -78,7 +78,7 @@ panel reads it back as versions (D-019).
 | file (v1) | block-media.js (file part) | ~100 | done: upload, card, download, replace, caption, drop from the desktop, paste | yes: upload and download |
 | simple table (v1) | block-table.js, block-table-sel.js | 433+270 | done — the block, typing and inline marks in its cells, keys, handles and menus with colours, header toggles, column widths, the `+` bars, cell ranges with their keys, menu and clipboard (D-031); export follows | no (needs a mergeable text per cell) |
 | toc, breadcrumb blocks | block-toc-breadcrumb.js | 35 | done: both read what they show when drawn, the headings from the page, the path from the tree (D-038) | no |
-| bookmark, video, audio, PDF, embed, Mermaid, synced, button, columns, database | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
+| Mermaid, synced, button, columns, database (bookmark, video, audio, PDF, embed and block equation done: D-040, D-041, D-043) | block-media.js, block-mermaid.js, block-equation.js, tex-mathml.js, block-synced.js, block-button.js, block-columns.js, db-*.js | — | later → **catalogue** | — |
 
 ## 2. Inline formatting (feature level; the keys are in the editor-keys inventory)
 
@@ -112,7 +112,7 @@ shown.
 | section | items | Titus |
 |---|---|---|
 | Basic blocks | Text · Heading 1–3 · Bulleted list (`-`) · Numbered list (`1.`) · To-do (`[]`) · Toggle list (`>>`) · Quote (`>`) · Callout · Code (` ``` `) · Divider (`---`) · Sub-page · Page link | done (Sub-page and Page link are the *Pages* section) |
-| Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | Image, Video, Audio, File and PDF done (slash rows, the picker, upload; drop and paste; D-041); the rest → catalogue |
+| Media | Image · Web bookmark · Video · Audio · File · PDF · Embed | done: Image, Video, Audio, File and PDF (slash rows, the picker, upload; drop and paste; D-041); Web bookmark and Embed (the address asked in a field at the block; D-043) |
 | Advanced blocks | Toggle heading 1–3 · Table · 2–5 columns · Block equation · Inline equation · Table of contents · Breadcrumb · Button · Synced block · Template | partial: Toggle heading 1–3, Table, Table of contents, Breadcrumb, Block equation and Inline equation (D-040) done; the rest → catalogue |
 | Databases | Table / Board / List / Gallery / Calendar / Timeline / Chart / Form view · Full-page database · CSV import · Linked view | later → catalogue |
 
