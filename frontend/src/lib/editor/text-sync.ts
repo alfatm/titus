@@ -29,13 +29,13 @@ export interface TextTarget {
 	/** The `Restore` of a caret at `offset` in this editable. */
 	caretAt(offset: number): Restore;
 	/** Store `next` — the editable's `innerHTML`, or a code block's text — anchored at `before`; `format`: a format
-	 * input, a step of its own. */
+	 * input or a paste, a step of its own. */
 	write(next: string, before: Restore, format: boolean): void;
 }
 
 /** A block's own text: `model.block(id)` read as `rich` for `TEXT_TYPES` and `CAPTIONED` (its `html`), `code` for
  * `code` (its `text` and `lang`), `none` otherwise; written through `undo.typing(id, next, before)`, or
- * `undo.structural(before, () => model.setText(id, next))` for a format input; the caret `{ caret: { id, offset } }`. */
+ * `undo.structural(before, () => model.setText(id, next))` for a format input or a paste; the caret `{ caret: { id, offset } }`. */
 export function blockTarget(model: PageModel, undo: PageUndo, id: string): TextTarget {
 	return {
 		shown: () => {
@@ -59,6 +59,9 @@ export class TextSync {
 	 * the wrap button, a paste): the transaction now running started from this editable, whose DOM already shows it,
 	 * so the observer leaves the DOM alone then. */
 	selfEdit = false;
+	/** Up while the component types a paste of its own (`insertHTML`): the `input` it runs is a paste, written as a
+	 * step of its own like the browser's own (`insertFromPaste`). */
+	pasting = false;
 	/** Whether `fill` marked the characters changed since an earlier text. */
 	private compared = false;
 	/** The detached parser used to compare the browser's highlighted HTML serialisation. */
@@ -99,7 +102,8 @@ export class TextSync {
 	 * mid-composition the DOM holds text the model lacks, and a peer's change to this text would rewrite that DOM and
 	 * lose the half-typed word. `compositionend` calls this once more as the final read. A format input (`formatBold`
 	 * and friends) is its own undo step, not a continuation of the typing run (offidia ends the run around it,
-	 * edit-input.js:33-38).
+	 * edit-input.js:33-38); so is a paste (`insertFromPaste`, or `pasting` up), which one Ctrl+Z takes back alone,
+	 * the typing before it with the next. A cut and a drop stay in the run.
 	 */
 	write(node: HTMLElement, inputType: string): void {
 		const next = this.target.shown()?.kind === 'code' ? readCodeText(node) : node.innerHTML;
@@ -107,7 +111,8 @@ export class TextSync {
 		this.pendingBefore = null;
 		this.selfEdit = true;
 		try {
-			this.target.write(next, before, inputType.startsWith('format'));
+			const own = inputType.startsWith('format') || inputType === 'insertFromPaste' || this.pasting;
+			this.target.write(next, before, own);
 		} finally {
 			this.selfEdit = false;
 		}

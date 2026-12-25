@@ -67,7 +67,7 @@
 	import { caretOffset, setCaret } from './caret';
 	import { domRange, followRange, lightPending, storedText } from './comment-range';
 	import type { SelectedText, StoredRange } from './comment-range';
-	import { blockThreads, isCommentKey, openCount, openTexts, pasteMarks, threadOf } from './comments';
+	import { blockThreads, isCommentKey, openCount, openTexts, pasteMarks, replacedWords, threadOf } from './comments';
 	import { markedEditable, rangeHtml } from './mark-clip';
 	import type { CommentRange, PageComments, TextCommentResult } from './comments';
 	import { bar } from './format-bar.svelte';
@@ -490,7 +490,8 @@
 			textWatchers.add(cb);
 			return () => textWatchers.delete(cb);
 		},
-		pasteMarks: () => pasteMarks(model, comments?.threads ?? new Map())
+		// a paste over commented words frees the marks wholly inside the words it replaces (`replacedWords`)
+		pasteMarks: () => pasteMarks(model, comments?.threads ?? new Map(), root === null ? null : replacedWords(root))
 	};
 
 	/** Open thread `threadId` alone in row `blockId`, at its words or else the row, its reply field focused as after a
@@ -1003,8 +1004,9 @@
 		const first = firsts[0] === undefined ? undefined : model.block(firsts[0]);
 		if (last === undefined || first === undefined) return;
 		const ids = [...selection.ids];
-		// which marks may stay is asked once, before the page changes (D-035)
-		const keep = nav.comments?.pasteMarks();
+		// which marks may stay is asked once, before the page changes (D-035); the blocks go after the selected ones,
+		// which stay, so no words are replaced
+		const keep = comments === undefined ? undefined : pasteMarks(model, comments.threads);
 		const own = readBlocks(event.clipboardData, keep);
 		let data: readonly BlockData[] | null = own;
 		if (data === null || data.length === 0) {
