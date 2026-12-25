@@ -77,10 +77,21 @@ function bareType(type: string): string {
 	return type.split(';')[0]?.trim().toLowerCase() ?? '';
 }
 
+/** The extensions a picture with no type is told by: those of IMAGE_TYPES the server tells by their bytes (an SVG it
+ * serves only when the browser named it so). */
+const IMAGE_EXTS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp']);
+
 /** The block a file becomes: `image` for a type in IMAGE_TYPES, `video`, `audio` or `pdf` for a type every browser
- * plays (PLAYED_TYPES), else `file` (a HEIC photo, a QuickTime video: not every browser shows them). */
-export function kindOfFile(file: { type: string }): MediaKind {
+ * plays (PLAYED_TYPES), else `file` (a HEIC photo, a QuickTime video: not every browser shows them). A file the system
+ * gave no type (some give a `.mp4` or a `.pdf` none) is told by its name's extension, case ignored, the same way. */
+export function kindOfFile(file: { type: string; name?: string }): MediaKind {
 	const type = bareType(file.type);
+	if (type === '') {
+		const found = /\.(\w+)$/.exec((file.name ?? '').toLowerCase());
+		const ext = found?.[1] ?? '';
+		if (IMAGE_EXTS.has(ext)) return 'image';
+		return PLAYED_EXTS[ext] ?? 'file';
+	}
 	if (IMAGE_TYPES.has(type)) return 'image';
 	return PLAYED_TYPES[type] ?? 'file';
 }

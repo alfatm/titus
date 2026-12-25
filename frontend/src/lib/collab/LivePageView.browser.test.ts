@@ -25,7 +25,7 @@ import type { MenuItemData } from '#lib/ui/menu';
 import { closeExport, exportDialog } from '#lib/export/export-dialog.svelte';
 import { pageMenu } from '#lib/shell/page-menu.svelte';
 import { pageLock } from '#lib/shell/page-lock.svelte';
-import { menuState, openMenu } from '#lib/ui/menu-state.svelte';
+import { closeMenu, menuState, openMenu } from '#lib/ui/menu-state.svelte';
 import { clientFrame, editFrame, FakeSocket, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
@@ -1341,6 +1341,37 @@ describe('the open page', () => {
 		expect(v.status().classList.contains('wide')).toBe(true);
 	});
 
+	it('a look row picked stands the menu again with the focus on that row', async () => {
+		// Mutation caught: the menu shown again with the focus on its first row (a keyboard member loses the row they
+		// picked), or the row picked not written.
+		const host = mount(MenuHost, { target: document.body });
+		try {
+			const v = mountView({ roomTitle: 'Room title' });
+			const socket = v.last();
+			socket.serverOpen();
+			v.handshake(socket);
+			await expect.poll(() => v.title(), { timeout: 5000 }).not.toBeNull();
+			const anchor = document.createElement('button');
+			document.body.append(anchor);
+			openMenu(anchor, pageMenu.entries?.() ?? []);
+			const items = (): HTMLElement[] => [
+				...document.querySelectorAll<HTMLElement>('.menu[data-slot="menu-content"] [data-slot="menu-item"]')
+			];
+			const labelOf = (one: Element | null): string =>
+				(one?.querySelector('.lb')?.firstChild?.textContent ?? '').trim();
+			await expect.poll(() => labelOf(document.activeElement)).toBe(m.page_font_default());
+			await userEvent.click(items().find((one) => labelOf(one) === m.page_small_text()) as HTMLElement);
+			await expect.poll(() => v.container.querySelector('.page')?.hasAttribute('data-small')).toBe(true);
+			await expect.poll(() => items().length).toBeGreaterThan(0);
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			expect(labelOf(document.activeElement)).toBe(m.page_small_text());
+			anchor.remove();
+		} finally {
+			closeMenu();
+			void unmount(host);
+		}
+	});
+
 	it('a lock from a peer while someone types: the text kept, the editor drawn locked, the ⋯ down to Lock page', async () => {
 		// Mutation caught: the editor not made afresh on the lock (still taking keys), the typed words lost with the old
 		// editor, or the look rows still offered on a locked page.
@@ -1369,9 +1400,10 @@ describe('the open page', () => {
 		expect(rows.some((row) => row.label === m.page_small_text() || row.tile !== undefined)).toBe(false);
 	});
 
-	it("a lock arriving while the cover's picker stands and its upload runs: the editor made afresh writes nothing after it", async () => {
-		// Mutation caught: the cover's picker or its upload outliving the editor made afresh at the lock (the upload
-		// landing in a page just locked), or the locked page's cover still offering its tools.
+	it("a lock arriving while the cover's picker stands and its upload runs: the picker goes, the upload lands as a block's", async () => {
+		// Mutation caught: the cover's picker outliving the editor made afresh at the lock; the upload ended with the
+		// editor, writing nothing and saying nothing (a picture block's upload lands); the locked page's cover still
+		// offering its tools.
 		const v = mountView({ roomTitle: 'Room title' });
 		v.room.getMap('page').set('cover', 'preset:red');
 		const socket = v.last();
@@ -1399,11 +1431,9 @@ describe('the open page', () => {
 		await expect.poll(() => picker()).toBeNull();
 		expect(change()).toBeNull();
 		land({ src: `asset:${'f'.repeat(64)}`, size: 1, mediaType: 'image/png' });
-		await new Promise((done) => setTimeout(done, 20));
-		const cover = v.container.querySelector<HTMLElement>('[data-page-cover]');
-		expect(cover?.querySelector('img')).toBeNull();
-		expect(cover?.style.background).toBe('rgb(225, 98, 89)');
-		expect(cover?.querySelector('.cover-tools')).toBeNull();
+		const cover = (): HTMLElement | null => v.container.querySelector<HTMLElement>('[data-page-cover]');
+		await expect.poll(() => cover()?.querySelector('img')?.getAttribute('src') ?? '').toContain('f'.repeat(64));
+		expect(cover()?.querySelector('.cover-tools')).toBeNull();
 	});
 
 	it('the badge stands while the page is locked; its click unlocks and offers to lock again, until clicked', async () => {

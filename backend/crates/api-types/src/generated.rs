@@ -269,6 +269,9 @@ pub enum ErrorCode {
     /// Refused because the page is in the trash, where the operation cannot reach it: restore it first.
     #[message("page is in the trash")]
     page_trashed,
+    /// Refused because the id the caller drew for a new page is held by a page another member made, in the trash or not.
+    #[message("a page with this id exists")]
+    page_exists,
     /// Refused because the page is locked against accidents (D-039): unlock it in the page first.
     #[message("page is locked")]
     page_locked,
@@ -278,7 +281,7 @@ pub enum ErrorCode {
     /// Refused because a search holds more than two hundred characters or more than ten words.
     #[message("search too long")]
     query_too_long,
-    /// Refused because a search names more than ten tags to wear, or more than ten not to wear.
+    /// Refused because a search names more than ten tags to wear, or more than ten not to wear; or because a page made with its content would wear more than fifty.
     #[message("too many tags")]
     too_many_tags,
     /// Refused because a search asked for fewer than one page or more than fifty, a read named more than a hundred blocks, or a list of tasks asked for fewer than one or more than five thousand.
@@ -696,6 +699,30 @@ pub enum PageDateField {
 pub struct PageDeleteInput {
     /// The page's id.
     pub id: uuid::Uuid,
+}
+
+/// A page to make with its content.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PageFilledCreateInput {
+    /// The new page's id, drawn by the caller.
+    pub id: uuid::Uuid,
+    /// The parent to hang the page under; absent means the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<uuid::Uuid>,
+    /// The sibling to stand behind, a child of `parent_id`; absent means first among the siblings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+    /// The title, at most 500 characters; each run of control characters becomes one space. Empty leaves the page untitled.
+    pub title: String,
+    /// The icon, as the editor stores one; absent or empty, none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The tags the page wears, at most 50; absent, none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+    /// The blocks, in order; none leaves the page empty.
+    #[validate(nested)]
+    pub blocks: Vec<PageBlockInput>,
 }
 
 /// How to name one page.
@@ -1310,6 +1337,21 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `PagesService.createFilled` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceCreateFilledCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_exists")] PageExists,
+        #[code("title_too_long")] TitleTooLong,
+        #[code("icon_invalid")] IconInvalid,
+        #[code("too_many_tags")] TooManyTags,
+        #[code("blocks_too_large")] BlocksTooLarge,
+        #[code("block_invalid")] BlockInvalid,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `PagesService.delete` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -1618,6 +1660,13 @@ pub mod operations {
             id: "favoritesservice_set",
             method: "POST",
             path: "/v1/api/pages/page/favorite/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_createfilled",
+            method: "POST",
+            path: "/v1/api/pages/page/filled/create",
             kind: Kind::Mutation,
             auth: Auth::Session,
         },

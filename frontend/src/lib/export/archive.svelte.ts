@@ -12,7 +12,7 @@ import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
 import { typeExt, unnamedStem } from '#lib/editor/media/files';
 import { assetIdOf, mediaUrl } from '#lib/editor/media/src';
 import type { MentionPage } from '#lib/editor/page-ops';
-import { uploads } from '#lib/editor/media/uploads.svelte';
+import { coverKey, uploads } from '#lib/editor/media/uploads.svelte';
 import { loadTex } from '#lib/editor/tex';
 import { isMermaid, prepareDiagrams } from '#lib/editor/mermaid';
 import * as m from '#lib/paraglide/messages.js';
@@ -247,6 +247,9 @@ export function archiveLinks(
 	return anchoredLinks(links, me.id, anchors.get(me.id) ?? new Map());
 }
 
+/** What a run's progress counts: the pages and files read, then the diagrams drawn. */
+export type ExportStep = 'read' | 'draw';
+
 export type ExportOutcome =
 	| { kind: 'done'; name: string }
 	| { kind: 'printed' }
@@ -460,10 +463,10 @@ function unloaded(
  * 1 GiB in all, counted as the bytes arrive (a `Content-Length` before them) → `too-large` at once, the reads under
  * way stopped; any page or file not read → `failed` naming all of them, nothing downloaded:
  * a file this tab failed to upload is one not read, files asked for or not, and one it still uploads is named apart,
- * to be waited for: its block holds nothing yet; else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. A PDF fetches no file:
+ * to be waited for: its block holds nothing yet, as a cover still uploading; else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. A PDF fetches no file:
  * the pages go to `printHtml` as one `printDocument`, its pictures loaded there with the session, and an uploaded
  * picture that did not load is a file not read, named with its page. In HTML a block some link leads to carries its id
- * (`linkedBlocks`), and the link lands at it. `progress` hears each page and file read;
+ * (`linkedBlocks`), and the link lands at it. `progress` hears each page and file read, then each diagram drawn;
  * `signal` aborts every call and the print's wait for its pictures. Throws when the tree cannot be read, when the
  * archive is past what a zip holds, and when aborted. */
 export async function runExport(
@@ -473,7 +476,7 @@ export async function runExport(
 		subpages: boolean;
 		files: boolean;
 		signal: AbortSignal;
-		progress(done: number, total: number): void;
+		progress(done: number, total: number, step: ExportStep): void;
 	},
 	deps: Partial<RunDeps> = {}
 ): Promise<ExportOutcome> {
@@ -498,7 +501,7 @@ export async function runExport(
 
 	let done = 0;
 	let total = placed.length;
-	opts.progress(done, total);
+	opts.progress(done, total, 'read');
 	const read: (ReadPage | null)[] = placed.map(() => null);
 	await eachLimited(placed, async (one, index) => {
 		try {
@@ -507,7 +510,7 @@ export async function runExport(
 			if (!signal.aborted) console.warn('could not read a page to export', one.id, error);
 		}
 		done += 1;
-		opts.progress(done, total);
+		opts.progress(done, total, 'read');
 	});
 	signal.throwIfAborted();
 	const readPages = read.filter((one): one is ReadPage => one !== null);
@@ -523,11 +526,16 @@ export async function runExport(
 			const named = { name: upload.name === '' ? picture : upload.name, page: shownTitle(page.id) };
 			(upload.running ? uploading : failedFiles).push(named);
 		}
+		// A cover still uploading is waited for as a file is; one that failed left the page's cover as it was.
+		const cover = run.uploading(coverKey(page.id));
+		if (cover?.running === true) {
+			uploading.push({ name: cover.name === '' ? m.export_cover() : cover.name, page: shownTitle(page.id) });
+		}
 	}
 	if (opts.files && format !== 'pdf') {
 		const wanted = wantedFiles(readPages);
 		total += wanted.length;
-		opts.progress(done, total);
+		opts.progress(done, total, 'read');
 		const blobs: (Blob | null)[] = wanted.map(() => null);
 		// Aborted with the run, and by the limit, which stops the reads still under way.
 		const stop = new AbortController();
@@ -542,7 +550,7 @@ export async function runExport(
 				if (!either.aborted) console.warn('could not read a file to export', one.src.slice(0, 80), error);
 			}
 			done += 1;
-			opts.progress(done, total);
+			opts.progress(done, total, 'read');
 		});
 		signal.throwIfAborted();
 		if (budget.over) return { kind: 'too-large' };
@@ -576,8 +584,13 @@ export async function runExport(
 	// An equation is written as its MathML, so the library comes first; a load that fails writes the sources, and the
 	// export goes on (D-040).
 	if (format !== 'md' && readPages.some(holdsTex)) await loadTex().catch(() => undefined);
-	// A Mermaid diagram is written as its picture, so each is drawn first; one that does not draw writes its code (D-048).
-	if (format !== 'md') await prepareDiagrams(readPages.flatMap(diagramCodes));
+	// A Mermaid diagram is written as its picture, so each is drawn first, counted on the progress line and stopped by
+	// the signal between two; one that does not draw writes its code (D-048).
+	if (format !== 'md') {
+		const codes = [...new Set(readPages.flatMap(diagramCodes))];
+		if (codes.length > 0) opts.progress(0, codes.length, 'draw');
+		await prepareDiagrams(codes, { signal, drawn: (drawn) => opts.progress(drawn, codes.length, 'draw') });
+	}
 	if (format === 'pdf') {
 		// Read inside the app, where an uploaded picture loads with the session.
 		const links = workspaceLinks(origin, picture, true);

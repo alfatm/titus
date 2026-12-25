@@ -167,9 +167,9 @@ describe('the tags under the title', () => {
 		expect(ed.model.tags()).toEqual(['Plan']);
 	});
 
-	it('counts this page from the page itself: a tag taken off comes back with the others that wear it', async () => {
-		// Mutation caught: the list's count shown as it came (this page counted though it no longer wears the tag); a
-		// tag only this page wore offered as a workspace tag rather than made anew.
+	it('shows the counts as the list answered: a tag taken off comes back with the count the list gave', async () => {
+		// Mutation caught: this page taken out of a tag's count on a guess (the list does not say whether the index read
+		// it), so `Work` comes back as 2 and `Solo`, which only this page wore, is not offered at all.
 		const ed = setup((model) => {
 			model.addTag('Work');
 			model.addTag('Solo');
@@ -179,11 +179,37 @@ describe('the tags under the title', () => {
 		await expect.poll(options).toEqual(['>Planet 5', 'Plan 2']);
 		await userEvent.keyboard('{Backspace}');
 		await expect.poll(() => ed.model.tags()).toEqual(['Solo']);
-		await expect.poll(options).toEqual(['>Planet 5', 'Plan 2', 'Work 2']);
+		await expect.poll(options).toEqual(['>Planet 5', 'Work 3', 'Plan 2']);
 		await userEvent.keyboard('{Backspace}');
 		await expect.poll(() => ed.model.tags()).toEqual([]);
 		await userEvent.type(field(), 'solo');
-		await expect.poll(options).toEqual([`>${m.page_tag_make()} solo`]);
+		await expect.poll(options).toEqual(['>Solo 1']);
+	});
+
+	it('a tag picked before the list answered takes the workspace\'s name once it does, unless changed meanwhile', async () => {
+		// Mutation caught: the tag left in the case typed (`plan` beside the workspace's `Plan`); one a peer wrote anew
+		// in the meantime overwritten all the same; the renaming outside the undo, or merged into the pick's step.
+		let reply: (list: typeof LISTED) => void = () => undefined;
+		tagsCall.mockImplementation(() => new Promise((resolve) => (reply = resolve)));
+		const ed = setup();
+		await tick();
+		await userEvent.click(ed.container.querySelector<HTMLElement>('[data-add-tag]') as HTMLElement);
+		await expect.poll(() => tagsCall.mock.calls.length).toBe(1);
+		await userEvent.type(field(), 'plan');
+		await userEvent.keyboard('{Enter}');
+		await userEvent.type(field(), 'work');
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(() => ed.model.tags()).toEqual(['plan', 'work']);
+		const peer = new Y.Doc();
+		syncInto(ed.doc, peer);
+		peer.getMap('page').set('tag:work', 'wORK');
+		syncInto(peer, ed.doc);
+		peer.destroy();
+		await expect.poll(() => ed.model.tags()).toEqual(['plan', 'wORK']);
+		reply(LISTED.map((one) => ({ ...one })));
+		await expect.poll(() => ed.model.tags()).toEqual(['Plan', 'wORK']);
+		ed.undo.undo();
+		expect(ed.model.tags()).toEqual(['plan', 'wORK']);
 	});
 
 	it('× takes a tag off as one step, and a press on a pill opens the search on its token', async () => {

@@ -13,7 +13,7 @@ import * as Y from 'yjs';
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
 import PageEditor from './PageEditor.svelte';
-import { redrawDates } from './date-chip';
+import { minuteTick, redrawDates } from './date-chip';
 import { caretState, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
@@ -120,6 +120,27 @@ describe('a date drawn', () => {
 		redrawDates();
 		expect(drawn(chips(h.txt(h.a))[0])?.textContent).toBe('Today');
 		expect(h.model.block(h.a)?.html).toBe(date('2026-12-26'));
+	});
+
+	it('is not drawn again by the minute in a hidden tab, and once when it shows again', async () => {
+		// Mutation caught: a background tab redrawing every date each minute; the dates left stale after the tab shows
+		// again; every later showing of the tab redrawing them although no minute passed while hidden.
+		const h = await page(date('2026-12-26'));
+		const words = (): string | null | undefined => drawn(chips(h.txt(h.a))[0])?.textContent;
+		expect(words()).toBe('Tomorrow');
+		vi.setSystemTime(new Date(2026, 11, 26, 0, 1));
+		Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+		try {
+			minuteTick();
+			expect(words()).toBe('Tomorrow');
+		} finally {
+			Reflect.deleteProperty(document, 'visibilityState');
+		}
+		document.dispatchEvent(new Event('visibilitychange'));
+		expect(words()).toBe('Today');
+		vi.setSystemTime(new Date(2026, 11, 27, 0, 1));
+		document.dispatchEvent(new Event('visibilitychange'));
+		expect(words()).toBe('Today');
 	});
 });
 

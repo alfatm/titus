@@ -424,6 +424,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once.
     async fn create_copy(&self, ctx: &Self::Ctx, input: PageCopyCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateCopyCodes>>;
 
+    /// A new page with its title, icon, tags and blocks, made in one step under `parent_id` after the sibling `after_id`, as `create` places it; its history starts with one edit by the caller, and the tree holds its title and icon at once. `id` is drawn by the caller, so that pages made together can link to each other before they stand, and so that a request sent again after a lost answer makes nothing: a page that already stands under that id, made by the caller, is answered as it is. An id another member's page holds is refused as `page_exists`, one of the caller's pages in the trash as `page_trashed`. The blocks are checked as `createBlocks` checks them, and a block naming `from` is refused: nothing moves into a new page. Tags are cleaned as the page's header cleans them (D-047): a name that cleans to nothing is no tag, and of two giving one tag the first stands; more than 50 tags are refused as `too_many_tags`. A name of a member or a date's reminder in the blocks tells nobody, as in a copy. All or nothing: a refusal leaves no page. With no block the page stands as `create` makes one, titled.
+    async fn create_filled(&self, ctx: &Self::Ctx, input: PageFilledCreateInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceCreateFilledCodes>>;
+
     /// Send the page to the trash. Its whole subtree hides with it and returns the moment it is restored; nothing here deletes.
     async fn delete(&self, ctx: &Self::Ctx, input: PageDeleteInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceDeleteCodes>>;
 
@@ -462,6 +465,7 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/page/create", ::axum::routing::post(pages_service_create::<S>))
         .route("/v1/api/pages/page/blocks/create", ::axum::routing::post(pages_service_create_blocks::<S>))
         .route("/v1/api/pages/page/copy/create", ::axum::routing::post(pages_service_create_copy::<S>))
+        .route("/v1/api/pages/page/filled/create", ::axum::routing::post(pages_service_create_filled::<S>))
         .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
         .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
         .route("/v1/api/pages/blocks", ::axum::routing::post(pages_service_resolve_blocks::<S>))
@@ -496,6 +500,12 @@ async fn pages_service_create_blocks<S: PagesServiceService>(::axum::extract::St
 async fn pages_service_create_copy<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.create_copy(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_create_filled<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.create_filled(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

@@ -88,3 +88,24 @@ export class ReminderNews {
 		);
 	}
 }
+
+/** The `localStorage` key of the reminders' entries a tab of this browser has said, the newest last. */
+const SAID_KEY = 'titus:inbox-said';
+/** How many said entries the key keeps: far more than one answer of the Inbox holds. */
+const SAID_KEPT = 200;
+
+/** Which of `entries` no tab of this browser has said yet; those are marked said by this one, so of several open tabs
+ * the first to say an entry is the only one. Without the storage (blocked, full) every one is said: a toast said
+ * twice is better than one lost. */
+export function claimSaying(entries: readonly InboxEntry[]): InboxEntry[] {
+	try {
+		const stored: unknown = JSON.parse(localStorage.getItem(SAID_KEY) ?? '[]');
+		const said = Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
+		const fresh = entries.filter((entry) => !said.includes(entry.id));
+		const kept = [...said, ...fresh.map((entry) => entry.id)].slice(-SAID_KEPT);
+		localStorage.setItem(SAID_KEY, JSON.stringify(kept));
+		return fresh;
+	} catch {
+		return [...entries];
+	}
+}

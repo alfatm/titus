@@ -45,10 +45,24 @@ function compareTable(model: PageModel, id: string, after: TableView, before: Ta
 }
 
 /** Compare `update` (a version, as `version/get` sends it) with `baseUpdate`, the version before it — null for
- * the page's first version, where everything is added. Throws as `versionModel`. */
+ * the page's first version, where everything is added. Throws as `versionModel`; the base's document is freed in any
+ * case, the version's too on a throw. */
 export function compareModel(update: string, baseUpdate: string | null): Compared {
 	const model = versionModel(update);
-	const base = baseUpdate === null ? null : versionModel(baseUpdate);
+	let base: PageModel | null = null;
+	try {
+		base = baseUpdate === null ? null : versionModel(baseUpdate);
+		return compared(model, base);
+	} catch (error) {
+		model.doc.destroy();
+		throw error;
+	} finally {
+		base?.doc.destroy();
+	}
+}
+
+/** `model`, a version, marked against `base`, the version before it (null: everything added). */
+function compared(model: PageModel, base: PageModel | null): Compared {
 	const baseBlocks = base?.blocks() ?? [];
 	const byId = new Map(baseBlocks.map((block) => [block.id, block] as const));
 	const rows = diffBlocks(model.blocks(), baseBlocks);
@@ -92,6 +106,5 @@ export function compareModel(update: string, baseUpdate: string | null): Compare
 	const icon = base?.icon() ?? null;
 	const differs = model.title() !== title || model.icon() !== icon;
 	const titleDiff: TitleDiff = { mark: !differs ? null : base === null ? 'add' : 'chg', title, icon };
-	base?.doc.destroy();
 	return { model, marks, counts, title: titleDiff, before, tables };
 }

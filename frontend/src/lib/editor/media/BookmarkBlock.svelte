@@ -10,6 +10,7 @@
 -->
 <script lang="ts">
 	import { Bookmark, Captions, Globe, Pencil } from '@lucide/svelte';
+	import { untrack } from 'svelte';
 	import type { Snippet } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
@@ -17,6 +18,7 @@
 	import type { PageModel } from '../model/page';
 	import type { BlockView } from '../model/schema';
 	import type { PageUndo } from '../model/undo';
+	import { bookmarkShown } from './bookmark';
 	import { bookmarkEditing, editBookmark } from './bookmark-edit.svelte';
 	import BookmarkEdit from './BookmarkEdit.svelte';
 	import { hostOf } from './embed-url';
@@ -42,6 +44,11 @@
 		/** Ask for a caption; absent where the block cannot change, and once one is shown. */
 		onCaption?: () => void;
 	} = $props();
+
+	// A bookmark back from a removal (an undo) whose preview came while it was gone asks for it again.
+	$effect(() => {
+		if (!readonly) untrack(() => bookmarkShown(model, id));
+	});
 
 	/** The page the card opens: a web address as stored, else undefined (a peer's `javascript:` never reaches `href`). */
 	const url = $derived(webSrc(view.src));
