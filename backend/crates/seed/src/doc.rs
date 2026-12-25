@@ -98,8 +98,8 @@ const COPY: [(&str, Shape); 22] = [
 const SHARE_MIN: f64 = 0.1;
 const SHARE_MAX: f64 = 10.0;
 
-/// The most rows and columns a page holds, to name them by: a row is `r` and its place in the page, a column `c` and
-/// its number in its row, both within the editor's 16 characters for either.
+/// What a row's and a column's name in `col` begin with: a row is `r` and its place in the page, a column `c` and
+/// its number in its row, both within the editor's 16 characters.
 const ROW_PREFIX: &str = "r";
 const COLUMN_PREFIX: &str = "c";
 

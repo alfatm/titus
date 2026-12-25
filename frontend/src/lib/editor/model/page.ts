@@ -693,7 +693,7 @@ export class PageModel {
 			const m = this.live(id);
 			if (m === undefined) return;
 			const before = indentOf(m);
-			const place = before > 0 ? placesOf(this.sorted()).get(id) : undefined;
+			const place = before > 0 && 'indent' in fields ? placesOf(this.sorted()).get(id) : undefined;
 			for (const [key, value] of Object.entries(fields)) {
 				if (key === 'col' || key === 'colw') {
 					const valid = key === 'col' ? validCol(value) : validShare(value);
