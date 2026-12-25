@@ -14,6 +14,7 @@ collab = { workspace = true }
 erris = { workspace = true }
 generated-api = { workspace = true }
 journal = { workspace = true }
+linkpreview = { workspace = true }
 model = { workspace = true }
 oidc = { workspace = true }
 pages = { workspace = true }

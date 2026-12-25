@@ -121,13 +121,44 @@ describe('pasted Markdown as blocks', () => {
 		expect(shape(markdownToBlocks('![pic](javascript:x)'))).toEqual([['p', 'pic', 0]]);
 	});
 
-	it('drops blank lines and lands math lines as paragraphs as written', () => {
-		// Catches: a blank line becoming an empty block; a math block invented; a table line eaten.
+	it('drops blank lines', () => {
+		// Catches: a blank line becoming an empty block.
 		expect(shape(markdownToBlocks('a\n\n\nb'))).toEqual([
 			['p', 'a', 0],
 			['p', 'b', 0]
 		]);
-		expect(shape(markdownToBlocks('$$e=mc^2$$'))).toEqual([['p', '$$e=mc^2$$', 0]]);
+	});
+
+	it('reads `$…$` and `$$…$$` within a line as equations by pandoc\'s rule, and a price as text', () => {
+		// Catches: `$5 to $10` taken for a formula (a blank just inside, a digit after the closer); an escaped `\$` or a
+		// code span read for one; `$$…$$` left as text; the TeX's own characters read for marks (`*` turning italic).
+		const html = (md: string): string => markdownToBlocks(md)[0]?.html ?? '';
+		expect(html('a $x^2*y*$ b')).toBe('a <span data-tex="">x^2*y*</span> b');
+		expect(html('from $5 to $10')).toBe('from $5 to $10');
+		expect(html('$ x$ and $x $ and $x$5')).toBe('$ x$ and $x $ and $x$5');
+		expect(html('\\$x$ and `$y$`')).toBe('$x$ and <code>$y$</code>');
+		expect(html('$$e=mc^2$$')).toBe('<span data-tex="">e=mc^2</span>');
+		expect(html('$a\\$b$')).toBe('<span data-tex="">a\\$b</span>');
+	});
+
+	it('a displayed formula over lines is one paragraph holding one equation, its line breaks kept', () => {
+		// Catches: the `$$` lines left as text paragraphs; the inner line break dropped; an unclosed `$$` eating the page.
+		expect(markdownToBlocks('$$\na\nb\n$$\nafter')).toEqual([
+			{ type: 'p', indent: 0, html: '<span data-tex="">a<br>b</span>' },
+			{ type: 'p', indent: 0, html: 'after' }
+		]);
+		expect(shape(markdownToBlocks('$$\nx'))).toEqual([
+			['p', '$$', 0],
+			['p', 'x', 0]
+		]);
+	});
+
+	it('an equation and a text `$` come back from the exporter as they went', () => {
+		// Catches: a text `$` beside an equation read back into it; the equation's TeX changed by the trip (a `\` or `*`
+		// lost to the escapes); a price turned into a formula.
+		const html = 'from $5 to $10, <span data-tex="">\\frac{a}{b}*c</span> and $x';
+		const view: BlockView = { id: 'a', type: 'p', pos: 'a', indent: 0, html };
+		expect(markdownToBlocks(blocksToMarkdown([view], 'Untitled', () => null))[0]?.html).toBe(html);
 	});
 
 	it('reads a pipe table as one table block: the header row, inline marks, an escaped pipe and a break', () => {

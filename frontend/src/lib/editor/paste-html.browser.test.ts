@@ -344,17 +344,20 @@ const WIKIPEDIA =
 	'</annotation></semantics></math></div><img src="https://wikimedia.org/api/rest_v1/media/math/render/svg/abc" ' +
 	'class="mwe-math-fallback-image-display" aria-hidden="true" alt="{\\displaystyle x^{2}}"></div>';
 
+/** An equation as Titus stores it. */
+const eq = (tex: string): string => `<span data-tex="">${tex}</span>`;
+
 describe('a formula or a drawn picture in another app’s HTML', () => {
-	it('a KaTeX formula pastes as its TeX once, with none of the drawn copy’s characters', () => {
+	it('a KaTeX formula pastes as an equation of its TeX once, with none of the drawn copy’s characters', () => {
 		// Mutation caught: the drawn copy left in (`x^2x2` or `x^2x2​`); the `<math>` dropped whole (`Area  here`);
 		// the annotation not preferred over the MathML's own characters (`x2`).
-		expect(flat(htmlToBlocks(KATEX))).toEqual([['p', 'Area x^2 here', 0]]);
+		expect(flat(htmlToBlocks(KATEX))).toEqual([['p', `Area ${eq('x^2')} here`, 0]]);
 	});
 
 	it('a MathJax 3 formula with no TeX pastes as its own characters, its invisible times dropped', () => {
 		// Mutation caught: the layout characters kept (`x^2⁢y`); the assistive MathML dropped with the `<math>`
 		// skipped (`Area  here`); the power read as its bare characters (`x2y`).
-		expect(flat(htmlToBlocks(MATHJAX3))).toEqual([['p', 'Area x^2y here', 0]]);
+		expect(flat(htmlToBlocks(MATHJAX3))).toEqual([['p', `Area ${eq('x^2y')} here`, 0]]);
 	});
 
 	it('a formula with no TeX and no alttext writes a power, an index and a fraction as `^`, `_` and `/`', () => {
@@ -364,20 +367,20 @@ describe('a formula or a drawn picture in another app’s HTML', () => {
 		// characters of an element it does not write out (`<msqrt>`).
 		const math = (inner: string): string => `<p><math xmlns="http://www.w3.org/1998/Math/MathML">${inner}</math></p>`;
 		const paste = (inner: string): unknown => flat(htmlToBlocks(math(inner)));
-		expect(paste('<msub><mi>a</mi><mn>1</mn></msub>')).toEqual([['p', 'a_1', 0]]);
-		expect(paste('<mfrac><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mi>c</mi></mfrac>')).toEqual([['p', '(a+b)/c', 0]]);
-		expect(paste('<msup><mi>e</mi><msup><mi>x</mi><mn>2</mn></msup></msup>')).toEqual([['p', 'e^(x^2)', 0]]);
-		expect(paste('<msup><mrow><mi>x</mi><mo>⁢</mo></mrow><mn>12</mn></msup>')).toEqual([['p', 'x^12', 0]]);
-		expect(paste('<msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt>')).toEqual([['p', 'x+1', 0]]);
+		expect(paste('<msub><mi>a</mi><mn>1</mn></msub>')).toEqual([['p', eq('a_1'), 0]]);
+		expect(paste('<mfrac><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mi>c</mi></mfrac>')).toEqual([['p', eq('(a+b)/c'), 0]]);
+		expect(paste('<msup><mi>e</mi><msup><mi>x</mi><mn>2</mn></msup></msup>')).toEqual([['p', eq('e^(x^2)'), 0]]);
+		expect(paste('<msup><mrow><mi>x</mi><mo>⁢</mo></mrow><mn>12</mn></msup>')).toEqual([['p', eq('x^12'), 0]]);
+		expect(paste('<msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt>')).toEqual([['p', eq('x+1'), 0]]);
 	});
 
-	it('a Wikipedia display formula is one paragraph of its TeX, its rendered picture no image block', () => {
+	it('a Wikipedia display formula is one paragraph holding its equation, its rendered picture no image block', () => {
 		// Mutation caught: the `aria-hidden` fallback picture kept (an image block after the text); the formula
 		// dropped (only the image block standing).
-		expect(flat(htmlToBlocks(WIKIPEDIA))).toEqual([['p', 'x^{2}', 0]]);
+		expect(flat(htmlToBlocks(WIKIPEDIA))).toEqual([['p', eq('x^{2}'), 0]]);
 		// `alttext` stands when there is no TeX annotation
 		const alt = '<p><math alttext="a+b"><mi>a</mi><mo>+</mo><mi>b</mi><mo>=</mo></math></p>';
-		expect(flat(htmlToBlocks(alt))).toEqual([['p', 'a+b', 0]]);
+		expect(flat(htmlToBlocks(alt))).toEqual([['p', eq('a+b'), 0]]);
 	});
 
 	it('Wikipedia\'s `{\\displaystyle …}` goes only where it wraps the whole formula', () => {
@@ -385,17 +388,36 @@ describe('a formula or a drawn picture in another app’s HTML', () => {
 		// end (`x}+{y`); an escaped brace counted (`\}` ending the wrapper early); the alttext's wrapper kept.
 		const tex = (source: string): string =>
 			`<p><math><semantics><mi>x</mi><annotation encoding="application/x-tex">${source}</annotation></semantics></math></p>`;
-		expect(flat(htmlToBlocks(tex('{\\displaystyle \\frac{a}{b}}')))).toEqual([['p', '\\frac{a}{b}', 0]]);
-		expect(flat(htmlToBlocks(tex('{\\displaystyle x}+{y}')))).toEqual([['p', '{\\displaystyle x}+{y}', 0]]);
-		expect(flat(htmlToBlocks(tex('{\\displaystyle \\{a\\}}')))).toEqual([['p', '\\{a\\}', 0]]);
+		expect(flat(htmlToBlocks(tex('{\\displaystyle \\frac{a}{b}}')))).toEqual([['p', eq('\\frac{a}{b}'), 0]]);
+		expect(flat(htmlToBlocks(tex('{\\displaystyle x}+{y}')))).toEqual([['p', eq('{\\displaystyle x}+{y}'), 0]]);
+		expect(flat(htmlToBlocks(tex('{\\displaystyle \\{a\\}}')))).toEqual([['p', eq('\\{a\\}'), 0]]);
 		const alt = '<p><math alttext="{\\displaystyle y_{1}}"><mi>y</mi></math></p>';
-		expect(flat(htmlToBlocks(alt))).toEqual([['p', 'y_{1}', 0]]);
+		expect(flat(htmlToBlocks(alt))).toEqual([['p', eq('y_{1}'), 0]]);
 	});
 
 	it('a formula inside a sentence takes no neighbour of the paragraph with it', () => {
 		// Mutation caught: the hidden siblings of any parent dropped, not only of a wrapper that holds the formula alone.
 		const html = '<div><p>Area <math alttext="x^2"><mi>x</mi></math> here</p><p aria-hidden="true">drawn note</p></div>';
-		expect(flat(htmlToBlocks(html))).toEqual([['p', 'Area x^2 here', 0], ['p', 'drawn note', 0]]);
+		expect(flat(htmlToBlocks(html))).toEqual([['p', `Area ${eq('x^2')} here`, 0], ['p', 'drawn note', 0]]);
+	});
+
+	it('a displayed formula inside a sentence stands as its own paragraph between the two halves', () => {
+		// Mutation caught: `display="block"` ignored (the equation left inline in the sentence); the halves around it
+		// dropped or joined into one paragraph.
+		const html = '<p>Before <math display="block" alttext="a=b"><mi>a</mi></math> after</p>';
+		expect(flat(htmlToBlocks(html))).toEqual([['p', 'Before', 0], ['p', eq('a=b'), 0], ['p', 'after', 0]]);
+	});
+
+	it('a formula with no source at all leaves nothing, no empty equation', () => {
+		// Mutation caught: an empty `<span data-tex="">` written for a `<math>` with nothing in it.
+		expect(flat(htmlToBlocks('<p>a <math></math>b</p>'))).toEqual([['p', 'a b', 0]]);
+	});
+
+	it('Titus\'s own equation comes back as it went, and offidia\'s `data-tex="…"` as an equation of that TeX', () => {
+		// Mutation caught: the stored span flattened to text on the way in; offidia's attribute TeX ignored for the
+		// drawing inside the span (`drawn`).
+		expect(flat(htmlToBlocks(`<p>a ${eq('x<br>y')} b</p>`))).toEqual([['p', `a ${eq('x<br>y')} b`, 0]]);
+		expect(flat(htmlToBlocks('<p><span data-tex="\\pi">drawn</span></p>'))).toEqual([['p', eq('\\pi'), 0]]);
 	});
 
 	it('a picture gives its title or label, but not inside a link that has text of its own', () => {

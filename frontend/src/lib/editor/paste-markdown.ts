@@ -2,14 +2,17 @@
 // (edit-paste.js:5-139) cut to the block types Titus has, one block per line.
 // Rich HTML from other apps is a later lane (CP3); this reads plain text only — and reads back what
 // `model/markdown.ts` writes, so an exported page pastes home with the same types and the same text.
-// Math (`$$`) lands as paragraphs as written; a GFM pipe table is a table block (D-031), one past the limits
-// lands as its lines.
+// A formula is an equation (D-040): `$…$` by pandoc's rule and `$$…$$` within a line, inside the text; a `$$` line
+// down to the line closing it, a paragraph holding one, until block equations come. A GFM pipe table is a table block
+// (D-031), one past the limits lands as its lines.
 
 import { htmlToText, safeHref, textToHtml } from './model/sanitize';
 import { TEXT_TYPES } from './model/schema';
 import type { NewBlock, TableData } from './model/schema';
 import { tableFits } from './model/table';
 import { CODE_LANGS } from './code-lang';
+import { texSpanHtml } from './math-chip';
+import { MATH_RUN } from './model/markdown';
 
 /** What a line's start turns into: the block and the rest of the line, inline-marked. */
 interface LineBlock {
@@ -43,8 +46,9 @@ export function plainLen(html: string | undefined): number {
 }
 
 /**
- * One line's text as inline HTML, offidia's `mdInline` (edit-paste.js:5-33) without math and without
- * the bare-`<url>` autolink: code spans and backslash escapes go aside first so their marks are never
+ * One line's text as inline HTML, offidia's `mdInline` (edit-paste.js:5-33) without the bare-`<url>` autolink: code
+ * spans, then formulas (`$$TeX$$`, and `$TeX$` with no blank just inside, no digit right after and no backslash before
+ * it, pandoc's rule: "from $5 to $10" stays text), then backslash escapes go aside first so their marks are never
  * read as emphasis, the rest is escaped, then the link and the emphasis turns run. A link's address
  * only stands what `safeHref` allows; refused, the markup stays as written. The result is not
  * sanitised — the model sanitises every block's `html` on store.
@@ -65,6 +69,11 @@ function mdInline(s: string): string {
 					? stash('`')
 					: stash('<code>' + esc((a !== undefined ? a : b ?? '').trim()) + '</code>')
 	);
+	// A formula is an equation of its TeX, read before the escapes, which TeX is full of; `\\` and `\$` stay for them.
+	out = out.replace(MATH_RUN, (m0, display: string | undefined, inline: string | undefined) => {
+		const tex = display ?? inline ?? '';
+		return tex.trim() === '' ? m0 : stash(texSpanHtml(tex));
+	});
 	// `\x` is a literal `x`, out of the emphasis rules' way (offidia :14).
 	out = out.replace(/\\([\\`*_{}[\]()#+\-.!~|<>$])/g, (_m0, c: string) => stash(esc(c)));
 	out = esc(out);
@@ -89,10 +98,28 @@ function mdInline(s: string): string {
 	return out.replace(/\u0001(\d+)\u0001/g, (m0, n: string) => keep[Number(n)] ?? m0);
 }
 
+/** A displayed formula (offidia's block-table.js:409-416): a line that opens with `$$` and holds no other `$$` takes
+ * every line down to the one ending in `$$`; a paragraph holding one equation of what stands between, its lines kept.
+ * Null when no line closes it, or the TeX is blank. */
+function displayMath(lines: string[], i: number): Matched | null {
+	const line = (lines[i] ?? '').trim();
+	if (!line.startsWith('$$') || line.includes('$$', 2)) return null;
+	const body = [line.slice(2)];
+	let j = i + 1;
+	while (j < lines.length && !(lines[j] ?? '').trim().endsWith('$$')) body.push(lines[j++] ?? '');
+	if (j >= lines.length) return null;
+	body.push((lines[j] ?? '').trim().slice(0, -2));
+	const tex = body.join('\n').trim();
+	if (tex === '') return null;
+	return { line: j, block: { type: 'p', indent: 0, html: texSpanHtml(tex) } };
+}
+
 /** The block a line's start names (offidia's `mdToBlocks` chain, edit-paste.js:104-123), by line
  * index; the fence consumes its whole run. A code language only stands as a `lang` of `CODE_LANGS`. */
 function blockAt(lines: string[], i: number): Matched | null {
 	const line = (lines[i] ?? '').trim();
+	const math = displayMath(lines, i);
+	if (math !== null) return math;
 	const m = line.match(/^(`{3,}|~{3,})[ \t]*([^`\s]*)/);
 	if (m !== null) {
 		// the fence takes every line to its own closer; the opener's indentation strips off them all

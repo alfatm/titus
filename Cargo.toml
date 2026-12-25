@@ -42,6 +42,7 @@ blake3 = { version = "1.8", default-features = false, features = ["std", "pure"]
 clap = { version = "4", features = ["derive"] }
 collab = { path = "backend/crates/collab" }
 db = { path = "backend/crates/db" }
+encoding_rs = "0.8"
 # `serde_json`: envstruct 2.0.0 does not compile without it.
 envstruct = { version = "2.0.0", default-features = false, features = ["serde_json"] }
 erris = { version = "4.2.0", default-features = false, features = ["span", "tracked"] }
@@ -50,7 +51,9 @@ form_urlencoded = "1"
 futures-util = "0.3"
 generated-api = { path = "backend/crates/generated-api" }
 getrandom = { version = "0.4", features = ["std"] }
+html5ever = "0.40"
 journal = { path = "backend/crates/journal" }
+linkpreview = { path = "backend/crates/linkpreview" }
 model = { path = "backend/crates/model" }
 oidc = { path = "backend/crates/oidc" }
 pages = { path = "backend/crates/pages" }
@@ -75,6 +78,7 @@ tower = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 treat = { version = "0.28.1", features = ["axum", "rpc-server", "rpc-stream"] }
+url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 validator = { version = "0.21", features = ["derive"] }
 yrs = { version = "0.28", default-features = false }

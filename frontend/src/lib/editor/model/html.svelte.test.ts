@@ -9,6 +9,7 @@ import { blocksToHtml, EXPORT_STYLE, linkedBlocks, pageToHtml, tableHtml } from 
 import type { BlockView, TableView } from './schema';
 import { COLOR_NAMES } from './schema';
 import type { MentionPage } from '../page-ops';
+import { loadTex } from '../tex';
 
 describe('the page as HTML, exported with the workspace’s links', () => {
 	const ORIGIN = 'https://titus.example';
@@ -385,6 +386,24 @@ describe('comment marks in the export', () => {
 		expect(out).toBe('<p>Ask <b>@Ann</b>!</p><table><tbody><tr><td>to @Ann</td></tr></tbody></table>');
 		expect(out).not.toContain('data-person');
 		expect(out).not.toContain(P);
+	});
+
+	it('an equation exports as its MathML, its source where the TeX does not parse, and stays stored in the clipboard', async () => {
+		// Catches: the stored span written into the file (a bare TeX in another app); the MathML without its annotation;
+		// a TeX that does not parse dropped or written as Temml's red markup; the clipboard's HTML (no links) turned to
+		// MathML, which a paste back into Titus would not read as an equation.
+		await loadTex();
+		const eq = (tex: string): string => `<span data-tex="">${tex}</span>`;
+		const blocks: BlockView[] = [
+			{ id: 'p', type: 'p', pos: 'a', indent: 0, html: `a ${eq('x^2')} b` },
+			{ id: 'q', type: 'p', pos: 'b', indent: 0, html: eq('\\frac{&lt;') }
+		];
+		const out = blocksToHtml(blocks, 'Untitled', () => null, workspaceLinks('https://titus.example', 'Picture'));
+		expect(out).toContain('<annotation encoding="application/x-tex">x^2</annotation>');
+		expect(out).toMatch(/^<p>a <math[^>]*>.*<\/math> b<\/p>/);
+		expect(out).toContain('<p><span class="tex-source">\\frac{&lt;</span></p>');
+		expect(out).not.toContain('data-tex');
+		expect(blocksToHtml(blocks.slice(0, 1), 'Untitled', () => null)).toBe(`<p>a ${eq('x^2')} b</p>`);
 	});
 });
 

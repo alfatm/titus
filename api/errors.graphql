@@ -75,4 +75,10 @@ enum ErrorCode {
 
     "Refused because the text a comment was to hang on no longer reads as the editor sent it, or takes no comment (code, a caption)."
     comment_text_changed @message(text: "the text has changed")
+
+    "Refused because the server may not ask the address: not `http` or `https`, a port other than 80 or 443, a user or a password in it, or a number that is not a public address, a redirect to one included; or the install turned link previews off."
+    link_refused @message(text: "this address cannot be read")
+
+    "Refused because the page gave no answer in time, answered with an error, redirected more than five times, is not a page, or shows nothing to preview; and because its name leads to an address that is not public, which reads as a name that does not exist."
+    link_unreadable @message(text: "the page could not be read")
 }

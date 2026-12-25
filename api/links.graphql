@@ -1,0 +1,35 @@
+"""
+Links out of the workspace (D-042): the server reads a web page a member names, for a bookmark's card. It asks only
+public addresses, within fixed bounds, and keeps the page's pictures as assets (D-025).
+"""
+type LinksService @service @version(n: 1) @auth(require: session) {
+    "Read the page at `url` and answer what it shows of itself: its title and description (`og:`, then `twitter:`, then the page's own), its picture and its icon, kept as assets. A YouTube or Vimeo video is read through the service's own oEmbed address. A mutation, because it keeps pictures. Refused `link_refused` when the address may not be asked or the install turned previews off (`TITUS_LINK_PREVIEWS`), `link_unreadable` when the page gives no answer in time, is no page, or shows nothing."
+    preview(input: LinkPreviewInput!): LinkPreview!
+        @mutation
+        @rpc(path: "/api/links/preview")
+        @throws(codes: ["link_refused", "link_unreadable"])
+}
+
+"Which page to read."
+input LinkPreviewInput {
+    "The page's address: `http` or `https`, port 80 or 443, no user or password."
+    url: String!
+}
+
+"What a page shows of itself; each part absent when the page does not say it, or it could not be read."
+type LinkPreview {
+    "The address, as given."
+    url: String!
+
+    "The title, one line, at most 300 characters."
+    title: String
+
+    "The description, one line, at most 600 characters."
+    description: String
+
+    "The page's picture, as `asset:<id>`."
+    thumb: String
+
+    "The page's icon, as `asset:<id>`."
+    icon: String
+}

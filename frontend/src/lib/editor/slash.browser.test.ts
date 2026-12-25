@@ -284,6 +284,34 @@ describe('the slash menu', () => {
 		await pinned(ed, user, was, [['h1', '', 0]], [a, 0]);
 	});
 
+	it('*Inline equation* cuts the `/query` and opens an empty equation editor at the caret; nothing is written until something is typed', async () => {
+		// Mutation caught: the query left in; an empty equation written on the pick (Escape leaving `<span data-tex>`);
+		// the equation not landing at the caret where the `/` was.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 1);
+		await user.keyboard('/latex');
+		await opened();
+		await user.keyboard('{Enter}');
+		const field = (): HTMLTextAreaElement | null => document.querySelector('[data-texpop] textarea');
+		await expect.poll(() => field()?.value).toBe('');
+		expect(ed.model.block(a)?.html).toBe('ab');
+		await user.keyboard('{Escape}');
+		await expect.poll(() => field()).toBeNull();
+		expect(ed.model.block(a)?.html).toBe('ab');
+		await focusAt(user, ed.txt(a), 1);
+		await user.keyboard('/latex');
+		await opened();
+		await user.keyboard('{Enter}');
+		await expect.poll(() => field()?.value).toBe('');
+		await user.keyboard('q{Enter}');
+		await expect.poll(() => ed.model.block(a)?.html).toBe('a<span data-tex="">q</span>b');
+	});
+
 	it('mid-word, only the `/query` is cut and a fresh block of the type lands after it', async () => {
 		// Mutation caught: a non-empty block converted instead of a new block inserted; the cut reaching
 		// past the caret.

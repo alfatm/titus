@@ -53,6 +53,13 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let journal = Arc::new(journal::PgJournal::new(pool.clone(), store, journal::SealLimits::default()));
     let assets_store = Arc::new(s3store::S3Store::with_timeout(&config.s3, svc::asset_store::STORE_TIMEOUT)?);
     let rooms = Arc::new(collab::Rooms::new(Arc::clone(&journal), collab::Limits::default()));
+    // Off, no reader is built and nothing is ever asked; on, only public addresses on the web's ports (D-042).
+    let links = if config.link_previews {
+        let reader = linkpreview::Reader::new(linkpreview::Rule::PUBLIC).wrap_report("building the link reader")?;
+        Some(Arc::new(reader))
+    } else {
+        None
+    };
     // The indexer keeps its own handle on the pool before the state takes it: it is a background task,
     // not part of any request's state.
     let index_pool = pool.clone();
@@ -69,6 +76,7 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
         public_url: config.public_url,
         rooms,
         assets: svc::Assets { store: assets_store, max_bytes: config.upload_max_bytes },
+        links,
         sockets: svc::SocketTimings::default(),
         stopping: stopping_rx,
         sockets_live: Default::default(),

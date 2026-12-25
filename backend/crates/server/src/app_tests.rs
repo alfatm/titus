@@ -63,6 +63,7 @@ fn closed_port_state() -> erris::Result<svc::State> {
     Ok(svc::State {
         rooms: closed_rooms(&pool)?,
         assets: closed_assets()?,
+        links: None,
         pool,
         provider,
         cookies: svc::Cookies::for_public_url("http://127.0.0.1:5173"),

@@ -16,6 +16,7 @@ import { applyInlineColor } from './inline-color';
 import { kindOf } from './kinds';
 import type { SlashKind } from './kinds';
 import { applyLink, linkAt, removeLink } from './link';
+import { texCommand } from './math-chip';
 import type { PageModel } from './model/page';
 import type { PageUndo, Restore } from './model/undo';
 import { CAPTIONED, TEXT_TYPES } from './model/schema';
@@ -215,6 +216,16 @@ export function runInlineToggle(host: BarHost, tag: 's' | 'code' | 'mark'): void
 	const ctx = barCtx(host);
 	if (ctx === null) return;
 	toggleInline(ctx, tag);
+	bar.update(host);
+}
+
+/** √x (offidia's `inlineMathCommand` button, D-040): Ctrl+Shift+E's path over the bar's editable — the selected words
+ * become an equation and its editor opens, or the equation selected opens — then the bar goes, as the editor stands
+ * where it stood. */
+export function runTex(host: BarHost): void {
+	const ctx = barCtx(host);
+	if (ctx === null) return;
+	texCommand(ctx);
 	bar.update(host);
 }
 

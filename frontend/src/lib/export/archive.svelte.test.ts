@@ -479,6 +479,22 @@ describe('the run', () => {
 		expect(await blob.text()).toContain(`![dot](${PNG})`);
 	});
 
+	it('an HTML export waits for the formulas to load and writes their MathML', async () => {
+		// Catches: the export not awaiting the library (an equation written as its bare source in a fresh tab, where
+		// nothing has loaded it yet); a cell's equation left out of the wait.
+		const cell = { cols: [{ id: 'c' }], rows: [{ id: 'r', cells: [{ col: 'c', html: '<span data-tex="">y_1</span>' }] }] };
+		const blocks: BlockView[] = [
+			{ id: 'p', type: 'p', pos: 'a', indent: 0, html: 'see <span data-tex="">x^2</span>' },
+			{ id: 't', type: 'table', pos: 'b', indent: 0, html: '', table: cell }
+		];
+		const run = deps(tree, { R: { id: 'R', title: 'Root', blocks } });
+		await runExport({ ...opts('R', false, false), format: 'html' }, run);
+		const text = await run.downloads[0]![0].text();
+		expect(text).toContain('<annotation encoding="application/x-tex">x^2</annotation>');
+		expect(text).toContain('<annotation encoding="application/x-tex">y_1</annotation>');
+		expect(text).not.toContain('data-tex');
+	});
+
 	it('an HTML file wears its page\'s font and small text', async () => {
 		// Catches: the look read and then dropped on the way to the HTML (the file in the default font).
 		const page: ReadPage = { id: 'R', title: 'Root', blocks: [], look: { font: 'serif', smallText: true } };

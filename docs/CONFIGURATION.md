@@ -26,6 +26,7 @@ What the server reads, and the commands it answers. The values matching the deve
 | `TITUS_S3_PATH_STYLE` | `true` | `true` or `false`: `true` addresses the bucket in the path (`<endpoint>/<bucket>/<key>`), which self-hosted servers without wildcard DNS need |
 | `TITUS_SEAL_INTERVAL_SECONDS` | `60` | how often the seal scheduler asks which pages are due: 1 to 3600 seconds |
 | `TITUS_UPLOAD_MAX_MB` | `50` | the largest file a member can upload, in mebibytes: 1 to 1024; a running upload holds its file in the server's memory twice, and the store must take it within 5 minutes |
+| `TITUS_LINK_PREVIEWS` | `true` | `true` or `false`: whether the server reads the web pages members bookmark (D-042) for their title, description, picture and icon. On, the server asks, from its own network, any public address a signed-in member names, on ports 80 and 443 only, and YouTube's and Vimeo's oEmbed addresses for their videos; `false`: nothing is ever asked, and every preview is refused |
 
 The S3 server must honour `If-None-Match: *` on PUT: a sealed segment is written once. A server that ignores
 the header (MinIO before late 2024, older Ceph RGW) overwrites silently: today only with identical bytes, since

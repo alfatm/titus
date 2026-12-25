@@ -1,15 +1,17 @@
 // The keys of a table cell, offidia's `tblKeydown` (`block-table.js:326-358`), and where a caret entering a table
 // lands. Moves of the caret record no step; a key that adds a row is one `structural` step anchored at the caret as
-// the key arrived (`cellCaret`). The inline-format chords (Ctrl/⌘+E, Shift+S, Shift+X, Shift+H) toggle in the cell
-// and Ctrl/⌘+K opens the bar's address field, as in a text block, each stored in the cell; Ctrl/⌘+Shift+M opens the
-// table's comments, or with words selected a comment on them, Escape bringing the caret back to the cell; Ctrl/⌘+D and
-// Ctrl/⌘+Enter do nothing. An open keyboard menu (the emoji or mention menu) takes its keys before the cell's own, as
-// in a text block. A Backspace right after an auto-replace in the cell takes it back, and any other key ends that chance.
-// Shift+arrow at the text's edge starts a range of cells (`table-range.svelte.ts`).
+// the key arrived (`cellCaret`). The inline-format chords (Ctrl/⌘+E, Shift+S, Shift+X, Shift+H) toggle in the cell,
+// Ctrl/⌘+Shift+E and Enter over a selected equation open an equation's editor, and Ctrl/⌘+K opens the bar's address
+// field, as in a text block, each stored in the cell; Ctrl/⌘+Shift+M opens the table's comments, or with words
+// selected a comment on them, Escape bringing the caret back to the cell; Ctrl/⌘+D and Ctrl/⌘+Enter do nothing. An
+// open keyboard menu (the emoji or mention menu) takes its keys before the cell's own, as in a text block. A Backspace
+// right after an auto-replace in the cell takes it back, and any other key ends that chance. Shift+arrow at the
+// text's edge starts a range of cells (`table-range.svelte.ts`).
 
 import { menuKeydown } from '#lib/ui/menu-state.svelte';
 import { caretRect, focusAtX, onEdgeLine, targetEditable } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
+import { openChip, selectedChip, texCommand } from './math-chip';
 import type { AssistCtx } from './assist';
 import { caretOffset, setCaret } from './caret';
 import { selectedText } from './comment-range';
@@ -82,6 +84,11 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 			toggleInline(actx, 'code');
 			return true;
 		}
+		if (k === 'e' && event.shiftKey) {
+			event.preventDefault();
+			texCommand(actx); // an equation, as in a text block (D-040)
+			return true;
+		}
 		if (event.shiftKey && (k === 's' || k === 'x')) {
 			event.preventDefault();
 			toggleInline(actx, 's');
@@ -143,6 +150,12 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 		case 'Enter': {
 			if (event.shiftKey) return false; // the browser's line break in the cell
 			event.preventDefault();
+			// a selected equation opens its editor (D-040), the caret staying in the cell
+			const chip = selectedChip(el);
+			if (chip !== null) {
+				openChip(actx, chip);
+				return true;
+			}
 			const below = grid.rows[r + 1];
 			if (below === undefined) addRowAndFocus(ctx, ctx.col);
 			else nav.focus(cellKey(id, below.id, ctx.col), 'end');

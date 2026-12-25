@@ -86,6 +86,7 @@ fn state_on_timings(pool: &PgPool, sockets: crate::SocketTimings) -> erris::Resu
             public_url: ORIGIN.to_string(),
             rooms: crate::caller_tests::closed_rooms(pool)?,
             assets: crate::caller_tests::closed_assets()?,
+            links: None,
             sockets,
             stopping: stopping_rx,
             sockets_live: TaskTracker::new(),

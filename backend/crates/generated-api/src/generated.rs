@@ -331,6 +331,33 @@ async fn instance_service_info<S: InstanceServiceService>(::axum::extract::State
     Ok(Rt::respond(result))
 }
 
+/// Links out of the workspace (D-042): the server reads a web page a member names, for a bookmark's card. It asks only
+/// public addresses, within fixed bounds, and keeps the page's pictures as assets (D-025).
+#[::async_trait::async_trait]
+pub trait LinksServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// Read the page at `url` and answer what it shows of itself: its title and description (`og:`, then `twitter:`, then the page's own), its picture and its icon, kept as assets. A YouTube or Vimeo video is read through the service's own oEmbed address. A mutation, because it keeps pictures. Refused `link_refused` when the address may not be asked or the install turned previews off (`TITUS_LINK_PREVIEWS`), `link_unreadable` when the page gives no answer in time, is no page, or shows nothing.
+    async fn preview(&self, ctx: &Self::Ctx, input: LinkPreviewInput) -> Result<::treat::ApiResponse<LinkPreview>, ::treat::ApiError<LinksServicePreviewCodes>>;
+}
+
+/// Axum router for the `LinksService` service.
+pub fn links_service_router<S: LinksServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/links/preview", ::axum::routing::post(links_service_preview::<S>))
+        .with_state(service)
+}
+
+async fn links_service_preview<S: LinksServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.preview(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
 /// The workspace's members (D-029): everyone who has signed in, as their last sign-in saw them. Read-only — Titus holds
 /// no permissions (D-002) and takes names from the sign-in provider (D-010).
 #[::async_trait::async_trait]

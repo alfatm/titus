@@ -1,6 +1,6 @@
 <!--
 	The format bar over a selection (offidia's ui-format-toolbar.js), mounted once by `PageEditor`
-	unless the editor is readonly: *Turn into* ▾ over a rich-text block, then B, I, U, S, Code,
+	unless the editor is readonly: *Turn into* ▾ over a rich-text block, then B, I, U, S, Code, √x (an equation, D-040),
 	Highlight, Link and, where a comment on the selected words can be written, 💬, then *Colour* ▾ — a
 	`mousedown` on the bar is prevented so the selection stays, and every button acts on `click`. While
 	the link input stands (`bar.linkOpen`) the bar keeps its place and shows the address field and
@@ -9,7 +9,7 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 
-	import { ChevronDown, Code, Highlighter, Link, MessageSquare } from '@lucide/svelte';
+	import { ChevronDown, Code, Highlighter, Link, MessageSquare, Radical } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
@@ -20,6 +20,7 @@
 		openColorMenu,
 		openTurnMenu,
 		runInlineToggle,
+		runTex,
 		runWordCommand,
 		startTextComment,
 		startLink
@@ -215,6 +216,12 @@
 				aria-pressed={bar.code}
 				onclick={() => runInlineToggle(host(), 'code')}
 			><Code size={14} /></button>
+			<button
+				type="button"
+				data-fmt="equation"
+				title={m.format_equation({ key: key('Ctrl+Shift+E') })}
+				onclick={() => runTex(host())}
+			><Radical size={14} /></button>
 			<button
 				type="button"
 				data-fmt="highlight"

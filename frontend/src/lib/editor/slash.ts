@@ -18,9 +18,9 @@
 // in five plain steps so a row's place can be told from its words (`matchRank`). Rows come in sections
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
 // the colour rows (`color.ts`), the block actions, the media rows (picture, video, audio, file, PDF), the page rows
-// (sub-page and page link), the table (D-031), the table of contents and the breadcrumb are in. The rows left out
-// come from the lanes that bring them: bookmark, embed, columns, equations, templates, button, synced block and the
-// databases wait for after the first version.
+// (sub-page and page link), the table (D-031), the table of contents, the breadcrumb and an equation inside the text
+// are in. The rows left out come from the lanes that bring them: bookmark, embed, columns, block equations, templates,
+// button, synced block and the databases wait for after the first version.
 
 import { FilePlus, FileSymlink, FileText, Image, Music, Paperclip, Repeat, Video } from '@lucide/svelte';
 import type { LucideIcon } from '@lucide/svelte';
@@ -35,7 +35,7 @@ import { planDelete, planDuplicate, runPlan } from './block-actions';
 import { ACTION_WORDS, actionItem, currentKind, turnRows } from './block-menu';
 import { caretOffset } from './caret';
 import { colorSection } from './color';
-import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
+import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, EQUATION_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
 import { ACCEPT } from './media/files';
@@ -44,6 +44,7 @@ import { pickFile } from './media/pick';
 import { uploadAsset } from './media/upload';
 import { uploads } from './media/uploads.svelte';
 import type { UploadCtx } from './media/uploads.svelte';
+import { openFresh } from './math-chip';
 import { openPageLink, subPageAt } from './page-block';
 import { cellKey } from './table-cell';
 
@@ -276,7 +277,10 @@ function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSec
 	});
 	return [
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
-		{ title: m.slash_section_advanced(), rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM, BREADCRUMB_ITEM].map(row) }
+		{
+			title: m.slash_section_advanced(),
+			rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM, BREADCRUMB_ITEM, EQUATION_ITEM].map(row)
+		}
 	];
 }
 
@@ -364,6 +368,16 @@ function applySlash(kind: SlashKind, state: SlashState): void {
 	const text = el.textContent ?? '';
 	const intact = text.slice(state.start, end) === '/' + state.query;
 	if (!intact) return;
+	if (kind === 'equation') {
+		// the `/query` goes as one step, then an empty equation's editor opens where it stood (D-040)
+		undo.structural({ caret: { id, offset: end } }, () => {
+			rangeOf(el, state.start, end).deleteContents();
+			model.setText(id, el.innerHTML);
+		});
+		nav.focus(id, state.start);
+		openFresh(state.assist, state.start);
+		return;
+	}
 	let focusId = '';
 	let table = '';
 	undo.structural({ caret: { id, offset: end } }, () => {

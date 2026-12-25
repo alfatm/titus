@@ -20,6 +20,7 @@ db = { workspace = true }
 envstruct = { workspace = true }
 erris = { workspace = true }
 journal = { workspace = true }
+linkpreview = { workspace = true }
 model = { workspace = true }
 oidc = { workspace = true }
 s3store = { workspace = true }
