@@ -22,7 +22,7 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
    workspace's member list), `asset` (an uploaded file), a page's slot `place` (its parent and the sibling it
    stands behind), a page's `favorite` (its mark in the caller's list), a page's `version`, a page's `blocks`
    (written at its end by `create`), a page's `copy` (made by `create`: the page with the pages under it), a
-   page's `header` (its title and icon, written by `set`), a page's `backlinks` (the blocks of other pages that
+   page's `filled` (made by `create`: a page with its content), a page's `header` (its title and icon, written by `set`), a page's `backlinks` (the blocks of other pages that
    link to it), `blocks` at the domain's root (blocks of any pages, named by page and id: a read), a version's
    slot `name` (the name a member gives a version), a page's `comments` (its threads, a read) and `thread` (one of
    them, made by `create` with its first comment), a thread's `comment` (made by `create`: a reply) and `resolved`
