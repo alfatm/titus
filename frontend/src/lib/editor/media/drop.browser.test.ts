@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 import * as m from '#lib/paraglide/messages.js';
 import PageEditor from '../PageEditor.svelte';
 import { setup, shape } from '../editor-test-utils';
+import { placesOf } from '../model/columns';
 import { PageModel } from '../model/page';
 import { PageUndo } from '../model/undo';
 
@@ -95,6 +96,29 @@ describe('file drop', () => {
 			])
 		);
 		expect(document.querySelector('.drop-line')).toBeNull();
+	});
+
+	it('a drop at the right edge of a makes a row of two, a and the image, the line upright', async () => {
+		// Mutation caught: a file drop never offered a new column (the block drag's alone), or the image put between the
+		// rows.
+		const ed = page();
+		await tick();
+		const row = ed.container.querySelector<HTMLElement>(`.blk[data-id="${ed.ids.a}"]`);
+		if (row === null) throw new Error('no row a');
+		const rect = row.getBoundingClientRect();
+		const x = rect.right - 10;
+		const y = rect.top + rect.height / 2;
+		const dt = fileTransfer();
+		window.dispatchEvent(drag('dragover', dt, x, y));
+		expect(document.querySelector<HTMLElement>('.drop-line')?.style.width).toBe('4px');
+		window.dispatchEvent(drag('drop', dt, x, y));
+		await vi.waitFor(() => expect(placesOf(ed.model.blocks()).get(ed.ids.a)).not.toBeNull());
+		const places = placesOf(ed.model.blocks());
+		const image = ed.model.blocks().find((one) => one.type === 'image')?.id ?? '';
+		expect(shape(ed.model).map((one) => one[0])).toEqual(['p', 'image', 'p']);
+		expect(places.get(image)?.row).toBe(places.get(ed.ids.a)?.row);
+		expect(places.get(image)?.key).not.toBe(places.get(ed.ids.a)?.key);
+		expect(places.get(ed.ids.b)).toBeNull();
 	});
 
 	it('a drop in the page’s empty area below the last block puts the image after it, the line shown there; one over the title inserts nothing', async () => {

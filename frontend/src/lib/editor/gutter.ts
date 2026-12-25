@@ -1,9 +1,12 @@
 // The geometry of the gutter's row search and of the block drag's drop (offidia's `rowAt` and `rowNear`,
 // ui-gutter.js:9-35, and `blockDropAt`, drag-blocks.js:141-171): the rows are found by a bounded binary search over
 // their boxes, with 2px of slack above and below; in a row of columns (D-049) the column under the pointer's x is
-// searched, the gap at a column's left belonging to it, or under its y when a narrow window stacks the columns.
-// Databases and containers are not in yet; making columns by dragging is not either.
+// searched, the gap at a column's left belonging to it, or under its y when a narrow window stacks the columns. A drop
+// beside a block or at a row's edge or gap makes a new column there (offidia's `sideLeftAt` and the side cases of
+// `blockDropAt`, drag-blocks.js:96-140). Databases and containers are not in yet.
 
+import type { ColumnPlace } from './model/page';
+import { MAX_COLUMNS } from './model/columns';
 import { MAX_INDENT } from './model/schema';
 
 /** A rendered row's id and its vertical extent, in viewport pixels. */
@@ -156,29 +159,186 @@ export function laneOf<R extends RowBox>(parts: readonly PartBox<R>[], x: number
 }
 
 /** A rendered row as the drop reads it, in viewport pixels: in a row of columns, `col` names its column and `box`
- * is that column's box. */
+ * is that column's box; a whole row of columns read as one (`fullLane`) carries `last`, the id of its last row. */
 export interface DropRow extends RowBox {
 	left: number;
 	right: number;
 	indent: number;
 	col?: string;
 	box?: { left: number; right: number; top: number; bottom: number };
+	last?: string;
 }
 
-/** Where a drop lands, as `PageModel.move` and `insert` take it: before a row, after a row (the caller takes the end
- * of its subtree), or at the page's end; `col: null` lands at full width, before a row that stands in a column. */
-export interface DropPlace {
+/** Where a drop between rows lands, as `PageModel.move` and `insert` take it: before a row, after a row (the caller
+ * takes the end of its subtree), or at the page's end; `col: null` lands at full width, before a row that stands in a
+ * column. */
+export interface LinePlace {
 	before?: string;
 	after?: string;
 	col?: null;
 }
 
+/** Where a drop lands: between rows, or in a new column (`PageModel.newColumn`). */
+export type DropPlace = LinePlace | ColumnPlace;
+
+/** The drop line, in viewport pixels: lying between rows, or standing upright (`height`) for a new column. */
+export interface DropLine {
+	top: number;
+	left: number;
+	width: number;
+	height?: number;
+}
+
+/** Where a drag drops: `place`; the row below the gap (`before`, `null`: none or a new column), the row above it
+ * (`after`), the depth, whether it went into the row above, and the line. */
+export interface Drop<P extends DropPlace = DropPlace> {
+	place: P;
+	before: string | null;
+	after: string | null;
+	indent: number;
+	inside: boolean;
+	line: DropLine;
+}
+
+/** The block the place names, beside which or before or after which the drop lands; undefined at the page's end. */
+export function anchorOf(place: DropPlace): string | undefined {
+	return 'beside' in place ? place.beside : (place.before ?? place.after);
+}
+
+/** The rows a drop that lands at full width only chooses among, top to bottom: every full-width row, and each row of
+ * columns as one, under the id of its first row in page order, with `last` the id of its last; a row of columns none
+ * of whose rows is left is no row. */
+export function fullLane(parts: readonly PartBox<DropRow>[]): DropRow[] {
+	const out: DropRow[] = [];
+	for (const part of parts) {
+		if (!isCols(part)) {
+			out.push(part);
+			continue;
+		}
+		const rows = part.cols.flatMap((c) => c.rows);
+		const first = rows[0];
+		const last = rows[rows.length - 1];
+		if (first === undefined || last === undefined) continue;
+		const left = part.cols[0]?.left ?? first.left;
+		const right = part.cols[part.cols.length - 1]?.right ?? first.right;
+		out.push({ id: first.id, top: part.top, bottom: part.bottom, left, right, indent: 0, last: last.id });
+	}
+	return out;
+}
+
+/** How a drag reads the side of a block: from the sidebar or the desktop (`fromSide`) it has no start of its own in the
+ * page; `edge` is the left of the page's box, so a narrow window still has room left of a block. */
+export interface SideOptions {
+	fromSide: boolean;
+	edge: number;
+}
+
+/** offidia's `sideLeftAt` (drag-blocks.js:96-100): the pointer more than 30px left of a box (or within 10px of the
+ * page's left edge, when the box stands closer to it), and, for a drag begun in the page, more than 20px left of
+ * where it began, so a block dragged up or down by its handle does not make a column. */
+function sideLeft(left: number, x: number, x0: number, opts: SideOptions): boolean {
+	return x < Math.max(left - 30, opts.edge + 10) && (opts.fromSide || x < x0 - 20);
+}
+
+/** An upright line `x` - 2 to `x` + 2, from `top` to `bottom`, for a new column. */
+function upright(x: number, top: number, bottom: number): DropLine {
+	return { top, left: x - 2, width: 4, height: bottom - top };
+}
+
+/** A drop that makes a new column at `place`, the line upright at `x` over `top`..`bottom`. */
+function columnDropOf(place: ColumnPlace, x: number, top: number, bottom: number): Drop<ColumnPlace> {
+	return { place, before: null, after: null, indent: 0, inside: false, line: upright(x, top, bottom) };
+}
+
+/** offidia's side cases of `blockDropAt` (drag-blocks.js:105-131): whether a drag at (`x`, `y`), begun at `x0`, makes a
+ * new column, among `parts` (the rendered parts but the dragged rows, top to bottom).
+ * - Over a full-width block at depth 0, or a deeper full-width row under it: its last 40px, or left of it (`sideLeft`),
+ *   make a row of two of that block, its subtree and the dragged ones, the line standing as high as all of them.
+ * - Over a row of columns that the drag leaves with fewer than five: left of it (`sideLeft`), in a gap between two
+ *   columns once the pointer went 30px sideways from where it began (from the sidebar or the desktop, at once), or
+ *   in its last 12px: a new column there, the line as high as the row. The place names a block of the column the new one
+ *   stands beside, never the row's name.
+ * - A narrow window's stacked columns have no gap and no side: nothing.
+ * Undefined anywhere else, and between the rows. */
+export function columnAt(
+	parts: readonly PartBox<DropRow>[],
+	x: number,
+	y: number,
+	x0: number,
+	opts: SideOptions
+): Drop<ColumnPlace> | undefined {
+	let head = -1;
+	for (let i = 0; i < parts.length; i++) {
+		const part = parts[i];
+		if (!isCols(part)) {
+			if (part.indent === 0) head = i;
+			if (y < part.top || y >= part.bottom) continue;
+			const first = head < 0 ? undefined : parts[head];
+			if (first === undefined || isCols(first)) return undefined;
+			let bottom = first.bottom;
+			for (let j = head + 1; j < parts.length; j++) {
+				const next = parts[j];
+				if (isCols(next) || next.indent === 0) break;
+				bottom = next.bottom;
+			}
+			if (x > first.right - 40) return columnDropOf({ beside: first.id, side: 'right' }, first.right, first.top, bottom);
+			if (sideLeft(first.left, x, x0, opts)) {
+				return columnDropOf({ beside: first.id, side: 'left' }, first.left - 4, first.top, bottom);
+			}
+			return undefined;
+		}
+		head = -1;
+		if (y < part.top || y >= part.bottom) continue;
+		if (stacked(part.cols)) return undefined;
+		const filled = part.cols.filter((c) => c.rows.length > 0);
+		if (filled.length === 0 || filled.length >= MAX_COLUMNS) return undefined;
+		const left = part.cols[0].left;
+		const right = part.cols[part.cols.length - 1].right;
+		const firstFilled = filled[0];
+		const lastFilled = filled[filled.length - 1];
+		if (sideLeft(left, x, x0, opts)) {
+			return columnDropOf({ beside: firstFilled.rows[0].id, side: 'left' }, left - 4, part.top, part.bottom);
+		}
+		for (let k = 1; k < part.cols.length; k++) {
+			const l = part.cols[k - 1];
+			const r = part.cols[k];
+			if (x < l.right || x >= r.left || !(opts.fromSide || Math.abs(x - x0) > 30)) continue;
+			// beside the nearest column the drag leaves standing: the one right of the gap, else the one left of it
+			const after = part.cols.slice(k).find((c) => c.rows.length > 0);
+			const before = part.cols.slice(0, k).reverse().find((c) => c.rows.length > 0);
+			const mid = (l.right + r.left) / 2;
+			if (after !== undefined) return columnDropOf({ beside: after.rows[0].id, side: 'left' }, mid, part.top, part.bottom);
+			if (before !== undefined) return columnDropOf({ beside: before.rows[0].id, side: 'right' }, mid, part.top, part.bottom);
+		}
+		if (x > right - 12) return columnDropOf({ beside: lastFilled.rows[0].id, side: 'right' }, right + 2, part.top, part.bottom);
+		return undefined;
+	}
+	return undefined;
+}
+
+/** Where a drag at (`x`, `y`), begun at `x0`, drops among `parts` (the rendered parts but the dragged rows): a new
+ * column where `columnAt` finds one, else between the rows the lane gives (`dropTarget`). A set carried whole that
+ * holds two or more columns of one row (`whole`) lands at full width only: never beside a block, never in a column. */
+export function dropOn(
+	parts: readonly PartBox<DropRow>[],
+	box: { top: number; left: number; width: number },
+	x: number,
+	y: number,
+	x0: number,
+	depth: number,
+	opts: SideOptions & { whole: boolean }
+): Drop {
+	if (opts.whole) return dropTarget(fullLane(parts), box, x, y, x0, depth);
+	return columnAt(parts, x, y, x0, opts) ?? dropTarget(laneOf(parts, x, y), box, x, y, x0, depth);
+}
+
 /** Where a drag at (`x`, `y`), started at `x0`, drops among `rows` (the rendered rows but the dragged ones, top to
- * bottom, as `laneOf` gives them): `place`, where it lands; the row below the gap (`before`, `null`: none), the row
- * above it (`after`), the depth, and the drop line. offidia's `blockDropAt` (drag-blocks.js:155-176) without making
- * columns, databases and containers. `depth` is how many levels the dragged rows reach below the first one: the
+ * bottom, as `laneOf` or `fullLane` gives them): `place`, where it lands; the row below the gap (`before`, `null`:
+ * none), the row above it (`after`), the depth, and the drop line. offidia's `blockDropAt` (drag-blocks.js:155-176)
+ * without databases and containers. `depth` is how many levels the dragged rows reach below the first one: the
  * deepest depth offered is the one at which the deepest of them still fits `MAX_INDENT`, even where that takes the
- * row under the gap in as a child, so no level is lost.
+ * row under the gap in as a child, so no level is lost. A whole row of columns read as one (`last`) is landed before
+ * at full width, and after at depth 0, never in its last column.
  *
  * At a column's border (the rows above and below the gap stand in different places) the pointer decides: inside the
  * row of columns above, the drop lands after the row above, in its column; inside the one below, before the row
@@ -191,14 +351,7 @@ export function dropTarget(
 	y: number,
 	x0: number,
 	depth = 0
-): {
-	place: DropPlace;
-	before: string | null;
-	after: string | null;
-	indent: number;
-	inside: boolean;
-	line: { top: number; left: number; width: number };
-} {
+): Drop<LinePlace> {
 	const dx = x - x0;
 	let g = rows.length;
 	let inside = false;
@@ -208,6 +361,7 @@ export function dropTarget(
 		const edge = Math.min(8, height / 4);
 		// dragged into the row (past 30px right, over its text, inside its band): the gap goes after it
 		if (
+			row.last === undefined &&
 			dx > 30 &&
 			x >= row.left + row.indent * 26 + 26 &&
 			x < row.right &&
@@ -231,12 +385,13 @@ export function dropTarget(
 	const inBelow = border && !inAbove && below?.col !== undefined && below.box !== undefined && y >= below.box.top;
 	let hi: number;
 	let lo: number;
-	let place: DropPlace;
+	let place: LinePlace;
 	let lineBox: { left: number; width: number } = box;
 	if (!border) {
-		hi = above === undefined ? 0 : ia + 1;
+		hi = above === undefined || above.last !== undefined ? 0 : ia + 1;
 		lo = below === undefined ? 0 : Math.max(0, Math.min(below.indent, hi));
-		place = below === undefined ? {} : { before: below.id };
+		if (below === undefined) place = {};
+		else place = below.last === undefined ? { before: below.id } : { before: below.id, col: null };
 		const cb = (below ?? above)?.box;
 		if (cb !== undefined) lineBox = { left: cb.left, width: cb.right - cb.left };
 	} else if (inAbove && above !== undefined && above.box !== undefined) {

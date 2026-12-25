@@ -9,6 +9,7 @@ import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import PageTreeProbe from '#lib/test-support/PageTreeProbe.svelte';
 import { folds } from '#lib/shell/page-tree-folds.svelte';
 import PageEditor from './PageEditor.svelte';
+import { columnsOf, isRow } from './model/columns';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
 import type { PageOps } from './page-ops';
@@ -122,6 +123,26 @@ describe('the editor body seam', () => {
 		expect(undo?.canUndo()).toBe(true);
 		undo?.undo();
 		expect(ed.model.blocks().map((b) => b.id)).toEqual(ed.ids);
+		expect(undo?.canUndo()).toBe(false);
+	});
+
+	it('a page dropped at the right edge of a block makes a row of two with it, as one undo step', async () => {
+		// Mutation caught: a sidebar page never offered a new column; the column written in two steps.
+		const ed = editor();
+		await tick();
+		const seam = bodyDrop();
+		if (seam === null) throw new Error('no seam');
+		const row = container?.querySelector<HTMLElement>(`.blk[data-id="${ed.ids[1]}"]`)?.getBoundingClientRect();
+		if (row === undefined) throw new Error('no row');
+		expect(seam.over(row.right - 10, row.top + row.height / 2, 'child')).toBe(true);
+		expect(document.querySelector<HTMLElement>('.drop-line')?.style.width).toBe('4px');
+		expect(seam.drop('child')).toBe(true);
+		const read = (): unknown =>
+			columnsOf(ed.model.blocks()).map((part) =>
+				isRow(part) ? part.cols.map((c) => c.blocks.map((b) => b.page ?? b.id)) : (part.block.page ?? part.block.id));
+		expect(read()).toEqual([ed.ids[0], [[ed.ids[1]], ['child']]]);
+		undo?.undo();
+		expect(read()).toEqual(ed.ids);
 		expect(undo?.canUndo()).toBe(false);
 	});
 

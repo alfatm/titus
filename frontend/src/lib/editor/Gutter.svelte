@@ -12,8 +12,9 @@
 	a press released without that move stays the `+` click. `⋮⋮` is drag-blocks.js:6-34's press: prevented, and
 	a release before the pointer moved 4px opens the block menu under the handle, the row wearing `data-picked`;
 	a press that moved drags the block with its whole subtree between the rows — the ghost, the drop line and
-	the drop itself are `beginDrag`/`dragTo`/`endDrag` here, the geometry in `gutter.ts`'s `dropTarget`; Escape
-	or a pointercancel takes it back, and the distance dragged sideways sets the depth.
+	the drop itself are `beginDrag`/`dragTo`/`endDrag` here, the geometry in `gutter.ts`'s `dropOn`; Escape
+	or a pointercancel takes it back, and the distance dragged sideways sets the depth. Beside a block, or at a row's
+	edge or gap, the line stands upright and the drop makes a new column there (D-049).
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -23,8 +24,9 @@
 	import { closeMenu, openMenu } from '#lib/ui/menu-state.svelte';
 	import { afterSubtree, dropAt, heads, members, restoreAt } from './block-actions';
 	import { blockMenuEntries } from './block-menu';
-	import { dropTarget, rowAt } from './gutter';
-	import { placesOf } from './model/columns';
+	import { anchorOf, dropOn, rowAt } from './gutter';
+	import type { Drop } from './gutter';
+	import { holdsRow, placesOf } from './model/columns';
 	import { overDropArea } from './media/drop';
 	import type { PageModel, Place } from './model/page';
 	import { htmlToText } from './model/sanitize';
@@ -33,7 +35,7 @@
 	import type { EditorNav } from './nav';
 	import { registerBodyDrop } from './page-drop';
 	import { findScroller, startRubberBand } from './rubber';
-	import { dropRows, partBoxes, rowBox, rowEl, rowEls } from './rows';
+	import { drawLine, dropParts, partBoxes, rowBox, rowEl, rowEls } from './rows';
 	import { slashTrigger } from './slash';
 
 	let {
@@ -64,7 +66,7 @@
 	let handle = $state<HTMLButtonElement | null>(null);
 
 	/** The sidebar drag's place and line live until the drop or cancellation. */
-	let bodyTarget: { id: string; target: ReturnType<typeof dropTarget> } | null = null;
+	let bodyTarget: { id: string; target: Drop } | null = null;
 	let bodyLine: HTMLElement | null = null;
 
 	function clearBody(): void {
@@ -88,17 +90,16 @@
 		const order = model.blocks();
 		const own = order.find((one) => one.type === 'page' && one.page === id);
 		const moving = new Set(own === undefined ? [] : members(model, [own.id]));
-		const rows = dropRows(box, moving, x, y);
-		const target = dropTarget(rows, rect, x, y, x, own === undefined ? 0 : depthBelow(order, [...moving], own.indent));
+		const depth = own === undefined ? 0 : depthBelow(order, [...moving], own.indent);
+		const opts = { fromSide: true, edge: page.getBoundingClientRect().left, whole: false };
+		const target = dropOn(dropParts(box, moving), rect, x, y, x, depth, opts);
 		bodyTarget = { id, target };
 		if (bodyLine === null) {
 			bodyLine = document.createElement('div');
 			bodyLine.className = 'drop-line';
 			document.body.append(bodyLine);
 		}
-		bodyLine.style.top = `${target.line.top}px`;
-		bodyLine.style.left = `${target.line.left}px`;
-		bodyLine.style.width = `${target.line.width}px`;
+		drawLine(bodyLine, target.line);
 		return true;
 	}
 
@@ -107,20 +108,28 @@
 		clearBody();
 		if (held === null || held.id !== id || !nav.alive()) return false;
 		const { target } = held;
-		const anchor = target.place.before ?? target.place.after;
+		const anchor = anchorOf(target.place);
 		if (anchor !== undefined && model.block(anchor) === undefined) return false;
 		const order = model.blocks();
 		const own = order.find((one) => one.type === 'page' && one.page === id);
 		const ids = own === undefined ? [] : members(model, [own.id]);
 		if (anchor !== undefined && ids.includes(anchor)) return false;
-		const at = dropAt(model, target.place, new Set(ids));
-		if (own !== undefined && inPlace(ids, at, target.indent - own.indent)) return true;
 		const sel = nav.selection;
 		const active = document.activeElement instanceof HTMLElement
 			? document.activeElement.closest<HTMLElement>('[data-edit]')?.dataset.edit
 			: undefined;
 		const before: Restore = sel?.active ? { selection: [...sel.ids] }
 			: active === undefined ? null : restoreAt({ model, undo, nav }, active);
+		const place = target.place;
+		if ('beside' in place) {
+			undo.structural(before, () => {
+				if (own === undefined) model.newColumn(place, { insert: [{ type: 'page', indent: 0, page: id }] });
+				else model.newColumn(place, { move: ids });
+			});
+			return true;
+		}
+		const at = dropAt(model, place, new Set(ids));
+		if (own !== undefined && inPlace(ids, at, target.indent - own.indent)) return true;
 		undo.structural(before, () => {
 			if (own === undefined) {
 				model.insert(at, [{ type: 'page', indent: target.indent, page: id }]);
@@ -366,7 +375,9 @@
 		line: HTMLElement;
 		rows: HTMLElement[];
 		treeRow: HTMLElement | null;
-		target: ReturnType<typeof dropTarget> | { page: string } | null;
+		/** The carried rows hold two or more columns of one row: they land at full width only. */
+		whole: boolean;
+		target: Drop | { page: string } | null;
 	}
 	let drag: DragState | null = null;
 
@@ -423,6 +434,7 @@
 			line,
 			rows: dragRows,
 			treeRow: null,
+			whole: holdsRow(order, ids),
 			target: null
 		};
 	}
@@ -446,21 +458,19 @@
 			state.line.hidden = true;
 			return;
 		}
-		const rows = dropRows(box, new Set(state.ids), x, y);
 		const rect = box.getBoundingClientRect();
-		const target = landed(dropTarget(rows, rect, x, y, state.x0, state.depth), state.rise, rect);
+		const opts = { fromSide: false, edge: area?.getBoundingClientRect().left ?? rect.left, whole: state.whole };
+		const found = dropOn(dropParts(box, new Set(state.ids)), rect, x, y, state.x0, state.depth, opts);
+		const target = 'beside' in found.place ? found : landed(found, state.rise, rect);
 		state.target = target;
-		state.line.style.top = `${target.line.top}px`;
-		state.line.style.left = `${target.line.left}px`;
-		state.line.style.width = `${target.line.width}px`;
-		state.line.hidden = false;
+		drawLine(state.line, target.line);
 	}
 
 	/** The drop at the depth the first head lands at: one shift moves every carried row, so each head's subtree keeps
 	 * its shape. `dropTarget` keeps the deepest row within `MAX_INDENT`; a later head shallower than the first, `rise`
 	 * levels above it, holds the first that much deep, so the shallowest row stays at 0 or deeper. The line shows that
 	 * depth. (Every row's depth lies in 0..`MAX_INDENT`, so one shift that keeps both always exists.) */
-	function landed(target: ReturnType<typeof dropTarget>, rise: number, box: DOMRect): ReturnType<typeof dropTarget> {
+	function landed(target: Drop, rise: number, box: DOMRect): Drop {
 		if (target.indent >= rise) return target;
 		const left = box.left + rise * 26;
 		return { ...target, indent: rise, line: { ...target.line, left, width: Math.max(40, box.width - rise * 26) } };
@@ -498,16 +508,25 @@
 			return;
 		}
 		const { ids, headIndent, before } = state;
-		const anchor = target.place.before ?? target.place.after;
+		const place = target.place;
+		const anchor = anchorOf(place);
 		if (anchor !== undefined && (model.block(anchor) === undefined || ids.includes(anchor))) return;
-		const at = dropAt(model, target.place, new Set(ids));
-		if (inPlace(ids, at, target.indent - headIndent)) return;
-		undo.structural(before, () => {
-			model.move(ids, at, target.indent - headIndent);
-			const opener = target.after === null ? undefined : model.block(target.after);
-			const closed = opener !== undefined && (opener.type === 'toggle' || opener.toggle === true) && opener.open !== true;
-			if (closed && target.indent > opener.indent) model.set(opener.id, { open: true });
-		});
+		if ('beside' in place) {
+			let moved: string[] = [];
+			undo.structural(before, () => {
+				moved = model.newColumn(place, { move: ids });
+			});
+			if (moved.length === 0) return;
+		} else {
+			const at = dropAt(model, place, new Set(ids));
+			if (inPlace(ids, at, target.indent - headIndent)) return;
+			undo.structural(before, () => {
+				model.move(ids, at, target.indent - headIndent);
+				const opener = target.after === null ? undefined : model.block(target.after);
+				const closed = opener !== undefined && (opener.type === 'toggle' || opener.toggle === true) && opener.open !== true;
+				if (closed && target.indent > opener.indent) model.set(opener.id, { open: true });
+			});
+		}
 		if (before !== null && 'selection' in before) nav.selection?.select(before.selection, { keepFocus: true });
 		else if (before !== null && 'caret' in before) nav.focus(before.caret.id, before.caret.offset);
 	}

@@ -3,9 +3,8 @@
 // page order, whatever column they stand in; their boxes, part by part, are what the pointer's geometry reads
 // (`gutter.ts`).
 
-import { laneOf } from './gutter';
 import type { BlockView } from './model/schema';
-import type { ColBox, DropRow, PartBox, RowBox } from './gutter';
+import type { ColBox, DropLine, DropRow, PartBox, RowBox } from './gutter';
 
 /** A drawn row: its block and, for a numbered list, its number. */
 export interface DrawnRow {
@@ -82,10 +81,10 @@ export function rowBox(row: HTMLElement): RowBox {
 	return { id: row.dataset.id ?? '', top: r.top, bottom: r.bottom };
 }
 
-/** The rows a drop at (`x`, `y`) chooses among (`laneOf`), but those in `skip`, as the drop reads them: in a column,
- * with the column's key and box. */
-export function dropRows(blocks: HTMLElement, skip: ReadonlySet<string>, x: number, y: number): DropRow[] {
-	const parts = partBoxes<DropRow>(blocks, (row, col) => {
+/** The drawn parts as a drop reads them (`dropOn`), but the rows in `skip`: in a column, each row with the column's key
+ * and box. */
+export function dropParts(blocks: HTMLElement, skip: ReadonlySet<string>): PartBox<DropRow>[] {
+	return partBoxes<DropRow>(blocks, (row, col) => {
 		const id = row.dataset.id ?? '';
 		if (skip.has(id)) return null;
 		const r = row.getBoundingClientRect();
@@ -102,5 +101,13 @@ export function dropRows(blocks: HTMLElement, skip: ReadonlySet<string>, x: numb
 				: { col: col.dataset.col ?? '', box: { left: c.left, right: c.right, top: c.top, bottom: c.bottom } })
 		};
 	});
-	return laneOf(parts, x, y);
+}
+
+/** Stand the drop line `el` where `line` says: lying between rows, or upright for a new column. */
+export function drawLine(el: HTMLElement, line: DropLine): void {
+	el.style.top = `${line.top}px`;
+	el.style.left = `${line.left}px`;
+	el.style.width = `${line.width}px`;
+	el.style.height = line.height === undefined ? '' : `${line.height}px`;
+	el.hidden = false;
 }

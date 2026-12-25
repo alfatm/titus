@@ -1780,10 +1780,114 @@ describe('columns (D-049)', () => {
 		expect(model.block(id)?.colw).toBeUndefined();
 	});
 
+	/** How many updates the document sends while `fn` runs: none means nothing was written. */
+	function writes(doc: Y.Doc, fn: () => void): number {
+		let n = 0;
+		const count = (): void => {
+			n++;
+		};
+		doc.on('update', count);
+		fn();
+		doc.off('update', count);
+		return n;
+	}
+
+	it('beside a full-width block makes a row of two in one undo step: that block with its subtree, and the moved ones at depth 0', () => {
+		// Mutation caught: the block beside left at full width (the moved one a column alone, read full width); its child
+		// left out of its column; the moved blocks keeping their depth (read in the column before); the step split in two.
+		const { doc, model } = freshPage();
+		const [x, kid, m1, m2, end] = model.insert({}, [
+			p('x'),
+			{ ...p('kid'), indent: 1 },
+			{ ...p('m1'), indent: 2 },
+			{ ...p('m2'), indent: 3 },
+			p('end')
+		]);
+		const undo = new PageUndo(model);
+		let placed: string[] = [];
+		undo.structural(null, () => {
+			placed = model.newColumn({ beside: x, side: 'right' }, { move: [m1, m2] });
+		});
+		expect(placed).toEqual([m1, m2]);
+		expect(read(model)).toEqual([[['x', 'kid'], ['m1', 'm2']], 'end']);
+		expect([model.block(m1)?.indent, model.block(m2)?.indent, model.block(kid)?.indent]).toEqual([0, 1, 1]);
+		expect([model.block(x)?.colw, model.block(m1)?.colw]).toEqual([undefined, undefined]);
+		undo.undo();
+		expect(ids(model)).toEqual([x, kid, m1, m2, end]);
+		expect(read(model)).toEqual(['x', 'kid', 'm1', 'm2', 'end']);
+		const left = model.newColumn({ beside: end, side: 'left' }, { insert: [p('new')] });
+		expect(left).toHaveLength(1);
+		expect(read(model)).toEqual(['x', 'kid', 'm1', 'm2', [['new'], ['end']]]);
+		expect(writes(doc, () => model.newColumn({ beside: kid, side: 'right' }, { move: [end] }))).toBe(0); // a child at full width
+		undo.destroy();
+	});
+
+	it('in a row, a new column stands between the two columns it was dropped between, at its left or its right edge', () => {
+		// Mutation caught: the new column put after the block named (inside its column, read in it) rather than at its
+		// column's edge; the blocks taking the column beside instead of one of their own; the row's shares rewritten.
+		const { model, id } = rowPage([['a1', 'a2'], ['b1']]);
+		model.setShares(firstRow(model), { c0: 2 });
+		model.newColumn({ beside: id('b1'), side: 'left' }, { move: [id('top')] });
+		expect(read(model)).toEqual([[['a1', 'a2'], ['top'], ['b1']], 'end']);
+		model.newColumn({ beside: id('a1'), side: 'left' }, { insert: [p('l')] });
+		model.newColumn({ beside: id('b1'), side: 'right' }, { insert: [p('r')] });
+		expect(read(model)).toEqual([[['l'], ['a1', 'a2'], ['top'], ['b1'], ['r']], 'end']);
+		expect(model.block(id('a2'))?.colw).toBe(2);
+		expect(model.block(id('top'))?.colw).toBeUndefined();
+	});
+
+	it('the limit of five counts the columns standing after the move', () => {
+		// Mutation caught: a sixth column made; the columns counted before the move, so a column's only block could
+		// never move to another edge of a full row.
+		const { doc, model, id } = rowPage([['a'], ['b'], ['c'], ['d'], ['e']]);
+		expect(writes(doc, () => model.newColumn({ beside: id('e'), side: 'right' }, { move: [id('top')] }))).toBe(0);
+		expect(writes(doc, () => model.newColumn({ beside: id('a'), side: 'left' }, { insert: [p('f')] }))).toBe(0);
+		expect(model.newColumn({ beside: id('e'), side: 'right' }, { move: [id('b')] })).toEqual([id('b')]);
+		expect(read(model)).toEqual(['top', [['a'], ['c'], ['d'], ['e'], ['b']], 'end']);
+	});
+
+	it('what is dropped where it already stands, or beside a block gone or carried, writes nothing', () => {
+		// Mutation caught: a column's only block dropped at its own gap or edge rewritten under a new name (a step and a
+		// change for peers that change nothing); a place whose block a peer deleted, or which the drag carries, written.
+		const { doc, model, id } = rowPage([['a1'], ['b1', 'b2'], ['c1']]);
+		const none = (fn: () => string[]): number => writes(doc, () => expect(fn()).toEqual([]));
+		expect(none(() => model.newColumn({ beside: id('c1'), side: 'left' }, { move: [id('b1'), id('b2')] }))).toBe(0);
+		expect(none(() => model.newColumn({ beside: id('a1'), side: 'right' }, { move: [id('b1'), id('b2')] }))).toBe(0);
+		expect(none(() => model.newColumn({ beside: id('b1'), side: 'left' }, { move: [id('a1')] }))).toBe(0);
+		expect(none(() => model.newColumn({ beside: id('b1'), side: 'right' }, { move: [id('b1')] }))).toBe(0);
+		const two = rowPage([['a1'], ['b1']]);
+		expect(writes(two.doc, () => two.model.newColumn({ beside: two.id('b1'), side: 'left' }, { move: [two.id('a1')] }))).toBe(0);
+		const end = id('end');
+		model.remove([end]);
+		expect(none(() => model.newColumn({ beside: end, side: 'right' }, { move: [id('top')] }))).toBe(0);
+		expect(read(model)).toEqual(['top', [['a1'], ['b1', 'b2'], ['c1']]]);
+	});
+
+	it('a set holding two or more columns of one row makes no column', () => {
+		// Mutation caught: a row carried whole folded into one column beside a block.
+		const { doc, model, id } = rowPage([['a1'], ['b1']]);
+		expect(writes(doc, () => model.newColumn({ beside: id('top'), side: 'right' }, { move: [id('a1'), id('b1')] }))).toBe(0);
+	});
+
+	it('names the row by a block of it: a name met twice on a page takes the new column where the block stands', () => {
+		// Mutation caught: the place read as the row's name, the new column landing in the first row of that name.
+		const { doc, model } = freshPage();
+		const [a1, a2, , b1, b2, m] = model.insert({}, [p('a1'), p('a2'), p('mid'), p('b1'), p('b2'), p('m')]);
+		doc.transact(() => {
+			const blocks = doc.getMap('blocks');
+			const cols = [[a1, 'x/ka'], [a2, 'x/kb'], [b1, 'x/ka'], [b2, 'x/kb']];
+			for (const [one, col] of cols) (blocks.get(one) as Y.Map<unknown>).set('col', col);
+		}, REMOTE);
+		expect(read(model)).toEqual([[['a1'], ['a2']], 'mid', [['b1'], ['b2']], 'm']);
+		model.newColumn({ beside: b2, side: 'left' }, { move: [m] });
+		expect(read(model)).toEqual([[['a1'], ['a2']], 'mid', [['b1'], ['m'], ['b2']]]);
+		expect(model.block(m)?.col?.split('/')[0]).toBe('x');
+	});
+
 	it('two people writing columns at once read the same blocks, in the same order, in the same columns, and lose no typing', () => {
 		// Mutation caught: a write that rewrites anything but `pos`, `indent`, `col` and `colw` (concurrent typing lost);
 		// a reading that depends on more than the merged fields (the two sides drawing different rows); an order that
-		// differs between the two sides.
+		// differs between the two sides; a new column made by dragging that writes more than those four fields.
 		let state = 0x1b873593;
 		const roll = (n: number): number => {
 			state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -1799,7 +1903,7 @@ describe('columns (D-049)', () => {
 			const step = (model: PageModel): void => {
 				const blocks = model.blocks();
 				const any = (): string => blocks[roll(blocks.length)]?.id ?? '';
-				const op = roll(9);
+				const op = roll(10);
 				if (op === 0) model.insert({ after: any() }, [p('n')]);
 				else if (op === 1) model.insert({ before: any(), col: roll(2) === 0 ? null : `r/${'abcdefg'.charAt(roll(7))}` }, [p('m')]);
 				else if (op === 2) {
@@ -1812,6 +1916,11 @@ describe('columns (D-049)', () => {
 				else if (op === 6) {
 					const row = columnsOf(blocks).find(isRow);
 					if (row !== undefined) model.setShares(row.row, { [row.cols[0].key]: 0.5 + roll(5) });
+				} else if (op === 7) {
+					const one = any();
+					const at = { beside: any(), side: roll(2) === 0 ? ('left' as const) : ('right' as const) };
+					if (roll(2) === 0) model.newColumn(at, { move: [one] });
+					else model.newColumn(at, { insert: [p('c')] });
 				} else {
 					const one = any();
 					const ch = String.fromCharCode(0x4e00 + next++);

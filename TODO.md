@@ -177,3 +177,9 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageEditor.svelte (vertical): ↓ in the title, with a row of columns first on the page, lands in the first column, not in the one under the caret.
 - frontend/src/lib/editor/keys.ts (emptyInColumn): Backspace or Delete at a column's border leaves an empty block that has blocks under it; nothing is joined and nothing goes.
 - frontend/src/lib/editor/motion.ts:120: the slide after a move measures only the vertical shift, so a block moved into another column of a row jumps sideways.
+- frontend/src/lib/editor/gutter.ts (`columnAt`): a file or a sidebar page takes a row's gap at once, with no sideways move asked (it has no start in the page); offidia's sidebar drag never takes a gap.
+- frontend/src/lib/editor/gutter.ts (`columnAt`): a narrow window's stacked row takes no new column at its left or right either, not only at its gap.
+- frontend/src/lib/editor/model/page.ts (`newColumn`): a selection whose later head is shallower than its first loses that difference in a new column (the first comes to depth 0, a shallower one cannot go below it); nothing pins it.
+- frontend/src/lib/editor/model/page.ts (`newColumn`): "where it already stands" compares the blocks and their grouping, not the shares: a column of share 1.5 dropped in place writes nothing and keeps 1.5, but one moved to another edge comes back at share 1.
+- frontend/src/lib/editor/Gutter.svelte (`endDrag`): a drop that makes a column in place still closes the typing run (`undo.structural` around a write that writes nothing).
+- frontend/src/lib/editor/Gutter.svelte: the drag scrolls nothing at the window's edge (offidia's `autoScrollAt`), so a column beside a block out of sight cannot be made in one drag.
