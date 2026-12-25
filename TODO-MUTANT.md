@@ -1054,7 +1054,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/collab/page-ops.svelte.test.ts › tellNamed hands the pick on: pass the member's id instead of the member; always offer `tellNamed`, with or without `tells`.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a name picked and not told is said when the page is closed: drop `tells.close()` from `onDestroy`; build `livePageOps(id)` without `tells`; send another page's id.
 - frontend/src/lib/export/zip.test.ts › crc32 › gives the known answers: build the table unreflected; drop the final xor.
-- frontend/src/lib/export/zip.test.ts › zipStored › writes one entry that reads back: drop the UTF-8 flag; write the seconds unhalved; take the name's length in UTF-16 units.
+- frontend/src/lib/export/zip.test.ts › zipStored › writes one entry that reads back: drop the UTF-8 flag; make the archive on DOS (host 0); leave the file's mode 0; write the seconds unhalved; take the name's length in UTF-16 units.
 - frontend/src/lib/export/zip.test.ts › zipStored › writes two entries, a Blob among them, each where the directory says: count offsets without the name; take a string's size in UTF-16 units; CRC a Blob over something but its bytes.
 - frontend/src/lib/export/zip.test.ts › zipStored › writes a date before 1980 as 1980-01-01: drop the clamp, so the year field goes negative.
 - frontend/src/lib/export/zip.test.ts › zipStored › refuses an unsafe path or one seen twice, naming it, before reading any bytes: accept a `..`, `.`, empty-segment, absolute or backslash path; let a repeat through; check each path only after the Blobs before it were read.

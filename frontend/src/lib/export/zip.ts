@@ -23,6 +23,10 @@ const MAX_ENTRIES = 0xffff;
 const MAX_BYTES = 2 ** 32;
 /** Version 2.0: what a stored entry needs to be extracted. */
 const VERSION = 20;
+/** Made on Unix (host 3), a plain file its owner writes and all read: from a DOS archive, host 0, Info-ZIP's `unzip`
+ * reads the names in a DOS code page, bit 11 or not, and every name past ASCII comes out broken. */
+const MADE_BY = (3 << 8) | VERSION;
+const PLAIN_FILE = (0o100644 << 16) >>> 0;
 /** General purpose bit 11: the name is UTF-8. */
 const UTF8_NAME = 0x0800;
 
@@ -126,7 +130,7 @@ export async function zipStored(entries: readonly ZipEntry[], at: Date): Promise
 		local.setUint16(28, 0, true);
 		const head = new DataView(new ArrayBuffer(CENTRAL_HEADER));
 		head.setUint32(0, 0x02014b50, true);
-		head.setUint16(4, VERSION, true);
+		head.setUint16(4, MADE_BY, true);
 		head.setUint16(6, VERSION, true);
 		head.setUint16(8, UTF8_NAME, true);
 		head.setUint16(10, 0, true);
@@ -136,6 +140,7 @@ export async function zipStored(entries: readonly ZipEntry[], at: Date): Promise
 		head.setUint32(20, entry.size, true);
 		head.setUint32(24, entry.size, true);
 		head.setUint16(28, entry.name.length, true);
+		head.setUint32(38, PLAIN_FILE, true);
 		head.setUint32(42, offset, true);
 		// A caller's `Uint8Array` is typed over any buffer; an export's bytes are never shared memory.
 		parts.push(local.buffer, entry.name, entry.data as Blob | Uint8Array<ArrayBuffer>);

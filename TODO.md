@@ -387,4 +387,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/zip.ts:125: a path over 65,535 bytes of UTF-8 is not refused: its 16-bit name length wraps and the archive is unreadable.
 - frontend/src/lib/export/zip.ts:74: a time after 2107, the DOS form's last year, wraps the year field instead of being held at 2107-12-31.
 - frontend/src/lib/export/zip.ts:66: two paths differing only in case or Unicode normalisation (`A.md`, `a.md`) both go in and overwrite each other when unzipped on Windows or macOS; only an exact repeat is refused.
-- frontend/src/lib/export/zip.test.ts:1: no test opens the archive with a real unzip tool; the fields are checked against APPNOTE by hand.
+- frontend/src/lib/export/zip.test.ts:1: no test opens the archive with a real unzip tool; the fields are checked against APPNOTE, and an archive was opened once by hand with `unzip`, `bsdtar` and Python's `zipfile`.

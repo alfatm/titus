@@ -59,7 +59,8 @@ describe('zipStored', () => {
 
 		const c = 54;
 		expect(view.getUint32(c, true)).toBe(0x02014b50);
-		expect(view.getUint16(c + 4, true)).toBe(20);
+		// Made on Unix: unzip breaks the names of a DOS archive, whatever the flag says.
+		expect(view.getUint16(c + 4, true)).toBe(0x0314);
 		expect(view.getUint16(c + 6, true)).toBe(20);
 		expect(view.getUint16(c + 8, true)).toBe(0x0800);
 		expect(view.getUint16(c + 10, true)).toBe(0);
@@ -71,6 +72,7 @@ describe('zipStored', () => {
 		expect(view.getUint16(c + 28, true)).toBe(22);
 		expect(view.getUint16(c + 30, true)).toBe(0);
 		expect(view.getUint16(c + 32, true)).toBe(0);
+		expect(view.getUint32(c + 38, true)).toBe(0x81a40000); // -rw-r--r--
 		expect(view.getUint32(c + 42, true)).toBe(0);
 		expect(bytes.subarray(c + 46, c + 68)).toEqual(name);
 
