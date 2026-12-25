@@ -125,6 +125,11 @@ export class LivePage {
 		return this.provider.hasUnsaved() || this.status.kind === 'refused';
 	}
 
+	/** This tab cannot reach the server now: its socket waits between two attempts, or the browser says it is offline. */
+	offline(): boolean {
+		return this.status.kind === 'offline' || navigator.onLine === false;
+	}
+
 	/** Whether everything typed here is stored: at once when nothing waits, else once it is; false after `ms`, and at
 	 * once when the provider has stopped (`signed-out`, `gone`, `refused`) or the page is closed. */
 	saved(ms = 5000): Promise<boolean> {

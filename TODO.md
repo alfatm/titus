@@ -287,7 +287,6 @@ removed in the commit that fixes them.
 - backend/crates/pages/src/comments.rs: `clock_timestamp()` against `now()` is pinned by no test: a write that waited for the lock would stand before the one it waited for.
 - backend/crates/pages/src/comments_db_tests.rs › a_page_lists_its_threads_oldest_first_open_and_resolved: "order threads by id" is caught only when the random ids fall out of order, five runs in six.
 - backend/crates/pages/src/comments.rs: a page purged while `create` runs answers `internal_error`, not `not_found`; only an operator's SQL purges a page.
-- backend/crates/model/src/comment.rs: a comment of zero-width characters alone is accepted and shows as empty.
 - backend/crates/svc/src/comments.rs: a write whose commit went through but whose answer fails to map (`to_wire`) has already told the room; the clients ask again and see the change, while the writer gets `internal_error`.
 - frontend/src/lib/collab/provider.ts: a frame between a `Synced` that stopped the provider (`refused` 1009) and its close still calls `onComments`: one more read of the comments.
 - backend/crates/journal/src/pg.rs: a sealed object does not say which of its edits were a comment's (D-035); a tool that rebuilds `versions` from the objects would have to read it from the payload.
@@ -295,8 +294,6 @@ removed in the commit that fixes them.
 - backend/crates/journal/src/pg.rs (`append_in`): a comment's edit on a page with no version at all opens one listing the commenter, at the comment's time; only a page whose versions the maintainer's tool removed can meet it.
 - backend/crates/search/src/index.rs (`HEAD_OF`): `NOT comment` has no index; the lateral read walks `edits` backwards past every unsealed comment's edit at the head, bounded by the page's unsealed edits (a seal is due past 500).
 - frontend/src/lib/editor/model/sanitize.ts:81: a peer formatting the marked words at the same moment as the server writes the mark can drop it (two diffs of one span, as D-035 says).
-- frontend/src/lib/editor/PageEditor.svelte (`drafts`): a comment typed and not sent is lost, without a question, when the page is left or reloaded; it survives only closing the popover.
-- frontend/src/lib/collab/LivePageView.svelte (`comments` query): a failed read of the threads is said nowhere; the badges keep what the last answer held, offline included.
 - frontend/src/lib/collab/comments.svelte.ts: a write whose answer is lost (the network drops after the server wrote it) and which is sent again makes a second thread or comment (accepted by the lead).
 - frontend/src/lib/editor/CommentPopover.svelte (`onEscape`): Escape is taken in the window's capture before anything else; a menu opened above the popover (none yet) would never see its own Escape.
 - frontend/src/lib/editor/CommentBadge.svelte (`noteBadgePress`): pressing the badge of the open popover closes it because the kit closes on the mouse's `pointerdown`; on touch the kit closes later, so a tap on that badge may close and open again.
@@ -309,7 +306,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/block-menu.ts (`actionRows`): *Comment* over a selection of several blocks opens the first head's comments only; nothing says the others got none.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_THREADS`): a thread begun on the source's block between the target's commit and the source's removal stays in the source, under *The text was deleted*.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_THREADS`): blocks cut and pasted get new ids and record no move: their block threads stay under *The text was deleted*, even within one page (marks do follow within a page).
-- frontend/src/lib/editor (comment drafts): a reply half typed in the source when its thread leaves with a moved block stays in that page's drafts, out of sight.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_THREADS`, `MOVE_TEXT_THREADS`): two moves of one block at the same moment are ordered by the row locks (the second, waking on a moved row, re-reads its `page_id` and leaves it); no test races them.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_THREADS`): any member's `blocks/create` naming a `from` takes that block's threads, and those its text marks, off the source page, whether or not the browser removes the block there afterwards: a forged request moves a discussion away from a block that stays.
 - backend/crates/model/src/inline.rs (`marks_of`): a mark is read as the server writes it (`data-comment="…"`, the name lower case after whitespace); the editor's `markOf` also takes a single-quoted or unquoted value, an upper-case name, a `/` before it and an unclosed tag. A forged text marked those ways brings no thread along, and its mark stands unlit in the target.
@@ -325,10 +321,7 @@ removed in the commit that fixes them.
 - backend/crates/collab/src/revert.rs (`set_rich`): a text holding an embed is compared with its marks, as before: a comment made since in such a text loses its place on a restore. The editor writes no embed.
 - backend/crates/collab/src/revert.rs (`set_rich`): a text commented on after its block stopped being code keeps the mark when a version where it was code is restored; the editor shows the code without it and the next typing drops it, but until then `pasteMarks` (comments.ts) does not see it and lets the same mark be pasted once more.
 - frontend/src/lib/editor/comment-range.ts (`followRange`): words that still read the same at their old place are kept there, so a peer who puts the same words in front of them (`ab` before `abab`) moves the comment onto the copy that now stands at the old offsets.
-- frontend/src/lib/editor/PageEditor.svelte (thread opened at its words): a thread just made on selected words whose answer reaches the page's threads only after the next turn (the cache's notify late) closes the popover it was to show; the thread and its mark stand.
-- frontend/src/lib/collab/live-page.svelte.ts (`saved`): five seconds offline answer `failed`, and the member reads the general *Not sent* words, not that this tab is offline.
 - frontend/src/lib/editor/comment-range.ts (`lightPending`): the `comment-pending` highlight is the document's, by name; two editors on one screen (none today) would share it.
-- frontend/src/lib/collab/LivePageView.svelte (`drafts`): what was typed in a comment field and not sent goes when the page is left; only closing a field keeps it.
 - frontend/src/lib/collab/LivePageView.svelte (the trash): a page trashed without any version shows no editor, so neither its block threads nor its discussion can be read, and *Comments* in the ⋯ stays disabled.
 - frontend/src/lib/collab/CommentsPanel.svelte (`where`): a thread about a text is titled by its quote, the words it was made on; when they have changed since, the panel does not say which words it stands on now (offidia reads them off the marks), and a resolved one, which no light shows, cannot be told from its words at all.
 - frontend/src/lib/editor/CommentCompose.svelte (`submit`): a write whose answer is lost (the network drops after the server stored it) is refused, and the text sent again makes a second thread or comment.
@@ -342,8 +335,6 @@ removed in the commit that fixes them.
 - backend/crates/search/src/index.rs:89: that the mark's row lock orders two writers of one page, so a name that came or went is said by exactly one of them, is reasoned, not tested: no test runs two reindexes of one page at once.
 - backend/crates/search/src/index.rs:152: a rebuild drops `Reindexed.people`, so a name a rebuild finds come or gone is told to nobody's open tab; their Inbox reads right at its next ask.
 - backend/crates/collab/src/room.rs:400: a member's Inbox is told only through the page sockets they hold; a tab with no page open hears nothing until it asks for the Inbox again.
-- backend/crates/svc/src/comments.rs:122: a delete, and a page trashed elsewhere, tell no Inbox: the number stays too high in an open tab until it next asks.
-- backend/crates/svc/src/comments.rs:118: an edit that takes a name out tells only those still in the thread; the member no longer named keeps the old excerpt in an open tab until it next asks.
 - backend/crates/svc/src/comments.rs:229: a comment on text whose thread cannot be read back after the room stored it is answered as a failure and tells no Inbox, though its entries stand.
 - frontend/src/lib/editor/comment-mentions.ts:99: a label remembered in this tab and typed by hand, without a pick (`@Ann` after Ann was once picked), is sent as the member; and `@[<id>]` typed literally names that member, since the server reads it so.
 - frontend/src/lib/editor/comment-mentions.ts:72: the labels live as long as the tab; a member renamed since a pick is still named by the old label in a draft, and a namesake's `(2)` depends on which of them was labelled first in this tab.
@@ -394,3 +385,5 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/archive.svelte.ts:473: the dialog's closing while a PDF's pictures load reaches `printHtml` through the run's signal; the browser test aborts `printHtml` itself, and no test closes the dialog mid-load.
 - frontend/src/lib/export/archive.svelte.ts:473: no test pins that a PDF fetches no file however *Include pictures and files* was left, nor that a PDF run names a failed picture once per page; `archive.svelte.test.ts` has no PDF case (the print needs a real frame).
 - frontend/src/lib/export/print.ts:12: *Save as PDF* was tried with the export style in Chromium alone (links between the pages kept, wide pictures, code and tables whole), never in Firefox or Safari, nor from the hidden frame itself.
+- frontend/src/lib/collab/comment-drafts.svelte.ts:91: two tabs of one page do not hear each other's drafts (no `storage` event is read): a reply sent in one tab still shows in the other, and its next keystroke there keeps it again.
+- frontend/src/lib/collab/comment-drafts.svelte.ts:72: a draft of a thread or a comment deleted since, or of a page purged, stays in `localStorage` for good, unseen; nothing sweeps them.

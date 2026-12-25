@@ -217,6 +217,7 @@ afterEach(() => {
 		void unmount(view.app);
 		view.container.remove();
 	}
+	localStorage.clear(); // a draft typed and not sent is kept in this browser, and would show in the next test
 	vi.restoreAllMocks();
 });
 
