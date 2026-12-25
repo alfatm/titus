@@ -11,12 +11,14 @@ import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
 import '../../app.css';
+import * as m from '#lib/paraglide/messages.js';
 import PageEditor from './PageEditor.svelte';
 import { redrawDates } from './date-chip';
 import { caretState, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
+import type { MentionPerson, PageOps } from './page-ops';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const date = (d: string, remind = ''): string => `<span data-date="${d}"${remind}>${d.replace('T', ' ')}</span>`;
@@ -295,3 +297,163 @@ describe('a date on a page that cannot change', () => {
 	});
 });
 
+
+const ANN = '22222222-2222-4222-8222-222222222222';
+const BEN = '33333333-3333-4333-8333-333333333333';
+const PEOPLE: MentionPerson[] = [
+	{ id: U, name: 'Ada', email: null },
+	{ id: ANN, name: 'Ann', email: 'ann@example.com' },
+	{ id: BEN, name: 'Ben', email: null }
+];
+/** A moment of this browser's wall clock as a reminder stores it, in UTC. */
+const atOf = (d: Date): string => d.toISOString().slice(0, 16) + 'Z';
+
+const opsPages: Array<{ app: ReturnType<typeof mount>; undo: PageUndo; doc: Y.Doc; container: HTMLElement }> = [];
+afterEach(() => {
+	while (opsPages.length > 0) {
+		const one = opsPages.pop();
+		if (one === undefined) break;
+		void unmount(one.app);
+		one.undo.destroy();
+		one.doc.destroy();
+		one.container.remove();
+	}
+});
+
+/** A page of one paragraph holding `html`, over an editor whose `ops` knows the members and names `me` signed in. */
+async function pageOfMembers(html: string, me: string | null = U): Promise<{ model: PageModel; undo: PageUndo; a: string; txt: () => HTMLElement }> {
+	const doc = new Y.Doc();
+	const model = new PageModel(doc);
+	const [a] = model.insert({}, [{ type: 'p', html, indent: 0 }]);
+	const undo = new PageUndo(model);
+	const ops: PageOps = {
+		targets: async () => [],
+		append: async () => ({ ok: true, count: 0 }),
+		createChild: async () => null,
+		pages: () => [],
+		watchPages: () => () => {},
+		people: () => PEOPLE,
+		me: () => me
+	};
+	const container = document.createElement('div');
+	document.body.append(container);
+	const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', ops } });
+	opsPages.push({ app, undo, doc, container });
+	await tick();
+	const txt = (): HTMLElement => container.querySelector<HTMLElement>(`.blk[data-id="${a}"] .txt`) as HTMLElement;
+	return { model, undo, a, txt };
+}
+
+const remindSelect = (): HTMLSelectElement | null => popover()?.querySelector<HTMLSelectElement>('select') ?? null;
+const whenLine = (): string => popover()?.querySelector('[data-remind-when]')?.textContent?.trim().replace(/\s/gu, ' ') ?? '';
+
+describe('a reminder on a date', () => {
+	it('wears the bell only while its moment is to come, and its title says when and whom', async () => {
+		// Mutation caught: the bell kept on a reminder already told (the chip saying something is still to come); the
+		// title without the moment, or without the names; a member the list lacks dropped from the title.
+		const ahead = ` data-remind="1h" data-at="${atOf(new Date(2026, 11, 26, 14, 0))}" data-for="${U} ${ANN}"`;
+		const gone = ` data-remind="1d" data-at="${atOf(new Date(2026, 11, 24, 9, 0))}" data-for="${BEN} 44444444-4444-4444-8444-444444444444"`;
+		const h = await pageOfMembers(`${date('2026-12-26T15:00', ahead)} ${date('2026-12-25', gone)}`);
+		const [soon, told] = chips(h.txt());
+		expect(soon.shadowRoot?.querySelector('svg.bell')).not.toBe(null);
+		expect(getComputedStyle(drawn(soon) as HTMLElement).color).toBe(colorOf('var(--accent)'));
+		const lines = (drawn(soon)?.title ?? '').replace(/[^\S\n]/gu, ' ').split('\n');
+		expect(lines.slice(1)).toEqual(['Reminder: Tomorrow 2:00 PM', 'For: Ada, Ann']);
+		expect(told.shadowRoot?.querySelector('svg.bell')).toBe(null);
+		expect(getComputedStyle(drawn(told) as HTMLElement).color).toBe(colorOf('var(--muted)'));
+		expect((drawn(told)?.title ?? '').replace(/[^\S\n]/gu, ' ').split('\n').slice(1)).toEqual([
+			'Reminder: Yesterday 9:00 AM',
+			'For: Ben, a former member'
+		]);
+	});
+
+	it('Remind sets one for oneself, counted in this browser and said beside it; None takes it away; each one step', async () => {
+		// Mutation caught: the reminder naming nobody (or a member other than the one signed in); its moment counted
+		// from the date as UTC, or without the time before it; the moment not shown; None leaving the attributes; the
+		// change taking more than one undo step; a day's options shown for a date with a time.
+		const h = await pageOfMembers(`a ${date('2026-12-26T15:00')} b`);
+		const user = userEvent.setup();
+		await user.click(chips(h.txt())[0]);
+		await expect.poll(() => remindSelect()).not.toBe(null);
+		expect([...(remindSelect()?.options ?? [])].map((one) => one.value)).toEqual(['', '0', '5m', '10m', '15m', '30m', '1h', '2h', '1d', '2d']);
+		await user.selectOptions(remindSelect() as HTMLSelectElement, '1h');
+		const set = date('2026-12-26T15:00', ` data-remind="1h" data-at="${atOf(new Date(2026, 11, 26, 14, 0))}" data-for="${U}"`);
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`a ${set} b`);
+		await expect.poll(whenLine).toBe('Reminder: Tomorrow 2:00 PM');
+		await user.selectOptions(remindSelect() as HTMLSelectElement, '');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`a ${date('2026-12-26T15:00')} b`);
+		h.undo.undo();
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`a ${set} b`);
+	});
+
+	it('a day with no time offers its own list, counted from 09:00', async () => {
+		// Mutation caught: the timed list offered for a day; the day's 09:00 not the hour counted from.
+		const h = await pageOfMembers(date('2026-12-28'));
+		const user = userEvent.setup();
+		await user.click(chips(h.txt())[0]);
+		await expect.poll(() => remindSelect()).not.toBe(null);
+		expect([...(remindSelect()?.options ?? [])].map((one) => one.value)).toEqual(['', '0', '1d', '2d', '1w']);
+		expect(remindSelect()?.options[3]?.textContent?.replace(/\s/gu, ' ')).toBe('Two days before, 9:00 AM');
+		await user.selectOptions(remindSelect() as HTMLSelectElement, '1d');
+		await expect
+			.poll(() => h.model.block(h.a)?.html)
+			.toBe(date('2026-12-28', ` data-remind="1d" data-at="${atOf(new Date(2026, 11, 27, 9, 0))}" data-for="${U}"`));
+	});
+
+	it('a moment already gone is said, not refused', async () => {
+		// Mutation caught: a reminder whose moment has passed refused (nothing written), or shown as still to come.
+		const h = await pageOfMembers(date('2026-12-25T11:00'));
+		const user = userEvent.setup();
+		await user.click(chips(h.txt())[0]);
+		await expect.poll(() => remindSelect()).not.toBe(null);
+		await user.selectOptions(remindSelect() as HTMLSelectElement, '0');
+		await expect
+			.poll(() => h.model.block(h.a)?.html)
+			.toBe(date('2026-12-25T11:00', ` data-remind="0" data-at="${atOf(new Date(2026, 11, 25, 11, 0))}" data-for="${U}"`));
+		await expect.poll(whenLine).toBe(m.remind_passed());
+	});
+
+	it('Whom ticks members found by typing, and the last tick cannot go', async () => {
+		// Mutation caught: a tick not written; the members not found by what is typed; the last member untickable (a
+		// reminder naming nobody); the moment moved by a change of whom.
+		const at = atOf(new Date(2026, 11, 26, 15, 0));
+		const h = await pageOfMembers(date('2026-12-26T15:00', ` data-remind="0" data-at="${at}" data-for="${U}"`));
+		const user = userEvent.setup();
+		await user.click(chips(h.txt())[0]);
+		await expect.poll(() => remindSelect()).not.toBe(null);
+		await user.click(popover()?.querySelector<HTMLButtonElement>('button.whom') as HTMLButtonElement);
+		const find = popover()?.querySelector<HTMLInputElement>('input.find') as HTMLInputElement;
+		await user.click(find);
+		await user.keyboard('ann');
+		const member = (name: string): HTMLInputElement | undefined =>
+			[...(popover()?.querySelectorAll<HTMLLabelElement>('label.member') ?? [])]
+				.find((one) => one.textContent?.trim() === name)
+				?.querySelector<HTMLInputElement>('input') ?? undefined;
+		await expect.poll(() => member('Ann')).not.toBe(undefined);
+		expect(member('Ben')).toBe(undefined);
+		expect(member('Ada')?.disabled).toBe(true);
+		await user.click(member('Ann') as HTMLInputElement);
+		await expect
+			.poll(() => h.model.block(h.a)?.html)
+			.toBe(date('2026-12-26T15:00', ` data-remind="0" data-at="${at}" data-for="${U} ${ANN}"`));
+		await user.click(member('Ada') as HTMLInputElement);
+		await expect
+			.poll(() => h.model.block(h.a)?.html)
+			.toBe(date('2026-12-26T15:00', ` data-remind="0" data-at="${at}" data-for="${ANN}"`));
+		await expect.poll(() => member('Ann')?.disabled).toBe(true);
+	});
+
+	it('is not offered with no member signed in known, and a reminder already there is still shown', async () => {
+		// Mutation caught: Remind offered with nobody to name (a pick writing nothing, or a reminder for nobody); a
+		// peer's reminder hidden from a member whose session is not known.
+		const h = await pageOfMembers(date('2026-12-26'), null);
+		const user = userEvent.setup();
+		await user.click(chips(h.txt())[0]);
+		await expect.poll(() => popover()).not.toBe(null);
+		expect(remindSelect()).toBe(null);
+		const at = atOf(new Date(2026, 11, 26, 9, 0));
+		const peer = await pageOfMembers(date('2026-12-26', ` data-remind="0" data-at="${at}" data-for="${ANN}"`), null);
+		await user.click(chips(peer.txt())[0]);
+		await expect.poll(() => remindSelect()?.value).toBe('0');
+	});
+});

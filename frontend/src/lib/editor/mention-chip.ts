@@ -26,7 +26,7 @@
 
 import * as m from '#lib/paraglide/messages.js';
 import { drawableIcon, iconSvg, parseIcon } from '#lib/ui/page-icon';
-import { labelOf } from './block-mention';
+import { indexLabel } from './block-mention';
 import { nameOf } from './comment-mentions';
 import { decorateDates } from './date-chip';
 import { decorateMath } from './math-chip';
@@ -106,9 +106,9 @@ function undrawIcon(chip: HTMLElement): void {
 /** offidia's `decorateBlockMention` (ui-block-menu.js:89-97): the classes `mention` and `blockref`; `missing` when
  * `pages` is known and lacks the chip's page, or `blocks` answers `missing`, its `title`
  * `m.block_mention_missing()`, else `m.block_mention_open({ title })` with the page's title while the tree is known,
- * and no `title` while it is not; `live` shows `labelOf` the block's current text (written only when it differs);
- * missing, `pending` or no answer shows the stored label. `contenteditable="false"` when `edit`. `data-icon` is never
- * set: the CSS draws offidia's `↗`. */
+ * and no `title` while it is not; `live` shows `indexLabel` of the block's current text, its dates in words
+ * (written only when it differs); missing, `pending` or no answer shows the stored label. `contenteditable="false"`
+ * when `edit`. `data-icon` is never set: the CSS draws offidia's `↗`. */
 function decorateBlockMention(
 	a: HTMLAnchorElement,
 	pages: MentionPage[] | undefined,
@@ -126,7 +126,7 @@ function decorateBlockMention(
 	else if (page !== undefined && page !== null) {
 		a.setAttribute('title', m.block_mention_open({ title: page.title === '' ? m.editor_ph_title() : page.title }));
 	} else a.removeAttribute('title');
-	showLabel(a, !missing && landing?.state === 'live' ? labelOf(landing.text) : stored);
+	showLabel(a, !missing && landing?.state === 'live' ? indexLabel(landing.text) : stored);
 	if (edit) a.setAttribute('contenteditable', 'false');
 }
 
@@ -160,7 +160,7 @@ export function decorateMentions(
 	people?: MentionPerson[]
 ): void {
 	decorateMath(root, edit);
-	decorateDates(root, edit);
+	decorateDates(root, edit, people);
 	const members = new Map((people ?? []).map((person) => [person.id, person] as const));
 	for (const span of root.querySelectorAll<HTMLElement>('span[data-person]')) {
 		decoratePerson(span, members.get(span.getAttribute('data-person') ?? ''), edit);

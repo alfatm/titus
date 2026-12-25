@@ -4,7 +4,7 @@
 import type { QueryClient } from '@tanstack/svelte-query';
 
 import { api } from '#lib/api';
-import type { Inbox, InboxEntry, QueryOptionsResult } from '#lib/api/generated';
+import type { Inbox, InboxEntry, InboxReminder, QueryOptionsResult } from '#lib/api/generated';
 
 /** The caller's Inbox: the number and the list are one answer. Asked again when the tab is looked at, since a tab with
  * no page open hears nothing (D-036). */
@@ -57,5 +57,26 @@ export async function readAll(client: QueryClient, entries: readonly InboxEntry[
 		return true;
 	} catch {
 		return false;
+	}
+}
+
+/** The caller's reminders still to come (D-045), the soonest first; asked each time the Inbox's list opens. */
+export function upcomingOptions(): QueryOptionsResult<InboxReminder[]> & { staleTime: 0; enabled: false } {
+	return { ...api.inboxservice.upcoming.queryOptions(), staleTime: 0, enabled: false };
+}
+
+/** Which entries of reminders are news to this tab (D-045): unread, and not in any answer it saw before. The first
+ * answer is what stood when the app opened, so it tells nothing; an entry is news once, however often it comes. */
+export class ReminderNews {
+	/** Every reminder's entry seen so far; null before the first answer. */
+	private seen: Set<string> | null = null;
+
+	/** The reminders' entries of `entries` that are news now. */
+	arrived(entries: readonly InboxEntry[]): InboxEntry[] {
+		const reminders = entries.filter((entry) => (entry.remind_date ?? null) !== null);
+		const seen = this.seen;
+		this.seen = new Set([...(seen ?? []), ...reminders.map((entry) => entry.id)]);
+		if (seen === null) return [];
+		return reminders.filter((entry) => !entry.read && !seen.has(entry.id));
 	}
 }

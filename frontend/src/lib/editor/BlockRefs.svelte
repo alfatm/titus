@@ -17,9 +17,11 @@
 	import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/svelte/popover';
 
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import { requestBlockJump } from './block-jump.svelte';
+	import { datesInWords } from './date-text';
 	import type { BlockRefSource } from './page-ops';
 
 	/** The blocks linking to this one, at least one. */
@@ -136,7 +138,7 @@
 			<a class="ref" href="/p/{ref.pageId}#{ref.blockId}" onclick={(event) => follow(event, ref)}>
 				<span class="ref-i">{#if drawableIcon(ref.icon) !== null}<IconMark value={ref.icon} />{:else}<FileText size={16} />{/if}</span>
 				<span class="ref-t">{ref.title === '' ? m.editor_ph_title() : ref.title}</span>
-				{#if ref.text !== ''}<small>{ref.text}</small>{/if}
+				{#if ref.text !== ''}<small>{datesInWords(ref.text, new Date(), getLocale())}</small>{/if}
 			</a>
 		{/each}
 	</PopoverContent>

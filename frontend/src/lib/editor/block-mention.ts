@@ -7,8 +7,10 @@
 // the live text as soon as an answer comes (`mention-chip.ts`).
 
 import * as m from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import { editKey, rangeOf, textStep } from './assist';
 import type { AssistCtx } from './assist';
+import { datesInWords } from './date-text';
 import { unnestLink } from './link';
 import { blockMentionHref, pastedBlockRef } from './model/block-ref';
 import { htmlToText } from './model/sanitize';
@@ -25,6 +27,12 @@ export function labelOf(text: string): string {
 	if (folded === '') return m.block_mention_fallback();
 	const chars = Array.from(folded); // by code point: a cut never splits an emoji's pair
 	return chars.length > LABEL_MAX ? chars.slice(0, LABEL_MAX).join('') + '…' : folded;
+}
+
+/** A text the server's index answered, cut as a label (`labelOf`), each stored date in it said in the reader's words
+ * (`datesInWords`): what a block chip shows of a block that stands. */
+export function indexLabel(text: string): string {
+	return labelOf(datesInWords(text, new Date(), getLocale()));
 }
 
 /** offidia's `blockLabel`: a page block's page title (`m.editor_ph_title()` while untitled, `pages` the tree's

@@ -11,29 +11,86 @@
 	Home and End walk the rows, Tab from a row reaches *Mark all as read*, and Escape gives the focus back to the button.
 	A row pressed hands the focus to the thread instead; *Mark all as read* done goes with the unread, and hands the
 	focus it held to the first row.
+
+	A reminder (D-045) reads as one: a bell, *Reminder* and its date in the reader's words, and its block's text, each
+	stored date in it in words too. Under *New* and *Earlier* stands *Upcoming*, the caller's reminders still to come,
+	asked each time the list opens; such a row opens its block and reads nothing. While the tab is looked at, a
+	reminder's entry that arrives says so in a toast with *Open*, several at once in one with their number and *Show*;
+	never one that stood when the app opened, never one twice. One that arrives while the tab is hidden waits for it to
+	be looked at.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { FileText, Inbox } from '@lucide/svelte';
+	import { Bell, FileText, Inbox } from '@lucide/svelte';
 	import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/svelte/popover';
-	import { tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 
-	import type { InboxEntry } from '#lib/api/generated';
+	import type { InboxEntry, InboxReminder } from '#lib/api/generated';
 	import { requestThreadJump } from '#lib/collab/thread-jump.svelte';
 	import { requestBlockJump } from '#lib/editor/block-jump.svelte';
 	import { bodyParts } from '#lib/editor/comment-mentions';
+	import { momentLabel } from '#lib/editor/date-chip';
+	import { datesInWords } from '#lib/editor/date-text';
+	import { dateLabel } from '#lib/editor/date-words';
 	import { versionStamp } from '#lib/history/history';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import { toast } from '#lib/ui/toast.svelte';
-	import { inboxOptions, inboxPanel, readAll } from './inbox.svelte';
+	import { ReminderNews, inboxOptions, inboxPanel, readAll, upcomingOptions } from './inbox.svelte';
 	import { sidebar } from './sidebar.svelte';
 
 	const client = useQueryClient();
 	const inbox = createQuery(() => inboxOptions());
+	const upcoming = createQuery(() => upcomingOptions());
+	const soon = $derived(upcoming.data ?? []);
+
+	/** The reminders' entries that arrived, waiting for the tab to be looked at to be said. */
+	const news = new ReminderNews();
+	let held: InboxEntry[] = [];
+
+	$effect(() => {
+		const data = inbox.data;
+		if (data === undefined) return;
+		untrack(() => {
+			held = [...held, ...news.arrived(data.entries)];
+			sayHeld();
+		});
+	});
+
+	onMount(() => {
+		const onVisible = (): void => sayHeld();
+		document.addEventListener('visibilitychange', onVisible);
+		return () => document.removeEventListener('visibilitychange', onVisible);
+	});
+
+	/** The reminders that arrived, said while the tab is looked at: one in a toast with *Open*, several in one with their
+	 * number and *Show*. One read meanwhile is not said. */
+	function sayHeld(): void {
+		if (held.length === 0 || document.visibilityState !== 'visible') return;
+		const unreadNow = new Set((inbox.data?.entries ?? []).filter((entry) => !entry.read).map((entry) => entry.id));
+		const say = held.filter((entry) => unreadNow.has(entry.id));
+		held = [];
+		const [one] = say;
+		if (one === undefined) return;
+		if (say.length === 1) {
+			toast(m.inbox_reminder({ date: dateLabel(one.remind_date ?? '', new Date(), getLocale()) }), {
+				action: { label: m.inbox_toast_open(), run: () => lead(one) }
+			});
+			return;
+		}
+		toast(m.inbox_toast_reminders({ count: say.length }), {
+			action: {
+				label: m.inbox_toast_show(),
+				run: () => {
+					if (!sidebar.open) sidebar.setOpen(true);
+					inboxPanel.open = true;
+				}
+			}
+		});
+	}
 
 	const unread = $derived(inbox.data?.unread ?? 0);
 	const entries = $derived(inbox.data?.entries ?? []);
@@ -58,6 +115,7 @@
 		leaving = false;
 		now = new Date();
 		void inbox.refetch();
+		void upcoming.refetch();
 	});
 
 	// The sidebar put away takes the list with it.
@@ -90,6 +148,11 @@
 	function follow(event: MouseEvent, entry: InboxEntry): void {
 		if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 		event.preventDefault();
+		lead(entry);
+	}
+
+	/** Lead to `entry`'s thread, or its block, in this tab; the page reads it once it shows. */
+	function lead(entry: InboxEntry): void {
 		leaving = true;
 		inboxPanel.open = false;
 		if (sidebar.narrow) sidebar.setOpen(false);
@@ -119,10 +182,22 @@
 		if (active === null || active === document.body) firstFocus()?.focus();
 	}
 
-	/** What a row says happened: a reminder, a name in a page's text, a name in a comment, or a reply. */
+	/** A plain press or Enter on a reminder still to come opens its block in this tab; there is nothing to read. */
+	function followSoon(event: MouseEvent, one: InboxReminder): void {
+		if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		event.preventDefault();
+		leaving = true;
+		inboxPanel.open = false;
+		if (sidebar.narrow) sidebar.setOpen(false);
+		requestBlockJump(one.page_id, one.block_id);
+		void goto(`/p/${one.page_id}#${one.block_id}`);
+	}
+
+	/** What a row says happened: a reminder, its date in the reader's words; a name in a page's text, a name in a
+	 * comment, or a reply. */
 	function wordsOf(entry: InboxEntry): string {
 		const date = entry.remind_date ?? null;
-		if (date !== null) return m.inbox_reminder({ date });
+		if (date !== null) return m.inbox_reminder({ date: dateLabel(date, now, getLocale()) });
 		const name = entry.author?.name ?? '';
 		if ((entry.thread_id ?? null) === null) return m.inbox_mentioned_page({ name });
 		return entry.mention ? m.inbox_mentioned({ name }) : m.inbox_replied({ name });
@@ -158,9 +233,21 @@
 			<span class="ib-page">{entry.page_title === '' ? m.editor_ph_title() : entry.page_title}</span>
 			<time class="ib-when" datetime={entry.told_at}>{versionStamp(entry.told_at, now, getLocale())}</time>
 		</span>
-		<span class="ib-words">{wordsOf(entry)}</span>
+		<span class="ib-words">{#if (entry.remind_date ?? null) !== null}<Bell size={13} aria-hidden="true" />{/if}{wordsOf(entry)}</span>
 		{#if entry.quote}<span class="ib-quote">“{entry.quote}”</span>{/if}
-		<span class="ib-excerpt">{#each bodyParts(entry.excerpt, entry.mentions) as part, i (i)}{#if part.person !== undefined}<span class="ib-person">{part.text}</span>{:else}{part.text}{/if}{/each}</span>
+		<span class="ib-excerpt">{#each bodyParts(entry.excerpt, entry.mentions) as part, i (i)}{#if part.person !== undefined}<span class="ib-person">{part.text}</span>{:else}{datesInWords(part.text, now, getLocale())}{/if}{/each}</span>
+	</a>
+{/snippet}
+
+{#snippet soonRow(one: InboxReminder)}
+	<a class="ib-row ib-soon" href="/p/{one.page_id}#{one.block_id}" tabindex="-1" onclick={(event) => followSoon(event, one)}>
+		<span class="ib-head">
+			<span class="ib-icon">{#if drawableIcon(one.page_icon) !== null}<IconMark value={one.page_icon} />{:else}<FileText size={16} />{/if}</span>
+			<span class="ib-page">{one.page_title === '' ? m.editor_ph_title() : one.page_title}</span>
+			<time class="ib-when" datetime={one.remind_at}>{momentLabel(one.remind_at, now, getLocale())}</time>
+		</span>
+		<span class="ib-words"><Bell size={13} aria-hidden="true" />{m.inbox_reminder({ date: dateLabel(one.date, now, getLocale()) })}</span>
+		{#if one.excerpt !== ''}<span class="ib-excerpt">{datesInWords(one.excerpt, now, getLocale())}</span>{/if}
 	</a>
 {/snippet}
 
@@ -203,6 +290,10 @@
 				<p class="ib-section">{m.inbox_earlier()}</p>
 				{#each earlier as entry (entry.id)}{@render row(entry)}{/each}
 			{/if}
+		{/if}
+		{#if soon.length > 0}
+			<p class="ib-section">{m.inbox_upcoming()}</p>
+			{#each soon as one (`${one.page_id}#${one.block_id}#${one.remind_at}#${one.date}`)}{@render soonRow(one)}{/each}
 		{/if}
 	</PopoverContent>
 </Popover>
@@ -385,6 +476,9 @@
 	}
 
 	.ib-words {
+		display: flex;
+		align-items: center;
+		gap: 4px;
 		color: var(--muted);
 		font-size: 13px;
 	}

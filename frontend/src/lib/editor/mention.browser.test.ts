@@ -716,3 +716,82 @@ describe('dates after an @ (D-044)', () => {
 		expect(menuBox()?.textContent).not.toContain(m.mention_dates());
 	});
 });
+
+describe('reminders after an @ (D-045)', () => {
+	const ME = '55555555-5555-4555-8555-555555555555';
+	/** A moment of this browser's wall clock as a reminder stores it, in UTC. */
+	const atOf = (d: Date): string => d.toISOString().slice(0, 16) + 'Z';
+	/** The stored span of `date` with a reminder at its time for `ME`, `at` the moment. */
+	const reminded = (date: string, at: Date): string =>
+		`<span data-date="${date}" data-remind="0" data-at="${atOf(at)}" data-for="${ME}">${date.replace('T', ' ')}</span>`;
+	let host: ReturnType<typeof mount> | null = null;
+	beforeEach(() => {
+		host = mount(MenuHost, { target: document.body });
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 11, 25, 12, 0)); // a Friday, at noon
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+		closeMenu();
+		if (host !== null) void unmount(host);
+		host = null;
+	});
+
+	/** An editor whose `ops` lists no pages and names `me` signed in. */
+	async function remindPage(me: string | null = ME): Promise<Awaited<ReturnType<typeof pageWith>>> {
+		const { ops } = mentionOps(() => []);
+		return pageWith('', { ...ops, me: () => me });
+	}
+
+	it('@remind tomorrow 9:00 puts that date with a reminder at its time for the one who typed it, kept open while typed', async () => {
+		// Mutation caught: the reminder's word read as a name (the menu giving up before the date); the date put with no
+		// reminder, or one for another member; its moment counted from the date as UTC; the space after it left out.
+		const h = await remindPage();
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@rem');
+		await opened();
+		await expect.poll(rowLabels).toEqual([m.remind_typing()]);
+		await user.keyboard('ind tomorrow 9:00');
+		await expect.poll(() => rowLabels().map((one) => one.replace(/\s/gu, ' '))).toEqual(['Tomorrow 9:00 AM']);
+		expect(menuBox()?.textContent).toContain(m.mention_reminders());
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(reminded('2026-12-26T09:00', new Date(2026, 11, 26, 9, 0)) + ' ');
+	});
+
+	it('@напомни завтра в 9 is read whatever the app speaks', async () => {
+		// Mutation caught: the Russian word not taken; a bare hour after `в` not read as a time.
+		const h = await remindPage();
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@напомни завтра в 9');
+		await opened();
+		await expect.poll(() => rowLabels().map((one) => one.replace(/\s/gu, ' '))).toEqual(['Tomorrow 9:00 AM']);
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(reminded('2026-12-26T09:00', new Date(2026, 11, 26, 9, 0)) + ' ');
+	});
+
+	it('the bare word lists today, tomorrow and next Monday, each saying when it will remind', async () => {
+		// Mutation caught: a day missing or out of order; Monday counted from today when today is one; the hint not the
+		// moment (a day's reminder comes at 09:00).
+		const h = await remindPage();
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@remind');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Today', 'Tomorrow', 'December 28']);
+		expect(menuBox()?.textContent?.replace(/\s/gu, ' ')).toContain('Reminder: December 28 9:00 AM');
+		await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(reminded('2026-12-28', new Date(2026, 11, 28, 9, 0)) + ' ');
+	});
+
+	it('with nobody signed in known, offers no reminder', async () => {
+		// Mutation caught: a reminder written for nobody, or for an empty id.
+		const h = await remindPage(null);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@remind tomorrow 9:00');
+		await expect.poll(() => menuBox()?.textContent?.includes(m.mention_reminders()) ?? false).toBe(false);
+		expect(h.model.block(h.a)?.html).toBe('@remind tomorrow 9:00');
+	});
+});

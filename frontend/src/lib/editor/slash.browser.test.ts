@@ -364,6 +364,54 @@ describe('the slash menu', () => {
 		}
 	});
 
+	it('*Reminder* puts tomorrow\'s date with a reminder for oneself in one step, and opens its popover', async () => {
+		// Mutation caught: the row missing from the menu or its keywords; today's date put instead of tomorrow's; the
+		// reminder left out, or naming another member than the one signed in; its moment not the day's 09:00 here.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 11, 25, 12, 0));
+		const me = '55555555-5555-4555-8555-555555555555';
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const [a] = model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
+		const undo = new PageUndo(model);
+		const ops: PageOps = {
+			targets: async () => [],
+			append: async () => ({ ok: true, count: 0 }),
+			createChild: async () => null,
+			pages: () => undefined,
+			watchPages: () => () => {},
+			me: () => me
+		};
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', ops } });
+		try {
+			const user = userEvent.setup();
+			await tick();
+			const el = container.querySelector<HTMLElement>(`.blk[data-id="${a}"] .txt`) as HTMLElement;
+			await focusAt(user, el, 1);
+			await user.keyboard('/напомн');
+			await opened();
+			expect(rowLabels()[0]).toBe('Reminder');
+			await user.keyboard('{Enter}');
+			const at = new Date(2026, 11, 26, 9, 0).toISOString().slice(0, 16) + 'Z';
+			await expect
+				.poll(() => model.block(a)?.html)
+				.toBe(`a<span data-date="2026-12-26" data-remind="0" data-at="${at}" data-for="${me}">2026-12-26</span> b`);
+			await expect.poll(() => document.querySelector('[data-datepop]')).not.toBeNull();
+			document.querySelector<HTMLElement>('[data-datepop]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await expect.poll(() => document.querySelector('[data-datepop]')).toBeNull();
+			undo.undo();
+			await expect.poll(() => model.block(a)?.html).toBe('a/напомнb');
+		} finally {
+			vi.useRealTimers();
+			void unmount(app);
+			undo.destroy();
+			doc.destroy();
+			container.remove();
+		}
+	});
+
 	it('mid-word, only the `/query` is cut and a fresh block of the type lands after it', async () => {
 		// Mutation caught: a non-empty block converted instead of a new block inserted; the cut reaching
 		// past the caret.

@@ -3,7 +3,7 @@
 // target page's room, each moved block naming its own page and id (`from`), `create` for the child page
 // *Turn into page* asks for, the tree query's cache for the page mentions and a breadcrumb's path and the member
 // list's for a person's chip (`pages`/`trail`/`people`/`watchPages`, which never call the API themselves but to fill
-// an empty or old cache). A page the
+// an empty or old cache), and the session's cache for the member signed in, whom a reminder names first (`me`). A page the
 // call made or renamed is a change to the tree, so the tree query
 // is invalidated after it. The block chips' answers (`block`/`watchBlocks`, D-034) are this page's own
 // `BlockRefs` over `resolveBlocks`, asked again on each fresh tree answer for the chips that still stand. A member picked in the text is handed to
@@ -11,7 +11,7 @@
 // built once per open page.
 
 import { api } from '#lib/api';
-import type { Page, QueryOptionsResult } from '#lib/api/generated';
+import type { Member, Page, QueryOptionsResult } from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
 import { hashKey } from '@tanstack/svelte-query';
@@ -19,6 +19,7 @@ import { trailOf } from '#lib/editor/breadcrumb';
 import type { BlockRef } from '#lib/editor/model/block-ref';
 import type { AppendResult, MentionPage, MentionPerson, PageOps, PageTarget } from '#lib/editor/page-ops';
 import { ancestorIds, lastChildId, treeRows } from '#lib/shell/page-tree';
+import { whoamiOptions } from '#lib/session/session.svelte';
 import type { TreePage } from '#lib/shell/page-tree';
 import { BlockRefs } from './block-refs';
 import type { MentionTells } from './mention-tells';
@@ -189,6 +190,7 @@ export function livePageOps(openId: string, tells?: Pick<MentionTells, 'tell'>):
 		watchPages: (cb): (() => void) =>
 			watchQueries([api.pagesservice.tree.queryKey(), api.membersservice.list.queryKey()], cb, false),
 		people: mentionPeople,
+		me: () => queryClient.getQueryData<Member>(whoamiOptions().queryKey)?.id ?? null,
 		block: (pageId, blockId) => blocks.get(pageId, blockId),
 		watchBlocks: (cb) => blocks.watch(cb),
 		...(tells === undefined ? {} : { tellNamed: (blockId, person) => tells.tell(blockId, person) })

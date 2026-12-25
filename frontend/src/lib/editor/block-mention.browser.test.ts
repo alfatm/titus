@@ -416,6 +416,14 @@ describe('the chip as its block stands', () => {
 		expect(gone.getAttribute('title')).toBe(m.block_mention_open({ title: 'Elsewhere' }));
 	});
 
+	it('a live label says a stored date of its block in words', async () => {
+		// Mutation caught: the index's text shown with the date as it is stored, digits the editor never shows.
+		landings.set(`${P2}/d`, { state: 'live', text: 'call by 2031-03-05 15:00' });
+		const h = await pageOf([{ type: 'p', html: chipHtml(P2, 'd', 'Stored'), indent: 0 }]);
+		const chip = h.txt(h.ids[0]).querySelector<HTMLElement>('a[data-block]') as HTMLElement;
+		await expect.poll(() => chip.textContent?.replace(/\s/gu, ' ')).toBe('call by March 5, 2031 3:00 PM');
+	});
+
 	it('a chip that showed a live label shows its stored one again once missing or pending', async () => {
 		// Mutation caught: the last live label kept on screen once the block reads as missing or pending (the live DOM
 		// no longer knowing the stored text); the stored label written into the model.

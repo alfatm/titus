@@ -35,6 +35,7 @@
 	import { RpcError } from '#lib/api/generated';
 	import type { PageDateField, PageSearchSort } from '#lib/api/generated';
 	import { requestBlockJump } from '#lib/editor/block-jump.svelte';
+	import { datesInWords } from '#lib/editor/date-text';
 	import { openDocument } from '#lib/collab/open-document.svelte';
 	import * as m from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -124,6 +125,9 @@
 	// hits, search.js:174-178): the rows of the third scope, each a block with its marked snippet.
 	const pageModel = $derived(filters.scope === 'page' ? openDocument.model : null);
 	const pageHits = $derived(pageModel === null ? [] : inPageHits(pageModel.blocks(), debounced));
+	/** A piece of a block's text as a row shows it: each whole stored date in the reader's words (D-044). A page's title
+	 * holds no date, and stays as it is. */
+	const inWords = (text: string): string => datesInWords(text, new Date(), getLocale());
 	const inPageRows: ResultRow[] = $derived(
 		pageHits.slice(0, SEARCH_LIMIT).map((one) => ({
 			id: one.blockId,
@@ -412,13 +416,14 @@
 					<span class="ri">{#if pageModel !== null}¶{:else if drawableIcon(row.icon) !== null}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
 					<div class="rb">
 						{#each row.title as part, j (j)}
-							{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}
+							{@const text = pageModel !== null ? inWords(part.text) : part.text}
+							{#if part.hit}<mark>{text}</mark>{:else}{text}{/if}
 						{/each}
 						{#if row.path}<small class="rp">{row.path}</small>{/if}
 						{#if row.snippet}
 							<small class="rs">
 								{#each row.snippet as part, j (j)}
-									{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}
+									{#if part.hit}<mark>{inWords(part.text)}</mark>{:else}{inWords(part.text)}{/if}
 								{/each}
 							</small>
 						{/if}

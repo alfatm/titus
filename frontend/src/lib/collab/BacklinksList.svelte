@@ -1,7 +1,7 @@
 <!--
 	The backlinks list under the title and the last-edited line, as offidia's `renderBacklinks` (backlinks.js:42-49):
 	while this page's list stands open, its head — *Backlinks N*, folding it again — then one row per block of another
-	page that links here (D-034): the page's icon and title, and the block's text in small type. A row is a real link
+	page that links here (D-034): the page's icon and title, and the block's text in small type, its dates in words. A row is a real link
 	to the block: a plain click opens it in this tab and jumps to the block; a modified or middle click is the
 	browser's own.
 -->
@@ -9,7 +9,9 @@
 	import { ArrowDownLeft, ChevronDown, FileText } from '@lucide/svelte';
 	import { createQuery } from '@tanstack/svelte-query';
 
+	import { datesInWords } from '#lib/editor/date-text';
 	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import IconMark from '#lib/ui/IconMark.svelte';
 	import { drawableIcon } from '#lib/ui/page-icon';
 	import { backlinkRows, backlinksOpen, backlinksOptions, openBacklink } from './backlinks.svelte';
@@ -39,7 +41,7 @@
 				<a class="bl" href="/p/{row.pageId}#{row.blockId}" onclick={(event) => follow(event, row)}>
 					<span class="bl-i">{#if drawableIcon(row.icon) !== null}<IconMark value={row.icon} />{:else}<FileText size={16} />{/if}</span>
 					<span class="bl-t">{row.title === '' ? m.editor_ph_title() : row.title}</span>
-					{#if row.text !== ''}<small>{row.text}</small>{/if}
+					{#if row.text !== ''}<small>{datesInWords(row.text, new Date(), getLocale())}</small>{/if}
 				</a>
 			{/each}
 		</div>

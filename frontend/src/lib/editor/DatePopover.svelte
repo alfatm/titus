@@ -7,8 +7,15 @@
 	A change of a date keeps its reminder: its moment is computed again, and a remind value the new form does not have
 	(a time added or taken away) becomes `0`. The date is followed through other people's edits of its text: a peer's
 	change shows here, and the date gone, or its text, closes the popover.
+
+	*Remind* (D-045): None, or how long before, offidia's two lists by whether the date has a time. Set, it names the
+	member signed in at first, and shows when it will come in this browser's time, or that the moment has passed and
+	nobody will be reminded (said, not refused). *Whom* opens a list of the members to tick, found by typing as in `@`;
+	the last tick cannot go, and no more than twenty stand. Each of these changes is one undo step as well. With no
+	member signed in known and no reminder on the date, *Remind* is not offered.
 -->
 <script lang="ts">
+	import { Bell } from '@lucide/svelte';
 	import { onDestroy, tick } from 'svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
@@ -16,14 +23,37 @@
 	import Calendar from '#lib/ui/Calendar.svelte';
 
 	import { editKey, textLive, textStep } from './assist';
-	import { DATE_SEL, setDateOpener } from './date-chip';
+	import { nameOf, peopleFor } from './comment-mentions';
+	import { DATE_SEL, momentLabel, setDateOpener, whomOf } from './date-chip';
 	import type { DateRequest } from './date-chip';
-	import { dateLabel, dateTitle, localDay } from './date-words';
+	import { dateLabel, dateTitle, localDay, timeLabel } from './date-words';
 	import { caretAfterNth, storedOf, texEditable } from './math-chip';
 	import { textOffsetOfHtmlIndex } from './model/caret-map';
 	import type { TextDelta } from './model/caret-map';
-	import { DATE_OPEN, dateHtml, storedDates, validDate, withDate } from './model/date';
+	import { DATE_OPEN, REMIND_MAX, dateHtml, remindAt, remindValues, storedDates, validDate, withDate } from './model/date';
+	import type { InlineDate } from './model/date';
 	import { sanitizeInline } from './model/sanitize';
+	import type { MentionPerson } from './page-ops';
+
+	/** How long before a date with a time, in words. */
+	const TIMED_WORDS: Record<string, () => string> = {
+		'0': m.remind_time_0,
+		'5m': m.remind_time_5m,
+		'10m': m.remind_time_10m,
+		'15m': m.remind_time_15m,
+		'30m': m.remind_time_30m,
+		'1h': m.remind_time_1h,
+		'2h': m.remind_time_2h,
+		'1d': m.remind_time_1d,
+		'2d': m.remind_time_2d
+	};
+	/** How long before a day with no time, in words, the hour (09:00) as the language writes it. */
+	const DAY_WORDS: Record<string, (args: { time: string }) => string> = {
+		'0': m.remind_day_0,
+		'1d': m.remind_day_1d,
+		'2d': m.remind_day_2d,
+		'1w': m.remind_day_1w
+	};
 
 	/** The date being edited; null while the popover hides. */
 	let req = $state<DateRequest | null>(null);
@@ -48,11 +78,39 @@
 	});
 	const day = $derived(current?.date.date.slice(0, 10) ?? '');
 	const time = $derived(current?.date.date.slice(11) ?? '');
+	const remind = $derived(current?.date.remind);
+
+	/** The member signed in, and the members to tick, as the page knew them when the popover opened. */
+	let me = $state<string | null>(null);
+	let people = $state.raw<MentionPerson[]>([]);
+	/** *Whom*'s list stands open; what is typed to find a member in it. */
+	let whomOpen = $state(false);
+	let whomQuery = $state('');
+
+	/** The rows of *Whom*: the members ticked, in their order, then those the query finds (as `@` finds them). */
+	const whomRows = $derived.by((): Array<{ id: string; name: string; on: boolean }> => {
+		const ticked = remind?.for ?? [];
+		const found = peopleFor(whomQuery.trim().toLowerCase(), people, 8).filter((one) => !ticked.includes(one.id));
+		return [
+			...ticked.map((id) => ({ id, name: whomOf([id], people), on: true })),
+			...found.map((one) => ({ id: one.id, name: nameOf(one), on: false }))
+		];
+	});
+
+	/** `value` of *Remind* in words, for a date with a time or not. */
+	function remindWords(value: string, timed: boolean): string {
+		if (timed) return TIMED_WORDS[value]?.() ?? value;
+		return DAY_WORDS[value]?.({ time: timeLabel('2000-01-01T09:00', locale) }) ?? value;
+	}
 
 	function open(next: DateRequest): void {
 		if (req !== null) close(false);
 		req = next;
 		at = next.at;
+		me = next.ctx.nav.ops?.me?.() ?? null;
+		people = next.ctx.nav.ops?.people?.() ?? [];
+		whomOpen = false;
+		whomQuery = '';
 		seen++;
 		stopWatch = next.ctx.model.observe((ids) => follow(ids));
 		void tick().then(() => {
@@ -128,16 +186,22 @@
 		seen++;
 	}
 
-	/** The date's span replaced by `next` (taken out when null), one undo step. */
+	/** The date's span moved to the day `next` (`withDate`, its reminder kept), or taken out when null. */
 	function write(next: string | null): void {
+		const span = current;
+		if (span !== undefined) put(next === null ? null : withDate(span.date, next));
+	}
+
+	/** The date's span replaced by `next` (taken out when null), one undo step. */
+	function put(next: InlineDate | null): void {
 		const r = req;
 		const span = current;
 		if (r === null || span === undefined) return;
 		const html = storedOf(r.ctx);
 		if (html === undefined) return;
-		const put = next === null ? '' : dateHtml(withDate(span.date, next));
-		if (put === html.slice(span.start, span.end)) return;
-		const text = html.slice(0, span.start) + put + html.slice(span.end);
+		const stored = next === null ? '' : dateHtml(next);
+		if (stored === html.slice(span.start, span.end)) return;
+		const text = html.slice(0, span.start) + stored + html.slice(span.end);
 		textStep(r.ctx, textOffsetOfHtmlIndex(html, span.start), () => {
 			r.ctx.el.innerHTML = sanitizeInline(text); // the stored text may be a peer's own, past the sanitiser
 		});
@@ -146,6 +210,40 @@
 	/** The date moved to `next`, its reminder kept. */
 	function change(next: string): void {
 		if (validDate(next) !== undefined) write(next);
+	}
+
+	/** *Remind* set to `before` (`''`: None): its moment counted in this browser's time zone; whom it names kept, or the
+	 * member signed in for a new one. */
+	function setRemind(before: string): void {
+		const span = current;
+		if (span === undefined) return;
+		const date = span.date.date;
+		if (before === '') {
+			whomOpen = false;
+			put({ date });
+			return;
+		}
+		const who = span.date.remind?.for ?? (me === null ? null : [me]);
+		if (who === null || !remindValues(date).includes(before)) return;
+		put({ date, remind: { before, at: remindAt(date, before), for: who } });
+	}
+
+	/** *Whom*: member `id` ticked or not; the last tick stays, and no more than `REMIND_MAX` stand. */
+	function tickWhom(id: string, on: boolean): void {
+		const span = current;
+		const r = span?.date.remind;
+		if (span === undefined || r === undefined) return;
+		const who = on ? (r.for.includes(id) ? r.for : [...r.for, id]) : r.for.filter((one) => one !== id);
+		if (who.length < 1 || who.length > REMIND_MAX) return;
+		put({ date: span.date.date, remind: { ...r, for: who } });
+	}
+
+	/** *Whom*'s list opened or closed, the popover placed again for its new height. */
+	function toggleWhom(): void {
+		whomOpen = !whomOpen;
+		whomQuery = '';
+		const r = req;
+		if (r !== null) void tick().then(() => place(r.anchor));
 	}
 
 	/** *Remove*: the date taken out, the popover closed, the caret where it stood. */
@@ -225,6 +323,44 @@
 				<input type="time" class="time" value={time} aria-label={m.date_time()} onchange={onTime} />
 			{/if}
 		</label>
+		{#if me !== null || remind !== undefined}
+			{@const now = new Date()}
+			<label class="row">
+				<Bell size={14} aria-hidden="true" />
+				{m.date_remind()}
+				<select class="sel" value={remind?.before ?? ''} onchange={(event) => setRemind(event.currentTarget.value)}>
+					<option value="">{m.remind_none()}</option>
+					{#each remindValues(current.date.date) as value (value)}
+						<option {value}>{remindWords(value, time !== '')}</option>
+					{/each}
+				</select>
+			</label>
+			{#if remind !== undefined}
+				<p class="when" class:gone={Date.parse(remind.at) <= now.getTime()} data-remind-when>
+					{Date.parse(remind.at) <= now.getTime() ? m.remind_passed() : m.date_remind_when({ when: momentLabel(remind.at, now, locale) })}
+				</p>
+				<button type="button" class="row whom" aria-expanded={whomOpen} onclick={toggleWhom}>
+					<span class="lb">{m.remind_whom()}</span>
+					<span class="names">{whomOf(remind.for, people)}</span>
+				</button>
+				{#if whomOpen}
+					<div class="pick" role="group" aria-label={m.remind_whom()}>
+						<input class="find" type="search" bind:value={whomQuery} aria-label={m.remind_whom_find()} placeholder={m.remind_whom_find()} />
+						{#each whomRows as row (row.id)}
+							<label class="member">
+								<input
+									type="checkbox"
+									checked={row.on}
+									disabled={row.on ? remind.for.length <= 1 : remind.for.length >= REMIND_MAX}
+									onchange={(event) => tickWhom(row.id, event.currentTarget.checked)}
+								/>
+								{row.name}
+							</label>
+						{/each}
+					</div>
+				{/if}
+			{/if}
+		{/if}
 		<div class="acts">
 			<button type="button" class="act" onclick={() => change(time === '' ? localDay(new Date()) : `${localDay(new Date())}T${time}`)}>
 				{m.date_today()}
@@ -278,6 +414,77 @@
 		background: var(--side);
 		border: 1px solid var(--line);
 		border-radius: 5px;
+	}
+
+	.sel {
+		margin-left: auto;
+		max-width: 150px;
+		padding: 2px 4px;
+		font: inherit;
+		color: var(--fg);
+		background: var(--side);
+		border: 1px solid var(--line);
+		border-radius: 5px;
+	}
+
+	.when {
+		margin: 0;
+		padding: 0 4px 0 24px;
+		color: var(--muted);
+		font-size: 12px;
+	}
+
+	.when.gone {
+		color: var(--danger);
+	}
+
+	.whom {
+		width: 100%;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		font: inherit;
+		color: var(--fg);
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.whom:hover {
+		background: var(--hover);
+	}
+
+	.whom .names {
+		margin-left: auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--muted);
+	}
+
+	.pick {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		max-height: 180px;
+		overflow-y: auto;
+		padding: 0 4px 4px;
+	}
+
+	.find {
+		padding: 3px 6px;
+		font: inherit;
+		color: var(--fg);
+		background: var(--side);
+		border: 1px solid var(--line);
+		border-radius: 5px;
+	}
+
+	.member {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 24px;
 	}
 
 	.acts {

@@ -68,6 +68,9 @@ export interface PageOps {
 	/** Every member, in the member list's order, from its query's cache; undefined while the cache holds no answer. An
 	 * editor given none lists no people and draws every person's chip with its stored text. Synchronous. */
 	people?(): MentionPerson[] | undefined;
+	/** The member signed in, by id: whom a reminder set here names first (D-045); null while unknown. An editor given
+	 * none sets no reminder. Synchronous. */
+	me?(): string | null;
 	/** A member was picked in the text of block `blockId` of the open page: tell them (D-036). Answers at once; the
 	 * page's owner of this object sees the call through. Called at the pick and by nothing else. */
 	tellNamed?(blockId: string, person: MentionPerson): void;

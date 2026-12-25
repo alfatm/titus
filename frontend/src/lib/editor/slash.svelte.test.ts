@@ -27,8 +27,8 @@ const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Toggle heading 1', 'To
 
 describe('the block rows', () => {
 	it('an empty query shows Basic blocks with its twelve rows in order, then Advanced blocks with the toggle headings, the table, the table of contents, the breadcrumb, the block equation and the inline equation, then Color with the nineteen colour rows', () => {
-		// Mutation caught: a section missing; the rows' order changed; the table of contents, the breadcrumb or either
-		// equation left out of Advanced blocks, or out of offidia's order (the table, the table of contents, the
+		// Mutation caught: a section missing; the rows' order changed; the table of contents, the breadcrumb, either
+		// equation, the date or the reminder left out of Advanced blocks, or out of offidia's order (the table, the table of contents, the
 		// breadcrumb, the block equation, the inline one).
 		expect(shown(slashEntries('', () => {}, () => {}, () => {}))).toEqual([
 			'Basic blocks',
@@ -54,6 +54,7 @@ describe('the block rows', () => {
 			'Block equation',
 			'Inline equation',
 			'Date',
+			'Reminder',
 			'Color',
 			'Default',
 			'Gray',

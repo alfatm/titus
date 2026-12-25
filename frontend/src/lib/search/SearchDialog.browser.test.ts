@@ -216,6 +216,19 @@ describe('the search dialog', () => {
 				if (query === 'long') return envelope({ errors: [{ code: 'query_too_long', message: 'too long' }] });
 				if (query === 'none') return envelope({ data: { pages: [], total: 0 } });
 				if (query === 'many') return envelope({ data: { pages: MANY, total: 120 } });
+				if (query === 'dated')
+					return envelope({
+						data: {
+							pages: [
+								hit(
+									{ ...NOTES, title: '2031-03-05 plan' },
+									[['2031-03-05 plan', false]],
+									[{ block_id: 'b1', snippet: [{ text: 'by 2031-03-05 15:00 ', hit: false }, { text: 'dated', hit: true }] }]
+								)
+							],
+							total: 1
+						}
+					});
 				if (query === 'notes')
 					return envelope({
 						data: {
@@ -276,6 +289,17 @@ describe('the search dialog', () => {
 			.filter(([url]) => String(url).endsWith('/api/pages/search'))
 			.map(([, init]) => searchBody(init));
 		expect(bodies.at(-1)).toEqual({ query: 'notes', limit: 50 });
+	});
+
+	it('says a stored date of a snippet in words, and leaves a title as it is', async () => {
+		// Mutation caught: the snippet's date shown as it is stored (the digits the editor never shows); a title, which
+		// holds no date, rewritten as one.
+		const input = await open();
+		await userEvent.type(input, 'dated');
+		await expect.poll(() => rowEls().length).toBe(1);
+		const row = rowEls()[0] as HTMLElement;
+		expect(row.querySelector('.rs')?.textContent?.replace(/\s/gu, ' ')).toBe('by March 5, 2031 3:00 PM dated');
+		expect(row.querySelector('.rb')?.textContent).toContain('2031-03-05 plan');
 	});
 
 	it('sends one search after the typing pauses, not one per letter', async () => {

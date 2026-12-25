@@ -183,6 +183,14 @@ describe('the backlinks bar', () => {
 		expect(blockJump.pending?.blockId).toBe('a1');
 	});
 
+	it('a row says a stored date of its block in words', async () => {
+		// Mutation caught: the block's date shown as it is stored, digits the editor never shows.
+		answers = { p1: { links: [entry(A, 'a1', 'due 2031-03-05, see the target')], total: 1, pages: 1 } };
+		backlinksOpen.add('p1');
+		const one = probe('p1');
+		await expect.poll(() => one.querySelector('.bl small')?.textContent).toBe('due March 5, 2031, see the target');
+	});
+
 	it('a second view of the page asks again under the app\'s default freshness', async () => {
 		// Mutation caught: `staleTime: 0` dropped from `backlinksOptions` — under the app's 30 s default, a page opened
 		// again (or beside itself) would show the list from its first view, missing links made since.
