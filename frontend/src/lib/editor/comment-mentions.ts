@@ -68,9 +68,11 @@ function claim(candidate: string, id: string): boolean {
 
 /** The text a field shows for a member, remembered for this tab: `@Name`; when another member has that label already,
  * `@Name (e-mail)`, or `@Name (2)` and on without an e-mail. Line breaks and runs of spaces in the name are folded to
- * one space. */
+ * one space. A member with no name goes by their e-mail, else their id: a bare `@` for a label would name them wherever
+ * an `@` stands alone. */
 export function labelFor(person: Mentioned & { email?: string | null }): string {
-	const base = `@${person.name.replace(/\s+/g, ' ').trim()}`;
+	const name = person.name.replace(/\s+/g, ' ').trim();
+	const base = `@${name || person.email || person.id}`;
 	const plain = claim(base, person.id);
 	if (plain) return base;
 	const email = person.email ?? '';

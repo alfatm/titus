@@ -124,7 +124,7 @@ function textRefusal(error: unknown): TextCommentResult {
 	return result.ok ? { ok: false, reason: 'failed' } : result;
 }
 
-/** The writes over page `id`, their answers in `client`'s cache, and the members from its cache. `settled` answers once this tab's own edits are
+/** The writes over page `id`, their answers in `client`'s cache, and the members from it. `settled` answers once this tab's own edits are
  * stored (true) or could not be (false); a comment on a text waits for it, for the server reads the words it holds. */
 export function commentOps(
 	id: string,

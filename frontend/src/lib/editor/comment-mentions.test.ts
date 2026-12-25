@@ -29,7 +29,8 @@ describe('a comment names a member', () => {
 
 	it('a name is sent as its member and comes back', () => {
 		// Mutations caught: the shorter label first (`@Ann Lee` sent as Ann and ` Lee`); a label followed by a letter
-		// taken (`@Anna`); two namesakes with one id; a name's line break kept in its label.
+		// taken (`@Anna`); two namesakes with one id; a name's line break kept in its label; a nameless member labelled
+		// by a bare `@`.
 		const ann = { id: 'a-1', name: 'Ann' };
 		const annLee = { id: 'a-2', name: 'Ann Lee' };
 		expect(labelFor(ann)).toBe('@Ann');
@@ -48,6 +49,9 @@ describe('a comment names a member', () => {
 
 		expect(labelFor({ id: 'b-1', name: 'Bo  \n Ek' })).toBe('@Bo Ek');
 		expect(toBody('@Bo Ek!')).toBe('@[b-1]!');
+		expect(labelFor({ id: 'n-1', name: ' ', email: 'n@x.y' })).toBe('@n@x.y');
+		expect(labelFor({ id: 'n-2', name: '' })).toBe('@n-2');
+		expect(toBody('one @ a time')).toBe('one @ a time');
 		expect(toText('@[b-1] @[zz-9]', [{ id: 'b-1', name: 'Bo Ek' }])).toBe('@Bo Ek @[zz-9]'); // an unknown id is text
 	});
 
