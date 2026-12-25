@@ -1,5 +1,5 @@
 // The shortcut help's table (offidia's shortcuts.js): only the chords Titus handles, so the list never promises a key
-// that does nothing. offidia's rows for features Titus lacks (AI, tables, databases, math) are left out.
+// that does nothing. offidia's rows for features Titus lacks (AI, databases, math) are left out.
 
 import * as m from '#lib/paraglide/messages.js';
 import { isApplePlatform, shortcutLabel as formatLabel } from '#lib/ui/menu';
@@ -36,7 +36,8 @@ export function shortcutSections(): { title: string; rows: { label: string; keys
 			{ label: m.shortcuts_move(), keys: ['Ctrl+Shift+↑', 'Ctrl+Shift+↓'] },
 			{ label: m.shortcuts_duplicate(), keys: ['Ctrl+D'] },
 			{ label: m.shortcuts_comment(), keys: ['Ctrl+Shift+M'] },
-			{ label: m.shortcuts_check(), keys: ['Ctrl+Enter'] }
+			{ label: m.shortcuts_check(), keys: ['Ctrl+Enter'] },
+			{ label: m.shortcuts_table_menu(), keys: ['Shift+F10', 'Menu'] }
 		] },
 		{ title: m.shortcuts_text(), rows: [
 			{ label: m.shortcuts_inline_code(), keys: ['Ctrl+E'] },

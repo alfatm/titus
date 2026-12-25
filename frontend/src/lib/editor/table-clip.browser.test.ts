@@ -227,6 +227,25 @@ describe('a grid pasted', () => {
 		expect(caretState()).toEqual([cellKey(t, ...idAt(ed, t, 0, 0)), 3]);
 	});
 
+	it('a one-line paste into a cell is an undo step of its own, between the typing before and after it', async () => {
+		// Mutation caught: the paste written through the cell's typing run (one Ctrl+Z taking back the paste with the
+		// letters typed before it, or the letter after it with the paste).
+		const { ed, user, t } = await tablePage(cellsOf([['', '']]));
+		const key = cellKey(t, ...idAt(ed, t, 0, 0));
+		await focusAt(user, cellEl(ed, t, 0, 0), 0);
+		await user.keyboard('ab');
+		await vi.waitFor(() => expect(texts(ed, t)[0][0]).toBe('ab'));
+		fire(cellEl(ed, t, 0, 0), 'paste', { 'text/plain': 'XY' });
+		await vi.waitFor(() => expect(texts(ed, t)[0][0]).toBe('abXY'));
+		await user.keyboard('c');
+		await vi.waitFor(() => expect(texts(ed, t)[0][0]).toBe('abXYc'));
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(texts(ed, t)[0][0]).toBe('abXY'));
+		await user.keyboard('{Control>}z{/Control}');
+		await vi.waitFor(() => expect(texts(ed, t)[0][0]).toBe('ab'));
+		await vi.waitFor(() => expect(caretState()).toEqual([key, 2]));
+	});
+
 	it('multi-line text pasted into a cell goes in as one line, its inline marks kept', async () => {
 		// Mutation caught: the marks dropped; the line breaks kept; the HTML not sanitised.
 		const { ed, user, t } = await tablePage(cellsOf([['', ''], ['', '']]));

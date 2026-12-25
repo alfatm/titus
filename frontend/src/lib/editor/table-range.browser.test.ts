@@ -368,6 +368,53 @@ describe('a range of cells', () => {
 		]);
 	});
 
+	it('a range a peer puts down leaves the caret in its focus cell, or the neighbour in its place, so the next letter types there', async () => {
+		// Mutation caught: the focus left in the sink (the letter typed nowhere); the caret put in the anchor's cell, or
+		// by the old row index where no row stands any more.
+		const { ed, user, t } = await tablePage(cellsOf(GRID));
+		await standRange(ed, t, [0, 0], [1, 1]);
+		const peer = peerOf(ed);
+		const anchorRow = grid(ed.model, t).rows[0].id;
+		peer.model.editTable(t, (table) => {
+			table.removeRow(anchorRow);
+		});
+		syncInto(peer.doc, ed.doc);
+		await vi.waitFor(() => expect(caretState()).toEqual([keyAt(ed, t, 0, 1), 1]));
+		expect(range.id).toBe('');
+		await user.keyboard('x');
+		await vi.waitFor(() => expect(texts(ed, t)).toEqual([['d', 'ex', 'f'], ['g', 'h', 'i']]));
+
+		// the focus cell's own row gone, the last: the caret goes to the row now last, same column
+		await standRange(ed, t, [0, 0], [1, 2]);
+		const focusRow = grid(ed.model, t).rows[1].id;
+		peer.model.editTable(t, (table) => {
+			table.removeRow(focusRow);
+		});
+		syncInto(peer.doc, ed.doc);
+		await vi.waitFor(() => expect(caretState()).toEqual([keyAt(ed, t, 0, 2), 1]));
+		await user.keyboard('y');
+		await vi.waitFor(() => expect(texts(ed, t)).toEqual([['d', 'ex', 'fy']]));
+	});
+
+	it('Shift+F10 and the ContextMenu key on a range open its menu as a keyboard menu; Escape keeps the range', async () => {
+		// Mutation caught: the key left to the browser (no menu); the cell's menu opened in place of the range's;
+		// Escape putting the range down with the menu.
+		const { ed, user, t } = await tablePage(cellsOf(GRID));
+		await standRange(ed, t, [0, 0], [1, 1]);
+		await user.keyboard('{Shift>}{F10}{/Shift}');
+		await expect.poll(() => sections()[0]).toBe('4 cells selected');
+		expect(menuState.keyboard).toBe(true);
+		expect(document.activeElement).toBe(sink(ed));
+		await user.keyboard('{Escape}');
+		await expect.poll(() => menuRows().length).toBe(0);
+		expect(picked(ed)).toEqual(['0,0', '0,1', '1,0', '1,1']);
+
+		await user.keyboard('{ContextMenu}');
+		await expect.poll(() => sections()[0]).toBe('4 cells selected');
+		await user.keyboard('{ArrowDown}{Enter}'); // Clear contents
+		await vi.waitFor(() => expect(texts(ed, t)).toEqual([['', '', 'c'], ['', '', 'f'], ['g', 'h', 'i']]));
+	});
+
 	it('a peer moving a row keeps the range on the same cells', async () => {
 		// Mutation caught: a range kept by indexes (highlight and Delete).
 		const { ed, user, t } = await tablePage(cellsOf([['a', 'b'], ['c', 'd']]));

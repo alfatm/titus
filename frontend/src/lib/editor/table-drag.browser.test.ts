@@ -255,6 +255,9 @@ describe('the column border', () => {
 		range.selectNodeContents(text);
 		expect(range.getClientRects().length).toBe(1);
 
+		// the fitted first column pushes the second's border past the table's visible part, where no line is drawn
+		const scroller = el(ed.container, '.tbl-scroll');
+		scroller.scrollLeft = scroller.scrollWidth;
 		const auto = await borderOf(ed.container, firstCell(ed.container, cols[1].id));
 		auto.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
 		await vi.waitFor(() => expect(grid(ed.model, t).cols[1].width).toBeUndefined());

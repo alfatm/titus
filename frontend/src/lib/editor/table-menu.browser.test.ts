@@ -289,6 +289,124 @@ describe('the handles and menus', () => {
 	});
 });
 
+describe('the handles following their cell', () => {
+	/** A spot outside the table for the pointer, so no hover re-places the handles. */
+	let away: HTMLElement | null = null;
+	beforeEach(() => {
+		away = document.createElement('div');
+		away.style.cssText = 'position: fixed; left: 0; bottom: 0; width: 8px; height: 8px; z-index: 1000';
+		document.body.append(away);
+	});
+	afterEach(() => {
+		away?.remove();
+		away = null;
+	});
+
+	/** The horizontal and vertical middle of `el`, viewport px. */
+	const mid = (el: Element): { x: number; y: number } => {
+		const r = el.getBoundingClientRect();
+		return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+	};
+
+	it('the handles follow their cell when the table scrolls sideways and when its row grows, and a column scrolled out of sight has no handle', async () => {
+		// Mutation caught: no re-placing on the scroll or on the table's resize (the handles left where the cell was);
+		// the column handle drawn for a column the scroll hides.
+		const widths = Array.from({ length: 8 }, () => ({ width: 120 }));
+		const { ed, user, t } = await tablePage(cellsOf([Array(8).fill('x'), Array(8).fill('y')], widths));
+		const { rows, cols } = grid(ed.model, t);
+		const key = cellKey(t, rows[1].id, cols[1].id);
+		await focusAt(user, cellEl(ed.container, key), 1);
+		await user.hover(away as HTMLElement);
+		const td = cellEl(ed.container, key).closest('td') as HTMLElement;
+		const colHandle = (): HTMLElement | null => ed.container.querySelector<HTMLElement>('.tbl-ch');
+		const rowHandle = (): HTMLElement | null => ed.container.querySelector<HTMLElement>('.tbl-rh');
+		await expect.poll(() => colHandle()).not.toBeNull();
+		expect(Math.abs(mid(colHandle() as HTMLElement).x - mid(td).x)).toBeLessThan(2);
+
+		const scroller = ed.container.querySelector<HTMLElement>('.tbl-scroll') as HTMLElement;
+		scroller.scrollLeft = 60;
+		await expect.poll(() => Math.abs(mid(colHandle() as HTMLElement).x - mid(td).x)).toBeLessThan(2);
+
+		await user.keyboard('{Shift>}{Enter}{/Shift}more');
+		await vi.waitFor(() => expect(td.getBoundingClientRect().height).toBeGreaterThan(50));
+		await expect.poll(() => Math.abs(mid(rowHandle() as HTMLElement).y - mid(td).y)).toBeLessThan(2);
+
+		scroller.scrollLeft = 600;
+		await expect.poll(() => colHandle()).toBeNull();
+		expect(rowHandle()).not.toBeNull();
+	});
+
+	it("a column's border line scrolled out of sight is not drawn", async () => {
+		// Mutation caught: the line kept at its old place while the scroll moved its border out of the table's view.
+		const widths = Array.from({ length: 8 }, () => ({ width: 120 }));
+		const { ed, user, t } = await tablePage(cellsOf([Array(8).fill('x'), Array(8).fill('y')], widths));
+		const { rows, cols } = grid(ed.model, t);
+		const first = cellEl(ed.container, cellKey(t, rows[0].id, cols[0].id));
+		await user.hover(first, { position: { x: first.getBoundingClientRect().width - 1, y: 10 } });
+		await expect.poll(() => ed.container.querySelector('.tbl-rz')).not.toBeNull();
+		const scroller = ed.container.querySelector<HTMLElement>('.tbl-scroll') as HTMLElement;
+		scroller.scrollLeft = 200;
+		await expect.poll(() => ed.container.querySelector('.tbl-rz')).toBeNull();
+	});
+});
+
+describe('the menus from the keyboard', () => {
+	let host: ReturnType<typeof mount> | null = null;
+	beforeEach(() => {
+		host = mount(MenuHost, { target: document.body });
+	});
+	afterEach(() => {
+		closeMenu();
+		if (host !== null) void unmount(host);
+		host = null;
+	});
+
+	it('Shift+F10 or the ContextMenu key in a cell opens its row and column entries as a keyboard menu; Escape gives the caret back', async () => {
+		// Mutation caught: the key left to the browser (no menu); the menu taking the focus out of the cell, so Escape
+		// loses the caret; a colour row whose submenu the keys cannot open.
+		const { ed, user, t } = await tablePage(cellsOf([['ab', 'cd'], ['ef', 'gh']]));
+		const { rows, cols } = grid(ed.model, t);
+		const key = cellKey(t, rows[1].id, cols[1].id);
+		await focusAt(user, cellEl(ed.container, key), 1);
+		await user.keyboard('{Shift>}{F10}{/Shift}');
+		await expect.poll(() => sections()).toEqual(['Cell', 'Row 2', 'Column 2', 'Table options']);
+		expect(labels()).toEqual(expect.arrayContaining(['Insert above', 'Delete row', 'Insert left', 'Delete column']));
+		expect(caretState()).toEqual([key, 1]);
+		await user.keyboard('{Escape}');
+		await expect.poll(() => menuRows().length).toBe(0);
+		expect(caretState()).toEqual([key, 1]);
+		expect(ed.container.querySelector('.blk.sel')).toBeNull();
+
+		await user.keyboard('{ContextMenu}');
+		await expect.poll(() => sections()[0]).toBe('Cell');
+		await user.keyboard('{Enter}'); // the first row: Cell colour, its colours as a keyboard menu
+		await expect.poll(() => labels()).toContain('Red');
+		const red = labels().indexOf('Red');
+		for (let i = 0; i < red; i++) await user.keyboard('{ArrowDown}');
+		await user.keyboard('{Enter}');
+		await vi.waitFor(() => expect(cellEl(ed.container, key).closest('td')?.getAttribute('data-color')).toBe('red'));
+		await vi.waitFor(() => expect(caretState()).toEqual([key, 1]));
+	});
+});
+
+describe('a peer under the caret', () => {
+	it('a peer deleting the last row under the caret moves it to the row now last, and the next letter lands there', async () => {
+		// Mutation caught: the neighbour picked by the old row index (no row there, the caret lost and the letter typed
+		// nowhere).
+		const { ed, user, t } = await tablePage(cellsOf([['a', 'b'], ['c', 'd']]));
+		const { rows, cols } = grid(ed.model, t);
+		await focusAt(user, cellEl(ed.container, cellKey(t, rows[1].id, cols[1].id)), 1);
+		const peer = peerOf(ed);
+		peer.model.editTable(t, (table) => {
+			table.removeRow(rows[1].id);
+		});
+		syncInto(peer.doc, ed.doc);
+		await vi.waitFor(() => expect(caretState()).toEqual([cellKey(t, rows[0].id, cols[1].id), 1]));
+		await user.keyboard('x');
+		await vi.waitFor(() => expect(grid(ed.model, t).rows.map((row) => row.cells.map((c) => c.html))).toEqual([['a', 'bx']]));
+	});
+});
+
 describe('the read-only preview', () => {
 	const previews: Array<{ app: ReturnType<typeof mount>; undo: PageUndo; doc: Y.Doc; container: HTMLElement }> = [];
 	let host: ReturnType<typeof mount> | null = null;
