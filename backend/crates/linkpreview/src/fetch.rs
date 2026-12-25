@@ -14,17 +14,12 @@ pub const MAX_REDIRECTS: usize = 5;
 /// What the reader calls itself: the software, never the install.
 pub const USER_AGENT: &str = "Mozilla/5.0 (compatible; Titus link preview)";
 
-/// A name the reader may not ask: an address it resolves to is one the rule refuses. Raised by the resolver and
-/// found again in the source chain of the client's error.
-#[derive(Debug, thiserror::Error)]
-#[error("the name resolves to an address that may not be asked")]
-struct Refused;
-
 /// The resolver's error, as the client takes it.
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The resolver the client connects through: every address a name resolves to must pass the rule, or none is
-/// answered, so the client cannot connect to an address the rule did not see.
+/// answered, so the client cannot connect to an address the rule did not see. A name so refused fails as one that
+/// does not exist: a refusal of its own would tell a member which names stand inside the install's network.
 struct Checking {
     rule: Rule,
 }
@@ -36,12 +31,9 @@ impl Resolve for Checking {
         Box::pin(async move {
             let found = tokio::net::lookup_host((host.as_str(), 0)).await?;
             let found: Vec<SocketAddr> = found.collect();
-            if found.is_empty() {
-                return Err(Box::new(std::io::Error::other("the name resolves to no address")) as BoxError);
-            }
-            let refused = found.iter().any(|addr| !(rule.ip)(addr.ip()));
-            if refused {
-                return Err(Box::new(Refused) as BoxError);
+            let admitted = !found.is_empty() && found.iter().all(|addr| (rule.ip)(addr.ip()));
+            if !admitted {
+                return Err(Box::new(std::io::Error::other("the name resolves to no address to ask")) as BoxError);
             }
             let addrs: Addrs = Box::new(found.into_iter());
             Ok(addrs)
@@ -100,7 +92,7 @@ pub enum Past {
 /// `url` read with `client` under `rule`: each redirect (at most [`MAX_REDIRECTS`]) checked as the first address
 /// was, the body read as it comes up to `bound` bytes, then cut or dropped as `past` says. A refused address is
 /// [`Error::Refused`]; anything else that answers no body — no connection, an error status, too many redirects,
-/// a body dropped — is [`Error::Unreadable`], whichever address failed.
+/// a name that leads nowhere the rule admits, a body dropped — is [`Error::Unreadable`], whichever address failed.
 pub async fn get(
     client: &reqwest::Client,
     rule: Rule,
@@ -117,7 +109,7 @@ pub async fn get(
         let sent = client.get(at.clone()).header(ACCEPT, accept).send().await;
         let mut response = match sent {
             Ok(response) => response,
-            Err(error) => return Err(refused_or_unreadable(&error)),
+            Err(_error) => return Err(Error::Unreadable),
         };
         let status = response.status();
         let redirect = matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308);
@@ -157,17 +149,4 @@ pub async fn get(
         return Ok(Fetched { url: at, content_type, bytes });
     }
     Err(Error::Unreadable)
-}
-
-/// The client's error as the reader answers it: the resolver's refusal found in its sources is
-/// [`Error::Refused`], anything else [`Error::Unreadable`].
-fn refused_or_unreadable(error: &reqwest::Error) -> Error {
-    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
-    while let Some(current) = source {
-        if current.is::<Refused>() {
-            return Error::Refused;
-        }
-        source = current.source();
-    }
-    Error::Unreadable
 }

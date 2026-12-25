@@ -39,10 +39,11 @@ pub const DESCRIPTION_CHARS: usize = 600;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     /// The address may not be asked: not `http(s)`, a port other than the rule's, a user or a password in it, or a
-    /// name or a redirect leading to an address the rule refuses.
+    /// number for a host, or a redirect to one, that the rule refuses.
     #[error("the address may not be asked")]
     Refused,
-    /// Nothing to read: no answer in time, an error status, too many redirects, not a page, or nothing in it.
+    /// Nothing to read: no answer in time, an error status, too many redirects, not a page, nothing in it, or a name
+    /// leading to an address the rule refuses, which reads as a name that does not exist.
     #[error("the page could not be read")]
     Unreadable,
 }
@@ -295,8 +296,11 @@ fn web_url(base: &Url, address: &str) -> Option<Url> {
     matches!(url.scheme(), "http" | "https").then_some(url)
 }
 
-/// `text` as one line — every run of white space one space, none at either end — cut to `max` characters.
+/// `text` as one line — every run of white space one space, none at either end — cut to `max` characters, without the
+/// control characters and the marks that turn the direction of the text around it.
 fn line(text: &str, max: usize) -> String {
-    let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let shown = text.replace(|c: char| turns(c) || (c.is_control() && !c.is_whitespace()), "");
+    let joined = shown.split_whitespace().collect::<Vec<_>>().join(" ");
     joined.chars().take(max).collect()
 }

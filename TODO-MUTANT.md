@@ -1594,3 +1594,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/server/src/config_tests.rs › link_previews_are_on_unless_turned_off: default `false`; `other => true` in the switch.
 - backend/crates/linkpreview/src/html.rs (`run`): drop the look at the clock between chunks → `a_tag_of_very_many_attributes_does_not_hold_the_reader`.
 - backend/crates/svc/src/links.rs (`keep`): answer the store's failure instead of leaving the picture out → `a_picture_that_cannot_be_kept_leaves_the_texts`.
+- backend/crates/svc/src/links_db_tests.rs › no_picture_past_the_upload_bound_is_kept: drop `fits`.
+- backend/crates/svc/src/asset_store_tests.rs › an_icon_is_told_by_its_header: take any count but 0 (an MP4 of a 256-byte `ftyp` box).
+- backend/crates/linkpreview/src/read_tests.rs › a_picture_at_a_refused_address_is_never_asked: drop `check` from the pictures' reads.
+- backend/crates/linkpreview/src/read_tests.rs › a_title_holds_no_control_characters: keep the control characters or the direction marks in `line`.

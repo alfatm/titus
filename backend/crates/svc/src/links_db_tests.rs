@@ -87,9 +87,19 @@ fn links_router<S: journal::ObjectStore>(
     store: Arc<S>,
     reader: Option<Arc<linkpreview::Reader>>,
 ) -> erris::Result<axum::Router> {
+    links_router_within(pool, store, reader, 1024)
+}
+
+/// [`links_router`] where an upload holds at most `max_bytes`.
+fn links_router_within<S: journal::ObjectStore>(
+    pool: &PgPool,
+    store: Arc<S>,
+    reader: Option<Arc<linkpreview::Reader>>,
+    max_bytes: u64,
+) -> erris::Result<axum::Router> {
     let state = state_on(pool)?;
     Ok(axum::Router::new()
-        .merge(links_service_router(Links::new(pool.clone(), store, reader)))
+        .merge(links_service_router(Links::new(pool.clone(), store, reader, max_bytes)))
         .layer(axum::middleware::from_fn_with_state(state, crate::inject_state)))
 }
 
@@ -163,6 +173,28 @@ async fn a_picture_that_cannot_be_kept_leaves_the_texts() -> erris::Result<()> {
     let data = be::some!(body.get("data"), "the preview answers: {body}")?;
     be::eq!(data.get("title").and_then(|title| title.as_str()), Some("A page"))?;
     be::eq!(data.get("thumb"), None)?;
+    Ok(())
+}
+
+/// A picture of exactly the install's upload bound is kept, one a byte larger is not, its texts answered.
+///
+/// Mutation this catches: the install's bound unread (a picture larger than any upload may be kept).
+#[tokio::test]
+#[ignore = "database"]
+async fn no_picture_past_the_upload_bound_is_kept() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let token = session(pool, "links-d").await?;
+    let url = site().await?;
+    let size = u64::try_from(PNG.len())?;
+    for (bound, kept) in [(size, true), (size.saturating_sub(1), false)] {
+        let store = Arc::new(MemStore::new());
+        let router = links_router_within(pool, Arc::clone(&store), Some(loopback_reader()?), bound)?;
+        let body = post_preview(router, &token, &url).await?;
+        let data = be::some!(body.get("data"), "the preview answers: {body}")?;
+        be::eq!(data.get("title").and_then(|title| title.as_str()), Some("A page"))?;
+        be::eq!(data.get("thumb").is_some(), kept, "a bound of {bound}")?;
+    }
     Ok(())
 }
 

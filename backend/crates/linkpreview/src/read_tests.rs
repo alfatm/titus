@@ -268,12 +268,46 @@ async fn a_redirect_is_checked_as_the_first_address() -> erris::Result<()> {
     Ok(())
 }
 
+/// A page's picture and icon at an address the rule refuses are never asked, and the texts stand. The server they name
+/// listens and would answer. Catches the check left out of the pictures' reads.
+#[tokio::test]
+async fn a_picture_at_a_refused_address_is_never_asked() -> erris::Result<()> {
+    let inside = Arc::new(Seen::default());
+    let app = Router::new().route("/img/{name}", get(picture)).with_state(Arc::clone(&inside));
+    let listener = be::ok!(tokio::net::TcpListener::bind("127.0.0.2:0").await)?;
+    let at = be::ok!(listener.local_addr())?;
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let head = format!(
+        r#"<title>Outside</title><meta property="og:image" content="http://{at}/img/thumb">
+        <link rel=icon href="http://{at}/img/icon">"#
+    );
+    let app = Router::new().route("/", get(move || async move { html(head) }));
+    let listener = be::ok!(tokio::net::TcpListener::bind("127.0.0.1:0").await)?;
+    let outside = be::ok!(listener.local_addr())?;
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let reader = be::ok!(Reader::with_bounds(LOOPBACK, quick()))?;
+    let preview = be::ok!(reader.read(Uuid::new_v4(), &format!("http://{outside}/")).await)?;
+    be::eq!(preview.title.as_deref(), Some("Outside"))?;
+    be::none!(preview.thumb)?;
+    be::none!(preview.icon)?;
+    be::empty!(inside.requests.lock(), "the inside was asked")?;
+    Ok(())
+}
+
+/// Control characters and the marks that turn the direction of text are left out of a title; the letters of a
+/// right-to-left one stay. Catches either let through to the card.
+#[test]
+fn a_title_holds_no_control_characters() -> erris::Result<()> {
+    be::eq!(crate::line("a\u{202e}b\u{2066}\u{0}c \n d", 10), "abc d")?;
+    be::eq!(crate::line("\u{5e9}\u{5dc}", 10), "\u{5e9}\u{5dc}")?;
+    Ok(())
+}
+
 /// Under the install's rule, the address alone is refused before anything is asked: a loopback number, the same
-/// written as one decimal number, an IPv6 loopback, a name resolving to loopback, a scheme other than `http(s)`, a
-/// user and password, another port, no address at all. Under a rule refusing every address, a name its server
-/// answers at is refused by the resolver; admitting loopback reads it. Catches the number written as a host left
-/// unchecked (the client resolves no number), the resolver's refusal answered as unreadable, and a port or a user
-/// let through.
+/// written as one decimal number, an IPv6 loopback, a scheme other than `http(s)`, a user and password, another port,
+/// no address at all. Under a rule refusing every address, a name its server answers at reads as unreadable and is
+/// never connected to; admitting loopback reads it. Catches the number written as a host left unchecked (the client
+/// resolves no number), a name's refusal told apart from a name that does not exist, and a port or a user let through.
 #[tokio::test]
 async fn the_address_itself_is_checked() -> erris::Result<()> {
     let reader = be::ok!(Reader::with_bounds(Rule::PUBLIC, quick()))?;
@@ -282,7 +316,6 @@ async fn the_address_itself_is_checked() -> erris::Result<()> {
         "http://2130706433/",
         "http://[::1]/",
         "http://[::ffff:127.0.0.1]/",
-        "http://localhost/",
         "ftp://example.com/",
         "http://user:pw@example.com/",
         "https://example.com:8443/",
@@ -297,7 +330,9 @@ async fn the_address_itself_is_checked() -> erris::Result<()> {
     let nothing = Rule { ip: |_ip| false, port: any_port };
     let refusing = be::ok!(Reader::with_bounds(nothing, quick()))?;
     let by_name = format!("http://localhost:{port}/page/plain");
-    be::eq!(refusing.read(Uuid::new_v4(), &by_name).await.err(), Some(Error::Refused), "the resolver refuses")?;
+    be::eq!(refusing.read(Uuid::new_v4(), &by_name).await.err(), Some(Error::Unreadable), "the resolver refuses")?;
+    be::empty!(seen.requests.lock(), "and nothing was asked")?;
+    be::eq!(reader.read(Uuid::new_v4(), "http://localhost/").await.err(), Some(Error::Unreadable), "a name inside")?;
     let loopback = Rule { ip: |ip| ip.is_loopback(), port: any_port };
     let admitting = be::ok!(Reader::with_bounds(loopback, quick()))?;
     let preview = be::ok!(admitting.read(Uuid::new_v4(), &by_name).await, "the resolver admits")?;

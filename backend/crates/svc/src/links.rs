@@ -25,27 +25,35 @@ pub struct Links<S> {
     pool: PgPool,
     store: Arc<S>,
     reader: Option<Arc<linkpreview::Reader>>,
+    /// The install's upload bound: no picture larger is kept.
+    max_bytes: u64,
 }
 
 impl<S> Clone for Links<S> {
     fn clone(&self) -> Self {
-        Self { pool: self.pool.clone(), store: Arc::clone(&self.store), reader: self.reader.clone() }
+        Self {
+            pool: self.pool.clone(),
+            store: Arc::clone(&self.store),
+            reader: self.reader.clone(),
+            max_bytes: self.max_bytes,
+        }
     }
 }
 
 impl<S: ObjectStore> Links<S> {
-    pub fn new(pool: PgPool, store: Arc<S>, reader: Option<Arc<linkpreview::Reader>>) -> Self {
-        Self { pool, store, reader }
+    pub fn new(pool: PgPool, store: Arc<S>, reader: Option<Arc<linkpreview::Reader>>, max_bytes: u64) -> Self {
+        Self { pool, store, reader, max_bytes }
     }
 
     /// `picture` kept as an asset the caller uploaded, as `asset:<id>`; `None` when its bytes are no picture the
-    /// server serves as one, whatever the site claimed, and when it could not be kept, which the log says: the
-    /// page's texts stand without it.
+    /// server serves as one, whatever the site claimed, or are more than an upload may hold; and when it could not
+    /// be kept, which the log says: the page's texts stand without it.
     async fn keep(&self, ctx: &Caller, picture: Option<linkpreview::Picture>) -> Option<String> {
         let picture = picture?;
         let media = asset_store::media_type(&picture.claimed, &picture.bytes);
         let is_picture = asset_store::IMAGE_TYPES.contains(&media);
-        if !is_picture {
+        let fits = u64::try_from(picture.bytes.len()).is_ok_and(|len| len <= self.max_bytes);
+        if !is_picture || !fits {
             return None;
         }
         let kept = asset_store::keep(&self.pool, &*self.store, ctx.member.id, &picture.claimed, picture.bytes).await;

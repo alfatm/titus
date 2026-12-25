@@ -148,6 +148,7 @@ pub fn router(state: State) -> Router {
             state.pool.clone(),
             Arc::clone(&state.assets.store),
             state.links.clone(),
+            state.assets.max_bytes,
         )))
         .merge(assets_route::router(state.clone(), Arc::clone(&state.assets.store)))
         .merge(auth_routes::router(state.clone()))

@@ -606,9 +606,9 @@ only what the rule below admits.
 | Read from | `og:`, then `twitter:`, then the page's `<title>` and `description`, the first of each; the icon from `rel=icon`, else `/favicon.ico`; addresses relative to the final address and `<base>`; the charset from a byte order mark, the header, then `<meta>`; a YouTube or Vimeo video through the service's own oEmbed address |
 | Addresses asked | `http` and `https`, ports 80 and 443, no user or password; every address a name resolves to public (no loopback, private, link-local, unique-local, shared, multicast, documentation, benchmark, reserved or unspecified, nor these wrapped in IPv6); connected only to an address that was checked; at most 5 redirects, each checked the same way |
 | Sent | no cookies, no referrer, no credentials, no proxy from the environment; a user agent that names the software, never the install |
-| Bounds | 5 s to the page's answer, 10 s in all with the pictures and the wait for a turn; the page's first 1 MiB; a picture of 3 MiB, an icon of 256 KiB, past which it is dropped; 8 reads at once in the server, 2 for one member |
+| Bounds | 5 s to the page's answer, 10 s in all with the pictures and the wait for a turn; the page's first 1 MiB; a picture of 3 MiB, an icon of 256 KiB, neither past `TITUS_UPLOAD_MAX_MB`, else dropped; 8 reads at once in the server, 2 for one member |
 | A picture | kept only when its bytes are a picture the server serves as one (ICO included); one that fails leaves the texts |
-| Refused | `link_refused`: the address may not be asked, or previews are off; `link_unreadable`: no answer in time, an error, not a page, nothing in it; the same words whichever address failed |
+| Refused | `link_refused`: the address as written, or a redirect's, may not be asked, or previews are off; `link_unreadable`: no answer in time, an error, not a page, nothing in it, or a name leading to an address that is not public, answered as a name that does not exist, so nobody can ask which names stand inside |
 | Off | `TITUS_LINK_PREVIEWS=false`: nothing is asked, every preview is `link_refused` |
 
 **Why:** the server reads any site, where a browser reads only those that allow it. The resolver the connection uses

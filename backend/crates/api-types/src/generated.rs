@@ -304,10 +304,10 @@ pub enum ErrorCode {
     /// Refused because the text a comment was to hang on no longer reads as the editor sent it, or takes no comment (code, a caption).
     #[message("the text has changed")]
     comment_text_changed,
-    /// Refused because the server may not ask the address: not `http` or `https`, a port other than 80 or 443, a user or a password in it, a name or a redirect leading to an address that is not public; or the install turned link previews off.
+    /// Refused because the server may not ask the address: not `http` or `https`, a port other than 80 or 443, a user or a password in it, or a number that is not a public address, a redirect to one included; or the install turned link previews off.
     #[message("this address cannot be read")]
     link_refused,
-    /// Refused because the page gave no answer in time, answered with an error, redirected more than five times, is not a page, or shows nothing to preview.
+    /// Refused because the page gave no answer in time, answered with an error, redirected more than five times, is not a page, or shows nothing to preview; and because its name leads to an address that is not public, which reads as a name that does not exist.
     #[message("the page could not be read")]
     link_unreadable,
 }
