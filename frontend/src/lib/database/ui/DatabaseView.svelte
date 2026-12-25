@@ -1,8 +1,8 @@
 <!--
 	A database where its page's blocks would stand (D-052, offidia's `renderDb`): the bar — the views as tabs, *Add a
 	view*, the filter, the sort, the search box behind its mark, the view's settings and *New*, what does not fit folded
-	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, or a board for a
-	board's view (a list is drawn as a table until its own drawing comes).
+	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, a board or a
+	list, as the view's kind says.
 
 	The rows are the page's (`PageRows`, made by the page, which outlives this view: a lock remakes the editor and this
 	view with it, and what was typed must not go with them). What this member sees is worked out here, each step only
@@ -160,6 +160,7 @@
 	import { DatabaseUndo } from '../undo';
 	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
 	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
+	import DatabaseList from './DatabaseList.svelte';
 	import DatabaseTable from './DatabaseTable.svelte';
 	import { filterBy } from './filter-edit';
 	import { wordsOf } from './labels';
@@ -346,12 +347,16 @@
 		});
 	});
 
-	/** *New* in the bar: a row first; the table edits its title, a board opens it. */
+	/** *New* in the bar: a row first; the table edits its title, a list focuses its line, a board opens it. */
 	function newFromBar(): void {
 		const row = addRow(null, true);
 		if (row === null) return;
 		if (view.kind === 'board') {
 			opening = row;
+			return;
+		}
+		if (view.kind === 'list') {
+			void tick().then(() => listView?.focusRow(row));
 			return;
 		}
 		void tick().then(() => {
@@ -551,6 +556,7 @@
 	// ---- What the page asks ---------------------------------------------------------------------------------------------
 
 	let table = $state<DatabaseTable | undefined>(undefined);
+	let listView = $state<DatabaseList | undefined>(undefined);
 	let root = $state<HTMLDivElement | undefined>(undefined);
 
 	/** What stands in an open editor is written now. */
@@ -571,6 +577,7 @@
 			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
 			return card !== undefined && focusCard(card.id);
 		}
+		if (view.kind === 'list') return listView?.focusRow(first.id) === true;
 		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
 		return table?.focusCell(first.id, column) === true;
 	}
@@ -692,6 +699,29 @@
 			ongiveup={(row, prop) => store.giveUp(row, prop)}
 			ongroup={(anchor) => (settingsAt = anchor)}
 		/>
+	{:else if view.kind === 'list'}
+		<DatabaseList
+			bind:this={listView}
+			{database}
+			{view}
+			rows={list}
+			{groups}
+			total={all.length}
+			{words}
+			{readonly}
+			{unstored}
+			{folded}
+			onfold={fold}
+			onset={set}
+			onplace={(row, after) => store.place(row, after)}
+			sorted={shown.sorts.length > 0}
+			onadd={(group) => addRow(group, false)}
+			{onopen}
+			{rowEntries}
+			onretry={(row, prop) => store.retry(row, prop)}
+			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			onhold={hold}
+		/>
 	{:else}
 		<DatabaseTable
 			bind:this={table}
@@ -708,6 +738,8 @@
 			{folded}
 			onfold={fold}
 			onset={set}
+			onplace={(row, after) => store.place(row, after)}
+			sorted={shown.sorts.length > 0}
 			onadd={(group) => addRow(group, false)}
 			{onopen}
 			{rowEntries}
