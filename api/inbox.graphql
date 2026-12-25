@@ -5,7 +5,7 @@ moment came (D-045). Nobody is told of their own acts but their reminders. Each
 operation answers the caller's whole Inbox as it stands after it, so its number and its list never disagree.
 """
 type InboxService @service @version(n: 1) @auth(require: session) {
-    "The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted."
+    "The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, or in a template or under one, is neither shown nor counted."
     list: Inbox!
         @query
         @rpc(path: "/api/pages/inbox")
@@ -35,7 +35,7 @@ type InboxService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/block/read/set")
         @throws(codes: [])
 
-    "The caller's next twenty reminders whose moment is still to come, on pages outside the trash, the soonest first."
+    "The caller's next twenty reminders whose moment is still to come, on pages outside the trash and outside templates, the soonest first."
     upcoming: [InboxReminder!]!
         @query
         @rpc(path: "/api/pages/inbox/upcoming")

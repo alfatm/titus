@@ -61,6 +61,7 @@ use crate::append::Append;
 use crate::check::Check;
 use crate::header::Header;
 use crate::mark::{Marked, TextComment};
+use crate::template::Fill;
 use erris::tracked::TrackedResult;
 use erris::{Report, WrapReport};
 use model::id::{PageId, ThreadId, UserId};
@@ -216,6 +217,20 @@ pub enum Checked {
     Locked,
 }
 
+/// How [`Rooms::fill_template`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum TemplateFilled {
+    /// The template's content was stored as one edit and sent to everyone on the page.
+    Written,
+    /// The template brought nothing the page lacks: nothing stored, nobody told.
+    Unchanged,
+    /// The page holds more than one empty paragraph: nothing stored, nobody told.
+    NotEmpty,
+    /// The page is locked (D-039): nothing stored, nobody told.
+    Locked,
+}
+
 /// How opening a room went wrong, for a [`Rooms::join`] that fails; it rides inside the returned report.
 #[derive(Debug, thiserror::Error)]
 enum Error {
@@ -362,6 +377,24 @@ impl<J: Journal> Rooms<J> {
             // Storage unknown: as for an edit, the room closed and the report names why.
             Err(Refusal::NotStored(report)) => TrackedResult::Err(report),
             Err(refusal) => TrackedResult::Err(erris::report!("page {page}: the tick was refused: {refusal}")),
+        }
+    }
+
+    /// Writes `template` — a template's copy for `page`, a whole state as one Yjs v1 update — into `page` as one edit
+    /// authored by `user`, exactly as [`Rooms::set_checked`] writes a tick: the page's room — loaded for this when
+    /// nobody has the page open — reads, under its edit lock and from the document it holds at that instant, whether
+    /// the page is still empty and unlocked, stores the edit through [`Journal::append`] and sends it to everyone on
+    /// the page. No size limit applies, as for a restore: the content is the server's copy, not a client's bytes. A
+    /// failure to store closes the room, as for an edit.
+    pub async fn fill_template(&self, page: PageId, user: UserId, template: Vec<u8>) -> erris::Result<TemplateFilled> {
+        let session = self.join(page, user).await?;
+        let filled = session.fill_template(template).await;
+        drop(session);
+        match filled {
+            Ok(outcome) => TrackedResult::Ok(outcome),
+            // Storage unknown: as for an edit, the room closed and the report names why.
+            Err(Refusal::NotStored(report)) => TrackedResult::Err(report),
+            Err(refusal) => TrackedResult::Err(erris::report!("page {page}: the template was refused: {refusal}")),
         }
     }
 
@@ -1012,6 +1045,61 @@ impl<J: Journal> Room<J> {
                 }
                 self.apply_and_store(conn, user, update, Filed::default(), &mut unfinished).await?;
                 Ok(Checked::Written)
+            }
+        }
+    }
+
+    /// The whole life of one template written into the page, in its own task, as [`Room::store_check`] runs a tick:
+    /// whether the page is empty and unlocked is read from the document under the same edit lock, and the edit rides
+    /// the one store path with no size limit, as a restore's. A page that holds more, a locked one, a template that
+    /// brings nothing and an edit that cannot be computed store nothing, tell nobody, and leave the document untouched
+    /// and the room open.
+    async fn store_template(
+        self: Arc<Self>,
+        conn: ConnId,
+        user: UserId,
+        mine: Arc<AtomicBool>,
+        template: Vec<u8>,
+    ) -> Result<TemplateFilled, Refusal> {
+        let _edit = self.edit_lock.lock().await;
+        // Enough may have happened while the lock was waited for: this session closed, or the room with it.
+        let live = self.live(&mine);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
+        // The page as the room holds it at this instant — the very document the edit will apply to.
+        let current = {
+            let doc = self.doc.lock();
+            let txn = doc.transact();
+            txn.encode_state_as_update_v1(&StateVector::default())
+        };
+        let filled = crate::template::template_update(&current, &template);
+        match filled {
+            TrackedResult::Err(report) => {
+                unfinished.armed = false;
+                tracing::error!(
+                    page = %self.page,
+                    error = %report,
+                    "a template could not be written; nothing was stored"
+                );
+                Err(Refusal::Malformed)
+            }
+            TrackedResult::Ok(Fill::Unchanged) => {
+                unfinished.armed = false;
+                Ok(TemplateFilled::Unchanged)
+            }
+            TrackedResult::Ok(Fill::NotEmpty) => {
+                unfinished.armed = false;
+                Ok(TemplateFilled::NotEmpty)
+            }
+            TrackedResult::Ok(Fill::Locked) => {
+                unfinished.armed = false;
+                Ok(TemplateFilled::Locked)
+            }
+            TrackedResult::Ok(Fill::Edit(update)) => {
+                self.apply_and_store(conn, user, update, Filed::default(), &mut unfinished).await?;
+                Ok(TemplateFilled::Written)
             }
         }
     }
@@ -1717,6 +1805,31 @@ impl<J: Journal> Session<J> {
         let task = tokio::spawn(async move {
             let _inflight = inflight;
             task_room.store_check(conn, user, mine, block, done).await
+        });
+        let done = task.await;
+        match done {
+            Ok(answer) => answer,
+            // The task died mid-write and closed the room on its way, under the edit lock; or the runtime is
+            // going down and it never ran. Either way there is no answer to give but that nothing is known.
+            Err(_) => Err(Refusal::Closed),
+        }
+    }
+
+    /// Runs a template's write in a task of its own, as [`Session::set_checked`] runs a tick: dropping this future
+    /// stops none of it.
+    async fn fill_template(&self, template: Vec<u8>) -> Result<TemplateFilled, Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let inflight = EditGuard::new(Arc::clone(&self.room));
+        let task_room = Arc::clone(&self.room);
+        let mine = Arc::clone(&self.closed);
+        let conn = self.conn;
+        let user = self.user;
+        let task = tokio::spawn(async move {
+            let _inflight = inflight;
+            task_room.store_template(conn, user, mine, template).await
         });
         let done = task.await;
         match done {

@@ -199,7 +199,7 @@ describe('the version view', () => {
 	describe('what other pages are called', () => {
 		const treeKey = api.pagesservice.tree.queryKey();
 		const treePage = (id: string, title: string, parent: string | null = null): Page => ({
-			id, parent_id: parent, position: id, title, icon: null,
+			id, parent_id: parent, position: id, title, icon: null, template: false,
 			created_by: { id: 'm1', name: 'Ada' }, edited_by: { id: 'm1', name: 'Ada' },
 			created_at: '2026-12-17T08:00:00.000Z', edited_at: '2026-12-17T08:00:00.000Z'
 		});

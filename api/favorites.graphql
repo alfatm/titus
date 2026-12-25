@@ -3,7 +3,7 @@ Each member's Favorites (D-015): the pages they marked, in their own order, the 
 a page puts it at the end; nothing here touches another member's list.
 """
 type FavoritesService @service @version(n: 1) @auth(require: session) {
-    "The caller's favourite pages, in the caller's order. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored."
+    "The caller's favourite pages, in the caller's order. A page in the trash, or under a page in the trash, is left out, and returns to its place in the list when it is restored; a template, or a page under one, is left out while it is one."
     list: [Page!]!
         @query
         @rpc(path: "/api/pages/favorites")

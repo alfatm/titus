@@ -9,7 +9,7 @@ only keeps the copy the server makes of them (D-014, D-021). What links where is
 (D-034): `backlinks` and `resolveBlocks` answer what it last read, a few seconds behind typing.
 """
 type PagesService @service @version(n: 1) @auth(require: session) {
-    "Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first."
+    "Every page that stands: neither trashed itself nor hidden under a trashed ancestor. Siblings of one parent answer in their order; the top level answers first. A template and the pages under it stand outside the tree and are not here: `templates` answers them."
     tree: [Page!]!
         @query
         @rpc(path: "/api/pages/tree")
@@ -27,7 +27,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/create")
         @throws(codes: ["not_found", "page_trashed"])
 
-    "Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing."
+    "Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. A template moved under a page becomes an ordinary page there; moved within the top level, it stays a template."
     setPlace(input: PageSetPlaceInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/place/set")
@@ -39,7 +39,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/delete")
         @throws(codes: ["not_found", "page_trashed"])
 
-    "Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page."
+    "Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. A template comes back as a template."
     restore(input: PageRestoreInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/restore")
@@ -57,7 +57,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/header/set")
         @throws(codes: ["not_found", "page_trashed", "title_too_long", "icon_invalid"])
 
-    "Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once."
+    "Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. The copy of a template is a template."
     createCopy(input: PageCopyCreateInput!): Page!
         @mutation
         @rpc(path: "/api/pages/page/copy/create")
@@ -69,31 +69,55 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/filled/create")
         @throws(codes: ["not_found", "page_trashed", "page_exists", "title_too_long", "icon_invalid", "too_many_tags", "blocks_too_large", "block_invalid"])
 
+    "Every template that stands, and every page under one that stands, in the order `tree` answers the workspace: siblings of one parent in their order, the top level first. A template stands at no parent, outside the tree, and pages are made from it; the tree, search, Recent, favourites, the Inbox, reminders, tags, tasks and backlinks leave it out with every page under it."
+    templates: [Page!]!
+        @query
+        @rpc(path: "/api/pages/templates")
+        @throws(codes: [])
+
+    "A new template, last among the pages of the top level, created by the caller: a copy of the page `from` with every page under it that stands, as `createCopy` copies one — its limits, refusals and re-pointed links — but unlocked; the template keeps the copied page's title unless `title` names another. With no `from`, an empty template, titled `title` when one is given."
+    createTemplate(input: PageTemplateCreateInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/template/create")
+        @throws(codes: ["not_found", "page_trashed", "copy_too_large"])
+
+    "A new ordinary page made from the template `id`: a copy of it with every page under it that stands, as `createCopy` copies one but unlocked, titled as the template, standing under `parentId` after the sibling `afterId` as `create` places a page. An id that names no template is `not_found`."
+    createFromTemplate(input: PageFromTemplateCreateInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/template/page/create")
+        @throws(codes: ["not_found", "page_trashed", "copy_too_large"])
+
+    "Write the template `templateId` into the page `id`, which holds nothing but one empty paragraph or no block, as one edit by the caller that everyone on the page receives: the template's blocks with new ids, the empty paragraph giving way to them; its title, icon, cover and look only where the page has none of its own; its tags beside the page's. The pages under the template are copied under the page, after those already there, as `createCopy` copies them, and the links of the template and of those pages to one another name the copies. A page with content is refused as `page_not_empty`, a locked one as `page_locked`; both are read again as the edit is written, and when that refuses, the pages just copied go to the trash, where any member can restore them. Answers the page."
+    fillFromTemplate(input: PageTemplateFillInput!): Page!
+        @mutation
+        @rpc(path: "/api/pages/page/content/create")
+        @throws(codes: ["not_found", "page_trashed", "page_not_empty", "page_locked", "copy_too_large"])
+
     "Every page the trash holds, newest trashing first."
     trash: [TrashedPage!]!
         @query
         @rpc(path: "/api/pages/trash")
         @throws(codes: [])
 
-    "Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit."
+    "Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit."
     search(input: PageSearchInput!): PageSearchResult!
         @query
         @rpc(path: "/api/pages/search")
         @throws(codes: ["not_found", "query_too_long", "limit_out_of_range", "invalid_date", "too_many_tags"])
 
-    "Every tag worn by a page that stands — neither in the trash nor under a page there — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet."
+    "Every tag worn by a page that stands — neither in the trash nor under a page there, nor a template or under one — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet."
     tags: [PageTag!]!
         @query
         @rpc(path: "/api/pages/tags")
         @throws(codes: [])
 
-    "Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in."
+    "Every block of another page that links to this page or to one of its blocks — a mention, a block mention, its address, a page block naming it — one entry per linking block and block named, the most recently edited page first, then in page order. A page in the trash, or under one, links nowhere, and so does a template, or a page under one; the parent's own page block that opens the page is no backlink, and neither is a link of the page to itself. Read from the search index: a link typed in the last few seconds may not be here yet. At most 500 entries; `total` tells how many there are in all, `pages` how many pages they stand in."
     backlinks(input: PageBacklinksInput!): PageBacklinks!
         @query
         @rpc(path: "/api/pages/page/backlinks")
         @throws(codes: ["not_found"])
 
-    "Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep."
+    "Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. A block of a template, or of a page under one, stands as in any page."
     resolveBlocks(input: BlockRefsInput!): [BlockResolved!]!
         @query
         @rpc(path: "/api/pages/blocks")
@@ -116,6 +140,9 @@ type Page {
 
     "The tree's copy of the icon set in the page (D-021): a short mark to show beside the title; absent when the page has none, or one the tree cannot show."
     icon: String
+
+    "The page is a template: it stands outside the tree and pages are made from it."
+    template: Boolean!
 
     "The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything."
     createdBy: PageAuthor!
@@ -439,6 +466,32 @@ input PageFilledCreateInput {
     tags: [String!]
     "The blocks, in order; none leaves the page empty."
     blocks: [PageBlockInput!]!
+}
+
+"How to make a template."
+input PageTemplateCreateInput {
+    "The page to copy as a template, with the pages under it; absent makes an empty template."
+    from: UUID
+    "The template's title; absent or empty keeps the copied page's, or leaves an empty template untitled."
+    title: String
+}
+
+"How to make a page from a template."
+input PageFromTemplateCreateInput {
+    "The template."
+    id: UUID!
+    "The parent to hang the page under; absent means the top level."
+    parentId: UUID
+    "The sibling to stand behind, a child of `parent_id`; absent means first among the siblings."
+    afterId: UUID
+}
+
+"How to write a template into a page."
+input PageTemplateFillInput {
+    "The page to write into: it holds nothing but one empty paragraph, or no block."
+    id: UUID!
+    "The template."
+    templateId: UUID!
 }
 
 "How to search."

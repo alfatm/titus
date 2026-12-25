@@ -45,6 +45,8 @@ mod tags_tests;
 pub mod tasks;
 #[cfg(test)]
 mod tasks_db_tests;
+#[cfg(test)]
+mod templates_db_tests;
 pub mod text;
 #[cfg(test)]
 mod text_tests;

@@ -119,6 +119,7 @@ function pageRow(title = 'Gone title') {
 	return {
 		id: 'abc-123',
 		position: 'a0',
+		template: false,
 		title,
 		created_by: { id: 'u-1', name: 'U' },
 		edited_by: { id: 'u-1', name: 'U' },
