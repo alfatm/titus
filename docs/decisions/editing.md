@@ -868,7 +868,7 @@ that date in one fixed form, `2026-12-26` or `2026-12-26 15:00`; the editor draw
 | *Date* in the slash menu | today's date, its popover open |
 | Picks a date | the date and one space at the caret, one undo step |
 | Reads a date | `@` and the day in their words: *Today*, *Tomorrow*, *Yesterday*, else the day and month, the year only when not this one; the time as their language writes it; the whole date with its weekday as the title; the words follow a day that changes, writing nothing |
-| A date with a reminder / gone by in a to-do not ticked | the accent colour and a bell / the danger colour |
+| A date with a reminder still to come / gone by in a to-do not ticked | the accent colour and a bell / the danger colour |
 | Clicks a date, or presses Enter with it selected | a popover: the date in words, a month calendar (keys: arrows, Home, End, PageUp, PageDown, Enter), *Include time* and the time, *Today*, *Remove*; each change is one undo step and the popover stays; Escape or a press outside closes it, the caret after the date |
 | Changes a date that holds a reminder | the reminder stays, its moment counted again; a reminder the new form has not (an hour before, on a day with no time) becomes "at the time itself" |
 | A peer changes or removes the date while its popover is open | the popover shows the change / closes |

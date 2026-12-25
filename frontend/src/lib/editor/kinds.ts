@@ -3,7 +3,7 @@
 // the table lives here, away from both menus, so their imports stay one-way.
 
 import type { LucideIcon } from '@lucide/svelte';
-import { Braces, CalendarDays, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
+import { Bell, Braces, CalendarDays, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { lastCodeLang } from './code-lang';
@@ -13,7 +13,7 @@ import type { BlockType, BlockView } from './model/schema';
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
 export type SlashKind =
 	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'inlineEquation' | 'date';
+	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'inlineEquation' | 'date' | 'remind';
 
 export interface SlashItem {
 	kind: SlashKind;
@@ -106,6 +106,15 @@ export const DATE_ITEM: SlashItem = {
 	keywords: 'date day today дата день сегодня число'
 };
 
+/** Tomorrow's date with a reminder for oneself, its popover open (D-045). */
+export const REMIND_ITEM: SlashItem = {
+	kind: 'remind',
+	label: () => m.slash_remind(),
+	hint: () => m.slash_remind_hint(),
+	icon: Bell,
+	keywords: 'remind reminder напоминание напомнить'
+};
+
 export const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };
 
 /** offidia's turn list (ui-block-menu.js:7-9, ui-color.js:72): the basic kinds but the divider, then the toggle
@@ -135,7 +144,7 @@ export function convertTo(model: PageModel, id: string, kind: SlashKind): void {
 		return;
 	}
 	// no block: the slash menu opens an equation's editor in the text instead, or puts a date there
-	if (kind === 'inlineEquation' || kind === 'date') return;
+	if (kind === 'inlineEquation' || kind === 'date' || kind === 'remind') return;
 	model.convert(id, kind);
 	const view = model.block(id);
 	const toggled = view !== undefined && view.toggle === true;

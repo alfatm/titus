@@ -32,10 +32,10 @@ Where two of them disagree, the earlier one wins.
 | links between pages; comments on pages and their blocks | page templates |
 | live co-editing with the others' cursors | the AI chat |
 | history of every page: who changed what and when, compare, restore | imports from other tools |
-| search over titles and text | reminders |
+| search over titles and text | |
 | export of a page, with its sub-pages and files if asked, to Markdown, HTML or PDF (print), from the page or from the tree | |
 | the sidebar: Favorites (each member's own), Recent (each member's own), the Library; a page always open for editing (D-015) | |
-| an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036) | |
+| an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036), reminders set on a date in the text, told on time, and those still to come (D-045) | |
 | *Tasks* in the sidebar: every to-do of the workspace in one list, whose it is and by when, ticked from there (D-046) | |
 | a page's look: its font, small text, full width and cover, and a lock against accidental edits (D-039) | |
 | English and Russian | the other languages of offidia |

@@ -491,7 +491,7 @@ can call another member to a comment. offidia's inbox holds date reminders only,
 | Never an entry | one's own acts, but a reminder one set for oneself; a thread resolved or reopened; a comment deleted; a comment on a page one made; an edit of a comment that names nobody new |
 | A mention | `@` in a comment's field lists the members by name or start of the e-mail; it shows the member's current name, so a rename shows everywhere |
 | `@` in a page's text | lists people, then pages; a member picked is told, as below (*In a page's text*) |
-| Where | a button at the top of the sidebar with the number of unread entries; it opens the list: *New*, then *Earlier*, the newest first, 50 at most |
+| Where | a button at the top of the sidebar with the number of unread entries; it opens the list: *New*, then *Earlier*, the newest first, 50 at most; then *Upcoming*, the reminders still to come (D-045) |
 | Opening an entry | the page, its thread open and in view, resolved threads and threads whose text was deleted included; the entry is read once the thread shows |
 | Replying in a thread | reads every entry of that thread |
 | *Mark all as read* | reads all entries told up to the newest one shown |
@@ -662,6 +662,29 @@ setter's hour; a tick every ten seconds asks the database even when nothing is d
 through undo, copy, move and restore); the moment computed by the server from the date (it would need each member's time
 zone, and the date would mean a different hour to each reader); telling from the browser, as offidia does (nothing told
 while no tab is open, and told once per open tab); a timer per reminder held in memory (lost at every restart).
+
+**What the member sees.** Derived (offidia's lists, popover and *Upcoming*; its banner as the app's toast).
+
+| Where | What the member gets |
+|---|---|
+| A date's popover | *Remind*: None, or how long before: with a time, at the time, 5, 10, 15 or 30 minutes, 1 or 2 hours, 1 or 2 days; a day with no time, that day, 1 or 2 days or a week before, at 09:00. Set, it names the member who set it; *Whom* ticks others, found by typing as in `@`, at least one and at most 20; beside it, when it will come in this browser's time |
+| `@remind tomorrow 9:00`, `@напомни завтра в 9` | that date with a reminder at its time for the one who typed it, read in either language; the bare word offers today, tomorrow and next Monday |
+| *Reminder* in the slash menu | tomorrow's date with a reminder for oneself, its popover open |
+| The date | the bell and the accent colour while its moment is still to come; its title says when and whom |
+| A moment already gone | said in the popover ("nobody will be reminded"), not refused |
+| The Inbox | a reminder's row: a bell, *Reminder* and the date in the reader's words, the block's text; under *New* and *Earlier*, *Upcoming*, the member's reminders still to come, asked as the list opens, a row opening its block |
+| A tab looked at | a reminder's entry that arrives says so in a toast with *Open*; several at once, one toast with their number and *Show*; never one that stood when the app opened, never twice; a hidden tab says it once it is looked at |
+| A block's text the index answers (the Inbox, search hits, backlinks, the list of tasks) | each whole stored date in the reader's words. Not so a block chip's label: it is written into the text at the next edit, and one reader's "Tomorrow" would stay there for all (D-044) |
+
+**Why:** a moment already gone is said rather than refused, since a date may rightly lie in the past and the member
+learns at once why nothing will come; the server tells nobody of it either way. The toast is the app's one passing
+message, and a member at work in another page still learns of the reminder without a browser permission (D-036). The
+first answer a tab sees is what stood when it opened, so a reload never repeats what was already said. The cost: a
+toast in each open tab of the member; the dates of an excerpt are found by their stored form, so a date typed by hand
+in that form reads as one too.
+
+**Rejected:** offidia's banner over the page (a second channel beside the toast, and it stays until dismissed); refusing
+a moment gone by (a date in the past would look broken).
 
 ## D-046. Tasks are the to-dos of every page, not a second store (2026-12-25)
 

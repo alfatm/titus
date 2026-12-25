@@ -96,16 +96,19 @@ function monthOf(word: string): number {
 	return months.findIndex((names) => names.some((name) => name.startsWith(w))) + 1;
 }
 
-/** The time at the end of `q` (`15:00`, `в 15:00`, `at 15:00`, `3pm`, `3:30 pm`), after a space: the rest of the query
- * and `HH:MM`; undefined time when there is none. Null when the end reads as a time that does not exist. */
+/** The time at the end of `q` (`15:00`, `в 15:00`, `at 15:00`, `в 9`, `at 9`, `3pm`, `3:30 pm`), after a space: the rest
+ * of the query and `HH:MM`; undefined time when there is none. A bare hour counts only after `в` or `at`. Null when
+ * the end reads as a time that does not exist. */
 function timeOf(q: string): { rest: string; time?: string } | null {
-	const hit = /(?:^|\s)(?:(?:в|at)\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/u.exec(q);
-	if (hit === null || (hit[2] === undefined && hit[3] === undefined) || hit.index === 0) return { rest: q };
-	let h = Number(hit[1]);
-	const min = hit[2] === undefined ? 0 : Number(hit[2]);
-	if (hit[3] !== undefined) {
+	const hit = /(?:^|\s)(?:(в|at)\s*)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/u.exec(q);
+	if (hit === null || (hit[1] === undefined && hit[3] === undefined && hit[4] === undefined) || hit.index === 0) {
+		return { rest: q };
+	}
+	let h = Number(hit[2]);
+	const min = hit[3] === undefined ? 0 : Number(hit[3]);
+	if (hit[4] !== undefined) {
 		if (h < 1 || h > 12) return null;
-		h = (h % 12) + (hit[3] === 'pm' ? 12 : 0);
+		h = (h % 12) + (hit[4] === 'pm' ? 12 : 0);
 	}
 	if (h > 23 || min > 59) return null;
 	const pad = (n: number): string => String(n).padStart(2, '0');

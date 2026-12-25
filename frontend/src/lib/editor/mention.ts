@@ -15,6 +15,9 @@
 // person's pick puts `<span data-person="ID">@Name</span>` the same way; it shows the member's current name and
 // opens nothing; once the chip is written the member is told (`ops.tellNamed`, D-036), and nothing else in the
 // editor tells anyone. A date's pick puts its stored span (`model/date.ts`, D-044) the same way, with no reminder.
+// A query that starts with a reminder's word (`@remind tomorrow 9:00`, `@напомни завтра в 9`) lists, under
+// *Reminders* and in the dates' place, the date the rest names with a reminder at its time for the member signed in
+// (D-045); the bare word lists today, tomorrow and next Monday, and the word half typed a row saying to keep typing.
 // An `@` that finds neither three inputs in a row gives up: an e-mail address is no mention. Escape closes the menu
 // and keeps the typed text.
 //
@@ -22,7 +25,7 @@
 // emoji menu: the trigger offset it holds may no longer point at the trigger, and a pick must never delete text
 // that is not the query.
 
-import { CalendarDays } from '@lucide/svelte';
+import { Bell, CalendarDays } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
@@ -34,8 +37,9 @@ import { caretRect } from './arrows';
 import { editKey, insideTag, rangeOf, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
+import { dateSpan, momentLabel } from './date-chip';
 import { dateLabel, dateWhole, localDay, mayBeDate, parseDate, plainlyDate } from './date-words';
-import { dateText } from './model/date';
+import { remindAt } from './model/date';
 import { unnestLink } from './link';
 import { nameOf, peopleFor } from './comment-mentions';
 import type { MentionPage } from './page-ops';
@@ -84,23 +88,68 @@ function score(query: string, page: MentionPage): number {
 	return title.includes(query) ? 1 : -1;
 }
 
-/** The date rows for `query` after an `@`: Today, Tomorrow and Yesterday for the empty one; the date a query names;
- * else, while it may still become a date, one row saying to keep typing that does nothing. Each date's whole words
- * are its hint. */
-function dateRows(query: string, state: MentionMenuState): MenuEntry[] {
+/** The words that ask for a reminder after an `@`, in either language whatever the app's (D-045). */
+const REMIND_WORDS = ['remind', 'reminder', 'напомни', 'напомнить', 'напоминание'];
+
+/** What `query` asks of a reminder: the words after a reminder's word (`rest`), or, while that word is still being
+ * typed (two letters at least), `typing`; null when it asks none. */
+function remindOf(query: string): { rest: string } | 'typing' | null {
+	const q = query.trim().toLowerCase().replace(/\s+/g, ' ');
+	const space = q.indexOf(' ');
+	const word = space < 0 ? q : q.slice(0, space);
+	if (REMIND_WORDS.includes(word)) return { rest: space < 0 ? '' : q.slice(space + 1) };
+	return space < 0 && q.length >= 2 && REMIND_WORDS.some((one) => one.startsWith(q)) ? 'typing' : null;
+}
+
+/** The date rows for `query` after an `@`, under their section's name: Today, Tomorrow and Yesterday for the empty
+ * one; the date a query names; else, while it may still become a date, one row saying to keep typing that does
+ * nothing. Each date's whole words are its hint. A query that starts with a reminder's word (`remindOf`) lists
+ * reminders instead (`remindRows`). */
+function dateRows(query: string, state: MentionMenuState): { section: string; rows: MenuEntry[] } {
+	const remind = remindOf(query);
+	if (remind !== null) return { section: m.mention_reminders(), rows: remindRows(remind, state) };
 	const now = new Date();
 	const locale = getLocale();
 	const row = (date: string): MenuEntry => ({
 		label: dateLabel(date, now, locale),
 		hint: dateWhole(date, locale),
 		icon: CalendarDays,
-		action: () => pickDate(state, date)
+		action: () => pickDate(state, date, null)
 	});
-	if (query.trim() === '') return [0, 1, -1].map((days) => row(localDay(now, days)));
-	const named = parseDate(query, now, locale);
+	const rows = (): MenuEntry[] => {
+		if (query.trim() === '') return [0, 1, -1].map((days) => row(localDay(now, days)));
+		const named = parseDate(query, now, locale);
+		if (named !== undefined) return [row(named)];
+		if (!mayBeDate(query, now, locale)) return [];
+		return [{ label: m.date_typing(), hint: m.date_typing_hint(), icon: CalendarDays, disabled: true }];
+	};
+	return { section: m.mention_dates(), rows: rows() };
+}
+
+/** The reminder rows for `remind` (`remindOf`), each a date with a reminder at its time for the member signed in
+ * (`ops.me`; none known, no rows): today, tomorrow and next Monday for the bare word; the date the words after it
+ * name; else, while they may still become a date or the word is still being typed, one row saying to keep typing
+ * that does nothing. Each row's hint is when it will remind, in this browser's time. */
+function remindRows(remind: { rest: string } | 'typing', state: MentionMenuState): MenuEntry[] {
+	const me = state.assist.nav.ops?.me?.() ?? null;
+	if (me === null) return [];
+	const typing: MenuEntry = { label: m.remind_typing(), hint: m.remind_typing_hint(), icon: Bell, disabled: true };
+	if (remind === 'typing') return [typing];
+	const now = new Date();
+	const locale = getLocale();
+	const row = (date: string): MenuEntry => ({
+		label: dateLabel(date, now, locale),
+		hint: m.date_remind_when({ when: momentLabel(remindAt(date, '0'), now, locale) }),
+		icon: Bell,
+		action: () => pickDate(state, date, me)
+	});
+	if (remind.rest === '') {
+		const monday = (8 - now.getDay()) % 7 || 7; // today left out, as a weekday typed is
+		return [...new Set([localDay(now), localDay(now, 1), localDay(now, monday)])].map(row);
+	}
+	const named = parseDate(remind.rest, now, locale);
 	if (named !== undefined) return [row(named)];
-	if (!mayBeDate(query, now, locale)) return [];
-	return [{ label: m.date_typing(), hint: m.date_typing_hint(), icon: CalendarDays, disabled: true }];
+	return mayBeDate(remind.rest, now, locale) ? [typing] : [];
 }
 
 /** The entries for `query` (offidia's `linkItems`): after an `@`, the people section and at most 5 members (found as a
@@ -120,8 +169,8 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 		.sort((a, b) => b.rank - a.rank || a.at - b.at)
 		.slice(0, 8);
 	const entries: MenuEntry[] = [];
-	const days = state.at ? dateRows(query, state) : [];
-	const dates: MenuEntry[] = days.length === 0 ? [] : [{ section: m.mention_dates() }, ...days];
+	const days = state.at ? dateRows(query, state) : { section: '', rows: [] };
+	const dates: MenuEntry[] = days.rows.length === 0 ? [] : [{ section: days.section }, ...days.rows];
 	const datesFirst = plainlyDate(q);
 	if (datesFirst) entries.push(...dates);
 	if (members.length > 0) {
@@ -288,11 +337,10 @@ function pickPerson(state: MentionMenuState, personId: string): void {
 	if (written) ops?.tellNamed?.(state.assist.id, person);
 }
 
-/** A date row's pick: its stored span with no reminder put in (`putChip`). On a block no longer there, nothing. */
-function pickDate(state: MentionMenuState, date: string): void {
+/** A date row's pick: its stored span put in (`putChip`); with `me`, a reminder at its time for that member, its
+ * moment counted in this browser's time zone (D-045). On a block no longer there, nothing. */
+function pickDate(state: MentionMenuState, date: string, me: string | null): void {
 	if (!pickable(state)) return;
-	const span = document.createElement('span');
-	span.setAttribute('data-date', date);
-	span.textContent = dateText(date);
-	putChip(state, span);
+	const remind = me === null ? undefined : { before: '0', at: remindAt(date, '0'), for: [me] };
+	putChip(state, dateSpan({ date, remind }));
 }

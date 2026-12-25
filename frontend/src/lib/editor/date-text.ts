@@ -1,21 +1,20 @@
-// Dates in a plain text the index answers (D-044): the text holds each date in its stored form, `2026-12-26` or
-// `2026-12-26 15:00`, and the reader sees it in words. Only a whole stored date is replaced: a run of digits that only
-// looks like one (`12026-12-26`, `2026-12-261`, a day that does not exist) stays as it was typed.
+// The index's text in the reader's words (D-044): a date's stored text is the plain date (`2026-12-26`,
+// `2026-12-26 15:00`), so an excerpt the server answers holds it so. Wherever the client shows such a text (the Inbox,
+// search hits, backlinks, the list of tasks), each whole stored date is said as the editor draws it. A date
+// that runs into other digits or letters, or a day that does not exist, is left as it stands.
 
 import { dateLabel } from './date-words';
 import { validDate } from './model/date';
 
-/** A stored date's text: a day, and the time after one space when there is one, standing alone among digits. */
-const STORED = /(?<![\d:-])(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?(?![\d:-])/g;
+/** A stored date's text standing on its own: the day, and its time when one follows; never part of a longer run of
+ * digits, nor a day whose time is cut short. */
+const STORED =
+	/(?<![\p{L}\p{N}\-:/]|\p{N}\.)(\d{4}-\d{2}-\d{2})(?:( \d{2}:\d{2})(?![\p{L}\p{N}:]|\.\p{N})|(?![\p{L}\p{N}\-:/]|\.\p{N}| \d{1,2}:\d))/gu;
 
-/** `text` with every whole stored date in it said in `locale` for a reader whose day is `now`'s (`dateLabel`). A day
- * whose time does not exist is said without it, the time staying as typed. */
+/** `text` with each whole stored date in it said for a reader whose day is `now`'s, in `locale` (`dateLabel`). */
 export function datesInWords(text: string, now: Date, locale: string): string {
 	return text.replace(STORED, (whole: string, day: string, time: string | undefined) => {
-		const timed = time === undefined ? undefined : validDate(`${day}T${time}`);
-		if (timed !== undefined) return dateLabel(timed, now, locale);
-		const plain = validDate(day);
-		if (plain === undefined) return whole;
-		return time === undefined ? dateLabel(plain, now, locale) : `${dateLabel(plain, now, locale)} ${time}`;
+		const date = validDate(time === undefined ? day : `${day}T${time.slice(1)}`);
+		return date === undefined ? whole : dateLabel(date, now, locale);
 	});
 }

@@ -13,9 +13,10 @@ import { goto } from '$app/navigation';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { provideMember } from '#lib/session/session.svelte';
 import * as m from '#lib/paraglide/messages.js';
-import type { Inbox, InboxEntry } from '#lib/api/generated';
+import type { Inbox, InboxEntry, InboxReminder } from '#lib/api/generated';
 import { threadJump } from '#lib/collab/thread-jump.svelte';
 import { blockJump } from '#lib/editor/block-jump.svelte';
+import { toast } from '#lib/ui/toast.svelte';
 import '../../app.css';
 import { inboxOptions, inboxPanel } from './inbox.svelte';
 import { PEEK_OUT_MS, sidebar } from './sidebar.svelte';
@@ -25,6 +26,11 @@ const fetchStub = vi.hoisted(() => vi.fn());
 
 vi.mock('$app/state', () => ({ page: { params: {} } }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+// The toast passes through to the app's own, and its calls are counted: a toast that did not come can be told apart.
+vi.mock('#lib/ui/toast.svelte', async (original) => {
+	const real = await original<typeof import('#lib/ui/toast.svelte')>();
+	return { ...real, toast: vi.fn(real.toast) };
+});
 vi.mock('#lib/api', async () => {
 	const generated = await import('#lib/api/generated');
 	return { api: generated.createApi(new generated.RpcClient({ fetch: fetchStub })) };
@@ -55,9 +61,25 @@ function entry(id: string, extra: Partial<InboxEntry> = {}): InboxEntry {
 	};
 }
 
+/** A reminder's entry of page `p1`, on block `b9`, about 26 December 2026 at 15:00: nobody wrote it. */
+function reminder(id: string, extra: Partial<InboxEntry> = {}): InboxEntry {
+	return entry(id, {
+		comment_id: null,
+		thread_id: null,
+		block_id: 'b9',
+		author: null,
+		mention: false,
+		mentions: [],
+		excerpt: 'call the printer',
+		remind_date: '2026-12-26T15:00',
+		...extra
+	});
+}
+
 /** What the stand-in server answers for the Inbox, and for *Mark all as read*. */
 let inboxAnswer: Inbox = { unread: 0, entries: [] };
 let readAnswer: Inbox | null = null;
+let upcomingAnswer: InboxReminder[] = [];
 
 let app: ReturnType<typeof mount> | null = null;
 let container: HTMLElement | null = null;
@@ -113,10 +135,12 @@ describe('the Inbox', () => {
 		vi.mocked(goto).mockClear();
 		inboxAnswer = { unread: 0, entries: [] };
 		readAnswer = null;
+		upcomingAnswer = [];
 		fetchStub.mockReset();
 		fetchStub.mockImplementation(async (url: unknown) => {
 			const path = String(url);
 			if (path.endsWith('/api/pages/inbox')) return envelope({ data: inboxAnswer });
+			if (path.endsWith('/api/pages/inbox/upcoming')) return envelope({ data: upcomingAnswer });
 			if (path.endsWith('/api/pages/inbox/read/set')) {
 				if (readAnswer === null) return { ok: false, status: 500, json: async () => ({}) } as Response;
 				inboxAnswer = readAnswer;
@@ -276,31 +300,118 @@ describe('the Inbox', () => {
 		expect(asked().some((path) => path.includes('/read/set'))).toBe(false);
 	});
 
-	it('a reminder says so, with no author', async () => {
+	it('a reminder says so with a bell and its date in words, with no author, and leads to its block', async () => {
 		// Mutations caught: a reminder's row read for an author it has not (the row throws, the list stays empty); a
-		// reminder worded as a name in the page; the date rewritten instead of shown as it came.
-		inboxAnswer = {
-			unread: 1,
-			entries: [
-				entry('rm', {
-					comment_id: null,
-					thread_id: null,
-					block_id: 'b9',
-					author: null,
-					mention: false,
-					mentions: [],
-					excerpt: 'call the printer',
-					remind_date: '2026-12-26T15:00'
-				})
-			]
-		};
+		// reminder worded as a name in the page; the date shown as it is stored, in the row's words or in its block's
+		// text; no bell; the jump asked without `told`, so the page never reads it.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 11, 25, 12, 0));
+		inboxAnswer = { unread: 1, entries: [reminder('rm', { excerpt: 'call the printer by 2026-12-28' })] };
 		mountShell();
 		await openList();
 		await expect.poll(() => rows().length).toBe(1);
 		const row = rows()[0];
 		expect(row.getAttribute('href')).toBe('/p/p1#b9');
-		expect(row.querySelector('.ib-words')?.textContent).toBe(m.inbox_reminder({ date: '2026-12-26T15:00' }));
-		expect(row.querySelector('.ib-excerpt')?.textContent).toBe('call the printer');
+		expect(row.querySelector('.ib-words')?.textContent?.replace(/\s/gu, ' ')).toBe(
+			m.inbox_reminder({ date: 'Tomorrow 3:00 PM' })
+		);
+		expect(row.querySelector('.ib-words svg')).not.toBeNull();
+		expect(row.querySelector('.ib-excerpt')?.textContent).toBe('call the printer by December 28');
+		row.click();
+		await expect.poll(() => list()).toBeNull();
+		expect(blockJump.pending).toMatchObject({ pageId: 'p1', blockId: 'b9', told: true });
+		expect(goto).toHaveBeenCalledWith('/p/p1#b9');
+	});
+
+	it('Upcoming lists the reminders still to come, asked each time the list opens; a row opens its block', async () => {
+		// Mutations caught: the section missing, or before *New*; the list not asked again at an opening; the moment or
+		// the date shown as stored; a row asking the page to read an entry it has not (`told`).
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 11, 25, 12, 0));
+		inboxAnswer = { unread: 1, entries: [entry('u1')] };
+		upcomingAnswer = [
+			{
+				page_id: 'p2',
+				page_title: 'Trip',
+				page_icon: null,
+				block_id: 'b3',
+				date: '2026-12-28',
+				remind_at: new Date(2026, 11, 27, 9, 0).toISOString(),
+				excerpt: 'pack by 2026-12-28'
+			}
+		];
+		mountShell();
+		await openList();
+		await expect.poll(() => rows().length).toBe(2);
+		expect([...(list()?.querySelectorAll('.ib-section') ?? [])].map((one) => one.textContent)).toEqual([
+			m.inbox_new(),
+			m.inbox_upcoming()
+		]);
+		const soon = rows()[1];
+		expect(soon.getAttribute('href')).toBe('/p/p2#b3');
+		expect(soon.querySelector('.ib-page')?.textContent).toBe('Trip');
+		expect(soon.querySelector('.ib-when')?.textContent?.replace(/\s/gu, ' ')).toBe('December 27 9:00 AM');
+		expect(soon.querySelector('.ib-words')?.textContent).toBe(m.inbox_reminder({ date: 'December 28' }));
+		expect(soon.querySelector('.ib-excerpt')?.textContent).toBe('pack by December 28');
+		expect(asked().filter((path) => path.endsWith('/inbox/upcoming')).length).toBe(1);
+		inboxPanel.open = false;
+		await expect.poll(() => list()).toBeNull();
+		await openList();
+		await expect.poll(() => asked().filter((path) => path.endsWith('/inbox/upcoming')).length).toBe(2);
+		await expect.poll(() => rows().length).toBe(2);
+		rows()[1].click();
+		await expect.poll(() => list()).toBeNull();
+		expect(blockJump.pending).toMatchObject({ pageId: 'p2', blockId: 'b3', told: false });
+		expect(goto).toHaveBeenCalledWith('/p/p2#b3');
+	});
+
+	it('a reminder that arrives says so in a toast with Open, several in one with Show; never one there at the start, never twice', async () => {
+		// Mutations caught: a toast for what stood when the app opened; the same entry said again by the next answer; a
+		// read entry said; several said one by one (the last alone left on screen); *Open* not leading to the block, or
+		// *Show* not opening the list; a toast raised while the tab is hidden, or the held one never said once it shows.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 11, 25, 12, 0));
+		const said = (): string[] => vi.mocked(toast).mock.calls.map((call) => String(call[0]).replace(/\s/gu, ' '));
+		vi.mocked(toast).mockClear();
+		inboxAnswer = { unread: 1, entries: [reminder('old')] };
+		mountShell();
+		await expect.poll(() => count()).toBe('1');
+		expect(said()).toEqual([]);
+
+		answer({ unread: 3, entries: [reminder('n1'), reminder('r1', { read: true }), reminder('old')] });
+		await expect.poll(said).toEqual([m.inbox_reminder({ date: 'Tomorrow 3:00 PM' })]);
+		const action = vi.mocked(toast).mock.calls[0]?.[1]?.action;
+		expect(action?.label).toBe(m.inbox_toast_open());
+		action?.run();
+		expect(blockJump.pending).toMatchObject({ pageId: 'p1', blockId: 'b9', told: true });
+		expect(goto).toHaveBeenCalledWith('/p/p1#b9');
+
+		// Mutation caught: an entry older than the list was at the start said as it falls into the list.
+		answer({ unread: 3, entries: [reminder('n1'), reminder('old'), reminder('older', { told_at: '2026-12-19T10:00:00.000Z' })] });
+		await tick();
+		expect(said().length).toBe(1);
+
+		answer({ unread: 4, entries: [reminder('n2'), reminder('n3'), reminder('n1'), reminder('old')] });
+		await expect.poll(() => said().length).toBe(2);
+		expect(said()[1]).toBe(m.inbox_toast_reminders({ count: 2 }));
+		const show = vi.mocked(toast).mock.calls[1]?.[1]?.action;
+		expect(show?.label).toBe(m.inbox_toast_show());
+		show?.run();
+		await expect.poll(() => list()).not.toBeNull();
+		inboxPanel.open = false;
+		await expect.poll(() => list()).toBeNull();
+
+		Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+		try {
+			answer({ unread: 5, entries: [reminder('n4'), reminder('n2'), reminder('n3'), reminder('n1'), reminder('old')] });
+			await tick();
+			expect(said().length).toBe(2);
+		} finally {
+			Reflect.deleteProperty(document, 'visibilityState');
+		}
+		document.dispatchEvent(new Event('visibilitychange'));
+		await expect.poll(() => said().length).toBe(3);
+		expect(said()[2]).toBe(m.inbox_reminder({ date: 'Tomorrow 3:00 PM' }));
 	});
 
 	it('mark all reads up to the newest shown', async () => {

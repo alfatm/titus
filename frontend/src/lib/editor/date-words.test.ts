@@ -66,12 +66,15 @@ describe('parseDate', () => {
 
 	it('reads a time after any date, in either language, and refuses one that does not exist', () => {
 		// Mutation caught: `в` or `at` refused; pm not added; 12am read as noon; an hour 25 taken; a time alone read as a
-		// date.
+		// date; a bare hour after `в` or `at` refused, or taken with no word before it.
 		expect(both('завтра в 15:00')).toEqual(['2026-12-26T15:00', '2026-12-26T15:00']);
 		expect(both('tomorrow at 3pm')).toEqual(['2026-12-26T15:00', '2026-12-26T15:00']);
 		expect(both('25.12 3:30 pm')).toEqual(['2026-12-25T15:30', '2026-12-25T15:30']);
 		expect(both('today 12am')).toEqual(['2026-12-25T00:00', '2026-12-25T00:00']);
 		expect(both('пн 9:05')).toEqual(['2026-12-28T09:05', '2026-12-28T09:05']);
+		expect(both('завтра в 9')).toEqual(['2026-12-26T09:00', '2026-12-26T09:00']);
+		expect(both('tomorrow at 9')).toEqual(['2026-12-26T09:00', '2026-12-26T09:00']);
+		expect(both('tomorrow 9')).toEqual([undefined, undefined]);
 		expect(both('today 25:00')).toEqual([undefined, undefined]);
 		expect(both('15:00')).toEqual([undefined, undefined]);
 		expect(both('Anna')).toEqual([undefined, undefined]);
@@ -82,7 +85,7 @@ describe('mayBeDate', () => {
 	it('says a half typed date may become one, and a name may not', () => {
 		// Mutation caught: digits or a month's first letters refused (the menu giving up mid-date); a word that is no
 		// date kept (the keep-typing row over every name); a whole date taken for a half one.
-		for (const q of ['2026-1', '25.', '12/', 'dec', 'декаб', 'dec 25,', 'завтра в', 'tomorrow at 3', '25 д']) {
+		for (const q of ['2026-1', '25.', '12/', 'dec', 'декаб', 'dec 25,', 'завтра в', 'tomorrow at 3:', '25 д']) {
 			expect(mayBeDate(q, NOW, 'en'), q).toBe(true);
 		}
 		for (const q of ['anna', 'tomorrow', '', 'xyz 12']) expect(mayBeDate(q, NOW, 'en'), q).toBe(false);

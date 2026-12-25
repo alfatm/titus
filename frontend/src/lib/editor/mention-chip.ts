@@ -106,9 +106,9 @@ function undrawIcon(chip: HTMLElement): void {
 /** offidia's `decorateBlockMention` (ui-block-menu.js:89-97): the classes `mention` and `blockref`; `missing` when
  * `pages` is known and lacks the chip's page, or `blocks` answers `missing`, its `title`
  * `m.block_mention_missing()`, else `m.block_mention_open({ title })` with the page's title while the tree is known,
- * and no `title` while it is not; `live` shows `labelOf` the block's current text (written only when it differs);
- * missing, `pending` or no answer shows the stored label. `contenteditable="false"` when `edit`. `data-icon` is never
- * set: the CSS draws offidia's `↗`. */
+ * and no `title` while it is not; `live` shows `labelOf` the block's current text (written only when
+ * it differs), a date in it as stored, since an edit of this text stores the label; missing, `pending` or no answer
+ * shows the stored label. `contenteditable="false"` when `edit`. `data-icon` is never set: the CSS draws offidia's `↗`. */
 function decorateBlockMention(
 	a: HTMLAnchorElement,
 	pages: MentionPage[] | undefined,
@@ -160,7 +160,7 @@ export function decorateMentions(
 	people?: MentionPerson[]
 ): void {
 	decorateMath(root, edit);
-	decorateDates(root, edit);
+	decorateDates(root, edit, people);
 	const members = new Map((people ?? []).map((person) => [person.id, person] as const));
 	for (const span of root.querySelectorAll<HTMLElement>('span[data-person]')) {
 		decoratePerson(span, members.get(span.getAttribute('data-person') ?? ''), edit);

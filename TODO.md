@@ -160,3 +160,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/date-words.ts (`parseDate`): a relative day word is read from two letters, so `@з` or `@t` alone lists no date (only the three of an empty query vanish); the brief said "from the start of the word".
 - frontend/src/lib/tasks/TasksPage.svelte (`LIMIT_MAX`): past the 500 a list answers, *Show more* goes and the rest cannot be reached from the page; it says "500 of N".
 - frontend/src/lib/tasks/tasks.ts (`rowText`): the day is found in the text by its stored form, so a day-only date typed as text right before a time (`2026-12-26` then ` 15:00` typed) cannot be told from a date with its time.
+- frontend/src/lib/search/SearchDialog.svelte:418: the rows of *In current page* say their dates in words too, untested.
+- frontend/src/lib/editor/BlockRefs.svelte:139: the sources of a block's links say their dates in words, untested.
+- frontend/src/lib/editor/DatePopover.svelte: the members to tick under *Whom* and the member signed in are read when the popover opens; a member who joins while it stays open is not offered until it opens again.
+- frontend/src/lib/shell/InboxButton.svelte: a reminder's toast is said in every open tab of the member, each tab on its own.
