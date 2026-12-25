@@ -173,4 +173,24 @@ describe('livePageOps', () => {
 		);
 		expect(await refused.createChild()).toBe(null);
 	});
+
+	it('pages: a tree that cannot be read is not asked again by the notice of its own failure', async () => {
+		// Mutation caught: every read of an empty cache starting a fetch — the watcher a failure wakes reads the pages
+		// again, and a failing server is asked without end.
+		let asked = 0;
+		const ops = await opsOver(async () => {
+			asked += 1;
+			return jsonResponse({ errors: [{ code: 'internal_error', message: 'down' }] });
+		}, T);
+		let notices = 0;
+		const stop = ops.watchPages(() => {
+			notices += 1;
+			if (notices < 50) ops.pages(); // a chip drawn again; capped, or the mutant would never end
+		});
+		expect(ops.pages()).toBeUndefined();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		stop();
+		expect(notices).toBeGreaterThan(0);
+		expect(asked).toBe(1);
+	});
 });

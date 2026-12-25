@@ -32,14 +32,23 @@ function refreshTree(): void {
 	void queryClient.invalidateQueries({ queryKey: api.pagesservice.tree.queryKey() });
 }
 
+/** How long after a failed read of the tree a mention's read starts no other. A read's start and its failure are
+ * themselves changes `watchPages` tells, and its reader asks here again, so without the wait a failing server would
+ * be asked without end. */
+const TREE_RETRY_MS = 10_000;
+
 /** The tree query's cached answer as mentions show it: every standing page in the tree's order, each with
  * the ancestors' titles as its path. `undefined` while the cache holds no answer; a `prefetchQuery` is
- * started then, so a later read (or a `watchPages` notice) finds one. */
+ * started then, unless one is under way or failed just now, so a later read (or a `watchPages` notice) finds one. */
 function mentionPages(): MentionPage[] | undefined {
 	const key = api.pagesservice.tree.queryKey();
 	const cached = queryClient.getQueryData<Page[]>(key);
 	if (cached === undefined) {
-		void queryClient.prefetchQuery(api.pagesservice.tree.queryOptions());
+		const state = queryClient.getQueryState(key);
+		const idle = (state?.fetchStatus ?? 'idle') === 'idle';
+		if (idle && Date.now() - (state?.errorUpdatedAt ?? 0) >= TREE_RETRY_MS) {
+			void queryClient.prefetchQuery(api.pagesservice.tree.queryOptions());
+		}
 		return undefined;
 	}
 	const tree = toTreePages(cached);

@@ -895,3 +895,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/comments.browser.test.ts › a long discussion scrolls and squeezes no row: drop `overflow-y: auto` or the max height, or `flex: none` (see TODO.md).
 - frontend/src/lib/editor/comments.browser.test.ts › without ops the threads are read and nothing can be written: show a composer, *Reopen* or *Resolve* with `ops` null, or answer `writable()` true in a read-only editor.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a block's comments show on the live page and in the trash, there to be read only: drop `comments` from either `PageEditor`, or hand `ops` to the trash's version.
+- frontend/src/lib/collab/page-ops.svelte.test.ts › pages: a tree that cannot be read is not asked again by the notice of its own failure: drop the wait after a failed read (`TREE_RETRY_MS`).
