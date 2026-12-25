@@ -9,6 +9,9 @@
 	Opened at a thread's words (a click on them), it shows that thread alone, under the words, and leaves the focus
 	in the text: a click into its reply field takes it, and Escape from there gives the caret back to the words.
 
+	Opened on selected words, it is one field for a new thread on them, under them, focused; made, it shows the thread
+	with its reply field focused. A refused send keeps the text, as every field's.
+
 	A field's text is kept by the editor until it is sent (`drafts`), so closing the popover loses nothing; a send the
 	server refuses keeps the text in its field and says why under it, or in a toast once the popover has closed.
 	Without writes (a page in the trash) the threads are read only.
@@ -29,7 +32,7 @@
 	import { noteBadgePress } from './CommentBadge.svelte';
 	import CommentInput from './CommentInput.svelte';
 	import { linkParts } from './comments';
-	import type { CommentOps, CommentResult, CommentView, ThreadView } from './comments';
+	import type { CommentOps, CommentResult, CommentView, TextCommentResult, ThreadView } from './comments';
 
 	let {
 		target,
@@ -40,13 +43,20 @@
 		onclose
 	}: {
 		/** The block whose comments stand open and where; null: closed. `thread`: opened at that thread's words,
-		 * shown alone, under them, the focus left in the text. */
-		target: { blockId: string; anchor: SdkAnchor; thread?: string } | null;
+		 * shown alone, under them, the focus left in the text. `text`: a new thread on selected words, the one field
+		 * sending through it, no thread listed. */
+		target: {
+			blockId: string;
+			anchor: SdkAnchor;
+			thread?: string;
+			text?: (body: string) => Promise<TextCommentResult>;
+		} | null;
 		/** The block's threads, the oldest first, resolved ones included; at the words, that one thread. */
 		threads: readonly ThreadView[];
 		me: string | null;
 		ops: CommentOps | null;
-		/** What was typed and not sent, by field: `thread:<id>`, `block:<id>`, `edit:<comment id>`. */
+		/** What was typed and not sent, by field: `thread:<id>`, `block:<id>`, `edit:<comment id>`, and `text` for a new
+		 * thread on selected words, one for the page. */
 		drafts: Map<string, string>;
 		/** `key`: Escape, or one's own last resolve or delete; `away`: a press elsewhere or the focus leaving. */
 		onclose: (how: 'key' | 'away') => void;
@@ -77,6 +87,8 @@
 	let errors = $state<Record<string, string>>({});
 	/** Set by one's own first comment on a block: the new thread's reply field takes the focus once it shows. */
 	let focusNewThread = $state(false);
+	/** Set by one's own comment on selected words: that thread's reply field takes the focus once it shows. */
+	let focusThread = $state<string | null>(null);
 	/** The fields on screen, by key. */
 	const inputs: Record<string, CommentInput | undefined> = {};
 
@@ -106,6 +118,16 @@
 		inputs[`thread:${newest.id}`]?.focus();
 	});
 
+	// One's own comment on selected words: once its thread shows here, its reply field has the focus.
+	$effect(() => {
+		const id = focusThread;
+		if (id === null || !threads.some((thread) => thread.id === id)) return;
+		const input = inputs[`thread:${id}`];
+		if (input === undefined) return;
+		focusThread = null;
+		input.focus();
+	});
+
 	/** The popover's content, or null while it is not in the document. */
 	function content(): HTMLElement | null {
 		return document.querySelector<HTMLElement>(`[data-cm="${CSS.escape(uid)}"]`);
@@ -129,9 +151,10 @@
 	}
 
 	/** The words for a refused send. */
-	function refusedWords(reason: 'gone' | 'invalid' | 'failed'): string {
+	function refusedWords(reason: 'gone' | 'invalid' | 'failed' | 'changed'): string {
 		if (reason === 'gone') return m.comments_failed_gone();
 		if (reason === 'invalid') return m.comments_failed_invalid();
+		if (reason === 'changed') return m.comments_failed_changed();
 		return m.comments_failed_send();
 	}
 
@@ -145,7 +168,7 @@
 	/** Send field `key`'s text through `run`: nothing for an empty text or while a send is under way; sent, the field
 	 * empties and its draft goes; refused, the text stays and the refusal is said under the field, or in a toast once
 	 * the popover has closed. Answers whether it was sent. */
-	async function submit(key: string, run: (body: string) => Promise<CommentResult>): Promise<boolean> {
+	async function submit(key: string, run: (body: string) => Promise<CommentResult | TextCommentResult>): Promise<boolean> {
 		if (sending[key] === true) return false;
 		const body = textOf(key).trim();
 		if (body === '') return false;
@@ -168,6 +191,18 @@
 	async function sendNew(blockId: string): Promise<void> {
 		const sent = await submit(`block:${blockId}`, (body) => withOps((writes) => writes.create(blockId, body)));
 		if (sent) focusNewThread = true;
+	}
+
+	/** The new thread on selected words, through the host's `send`; made, its reply field takes the focus once the
+	 * host shows it. */
+	async function sendText(send: (body: string) => Promise<TextCommentResult>): Promise<void> {
+		let made: string | null = null;
+		await submit('text', async (body) => {
+			const result = await send(body);
+			if (result.ok) made = result.thread;
+			return result;
+		});
+		if (made !== null) focusThread = made;
 	}
 
 	async function startEdit(comment: CommentView): Promise<void> {
@@ -365,14 +400,19 @@
 			class="comments-pop"
 			anchor={shown.anchor}
 			side="bottom"
-			align={atWords ? 'start' : 'end'}
+			align={atWords || shown.text !== undefined ? 'start' : 'end'}
 			sideOffset={4}
 			finalFocus="none"
 			initialFocus={ops === null || atWords ? 'none' : firstField}
 			aria-label={m.comments_title()}
 			data-cm={uid}
 		>
-			{#if atWords}
+			{#if shown.text !== undefined}
+				{@const send = shown.text}
+				{#if ops !== null}
+					{@render field('text', m.comments_add(), () => void sendText(send), false)}
+				{/if}
+			{:else if atWords}
 				{#each threads as thread (thread.id)}
 					{@render threadBox(thread)}
 				{/each}

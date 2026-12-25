@@ -51,6 +51,11 @@ body {
 	}
 }
 
+/* The words a comment is being written on, lit beside the page's document until it is sent (D-035). */
+::highlight(comment-pending) {
+	background-color: rgba(255, 212, 0, 0.4);
+}
+
 /*
  * offidia's button feel (motion.css:42-43, :76): colours, ground, border, shadow, opacity and scale ease over .15s; a
  * keyboard focus wears the accent ring; a press sinks to .97 where motion is welcome. In Tailwind's base layer, so a

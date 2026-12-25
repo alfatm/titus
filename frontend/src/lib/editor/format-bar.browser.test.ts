@@ -215,4 +215,56 @@ describe('the format bar', () => {
 		expect(fmtbar()?.querySelector('[data-fmt="highlight"]')?.getAttribute('aria-pressed')).toBe('true');
 		expect(fmtbar()?.querySelector('[data-fmt="bold"]')?.getAttribute('aria-pressed')).toBe('false');
 	});
+
+	it('💬 stands over text where comments can be written', async () => {
+		// Mutation caught: shown in the wrong place.
+		const PNG =
+			'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const [p, img, tbl] = model.insert({}, [
+			{ type: 'p', html: 'abcd', indent: 0 },
+			{ type: 'image', html: 'caption', src: PNG, indent: 0 },
+			{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: 'abcd' }] }] } }
+		]);
+		const undo = new PageUndo(model);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const ok = async (): Promise<{ ok: true }> => ({ ok: true });
+		const ops = { create: ok, reply: ok, setBody: ok, remove: ok, setResolved: ok, createOnText: async () => ({ ok: true as const, thread: 't' }) };
+		const app = mount(PageEditor, {
+			target: container,
+			props: { model, undo, pageId: 'page-1', comments: { threads: new Map(), me: 'u-1', ops } }
+		});
+		previews.push({ app, undo, doc, container });
+		await tick();
+		const user = userEvent.setup();
+		const field = (): HTMLTextAreaElement | null => document.querySelector<HTMLTextAreaElement>('.comments-pop textarea.cm-input');
+		const editable = (selector: string): HTMLElement => container.querySelector<HTMLElement>(selector) as HTMLElement;
+
+		for (const el of [editable(`.blk[data-id="${p}"] .txt`), editable(`[data-table="${tbl}"]`)]) {
+			await focusAt(user, el, 1);
+			document.getSelection()?.removeAllRanges();
+			document.getSelection()?.addRange(rangeOf(el, 1, 3));
+			await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+			await user.click(btn('comment', container));
+			await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+			expect(field()?.placeholder).toBe(m.comments_add());
+			await vi.waitFor(() => expect(fmtbar()).toBeNull());
+			await user.keyboard('{Escape}');
+			await vi.waitFor(() => expect(field()).toBeNull());
+		}
+
+		const caption = editable(`.blk[data-id="${img}"] .txt`);
+		await focusAt(user, caption, 1);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(rangeOf(caption, 1, 3));
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+		expect(container.querySelector('.fmtbar [data-fmt="comment"]')).toBeNull();
+
+		const { ed } = await selectBc(); // an editor shown without comments
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+		expect(btn('link', ed.container)).not.toBeNull();
+		expect(ed.container.querySelector('.fmtbar [data-fmt="comment"]')).toBeNull();
+	});
 });

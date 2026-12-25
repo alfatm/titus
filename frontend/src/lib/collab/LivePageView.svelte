@@ -193,8 +193,9 @@
 		if (live.commentsAsk > 1) untrack(() => void client.invalidateQueries({ queryKey: commentsOptions(id).queryKey }));
 	});
 	const member = useMember();
+	// A comment on selected text waits for this tab's own edits to be stored: the server reads the words it holds.
 	// svelte-ignore state_referenced_locally
-	const writes = commentOps(id, client);
+	const writes = commentOps(id, client, undefined, () => live.saved());
 	const threads = $derived(threadsByBlock(comments.data));
 	const me = $derived(member.member?.id ?? null);
 	const liveComments = $derived<PageComments>({

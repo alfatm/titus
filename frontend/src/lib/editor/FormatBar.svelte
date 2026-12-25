@@ -1,15 +1,15 @@
 <!--
 	The format bar over a selection (offidia's ui-format-toolbar.js), mounted once by `PageEditor`
 	unless the editor is readonly: *Turn into* ▾ over a rich-text block, then B, I, U, S, Code,
-	Highlight and Link, then *Colour* ▾ — a `mousedown` on the bar is prevented so the selection stays,
-	and every button acts on `click`. While the link input stands (`bar.linkOpen`) the bar keeps its
-	place and shows the address field and *Apply* instead of its buttons. The state, the recompute and
-	the actions are `format-bar.svelte.ts`.
+	Highlight, Link and, where a comment on the selected words can be written, 💬, then *Colour* ▾ — a
+	`mousedown` on the bar is prevented so the selection stays, and every button acts on `click`. While
+	the link input stands (`bar.linkOpen`) the bar keeps its place and shows the address field and
+	*Apply* instead of its buttons. The state, the recompute and the actions are `format-bar.svelte.ts`.
 -->
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 
-	import { ChevronDown, Code, Highlighter, Link } from '@lucide/svelte';
+	import { ChevronDown, Code, Highlighter, Link, MessageSquare } from '@lucide/svelte';
 
 	import * as m from '#lib/paraglide/messages.js';
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
@@ -21,6 +21,7 @@
 		openTurnMenu,
 		runInlineToggle,
 		runWordCommand,
+		startTextComment,
 		startLink
 	} from './format-bar.svelte';
 	import type { BarHost } from './format-bar.svelte';
@@ -178,6 +179,14 @@
 				aria-pressed={bar.link}
 				onclick={() => startLink(host())}
 			><Link size={14} /></button>
+			{#if bar.commentable && nav.comments?.writable() === true}
+				<button
+					type="button"
+					data-fmt="comment"
+					title={m.format_comment({ key: key('Ctrl+Shift+M') })}
+					onclick={() => startTextComment(host())}
+				><MessageSquare size={14} /></button>
+			{/if}
 			<span class="sep"></span>
 			<button
 				type="button"

@@ -2,9 +2,9 @@
 // lands. Moves of the caret record no step; a key that adds a row is one `structural` step anchored at the caret as
 // the key arrived (`cellCaret`). The inline-format chords (Ctrl/⌘+E, Shift+S, Shift+X, Shift+H) toggle in the cell
 // and Ctrl/⌘+K opens the bar's address field, as in a text block, each stored in the cell; Ctrl/⌘+Shift+M opens the
-// table's comments, Escape bringing the caret back to the cell; Ctrl/⌘+D and Ctrl/⌘+Enter do nothing. An open
-// keyboard menu (the emoji or mention menu) takes its keys before the cell's own, as in a text block. A Backspace
-// right after an auto-replace in the cell takes it back, and any other key ends that chance.
+// table's comments, or with words selected a comment on them, Escape bringing the caret back to the cell; Ctrl/⌘+D and
+// Ctrl/⌘+Enter do nothing. An open keyboard menu (the emoji or mention menu) takes its keys before the cell's own, as
+// in a text block. A Backspace right after an auto-replace in the cell takes it back, and any other key ends that chance.
 // Shift+arrow at the text's edge starts a range of cells (`table-range.svelte.ts`).
 
 import { menuKeydown } from '#lib/ui/menu-state.svelte';
@@ -12,6 +12,7 @@ import { caretRect, focusAtX, onEdgeLine, targetEditable } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset, setCaret } from './caret';
+import { selectedText } from './comment-range';
 import { isCommentKey } from './comments';
 import { startLink } from './format-bar.svelte';
 import type { PageModel } from './model/page';
@@ -96,12 +97,15 @@ export function cellKeydown(ctx: CellCtx, event: KeyboardEvent): boolean {
 			startLink({ model, undo: ctx.undo, nav, blocks: el.closest<HTMLElement>('.blocks') });
 			return true;
 		}
-		// The table's comments (D-035); where none can be written the key is the browser's.
+		// A comment on the words selected in this cell, else the table's comments (D-035); where none can be written the
+		// key is the browser's.
 		if (isCommentKey(event)) {
 			const comments = nav.comments;
 			if (comments?.writable() !== true) return false;
 			event.preventDefault();
-			comments.open(id, cellCaret(id));
+			const picked = selectedText({ model, undo: ctx.undo, nav });
+			if (picked !== null) comments.openText(picked);
+			else comments.open(id, cellCaret(id));
 			return true;
 		}
 		if ((k === 'd' && !event.shiftKey) || event.key === 'Enter') {

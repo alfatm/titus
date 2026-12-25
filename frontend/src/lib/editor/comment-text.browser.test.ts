@@ -2,8 +2,9 @@
  * The Chromium project (see `vitest.config.ts`): a comment on selected text over the real editor (D-035) — its words
  * lit while the thread is open, a click on them opening that thread at the words with the caret left in the text,
  * the block's popover leading to a resolved one, the trash and a version, the marks a cut takes along and a copy
- * leaves behind, and a copy without the yellow. The writes are stubs; the threads a `SvelteMap` the stubs write to, as
- * the page's query would. Each test names in a comment the mutation it catches.
+ * leaves behind, a copy without the yellow, and a new thread on selected words: the keys, the pending light, the
+ * send, its refusal and the words followed through a peer's edits. The writes are stubs; the threads a `SvelteMap`
+ * the stubs write to, as the page's query would. Each test names in a comment the mutation it catches.
  */
 import { userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,7 @@ import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
 import PageEditor from './PageEditor.svelte';
 import type { CommentOps, CommentResult, ThreadView } from './comments';
-import { caretState, focusAt } from './editor-test-utils';
+import { caretState, focusAt, syncInto } from './editor-test-utils';
 import { marksOf } from './model/comment-marks';
 import { PageModel } from './model/page';
 import type { NewBlock } from './model/schema';
@@ -61,6 +62,7 @@ function thread(id: string, blockId: string, quote: string | null, extra: Partia
 function stubOps(): { [K in keyof CommentOps]: ReturnType<typeof vi.fn<CommentOps[K]>> } {
 	return {
 		create: vi.fn(async () => OK),
+		createOnText: vi.fn(async () => ({ ok: true as const, thread: 't-new' })),
 		reply: vi.fn(async () => OK),
 		setBody: vi.fn(async () => OK),
 		remove: vi.fn(async () => OK),
@@ -73,6 +75,8 @@ const editors: Array<{ app: ReturnType<typeof mount>; undo: PageUndo; doc: Y.Doc
 interface Page {
 	container: HTMLElement;
 	model: PageModel;
+	/** The page's document, for a peer's edit to reach. */
+	doc: Y.Doc;
 	ids: string[];
 	threads: SvelteMap<string, readonly ThreadView[]>;
 	nav: EditorNav;
@@ -110,6 +114,7 @@ async function pageWith(
 	return {
 		container,
 		model,
+		doc,
 		ids,
 		threads,
 		nav: navs[before] as EditorNav,
@@ -583,5 +588,199 @@ describe('commented words on the clipboard', () => {
 		const mark = markIn(h.edit(a), U);
 		expect(mark.className).toBe('commented');
 		expect(getComputedStyle(mark).backgroundColor).toBe('rgba(255, 212, 0, 0.16)');
+	});
+});
+
+const COMMENT = '{Control>}{Shift>}m{/Shift}{/Control}';
+/** A thread made by a comment on selected words. */
+const N = '44444444-4444-4444-8444-444444444444';
+
+/** What the pending light covers now, or null while nothing is lit. */
+function pendingText(): string | null {
+	const light = CSS.highlights.get('comment-pending');
+	if (light === undefined) return null;
+	const [range] = [...light] as AbstractRange[];
+	return range instanceof Range ? range.toString() : null;
+}
+
+/** The comment field focused now, or null. */
+function focusedField(): HTMLTextAreaElement | null {
+	const el = document.activeElement;
+	return el instanceof HTMLTextAreaElement && el.classList.contains('cm-input') ? el : null;
+}
+
+/** A `createOnText` that answers `result` after asking for the range, each range it got kept in `asked`; made, the
+ * thread `N` stands in `threads` first, as the page's answer would have it. */
+function textOps(
+	h: { threads: SvelteMap<string, readonly ThreadView[]> } | null,
+	result: () => Awaited<ReturnType<CommentOps['createOnText']>>
+): { ops: ReturnType<typeof stubOps>; asked: unknown[]; page: (p: Page) => void } {
+	const ops = stubOps();
+	const asked: unknown[] = [];
+	let held = h;
+	ops.createOnText.mockImplementation(async (blockId, _body, range) => {
+		asked.push(range());
+		const answer = result();
+		if (answer.ok && held !== null) held.threads.set(blockId, [thread(answer.thread, blockId, 'bc')]);
+		return answer;
+	});
+	return { ops, asked, page: (p) => (held = p) };
+}
+
+describe('a comment on selected words', () => {
+	afterEach(() => {
+		CSS.highlights.clear();
+	});
+
+	it('Ctrl+Shift+M comments on the selected words', async () => {
+		// Mutations caught: the block commented; the document written by the browser.
+		const t = textOps(null, () => ({ ok: true, thread: N }));
+		const h = await pageWith([{ type: 'p', indent: 0, html: 'abcd' }], () => [], { ops: t.ops });
+		t.page(h);
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.keyboard(COMMENT);
+		await expect.poll(() => focusedField()?.placeholder).toBe(m.comments_add());
+		expect(pendingText()).toBe('bc');
+		expect(shownThreads()).toEqual([]);
+		expect(h.model.block(a)?.html).toBe('abcd');
+		expect(h.edit(a).innerHTML).toBe('abcd');
+
+		await user.keyboard('why{Enter}');
+		expect(t.ops.createOnText).toHaveBeenCalledWith(a, 'why', expect.any(Function));
+		expect(t.asked).toEqual([{ start: 1, end: 3, text: 'bc' }]);
+		expect(t.ops.create).not.toHaveBeenCalled();
+		await expect.poll(shownThreads).toEqual([N]);
+		await expect.poll(() => focusedField()?.closest('[data-thread]')?.getAttribute('data-thread')).toBe(N);
+		expect(focusedField()?.placeholder).toBe(m.comments_reply());
+		expect(pendingText()).toBeNull();
+	});
+
+	it('in a cell the range names its row and column', async () => {
+		// Mutation caught: the cell's text looked for in the table's own.
+		const t = textOps(null, () => ({ ok: true, thread: N }));
+		const h = await pageWith(
+			[{ type: 'table', indent: 0, table: { cols: [{}, {}], rows: [{ cells: [{ html: 'zz' }, { html: 'abcd' }] }] } }],
+			() => [],
+			{ ops: t.ops }
+		);
+		t.page(h);
+		const [tbl] = h.ids;
+		const cells = h.container.querySelectorAll<HTMLElement>(`[data-table="${CSS.escape(tbl)}"]`);
+		const cell = cells[1];
+		const user = userEvent.setup();
+		await focusAt(user, cell, 1);
+		selectChars(cell, 1, 3);
+		await user.keyboard(COMMENT);
+		await expect.poll(() => focusedField()?.placeholder).toBe(m.comments_add());
+		expect(pendingText()).toBe('bc');
+		await user.keyboard('why{Enter}');
+		expect(t.asked).toEqual([{ row: cell.dataset.row, col: cell.dataset.col, start: 1, end: 3, text: 'bc' }]);
+		expect(t.ops.createOnText).toHaveBeenCalledWith(tbl, 'why', expect.any(Function));
+		await expect.poll(shownThreads).toEqual([N]);
+	});
+
+	it('without a selection, in code and in a caption it comments on the block', async () => {
+		// Mutation caught: the block's own comment lost where no words can be commented on.
+		const PNG =
+			'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const ops = stubOps();
+		const h = await pageWith(
+			[
+				{ type: 'p', indent: 0, html: 'abcd' },
+				{ type: 'code', indent: 0, text: 'let x = 1' },
+				{ type: 'image', indent: 0, html: 'caption', src: PNG }
+			],
+			() => [],
+			{ ops }
+		);
+		const [p, code, img] = h.ids;
+		const user = userEvent.setup();
+		const cases: Array<[string, () => void]> = [
+			[p, () => undefined], // a bare caret
+			[code, () => selectChars(h.edit(code), 1, 4)],
+			[img, () => selectChars(h.edit(img), 1, 4)]
+		];
+		for (const [id, pick] of cases) {
+			await focusAt(user, h.edit(id), 1);
+			pick();
+			await user.keyboard(COMMENT);
+			await expect.poll(() => focusedField()?.placeholder).toBe(m.comments_add());
+			expect(pendingText()).toBeNull();
+			await user.keyboard(`on ${id}{Enter}`);
+			expect(ops.create).toHaveBeenLastCalledWith(id, `on ${id}`);
+			await user.keyboard('{Escape}');
+			await expect.poll(pop).toBeNull();
+		}
+		expect(ops.createOnText).not.toHaveBeenCalled();
+	});
+
+	it('refused, the comment and its words stay', async () => {
+		// Mutation caught: the text lost with the refusal.
+		const t = textOps(null, () => ({ ok: false, reason: 'changed' }));
+		const h = await pageWith([{ type: 'p', indent: 0, html: 'abcd' }], () => [], { ops: t.ops });
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.keyboard(COMMENT);
+		await expect.poll(focusedField).not.toBeNull();
+		await user.keyboard('why{Enter}');
+		await expect.poll(() => pop()?.querySelector('[role="alert"]')?.textContent).toBe(m.comments_failed_changed());
+		expect(focusedField()?.value).toBe('why');
+		expect(pendingText()).toBe('bc');
+		await user.keyboard('{Enter}');
+		expect(t.ops.createOnText).toHaveBeenCalledTimes(2);
+		expect(t.asked).toEqual([
+			{ start: 1, end: 3, text: 'bc' },
+			{ start: 1, end: 3, text: 'bc' }
+		]);
+
+		await user.keyboard('{Escape}');
+		await expect.poll(pop).toBeNull();
+		expect(document.activeElement).toBe(h.edit(a));
+		expect(document.getSelection()?.toString()).toBe('bc');
+		expect(pendingText()).toBeNull();
+
+		selectChars(h.edit(a), 0, 2);
+		await user.keyboard(COMMENT);
+		await expect.poll(focusedField).not.toBeNull();
+		expect(focusedField()?.value).toBe('why'); // one draft for the page's words
+		expect(pendingText()).toBe('ab');
+	});
+
+	it('a peer typing before the words moves them, one deleting them says so', async () => {
+		// Mutation caught: the range frozen at the selection.
+		const t = textOps(null, () => ({ ok: false, reason: 'changed' }));
+		const h = await pageWith([{ type: 'p', indent: 0, html: 'abcd' }], () => [], { ops: t.ops });
+		const [a] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(a), 1);
+		selectChars(h.edit(a), 1, 3);
+		await user.keyboard(COMMENT);
+		await expect.poll(focusedField).not.toBeNull();
+		await user.keyboard('why');
+
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(h.doc));
+		const other = new PageModel(peer);
+		other.setText(a, 'Xabcd');
+		syncInto(peer, h.doc);
+		await expect.poll(() => h.edit(a).textContent).toBe('Xabcd');
+		await expect.poll(pendingText).toBe('bc');
+		await user.keyboard('{Enter}');
+		expect(t.asked).toEqual([{ start: 2, end: 4, text: 'bc' }]);
+
+		other.setText(a, 'Xad');
+		syncInto(peer, h.doc);
+		await expect.poll(() => h.edit(a).textContent).toBe('Xad');
+		await expect.poll(pendingText).toBeNull();
+		expect(focusedField()?.value).toBe('why');
+		await user.keyboard('{Enter}');
+		expect(t.asked).toEqual([{ start: 2, end: 4, text: 'bc' }, null]);
+		expect(focusedField()?.value).toBe('why');
+		peer.destroy();
 	});
 });

@@ -127,4 +127,67 @@ describe("a page's threads", () => {
 		expect(warn).toHaveBeenCalledTimes(3); // only what the member cannot be told more of
 		client.clear();
 	});
+
+	it('a comment on a text waits for the edits, then asks where the words are', async () => {
+		// Mutations caught: the range read before the wait; a refusal shown as another.
+		const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+		const key = commentsOptions('p-1').queryKey;
+		client.setQueryData(key, [wire('t-1', 'b', ['c1'])]);
+		const order: string[] = [];
+		const at = { start: 1, end: 3, text: 'bc' };
+		const made = wire('t-9', 'b', ['c9'], { quote: 'bc' });
+		const fine = calls(made);
+		vi.mocked(fine.create).mockImplementation(async () => {
+			order.push('create');
+			return made;
+		});
+		const settled = async (): Promise<boolean> => {
+			order.push('settled');
+			return true;
+		};
+		const range = (): typeof at => {
+			order.push('range');
+			return at;
+		};
+		const ops = commentOps('p-1', client, fine, settled);
+		expect(await ops.createOnText('b', 'why', range)).toEqual({ ok: true, thread: 't-9' });
+		expect(order).toEqual(['settled', 'range', 'create']);
+		expect(fine.create).toHaveBeenCalledWith({ page_id: 'p-1', block_id: 'b', body: 'why', range: at });
+		expect(client.getQueryData<CommentThread[]>(key)?.map((thread) => thread.id)).toEqual(['t-1', 't-9']);
+
+		const unsaved = calls(made);
+		const asked = vi.fn(() => at);
+		expect(await commentOps('p-1', client, unsaved, async () => false).createOnText('b', 'why', asked)).toEqual({
+			ok: false,
+			reason: 'failed'
+		});
+		expect(asked).not.toHaveBeenCalled();
+		expect(unsaved.create).not.toHaveBeenCalled();
+
+		const lost = calls(made);
+		expect(await commentOps('p-1', client, lost).createOnText('b', 'why', () => null)).toEqual({
+			ok: false,
+			reason: 'changed'
+		});
+		expect(lost.create).not.toHaveBeenCalled();
+
+		const held = client.getQueryData<CommentThread[]>(key);
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const refusals: Array<[unknown, string]> = [
+			[new RpcError(409, [{ code: 'comment_text_changed' }]), 'changed'],
+			[new RpcError(404, [{ code: 'not_found' }]), 'gone'],
+			[new RpcError(400, [{ code: 'comment_invalid' }]), 'invalid'],
+			[new TypeError('network down'), 'failed']
+		];
+		for (const [error, reason] of refusals) {
+			const refused = commentOps('p-1', client, calls(made, error));
+			expect(await refused.createOnText('b', 'why', () => at)).toEqual({ ok: false, reason });
+		}
+		expect(await commentOps('p-1', client, calls(made), async () => {
+			throw new Error('closed');
+		}).createOnText('b', 'why', () => at)).toEqual({ ok: false, reason: 'failed' }); // never rejects
+		expect(client.getQueryData<CommentThread[]>(key)).toBe(held); // the cache untouched by every refusal
+		expect(warn).toHaveBeenCalledTimes(1);
+		client.clear();
+	});
 });

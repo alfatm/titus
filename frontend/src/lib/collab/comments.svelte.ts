@@ -15,7 +15,7 @@ import type {
 	CommentThread,
 	QueryOptionsResult
 } from '#lib/api/generated';
-import type { CommentOps, CommentResult, ThreadView } from '#lib/editor/comments';
+import type { CommentOps, CommentRange, CommentResult, TextCommentResult, ThreadView } from '#lib/editor/comments';
 
 /** The threads query of page `id`: one per page, shared; never served stale. */
 export function commentsOptions(id: string): QueryOptionsResult<CommentThread[]> & { staleTime: 0 } {
@@ -102,11 +102,32 @@ function refusal(error: unknown): CommentResult {
 	return { ok: false, reason: 'failed' };
 }
 
-/** The writes over page `id`, their answers in `client`'s cache. */
-export function commentOps(id: string, client: QueryClient, calls: CommentCalls = API_CALLS): CommentOps {
+/** A comment on a text refused: the words reading otherwise by now, or as any other write is refused. */
+function textRefusal(error: unknown): TextCommentResult {
+	if (error instanceof RpcError && error.is('comment_text_changed')) return { ok: false, reason: 'changed' };
+	const result = refusal(error);
+	return result.ok ? { ok: false, reason: 'failed' } : result;
+}
+
+/** The writes over page `id`, their answers in `client`'s cache. `settled` answers once this tab's own edits are
+ * stored (true) or could not be (false); a comment on a text waits for it, for the server reads the words it holds. */
+export function commentOps(
+	id: string,
+	client: QueryClient,
+	calls: CommentCalls = API_CALLS,
+	settled: () => Promise<boolean> = async () => true
+): CommentOps {
 	const key = commentsOptions(id).queryKey;
 
-	/** One call; its answer put into the cache at once, then the page's threads asked again. */
+	/** A write's answer put into the cache at once, then the page's threads asked again. */
+	function take(answer: CommentThread | null, commentId?: string): void {
+		client.setQueryData<CommentThread[]>(key, (old) =>
+			old === undefined ? undefined : threadsAfter(old, answer, commentId)
+		);
+		void client.invalidateQueries({ queryKey: key });
+	}
+
+	/** One call, its answer taken in. */
 	async function write(run: () => Promise<CommentThread | null>, commentId?: string): Promise<CommentResult> {
 		let answer: CommentThread | null;
 		try {
@@ -114,15 +135,38 @@ export function commentOps(id: string, client: QueryClient, calls: CommentCalls 
 		} catch (error) {
 			return refusal(error);
 		}
-		client.setQueryData<CommentThread[]>(key, (old) =>
-			old === undefined ? undefined : threadsAfter(old, answer, commentId)
-		);
-		void client.invalidateQueries({ queryKey: key });
+		take(answer, commentId);
 		return { ok: true };
+	}
+
+	/** A thread on a text: once this tab's edits are stored, the words asked where they stand now, then sent. */
+	async function createOnText(
+		blockId: string,
+		body: string,
+		range: () => CommentRange | null
+	): Promise<TextCommentResult> {
+		let stored: boolean;
+		try {
+			stored = await settled();
+		} catch {
+			stored = false;
+		}
+		if (!stored) return { ok: false, reason: 'failed' };
+		const at = range();
+		if (at === null) return { ok: false, reason: 'changed' };
+		let answer: CommentThread;
+		try {
+			answer = await calls.create({ page_id: id, block_id: blockId, body, range: at });
+		} catch (error) {
+			return textRefusal(error);
+		}
+		take(answer);
+		return { ok: true, thread: answer.id };
 	}
 
 	return {
 		create: (blockId, body) => write(() => calls.create({ page_id: id, block_id: blockId, body })),
+		createOnText,
 		reply: (threadId, body) => write(() => calls.reply({ thread_id: threadId, body })),
 		setBody: (commentId, body) => write(() => calls.setBody({ comment_id: commentId, body })),
 		remove: (commentId) => write(() => calls.delete({ comment_id: commentId }), commentId),

@@ -69,6 +69,7 @@ function thread(id: string, blockId: string, comments: CommentView[], extra: Par
 function stubOps(): { [K in keyof CommentOps]: ReturnType<typeof vi.fn<CommentOps[K]>> } {
 	return {
 		create: vi.fn(async () => OK),
+		createOnText: vi.fn(async () => ({ ok: true as const, thread: 't-new' })),
 		reply: vi.fn(async () => OK),
 		setBody: vi.fn(async () => OK),
 		remove: vi.fn(async () => OK),

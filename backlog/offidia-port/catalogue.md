@@ -212,7 +212,7 @@ sections 1.1 to 1.11 unless noted.
 
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
-| Inline comments on a selection | comments.js:1-113, 291-340 | `<span data-comment>` marks the text; thread follows the block; Ctrl+Shift+M or the format toolbar. | none for storage in the page document; yes to record the author | missing | yes |
+| Inline comments on a selection | comments.js:1-113, 291-340 | `<span data-comment>` marks the text; thread follows the block; Ctrl+Shift+M or the format toolbar. | none for storage in the page document; yes to record the author | done (D-035): the server writes the mark, not the browser, and the thread outlives its text | yes |
 | Block comments | comments.js:331-340 | Thread on a block from the block menu; badge on the row. | as above | done (D-035): from the block menu, Ctrl+/ and Ctrl+Shift+M, the badge on the row; unlike offidia every open thread of the block shows, each comment names its author, and a thread outlives its block | yes |
 | Page discussion | comments.js:216-263 | Threads under the title; "Add comment" button; can be hidden per page. | as above | missing | yes |
 | Replies, edit, resolve, reopen, delete | comments.js:114-215 | Thread operations; resolved threads hidden until reopened; deleted with their block. | as above; "delete" only hides (note 4) | done (D-035) at the block: resolved threads behind *Show resolved*; unlike offidia every open thread shows, authors are named, deleting asks first, and a thread outlives its block | yes |

@@ -30,7 +30,7 @@ hold the detail.
 | 3 | The block gutter `+` and `⋮⋮`, the block menu, block colours shown | done; the block menu's *Comment* where comments can be written (D-035) |
 | 4 | Block selection: Esc, shift-click, the rubber band, the keys on a selection | done |
 | 5 | Block drag and drop: the drop line, nesting by horizontal distance, several blocks at once | done: one block with its subtree, several selected blocks at once, the drop on a sidebar page; the FLIP slide is left |
-| 6 | Format toolbar, links (Ctrl+K), text and background colour | done (D-027); comment and math wait for their features |
+| 6 | Format toolbar, links (Ctrl+K), text and background colour | done (D-027); math waits for its feature |
 | 7 | Inline markdown and text assists (`**x**`, `` `x` ``, `~~x~~`, `->`), `:emoji:` | done for inline markdown and the `:name` emoji menu; what is left is in behaviour.md §4 |
 | 8 | Copy and paste of several blocks: Markdown, HTML, the editor's own blocks | done: files and images, the editor's own blocks, multi-line text as Markdown, HTML from other apps |
 | 9 | The empty page, a click below the last block, and the partial behaviours listed in behaviour.md | done for the empty page and the click below the last block; the partial rows left stand in behaviour.md |

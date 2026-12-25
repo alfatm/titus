@@ -22,6 +22,7 @@ import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { afterSubtree, planDuplicate, planMove, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import { isCommandKey, openBlockCommand } from './block-command';
+import { selectedText } from './comment-range';
 import { isCommentKey } from './comments';
 import { startLink } from './format-bar.svelte';
 import { closeSlashIn } from './slash';
@@ -387,13 +388,16 @@ function onDuplicate(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	return true;
 }
 
-/** Ctrl+Shift+M opens the block's comments (D-035), in every kind of block and in a caption; with text selected it
- * comments on the block. Where no comment can be written the key is the browser's. Escape gives the caret back. */
+/** Ctrl+Shift+M (D-035): over words selected in a rich text block, a comment on those words; else the block's
+ * comments, in every kind of block and in a caption. Where no comment can be written the key is the browser's.
+ * Escape gives the caret, or the words, back. */
 function onComment(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	const comments = ctx.nav.comments;
 	if (comments?.writable() !== true) return false;
 	event.preventDefault();
-	comments.open(ctx.id, restoreAt(ctx, ctx.id));
+	const picked = selectedText(ctx);
+	if (picked !== null) comments.openText(picked);
+	else comments.open(ctx.id, restoreAt(ctx, ctx.id));
 	return true;
 }
 

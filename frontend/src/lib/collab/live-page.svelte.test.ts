@@ -323,4 +323,48 @@ describe('the plain answers', () => {
 		expect(collabUrl('abc-123', { protocol: 'https:', host: 'wiki.test' })).toBe('wss://wiki.test/v1/collab/abc-123');
 		expect(collabUrl('a/b?c', { protocol: 'https:', host: 'wiki.test' })).toBe('wss://wiki.test/v1/collab/a%2Fb%3Fc');
 	});
+
+	it('saved answers once the edit is stored, and never hangs', async () => {
+		// Mutation: a promise that never settles — a comment on a text waiting for good on a tab that cannot store.
+		const answer = (promise: Promise<boolean>): { value: boolean | undefined } => {
+			const got: { value: boolean | undefined } = { value: undefined };
+			void promise.then((stored) => {
+				got.value = stored;
+			});
+			return got;
+		};
+		const h = harness({ roomText: 'x' });
+		const socket = live(h);
+		expect(await h.live.saved()).toBe(true); // nothing waiting
+
+		h.live.doc.transact(() => h.live.doc.getText('t').insert(0, 'typed'), LOCAL);
+		const pending = answer(h.live.saved());
+		await Promise.resolve();
+		expect(pending.value).toBeUndefined(); // in flight, no `Stored` yet
+		socket.serverSend(STORED);
+		await Promise.resolve();
+		expect(pending.value).toBe(true);
+
+		h.live.doc.transact(() => h.live.doc.getText('t').insert(0, 'more'), LOCAL);
+		const refused = answer(h.live.saved());
+		socket.serverClose(1007); // the server will not take these bytes
+		await Promise.resolve();
+		expect(refused.value).toBe(false);
+		expect(await h.live.saved()).toBe(false); // stopped: at once
+		h.live.destroy();
+
+		const offline = harness();
+		offline.live.doc.transact(() => offline.live.doc.getText('t').insert(0, 'typed offline'), LOCAL);
+		const late = answer(offline.live.saved());
+		await vi.advanceTimersByTimeAsync(4999);
+		expect(late.value).toBeUndefined();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(late.value).toBe(false);
+
+		const closing = answer(offline.live.saved());
+		offline.live.destroy();
+		await Promise.resolve();
+		expect(closing.value).toBe(false);
+		expect(await offline.live.saved()).toBe(false); // closed: at once
+	});
 });
