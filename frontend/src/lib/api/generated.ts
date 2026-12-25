@@ -150,7 +150,7 @@ export interface CommentResolvedSetInput {
 export interface CommentThread {
   /** The thread's id, stable for its life. */
   id: string
-  /** The block the thread was made on, whether or not it still stands; absent: the whole page. */
+  /** The block the thread is on, whether or not it still stands; absent: the whole page. A move of the block to another page gives it the block's id there. */
   block_id?: string | null
   /** The start of the selected text the thread is about, as it read then; absent: the whole block or page. */
   quote?: string | null
@@ -298,7 +298,7 @@ export interface PageBlockInput {
   width?: number | null
   /** A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type. */
   table?: PageTableInput | null
-  /** Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it. Absent for a block written fresh. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused. */
+  /** Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it, and takes its comments off that page to this block. Absent for a block written fresh, and for a copy of a block that stays: its comments stay with it. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused. */
   from?: BlockRefInput | null
 }
 
@@ -1262,7 +1262,7 @@ export function createCommentsServiceOperations(client: RpcClient) {
     /** Delete one of the caller's own comments: nobody sees it again. Answers the thread, or null when none of its comments is left. Deleting it again changes nothing. */
     delete: (input: CommentDeleteInput, options?: RpcCallOptions): globalThis.Promise<CommentThread | null> =>
       client.call<CommentThread | null>('/v1/api/pages/comment/delete', input, options),
-    /** Every thread of the page, open and resolved, the oldest first, each with its comments, the oldest first. A deleted comment is left out, and so is a thread with none left. A page in the trash answers too. A thread names the block it was made on whether or not the block still stands. */
+    /** Every thread of the page, open and resolved, the oldest first, each with its comments, the oldest first. A deleted comment is left out, and so is a thread with none left. A page in the trash answers too. A thread names its block whether or not the block still stands. A block moved to another page takes its threads there. */
     list: (input: CommentListInput, options?: RpcCallOptions): globalThis.Promise<CommentThread[]> =>
       client.call<CommentThread[]>('/v1/api/pages/page/comments', input, options),
     /** Add a comment to the end of a thread. A reply to a resolved thread reopens it. */
@@ -1372,7 +1372,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** A new page under `parent_id` — at the top level when it is absent — standing after the sibling `after_id`, or first among the siblings when it is absent. The page starts untitled: its title is typed in the page and copied here. The page records the caller as its creator. */
     create: (input: PageCreateInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/create', input, options),
-    /** Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there: a link to it there follows it (D-022). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. */
+    /** Write blocks at the end of the page, as one edit by the caller that everyone on the page receives: new blocks with ids of their own, after the page's last block. A block that names `from`, where it stood before a move, is recorded as having gone there, in the same edit: a link to it there follows it (D-022), and its comments, with those about its text, leave that page for this one at once, whether or not the caller then deletes the block there (D-035). A page holding only one empty paragraph gives it up to them. `title` names the page only while it is untitled. Nothing else on the page changes. A page in the trash is refused: restore it first. */
     createBlocks: (input: PageBlocksCreateInput, options?: RpcCallOptions): globalThis.Promise<PageBlocksCreated> =>
       client.call<PageBlocksCreated>('/v1/api/pages/page/blocks/create', input, options),
     /** Copy the page with every page under it that stands — a page in the trash, and everything under it, is left out — as new pages the caller creates: the copy stands right after the page, under the same parent, and each page under it under its own copy, in the same order. Each copy reads as its original did at its last stored edit: the title, the icon and every block, with new block ids; a sub-page block, a mention or an address naming a page of the copied set names its copy; a link to a block of a copied page names that block's copy. Each copy's history is its own, starting with one edit by the caller. `title` names the top copy; absent or empty, it keeps the original's. All or nothing: a failure leaves no copy. At most 200 pages and 64 MiB of documents at once. */

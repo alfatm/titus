@@ -916,3 +916,13 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/comments.browser.test.ts › from Ctrl+/ and from the block menu the composer has the focus: give the caret back in `openBlockCommand`'s `onClose` after the picked row runs, or let the menu's close focus its trigger after the popover opened.
 - frontend/src/lib/editor/comments.browser.test.ts › where nothing can be written the chord is not taken: `preventDefault` before the `writable()` check in `onComment` or `selectionKeydown`.
 - frontend/src/lib/shell/ShortcutHelp.browser.test.ts › lists the comment key: drop the `shortcuts_comment` row, or give it another key.
+- backend/crates/model/src/inline.rs › marks_of_names_each_thread_once: read text or another attribute's value as the attribute; take an upper-case id or a value that is no id; name a thread twice; drop the check of the name's end (`<spanner`).
+- backend/crates/collab/src/append_tests.rs › a_moved_blocks_forward_names_the_threads_of_its_text: forget the cells; let two forwards claim one thread; file a fresh block's mark.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_moved_block_takes_its_threads: drop `quote IS NULL` (every thread of the block taken); drop `MOVE_TEXT_THREADS`; drop the block's `block_id` match (the page's own taken); add `resolved_at IS NULL`; rewrite `created_at`; drop `t.page_id = f.from_page` from either statement (another page's block of the same id, or its marked text).
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_move_rolled_back_leaves_the_threads: run the threads' statements outside the edit's transaction.
+- backend/crates/collab/src/append_tests.rs › a_move_of_unknown_storage_tells_the_page_it_left: `let reached = stored.is_ok()`.
+- backend/crates/collab/src/append_tests.rs › a_move_whose_caller_is_gone_tells_both_pages: tell the pages in `Rooms::append`, after the write answered.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_second_move_of_the_same_block_takes_nothing: drop `t.page_id = f.from_page` from `MOVE_TEXT_THREADS`.
+- backend/crates/journal/src/moved_threads_db_tests.rs › a_page_that_is_gone_refuses_the_move: swallow the threads' statement's error and keep the edit.
+- backend/crates/svc/src/comments_db_tests.rs › a_moved_blocks_thread_is_listed_and_answered_where_it_went: drop `from` on the way to the room; skip `marks_of` on the block's text; answer a reply for the page the thread left.
+- backend/crates/svc/src/collab_route_db_tests.rs › a_move_tells_both_pages_their_comments_changed: skip telling the pages the blocks left; skip telling the target; tell on a write with no `from`.

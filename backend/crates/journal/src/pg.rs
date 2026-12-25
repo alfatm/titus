@@ -425,10 +425,11 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
     /// says it is stored (D-008). Everything the room knows about the edit rides in the very transaction
     /// that stores it: the version row the edit extends or opens (D-019), the title's copy for the tree
     /// when the edit changed the document's title (D-014), the icon's copy when it changed the icon
-    /// (D-021), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022), and the
-    /// thread a comment on selected text opens with its first comment (D-035). A `restored_from` naming no earlier
-    /// edit is refused by the table's check, and the whole edit rolls back with the refusal. A page with no
-    /// `pages` row is no error — the copies simply touch zero rows. The statements are [`append_in`]'s.
+    /// (D-021), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022) with the
+    /// threads that go along, and the thread a comment on selected text opens with its first comment (D-035). A
+    /// `restored_from` naming no earlier edit is refused by the table's check, and the whole edit rolls back with
+    /// the refusal. A page with no `pages` row is no error — the copies simply touch zero rows — unless a thread
+    /// would come to stand on it: that edit is refused whole. The statements are [`append_in`]'s.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         let mut tx = self.pool.begin().await?;
         append_in(&mut tx, page, author, update, meta).await?;
@@ -439,7 +440,8 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 
 /// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s
 /// statements: the next number, edit, version, the tree's title and icon copies, the forwards of the blocks a
-/// move wrote, and the thread a comment on selected text opens with its first comment (D-035). A comment's edit
+/// move wrote with the threads that go along, and the thread a comment on selected text opens with its first
+/// comment (D-035). A comment's edit
 /// moves the newest version's end over itself and nothing else of it, while any other edit extends that version
 /// or opens one, and either finding no version to continue opens one (D-019). Nothing is stored until the caller
 /// commits; rollback burns no number and leaves no row. On any error the caller must roll back the transaction;
@@ -508,11 +510,32 @@ pub async fn append_in(
         let to_blocks: Vec<&str> = meta.forwards.iter().map(|forward| forward.to_block.as_str()).collect();
         sqlx::query(SET_FORWARDS)
             .bind(page.0)
-            .bind(from_pages)
-            .bind(from_blocks)
-            .bind(to_blocks)
+            .bind(&from_pages)
+            .bind(&from_blocks)
+            .bind(&to_blocks)
             .execute(&mut *conn)
             .await?;
+        // The threads go with their blocks (D-035), the block's own first: every move takes the rows in one order.
+        sqlx::query(MOVE_BLOCK_THREADS)
+            .bind(page.0)
+            .bind(&from_pages)
+            .bind(&from_blocks)
+            .bind(&to_blocks)
+            .execute(&mut *conn)
+            .await?;
+        // One element per mark, in three parallel arrays: the thread, the page its block left, its block here.
+        let marked = meta.forwards.iter().flat_map(|forward| forward.marks.iter().map(move |mark| (mark, forward)));
+        let (threads, (mark_pages, mark_blocks)): (Vec<Uuid>, (Vec<Uuid>, Vec<&str>)) =
+            marked.map(|(mark, forward)| (mark.0, (forward.from_page.0, forward.to_block.as_str()))).unzip();
+        if !threads.is_empty() {
+            sqlx::query(MOVE_TEXT_THREADS)
+                .bind(page.0)
+                .bind(threads)
+                .bind(mark_pages)
+                .bind(mark_blocks)
+                .execute(&mut *conn)
+                .await?;
+        }
     }
     if let Some(thread) = meta.comment {
         sqlx::query(INSERT_THREAD)
@@ -610,6 +633,55 @@ const SET_FORWARDS: &str = "
     FROM unnest($2::uuid[], $3::text[], $4::text[]) AS u(from_page, from_block, to_block)
     ORDER BY u.from_page, u.from_block
     ON CONFLICT (from_page, from_block) DO UPDATE SET to_page = EXCLUDED.to_page, to_block = EXCLUDED.to_block
+";
+
+/// The threads on the blocks a move took (D-035), from where each block stood to the id the edit gave it in page `$1`:
+/// `$2`, `$3`, `$4` are `SET_FORWARDS`' arrays.
+///
+/// - Only a thread still on the page its block left (`page_id = from_page`) goes: of two moves of one block at once,
+///   the second, waking on the row the first moved, finds it on another page and leaves it.
+/// - Only a thread on the block itself (`quote IS NULL`): one about a text follows the text, by its mark
+///   (`MOVE_TEXT_THREADS`).
+/// - The rows are taken in the order of their ids, the block's threads before the text's, under `FOR UPDATE`: every
+///   move takes them in one order, so two never deadlock, and a reply or a resolve holding a row is waited for.
+/// - A resolved thread goes too, and one whose comments are all deleted: a reply reopens the first, and nothing says
+///   the second is done with.
+///
+/// A thread's `created_at`, quote and state stay as they are. A page `$1` that is gone fails the foreign key, and the
+/// whole edit rolls back with it: the blocks then stay where they were, and their threads with them.
+const MOVE_BLOCK_THREADS: &str = "
+    WITH moved AS (
+        SELECT t.id, f.to_block
+        FROM comment_threads t
+        JOIN unnest($2::uuid[], $3::text[], $4::text[]) AS f(from_page, from_block, to_block)
+            ON t.page_id = f.from_page AND t.block_id = f.from_block
+        WHERE t.quote IS NULL
+        ORDER BY t.id
+        FOR UPDATE OF t
+    )
+    UPDATE comment_threads t SET page_id = $1, block_id = m.to_block FROM moved m WHERE t.id = m.id
+";
+
+/// The threads about a text a move brought into page `$1` (D-035), each to the block whose text holds its mark: `$2`
+/// the thread, `$3` the page that block left, `$4` its id here, one element per mark.
+///
+/// - Only a thread still on the page the block left (`page_id = from_page`) goes: a mark may name a thread of any
+///   page — an old copy's text, a second move, a forged request — and only the page the block says it left gives its
+///   threads up, once.
+/// - Only a thread about a text (`quote IS NOT NULL`): one on a block follows its block (`MOVE_BLOCK_THREADS`), and
+///   the page's own stay.
+/// - The rows in the order of their ids, under `FOR UPDATE`, as `MOVE_BLOCK_THREADS` takes them and after it.
+const MOVE_TEXT_THREADS: &str = "
+    WITH moved AS (
+        SELECT t.id, f.to_block
+        FROM comment_threads t
+        JOIN unnest($2::uuid[], $3::uuid[], $4::text[]) AS f(thread, from_page, to_block)
+            ON t.id = f.thread AND t.page_id = f.from_page
+        WHERE t.quote IS NOT NULL
+        ORDER BY t.id
+        FOR UPDATE OF t
+    )
+    UPDATE comment_threads t SET page_id = $1, block_id = m.to_block FROM moved m WHERE t.id = m.id
 ";
 
 /// Extends the page's newest version with edit `$2` of member `$3` when the edit continues it (D-019): the

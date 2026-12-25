@@ -311,13 +311,17 @@ own undo. Ctrl+Z brings the blocks back to the page they left and leaves the tar
 | Ctrl+Z after a move | the blocks come back; the target keeps its copy |
 | A link to a moved block — a block chip, the address *Copy link to block* gave, a search hit | lands where the block went: the server records each move's new place in the move's own edit; the address is replaced on the way |
 | A move undone, or the copy kept because the block changed meanwhile | a link lands on the block where it stands again; once that block is deleted, on the copy the move left |
+| The block has comments (D-035) | its threads, and those about its text, go with it, in the edit that writes it; both pages hear that their comments changed |
+| A move undone, or the copy kept, and the block had comments | the threads stay with the copy the move left |
 | Turn into page: the new page is made, the write fails | an empty untitled page stays in the tree; the block is unchanged |
 | More than 1 MiB of blocks at once | refused whole: the limit on one edit from a browser applies |
 
 **Why:** the only partial state either order of failures can leave is a copy too many, and the removal is the
 member's own step, which their Ctrl+Z takes back. A block that changed while *Turn into page* ran is left as it
 was, the sub-page holding the copy. The cost: two edits in two histories instead of one move, and a duplicate
-after a failure or an undo.
+after a failure or an undo. Threads go when the target stores the blocks, not when the source removes them: a removal
+the server cannot tell from any other would need a second write, and one that fails alone would leave a discussion on
+a block nobody sees.
 
 **Rejected:** the browser joining the target page's room as a second live document (two connections and two
 offline queues, and the target's edits die with the tab); the server moving both sides in one call (its removal

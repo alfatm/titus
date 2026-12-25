@@ -210,7 +210,7 @@ pub struct CommentResolvedSetInput {
 pub struct CommentThread {
     /// The thread's id, stable for its life.
     pub id: uuid::Uuid,
-    /// The block the thread was made on, whether or not it still stands; absent: the whole page.
+    /// The block the thread is on, whether or not it still stands; absent: the whole page. A move of the block to another page gives it the block's id there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_id: Option<String>,
     /// The start of the selected text the thread is about, as it read then; absent: the whole block or page.
@@ -459,7 +459,7 @@ pub struct PageBlockInput {
     #[validate(nested)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table: Option<PageTableInput>,
-    /// Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it. Absent for a block written fresh. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused.
+    /// Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it, and takes its comments off that page to this block. Absent for a block written fresh, and for a copy of a block that stays: its comments stay with it. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused.
     #[validate(nested)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<BlockRefInput>,

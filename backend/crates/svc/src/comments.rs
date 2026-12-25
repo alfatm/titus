@@ -219,8 +219,8 @@ impl Comments {
                 return Err(error_and_message(ErrorCode::comment_invalid, message)).narrow();
             }
         }
-        // The room told everyone on the page as it stored the thread.
-        let thread = answered(pages::comments::thread(&self.pool, page, thread).await)?;
+        // The room told everyone on the page as it stored the thread; another member may have moved its block since.
+        let thread = answered(pages::comments::thread(&self.pool, thread).await)?;
         Ok(success(answered(to_wire(thread))?))
     }
 }

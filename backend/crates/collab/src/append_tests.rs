@@ -10,7 +10,7 @@ use crate::room::{Appended, Event, Limits, Refusal, Rooms, Session};
 use crate::test_journal::TestJournal;
 use erris::prelude::*;
 use erris::{WrapReport, be};
-use model::id::{PageId, UserId};
+use model::id::{PageId, ThreadId, UserId};
 use model::journal::Forward;
 use std::sync::Arc;
 use tokio::task::yield_now;
@@ -842,8 +842,111 @@ async fn a_moved_block_files_its_forward_with_the_edit() -> erris::Result<()> {
     let (_title, blocks) = read_back(&[state.as_slice(), update.as_slice()])?;
     let first = be::some!(blocks.get(1), "the first new block")?;
     be::eq!(&first.html, &"Moved".to_owned(), "the moved block lands first")?;
-    let wanted = vec![vec![Forward { from_page: source, from_block: "b-1".to_owned(), to_block: first.id.clone() }]];
+    let wanted = vec![vec![Forward {
+        from_page: source,
+        from_block: "b-1".to_owned(),
+        to_block: first.id.clone(),
+        marks: Vec::new(),
+    }]];
     be::eq!(&f.journal.forwards(f.page), &wanted, "the edit files one forward, to the moved block's new id")?;
+    Ok(())
+}
+
+/// A paragraph `a[b]` of thread `U`, a table with a mark of `V` in one cell and of `U` again in another, both moved,
+/// and a block with a mark of its own written fresh: the paragraph's forward names `U`, the table's `V` alone, and
+/// the fresh block files no forward.
+///
+/// Mutation this catches: the cells forgotten; a thread claimed by two forwards; a fresh block's mark filed.
+#[tokio::test(start_paused = true)]
+async fn a_moved_blocks_forward_names_the_threads_of_its_text() -> erris::Result<()> {
+    let f = fixture();
+    let state = page_state("Page", &[("x", "a0", "p", 0, "One", false)]);
+    f.journal.set_page(f.page, vec![state.clone()]);
+    let source = PageId::generate();
+    let u = ThreadId::generate();
+    let v = ThreadId::generate();
+    let w = ThreadId::generate();
+    let mark = |thread: ThreadId, words: &str| format!("<span data-comment=\"{thread}\">{words}</span>");
+
+    let mut paragraph = block("p", 0, &format!("a{}", mark(u, "b")));
+    paragraph.from = Some((source, "b-1".to_owned()));
+    let cell = |html: String| NewCell { html, color: None };
+    let mut table = block("table", 0, "");
+    table.table = Some(NewTable {
+        cols: vec![NewColumn::default(), NewColumn::default()],
+        rows: vec![NewRow { color: None, cells: vec![cell(mark(v, "c")), cell(mark(u, "d"))] }],
+        ..NewTable::default()
+    });
+    table.from = Some((source, "b-2".to_owned()));
+    let fresh = block("p", 0, &mark(w, "e"));
+    let append = Append { title: None, blocks: vec![paragraph, table, fresh] };
+    let appended = f.rooms.append(f.page, user(), append).await?;
+    be::sure!(appended == Appended::Written, "the append is stored")?;
+
+    let filed = f.journal.forwards(f.page);
+    let edit = be::some!(filed.first(), "one edit was stored")?;
+    let marks: Vec<(&str, Vec<ThreadId>)> =
+        edit.iter().map(|forward| (forward.from_block.as_str(), forward.marks.clone())).collect();
+    let wanted = vec![("b-1", vec![u]), ("b-2", vec![v])];
+    be::eq!(&marks, &wanted, "each moved block names the threads its text brings, each thread once")?;
+    Ok(())
+}
+
+/// A block of text that says it stood on `from`, as a move writes it.
+fn moved_from(from: PageId) -> Append {
+    let mut moved = block("p", 0, "Moved");
+    moved.from = Some((from, "b-1".to_owned()));
+    Append { title: None, blocks: vec![moved] }
+}
+
+/// Whether the session, read until it goes quiet, hears that its page's comments changed.
+async fn hears_comments(session: &mut Session<TestJournal>) -> bool {
+    drain(session).await.iter().any(|event| matches!(event, Event::Comments))
+}
+
+/// The journal answers a move with a failure, so whether it was stored is unknown: the page the block left hears that
+/// its comments changed all the same, since its threads may be gone from it.
+///
+/// Mutation this catches: the source told only of a move known to be stored.
+#[tokio::test(start_paused = true)]
+async fn a_move_of_unknown_storage_tells_the_page_it_left() -> erris::Result<()> {
+    let f = fixture();
+    let source = PageId::generate();
+    let on_source = f.rooms.join(source, user()).await;
+    let mut on_source = be::ok!(on_source, "a member has the source open")?;
+
+    f.journal.fail_next_append();
+    let refused = f.rooms.append(f.page, user(), moved_from(source)).await.err();
+    be::sure!(refused.is_some(), "a move the journal did not answer for fails")?;
+    be::sure!(hears_comments(&mut on_source).await, "the source hears that its comments changed")?;
+    Ok(())
+}
+
+/// The request that asked for a move is gone while the journal stores it: both pages still hear that their comments
+/// changed.
+///
+/// Mutation this catches: the pages told by the caller, after the write answered it.
+#[tokio::test(start_paused = true)]
+async fn a_move_whose_caller_is_gone_tells_both_pages() -> erris::Result<()> {
+    let f = fixture();
+    let source = PageId::generate();
+    let on_source = f.rooms.join(source, user()).await;
+    let mut on_source = be::ok!(on_source, "a member has the source open")?;
+    let on_target = join(&f).await;
+    let mut on_target = be::ok!(on_target, "a member has the target open")?;
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds the target's appends at the journal")?;
+    let rooms = Arc::clone(&f.rooms);
+    let page = f.page;
+    let caller = tokio::spawn(async move { rooms.append(page, user(), moved_from(source)).await });
+    reached_appends(&f, f.page, 1).await?;
+    caller.abort();
+    let gone = within(caller).await?.is_err_and(|error| error.is_cancelled());
+    be::sure!(gone, "the caller went away before the journal answered")?;
+    drop(gate);
+
+    be::sure!(hears_comments(&mut on_source).await, "the source hears that its comments changed")?;
+    be::sure!(hears_comments(&mut on_target).await, "the target hears that its comments changed")?;
     Ok(())
 }
 

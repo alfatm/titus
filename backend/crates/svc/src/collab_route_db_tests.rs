@@ -1532,3 +1532,75 @@ async fn a_comment_over_http_tells_every_socket_on_the_page() -> erris::Result<(
     be::sure!(caret_next, "the caret comes right after one `Comments`, not a second: {heard:?}")?;
     Ok(())
 }
+
+/// Reads `client`'s frames until the presence `caret` another socket sent, refusing a `Comments` on the way: what
+/// came before the caret told the page nothing about its comments.
+async fn no_comments_before(client: &mut Client, who: &str, caret: &[u8]) -> erris::Result<()> {
+    for _ in 0..8 {
+        let heard = be::ok!(next_frame(client, who).await, "{who} hears the next frame")?;
+        be::sure!(!is_comments(&heard), "{who} heard no `Comments` before the caret")?;
+        let frame = be::ok!(decoded(&heard), "{who}'s event is a frame")?;
+        let is_caret = matches!(frame, ServerFrame::Presence { payload, .. } if payload == caret);
+        if is_caret {
+            return Ok(());
+        }
+    }
+    Err(erris::report!("{who} never heard the caret"))
+}
+
+/// Ben moves a block of S into T through `blocks/create` with `from`: Ann's socket on S and Ben's on T both hear
+/// `Comments`, the threads having gone from one to the other. Blocks written without `from` then tell neither page:
+/// each socket hears the caret a second socket on its page sends after them with no `Comments` before it.
+///
+/// Mutation this catches: the page the blocks left not told (its badges stay until a reload); the target not told;
+/// a write that moved nothing telling anyone.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_move_tells_both_pages_their_comments_changed() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "collab-move-ann").await, "Ann signs in")?;
+    let ben = be::ok!(member(pool, "collab-move-ben").await, "Ben signs in")?;
+    let ann_token = be::ok!(auth::session::issue(pool, ann, 1).await, "Ann's session")?;
+    let ben_token = be::ok!(auth::session::issue(pool, ben, 1).await, "Ben's session")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let source = be::ok!(page_under(pool, ann, None).await, "S")?;
+    let target = be::ok!(page_under(pool, ann, None).await, "T")?;
+
+    let mut a = be::ok!(join(addr, source, ann_token.as_str(), "A").await, "Ann's socket on S joins")?;
+    let mut a2 = be::ok!(join(addr, source, ben_token.as_str(), "A2").await, "Ben's socket on S joins")?;
+    let mut b = be::ok!(join(addr, target, ben_token.as_str(), "B").await, "Ben's socket on T joins")?;
+    let mut b2 = be::ok!(join(addr, target, ann_token.as_str(), "B2").await, "Ann's socket on T joins")?;
+    // Each sync answered proves its socket sits in the room before anything is written.
+    let nothing = empty_state();
+    for (client, who) in [(&mut a, "A"), (&mut a2, "A2"), (&mut b, "B"), (&mut b2, "B2")] {
+        be::ok!(send_frame(client, &ClientFrame::Sync(&nothing), who).await, "{who} syncs")?;
+        let answer = be::ok!(next_frame(client, who).await, "the room answers {who}'s sync")?;
+        let synced = be::ok!(decoded(&answer), "{who}'s answer is a frame")?;
+        be::sure!(matches!(synced, ServerFrame::Synced { .. }), "{who} is owed `Synced`: {answer:?}")?;
+    }
+
+    let path = "/v1/api/pages/page/blocks/create";
+    let blocks = serde_json::json!([
+        {"type": "p", "indent": 0, "html": "moved", "from": {"page_id": source.0, "block_id": "b-1"}},
+    ]);
+    let body = serde_json::json!({"id": target.0, "blocks": blocks});
+    let moved = crate::pages_db_tests::call(&state, path, Some(ben_token.as_str()), body).await;
+    let (status, answer) = be::ok!(moved, "Ben's move answers")?;
+    be::eq!(status, StatusCode::OK, "Ben's move is taken: {answer}")?;
+    be::ok!(next_until(&mut a, "A", FRAME_TIMEOUT, &is_comments).await, "Ann's socket on S hears it")?;
+    be::ok!(next_until(&mut b, "B", FRAME_TIMEOUT, &is_comments).await, "and Ben's on T")?;
+
+    let blocks = serde_json::json!([{"type": "p", "indent": 0, "html": "fresh"}]);
+    let body = serde_json::json!({"id": target.0, "blocks": blocks});
+    let fresh = crate::pages_db_tests::call(&state, path, Some(ben_token.as_str()), body).await;
+    let (status, answer) = be::ok!(fresh, "Ben's fresh blocks answer")?;
+    be::eq!(status, StatusCode::OK, "Ben's fresh blocks are taken: {answer}")?;
+    let caret = b"caret-after";
+    be::ok!(send_frame(&mut a2, &ClientFrame::Presence(caret), "A2").await, "A2 announces a caret on S")?;
+    be::ok!(send_frame(&mut b2, &ClientFrame::Presence(caret), "B2").await, "B2 announces a caret on T")?;
+    be::ok!(no_comments_before(&mut a, "A", caret).await, "S was told nothing more")?;
+    be::ok!(no_comments_before(&mut b, "B", caret).await, "T was told nothing more")?;
+    Ok(())
+}

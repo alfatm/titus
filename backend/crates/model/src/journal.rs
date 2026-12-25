@@ -15,8 +15,9 @@ pub struct EditMeta<'a> {
     /// for every edit a client sent. It must name an earlier edit: the journal refuses any other number.
     pub restored_from: Option<i64>,
     /// The blocks this edit wrote that a move took from where they stood (D-022): the journal files each in the
-    /// edit's own transaction, a later one from the same place replacing the earlier. Empty for every edit but a
-    /// move's.
+    /// edit's own transaction, a later one from the same place replacing the earlier, and moves the block's threads,
+    /// and those its text marks, to the block in this page in that same transaction (D-035). Empty for every edit but
+    /// a move's.
     pub forwards: &'a [Forward],
     /// The thread this edit's mark belongs to, when the page's room made the edit for a comment on selected text
     /// (D-035); `None` for every other edit. The journal stores it with its first comment in the edit's transaction.
@@ -52,6 +53,9 @@ pub struct Forward {
     pub from_block: String,
     /// The id the edit gave it in the edit's page.
     pub to_block: String,
+    /// The threads whose marks the block's text brings (D-035), its cells' included: they go with it. A thread is named
+    /// by one forward of an edit at most.
+    pub marks: Vec<ThreadId>,
 }
 
 /// The store of every page's edits. An edit is one Yjs update in its v1 encoding.
@@ -79,9 +83,10 @@ pub trait Journal: Send + Sync + 'static {
 
     /// Stores one edit of `author` after every edit stored before it. What the room knows about the edit in
     /// `meta` — the title's copy, the icon's copy, the edit a restore restores, the forwards of the blocks a move
-    /// wrote and the thread a comment on selected text opens — is written in the edit's own transaction, so the
-    /// tree never shows a copy the journal does not hold, nor misses one it does; a `restored_from` naming no
-    /// earlier edit refuses the append, and the whole edit rolls back with the refusal.
+    /// wrote with the threads that go along with them, and the thread a comment on selected text opens — is written
+    /// in the edit's own transaction, so the tree never shows a copy the journal does not hold, nor misses one it
+    /// does, and no thread leaves its page for blocks that were not stored; a `restored_from` naming no earlier edit
+    /// refuses the append, and the whole edit rolls back with the refusal.
     fn append(
         &self,
         page: PageId,

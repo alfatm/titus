@@ -256,3 +256,69 @@ async fn a_comment_on_changed_text_is_refused_by_name() -> erris::Result<()> {
     be::eq!(edits, 1, "the page holds its one edit and nothing more")?;
     Ok(())
 }
+
+/// Ann comments on block `b1` of S and on its words `bc` over the wire; Ben moves the block, its marked text with it,
+/// into T through `blocks/create` with `from`: S then lists nothing, and T lists both threads on the block's new id,
+/// the text's with its quote. Ben's reply by the thread's id is taken, and T lists it.
+///
+/// Mutation this catches: `from` lost on the way to the journal (both threads stay on S); the text's mark not read
+/// (its thread stays on S); a reply answering for the page the thread left.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_moved_blocks_thread_is_listed_and_answered_where_it_went() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Moved-Ann").await, "Ann signs in")?;
+    let ben = be::ok!(member(pool, "Moved-Ben").await, "Ben signs in")?;
+    let ann_token = be::ok!(auth::session::issue(pool, ann, 1).await, "Ann's session")?;
+    let ben_token = be::ok!(auth::session::issue(pool, ben, 1).await, "Ben's session")?;
+    let ann_token = Some(ann_token.as_str());
+    let ben_token = Some(ben_token.as_str());
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let source = be::ok!(pages::create(pool, ann, None, None).await, "S")?;
+    let target = be::ok!(pages::create(pool, ann, None, None).await, "T")?;
+    seed_blocks(&state, source.id, ann, &[("b1", "abcd", false)]).await?;
+
+    let body = json!({"page_id": source.id.0, "block_id": "b1", "body": "On the block"});
+    let (_, answer) = be::ok!(call(&state, CREATE, ann_token, body).await, "Ann's comment on the block answers")?;
+    let on_block = text_at(&be::ok!(data_of(&answer), "with the thread: {answer}")?, "/id")?;
+    let body = json!({
+        "page_id": source.id.0,
+        "block_id": "b1",
+        "body": "On the words",
+        "range": {"start": 1, "end": 3, "text": "bc"},
+    });
+    let (_, answer) = be::ok!(call(&state, CREATE, ann_token, body).await, "Ann's comment on the words answers")?;
+    let on_text = text_at(&be::ok!(data_of(&answer), "with the thread: {answer}")?, "/id")?;
+    let html = html_of(&state, source.id, "b1").await?;
+
+    let blocks = json!([{"type": "p", "indent": 0, "html": html, "from": {"page_id": source.id.0, "block_id": "b1"}}]);
+    let write = json!({"id": target.id.0, "blocks": blocks});
+    let (_, answer) =
+        be::ok!(call(&state, "/v1/api/pages/page/blocks/create", ben_token, write).await, "Ben's move answers")?;
+    be::ok!(data_of(&answer), "the move is written: {answer}")?;
+    let moved: String =
+        sqlx::query_scalar("SELECT to_block FROM block_forwards WHERE from_page = $1 AND from_block = 'b1'")
+            .bind(source.id.0)
+            .fetch_one(pool)
+            .await?;
+    be::eq!(html_of(&state, target.id, &moved).await?, html, "the block stands in T, its mark with it")?;
+
+    let (_, answer) = be::ok!(call(&state, LIST, ann_token, json!({"id": source.id.0})).await, "S's list answers")?;
+    be::eq!(be::ok!(data_of(&answer), "with the threads")?, json!([]), "S lists nothing")?;
+    let (_, answer) = be::ok!(call(&state, LIST, ann_token, json!({"id": target.id.0})).await, "T's list answers")?;
+    let listed = be::ok!(data_of(&answer), "with the threads")?;
+    be::eq!(text_at(&listed, "/0/id")?, on_block, "the block's thread, first")?;
+    be::eq!(text_at(&listed, "/0/block_id")?, moved, "on the block's new id")?;
+    be::eq!(text_at(&listed, "/1/id")?, on_text, "the words' thread")?;
+    be::eq!(text_at(&listed, "/1/block_id")?, moved, "on the block's new id too")?;
+    be::eq!(text_at(&listed, "/1/quote")?.as_str(), "bc", "with its quote")?;
+
+    let body = json!({"thread_id": on_block, "body": "Ben answers in T"});
+    let (_, answer) = be::ok!(call(&state, REPLY, ben_token, body).await, "Ben's reply answers")?;
+    be::ok!(data_of(&answer), "with the thread: {answer}")?;
+    let (_, answer) = be::ok!(call(&state, LIST, ann_token, json!({"id": target.id.0})).await, "T's list answers")?;
+    let listed = be::ok!(data_of(&answer), "with the threads")?;
+    be::eq!(text_at(&listed, "/0/comments/1/body")?.as_str(), "Ben answers in T", "T lists Ben's reply")?;
+    Ok(())
+}
