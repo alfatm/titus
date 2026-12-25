@@ -193,8 +193,11 @@ function pageRow(title = 'Gone title', editor?: string) {
 }
 
 /** The deps of a gone page read: `get` answers the page, one version holds the title and the one
- * block `a0`, and `restore` (given one) answers with it. */
-function trashedDeps(restore?: NonNullable<TrashedDeps['restore']>): Partial<TrashedDeps> {
+ * block `a0`, with what `more` adds, and `restore` (given one) answers with it. */
+function trashedDeps(
+	restore?: NonNullable<TrashedDeps['restore']>,
+	more?: (blocks: Y.Map<unknown>) => void
+): Partial<TrashedDeps> {
 	const title = 'Gone title';
 	const text = 'from the version';
 	const doc = new Y.Doc();
@@ -205,6 +208,7 @@ function trashedDeps(restore?: NonNullable<TrashedDeps['restore']>): Partial<Tra
 		block.set('pos', 'a0');
 		block.set('html', new Y.Text(text));
 		doc.getMap('blocks').set('a0', block);
+		more?.(doc.getMap('blocks'));
 	});
 	const bytes = Y.encodeStateAsUpdate(doc);
 	let raw = '';
@@ -661,6 +665,23 @@ describe('the open page', () => {
 		expect(v.status().textContent).not.toContain(m.page_status_gone()); // the banner took its place
 		expect(v.container.querySelector('.bl-tool')).toBeNull(); // the bar is the live editor's only
 		expect(v.container.querySelector('.backlinks')).toBeNull();
+	});
+
+	it('a page row in a trashed page is named by the tree', async () => {
+		// Mutation caught: the trash's editor given no `ops` (the row reads *Loading…* for good).
+		const treeKey = api.pagesservice.tree.queryKey();
+		queryClient.setQueryData(treeKey, [{ ...pageRow('Elsewhere'), id: 'other-1' }]);
+		const deps = trashedDeps(undefined, (blocks) => {
+			const row = new Y.Map<unknown>();
+			row.set('type', 'page');
+			row.set('pos', 'a1');
+			row.set('page', 'other-1');
+			blocks.set('a1', row);
+		});
+		const v = mountView({ check: async () => 'gone', trashed: deps });
+		v.last().serverClose(1006); // never opened: `check()` decides — and answers `gone`
+		await expect.poll(() => v.container.querySelector('.plink .label')?.textContent, { timeout: 5000 }).toBe('Elsewhere');
+		queryClient.removeQueries({ queryKey: treeKey });
 	});
 
 	it('the live page shows Backlinks N above its title', async () => {

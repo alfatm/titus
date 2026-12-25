@@ -59,6 +59,8 @@ export class TextSync {
 	 * the wrap button, a paste): the transaction now running started from this editable, whose DOM already shows it,
 	 * so the observer leaves the DOM alone then. */
 	selfEdit = false;
+	/** Whether `fill` marked the characters changed since an earlier text. */
+	private compared = false;
 	/** The detached parser used to compare the browser's highlighted HTML serialisation. */
 	private inert: Document | undefined;
 	/** The caret of the input currently arriving, taken by its `beforeinput` (offidia's `preInput`). */
@@ -173,6 +175,7 @@ export class TextSync {
 	/** The first content of a fresh editable; with `before`, the characters changed since are marked (the history's
 	 * read-only preview). */
 	fill(node: HTMLElement, before?: string): void {
+		this.compared = before !== undefined;
 		const v = this.target.shown();
 		if (v === undefined) return;
 		if (v.kind === 'code') node.innerHTML = highlightCode(v.text ?? '', v.lang);
@@ -191,9 +194,11 @@ export class TextSync {
 
 	/** The mention chips in this editable, painted to their pages', blocks' and people's current look
 	 * (`mention-chip.ts`), and the marks of the open threads lit (`comment-paint.ts`): display only — the sanitiser
-	 * strips everything it writes on store. */
+	 * strips everything it writes on store. A compared text keeps its chips' stored words: today's name of a page renamed
+	 * since would be marked as an edit of the text, and a later repaint would wipe the marks inside the chip. */
 	paint(node: HTMLElement): void {
-		decorateMentions(node, this.opts.pages(), !this.opts.readonly, this.opts.blocks, this.opts.people?.());
+		if (this.compared) decorateMentions(node, undefined, !this.opts.readonly);
+		else decorateMentions(node, this.opts.pages(), !this.opts.readonly, this.opts.blocks, this.opts.people?.());
 		paintMarks(node, this.opts.openTexts?.());
 	}
 }

@@ -1140,3 +1140,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/export/export-dialog.browser.test.ts › Export… in the tree › a print aborted while its pictures load prints nothing and leaves no frame: race the loads without the abort; keep the frame in the `catch`.
 - frontend/src/lib/export/export-dialog.browser.test.ts › Export… in the tree › a title the tab was given while the print stood stays: write `before` back whatever the title is now.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › the open page › the ⋯ offers Copy as Markdown and Export…: keep a download or print row; open the dialog on another id; drop `disabled: waiting` from *Export…*.
+- frontend/src/lib/history/VersionView.browser.test.ts › what other pages are called › a page row, a chip and a breadcrumb show what the tree says now: hand the version's editor no `ops`; stop watching the tree in a read-only cell.
+- frontend/src/lib/history/VersionView.browser.test.ts › what other pages are called › a page renamed since is no change of a compared text: paint a compared text's chips with the tree's titles, at the fill or on a later answer.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › a page row in a trashed page is named by the tree: hand the trash's editor no `ops`.

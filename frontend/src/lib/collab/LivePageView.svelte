@@ -589,7 +589,7 @@
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
 	<div class="page-entry">
-		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} readonly headEnd={trashedHeadEnd} comments={trashedComments} />
+		<PageEditor model={trashedView.model} undo={trashedUndo} pageId={id} {ops} readonly headEnd={trashedHeadEnd} comments={trashedComments} />
 	</div>
 {/if}
 
