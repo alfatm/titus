@@ -5,8 +5,9 @@
 // (`pages`/`people`/`watchPages`, which never call the API themselves but to fill an empty or old cache). A page the
 // call made or renamed is a change to the tree, so the tree query
 // is invalidated after it. The block chips' answers (`block`/`watchBlocks`, D-034) are this page's own
-// `BlockRefs` over `resolveBlocks`, asked again on each fresh tree answer. Bound to the open page's id; built
-// once per open page.
+// `BlockRefs` over `resolveBlocks`, asked again on each fresh tree answer. A member picked in the text is handed to
+// the page's `MentionTells` (`tellNamed`, D-036), there only when the page gives one. Bound to the open page's id;
+// built once per open page.
 
 import { api } from '#lib/api';
 import type { Page, QueryOptionsResult } from '#lib/api/generated';
@@ -17,6 +18,7 @@ import type { AppendResult, MentionPage, MentionPerson, PageOps, PageTarget } fr
 import { ancestorIds, lastChildId, treeRows } from '#lib/shell/page-tree';
 import type { TreePage } from '#lib/shell/page-tree';
 import { BlockRefs } from './block-refs';
+import type { MentionTells } from './mention-tells';
 
 /** The tree answer as `page-tree` reads it. */
 function toTreePages(pages: Page[]): TreePage[] {
@@ -92,8 +94,8 @@ function watchQueries(keys: readonly (readonly unknown[])[], cb: () => void, fre
 }
 
 /** The live page's `PageOps` over the API: the tree for the targets, `createBlocks` for the write, `create`
- * for the child page, `resolveBlocks` for the block chips. */
-export function livePageOps(openId: string): PageOps {
+ * for the child page, `resolveBlocks` for the block chips, `tells` for a member picked in the text. */
+export function livePageOps(openId: string, tells?: Pick<MentionTells, 'tell'>): PageOps {
 	const blocks = new BlockRefs(
 		(refs) =>
 			api.pagesservice.resolveBlocks.call({
@@ -156,6 +158,7 @@ export function livePageOps(openId: string): PageOps {
 			watchQueries([api.pagesservice.tree.queryKey(), api.membersservice.list.queryKey()], cb, false),
 		people: mentionPeople,
 		block: (pageId, blockId) => blocks.get(pageId, blockId),
-		watchBlocks: (cb) => blocks.watch(cb)
+		watchBlocks: (cb) => blocks.watch(cb),
+		...(tells === undefined ? {} : { tellNamed: (blockId, person) => tells.tell(blockId, person) })
 	};
 }

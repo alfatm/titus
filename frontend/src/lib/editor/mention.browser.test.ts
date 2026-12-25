@@ -1,6 +1,6 @@
 /**
  * The Chromium project (see `vitest.config.ts`): page mentions over the real editor — where `[[` and `@`
- * open the menu and what it lists, what a pick writes in one undo step, the live chip's look and its
+ * open the menu and what it lists, what a pick writes in one undo step and whom it tells, the live chip's look and its
  * silence about the model, and the plain click that opens a chip at once. The harness is
  * `emoji-menu.browser.test.ts`'s over `mentionOps`-backed editors; the app shows one menu at a time, so
  * the box is found without a class. Each test names in a comment the mutation it catches.
@@ -396,6 +396,60 @@ describe('page mentions', () => {
 		const shown = bare.txt(bare.a).querySelector<HTMLElement>('span[data-person]');
 		await expect.poll(() => shown?.classList.contains('person')).toBe(true);
 		expect(shown?.textContent).toBe('@Stored'); // no list: the stored text
+	});
+
+	it('a member picked in a block’s text is told once', async () => {
+		// Mutations caught: the member told at every render or input after the pick, or by an undo, a redo, a page's pick
+		// or a pasted chip; a cell's pick told under the cell's key instead of its table's block.
+		const ann: MentionPerson = { id: P, name: 'Ann', email: 'ann@x.y' };
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Plan', icon: null, path: '' }];
+		const { ops, fire } = mentionOps(
+			() => pages,
+			() => [ann]
+		);
+		const told = vi.fn<NonNullable<PageOps['tellNamed']>>();
+		ops.tellNamed = told;
+		const h = await pageWith('', ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 0);
+		await user.keyboard('@an');
+		await opened();
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`<span data-person="${P}">@Ann</span> `);
+		expect(told).toHaveBeenCalledTimes(1);
+		expect(told).toHaveBeenCalledWith(h.a, ann);
+		await user.keyboard('x');
+		fire(); // a fresh member list repaints the chip
+		await tick();
+		await user.keyboard('{Control>}z{/Control}'); // the `x`
+		await user.keyboard('{Control>}z{/Control}'); // the pick
+		await expect.poll(() => h.model.block(h.a)?.html).toBe('@an');
+		await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}'); // the pick again, by a redo
+		await expect.poll(() => h.model.block(h.a)?.html).toBe(`<span data-person="${P}">@Ann</span> `);
+		await focusAt(user, h.txt(h.a), (h.txt(h.a).textContent ?? '').length);
+		await user.keyboard('{[}{[}pla');
+		await opened();
+		await user.keyboard('{Enter}');
+		await expect.poll(() => h.model.block(h.a)?.html).toContain('data-page="p1"');
+		const dt = new DataTransfer();
+		dt.setData('text/html', `<span data-person="${P}">@Ann</span>`);
+		dt.setData('text/plain', '@Ann');
+		h.txt(h.a).dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+		await expect.poll(() => (h.model.block(h.a)?.html ?? '').split('data-person').length).toBe(3); // the pasted chip stands
+		expect(told).toHaveBeenCalledTimes(1);
+
+		const [t] = h.model.insert({ after: h.a }, [
+			{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: '' }] }] } }
+		]);
+		await tick();
+		const cell = document.querySelector<HTMLElement>(`[data-table="${CSS.escape(t)}"]`) as HTMLElement;
+		await focusAt(user, cell, 0);
+		await user.keyboard('@an');
+		await opened();
+		await user.keyboard('{Enter}');
+		await expect.poll(() => cell.querySelector('span[data-person]')).not.toBeNull();
+		expect(told).toHaveBeenCalledTimes(2);
+		expect(told).toHaveBeenLastCalledWith(t, ann); // the table's block, not the cell's key
 	});
 
 	it('with no ops, [[ opens no menu', async () => {

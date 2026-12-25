@@ -370,6 +370,11 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/CommentInput.svelte:141: ArrowDown and ArrowUp through the list, round its ends and scrolled into view, have no browser test.
 - backend/crates/journal/src/pg.rs (`MOVE_BLOCK_INBOX`): a member first picked in a block in the very moment it is moved is told on the place the block left, so the entry never shows; that the move takes the Inbox after every thread, and finds an entry picked anew meanwhile, is reasoned, not tested.
 - backend/crates/journal/src/pg.rs:643: an edit carrying two forwards from one place is refused whole by `SET_FORWARDS` (`ON CONFLICT` cannot touch a row twice); the API refuses such an append at the door, so only a caller of the journal can meet it.
-- backend/crates/pages/src/inbox.rs:202: a pick whose call is lost (the tab dies within the second after it) tells nobody, and the writer is not told who was not; the client's retry is not built here.
+- frontend/src/lib/collab/mention-tells.ts:1: a tab that dies (a crash, a killed process) before a pick is answered tells nobody, and nobody is told who was not.
+- frontend/src/lib/collab/mention-tells.ts:1: a block moved to another page while its pick waits is told on the place it left, so its entry never shows.
+- frontend/src/lib/collab/LivePageView.svelte:453: the picks still waiting are lost at a reload or a closed tab the member confirms past the browser's ask; nothing keeps them for the next load.
+- frontend/src/lib/collab/mention-tells.ts:163: two refusals close together show one toast, the second's name over the first's: the app has one toast, and each refusal is said on its own.
+- frontend/src/lib/editor/mention.ts:247: a person's pick whose step was not taken (a cell whose row or column went while the menu stood) tells nobody; no test pins it.
+- frontend/src/lib/collab/mention-tells.ts:147: a member picked again while the page's last try is under way is named in the closing toast if that try fails, and not tried once more.
 - backend/crates/pages/src/inbox.rs:77: an entry of a block shows while the index holds the name anywhere in the block, so a second chip of the same member in that block, kept after the first is taken out, keeps it shown.
 - backend/crates/svc/src/inbox.rs:80: `tell` tells only the member picked; the index's read tells them again a few seconds later, so an open tab asks for its Inbox twice per pick.

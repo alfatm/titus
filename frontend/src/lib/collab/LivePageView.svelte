@@ -59,6 +59,7 @@
 	import PageDiscussion from './PageDiscussion.svelte';
 	import { movedTo } from './block-forward';
 	import { openDocument } from './open-document.svelte';
+	import { MentionTells } from './mention-tells';
 	import { livePageOps } from './page-ops';
 	import { openTitle } from './open-title.svelte';
 	import { takeTitleSelect } from './title-select';
@@ -75,9 +76,12 @@
 	// this view under `{#key}` — and the deps stand for the life of the connection.
 	// svelte-ignore state_referenced_locally
 	const live = new LivePage(id, deps);
-	// The pages around this one, for the editor's *Move to*: bound to the initial id, like the live page.
+	// The pages around this one, for the editor's *Move to*, and the members picked in its text, told until answered
+	// (D-036): bound to the initial id, like the live page.
 	// svelte-ignore state_referenced_locally
-	const ops = livePageOps(id);
+	const tells = new MentionTells(id);
+	// svelte-ignore state_referenced_locally
+	const ops = livePageOps(id, tells);
 	// The read of the page while the room calls it gone (D-028): bound to the initial id, like the two above.
 	// svelte-ignore state_referenced_locally
 	const trashedPage = new TrashedPage(id, trashedDeps);
@@ -273,10 +277,13 @@
 	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes
 	// a `signed-out` or a `gone` stop — a sign-in resumes a gone page too, harmless: unless the page was
 	// restored, the next `check()` answers `gone` again and the provider stops `gone` again. The page's own
-	// Reconnect asks the gate, which resends only to the same member. All answers are released when the
-	// view is destroyed.
-	const releaseUnsaved = holdUnsaved(() => live.unsaved());
-	const releaseSignedIn = onSignedInAgain(() => live.reconnect());
+	// Reconnect asks the gate, which resends only to the same member. A member picked in the text and not told yet
+	// holds the page too, and is told once the member is back. All answers are released when the view is destroyed.
+	const releaseUnsaved = holdUnsaved(() => live.unsaved() || tells.pending());
+	const releaseSignedIn = onSignedInAgain(() => {
+		live.reconnect();
+		tells.retry();
+	});
 
 	/** The page's title as the cached tree knows it, null for a page the cache does not hold. */
 	function titleOf(pageId: string): string | null {
@@ -415,6 +422,7 @@
 	onDestroy(() => {
 		destroyed = true;
 		live.destroy();
+		tells.close();
 		releaseUnsaved();
 		releaseSignedIn();
 		releaseMdMenu();
@@ -441,7 +449,9 @@
 			!navigation.willUnload &&
 			navigation.to !== null &&
 			navigation.to.url.pathname === navigation.from?.url.pathname;
-		const blocked = leaveBlocked(live.unsaved(), navigation.type, stays, () => confirm(m.page_leave_confirm()));
+		// A pick not told yet stops only a leave: a move inside the app closes the page, whose last try sees to it.
+		const unsaved = live.unsaved() || (navigation.type === 'leave' && tells.pending());
+		const blocked = leaveBlocked(unsaved, navigation.type, stays, () => confirm(m.page_leave_confirm()));
 		if (blocked) navigation.cancel();
 	});
 

@@ -64,6 +64,9 @@ export interface PageOps {
 	/** Every member, in the member list's order, from its query's cache; undefined while the cache holds no answer. An
 	 * editor given none lists no people and draws every person's chip with its stored text. Synchronous. */
 	people?(): MentionPerson[] | undefined;
+	/** A member was picked in the text of block `blockId` of the open page: tell them (D-036). Answers at once; the
+	 * page's owner of this object sees the call through. Called at the pick and by nothing else. */
+	tellNamed?(blockId: string, person: MentionPerson): void;
 	/** Where block `blockId` of page `pageId` lands, from this page's cache of `resolveBlocks` answers; undefined
 	 * before the first answer — asking queues it for the next call. Synchronous. An editor given none draws every
 	 * block chip with its stored label. */
