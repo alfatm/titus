@@ -151,7 +151,7 @@ describe('pasting multi-line text as blocks', () => {
 		expect(caretState()).toEqual([a.id, 2]);
 	});
 
-	it('mid-text, one rich block: ab|cd plus “\\n# T” becomes abTcd in the one block, the caret after T', async () => {
+	it('mid-text, one rich block: ab|cd plus “# T\\n” becomes abTcd in the one block, the caret after T', async () => {
 		// Mutation caught: the text after the caret put in a paragraph of its own when the only pasted
 		// block joined this one (offidia falls back to the block itself as the tail).
 		const ed = setup((model) => {
@@ -162,27 +162,10 @@ describe('pasting multi-line text as blocks', () => {
 		const a = ed.model.blocks()[0];
 		if (a === undefined) throw new Error('no block');
 		await focusAt(user, ed.txt(a.id), 2);
-		fire(ed.txt(a.id), textDt('\n# T'));
+		fire(ed.txt(a.id), textDt('# T\n'));
 		await tick();
 		expect(shape(ed.model)).toEqual([['p', 'abTcd', 0]]);
 		expect(caretState()).toEqual([a.id, 3]);
-	});
-
-	it('one line ending in a newline pastes as that line, its Markdown marks as typed', async () => {
-		// Mutation caught: the trailing newline read as a split (`# T` joined as a heading's text `T`, `**b**` bold);
-		// the newline itself put into the block.
-		const ed = setup((model) => {
-			model.insert({}, [{ type: 'p', html: 'abcd', indent: 0 }]);
-		});
-		const user = userEvent.setup();
-		await tick();
-		const a = ed.model.blocks()[0];
-		if (a === undefined) throw new Error('no block');
-		await focusAt(user, ed.txt(a.id), 2);
-		const event = fire(ed.txt(a.id), textDt('# T **b**\r\n'));
-		expect(event.defaultPrevented).toBe(true);
-		await tick();
-		expect(shape(ed.model)).toEqual([['p', 'ab# T **b**cd', 0]]);
 	});
 
 	it('mid-text with marks in the last line: the caret counts the shown characters, not the markup', async () => {

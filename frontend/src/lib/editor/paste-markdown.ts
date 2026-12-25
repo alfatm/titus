@@ -234,17 +234,9 @@ function lineBlock(line: string): LineBlock | null {
 /** The text as Markdown blocks, one per line (offidia's `mdToBlocks`, edit-paste.js:39-139, without
  * the import-only `join`/`breaks`/`special` modes): line endings normalised, blank lines dropped,
  * leading indent — two spaces or one tab to a level — turned offidia's width ladder into `indent`s,
- * each block at most one deeper than the one before. One line followed by nothing but line breaks is that line as
- * typed: one paragraph of its text, no Markdown read, as the same line pasted without them (offidia's one-line paste,
- * onPaste:359, inserts the text as it is). */
+ * each block at most one deeper than the one before. */
 export function markdownToBlocks(text: string): NewBlock[] {
 	const lines = text.replace(/\r\n?/g, '\n').split('\n');
-	const broken = lines.length > 1;
-	while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-	if (broken && lines.length === 1) {
-		const line = (lines[0] ?? '').trim();
-		return line === '' ? [] : [{ type: 'p', indent: 0, html: esc(line) }];
-	}
 	// offidia's `widths` ladder, a tab now worth one level (two spaces): the depths the leads seen so
 	// far form, a shallower lead popping back out of them.
 	const widths: number[] = [];

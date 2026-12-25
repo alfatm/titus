@@ -196,16 +196,10 @@ describe('pasted Markdown as blocks', () => {
 		]);
 	});
 
-	it('reads one line followed by line breaks as that line, Markdown marks and all', () => {
-		// Catches: the trailing breaks read as a split (`# x` a heading, `**b**` bold, `- y` a bullet); the trimmed
-		// line read as nothing; a line with blank lines after it in a longer text read as the line alone.
-		expect(markdownToBlocks('# x **b**\n')).toEqual([{ type: 'p', indent: 0, html: '# x **b**' }]);
-		expect(markdownToBlocks('- <y>\r\n\r\n')).toEqual([{ type: 'p', indent: 0, html: '- &lt;y&gt;' }]);
-		expect(markdownToBlocks('\n\n')).toEqual([]);
-		expect(shape(markdownToBlocks('# x\n- y\n'))).toEqual([
-			['h1', 'x', 0],
-			['bullet', 'y', 0]
-		]);
+	it('reads the Markdown of one line followed by a line break, as a code editor copies a line', () => {
+		// Catches: a lone line with a break after it taken for plain text.
+		expect(shape(markdownToBlocks('# x\n'))).toEqual([['h1', 'x', 0]]);
+		expect(shape(markdownToBlocks('- y\r\n'))).toEqual([['bullet', 'y', 0]]);
 	});
 
 	it("reads back the Markdown the exporter writes: same types, same texts, same depths", () => {
