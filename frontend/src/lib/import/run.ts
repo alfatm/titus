@@ -1,10 +1,22 @@
 // Making what an import read (D-051): the files its pages show uploaded one at a time, then its pages made one at a
 // time, parents first, each sibling after the one before it, under one new page when the import holds more than one
-// page at its top. Nothing made is ever taken back here: a cancel, a refusal or a lost network leaves what stands
-// standing, and the outcome names everything that was not made, uploaded or written whole, with why.
+// page at its top; a table is a database, made with its properties, then its rows in order. Nothing made is ever
+// taken back here: a cancel, a refusal or a lost network leaves what stands standing, and the outcome names everything
+// that was not made, uploaded or written whole, with why.
 
-import type { PageBlocksCreated, PageBlocksCreateInput, PageFilledCreateInput } from '#lib/api/generated';
+import type {
+	DatabaseCreateInput,
+	DatabasePropertyInput,
+	DatabaseRowInput,
+	DatabaseRowsCreateInput,
+	PageBlocksCreated,
+	PageBlocksCreateInput,
+	PageFilledCreateInput,
+	RowValuesSetInput
+} from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
+import { valueInput } from '#lib/database/rows-api';
+import type { Property, Value } from '#lib/database/types';
 import type { UploadedAsset } from '#lib/editor/media/upload';
 import * as Y from 'yjs';
 import { pasteTooLarge } from '#lib/editor/paste-blocks';
@@ -12,12 +24,13 @@ import type { BlockData } from '#lib/editor/model/page';
 import { PageModel } from '#lib/editor/model/page';
 import type { NewBlock } from '#lib/editor/model/schema';
 import { baseOf, extOf, resolvePlan } from './links';
-import type { ImportPlan, ImportSkipWhy } from './types';
+import type { ImportPage, ImportPlan, ImportSkipWhy } from './types';
 
 /** Why something of the import is not in the workspace as it was read: a reason reading gave (`ImportSkipWhy`), or
  * one of the run's — a file past the install's upload limit or refused, a page refused, standing under a page that
  * was not made, whose place went, cut short by a refusal, perhaps cut short when the run could not tell, or not made
- * because the run ended first. */
+ * because the run ended first; rows of a table refused, standing under a database that was not made, or not made
+ * because the run ended first; a row's values refused. */
 export type ImportProblemWhy =
 	| ImportSkipWhy
 	| 'upload_too_large'
@@ -27,7 +40,11 @@ export type ImportProblemWhy =
 	| 'gone'
 	| 'cut_short'
 	| 'maybe_cut_short'
-	| 'not_made';
+	| 'not_made'
+	| 'rows_refused'
+	| 'rows_no_parent'
+	| 'rows_not_made'
+	| 'values_refused';
 
 export interface ImportProblem {
 	/** The file's path, or the page's key (its path inside the import, without the extension). */
@@ -35,6 +52,10 @@ export interface ImportProblem {
 	why: ImportProblemWhy;
 	/** The server's code when it refused, or the name of the tab's own error. */
 	code?: string;
+	/** The column of a table it tells of, by its name. */
+	column?: string;
+	/** How many rows or cells. */
+	count?: number;
 }
 
 /** What the run is doing: uploading files, or making pages. */
@@ -48,9 +69,9 @@ export interface ImportOutcome {
 	stop?: 'offline' | 'gone' | 'signed_out' | 'unsure' | 'refused';
 	/** The page that holds the import — its own page, or its single top page — once made; null while none is. */
 	top: string | null;
-	/** The import's pages made, its own page not counted. */
+	/** The import's pages made, a table's rows among them, its own page not counted. */
 	made: number;
-	/** The import's pages read. */
+	/** The import's pages read, a table's rows among them. */
 	total: number;
 	/** What reading left out first, then what the run could not do, in the order met. */
 	problems: ImportProblem[];
@@ -59,6 +80,9 @@ export interface ImportOutcome {
 export interface RunDeps {
 	createFilled(input: PageFilledCreateInput): Promise<unknown>;
 	createBlocks(input: PageBlocksCreateInput): Promise<PageBlocksCreated>;
+	createDatabase(input: DatabaseCreateInput): Promise<unknown>;
+	createRows(input: DatabaseRowsCreateInput): Promise<unknown>;
+	setValues(input: RowValuesSetInput): Promise<unknown>;
 	upload(file: File): Promise<UploadedAsset>;
 	/** The largest file the install takes (D-025). */
 	uploadLimit(): Promise<number>;
@@ -76,10 +100,16 @@ export interface RunOptions {
 	afterId: string | null;
 	/** The title of the page that holds an import of several top pages. */
 	rootTitle: string;
-	/** Aborted: the run ends after the upload or the page under way. */
+	/** Aborted: the run ends after the upload, the page or the call for rows under way. */
 	signal: AbortSignal;
 	progress(step: RunStep, done: number, total: number): void;
 }
+
+/** The most rows one call makes (`createRows`). */
+export const ROWS_PER_CALL = 200;
+
+/** The largest body the server reads: axum's own limit, which it keeps. */
+export const BODY_MAX_BYTES = 2 * 2 ** 20;
 
 /** The waits between the tries of a request the network lost: four tries in all, then the run stops. */
 export const RETRY_WAITS: readonly number[] = [1000, 3000, 9000];
@@ -217,20 +247,103 @@ const STOPS: Readonly<Record<Fault, NonNullable<ImportOutcome['stop']>>> = {
 	refused: 'refused'
 };
 
+/** A property as the server takes it with a new database: its format and options only when it has them. */
+function propertyInput(property: Property): DatabasePropertyInput {
+	const input: DatabasePropertyInput = { id: property.id, name: property.name, type: property.type };
+	if (property.format !== undefined) input.format = property.format;
+	if (property.options.length > 0) {
+		input.options = property.options.map((o) => ({
+			id: o.id,
+			name: o.name,
+			...(o.color === undefined ? {} : { color: o.color }),
+			...(o.group === undefined ? {} : { group: o.group })
+		}));
+	}
+	return input;
+}
+
+/** A row's values as the server takes them. */
+function valuesInput(values: ReadonlyMap<string, Value>): RowValuesSetInput['values'] {
+	return [...values].map(([prop, value]) => valueInput(prop, value));
+}
+
+/** One step of the run: a page to make, or rows with no page of their own made by one call in the database `database`
+ * (its key). */
+type Unit = { page: ImportPage } | { database: string; rows: DatabaseRowInput[] };
+
+/** The length of an id `newId` draws: a UUID's. */
+const ID_CHARS = 36;
+
+/** The bytes of `value` written as JSON, as a request's body. */
+function jsonBytes(value: unknown): number {
+	return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+/**
+ * The run's steps in order, every row's id drawn: each page, parents first, and right after a database its rows in
+ * order — a row's page in its place, the rows with no page between them in calls of at most `ROWS_PER_CALL` rows and
+ * `BODY_MAX_BYTES` bytes, measured with an id after them as long as one drawn. Also the values of each row's page.
+ */
+function stepsOf(plan: ImportPlan, ids: ReadonlyMap<string, string>, newId: () => string): { units: Unit[]; values: Map<string, ReadonlyMap<string, Value>> } {
+	const byKey = new Map(plan.pages.map((p) => [p.key, p]));
+	const units: Unit[] = [];
+	const values = new Map<string, ReadonlyMap<string, Value>>();
+	const placed = new Set<string>();
+	const place = (page: ImportPage): void => {
+		if (placed.has(page.key)) return;
+		placed.add(page.key);
+		units.push({ page });
+		const database = page.database;
+		if (database === undefined) return;
+		const envelope = jsonBytes({ database_id: ids.get(page.key), after_id: '0'.repeat(ID_CHARS), rows: [] });
+		let batch: DatabaseRowInput[] = [];
+		let bytes = envelope;
+		const flush = (): void => {
+			if (batch.length > 0) units.push({ database: page.key, rows: batch });
+			batch = [];
+			bytes = envelope;
+		};
+		for (const row of database.rows) {
+			if (row.page !== null) {
+				const own = byKey.get(row.page);
+				flush();
+				if (own === undefined) continue;
+				values.set(row.page, row.values);
+				place(own);
+				continue;
+			}
+			const input: DatabaseRowInput = { id: newId(), title: row.title, values: valuesInput(row.values) };
+			const size = jsonBytes(input) + 1; // and the comma before it
+			if (batch.length >= ROWS_PER_CALL || bytes + size > BODY_MAX_BYTES) flush();
+			batch.push(input);
+			bytes += size;
+		}
+		flush();
+	};
+	for (const page of plan.pages) place(page);
+	return { units, values };
+}
+
 /**
  * The run: the plan's files uploaded, one at a time, each past `uploadLimit` or refused named and its blocks left to
  * `resolvePlan` (the file's name in its place); then, when the plan holds more than one top page, the page
  * `rootTitle` that holds them, at the place asked; then each page, parents first, by `createFilled` (`makePage`) with
- * its first part, and `createBlocks` for each further part (`appendPart`). A page refused is named, and so is every page
- * under it, never made elsewhere; a server's repeated `500` to one page or file, and a page this tab cannot write out,
- * are refusals of that one alone. The run stops when the network stays lost, the session ends, a part's landing cannot
- * be told, or a top page's place goes; the pages not reached are named `not_made`. The signal ends the run after the
- * upload or the page under way.
+ * its first part, and `createBlocks` for each further part (`appendPart`). A database is made by `createDatabase` with
+ * its properties and no view (a table over them all), then its rows in order (`stepsOf`): those with no page by
+ * `createRows`, each call after the last row made, and a row's page as any page, its values by `setValues` before its
+ * further parts. A page refused is named, and so is every page under it, never made elsewhere; a server's repeated
+ * `500` to one page or file, and a page this tab cannot write out, are refusals of that one alone. A call of rows
+ * refused is named with how many rows it cost, and the next goes on, but `database_full` or a database gone ends that
+ * database's rows, each counted in that line. The run stops when the network stays lost, the session ends, a part's
+ * landing cannot be told, or a top page's place goes; the pages and rows not reached are named `not_made`. The signal
+ * ends the run after the upload, the page or the call under way. Every id is drawn before anything is made.
  */
 export async function runImport(options: RunOptions, deps: RunDeps): Promise<ImportOutcome> {
 	const { plan, signal, progress } = options;
-	const problems: ImportProblem[] = plan.skipped.map((s) => ({ path: s.path, why: s.why }));
-	const total = plan.pages.length;
+	const problems: ImportProblem[] = plan.skipped.map((s) => ({ ...s }));
+	const ids = new Map(plan.pages.map((p) => [p.key, deps.newId()]));
+	const { units, values } = stepsOf(plan, ids, () => deps.newId());
+	const total = units.reduce((n, unit) => n + ('page' in unit ? 1 : unit.rows.length), 0);
 	const outcome = (end: ImportOutcome['end'], top: string | null, made: number, stop?: ImportOutcome['stop']): ImportOutcome => ({
 		end,
 		...(stop === undefined ? {} : { stop }),
@@ -239,8 +352,22 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 		total,
 		problems
 	});
+	/** `count` rows of the database `path` that met `why`: one line with the line before when that one tells the same. */
+	const rowsLine = (path: string, why: ImportProblemWhy, count: number, code?: string): ImportProblem => {
+		const last = problems.at(-1);
+		if (last !== undefined && last.path === path && last.why === why && last.code === code && last.count !== undefined) {
+			last.count += count;
+			return last;
+		}
+		const line: ImportProblem = { path, why, count, ...(code === undefined ? {} : { code }) };
+		problems.push(line);
+		return line;
+	};
 	const notMade = (from: number): void => {
-		for (const page of plan.pages.slice(from)) problems.push({ path: page.key, why: 'not_made' });
+		for (const unit of units.slice(from)) {
+			if ('page' in unit) problems.push({ path: unit.page.key, why: 'not_made' });
+			else rowsLine(unit.database, 'rows_not_made', unit.rows.length);
+		}
 	};
 
 	// 1. the files, one at a time: one file's bytes held beyond the browser's own
@@ -290,8 +417,7 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 		progress('upload', index + 1, files.length);
 	}
 
-	// 2. the ids, drawn now so that pages link to pages not yet made
-	const ids = new Map(plan.pages.map((p) => [p.key, deps.newId()]));
+	// 2. the page around several top pages
 	const failed = new Set<string>();
 	const tops = plan.pages.filter((p) => p.parent === null);
 	let root: string | null = null;
@@ -306,23 +432,60 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 		root = id;
 	}
 
-	// 3. the pages, parents first, each after the sibling made before it
+	// 3. the pages and rows, parents first, each after the sibling made before it
 	const idOf = (key: string): string | undefined => (failed.has(key) ? undefined : ids.get(key));
 	const assetOf = (path: string): string | undefined => assets.get(path);
 	const lastOf = new Map<string | null, string>();
+	/** The databases whose rows end, by key: the line that counts them. */
+	const ended = new Map<string, ImportProblem>();
 	let top = root;
 	let made = 0;
+	let done = 0;
 	progress('pages', 0, total);
-	for (const [index, page] of plan.pages.entries()) {
+	for (const [index, unit] of units.entries()) {
 		if (signal.aborted) {
 			notMade(index);
 			return outcome('cancelled', top, made);
 		}
+		if (!('page' in unit)) {
+			const count = unit.rows.length;
+			const end = ended.get(unit.database);
+			if (failed.has(unit.database)) rowsLine(unit.database, 'rows_no_parent', count);
+			else if (end !== undefined) end.count = (end.count ?? 0) + count;
+			else {
+				const input: DatabaseRowsCreateInput = {
+					database_id: ids.get(unit.database) as string,
+					after_id: lastOf.get(unit.database) ?? null,
+					rows: unit.rows
+				};
+				try {
+					await tried(deps, () => deps.createRows(input));
+					made += count;
+					const last = unit.rows.at(-1);
+					if (last !== undefined) lastOf.set(unit.database, last.id);
+				} catch (error) {
+					const fault = lastFaultOf(error);
+					if (fault === 'network' || fault === 'signed_out') {
+						notMade(index);
+						return outcome('stopped', top, made, STOPS[fault]);
+					}
+					const code = codeOf(error);
+					const line = rowsLine(unit.database, 'rows_refused', count, code);
+					if (fault === 'gone' || code === 'database_full') ended.set(unit.database, line);
+				}
+			}
+			done += count;
+			progress('pages', done, total);
+			continue;
+		}
+		const page = unit.page;
 		const id = ids.get(page.key) as string;
-		if (page.parent !== null && failed.has(page.parent)) {
+		const end = page.parent === null ? undefined : ended.get(page.parent);
+		if ((page.parent !== null && failed.has(page.parent)) || end !== undefined) {
 			failed.add(page.key);
-			problems.push({ path: page.key, why: 'no_parent' });
-			progress('pages', index + 1, total);
+			const why = end === undefined ? { why: 'no_parent' as const } : { why: 'refused' as const, ...(end.code === undefined ? {} : { code: end.code }) };
+			problems.push({ path: page.key, ...why });
+			progress('pages', ++done, total);
 			continue;
 		}
 		const atTop = page.parent === null;
@@ -335,8 +498,10 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 			const resolved = resolvePlan(page, idOf, assetOf);
 			const extra = new TextEncoder().encode(JSON.stringify([resolved.title, resolved.icon, resolved.tags])).length;
 			[first = [], ...rest] = splitParts(resolved.blocks, extra).map(wireBlocks);
-			const input = { id, parent_id: parentId, after_id: afterId, title: resolved.title, icon: resolved.icon, tags: resolved.tags };
-			await makePage(deps, { ...input, blocks: first });
+			const input = { id, parent_id: parentId, after_id: afterId, title: resolved.title, icon: resolved.icon };
+			const database = page.database;
+			if (database === undefined) await makePage(deps, { ...input, tags: resolved.tags, blocks: first });
+			else await tried(deps, () => deps.createDatabase({ ...input, properties: database.properties.map(propertyInput), views: [] }));
 		} catch (error) {
 			const fault = lastFaultOf(error);
 			if (fault === 'network' || fault === 'signed_out' || (fault === 'gone' && atTop)) {
@@ -345,12 +510,25 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 			}
 			failed.add(page.key);
 			problems.push({ path: page.key, why: fault === 'gone' ? 'gone' : 'refused', code: codeOf(error) });
-			progress('pages', index + 1, total);
+			progress('pages', ++done, total);
 			continue;
 		}
 		made += 1;
 		top ??= id;
 		lastOf.set(page.parent, id);
+		const own = values.get(page.key);
+		if (own !== undefined && own.size > 0) {
+			try {
+				await tried(deps, () => deps.setValues({ id, values: valuesInput(own) }));
+			} catch (error) {
+				const fault = lastFaultOf(error);
+				problems.push({ path: page.key, why: 'values_refused', code: codeOf(error) });
+				if (fault === 'network' || fault === 'signed_out') {
+					notMade(index + 1);
+					return outcome('stopped', top, made, STOPS[fault]);
+				}
+			}
+		}
 		let held = first.length;
 		for (const part of rest) {
 			const wrote = await appendPart(deps, id, part, held);
@@ -370,7 +548,7 @@ export async function runImport(options: RunOptions, deps: RunDeps): Promise<Imp
 			}
 			break;
 		}
-		progress('pages', index + 1, total);
+		progress('pages', ++done, total);
 	}
 	return outcome('done', top, made);
 }

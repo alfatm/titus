@@ -230,3 +230,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/RowProperties.svelte:124: a value refused from a picker (an option, a member, a date) is said, and the picker shows the stored value again: only a field over the value keeps what was typed.
 - frontend/src/lib/editor/model/undo.ts:41: the page's undo tracks `blocks`, `title` and `page`, not `values`: a row's value written on its page under `LOCAL` is not taken back by the page's Ctrl+Z until the page that shows the properties adds `values` to its scope.
 - frontend/src/lib/database/ui/row-props/PropLine.svelte:52: without the property's menu (a locked database, a read-only row) a name is no Tab stop: a stop that does nothing is not offered.
+- frontend/src/lib/import/run.ts:473: one row the server refuses (a value past one edit's limit) costs the whole call of up to 200 rows, named with how many; the call is not cut down to find the row.
+- frontend/src/lib/import/types.ts:26: the name of a table's title column is not kept: `DatabasesService.create` refuses a `title` entry among the properties, so the database shows the title's default word; only the outcome's lines name the column.
+- frontend/src/lib/import/read.ts:249: a table's file name past 500 characters (a zip entry's, never a file system's) makes the database's title cut unsaid: a database holds no paragraph to keep it whole in.
+- frontend/src/lib/database/csv.ts:92: Notion's dates written in words (`December 25, 2026`) are guessed as text, as offidia guesses them: an imported Notion table's dates come in as texts.
+- frontend/src/lib/import/html.ts:31: Notion's HTML export of a table is read as a page holding a simple table, not as a database: only its "Markdown & CSV" export brings databases.

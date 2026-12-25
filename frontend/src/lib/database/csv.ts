@@ -8,7 +8,7 @@
 import { dateText } from '#lib/editor/model/date';
 import { COLOR_NAMES } from '#lib/editor/model/schema';
 import { NO, YES, momentOf, numberIn, parseValue, rowValue, typedNumber } from './values';
-import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, fieldOf, newId } from './types';
+import { COMPUTED_TYPES, NAME_MAX, OPTIONS_MAX, OPTION_TYPES, PROPERTIES_MAX, TEXT_MAX, fieldOf, newId } from './types';
 import type { Database, Field, Option, Property, PropertyType, ReadWords, Row, Value, View, Words } from './types';
 
 /** A cell's text as it reads back in: a checkbox `Yes`/`No`, a number as it is stored, a date as stored with a
@@ -59,12 +59,14 @@ export type LeftWhy =
 	| 'unreadable'
 	/** The column is a property no member writes (created, edited). */
 	| 'computed'
-	/** A column past `PROPERTIES_MAX` properties. */
+	/** A column past `PROPERTIES_MAX` properties: its name (row 0), then each of its cells. */
 	| 'too_many_properties'
 	/** A new option past `OPTIONS_MAX` of its property. */
 	| 'too_many_options'
 	/** A column's name past `NAME_MAX`: the property takes it cut. */
-	| 'name_cut';
+	| 'name_cut'
+	/** A text past `TEXT_MAX` characters: the value holds its first ones. */
+	| 'cut';
 
 /** A cell that fits nowhere: its row in the table (0 the names), its column, its text, the reason. */
 export interface Left {
@@ -145,6 +147,8 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 			return;
 		}
 		if (own.length + out.properties.length >= PROPERTIES_MAX) {
+			// named by its name too, so that a column of blank cells is not left out unsaid
+			out.left.push({ row: 0, column: col, text: raw, why: 'too_many_properties' });
 			targets.set(col, { why: 'too_many_properties' });
 			return;
 		}
@@ -162,6 +166,12 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 				out.left.push({ row, column: col, text, why: target.why });
 				continue;
 			}
+			const cut = cutText(target.property, text);
+			if (cut !== null) {
+				values.set(target.property.id, { text: cut });
+				out.left.push({ row, column: col, text, why: 'cut' });
+				continue;
+			}
 			const value = cellValue(target.property, target.fresh, text, words, out);
 			if (value === 'unreadable' || value === 'too_many_options') out.left.push({ row, column: col, text, why: value });
 			else if (value !== null) values.set(target.property.id, value);
@@ -169,6 +179,18 @@ export function fromCsv(table: readonly string[][], database: Database | null, w
 		out.rows.push({ title: (cells[titleCol] ?? '').trim(), values });
 	});
 	return out;
+}
+
+/** The types whose value is a text. */
+const TEXT_VALUE_TYPES: ReadonlySet<PropertyType> = new Set(['text', 'url', 'email', 'phone']);
+
+/** A cell of a text's type past `TEXT_MAX` characters (code points, as the server counts them), trimmed and cut to
+ * them; null for any other. */
+function cutText(property: Property, text: string): string | null {
+	const t = text.trim();
+	if (!TEXT_VALUE_TYPES.has(property.type) || t.length <= TEXT_MAX) return null;
+	const chars = Array.from(t);
+	return chars.length > TEXT_MAX ? chars.slice(0, TEXT_MAX).join('') : null;
 }
 
 /** One cell as a value of `property`, making the options it names that the property has not, within its limit. */

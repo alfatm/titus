@@ -89,6 +89,19 @@ describe('fromCsv', () => {
 		]);
 	});
 
+	// Mutation: a text past 20 000 characters left out (or sent whole, refused) instead of cut and named; a column past
+	// 100 properties whose cells are all blank left out unsaid.
+	it('cuts a text past its limit, naming it, and names a column past the properties by its name', () => {
+		const head = ['Name', 'Note', ...Array.from({ length: 100 }, (_, i) => `c${i}`)];
+		const out = fromCsv([head, ['a', 'é'.repeat(20_001), ...Array.from({ length: 100 }, () => '')]], null, words());
+		expect(out.properties.length).toBe(100);
+		expect(out.rows[0].values.get(out.properties[0].id)).toEqual({ text: 'é'.repeat(20_000) });
+		expect(out.left).toEqual([
+			{ row: 0, column: 101, text: 'c99', why: 'too_many_properties' },
+			{ row: 1, column: 1, text: 'é'.repeat(20_001), why: 'cut' }
+		]);
+	});
+
 	// Mutation: a new database's title column left unnamed, or the first column not taken when none is named so.
 	it('takes the first column as titles for a new database when none is named so', () => {
 		const out = fromCsv([['Thing', 'When'], ['Pen', '2026-12-25']], null, words());

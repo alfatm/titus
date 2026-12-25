@@ -1,7 +1,7 @@
 /**
  * Reading an import in real Chromium, which the editor's readers need (`DOMParser`) and which holds the streams and
  * encodings a member's browser has: a Notion "Markdown & CSV" export in a zip (one entry deflated), a Notion HTML
- * export, an Obsidian vault, a plain folder, the app's own exports read back, and a CSV past the table's limits. Each
+ * export, an Obsidian vault, a plain folder, the app's own exports read back, and CSVs as databases. Each
  * test names in a comment the mutation it catches.
  */
 
@@ -13,7 +13,6 @@ import { crc32, zipStored } from '#lib/export/zip';
 import { pageToHtml } from '#lib/editor/model/html';
 import { pageToMarkdown } from '#lib/editor/model/markdown';
 import type { BlockView } from '#lib/editor/model/schema';
-import { pasteTooLarge } from '#lib/editor/paste-blocks';
 import { fileRef, mentionHtml, pageRef } from './links';
 import { readImport } from './read';
 import type { ImportFile, ImportPlan } from './types';
@@ -91,7 +90,8 @@ const H4 = '33333333333333333333333333333333';
 describe('readImport', () => {
 	it("reads Notion's Markdown & CSV export from its zip", async () => {
 		// catches: the shell folder kept as a page; Notion's ids left in titles; sub-pages ordered by name, not by the links;
-		// `Name.csv` winning over `Name_all.csv`; a row's page not linked from its row; property lines left in its text;
+		// the view `Name.csv` taken over the whole `Name_all.csv`; the table not a database, or a row not finding its page; a link to the CSV not
+		// leading to the database; property lines that repeat the row left in its text;
 		// the deflated picture not among the files
 		const home = `Export-x/Home ${H1}`;
 		const zip = await zipWithDeflated(
@@ -120,20 +120,14 @@ describe('readImport', () => {
 			{ type: 'page', indent: 0, page: pageRef(sub) },
 			{ type: 'image', indent: 0, src: fileRef(`${home}/pic.png`), name: 'pic.png' }
 		]);
-		expect(pageOf(plan, tasks)?.blocks).toEqual([
-			{
-				type: 'table',
-				indent: 0,
-				table: {
-					hrow: true,
-					cols: [{}, {}],
-					rows: [
-						{ cells: [{ html: 'Name' }, { html: 'Status' }] },
-						{ cells: [{ html: mentionHtml(row, 'Row one') }, { html: 'Done' }] },
-						{ cells: [{ html: 'Row two' }, { html: 'Open' }] }
-					]
-				}
-			}
+		const table = pageOf(plan, tasks);
+		expect(table?.blocks).toEqual([]);
+		expect(table?.database?.titleName).toBe('Name');
+		expect(table?.database?.properties.map((p) => [p.name, p.type])).toEqual([['Status', 'text']]);
+		const status = table?.database?.properties[0]?.id ?? '';
+		expect(table?.database?.rows).toEqual([
+			{ page: row, title: 'Row one', values: new Map([[status, { text: 'Done' }]]) },
+			{ page: null, title: 'Row two', values: new Map([[status, { text: 'Open' }]]) }
 		]);
 		expect(pageOf(plan, row)?.blocks).toEqual([{ type: 'p', indent: 0, html: 'Row body.' }]);
 		expect([...plan.files.keys()]).toEqual([`${home}/pic.png`]);
@@ -278,7 +272,7 @@ describe('readImport', () => {
 			['Vault/report', null, 'report'],
 			['Vault/report.md', null, 'report']
 		]);
-		expect(pageOf(plan, 'Vault/report')?.blocks[0]?.type).toBe('table');
+		expect(pageOf(plan, 'Vault/report')?.database?.rows.map((r) => r.title)).toEqual(['1']);
 		expect(pageOf(plan, 'Vault/report.md')?.blocks).toEqual([{ type: 'p', indent: 0, html: 'In words' }]);
 		expect(plan.skipped).toEqual([]);
 	});
@@ -332,31 +326,128 @@ describe('readImport', () => {
 		}
 	});
 
-	it('keeps a CSV past the table limits: the rows that fit, a line saying so, the CSV as a file', async () => {
-		// catches: rows past 1 000, columns past 60 or rows past one update's size dropped unsaid (or sent, and refused);
-		// the CSV itself not carried as a file block; the line's figures counting the header, or not in the member's words
-		const long = ['a;b', ...Array.from({ length: 1100 }, (_, i) => `${i};x`)].join('\n');
-		const wide = Array.from({ length: 3 }, () => Array.from({ length: 61 }, (_, i) => `c${i}`).join('\t')).join('\n');
-		const heavy = ['text', ...Array.from({ length: 20 }, (_, i) => `${i}${'z'.repeat(100_000)}`)].join('\n');
-		const plan = await readImport(folder({ 'long.csv': long, 'wide.tsv': wide, 'heavy.csv': heavy }));
-		const blocksOf = (key: string) => pageOf(plan, key)?.blocks ?? [];
-		expect(blocksOf('long').map((b) => b.type)).toEqual(['table', 'p', 'file']);
-		expect(blocksOf('long')[0]?.table?.rows.length).toBe(1000);
-		expect(blocksOf('long')[1]?.html).toBe('<i>The first 999 of 1100 rows; the whole table is the file below.</i>');
-		expect(blocksOf('long')[2]).toEqual({ type: 'file', indent: 0, src: fileRef('long.csv'), name: 'long.csv' });
-		expect(blocksOf('wide')[0]?.table?.cols.length).toBe(60);
-		expect(blocksOf('wide')[1]?.html).toBe('<i>The first 2 of 2 rows and 60 of 61 columns; the whole table is the file below.</i>');
-		const held = blocksOf('heavy')[0]?.table?.rows.length ?? 0;
-		// the most rows that fit: one row more would pass one update
-		const rowsOf = (n: number) =>
-			Array.from({ length: n }, (_, i) => ({ cells: [{ html: i === 0 ? 'text' : `${i - 1}${'z'.repeat(100_000)}` }] }));
-		expect(held).toBeGreaterThan(1);
-		expect(held).toBeLessThan(21);
-		expect(blocksOf('heavy')[0]?.table?.rows).toEqual(rowsOf(held));
-		expect(pasteTooLarge([{ type: 'table', indent: 0, table: { hrow: true, cols: [{}], rows: rowsOf(held) } }])).toBe(false);
-		expect(pasteTooLarge([{ type: 'table', indent: 0, table: { hrow: true, cols: [{}], rows: rowsOf(held + 1) } }])).toBe(true);
-		expect(blocksOf('heavy')[1]?.html).toBe(`<i>The first ${held - 1} of 20 rows; the whole table is the file below.</i>`);
-		expect([...plan.files.keys()].sort()).toEqual(['heavy.csv', 'long.csv', 'wide.tsv']);
+	it('reads a table as a database: types guessed, the titles from the column named so, a header alone, an empty file', async () => {
+		// catches: a column's type not guessed (every value a text); the first column taken for the titles when another is
+		// named so; a header alone read as no database; an empty file read as a database with no properties
+		const plan = await readImport(
+			folder({
+				'Things.csv': 'Status,Name,Count,Done,When,Tags\nopen,Pen,1,yes,2026-12-25,"a, b"\nshut,Cup,2,no,2026-12-26,"b, c"\nopen,Ink,3,yes,2026-12-27,c\n',
+				'Head.csv': 'Name,Note\n',
+				'Empty.csv': ''
+			})
+		);
+		const things = pageOf(plan, 'Things')?.database;
+		expect(things?.titleName).toBe('Name');
+		expect(things?.properties.map((p) => [p.name, p.type])).toEqual([
+			['Status', 'select'],
+			['Count', 'number'],
+			['Done', 'checkbox'],
+			['When', 'date'],
+			['Tags', 'multi_select']
+		]);
+		const [status, count, done, when, tags] = things?.properties ?? [];
+		const option = (name: string) => [...(status?.options ?? []), ...(tags?.options ?? [])].find((o) => o.name === name)?.id;
+		expect(things?.rows.map((r) => [r.page, r.title])).toEqual([
+			[null, 'Pen'],
+			[null, 'Cup'],
+			[null, 'Ink']
+		]);
+		expect(things?.rows[0]?.values).toEqual(
+			new Map([
+				[status?.id, { options: [option('open')] }],
+				[count?.id, { number: 1 }],
+				[done?.id, { check: true }],
+				[when?.id, { date: '2026-12-25' }],
+				[tags?.id, { options: [option('a'), option('b')] }]
+			])
+		);
+		expect(pageOf(plan, 'Things')?.blocks).toEqual([]);
+		expect(pageOf(plan, 'Head')?.database).toMatchObject({ titleName: 'Name', rows: [] });
+		expect(pageOf(plan, 'Head')?.database?.properties.map((p) => p.name)).toEqual(['Note']);
+		expect(pageOf(plan, 'Empty')).toEqual({ key: 'Empty', parent: null, title: 'Empty', icon: null, tags: [], blocks: [] });
+		expect(plan.skipped).toEqual([]);
+	});
+
+	it("finds each row's page by the title's column, then puts the pages under the table that are no row's after them", async () => {
+		// catches: a name cut short in the file's name not matched; the page's own title not kept, or the cell's lost to the
+		// file's name; a page or a folder under the table that matches no row left out of the rows, or given a row's values;
+		// a property line dropped though its row says otherwise, or from a page that is no row's
+		const plan = await readImport(
+			folder({
+				'Tasks.csv': 'Status,Name\nDone,Write the yearly plan for the whole team\nOpen,Short\nOpen,No page\n',
+				'Tasks/Write the yearly plan.md': 'Plan body.\n',
+				'Tasks/Short.md': '# short!\n\nStatus: Doing\n\nShort body.\n',
+				'Tasks/Loose.md': '# Loose\n\nStatus: Open\n\nLoose body.\n',
+				'Tasks/Folder/inner.md': 'Inner'
+			})
+		);
+		const tasks = pageOf(plan, 'Tasks')?.database;
+		const status = tasks?.properties[0]?.id ?? '';
+		expect(tasks?.rows.map((r) => [r.page, r.title, r.values.has(status)])).toEqual([
+			['Tasks/Write the yearly plan', 'Write the yearly plan for the whole team', true],
+			['Tasks/Short', 'short!', true],
+			[null, 'No page', true],
+			['Tasks/Folder', 'Folder', false],
+			['Tasks/Loose', 'Loose', false]
+		]);
+		expect(shape(plan)).toEqual([
+			['Tasks', null, 'Tasks'],
+			['Tasks/Write the yearly plan', 'Tasks', 'Write the yearly plan for the whole team'],
+			['Tasks/Short', 'Tasks', 'short!'],
+			['Tasks/Folder', 'Tasks', 'Folder'],
+			['Tasks/Folder/inner', 'Tasks/Folder', 'inner'],
+			['Tasks/Loose', 'Tasks', 'Loose']
+		]);
+		expect(pageOf(plan, 'Tasks/Short')?.blocks).toEqual([
+			{ type: 'p', indent: 0, html: 'Status: Doing' },
+			{ type: 'p', indent: 0, html: 'Short body.' }
+		]);
+		expect(pageOf(plan, 'Tasks/Loose')?.blocks).toEqual([
+			{ type: 'p', indent: 0, html: 'Status: Open' },
+			{ type: 'p', indent: 0, html: 'Loose body.' }
+		]);
+	});
+
+	it('makes what fits within the limits of a database and names the rest, one line a reason and column', async () => {
+		// catches: rows past 10 000 sent (refused), or cut without the pages under the table counted, or their pages left
+		// in the plan; a column past 100 properties, cells naming options past 500, a text or a title past its limit, or a
+		// name past 200 characters dropped unsaid, or named once a cell; a long text or title not cut to what fits
+		const many = Array.from({ length: 600 }, (_, i) => `n${i},"x${i}, x${i}"`);
+		const wideHead = ['Name', ...Array.from({ length: 101 }, (_, i) => `c${i + 1}`)].join(',');
+		const wideRow = ['w', ...Array.from({ length: 101 }, () => '1')].join(',');
+		const long = 'L'.repeat(201);
+		const plan = await readImport(
+			folder({
+				'Big.csv': ['Name', ...Array.from({ length: 9999 }, (_, i) => `r${i}`)].join('\n'),
+				'Big/Extra one.md': 'One',
+				'Big/Extra two.md': 'Two',
+				'Big/Extra two/deep.md': 'Deep',
+				'Wide.csv': `${wideHead}\n${wideRow}\n${wideRow}\n`,
+				'Many.csv': ['Name,Tags', ...many].join('\n'),
+				'Long.csv': `Name,Note,${long}\n${'T'.repeat(501)},${'n'.repeat(20_001)},x\n`
+			})
+		);
+		const big = pageOf(plan, 'Big')?.database;
+		expect(big?.rows.length).toBe(10_000);
+		expect(big?.rows.at(-1)).toMatchObject({ page: 'Big/Extra one', title: 'Extra one' });
+		expect(shape(plan).filter(([key]) => key.startsWith('Big/'))).toEqual([['Big/Extra one', 'Big', 'Extra one']]);
+		expect(pageOf(plan, 'Wide')?.database?.properties.length).toBe(100);
+		const tagsOf = pageOf(plan, 'Many')?.database?.properties[0];
+		expect(tagsOf?.options.length).toBe(500);
+		const longDb = pageOf(plan, 'Long')?.database;
+		expect(longDb?.rows[0]?.title).toBe('T'.repeat(500));
+		expect(longDb?.rows[0]?.values.get(longDb.properties[0]?.id ?? '')).toEqual({ text: 'n'.repeat(20_000) });
+		expect(plan.skipped).toHaveLength(6);
+		expect(plan.skipped).toEqual(
+			expect.arrayContaining([
+				{ path: 'Big.csv', why: 'rows_over', count: 1 },
+				{ path: 'Wide.csv', why: 'column_over', column: 'c101', count: 2 },
+				{ path: 'Many.csv', why: 'cells_options', column: 'Tags', count: 100 },
+				{ path: 'Long.csv', why: 'column_name_cut', column: long, count: 0 },
+				{ path: 'Long.csv', why: 'cells_cut', column: 'Note', count: 1 },
+				{ path: 'Long.csv', why: 'cells_cut', column: 'Name', count: 1 }
+			])
+		);
 	});
 
 	it('cuts a title past 500 characters, keeping it whole as the first paragraph; names tags past 50', async () => {

@@ -131,10 +131,13 @@ function zipRefusal(error: unknown): string | null {
 	return null;
 }
 
-/** The run's wire: the API's calls, the tab's upload, a page's blocks read back at its newest stored edit. */
+/** The run's wire: the API's calls for pages and databases, the tab's upload, a page's blocks read back at its newest stored edit. */
 export const RUN_DEPS: RunDeps = {
 	createFilled: (input) => api.pagesservice.createFilled.call(input),
 	createBlocks: (input) => api.pagesservice.createBlocks.call(input),
+	createDatabase: (input) => api.databasesservice.create.call(input),
+	createRows: (input) => api.databasesservice.createRows.call(input),
+	setValues: (input) => api.databasesservice.setValues.call(input),
 	upload: uploadAsset,
 	uploadLimit,
 	blockCount: async (id) => (await readPage(id)).blocks.length,

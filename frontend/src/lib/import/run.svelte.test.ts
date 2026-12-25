@@ -6,14 +6,21 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { PageBlocksCreateInput, PageFilledCreateInput } from '#lib/api/generated';
+import type {
+	DatabaseCreateInput,
+	DatabaseRowsCreateInput,
+	PageBlocksCreateInput,
+	PageFilledCreateInput,
+	RowValuesSetInput
+} from '#lib/api/generated';
 import { RpcError } from '#lib/api/generated';
+import type { Property } from '#lib/database/types';
 import { pasteTooLarge, PASTE_MAX_BYTES } from '#lib/editor/paste-blocks';
 import type { NewBlock } from '#lib/editor/model/schema';
 import { fileRef, mentionHtml, pageRef } from './links';
 import type { ImportOutcome, RunDeps } from './run';
-import { RETRY_WAITS, runImport, splitParts, wireBlocks } from './run';
-import type { ImportFile, ImportPage, ImportPlan } from './types';
+import { BODY_MAX_BYTES, RETRY_WAITS, runImport, splitParts, wireBlocks } from './run';
+import type { ImportFile, ImportPage, ImportPlan, ImportRow } from './types';
 
 const page = (key: string, parent: string | null, blocks: NewBlock[] = [], title = key): ImportPage => ({
 	key,
@@ -37,9 +44,13 @@ const plan = (pages: ImportPage[], files: ImportFile[] = [], skipped: ImportPlan
 const offline = (): TypeError => new TypeError('Failed to fetch');
 const refused = (code: string): RpcError => new RpcError(400, [{ code, message: code } as never]);
 
+/** A call that makes something, as the fake server got it. */
+type Call = { filled: PageFilledCreateInput } | { database: DatabaseCreateInput } | { rows: DatabaseRowsCreateInput } | { values: RowValuesSetInput };
+
 /** A fake server: the pages it made by id, every request in order, and hooks to fail a request. */
 function server(over: Partial<RunDeps> = {}) {
 	const filled: PageFilledCreateInput[] = [];
+	const calls: Call[] = [];
 	const appended: PageBlocksCreateInput[] = [];
 	const uploads: string[] = [];
 	const waits: number[] = [];
@@ -50,12 +61,22 @@ function server(over: Partial<RunDeps> = {}) {
 	const deps: RunDeps = {
 		createFilled: async (input) => {
 			filled.push(input);
+			calls.push({ filled: input });
 			held.set(input.id, input.blocks.length);
 		},
 		createBlocks: async (input) => {
 			appended.push(input);
 			held.set(input.id, (held.get(input.id) ?? 0) + input.blocks.length);
 			return { count: input.blocks.length };
+		},
+		createDatabase: async (input) => {
+			calls.push({ database: input });
+		},
+		createRows: async (input) => {
+			calls.push({ rows: input });
+		},
+		setValues: async (input) => {
+			calls.push({ values: input });
 		},
 		upload: async (body) => {
 			uploading += 1;
@@ -73,7 +94,7 @@ function server(over: Partial<RunDeps> = {}) {
 		},
 		...over
 	};
-	return { deps, filled, appended, uploads, waits, held, mostAtOnce: () => mostAtOnce };
+	return { deps, filled, appended, uploads, waits, held, calls, mostAtOnce: () => mostAtOnce };
 }
 
 const options = (p: ImportPlan, signal = new AbortController().signal) => ({
@@ -344,6 +365,156 @@ describe('runImport', () => {
 		expect(out.problems).toEqual([{ path: 'A/x', why: 'not_made' }]);
 	});
 });
+
+const KIND: Property = { id: 'p1', name: 'Kind', type: 'select', options: [{ id: 'o1', name: 'A', color: 'red' }] };
+
+/** A table of the import: a database of one select, its rows. */
+const table = (key: string, rows: ImportRow[], parent: string | null = null): ImportPage => ({
+	...page(key, parent),
+	database: { titleName: 'Name', properties: [KIND], rows }
+});
+
+/** A row: its page's key, or none; its value of `Kind`. */
+const row = (title: string, pageKey: string | null = null): ImportRow => ({ page: pageKey, title, values: new Map([['p1', { options: ['o1'] }]]) });
+
+const rows = (n: number, from = 0): ImportRow[] => Array.from({ length: n }, (_, i) => row(`r${from + i}`));
+
+/** What the fake server was asked to make, by kind, in order. */
+const kinds = (calls: Call[]): string[] =>
+	calls.map((c) => ('filled' in c ? `page ${c.filled.title}` : 'database' in c ? 'database' : 'rows' in c ? `rows ${c.rows.rows.length}` : `values ${c.values.id}`));
+
+describe('runImport: a table as a database', () => {
+	it('makes the database, then its rows in order: calls of rows between the rows that are pages, each after the last row made', async () => {
+		// catches: rows made before their database, or a row's page before the rows ahead of it; a call of rows not placed
+		// after the last row made (the server puts it first); more than 200 rows a call; a row's values not set, or set
+		// before its page is made; the database made with views or tags the server refuses; rows not counted as pages
+		const s = server();
+		const pages = [table('T', [...rows(250), row('P', 'T/P'), ...rows(3, 250)]), page('T/P', 'T'), page('T/P/sub', 'T/P')];
+		const out = await runImport(options(plan(pages)), s.deps);
+		expect(kinds(s.calls)).toEqual(['database', 'rows 200', 'rows 50', 'page T/P', 'values id-2', 'rows 3', 'page T/P/sub']);
+		const [database, first, second, made, values, third, sub] = s.calls;
+		expect(database).toEqual({
+			database: { id: 'id-1', parent_id: 'dest', after_id: 'last-child', title: 'T', icon: null, properties: [{ id: 'p1', name: 'Kind', type: 'select', options: [{ id: 'o1', name: 'A', color: 'red' }] }], views: [] }
+		});
+		expect(first).toMatchObject({ rows: { database_id: 'id-1', after_id: null } });
+		expect(second).toMatchObject({ rows: { database_id: 'id-1', after_id: 'id-203' } });
+		expect(made).toMatchObject({ filled: { id: 'id-2', parent_id: 'id-1', after_id: 'id-253' } });
+		expect(values).toEqual({ values: { id: 'id-2', values: [{ property_id: 'p1', options: ['o1'] }] } });
+		expect(third).toMatchObject({ rows: { after_id: 'id-2', rows: [{ id: 'id-254', title: 'r250', values: [{ property_id: 'p1', options: ['o1'] }] }, {}, {}] } });
+		expect(sub).toMatchObject({ filled: { id: 'id-3', parent_id: 'id-2', after_id: null } });
+		expect(out).toEqual<ImportOutcome>({ end: 'done', top: 'id-1', made: 256, total: 256, problems: [] });
+	});
+
+	it('sends the database, a call of rows and the values again with the same ids after a lost answer', async () => {
+		// catches: a fresh id drawn for a second sending (a second database, or rows made twice); a lost answer taken as a
+		// refusal, or as the end of the run
+		const s = server();
+		const lose = <T>(send: (input: T) => Promise<unknown>) => {
+			let calls = 0;
+			return async (input: T) => {
+				calls += 1;
+				await send(input);
+				if (calls === 1) throw offline(); // made, the answer lost
+			};
+		};
+		s.deps.createDatabase = lose(s.deps.createDatabase);
+		s.deps.createRows = lose(s.deps.createRows);
+		s.deps.setValues = lose(s.deps.setValues);
+		const out = await runImport(options(plan([table('T', [row('a'), row('P', 'T/P')]), page('T/P', 'T')])), s.deps);
+		expect(kinds(s.calls)).toEqual(['database', 'database', 'rows 1', 'rows 1', 'page T/P', 'values id-2', 'values id-2']);
+		expect(s.calls[0]).toEqual(s.calls[1]);
+		expect(s.calls[2]).toEqual(s.calls[3]);
+		expect(s.waits).toEqual([RETRY_WAITS[0], RETRY_WAITS[0], RETRY_WAITS[0]]);
+		expect(out).toMatchObject({ end: 'done', made: 3, problems: [] });
+	});
+
+	it('names a refused call of rows with how many it cost and goes on; `database_full` ends the table, every row counted', async () => {
+		// catches: a refused call ending the run, or its rows unsaid; the next call placed after rows never made; rows sent
+		// into a full database; rows after it, or its row pages and theirs, left unsaid or counted once a row
+		const s = server();
+		let sent = 0;
+		s.deps.createRows = async (input) => {
+			s.calls.push({ rows: input });
+			sent += 1;
+			if (sent === 1) throw refused('value_invalid');
+			if (sent === 3) throw refused('database_full');
+		};
+		const pages = [table('T', [...rows(450), row('P', 'T/P'), ...rows(10, 450)]), page('T/P', 'T'), page('T/P/S', 'T/P')];
+		const out = await runImport(options(plan(pages)), s.deps);
+		expect(kinds(s.calls)).toEqual(['database', 'rows 200', 'rows 200', 'rows 50']);
+		expect(s.calls[2]).toMatchObject({ rows: { after_id: null } });
+		expect(s.calls[3]).toMatchObject({ rows: { after_id: 'id-403' } });
+		expect(out.problems).toEqual([
+			{ path: 'T', why: 'rows_refused', code: 'value_invalid', count: 200 },
+			{ path: 'T', why: 'rows_refused', code: 'database_full', count: 60 },
+			{ path: 'T/P', why: 'refused', code: 'database_full' },
+			{ path: 'T/P/S', why: 'no_parent' }
+		]);
+		expect(out).toMatchObject({ end: 'done', made: 201, total: 463 });
+	});
+
+	it("names a row whose values are refused and makes the rest; a refused database's rows go with it", async () => {
+		// catches: a refused `setValues` ending the run, or the row's page then left out; rows sent into a database that was
+		// not made, or left unsaid
+		const s = server();
+		s.deps.setValues = async () => {
+			throw refused('value_invalid');
+		};
+		const make = s.deps.createDatabase;
+		s.deps.createDatabase = async (input) => {
+			if (input.title === 'U') throw refused('database_invalid');
+			await make(input);
+		};
+		const pages = [table('T', [row('P', 'T/P'), row('a')]), page('T/P', 'T'), table('U', [...rows(2), row('Q', 'U/Q'), row('b')]), page('U/Q', 'U')];
+		const out = await runImport(options(plan(pages)), s.deps);
+		expect(kinds(s.calls)).toEqual(['page Import x, today', 'database', 'page T/P', 'rows 1']);
+		expect(out.problems).toEqual([
+			{ path: 'T/P', why: 'values_refused', code: 'value_invalid' },
+			{ path: 'U', why: 'refused', code: 'database_invalid' },
+			{ path: 'U', why: 'rows_no_parent', count: 2 },
+			{ path: 'U/Q', why: 'no_parent' },
+			{ path: 'U', why: 'rows_no_parent', count: 1 }
+		]);
+		expect(out).toMatchObject({ end: 'done', made: 3, total: 8 });
+	});
+
+	it('ends a cancelled run after the call under way, naming the rows not made in one line', async () => {
+		// catches: a cancel that waits for the whole table, or sends the next call; the rows left unsaid, or one line a row
+		const s = server();
+		const stop = new AbortController();
+		s.deps.createRows = async (input) => {
+			s.calls.push({ rows: input });
+			stop.abort();
+		};
+		const out = await runImport(options(plan([table('T', rows(500)), page('B', null)]), stop.signal), s.deps);
+		expect(kinds(s.calls)).toEqual(['page Import x, today', 'database', 'rows 200']);
+		expect(out).toMatchObject({ end: 'cancelled', made: 201, total: 502 });
+		expect(out.problems).toEqual([
+			{ path: 'T', why: 'rows_not_made', count: 300 },
+			{ path: 'B', why: 'not_made' }
+		]);
+	});
+
+	it('makes 10 000 rows in 50 calls, and cuts the calls by the server’s body limit', async () => {
+		// catches: a call per row; more than 200 rows a call; a call past the body limit (refused whole)
+		const s = server();
+		await runImport(options(plan([table('T', rows(10_000))])), s.deps);
+		const calls = s.calls.flatMap((c) => ('rows' in c ? [c.rows] : []));
+		expect(calls.length).toBe(50);
+		expect(calls.every((c) => c.rows.length === 200)).toBe(true);
+		const heavy = s.calls.length;
+		const text = 'w'.repeat(15_000);
+		const big = Array.from({ length: 300 }, (_, i): ImportRow => ({ page: null, title: `h${i}`, values: new Map([['t', { text }]]) }));
+		await runImport(options(plan([table('H', big)])), s.deps);
+		const cut = s.calls.slice(heavy).flatMap((c) => ('rows' in c ? [c.rows] : []));
+		const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+		expect(cut.map((c) => c.rows.length).reduce((a, b) => a + b, 0)).toBe(300);
+		expect(cut.length).toBe(3);
+		for (const c of cut) expect(bytes(c)).toBeLessThanOrEqual(BODY_MAX_BYTES);
+		expect(cut.flatMap((c) => c.rows.map((r) => r.title))).toEqual(big.map((r) => r.title));
+	});
+});
+
 
 describe('splitParts', () => {
 	it('keeps blocks that fit in one part and cuts only where one update would pass', () => {

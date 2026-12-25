@@ -12,6 +12,14 @@ import { findFile, looseKey } from './tree';
 import { EMBED_MARK, embedMark, embedWords, mdEsc, rewriteWiki, vaultTags } from './wiki';
 import type { Embed } from './wiki';
 
+/** A `Property: value` line under the title of a page standing under a table: the column it names, its value's text,
+ * and the blocks it reads as, left out of the page's own. */
+export interface PropLine {
+	name: string;
+	value: string;
+	blocks: NewBlock[];
+}
+
 /** What reading one file gives a page. */
 export interface PageRead {
 	/** Null: the file named none, the name of the file stands. */
@@ -19,6 +27,9 @@ export interface PageRead {
 	icon: string | null;
 	tags: string[];
 	blocks: NewBlock[];
+	/** The lines that repeat the table's row (see `readMarkdown`), out of `blocks`: the caller puts back those it does
+	 * not find in the row. */
+	props: PropLine[];
 }
 
 /** The front matter at the very start: `---` lines around YAML holding at least one `key:` line. */
@@ -172,9 +183,9 @@ function headingText(line: string): string {
  * A Markdown or text file as a page. The title is the first line's `# ` heading, taken off the text (in a vault only
  * when it is the note's name: Obsidian's title is the file's name), else front matter's `title`, else none. The tags
  * are front matter's `tags`, and in a vault (`tree.vault`) the `#tags` of the text too. Under a title of a page that
- * stands under a table (`heads`: the table's header names), Notion's `Property: value` lines go when every one of them
- * names a column. The blocks are `markdownToBlocks`', the files a table's cells name after them, and last what else the
- * front matter says (`yamlRest`), as a code block: the page has no field for it.
+ * stands under a table (`heads`: the table's header names), Notion's `Property: value` lines go to `props` when every
+ * one of them names a column. The blocks are `markdownToBlocks`', the files a table's cells name after them, and last
+ * what else the front matter says (`yamlRest`), as a code block: the page has no field for it.
  */
 export function readMarkdown(text: string, tree: Tree, node: TreeNode, heads: ReadonlySet<string> | null): PageRead {
 	const fm = frontMatter(text);
@@ -183,6 +194,7 @@ export function readMarkdown(text: string, tree: Tree, node: TreeNode, heads: Re
 	let i = 0;
 	while (i < lines.length && (lines[i] ?? '').trim() === '') i++;
 	let title: string | null = null;
+	const props: PropLine[] = [];
 	const fromYaml = yamlTitle(fm.yaml);
 	const head = /^#\s+(.+?)(?:\s+#+)?\s*$/.exec(lines[i] ?? '');
 	const named = head === null ? '' : headingText(lines[i] ?? '');
@@ -199,7 +211,13 @@ export function readMarkdown(text: string, tree: Tree, node: TreeNode, heads: Re
 				k++;
 			}
 			const all = k < lines.length ? (lines[k] ?? '').trim() === '' : true;
-			if (k > j && all) lines.splice(0, k);
+			if (k > j && all) {
+				for (const line of lines.slice(j, k)) {
+					const at = line.indexOf(':');
+					props.push({ name: line.slice(0, at).trim(), value: line.slice(at + 1).trim(), blocks: markdownToBlocks(rewrite(line, walk)) });
+				}
+				lines.splice(0, k);
+			}
 		}
 	} else if (fromYaml !== '') {
 		title = fromYaml;
@@ -209,5 +227,5 @@ export function readMarkdown(text: string, tree: Tree, node: TreeNode, heads: Re
 	for (const { path, words } of walk.trailing) blocks.push({ type: 'image', indent: 0, src: pictureUrl(path, words) });
 	const kept = yamlRest(fm.yaml, titled);
 	if (kept !== '') blocks.push({ type: 'code', indent: 0, text: kept, lang: 'yaml' });
-	return { title, icon: null, tags: walk.tags, blocks };
+	return { title, icon: null, tags: walk.tags, blocks, props };
 }
