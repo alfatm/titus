@@ -49,8 +49,8 @@ function offsetIn(el: HTMLElement, node: Node, offset: number): number {
 /** A paste into the rich editable of `ctx` whose plain text is a block address of this workspace
  * (`pastedBlockRef(text, location.origin)`) and whose page the tree holds (`ctx.nav.ops?.pages()`): prevents the
  * event, and one `textStep` anchored at the selection's start deletes the selection and puts the chip and one space
- * there, splitting a link they land in (`unnestLink`); the caret after the space (`nav.focus(editKey(ctx), start + label.length + 1)`). The label: the open page's
- * own block (`ref.pageId === ctx.nav.pageId` and `ctx.model.block(ref.blockId)` stands) → `blockLabel`; else
+ * there, splitting a link they land in (`unnestLink`); the caret after the space (`nav.focus(editKey(ctx),
+ * start + label.length + 1)`). The label: the open page's own block (`ref.pageId === ctx.nav.pageId` and `ctx.model.block(ref.blockId)` stands) → `blockLabel`; else
  * another page's block whose cached answer (`ctx.nav.ops?.block`) is `live` → `labelOf` its text; else
  * `m.block_mention_fallback()` — asking queues the answer, so the chip turns live soon after. True when it took the
  * paste; false leaves the event untouched. */
