@@ -396,7 +396,7 @@
 	});
 
 	/** The page as drawn: the rows in page order, the parts they stand in (full-width rows and rows of columns), and
-	 * where each row stands (`''` at full width, else `<row>/<column>`). */
+	 * where each row stands (`''` at full width, else its row of columns' `id` and the column's key). */
 	interface Layout {
 		rows: DrawnRow[];
 		parts: Array<{ row: DrawnRow } | DrawnCols>;
@@ -438,19 +438,23 @@
 			counters = [];
 			hideBelow = -1;
 		};
+		const met = new Map<string, number>();
 		for (const part of columnsOf(page.blocks())) {
 			if (!isRow(part)) {
 				take(part.block, null, '');
 				continue;
 			}
+			const nth = (met.get(part.row) ?? 0) + 1;
+			met.set(part.row, nth);
+			const id = nth === 1 ? part.row : `${part.row}:${nth}`;
 			const cols = part.cols.map((col) => {
 				restart();
 				const into: DrawnRow[] = [];
-				for (const view of col.blocks) take(view, into, `${part.row}/${col.key}`);
+				for (const view of col.blocks) take(view, into, `${id}/${col.key}`);
 				return { key: col.key, share: col.share, rows: into };
 			});
 			restart();
-			parts.push({ name: part.row, cols });
+			parts.push({ id, name: part.row, cols });
 		}
 		return { rows, parts, where };
 	}
@@ -472,9 +476,9 @@
 		return undefined;
 	}
 
-	/** The columns of row `name` as drawn, left to right; empty when it is not drawn. */
-	function colBoxes(name: string): ColBox[] {
-		const el = blocksEl?.querySelector<HTMLElement>(`:scope > .cols[data-row="${CSS.escape(name)}"]`) ?? null;
+	/** The columns of the drawn row `id`, left to right; empty when it is not drawn. */
+	function colBoxes(id: string): ColBox[] {
+		const el = blocksEl?.querySelector<HTMLElement>(`:scope > .cols[data-row="${CSS.escape(id)}"]`) ?? null;
 		const out: ColBox[] = [];
 		for (const col of el?.querySelectorAll<HTMLElement>(':scope > .col') ?? []) {
 			const r = col.getBoundingClientRect();
@@ -493,14 +497,14 @@
 		const parts = layout.parts;
 		const here = parts[at.part];
 		if (!('row' in here)) {
-			if (stacked(colBoxes(here.name))) return undefined;
+			if (stacked(colBoxes(here.id))) return undefined;
 			const next = here.cols[at.col].rows[at.at + dir];
 			if (next !== undefined) return next.view.id;
 		}
 		const part = parts[at.part + dir];
 		if (part === undefined) return null;
 		if ('row' in part) return part.row.view.id;
-		const boxes = colBoxes(part.name);
+		const boxes = colBoxes(part.id);
 		if (stacked(boxes)) return undefined;
 		const hit = x === null ? undefined : colAt(boxes, x, 0);
 		const col = part.cols[hit === undefined ? 0 : boxes.indexOf(hit)] ?? part.cols[0];
@@ -1583,7 +1587,7 @@
 		{#snippet drawRow(row: DrawnRow)}
 			<Block {model} {undo} id={row.view.id} view={row.view} num={row.num} readonly={still} open={locked ? openOf(row.view) : undefined} onToggle={locked ? () => readerOpen.set(row.view.id, !openOf(row.view)) : undefined} mark={marks?.get(row.view.id)} before={before?.get(row.view.id)} tableDiff={tables?.get(row.view.id)} refs={readonly ? undefined : blockRefs?.get(row.view.id)} commentCount={openCount(comments?.threads.get(row.view.id))} />
 		{/snippet}
-		{#each layout.parts as part ('row' in part ? part.row.view.id : 'row:' + part.name)}
+		{#each layout.parts as part ('row' in part ? part.row.view.id : 'row:' + part.id)}
 			{#if 'row' in part}
 				{@render drawRow(part.row)}
 			{:else}

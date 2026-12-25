@@ -82,6 +82,26 @@ describe('a row of columns as drawn', () => {
 		expect(gap(ed.container).getBoundingClientRect().width).toBe(0);
 	});
 
+	it('draws a row’s name met again after a full-width block as a second row, each answering for itself', async () => {
+		// Mutation caught: the rows of columns told apart by their name alone (two of one name: the page draws nothing).
+		const ed = setup((model) => {
+			const ids = model.insert({}, [
+				{ type: 'p', html: 'a1', indent: 0, col: 'r/ka' },
+				{ type: 'p', html: 'b1', indent: 0, col: 'r/kb' },
+				{ type: 'p', html: 'b2', indent: 0, col: 'r/kb' },
+				{ type: 'p', html: 'c1', indent: 0, col: 'r/kc' }
+			]);
+			model.insert({ after: ids[1], col: null }, [{ type: 'p', html: 'between', indent: 0 }]);
+		});
+		await tick();
+		const texts = [...ed.container.querySelectorAll<HTMLElement>('.blocks > *')]
+			.filter((el) => el.matches('.cols, .blk'))
+			.map((el) => [...(el.matches('.cols') ? el.querySelectorAll<HTMLElement>('.blk') : [el])].map((b) => b.textContent?.trim()));
+		expect(texts).toEqual([['a1', 'b1'], ['between'], ['b2', 'c1']]);
+		const names = [...ed.container.querySelectorAll<HTMLElement>('.blocks > .cols')].map((el) => el.dataset.row);
+		expect(new Set(names).size).toBe(2);
+	});
+
 	it('numbers a list anew in each column and after the row', async () => {
 		// Mutation caught: one counter running across the columns and on after the row.
 		const ed = setup((model) => {

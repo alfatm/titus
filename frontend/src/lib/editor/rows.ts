@@ -13,8 +13,10 @@ export interface DrawnRow {
 	num: number;
 }
 
-/** A drawn row of columns: its name, and each column's key, share and drawn rows. */
+/** A drawn row of columns: its name, and each column's key, share and drawn rows. `id` tells it from every other row of
+ * the page: its name, and for a name met again after a break (another row, D-049) which one in page order it is. */
 export interface DrawnCols {
+	id: string;
 	name: string;
 	cols: { key: string; share: number; rows: DrawnRow[] }[];
 }

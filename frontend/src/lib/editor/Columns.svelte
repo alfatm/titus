@@ -166,7 +166,7 @@
 	}
 </script>
 
-<div class="cols" data-row={part.name}>
+<div class="cols" data-row={part.id}>
 	{#each part.cols as col, i (col.key)}
 		{#if i > 0}
 			{#if still}
