@@ -15,6 +15,7 @@ import { provideMember } from '#lib/session/session.svelte';
 import * as m from '#lib/paraglide/messages.js';
 import type { Inbox, InboxEntry } from '#lib/api/generated';
 import { threadJump } from '#lib/collab/thread-jump.svelte';
+import { blockJump } from '#lib/editor/block-jump.svelte';
 import '../../app.css';
 import { inboxOptions, inboxPanel } from './inbox.svelte';
 import { PEEK_OUT_MS, sidebar } from './sidebar.svelte';
@@ -108,6 +109,7 @@ describe('the Inbox', () => {
 		sidebar.setOpen(true);
 		inboxPanel.open = false;
 		threadJump.pending = null;
+		blockJump.pending = null;
 		vi.mocked(goto).mockClear();
 		inboxAnswer = { unread: 0, entries: [] };
 		readAnswer = null;
@@ -132,6 +134,7 @@ describe('the Inbox', () => {
 		container?.remove();
 		container = null;
 		threadJump.pending = null;
+		blockJump.pending = null;
 	});
 
 	it('the button counts the unread and lists them first', async () => {
@@ -214,9 +217,35 @@ describe('the Inbox', () => {
 		expect(asked().some((path) => path.includes('/read/set'))).toBe(false);
 	});
 
+	it('a name in a page leads to its block', async () => {
+		// Mutations caught: the entry read at the press; the jump asked without `told`, so the page never reads it; the
+		// hash left out of `goto`; a comment's words on an entry with no thread.
+		inboxAnswer = {
+			unread: 1,
+			entries: [
+				entry('pg', { comment_id: null, thread_id: null, block_id: 'b7', excerpt: 'ask @Ada today', mentions: [] })
+			]
+		};
+		mountShell();
+		await openList();
+		await expect.poll(() => rows().length).toBe(1);
+		const row = rows()[0];
+		expect(row.getAttribute('href')).toBe('/p/p1#b7');
+		expect(row.querySelector('.ib-words')?.textContent).toBe(m.inbox_mentioned_page({ name: 'Grace' }));
+		expect(row.querySelector('.ib-excerpt')?.textContent).toBe('ask @Ada today');
+
+		row.click();
+		await expect.poll(() => list()).toBeNull();
+		expect(blockJump.pending).toMatchObject({ pageId: 'p1', blockId: 'b7', told: true });
+		expect(threadJump.pending).toBeNull();
+		expect(goto).toHaveBeenCalledWith('/p/p1#b7');
+		expect(asked().some((path) => path.includes('/read/set'))).toBe(false);
+	});
+
 	it('mark all reads up to the newest shown', async () => {
 		// Mutation caught: the first row taken as the newest (a read row was told after the unread ones); the number
-		// kept after the answer; a failure said nothing, or dropped the number.
+		// kept after the answer; a failure said nothing, or dropped the number; the focus the button held dropped to the
+		// page as the button goes.
 		inboxAnswer = {
 			unread: 2,
 			entries: [
@@ -231,10 +260,12 @@ describe('the Inbox', () => {
 		await expect.poll(() => count()).toBe('2');
 		await openList();
 		await expect.poll(() => markAll()?.textContent).toBe(m.inbox_mark_all());
+		markAll()?.focus();
 		markAll()?.click();
 		await expect.poll(() => count()).toBeNull();
 		expect(sent('/api/pages/inbox/read/set')).toEqual([{ through: 'r1' }]);
 		expect(markAll()).toBeNull();
+		await expect.poll(() => document.activeElement === rows()[0]).toBe(true);
 
 		readAnswer = null;
 		answer({ ...allRead, unread: 2, entries: [entry('u3'), ...allRead.entries] });

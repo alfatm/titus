@@ -46,7 +46,7 @@
 	import PageEditor from '#lib/editor/PageEditor.svelte';
 	import { FLASH_KEYFRAMES, FLASH_MS, revealBlock } from '#lib/editor/reveal';
 	import PageHistory from '#lib/history/PageHistory.svelte';
-	import { inboxOptions, readThread } from '#lib/shell/inbox.svelte';
+	import { inboxOptions, readBlock, readThread } from '#lib/shell/inbox.svelte';
 	import { offerPageMenu } from '#lib/shell/page-menu.svelte';
 	import { useMember } from '#lib/session/session.svelte';
 	import { askAgain, holdUnsaved, onSignedInAgain } from '#lib/session/unsaved';
@@ -382,17 +382,22 @@
 	/** Set once the view is destroyed: a late answer to the jump's forward read then does nothing. */
 	let destroyed = false;
 
-	// A jump asked for this page (search; block links arrive as the hash above): once the document
-	// shows, reveal the block; one the document lacks may have been moved, and is followed where it went.
+	// A jump asked for this page (search, the Inbox; block links arrive as the hash above): once the document
+	// shows, reveal the block; one the document lacks may have been moved, and is followed where it went. The
+	// Inbox's jump reads the member's entry about the block once it shows, never before (D-036).
 	$effect(() => {
 		const pending = blockJump.pending;
 		if (!live.ready || pending === null || pending.pageId !== id) return;
 		untrack(() => {
-			const blockId = takeBlockJump(id);
-			if (blockId === null) return;
+			const jump = takeBlockJump(id);
+			if (jump === null) return;
+			const { pageId, blockId, told } = jump;
 			void tick().then(() => {
 				const shown = revealBlock(document, live.model, live.undo, blockId);
-				if (shown) return;
+				if (shown) {
+					if (told) void readBlock(client, pageId, blockId);
+					return;
+				}
 				const asked = id;
 				void movedTo(asked, blockId).then((went) => {
 					// A late answer never pulls the member back: the view left, or showing another page, does nothing.
@@ -401,7 +406,8 @@
 						toast(m.search_block_missing());
 						return;
 					}
-					requestBlockJump(went.pageId, went.blockId);
+					// The entry went with the block: it is read where the block shows.
+					requestBlockJump(went.pageId, went.blockId, told);
 					void goto(`/p/${went.pageId}#${went.blockId}`, { replaceState: true });
 				});
 			});

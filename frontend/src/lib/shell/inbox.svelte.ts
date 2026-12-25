@@ -20,12 +20,26 @@ class InboxPanelState {
 export const inboxPanel: { open: boolean } = new InboxPanelState();
 
 /** Read every entry of `threadId`; the answer goes into `client`'s cache. Failed: a warning, and they stay unread. */
-export async function readThread(client: QueryClient, threadId: string): Promise<void> {
+export function readThread(client: QueryClient, threadId: string): Promise<void> {
+	return markRead(client, 'the thread', () => api.inboxservice.setThreadRead.call({ thread_id: threadId }));
+}
+
+/** Read the entry about the text of `blockId` of `pageId`; the answer goes into `client`'s cache. Failed: a warning, and
+ * it stays unread. */
+export function readBlock(client: QueryClient, pageId: string, blockId: string): Promise<void> {
+	return markRead(client, 'the block', () =>
+		api.inboxservice.setBlockRead.call({ page_id: pageId, block_id: blockId })
+	);
+}
+
+/** Send `write`, a read that answers the Inbox after it, and put the answer into `client`'s cache; failed, warn of
+ * `what`. */
+async function markRead(client: QueryClient, what: string, write: () => Promise<Inbox>): Promise<void> {
 	try {
-		const inbox = await api.inboxservice.setThreadRead.call({ thread_id: threadId });
+		const inbox = await write();
 		client.setQueryData(inboxOptions().queryKey, inbox);
 	} catch (error) {
-		console.warn('the thread could not be marked read', error);
+		console.warn(`${what} could not be marked read`, error);
 	}
 }
 

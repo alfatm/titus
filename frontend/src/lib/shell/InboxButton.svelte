@@ -5,17 +5,19 @@
 	opens, and the page's view opens the thread where it stands now and reads the entry once it shows — not here, so a
 	page that fails to open loses nothing. A press with a modifier, or the middle button, is the browser's: the page opens
 	at the block in a new tab, and the entry stays unread. An entry with no thread (the text of its block names the
-	member) opens its page at its block, as a link to the block does.
+	member) opens its page at its block, as a link to the block does, and the page reads it once the block shows.
 
 	The list is asked again at each opening, showing what it has meanwhile; a failed refresh keeps the rows. The arrows,
 	Home and End walk the rows, Tab from a row reaches *Mark all as read*, and Escape gives the focus back to the button.
-	A row pressed hands the focus to the thread instead.
+	A row pressed hands the focus to the thread instead; *Mark all as read* done goes with the unread, and hands the
+	focus it held to the first row.
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { FileText, Inbox } from '@lucide/svelte';
 	import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/svelte/popover';
+	import { tick } from 'svelte';
 
 	import type { InboxEntry } from '#lib/api/generated';
 	import { requestThreadJump } from '#lib/collab/thread-jump.svelte';
@@ -93,7 +95,7 @@
 		const thread = entry.thread_id ?? null;
 		const block = entry.block_id ?? null;
 		if (thread === null && block !== null) {
-			requestBlockJump(entry.page_id, block);
+			requestBlockJump(entry.page_id, block, true);
 			void goto(`/p/${entry.page_id}#${block}`);
 			return;
 		}
@@ -102,8 +104,25 @@
 	}
 
 	async function readEverything(): Promise<void> {
+		const held = markAll !== null && document.activeElement === markAll;
 		const done = await readAll(client, entries);
-		if (!done) toast(m.inbox_read_failed());
+		if (!done) {
+			toast(m.inbox_read_failed());
+			return;
+		}
+		if (!held) return;
+		await tick();
+		// The button stands while an entry is still unread; gone, the focus it held drops to the page under the list.
+		if (markAll !== null) return;
+		const active = document.activeElement;
+		if (active === null || active === document.body) firstFocus()?.focus();
+	}
+
+	/** What a row says happened: a name in a page's text, a name in a comment, or a reply. */
+	function wordsOf(entry: InboxEntry): string {
+		const name = entry.author.name;
+		if ((entry.thread_id ?? null) === null) return m.inbox_mentioned_page({ name });
+		return entry.mention ? m.inbox_mentioned({ name }) : m.inbox_replied({ name });
 	}
 
 	/** The arrows, Home and End walk the rows; Tab from a row reaches *Mark all as read*. */
@@ -129,7 +148,6 @@
 </script>
 
 {#snippet row(entry: InboxEntry)}
-	{@const name = entry.author.name}
 	<a class="ib-row" class:unread={!entry.read} href={hrefOf(entry)} tabindex="-1" onclick={(event) => follow(event, entry)}>
 		<span class="ib-dot" aria-hidden="true"></span>
 		<span class="ib-head">
@@ -137,7 +155,7 @@
 			<span class="ib-page">{entry.page_title === '' ? m.editor_ph_title() : entry.page_title}</span>
 			<time class="ib-when" datetime={entry.told_at}>{versionStamp(entry.told_at, now, getLocale())}</time>
 		</span>
-		<span class="ib-words">{entry.mention ? m.inbox_mentioned({ name }) : m.inbox_replied({ name })}</span>
+		<span class="ib-words">{wordsOf(entry)}</span>
 		{#if entry.quote}<span class="ib-quote">“{entry.quote}”</span>{/if}
 		<span class="ib-excerpt">{#each bodyParts(entry.excerpt, entry.mentions) as part, i (i)}{#if part.person !== undefined}<span class="ib-person">{part.text}</span>{:else}{part.text}{/if}{/each}</span>
 	</a>

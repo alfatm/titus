@@ -12,7 +12,9 @@ import { mount, unmount } from 'svelte';
 import type { Component } from 'svelte';
 import * as Y from 'yjs';
 
-import type { CommentThread } from '#lib/api/generated';
+import { goto } from '$app/navigation';
+import type { BlockResolved, CommentThread } from '#lib/api/generated';
+import { blockJump, requestBlockJump } from '#lib/editor/block-jump.svelte';
 import { clientFrame, FakeSocket, INBOX, syncedFrame } from '#lib/test-support/fake-room';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import * as m from '#lib/paraglide/messages.js';
@@ -64,6 +66,8 @@ const stops: (() => void)[] = [];
 
 /** What the stand-in server answers for the page's threads; a rejection while `threadsFail`. */
 let threadsAnswer: CommentThread[] = [];
+/** What the stand-in server answers when asked where blocks stand now. */
+let blocksAnswer: BlockResolved[] = [];
 
 function envelope(body: unknown): Response {
 	return { ok: true, status: 200, json: async () => body } as Response;
@@ -74,15 +78,20 @@ function stubServer(): void {
 	fetchStub.mockImplementation(async (url: unknown) => {
 		const path = String(url);
 		if (path.endsWith('/api/pages/page/comments')) return envelope({ data: threadsAnswer });
-		if (path.endsWith('/api/pages/inbox') || path.endsWith('/api/pages/thread/read/set')) {
+		if (
+			path.endsWith('/api/pages/inbox') ||
+			path.endsWith('/api/pages/thread/read/set') ||
+			path.endsWith('/api/pages/block/read/set')
+		) {
 			return envelope({ data: { unread: 0, entries: [] } });
 		}
+		if (path.endsWith('/api/pages/blocks')) return envelope({ data: blocksAnswer });
 		if (path.endsWith('/api/pages/page/backlinks')) return envelope({ data: { links: [] } });
 		return envelope({ data: [] });
 	});
 }
 
-function mountView(roomBlocks: RoomBlock[]): View {
+function mountView(roomBlocks: RoomBlock[], hash = ''): View {
 	const more = document.createElement('button');
 	more.setAttribute('data-page-more', '');
 	more.textContent = '⋯';
@@ -116,7 +125,7 @@ function mountView(roomBlocks: RoomBlock[]): View {
 			client,
 			viewProps: {
 				id: 'abc-123',
-				hash: '',
+				hash,
 				deps: {
 					open: () => {
 						const socket = new FakeSocket();
@@ -158,10 +167,13 @@ function wire(id: string, block: string | null, body: string, extra: Partial<Com
 /** The paths asked, in order. */
 const asked = (): string[] => fetchStub.mock.calls.map((call) => String(call[0]));
 const count = (suffix: string): number => asked().filter((path) => path.endsWith(suffix)).length;
-const readInputs = (): unknown[] =>
+const inputsOf = (suffix: string): unknown[] =>
 	fetchStub.mock.calls
-		.filter((call) => String(call[0]).endsWith('/api/pages/thread/read/set'))
+		.filter((call) => String(call[0]).endsWith(suffix))
 		.map((call) => JSON.parse(String((call[1] as RequestInit).body)) as unknown);
+const readInputs = (): unknown[] => inputsOf('/api/pages/thread/read/set');
+/** The reads of a page's text's entries, in order. */
+const blockReads = (): unknown[] => inputsOf('/api/pages/block/read/set');
 
 const popover = (): HTMLElement | null => document.querySelector<HTMLElement>('.comments-pop[data-slot="popover-content"]');
 const panel = (): HTMLElement | null => document.querySelector<HTMLElement>('.comments-panel');
@@ -186,7 +198,10 @@ afterEach(() => {
 	while (extras.length > 0) extras.pop()?.remove();
 	while (stops.length > 0) stops.pop()?.();
 	threadJump.pending = null;
+	blockJump.pending = null;
+	blocksAnswer = [];
 	vi.mocked(toast).mockClear();
+	vi.mocked(goto).mockClear();
 });
 
 describe('a thread from the Inbox', () => {
@@ -283,5 +298,77 @@ describe('a thread from the Inbox', () => {
 
 		v.last().serverSend(INBOX);
 		await expect.poll(() => count('/api/pages/inbox')).toBe(before + 1);
+	});
+});
+
+/** A block id as a page's hash takes one. */
+const NAMED = '0b1c2d3e-4f50-4617-8899-aabbccddeeff';
+
+describe("a page's text from the Inbox", () => {
+	it("an entry about a page's text is read once its block shows", async () => {
+		// Mutations caught: `told` lost to the hash's ask for the same block (nothing read); every block jump reading
+		// (a search hit or a link would read the entry); the read sent before the block shows.
+		stubServer();
+		threadsAnswer = [];
+		// The Inbox asks first, then the address it went to carries the block's hash, which asks again.
+		requestBlockJump('abc-123', NAMED, true);
+		const v = mountView(
+			[
+				{ id: 'fold', text: 'a fold', type: 'toggle', open: false },
+				{ id: NAMED, text: 'ask Ada', indent: 1 }
+			],
+			`#${NAMED}`
+		);
+		expect(blockJump.pending).toMatchObject({ blockId: NAMED, told: true });
+		await joined(v);
+
+		await expect.poll(() => blockReads(), { timeout: 5000 }).toEqual([{ page_id: 'abc-123', block_id: NAMED }]);
+		expect(v.container.querySelector(`.blk[data-id="${NAMED}"]`)).not.toBeNull();
+		expect(blockJump.pending).toBeNull();
+
+		// A jump that is not the Inbox's shows the block and reads nothing.
+		requestBlockJump('abc-123', NAMED);
+		await expect.poll(() => blockJump.pending).toBeNull();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(blockReads()).toHaveLength(1);
+	});
+
+	it('a block that moved is read where it went', async () => {
+		// Mutation caught: `told` dropped on the way to the page the block went to; the old place read.
+		stubServer();
+		threadsAnswer = [];
+		blocksAnswer = [
+			{
+				page_id: 'abc-123',
+				block_id: 'moved-away',
+				current_page_id: 'p-2',
+				current_block_id: 'b-2',
+				state: 'moved',
+				text: 'ask Ada'
+			}
+		];
+		const v = mountView([{ id: 'a', text: 'text' }]);
+		requestBlockJump('abc-123', 'moved-away', true);
+		await joined(v);
+
+		await expect.poll(() => vi.mocked(goto).mock.calls.length, { timeout: 5000 }).toBe(1);
+		expect(goto).toHaveBeenCalledWith('/p/p-2#b-2', { replaceState: true });
+		expect(blockJump.pending).toMatchObject({ pageId: 'p-2', blockId: 'b-2', told: true });
+		expect(blockReads()).toEqual([]);
+	});
+
+	it('a block that is nowhere stays unread', async () => {
+		// Mutation caught: the entry read before its block shows, or when it never does.
+		stubServer();
+		threadsAnswer = [];
+		const v = mountView([{ id: 'a', text: 'text' }]);
+		requestBlockJump('abc-123', 'gone', true);
+		await joined(v);
+
+		await expect
+			.poll(() => vi.mocked(toast).mock.calls.map((call) => call[0]), { timeout: 5000 })
+			.toEqual([m.search_block_missing()]);
+		expect(blockReads()).toEqual([]);
+		expect(goto).not.toHaveBeenCalled();
 	});
 });
