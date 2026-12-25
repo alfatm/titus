@@ -169,7 +169,7 @@ export const PageBlockInputSchema = z.object({
   width: z.number().nullish(),
   /** A table block's grid: its live columns and rows in order. Required for a `table`, refused for any other type. */
   table: z.lazy(() => PageTableInputSchema).nullish(),
-  /** Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it. Absent for a block written fresh. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused. */
+  /** Where this block stood before a move took it: its page and its id there. The server records that it went here, so that links naming it there follow it, and takes its comments off that page to this block. Absent for a block written fresh, and for a copy of a block that stays: its comments stay with it. A `from` whose block id no link could name (not 1 to 64 letters, digits, `-` or `_`) is ignored: there is nothing to forward. Two blocks naming the same `from` are refused. */
   from: z.lazy(() => BlockRefInputSchema).nullish(),
 })
 

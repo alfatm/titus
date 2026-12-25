@@ -55,7 +55,8 @@ pub struct Resolved {
 pub struct Thread {
     pub id: ThreadId,
     pub page: PageId,
-    /// The block the thread was made on, whether or not it still stands; none: the whole page.
+    /// The block the thread is on, whether or not it still stands, by its id in the page a move took it to; none: the
+    /// whole page.
     pub block: Option<String>,
     /// The start of the selected text the thread is about, as it read then; none: the whole block or page.
     pub quote: Option<String>,
@@ -83,13 +84,14 @@ pub async fn list(pool: &PgPool, page: PageId) -> erris::Result<Vec<Thread>> {
         return Err(Error::NotFound(page).into());
     }
     let mut conn = pool.acquire().await?;
-    threads_of(&mut conn, page, None).await
+    threads_of(&mut conn, Which::OfPage(page)).await
 }
 
-/// One thread of `page` as `list` answers it; [`Error::NoThread`] when none of its comments is left.
-pub async fn thread(pool: &PgPool, page: PageId, id: ThreadId) -> erris::Result<Thread> {
+/// One thread as `list` answers it, whatever page it stands on by now: a move takes it along with its block (D-022).
+/// [`Error::NoThread`] when none of its comments is left.
+pub async fn thread(pool: &PgPool, id: ThreadId) -> erris::Result<Thread> {
     let mut conn = pool.acquire().await?;
-    one_thread(&mut conn, page, id).await
+    one_thread(&mut conn, id).await
 }
 
 /// Start a thread on `block` of `page`, or on the page itself when none, with `by`'s first comment `body`.
@@ -113,7 +115,7 @@ pub async fn create(pool: &PgPool, by: UserId, page: PageId, block: Option<&str>
     .execute(&mut *tx)
     .await?;
     insert_comment(&mut tx, thread, by, &body).await?;
-    let answer = one_thread(&mut tx, page, thread).await?;
+    let answer = one_thread(&mut tx, thread).await?;
     tx.commit().await?;
     Ok(answer)
 }
@@ -132,7 +134,7 @@ pub async fn reply(pool: &PgPool, by: UserId, thread: ThreadId, body: &str) -> e
         .bind(thread.0)
         .execute(&mut *tx)
         .await?;
-    let answer = one_thread(&mut tx, page, thread).await?;
+    let answer = one_thread(&mut tx, thread).await?;
     tx.commit().await?;
     Ok(answer)
 }
@@ -158,7 +160,7 @@ pub async fn set_body(pool: &PgPool, by: UserId, comment: CommentId, body: &str)
             .execute(&mut *tx)
             .await?;
     }
-    let answer = one_thread(&mut tx, held.page, held.thread).await?;
+    let answer = one_thread(&mut tx, held.thread).await?;
     tx.commit().await?;
     Ok(answer)
 }
@@ -179,7 +181,7 @@ pub async fn delete(pool: &PgPool, by: UserId, comment: CommentId) -> erris::Res
             .execute(&mut *tx)
             .await?;
     }
-    let mut left = threads_of(&mut tx, held.page, Some(held.thread)).await?;
+    let mut left = threads_of(&mut tx, Which::One(held.thread)).await?;
     tx.commit().await?;
     Ok(Deleted { page: held.page, thread: left.pop() })
 }
@@ -208,7 +210,7 @@ pub async fn set_resolved(pool: &PgPool, by: UserId, thread: ThreadId, on: bool)
             .execute(&mut *tx)
             .await?;
     }
-    let answer = one_thread(&mut tx, page, thread).await?;
+    let answer = one_thread(&mut tx, thread).await?;
     tx.commit().await?;
     Ok(answer)
 }
@@ -297,19 +299,29 @@ async fn insert_comment(conn: &mut PgConnection, thread: ThreadId, by: UserId, b
 }
 
 /// The thread a write answers, as it stands now; [`Error::NoThread`] when none of its comments is left.
-async fn one_thread(conn: &mut PgConnection, page: PageId, thread: ThreadId) -> erris::Result<Thread> {
-    let mut found = threads_of(conn, page, Some(thread)).await?;
+async fn one_thread(conn: &mut PgConnection, thread: ThreadId) -> erris::Result<Thread> {
+    let mut found = threads_of(conn, Which::One(thread)).await?;
     let Some(one) = found.pop() else {
         return Err(Error::NoThread(thread).into());
     };
     Ok(one)
 }
 
-/// The threads of `page`, or only `only` of them, each with its undeleted comments, a thread with none left out:
-/// one read, its rows folded into threads in the order they come.
-async fn threads_of(conn: &mut PgConnection, page: PageId, only: Option<ThreadId>) -> erris::Result<Vec<Thread>> {
+/// Which threads a read takes.
+enum Which {
+    OfPage(PageId),
+    One(ThreadId),
+}
+
+/// The threads `which` names, each with its undeleted comments, a thread with none left out: one read, its rows folded
+/// into threads in the order they come.
+async fn threads_of(conn: &mut PgConnection, which: Which) -> erris::Result<Vec<Thread>> {
+    let (page, one) = match which {
+        Which::OfPage(page) => (Some(page.0), None),
+        Which::One(thread) => (None, Some(thread.0)),
+    };
     let rows = sqlx::query(
-        "SELECT t.id AS thread_id, t.block_id, t.quote,
+        "SELECT t.id AS thread_id, t.page_id, t.block_id, t.quote,
                 (floor(extract(epoch FROM t.resolved_at) * 1000))::bigint AS resolved_at_ms,
                 r.id AS resolver_id, r.name AS resolver_name, r.picture_url AS resolver_picture,
                 c.id AS comment_id, c.body,
@@ -320,11 +332,11 @@ async fn threads_of(conn: &mut PgConnection, page: PageId, only: Option<ThreadId
          JOIN comments c ON c.thread_id = t.id AND c.deleted_at IS NULL
          JOIN users a ON a.id = c.author
          LEFT JOIN users r ON r.id = t.resolved_by
-         WHERE t.page_id = $1 AND ($2::uuid IS NULL OR t.id = $2)
+         WHERE t.page_id = $1 OR t.id = $2
          ORDER BY t.created_at, t.id, c.created_at, c.id",
     )
-    .bind(page.0)
-    .bind(only.map(|thread| thread.0))
+    .bind(page)
+    .bind(one)
     .fetch_all(&mut *conn)
     .await?;
     let mut threads: Vec<Thread> = Vec::new();
@@ -360,7 +372,7 @@ async fn threads_of(conn: &mut PgConnection, page: PageId, only: Option<ThreadId
         };
         threads.push(Thread {
             id,
-            page,
+            page: PageId(row.get("page_id")),
             block: row.get("block_id"),
             quote: row.get("quote"),
             resolved,

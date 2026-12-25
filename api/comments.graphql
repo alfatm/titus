@@ -4,7 +4,7 @@ replies, resolves and reopens; only its author changes or deletes a comment. A p
 takes no write. Each write answers the whole thread as it stands after it.
 """
 type CommentsService @service @version(n: 1) @auth(require: session) {
-    "Every thread of the page, open and resolved, the oldest first, each with its comments, the oldest first. A deleted comment is left out, and so is a thread with none left. A page in the trash answers too. A thread names the block it was made on whether or not the block still stands."
+    "Every thread of the page, open and resolved, the oldest first, each with its comments, the oldest first. A deleted comment is left out, and so is a thread with none left. A page in the trash answers too. A thread names its block whether or not the block still stands. A block moved to another page takes its threads there."
     list(input: CommentListInput!): [CommentThread!]!
         @query
         @rpc(path: "/api/pages/page/comments")
@@ -46,7 +46,7 @@ type CommentThread {
     "The thread's id, stable for its life."
     id: UUID!
 
-    "The block the thread was made on, whether or not it still stands; absent: the whole page."
+    "The block the thread is on, whether or not it still stands; absent: the whole page. A move of the block to another page gives it the block's id there."
     blockId: String
 
     "The start of the selected text the thread is about, as it read then; absent: the whole block or page."

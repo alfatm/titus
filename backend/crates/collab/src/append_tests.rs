@@ -892,6 +892,64 @@ async fn a_moved_blocks_forward_names_the_threads_of_its_text() -> erris::Result
     Ok(())
 }
 
+/// A block of text that says it stood on `from`, as a move writes it.
+fn moved_from(from: PageId) -> Append {
+    let mut moved = block("p", 0, "Moved");
+    moved.from = Some((from, "b-1".to_owned()));
+    Append { title: None, blocks: vec![moved] }
+}
+
+/// Whether the session, read until it goes quiet, hears that its page's comments changed.
+async fn hears_comments(session: &mut Session<TestJournal>) -> bool {
+    drain(session).await.iter().any(|event| matches!(event, Event::Comments))
+}
+
+/// The journal answers a move with a failure, so whether it was stored is unknown: the page the block left hears that
+/// its comments changed all the same, since its threads may be gone from it.
+///
+/// Mutation this catches: the source told only of a move known to be stored.
+#[tokio::test(start_paused = true)]
+async fn a_move_of_unknown_storage_tells_the_page_it_left() -> erris::Result<()> {
+    let f = fixture();
+    let source = PageId::generate();
+    let on_source = f.rooms.join(source, user()).await;
+    let mut on_source = be::ok!(on_source, "a member has the source open")?;
+
+    f.journal.fail_next_append();
+    let refused = f.rooms.append(f.page, user(), moved_from(source)).await.err();
+    be::sure!(refused.is_some(), "a move the journal did not answer for fails")?;
+    be::sure!(hears_comments(&mut on_source).await, "the source hears that its comments changed")?;
+    Ok(())
+}
+
+/// The request that asked for a move is gone while the journal stores it: both pages still hear that their comments
+/// changed.
+///
+/// Mutation this catches: the pages told by the caller, after the write answered it.
+#[tokio::test(start_paused = true)]
+async fn a_move_whose_caller_is_gone_tells_both_pages() -> erris::Result<()> {
+    let f = fixture();
+    let source = PageId::generate();
+    let on_source = f.rooms.join(source, user()).await;
+    let mut on_source = be::ok!(on_source, "a member has the source open")?;
+    let on_target = join(&f).await;
+    let mut on_target = be::ok!(on_target, "a member has the target open")?;
+
+    let gate = be::ok!(f.journal.hold_appends(f.page).await, "the test holds the target's appends at the journal")?;
+    let rooms = Arc::clone(&f.rooms);
+    let page = f.page;
+    let caller = tokio::spawn(async move { rooms.append(page, user(), moved_from(source)).await });
+    reached_appends(&f, f.page, 1).await?;
+    caller.abort();
+    let gone = within(caller).await?.is_err_and(|error| error.is_cancelled());
+    be::sure!(gone, "the caller went away before the journal answered")?;
+    drop(gate);
+
+    be::sure!(hears_comments(&mut on_source).await, "the source hears that its comments changed")?;
+    be::sure!(hears_comments(&mut on_target).await, "the target hears that its comments changed")?;
+    Ok(())
+}
+
 /// A header write and a member's own edit through the room file no forward.
 ///
 /// Mutation this catches: forwards leaking into other writes.

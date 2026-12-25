@@ -425,10 +425,11 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
     /// says it is stored (D-008). Everything the room knows about the edit rides in the very transaction
     /// that stores it: the version row the edit extends or opens (D-019), the title's copy for the tree
     /// when the edit changed the document's title (D-014), the icon's copy when it changed the icon
-    /// (D-021), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022), and the
-    /// thread a comment on selected text opens with its first comment (D-035). A `restored_from` naming no earlier
-    /// edit is refused by the table's check, and the whole edit rolls back with the refusal. A page with no
-    /// `pages` row is no error — the copies simply touch zero rows. The statements are [`append_in`]'s.
+    /// (D-021), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022) with the
+    /// threads that go along, and the thread a comment on selected text opens with its first comment (D-035). A
+    /// `restored_from` naming no earlier edit is refused by the table's check, and the whole edit rolls back with
+    /// the refusal. A page with no `pages` row is no error — the copies simply touch zero rows — unless a thread
+    /// would come to stand on it: that edit is refused whole. The statements are [`append_in`]'s.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         let mut tx = self.pool.begin().await?;
         append_in(&mut tx, page, author, update, meta).await?;
@@ -439,7 +440,8 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 
 /// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s
 /// statements: the next number, edit, version, the tree's title and icon copies, the forwards of the blocks a
-/// move wrote, and the thread a comment on selected text opens with its first comment (D-035). A comment's edit
+/// move wrote with the threads that go along, and the thread a comment on selected text opens with its first
+/// comment (D-035). A comment's edit
 /// moves the newest version's end over itself and nothing else of it, while any other edit extends that version
 /// or opens one, and either finding no version to continue opens one (D-019). Nothing is stored until the caller
 /// commits; rollback burns no number and leaves no row. On any error the caller must roll back the transaction;

@@ -85,9 +85,8 @@ pub trait Journal: Send + Sync + 'static {
     /// `meta` — the title's copy, the icon's copy, the edit a restore restores, the forwards of the blocks a move
     /// wrote with the threads that go along with them, and the thread a comment on selected text opens — is written
     /// in the edit's own transaction, so the tree never shows a copy the journal does not hold, nor misses one it
-    /// does, and a moved block's discussion never stands without the block, nor stays behind it; a `restored_from`
-    /// naming no
-    /// earlier edit refuses the append, and the whole edit rolls back with the refusal.
+    /// does, and no thread leaves its page for blocks that were not stored; a `restored_from` naming no earlier edit
+    /// refuses the append, and the whole edit rolls back with the refusal.
     fn append(
         &self,
         page: PageId,
