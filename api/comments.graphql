@@ -1,0 +1,144 @@
+"""
+Comments on pages and their blocks (D-035): threads of plain text, one level deep. Any member starts a thread,
+replies, resolves and reopens; only its author changes or deletes a comment. A page in the trash shows its threads and
+takes no write. Each write answers the whole thread as it stands after it.
+"""
+type CommentsService @service @version(n: 1) @auth(require: session) {
+    "Every thread of the page, open and resolved, the oldest first, each with its comments, the oldest first. A deleted comment is left out, and so is a thread with none left. A page in the trash answers too. A thread names the block it was made on whether or not the block still stands."
+    list(input: CommentListInput!): [CommentThread!]!
+        @query
+        @rpc(path: "/api/pages/page/comments")
+        @throws(codes: ["not_found"])
+
+    "Start a thread on a block of the page, or on the page itself, with its first comment."
+    create(input: CommentCreateInput!): CommentThread!
+        @mutation
+        @rpc(path: "/api/pages/page/thread/create")
+        @throws(codes: ["not_found", "page_trashed", "comment_invalid"])
+
+    "Add a comment to the end of a thread. A reply to a resolved thread reopens it."
+    reply(input: CommentReplyInput!): CommentThread!
+        @mutation
+        @rpc(path: "/api/pages/thread/comment/create")
+        @throws(codes: ["not_found", "page_trashed", "comment_invalid"])
+
+    "Replace the text of one of the caller's own comments. The text it already has changes nothing."
+    setBody(input: CommentBodySetInput!): CommentThread!
+        @mutation
+        @rpc(path: "/api/pages/comment/body/set")
+        @throws(codes: ["not_found", "page_trashed", "comment_invalid", "comment_not_yours"])
+
+    "Delete one of the caller's own comments: nobody sees it again. Answers the thread, or null when none of its comments is left. Deleting it again changes nothing."
+    delete(input: CommentDeleteInput!): CommentThread
+        @mutation
+        @rpc(path: "/api/pages/comment/delete")
+        @throws(codes: ["not_found", "page_trashed", "comment_not_yours"])
+
+    "Resolve the thread (`resolved: true`) or reopen it (`false`). The state it already has changes nothing: the member who resolved it first stays named."
+    setResolved(input: CommentResolvedSetInput!): CommentThread!
+        @mutation
+        @rpc(path: "/api/pages/thread/resolved/set")
+        @throws(codes: ["not_found", "page_trashed"])
+}
+
+"""A thread of comments on a page, or on one of its blocks."""
+type CommentThread {
+    "The thread's id, stable for its life."
+    id: UUID!
+
+    "The block the thread was made on, whether or not it still stands; absent: the whole page."
+    blockId: String
+
+    "The start of the selected text the thread is about, as it read then; absent: the whole block or page."
+    quote: String
+
+    "When the thread was resolved, ISO-8601 UTC; absent: open."
+    resolvedAt: String
+
+    "The member who resolved the thread; absent: open."
+    resolvedBy: CommentAuthor
+
+    "The thread's comments, the oldest first, the deleted left out: at least one."
+    comments: [Comment!]!
+}
+
+"""One comment of a thread."""
+type Comment {
+    "The comment's id, stable for its life."
+    id: UUID!
+
+    "The member who wrote it."
+    author: CommentAuthor!
+
+    "Its plain text, 1 to 10 000 characters, line breaks and tabs kept."
+    body: String!
+
+    "When it was written, ISO-8601 UTC."
+    createdAt: String!
+
+    "When its text was last changed, ISO-8601 UTC; absent: never."
+    editedAt: String
+}
+
+"""The member as a comment shows them."""
+type CommentAuthor {
+    "The member's id, stable across sign-ins."
+    id: UUID!
+
+    "The display name the member's last sign-in carried."
+    name: String!
+
+    "The picture the member's last sign-in carried; absent: none."
+    pictureUrl: String
+}
+
+"How to name the page whose comments to read."
+input CommentListInput {
+    "The page."
+    id: UUID!
+}
+
+"How to start a thread."
+input CommentCreateInput {
+    "The page."
+    pageId: UUID!
+
+    "The block of the page the thread is on; absent: the whole page."
+    blockId: String
+
+    "The first comment's text."
+    body: String!
+}
+
+"How to reply in a thread."
+input CommentReplyInput {
+    "The thread."
+    threadId: UUID!
+
+    "The reply's text."
+    body: String!
+}
+
+"How to replace a comment's text."
+input CommentBodySetInput {
+    "One of the caller's own comments."
+    commentId: UUID!
+
+    "Its new text."
+    body: String!
+}
+
+"How to delete a comment."
+input CommentDeleteInput {
+    "One of the caller's own comments."
+    commentId: UUID!
+}
+
+"How to resolve or reopen a thread."
+input CommentResolvedSetInput {
+    "The thread."
+    threadId: UUID!
+
+    "True resolves it, false reopens it."
+    resolved: Boolean!
+}

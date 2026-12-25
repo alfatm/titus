@@ -5,8 +5,8 @@
 **Problem:** offidia holds far more than a first version can carry; its databases alone are its largest part.
 
 **Decision:** Owner decision. The first version ports the interface: the page tree, the blocks listed in
-[PRODUCT.md](../PRODUCT.md), history, trash and search. Databases come in a later wave; the AI chat, imports,
-comments and templates are not planned.
+[PRODUCT.md](../PRODUCT.md), history, trash, search and comments (D-035). Databases come in a later wave; the AI
+chat, imports and templates are not planned.
 
 **Why:** the product is to stay small, and the editor is what the team needs first. The cost: a page cannot hold a
 table of records until the next wave.
@@ -406,3 +406,34 @@ a cached answer may still name a page trashed a moment ago; a member who has nev
 **Rejected:** offidia's start page as a workspace setting (one member's choice moves everyone); a start page per
 member (a setting and a menu item for what Recent already gives); the tree's first page (a page the member may
 never have read); the last page remembered in the browser (each device its own, as D-015 rejected for Recent).
+
+## D-035. Comments live beside the page, not in it; a comment is its author's (2026-12-25)
+
+**Problem:** members discuss a page's text in other tools, away from it. offidia keeps comments in the page's own
+document, as personal notes without an author, and deletes a thread with its block.
+
+**Decision:** Owner decision.
+
+| What | Behaviour |
+|---|---|
+| A thread | stands on a block, or on the page as a whole; one level of replies |
+| Who | any member starts a thread, replies, resolves and reopens; only its author changes or deletes a comment |
+| A reply to a resolved thread | reopens it |
+| Deleting | nobody sees the comment again; a thread with none left is gone from sight |
+| The block goes | the thread stays |
+| A version restored | leaves the comments as they are |
+| A page in the trash | its threads can be read, nothing can be written |
+| The text | plain, 1 to 10 000 characters; a longer one is refused, never cut |
+
+**Why:** the author of a comment must be the member who was signed in, and a document any member's browser writes
+cannot vouch for that; restoring yesterday's text must not take back today's discussion. AFFiNE and Outline keep
+comments beside the document for the same reasons. One exception to D-002: words under a member's name are changed by
+that member only, for a sentence altered by another would still be signed by its author. The cost: a page's history
+does not hold its discussion, and an export of the page does not either. A deleted comment keeps its row, as nothing
+in the web deletes for good (D-002), but no screen brings it back. A comment written in the moment its page goes to
+the trash is kept and shows once the page is restored.
+
+**Rejected:** comments in the page's document, as offidia's (no author to trust, and a restore rolls the discussion
+back); deleting a thread with its block, as offidia does (a discussion lost with an edit); roles, or any member
+editing any comment (D-002 has no roles, and a signed sentence is not a page's text); deeper nesting of replies
+(offidia, Notion and Outline stop at one).

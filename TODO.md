@@ -301,3 +301,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/backlinks.svelte.ts:67: backlinks answer at most 500 entries, so on a page linked more than that a block's counter can read low; nothing tells the reader the count was cut.
 - frontend/src/lib/editor/BlockRefs.svelte:76: the list opens with `initialFocus="none"` to keep the caret, so the keyboard cannot reach its rows (the badge is `tabindex="-1"` too).
 - frontend/src/lib/editor/block-refs.browser.test.ts: the 760 px layout (badge closer in, number hidden) has no test.
+- backend/crates/search/src/query.rs:155: search does not read comments' text; offidia's search finds it (D-035).
+- backend/crates/pages/src/comments.rs:92: `create` checks a block id's form only, not that the page holds the block, so a thread may name a block that never stood on the page.
+- backend/crates/pages/src/comments_db_tests.rs:341: only a reply racing the last comment's delete is pinned; a resolve racing a reply (the thread's lock ordering them, the last one winning) is not.
