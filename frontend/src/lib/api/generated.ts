@@ -100,6 +100,8 @@ export interface CommentCreateInput {
   block_id?: string | null
   /** The first comment's text. */
   body: string
+  /** The selected text to comment on, in the block's own text or in one cell of a table. Absent for a comment on the block or the page. */
+  range?: CommentRangeInput | null
 }
 
 /** How to delete a comment. */
@@ -112,6 +114,20 @@ export interface CommentDeleteInput {
 export interface CommentListInput {
   /** The page. */
   id: string
+}
+
+/** A piece of a block's text, as the editor shows it. */
+export interface CommentRangeInput {
+  /** For a table's cell: its row's id, with `col`. */
+  row?: string | null
+  /** For a table's cell: its column's id, with `row`. */
+  col?: string | null
+  /** Where it begins in the plain text, in UTF-16 units; a line break and a zero-width space (U+200B) count nothing, a mention its stored label. */
+  start: number
+  /** Where it ends, exclusive. */
+  end: number
+  /** The whole text between the two, as the editor read it: if the page reads otherwise by now, nothing is written. */
+  text: string
 }
 
 /** How to reply in a thread. */
@@ -162,7 +178,7 @@ export interface CommentThread {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -1240,7 +1256,7 @@ export type AssetServiceOperations = globalThis.ReturnType<typeof createAssetSer
  */
 export function createCommentsServiceOperations(client: RpcClient) {
   return {
-    /** Start a thread on a block of the page, or on the page itself, with its first comment. */
+    /** Start a thread on a block of the page, or on the page itself, with its first comment. With `range`, the thread hangs on that text: the text is marked in the page, for everyone, as one edit that no version and no `last edited` shows. Text that reads otherwise by now is `comment_text_changed`; a block, row or column that is gone is `not_found`. */
     create: (input: CommentCreateInput, options?: RpcCallOptions): globalThis.Promise<CommentThread> =>
       client.call<CommentThread>('/v1/api/pages/page/thread/create', input, options),
     /** Delete one of the caller's own comments: nobody sees it again. Answers the thread, or null when none of its comments is left. Deleting it again changes nothing. */

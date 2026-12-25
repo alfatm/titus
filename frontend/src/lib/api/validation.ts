@@ -31,7 +31,7 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'version_name_too_long', 'query_too_long', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
@@ -77,6 +77,8 @@ export const CommentCreateInputSchema = z.object({
   block_id: z.string().nullish(),
   /** The first comment's text. */
   body: z.string(),
+  /** The selected text to comment on, in the block's own text or in one cell of a table. Absent for a comment on the block or the page. */
+  range: z.lazy(() => CommentRangeInputSchema).nullish(),
 })
 
 /** How to delete a comment. */
@@ -89,6 +91,20 @@ export const CommentDeleteInputSchema = z.object({
 export const CommentListInputSchema = z.object({
   /** The page. */
   id: UUIDSchema,
+})
+
+/** A piece of a block's text, as the editor shows it. */
+export const CommentRangeInputSchema = z.object({
+  /** For a table's cell: its row's id, with `col`. */
+  row: z.string().nullish(),
+  /** For a table's cell: its column's id, with `row`. */
+  col: z.string().nullish(),
+  /** Where it begins in the plain text, in UTF-16 units; a line break and a zero-width space (U+200B) count nothing, a mention its stored label. */
+  start: z.number().int(),
+  /** Where it ends, exclusive. */
+  end: z.number().int(),
+  /** The whole text between the two, as the editor read it: if the page reads otherwise by now, nothing is written. */
+  text: z.string(),
 })
 
 /** How to reply in a thread. */

@@ -423,6 +423,12 @@ document, as personal notes without an author, and deletes a thread with its blo
 | Live | everyone with the page open sees a change at once |
 | Deleting | nobody sees the comment again; a thread with none left is gone from sight |
 | The block goes | the thread stays |
+| A comment on selected text | in a text block or a table's cell; the text is marked in the page, for everyone; code, captions and the title take none |
+| The text changed before the comment arrived | nothing is written; the member keeps what they typed and is told |
+| Ctrl+Z after commenting | does not take the comment back: the mark is in nobody's undo |
+| The history and *last edited* | a comment is neither a version nor an edit of the page (D-019, D-032) |
+| Two threads on the same words | both marks stand, one inside the other |
+| A mention in the selected text | marked whole |
 | A version restored | leaves the comments as they are |
 | A page in the trash | its threads can be read, nothing can be written |
 | The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut |
@@ -435,9 +441,15 @@ does not hold its discussion, and an export of the page does not either. A delet
 in the web deletes for good (D-002), but no screen brings it back. Changing a comment replaces its text: the earlier
 words are not kept, and of two tabs of the author the last to save wins. A comment written in the moment its page
 goes to the trash is kept and shows once the page is restored. The page's co-editing room only says that comments
-changed and the browser asks the server again, so there is one answer to what a page's comments are.
+changed and the browser asks the server again, so there is one answer to what a page's comments are. The mark is
+characters of the text itself, so it moves with the text and merges with typing like the rest of it (D-005); it is
+written by the page's room in the transaction that stores its thread, so neither ever stands alone. The cost: text and
+mark can part — two people formatting the marked words at the same moment can drop it — and then the thread stands
+under *the text was deleted*, with its quote.
 
 **Rejected:** comments in the page's document, as offidia's (no author to trust, and a restore rolls the discussion
 back); deleting a thread with its block, as offidia does (a discussion lost with an edit); roles, or any member
 editing any comment (D-002 has no roles, and a signed sentence is not a page's text); deeper nesting of replies
-(offidia, Notion and Outline stop at one).
+(offidia, Notion and Outline stop at one); positions kept beside the text (they need repair after every restore, split
+and merge, and a wrong one points at the wrong words); the browser writing the mark as its own edit (a mark whose
+thread was refused, a thread whose edit was, and a Ctrl+Z that takes the mark and leaves the thread).

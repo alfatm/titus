@@ -6,8 +6,12 @@ use crate::pages_db_tests::{call, code_of, data_of, member, state_on};
 use axum::http::StatusCode;
 use erris::be;
 use erris::prelude::*;
+use model::id::{PageId, UserId};
+use model::journal::{EditMeta, Journal};
 use serde_json::{Value, json};
 use testkit::Database;
+use yrs::updates::decoder::Decode;
+use yrs::{Any, Doc, GetString, Map, MapPrelim, Out, ReadTxn, TextPrelim, Transact, Update};
 
 /// The paths the contract mounts the operations on.
 const LIST: &str = "/v1/api/pages/page/comments";
@@ -102,5 +106,153 @@ async fn comments_walk_the_wire() -> erris::Result<()> {
     be::eq!(status, StatusCode::OK, "the last delete answers 200")?;
     let data = be::ok!(data_of(&answer), "with `data` present")?;
     be::eq!(data, Value::Null, "and null: no thread is left")?;
+    Ok(())
+}
+
+/// Writes each block `(id, html, deleted)` of type `p` into `page`, as one edit of `author` through the page's journal,
+/// the way the page's room stores one; `deleted` marks a block deleted in the same edit.
+async fn seed_blocks(
+    state: &crate::State,
+    page: PageId,
+    author: UserId,
+    seeds: &[(&str, &str, bool)],
+) -> erris::Result<()> {
+    let doc = Doc::new();
+    let blocks = doc.get_or_insert_map("blocks");
+    let update = {
+        let mut txn = doc.transact_mut();
+        for (id, html, deleted) in seeds {
+            let entry = blocks.insert(&mut txn, *id, MapPrelim::default());
+            entry.insert(&mut txn, "pos", "a0");
+            entry.insert(&mut txn, "type", "p");
+            entry.insert(&mut txn, "indent", Any::from(0_i64));
+            entry.insert(&mut txn, "html", TextPrelim::new(*html));
+            if *deleted {
+                entry.insert(&mut txn, "deleted", true);
+            }
+        }
+        txn.encode_update_v1()
+    };
+    state.rooms.journal().append(page, author, &update, EditMeta::default()).await
+}
+
+/// The text of block `id` of `page` as its journal replays.
+async fn html_of(state: &crate::State, page: PageId, id: &str) -> erris::Result<String> {
+    let updates = be::ok!(state.rooms.journal().load(page).await, "the journal holds the edits")?;
+    let replayed = collab::state_at(page, &updates)?;
+    let doc = Doc::new();
+    let mut txn = doc.transact_mut();
+    let decoded = be::ok!(Update::decode_v1(&replayed), "the page decodes")?;
+    be::ok!(txn.apply_update(decoded), "the page applies")?;
+    let root = be::some!(txn.get_map("blocks"), "the page holds blocks")?;
+    let Some(Out::YMap(entry)) = root.get(&txn, id) else {
+        return Err(erris::report!(format!("the page holds no block {id}")));
+    };
+    let Some(Out::YText(text)) = entry.get(&txn, "html") else {
+        return Err(erris::report!(format!("block {id} holds no text")));
+    };
+    Ok(text.get_string(&txn))
+}
+
+/// Ann wrote `abcd`; Ben comments on `bc` through the wire: the answer is the thread with its quote and Ben's comment,
+/// the page's journal replays `bc` marked with the thread's id, the page's history stays one version of Ann's alone,
+/// and `list` answers the thread.
+///
+/// Mutation this catches: a field of the range named otherwise (the range ignored, a thread with no quote); the edit
+/// filed as an ordinary one (Ben listed in the version, or a second version opened).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_comment_on_text_walks_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Text-Ann").await, "Ann signs in")?;
+    let ben = be::ok!(member(pool, "Text-Ben").await, "Ben signs in")?;
+    let ben_token = be::ok!(auth::session::issue(pool, ben, 1).await, "Ben's session")?;
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "Ann's page")?;
+    seed_blocks(&state, page.id, ann, &[("b1", "abcd", false)]).await?;
+
+    let body = json!({
+        "page_id": page.id.0,
+        "block_id": "b1",
+        "body": "Why these two?",
+        "range": {"start": 1, "end": 3, "text": "bc"},
+    });
+    let (status, answer) = be::ok!(call(&state, CREATE, Some(ben_token.as_str()), body).await, "Ben's create answers")?;
+    be::eq!(status, StatusCode::OK, "with 200")?;
+    let thread = be::ok!(data_of(&answer), "and the thread: {answer}")?;
+    let thread_id = text_at(&thread, "/id")?;
+    be::eq!(text_at(&thread, "/block_id")?.as_str(), "b1", "on its block")?;
+    be::eq!(text_at(&thread, "/quote")?.as_str(), "bc", "quoting the text")?;
+    be::eq!(text_at(&thread, "/comments/0/body")?.as_str(), "Why these two?", "with Ben's comment")?;
+    be::eq!(text_at(&thread, "/comments/0/author/id")?, ben.0.to_string(), "by Ben")?;
+
+    let html = html_of(&state, page.id, "b1").await?;
+    be::eq!(html, format!("a<span data-comment=\"{thread_id}\">bc</span>d"), "the page reads the mark")?;
+    let authors: Vec<Vec<uuid::Uuid>> =
+        sqlx::query_scalar("SELECT authors FROM versions WHERE page_id = $1 ORDER BY first_seq")
+            .bind(page.id.0)
+            .fetch_all(pool)
+            .await?;
+    be::eq!(authors, vec![vec![ann.0]], "one version, Ann's alone")?;
+
+    let (_, answer) =
+        be::ok!(call(&state, LIST, Some(ben_token.as_str()), json!({"id": page.id.0})).await, "the list answers")?;
+    let listed = be::ok!(data_of(&answer), "with the threads")?;
+    be::eq!(text_at(&listed, "/0/id")?, thread_id, "the thread")?;
+    be::eq!(text_at(&listed, "/0/quote")?.as_str(), "bc", "with its quote")?;
+    Ok(())
+}
+
+/// Each refusal of a comment on text answers its code: text that reads otherwise `comment_text_changed`, a deleted
+/// block `not_found`, a range without a block, a row without a column, an end not past the start and a blank text
+/// `comment_invalid`, a page in the trash `page_trashed`. After them all, no thread and no comment stand, and the
+/// page holds its one edit.
+///
+/// Mutation this catches: a check made after the write (a thread or an edit left behind by a refusal); a refusal
+/// answered under another code.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_comment_on_changed_text_is_refused_by_name() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Refused-Ann").await, "Ann signs in")?;
+    let token = be::ok!(auth::session::issue(pool, ann, 1).await, "Ann's session")?;
+    let token = Some(token.as_str());
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "Ann's page")?;
+    seed_blocks(&state, page.id, ann, &[("b1", "abcd", false), ("gone", "abcd", true)]).await?;
+
+    let on = |block: Option<&str>, range: Value| {
+        let mut body = json!({"page_id": page.id.0, "body": "Why?", "range": range});
+        if let (Some(block), Some(fields)) = (block, body.as_object_mut()) {
+            fields.insert("block_id".to_owned(), json!(block));
+        }
+        body
+    };
+    let refusals = [
+        (on(Some("b1"), json!({"start": 1, "end": 3, "text": "zz"})), "comment_text_changed"),
+        (on(Some("gone"), json!({"start": 1, "end": 3, "text": "bc"})), "not_found"),
+        (on(None, json!({"start": 1, "end": 3, "text": "bc"})), "comment_invalid"),
+        (on(Some("b1"), json!({"row": "r1", "start": 1, "end": 3, "text": "bc"})), "comment_invalid"),
+        (on(Some("b1"), json!({"start": 3, "end": 3, "text": "bc"})), "comment_invalid"),
+        (on(Some("b1"), json!({"start": 1, "end": 3, "text": " \n"})), "comment_invalid"),
+    ];
+    for (body, code) in refusals {
+        let (status, envelope) = be::ok!(call(&state, CREATE, token, body.clone()).await, "the refusal answers")?;
+        be::eq!(status, StatusCode::OK, "a refusal the logic reached answers 200")?;
+        be::eq!(code_of(&envelope)?.as_str(), code, "{body} names its code")?;
+    }
+    be::ok!(pages::trash(pool, page.id, ann).await, "Ann trashes the page")?;
+    let body = on(Some("b1"), json!({"start": 1, "end": 3, "text": "bc"}));
+    let (_, envelope) = be::ok!(call(&state, CREATE, token, body).await, "the refusal answers")?;
+    be::eq!(code_of(&envelope)?.as_str(), "page_trashed", "a page in the trash takes no comment")?;
+
+    let threads: i64 = sqlx::query_scalar("SELECT count(*) FROM comment_threads").fetch_one(pool).await?;
+    let comments: i64 = sqlx::query_scalar("SELECT count(*) FROM comments").fetch_one(pool).await?;
+    let edits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM edits WHERE page_id = $1").bind(page.id.0).fetch_one(pool).await?;
+    be::eq!((threads, comments), (0, 0), "no thread and no comment stand")?;
+    be::eq!(edits, 1, "the page holds its one edit and nothing more")?;
     Ok(())
 }

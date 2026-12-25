@@ -10,11 +10,11 @@ type CommentsService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/page/comments")
         @throws(codes: ["not_found"])
 
-    "Start a thread on a block of the page, or on the page itself, with its first comment."
+    "Start a thread on a block of the page, or on the page itself, with its first comment. With `range`, the thread hangs on that text: the text is marked in the page, for everyone, as one edit that no version and no `last edited` shows. Text that reads otherwise by now is `comment_text_changed`; a block, row or column that is gone is `not_found`."
     create(input: CommentCreateInput!): CommentThread!
         @mutation
         @rpc(path: "/api/pages/page/thread/create")
-        @throws(codes: ["not_found", "page_trashed", "comment_invalid"])
+        @throws(codes: ["not_found", "page_trashed", "comment_invalid", "comment_text_changed"])
 
     "Add a comment to the end of a thread. A reply to a resolved thread reopens it."
     reply(input: CommentReplyInput!): CommentThread!
@@ -108,6 +108,27 @@ input CommentCreateInput {
 
     "The first comment's text."
     body: String!
+
+    "The selected text to comment on, in the block's own text or in one cell of a table. Absent for a comment on the block or the page."
+    range: CommentRangeInput
+}
+
+"A piece of a block's text, as the editor shows it."
+input CommentRangeInput {
+    "For a table's cell: its row's id, with `col`."
+    row: String
+
+    "For a table's cell: its column's id, with `row`."
+    col: String
+
+    "Where it begins in the plain text, in UTF-16 units; a line break and a zero-width space (U+200B) count nothing, a mention its stored label."
+    start: Int!
+
+    "Where it ends, exclusive."
+    end: Int!
+
+    "The whole text between the two, as the editor read it: if the page reads otherwise by now, nothing is written."
+    text: String!
 }
 
 "How to reply in a thread."

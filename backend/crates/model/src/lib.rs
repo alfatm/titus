@@ -3,6 +3,7 @@
 pub mod comment;
 pub mod icon;
 pub mod id;
+pub mod inline;
 pub mod journal;
 pub mod link;
 pub mod position;

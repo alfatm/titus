@@ -14,6 +14,8 @@
 //!   (D-020) ([`Rooms::restore`]);
 //! - blocks written into the page take the same edit lock and store path, computed against the document under
 //!   the lock, under the client's limit, since a move arrives as the client's own request ([`Rooms::append`]);
+//! - a comment on selected text takes the same edit lock and store path: its mark is computed under the lock, and
+//!   its thread rides to the journal with the edit ([`Rooms::comment_text`]);
 //! - an update this room cannot apply cleanly (it errors, or leaves the document waiting for updates the journal
 //!   does not hold) was never stored, and an append that fails leaves storage unknown: both close the room for
 //!   everyone ([`Room::close`]), so the next join reloads the page from the journal — the one thing still trusted;
@@ -52,10 +54,11 @@
 
 use crate::append::Append;
 use crate::header::Header;
+use crate::mark::{Marked, TextComment};
 use erris::tracked::TrackedResult;
 use erris::{Report, WrapReport};
 use model::id::{PageId, UserId};
-use model::journal::{EditMeta, Forward, Journal};
+use model::journal::{EditMeta, Forward, Journal, NewThread};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -172,6 +175,20 @@ pub enum Appended {
     Written,
     /// There was nothing to write: nothing stored, nobody told.
     Unchanged,
+    /// The edit would pass the limit on one edit: nothing stored, nobody told.
+    TooLarge { limit: usize },
+}
+
+/// How [`Rooms::comment_text`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum Commented {
+    /// The mark, the thread and its first comment were stored, and the mark sent to everyone on the page.
+    Written,
+    /// The block, its row or its column is gone: nothing stored, nobody told.
+    Gone,
+    /// The text no longer reads as the browser read it: nothing stored, nobody told.
+    TextChanged,
     /// The edit would pass the limit on one edit: nothing stored, nobody told.
     TooLarge { limit: usize },
 }
@@ -302,6 +319,26 @@ impl<J: Journal> Rooms<J> {
             // The bytes are a client's, so the client's limit refused them: nothing stored, the room goes on.
             Err(Refusal::TooLarge { limit }) => TrackedResult::Ok(Appended::TooLarge { limit }),
             Err(refusal) => TrackedResult::Err(erris::report!("page {page}: the header was refused: {refusal}")),
+        }
+    }
+
+    /// Marks the text `comment` names in `page` and opens its thread, as one edit by `user` (D-035): the page's room —
+    /// loaded for this when nobody has the page open — computes the mark under its edit lock against the document it
+    /// holds at that instant, and stores the edit through [`Journal::append`] with the thread and its first comment in
+    /// that edit's transaction; then sends it to everyone on the page, the browser that asked included, and tells them
+    /// that the page's comments changed. The client's limit on one edit applies. A failure to store closes the room, as
+    /// for an edit.
+    pub async fn comment_text(&self, page: PageId, user: UserId, comment: TextComment) -> erris::Result<Commented> {
+        let session = self.join(page, user).await?;
+        let commented = session.comment_text(comment).await;
+        drop(session);
+        match commented {
+            Ok(outcome) => TrackedResult::Ok(outcome),
+            // Storage unknown: as for an edit, the room closed and the report names why.
+            Err(Refusal::NotStored(report)) => TrackedResult::Err(report),
+            Err(refusal) => {
+                TrackedResult::Err(erris::report!("page {page}: the comment's mark was refused: {refusal}"))
+            }
         }
     }
 
@@ -656,7 +693,7 @@ impl<J: Journal> Room<J> {
         // panic under it) closes the room while the lock is still held, before any waiter can read a document
         // that may be ahead of the journal.
         let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
-        self.apply_and_store(conn, user, update, None, &[], &mut unfinished).await
+        self.apply_and_store(conn, user, update, Filed::default(), &mut unfinished).await
     }
 
     /// The whole life of one restore, in its own task, as [`store_edit`] runs an edit: the revert is computed
@@ -700,7 +737,8 @@ impl<J: Journal> Room<J> {
                 Ok(Restored::Unchanged)
             }
             TrackedResult::Ok(Some(edit)) => {
-                self.apply_and_store(conn, user, edit, Some(restored_from), &[], &mut unfinished).await?;
+                let filed = Filed { restored_from: Some(restored_from), ..Filed::default() };
+                self.apply_and_store(conn, user, edit, filed, &mut unfinished).await?;
                 Ok(Restored::Changed)
             }
         }
@@ -767,21 +805,95 @@ impl<J: Journal> Room<J> {
                     unfinished.armed = false;
                     return Err(Refusal::TooLarge { limit });
                 }
-                self.apply_and_store(conn, user, edit, None, &forwards, &mut unfinished).await?;
+                let filed = Filed { forwards: &forwards, ..Filed::default() };
+                self.apply_and_store(conn, user, edit, filed, &mut unfinished).await?;
                 Ok(Appended::Written)
             }
         }
     }
 
-    /// Apply, store, tell — the one path a client's edit and a restore both ride, under the edit lock its
-    /// caller holds: the difference is only what the edit's [`EditMeta`] files as `restored_from` and `forwards`.
+    /// The whole life of one comment on selected text, in its own task, as [`Room::store_write`] runs a write: the
+    /// mark is computed against the document under the same edit lock and rides the one store path with its thread,
+    /// under the client's limit; everyone on the page then hears that its comments changed. A block that is gone, a
+    /// text that reads otherwise, an edit past the limit and a mark that cannot be computed store nothing, tell
+    /// nobody, and leave the document untouched and the room open.
+    async fn store_comment(
+        self: Arc<Self>,
+        conn: ConnId,
+        user: UserId,
+        mine: Arc<AtomicBool>,
+        comment: TextComment,
+    ) -> Result<Commented, Refusal> {
+        let _edit = self.edit_lock.lock().await;
+        // Enough may have happened while the lock was waited for: this session closed, or the room with it.
+        let live = self.live(&mine);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let mut unfinished = CloseUnlessFinished { room: &self, armed: true };
+        // The page as the room holds it at this instant — the very document the mark's edit will apply to.
+        let current = {
+            let doc = self.doc.lock();
+            let txn = doc.transact();
+            txn.encode_state_as_update_v1(&StateVector::default())
+        };
+        // The client's request, the client's limit.
+        let limit = self.limits.max_update_bytes;
+        let marked = crate::mark::mark_update(&current, &comment, limit);
+        match marked {
+            TrackedResult::Err(report) => {
+                unfinished.armed = false;
+                tracing::error!(
+                    page = %self.page,
+                    error = %report,
+                    "a comment's mark could not be computed; nothing was stored"
+                );
+                Err(Refusal::Malformed)
+            }
+            TrackedResult::Ok(Marked::Gone) => {
+                unfinished.armed = false;
+                Ok(Commented::Gone)
+            }
+            TrackedResult::Ok(Marked::TextChanged) => {
+                unfinished.armed = false;
+                Ok(Commented::TextChanged)
+            }
+            TrackedResult::Ok(Marked::TooLarge) => {
+                unfinished.armed = false;
+                Ok(Commented::TooLarge { limit })
+            }
+            TrackedResult::Ok(Marked::Edit { update, quote }) => {
+                // The whole edit, its bookkeeping included; the comparison bound to a local, as the crate's rule.
+                let past = update.len() > limit;
+                if past {
+                    unfinished.armed = false;
+                    return Ok(Commented::TooLarge { limit });
+                }
+                let thread = NewThread {
+                    id: comment.thread,
+                    comment: comment.comment,
+                    block: comment.block,
+                    quote,
+                    body: comment.body,
+                };
+                let filed = Filed { comment: Some(&thread), ..Filed::default() };
+                self.apply_and_store(conn, user, update, filed, &mut unfinished).await?;
+                // Told here, not by the caller: this task runs on when the request that asked for it is gone, and a
+                // mark whose thread nobody asks for would stand unlit.
+                self.tell_all(&|| Event::Comments);
+                Ok(Commented::Written)
+            }
+        }
+    }
+
+    /// Apply, store, tell — the one path every edit rides, a client's, a restore, a server's write and a comment's
+    /// mark, under the edit lock its caller holds: the difference is only what the edit is filed as.
     async fn apply_and_store(
         &self,
         conn: ConnId,
         user: UserId,
         update: Vec<u8>,
-        restored_from: Option<i64>,
-        forwards: &[Forward],
+        filed: Filed<'_>,
         unfinished: &mut CloseUnlessFinished<'_, J>,
     ) -> Result<(), Refusal> {
         // Apply first: an update the document cannot take cleanly was never stored, so the room answers
@@ -830,9 +942,9 @@ impl<J: Journal> Room<J> {
         let meta = EditMeta {
             title: title.as_deref(),
             icon: icon.as_ref().map(|icon| icon.as_deref()),
-            restored_from,
-            forwards,
-            comment: None,
+            restored_from: filed.restored_from,
+            forwards: filed.forwards,
+            comment: filed.comment,
         };
         let appended = self.journal.append(self.page, user, &update, meta).await;
         let unknown = appended.err();
@@ -1105,6 +1217,14 @@ fn forwards_of(append: &Append, ids: &[String]) -> Vec<Forward> {
             Some(Forward { from_page, from_block, to_block: id.clone() })
         })
         .collect()
+}
+
+/// What an edit is filed as, beside its bytes and the copies the room reads from it: nothing for a client's own.
+#[derive(Default)]
+struct Filed<'a> {
+    restored_from: Option<i64>,
+    forwards: &'a [Forward],
+    comment: Option<&'a NewThread>,
 }
 
 /// What the server writes into a page as one edit by a member, through [`Room::store_write`]: blocks moved in
@@ -1405,6 +1525,31 @@ impl<J: Journal> Session<J> {
         let task = tokio::spawn(async move {
             let _inflight = inflight;
             task_room.store_write(conn, user, mine, write).await
+        });
+        let done = task.await;
+        match done {
+            Ok(answer) => answer,
+            // The task died mid-write and closed the room on its way, under the edit lock; or the runtime is
+            // going down and it never ran. Either way there is no answer to give but that nothing is known.
+            Err(_) => Err(Refusal::Closed),
+        }
+    }
+
+    /// Runs `comment` in a task of its own, as [`Session::write`] runs a write: dropping this future stops none of
+    /// it. The client's limit applies — the mark past it is refused, nothing stored, and the room goes on.
+    async fn comment_text(&self, comment: TextComment) -> Result<Commented, Refusal> {
+        let live = self.room.live(&self.closed);
+        if live.is_err() {
+            return Err(Refusal::Closed);
+        }
+        let inflight = EditGuard::new(Arc::clone(&self.room));
+        let task_room = Arc::clone(&self.room);
+        let mine = Arc::clone(&self.closed);
+        let conn = self.conn;
+        let user = self.user;
+        let task = tokio::spawn(async move {
+            let _inflight = inflight;
+            task_room.store_comment(conn, user, mine, comment).await
         });
         let done = task.await;
         match done {

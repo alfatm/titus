@@ -150,6 +150,10 @@ pub struct CommentCreateInput {
     pub block_id: Option<String>,
     /// The first comment's text.
     pub body: String,
+    /// The selected text to comment on, in the block's own text or in one cell of a table. Absent for a comment on the block or the page.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub range: Option<CommentRangeInput>,
 }
 
 /// How to delete a comment.
@@ -164,6 +168,23 @@ pub struct CommentDeleteInput {
 pub struct CommentListInput {
     /// The page.
     pub id: uuid::Uuid,
+}
+
+/// A piece of a block's text, as the editor shows it.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct CommentRangeInput {
+    /// For a table's cell: its row's id, with `col`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<String>,
+    /// For a table's cell: its column's id, with `row`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub col: Option<String>,
+    /// Where it begins in the plain text, in UTF-16 units; a line break and a zero-width space (U+200B) count nothing, a mention its stored label.
+    pub start: i32,
+    /// Where it ends, exclusive.
+    pub end: i32,
+    /// The whole text between the two, as the editor read it: if the page reads otherwise by now, nothing is written.
+    pub text: String,
 }
 
 /// How to reply in a thread.
@@ -272,12 +293,15 @@ pub enum ErrorCode {
     /// Refused because an icon is not one the editor stores: more than 64 bytes, or a control character.
     #[message("icon invalid")]
     icon_invalid,
-    /// Refused because a comment holds no text or more than 10 000 characters, or names something that is no block id.
+    /// Refused because a comment holds no text or more than 10 000 characters, names something that is no block id, or names no text to comment on: a range that is empty or blank, a row without its column, a text of so many formatted pieces that marking it passes the limit on one edit.
     #[message("comment invalid")]
     comment_invalid,
     /// Refused because only its author may change or delete a comment.
     #[message("not your comment")]
     comment_not_yours,
+    /// Refused because the text a comment was to hang on no longer reads as the editor sent it, or takes no comment (code, a caption).
+    #[message("the text has changed")]
+    comment_text_changed,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -810,6 +834,7 @@ pub struct TrashedPage {
         #[code("not_found")] NotFound,
         #[code("page_trashed")] PageTrashed,
         #[code("comment_invalid")] CommentInvalid,
+        #[code("comment_text_changed")] CommentTextChanged,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
