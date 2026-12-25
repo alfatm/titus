@@ -28,8 +28,10 @@ function editable(block: NewBlock, openTexts?: ReadonlySet<string>) {
 	node.addEventListener('beforeinput', (event) => sync.beforeInput(node, event as InputEvent));
 	node.addEventListener('input', (event) => {
 		sync.write(node, (event as InputEvent).inputType ?? '');
-		sync.verify(node);
+		if (!(event as InputEvent).isComposing) sync.verify(node);
 	});
+	node.addEventListener('compositionstart', () => sync.compositionStart());
+	node.addEventListener('compositionend', () => sync.compositionEnd(node));
 	const stop = model.observe((changed, origin) => {
 		if (!changed.has(id) || (origin === LOCAL && sync.selfEdit)) return;
 		sync.sync(node);
@@ -112,6 +114,32 @@ describe('TextSync', () => {
 		expect(sync.caretOffset(node)).toBe(5);
 		node.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'c' }));
 		expect(model.block(id)?.text).toBe('a<b\nc');
+	});
+
+	it("a code block holds a peer's change back while a composition is open, and keeps both after it", () => {
+		// Mutation caught: the code block's write made "the text equal to the DOM" (the peer's `x` taken back); its own
+		// edit measured in the code's text but carried in the stored text's indexes (`<` stored as `&lt;` shifts it).
+		const { doc, node, model, id } = editable({ type: 'code', indent: 0, text: 'a<b' });
+		const peerDoc = new Y.Doc();
+		cleanups.push(() => peerDoc.destroy());
+		const peer = new PageModel(peerDoc);
+		setCaret(node, 3);
+		node.dispatchEvent(new CompositionEvent('compositionstart'));
+		const step = (shown: string): void => {
+			node.textContent = shown;
+			setCaret(node, shown.length);
+			node.dispatchEvent(new InputEvent('input', { isComposing: true, inputType: 'insertCompositionText' }));
+		};
+		step('a<b日');
+		syncInto(doc, peerDoc);
+		peer.setText(id, 'x\na<b日');
+		syncInto(peerDoc, doc);
+		expect(node.textContent).toBe('a<b日');
+		step('a<b日本');
+		expect(model.block(id)?.text).toBe('x\na<b日本');
+		node.dispatchEvent(new CompositionEvent('compositionend'));
+		expect(model.block(id)?.text).toBe('x\na<b日本');
+		expect(node.textContent).toBe('x\na<b日本');
 	});
 
 	it('typing in a lit text does not rewrite the editable', () => {

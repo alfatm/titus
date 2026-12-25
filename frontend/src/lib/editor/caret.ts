@@ -28,7 +28,7 @@ export function caretInside(el: HTMLElement): boolean {
  * walk the text nodes subtracting their lengths, and at a run boundary or past the end rest at the end of
  * the element itself. An offset between the two halves of a surrogate pair (an emoji counts two) goes after
  * the pair: the browser's own caret never rests inside one. */
-function pointAt(el: HTMLElement, offset: number): [Node, number] {
+export function pointAt(el: HTMLElement, offset: number): [Node, number] {
 	let left = offset;
 	const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -201,8 +201,8 @@ function editTrace(
  *
  * A string diff cannot tell which of several equal characters changed, and this one attributes the edit
  * to the earliest place: `hello|` plus a peer's `o` at the end puts the caret after the new `o`, and
- * `aa|a` minus the last `a` puts it at 1. Mapping through the Yjs event's own delta would be exact; it is
- * worth it if block splits and merges make such cases common.
+ * `aa|a` minus the last `a` puts it at 1. A change seen with its own Yjs delta is mapped through that delta
+ * first (`TextSync`); this comparison answers what comes without one.
  */
 export function mapCaretOffset(before: string, after: string, offset: number): number {
 	const script = editTrace(before, after);

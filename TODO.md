@@ -8,8 +8,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/model/page.ts:207: after a repair the losing typist's next Ctrl+Z takes back the step before their typing (usually the row or column they added): their typing step now changes nothing and yjs skips it; the repair could be tracked as their typing instead.
 - frontend/src/lib/editor/model/table.ts:284: duplicating a row or column copies raw width or colour fields, so malformed peer data containing a shared Yjs type there can attempt to integrate that type twice.
 - frontend/src/lib/editor/model/table-cells.svelte.test.ts:1: the cell suite does not cover duplication at row or column limits, copying deleted entries, or malformed peer cell maps.
-- frontend/src/lib/editor/text-sync.browser.test.ts:55: the five prescribed tests do not exercise format-input undo isolation, composition, removed targets, or a non-block TextTarget.
-- frontend/src/lib/editor/caret.ts:193: mapping by string diff cannot distinguish edits at repeated equal characters, so a peer's edit can move the caret to the wrong equal character.
 - frontend/src/lib/editor/model/table.ts:222: concurrent additions can exceed the live row or column limit because each peer checks its own snapshot before syncing.
 - frontend/src/lib/editor/model/order.ts:20: three-character random position tails can collide; when they do, a later placement rekeys twins and can overwrite a concurrent move.
 - backend/crates/pages/src/copy_db_tests.rs:34: the subtree test checks the root and trashed refusal, but does not coordinate a concurrent trash between the standing check and walk, so it does not pin their shared snapshot.
@@ -24,7 +22,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/shell/PageTree.svelte:554: unlike offidia, body drops neither transfer the old parent's page block nor synchronize sidebar sibling order with body order; the contract requests a last-child tree placement.
 - frontend/src/lib/editor/Gutter.svelte:379: sidebar drops wait for `targets()` before claiming the carried blocks; an overlapping move or edit during that wait may change what is finally sent.
 - frontend/src/lib/editor/block-drag.browser.test.ts:1: sidebar target rejection, missing/open targets, pointercancel, leaving a row and actual PageTree highlight styling are not covered by these drag tests.
-- frontend/src/lib/editor/code-highlight.browser.test.ts:1: the live tests do not exercise a real IME composition or a peer edit while composing; the existing observer can rewrite the IME's DOM.
 - frontend/src/lib/editor/Block.svelte:221: no test covers a read-only highlighted code block with history change marks and a trailing newline, including its display-only trailing break.
 - frontend/src/lib/editor/code-highlight.svelte.test.ts:4: most language-specific rules and the HTML tag attribute renderer have no direct test; the tokenizer is ported but their exact classes are not pinned.
 - frontend/src/lib/editor/code-highlight.browser.test.ts:17: no test pins that already-correct highlighted markup is left untouched or that pasted divs and breaks are redrawn.
@@ -58,9 +55,6 @@ removed in the commit that fixes them.
   the browser's member changed while the gate's cache was stale (the page's socket died first, the gate never saw
   it), the member the hold starts for is the one in the cache, which can be the wrong author of the unsaved edits;
   the contract prescribes exactly this shape, and no test can tell the two apart (the cache is the only witness).
-- frontend/src/lib/editor/caret.ts:16: caret offsets are UTF-16 units, so an emoji takes two of them — the 🔥 a
-  `:fire:` becomes leaves the caret at 4 in `a 🔥`, not 3; `setCaret` steps past a surrogate pair, but `assist.ts`'s own
-  `pointAt` does not.
 - frontend/src/lib/editor/media/uploads.svelte.test.ts:182: "a later start supersedes" covers only the later upload landing first; the earlier replace landing first, and two `fill` starts on one block, have no test (with the `current` check dropped the earlier replace would write its file into the block).
 - frontend/src/lib/editor/emoji-menu.ts:95: the rows' names, hints and nameless labels are `EMOJI_DATA`'s English words in either UI language — the ported data keeps English words only (`emoji-data.ts`'s head), so the *Эмодзи* menu lists English names.
 - frontend/src/lib/shell/favorites.svelte.ts:34,49: `setFavorite`'s `page_trashed` branch and `placeFavorite`'s refusal (invalidate + `favorite_failed`) have no test in the closed list — only the success paths ride through the component tests; a swapped toast word or a dropped invalidate would survive.
@@ -218,3 +212,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageEditor.svelte (`writeMarked`): a cut of words selected across several blocks deletes only the part in the block the selection began in, as the browser's own cut does, while the clipboard holds every block's part: a paste then puts the other blocks' words a second time (their marks stay where they stand).
 - frontend/src/lib/editor/Block.svelte: words moved by the browser's own drag (a move by drop, in a block or into another) lose their bold in Chromium; a copy by drop keeps it.
 - frontend/src/lib/editor/Block.svelte (`onPaste`): a paste into a code block is checked on the clipboard's plain text, but a code block stores its text escaped (`<` as `&lt;`), so a text of `<` and `&` past about a fifth of 1 MiB can still make an update the provider refuses.
+- frontend/src/lib/editor/text-sync.browser.test.ts:55: the five prescribed tests do not exercise format-input undo isolation, removed targets, or a non-block TextTarget.
+- frontend/src/lib/editor/code-highlight.browser.test.ts:1: a real IME composition in a code block has no test (a text block's has, in `PageEditor.browser.test.ts`).
+- frontend/src/lib/editor/Title.svelte (`onTitleChange`): a peer's change to the title while an IME composition is open in it rewrites its DOM at once, as a block's did: the IME may lose its node and put its word in twice. Nothing is lost (each keystroke is stored).
+- frontend/src/lib/editor/text-sync.ts (`holdBack`): a change mid-composition that cannot be followed through its own Yjs delta (a block's shared text replaced, a code block holding a peer's tags, an embed, or a write the sanitiser changed) is still drawn at once under the composition.
+- frontend/src/lib/editor/text-sync.ts (`paint`): a fresh tree, block or thread answer mid-composition repaints the chips and marks of the composing editable, under the IME.
