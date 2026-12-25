@@ -65,6 +65,9 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let index_pool = pool.clone();
     // And its own handle on the rooms, to tell the members whose name a read of a page brought or took away.
     let index_rooms = Arc::clone(&rooms);
+    // The reminders' clock keeps its own handles too, to tell the members whose reminder came.
+    let remind_pool = pool.clone();
+    let remind_rooms = Arc::clone(&rooms);
     // The stop signal every co-editing socket watches, and the tracker holding the running drivers, of
     // which the serve below keeps a clone to wait on.
     let (stopping_tx, stopping_rx) = watch::channel(false);
@@ -90,9 +93,9 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let interrupt = signal(SignalKind::interrupt()).wrap_report("installing the SIGINT listener")?;
     let terminate = signal(SignalKind::terminate()).wrap_report("installing the SIGTERM listener")?;
     let app = router(state);
-    // The seal scheduler and the search indexer run for as long as the server serves, and are asked to
-    // stop — and waited out — once serving ends, whether it ended well or not, so a stop wastes no write
-    // and leaves no half-written page in the index.
+    // The seal scheduler, the search indexer and the reminders' clock run for as long as the server serves, and are
+    // asked to stop — and waited out — once serving ends, whether it ended well or not, so a stop wastes no write,
+    // leaves no half-written page in the index and no reminder half told.
     let (stop_tx, stop_rx) = watch::channel(false);
     let indexing = tokio::spawn(crate::indexer::run(
         index_pool,
@@ -100,6 +103,12 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
         crate::indexer::Timing::default(),
         stop_rx.clone(),
         move |members: &[model::id::UserId]| index_rooms.inbox_changed(members),
+    ));
+    let reminding = tokio::spawn(crate::reminders::run(
+        remind_pool,
+        crate::reminders::Timing::default(),
+        stop_rx.clone(),
+        move |members: &[model::id::UserId]| remind_rooms.inbox_changed(members),
     ));
     let sealing = tokio::spawn(crate::seal::run(journal, config.seal_interval, stop_rx));
     tracing::info!(%addr, "titus-server listening");
@@ -127,6 +136,10 @@ async fn serve_ready(config: Config, pool: PgPool) -> erris::Result<()> {
     let joined = indexing.await;
     if let std::result::Result::Err(err) = joined {
         tracing::warn!(error = %err, "the search indexer task did not finish its stop cleanly");
+    }
+    let joined = reminding.await;
+    if let std::result::Result::Err(err) = joined {
+        tracing::warn!(error = %err, "the reminders' clock did not finish its stop cleanly");
     }
     served.wrap_report("the HTTP server")?;
     tracing::info!("titus-server stopped");

@@ -430,7 +430,11 @@ async fn a_moved_thread_leads_to_its_page_now() -> erris::Result<()> {
     be::eq!(entry.block.as_deref(), Some("blk-1"), "and the thread's block")?;
     let of = be::some!(entry.comment.as_ref(), "the entry's comment")?;
     be::eq!(of.thread, thread.id, "in its thread")?;
-    be::eq!((entry.author.id, entry.excerpt.as_str()), (ben, "moved?"), "by Ben, reading as it does")?;
+    be::eq!(
+        (entry.author.as_ref().map(|author| author.id), entry.excerpt.as_str()),
+        (Some(ben), "moved?"),
+        "by Ben, reading as it does"
+    )?;
     Ok(())
 }
 
@@ -543,7 +547,8 @@ async fn a_name_in_a_page_shows_once_the_index_holds_it() -> erris::Result<()> {
     be::eq!(found.entries.len(), 1, "and only one")?;
     be::eq!(entry.comment, None, "about no comment")?;
     be::eq!((entry.page, entry.block.as_deref()), (page, Some("blk-1")), "on the block")?;
-    be::eq!((entry.author.id, entry.author.name.as_str()), (ben, "Ben"), "by Ben")?;
+    let author = be::some!(entry.author.as_ref(), "a pick has its author")?;
+    be::eq!((author.id, author.name.as_str()), (ben, "Ben"), "by Ben")?;
     be::eq!(entry.excerpt.as_str(), "ask Ann", "the block's text")?;
     be::eq!((entry.mention, entry.read, entry.mentions.len()), (true, false, 0), "a mention, unread, naming none")?;
     be::eq!(told(pool, ben).await?, vec![], "Ben is told of nothing")?;
@@ -590,7 +595,7 @@ async fn the_latest_pick_wins() -> erris::Result<()> {
     let found = be::ok!(inbox::list(pool, ann).await, "the Inbox")?;
     let again = be::some!(found.entries.first(), "the entry")?;
     be::eq!(found.entries.len(), 1, "one entry")?;
-    be::eq!((again.read, again.author.id), (false, cid), "unread, by Cid")?;
+    be::eq!((again.read, again.author.as_ref().map(|author| author.id)), (false, Some(cid)), "unread, by Cid")?;
     be::sure!(again.id != first.id, "under a new id")?;
     be::sure!(again.told_at_ms >= first.told_at_ms, "at the new pick's moment")?;
 
@@ -820,5 +825,255 @@ async fn nobody_told_is_nobody_to_tell() -> erris::Result<()> {
     be::ok!(comments::create(pool, ann, other, None, &at(ben)).await, "Ann names Ben elsewhere")?;
     be::eq!(sorted(inbox::told_of(pool, first).await)?, vec![], "the first comment told nobody")?;
     be::eq!(sorted(inbox::told_under(pool, quiet).await)?, vec![], "the page concerns nobody")?;
+    Ok(())
+}
+
+/// A reminder of `member` at `at` (a moment PostgreSQL reads) in `block` of `page`, as the search indexer leaves it:
+/// the page's and the block's rows put in when missing, the reminder `pending` or told. Its date is `date`.
+async fn reminder(
+    pool: &PgPool,
+    page: PageId,
+    block: &str,
+    member: UserId,
+    at: &str,
+    date: &str,
+    pending: bool,
+) -> erris::Result<()> {
+    sqlx::query("INSERT INTO search_pages (page_id, indexed_seq) VALUES ($1, 0) ON CONFLICT (page_id) DO NOTHING")
+        .bind(page.0)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO search_blocks (page_id, block_id, pos, body) VALUES ($1, $2, $2, 'call the printer')
+         ON CONFLICT (page_id, block_id) DO NOTHING",
+    )
+    .bind(page.0)
+    .bind(block)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO block_reminders (page_id, block_id, member_id, at, date, pending)
+         VALUES ($1, $2, $3, $4::timestamptz, $5, $6)",
+    )
+    .bind(page.0)
+    .bind(block)
+    .bind(member.0)
+    .bind(at)
+    .bind(date)
+    .bind(pending)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// The reminders of `member` still to be told, by moment as text in UTC.
+async fn pending_of(pool: &PgPool, member: UserId) -> erris::Result<Vec<String>> {
+    let rows = sqlx::query_scalar(
+        "SELECT to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM block_reminders
+         WHERE member_id = $1 AND pending ORDER BY at",
+    )
+    .bind(member.0)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// A moment long gone and one far ahead.
+const GONE: &str = "2000-01-01 10:00+00";
+const AHEAD: &str = "2199-01-01 10:00+00";
+
+/// Ann's reminder whose moment came is told: one unread entry with no author, naming nobody, its date and the block's
+/// text, told now; the reminder no longer pending. A stranger's id due beside it tells nobody and is cleared too; Ben's
+/// reminder still to come is left pending. A second round tells nobody.
+///
+/// Mutation this catches: `pending` not cleared (told every round); a reminder told before its moment; an id no member
+/// has written (the foreign key fails the round); the entry written with an author or as a mention; the date or the
+/// moment not carried into the entry; the members told answered twice.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reminder_whose_moment_came_is_told_once() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let here = page(pool, ann).await?;
+    reminder(pool, here, "blk-1", ann, GONE, "2000-01-01T11:00", true).await?;
+    reminder(pool, here, "blk-2", ann, GONE, "2000-01-01", true).await?;
+    reminder(pool, here, "blk-1", UserId::generate(), GONE, "2000-01-01T11:00", true).await?;
+    reminder(pool, here, "blk-1", ben, AHEAD, "2199-01-01T11:00", true).await?;
+
+    let told = be::ok!(inbox::remind_due(pool, 100).await, "a round")?;
+    be::eq!(told, vec![ann], "Ann is told, once")?;
+    let found = be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?;
+    be::eq!(found.unread, 2, "two entries, unread")?;
+    let entry = be::some!(found.entries.iter().find(|entry| entry.block.as_deref() == Some("blk-1")), "blk-1's")?;
+    be::eq!(entry.author, None, "sent by nobody")?;
+    be::eq!((entry.mention, entry.read, entry.comment.is_none()), (false, false, true), "no mention, unread")?;
+    be::eq!(entry.remind_date.as_deref(), Some("2000-01-01T11:00"), "about its date")?;
+    be::eq!((entry.page, entry.excerpt.as_str()), (here, "call the printer"), "on its page, the block's text")?;
+    let late: bool = sqlx::query_scalar("SELECT created_at > now() - interval '1 hour' FROM inbox WHERE id = $1")
+        .bind(entry.id)
+        .fetch_one(pool)
+        .await?;
+    be::sure!(late, "told now, not at the moment it was for")?;
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM block_reminders WHERE pending").fetch_one(pool).await?;
+    be::eq!(pending, 1, "only Ben's reminder to come stays pending")?;
+    be::eq!(pending_of(pool, ben).await?, vec!["2199-01-01 10:00".to_owned()], "Ben's")?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 100).await, "a second round")?, vec![], "tells nobody")?;
+    be::eq!(be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?.unread, 2, "still two")?;
+    Ok(())
+}
+
+/// A round takes at most its limit, soonest first; the next takes the rest. A reminder another transaction holds is
+/// passed over, not waited for, and told by the round after it lets go.
+///
+/// Mutation this catches: the limit dropped or the order turned (the latest told first); `SKIP LOCKED` dropped (the
+/// round waits on the held row) or `FOR UPDATE` dropped (the held row told under its holder).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_round_takes_its_limit_and_passes_over_what_is_held() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let here = page(pool, ann).await?;
+    for (block, at) in
+        [("blk-1", "2000-01-01 10:00+00"), ("blk-2", "2000-01-01 09:00+00"), ("blk-3", "2000-01-01 11:00+00")]
+    {
+        reminder(pool, here, block, ann, at, "2000-01-01", true).await?;
+    }
+    be::eq!(be::ok!(inbox::remind_due(pool, 2).await, "a round of two")?, vec![ann], "Ann told")?;
+    be::eq!(pending_of(pool, ann).await?, vec!["2000-01-01 11:00".to_owned()], "the latest left for later")?;
+
+    reminder(pool, here, "blk-4", ann, "2000-01-01 12:00+00", "2000-01-01", true).await?;
+    let mut held = pool.begin().await?;
+    sqlx::query("SELECT 1 FROM block_reminders WHERE block_id = 'blk-3' FOR UPDATE").execute(&mut *held).await?;
+    let round = tokio::time::timeout(std::time::Duration::from_secs(5), inbox::remind_due(pool, 10)).await;
+    let round = be::some!(round.ok(), "the round does not wait on the held reminder")?;
+    be::eq!(be::ok!(round, "the round answers")?, vec![ann], "the free one told")?;
+    be::eq!(pending_of(pool, ann).await?, vec!["2000-01-01 11:00".to_owned()], "the held one still pending")?;
+    held.rollback().await?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "the next round")?, vec![ann], "the held one told now")?;
+    be::empty!(&pending_of(pool, ann).await?, "none left")?;
+    Ok(())
+}
+
+/// The entry of a reminder shows while the index holds that reminder: its date changed (the old moment gone, a new one
+/// in its place), the entry of the old one is neither shown nor counted, and the new one is told when it comes. A page
+/// in the trash hides it; a reminder due while the page lies there is told and shows, unread, after the restore. An
+/// entry already standing for the member, block and moment (brought along by a move) is left as it was, read, and
+/// tells nobody anew.
+///
+/// Mutation this catches: the reminder's arm joined without the moment (the old entry shown beside the new one);
+/// without `visible` (shown in the trash); a reminder of a page in the trash never told (lost after the restore); the
+/// conflict updating the entry (a moved entry unread again) or counted as told anew.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reminders_entry_follows_the_index_and_the_trash() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let here = page(pool, ann).await?;
+    reminder(pool, here, "blk-1", ann, "2000-01-01 10:00+00", "2000-01-01T11:00", true).await?;
+    be::ok!(inbox::remind_due(pool, 10).await, "told")?;
+    be::eq!(be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?.unread, 1, "one entry")?;
+
+    sqlx::query("DELETE FROM block_reminders WHERE page_id = $1").bind(here.0).execute(pool).await?;
+    reminder(pool, here, "blk-1", ann, "2000-01-02 10:00+00", "2000-01-02T11:00", true).await?;
+    let found = be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?;
+    be::eq!(
+        (found.unread, found.entries.len()),
+        (0, 0),
+        "the date changed: the old entry hidden, the new not yet told"
+    )?;
+    be::ok!(inbox::remind_due(pool, 10).await, "the new moment comes")?;
+    let found = be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?;
+    let dates: Vec<Option<String>> = found.entries.iter().map(|entry| entry.remind_date.clone()).collect();
+    be::eq!(dates, vec![Some("2000-01-02T11:00".to_owned())], "the new one alone")?;
+
+    be::ok!(pages::trash(pool, here, ann).await, "the page goes to the trash")?;
+    reminder(pool, here, "blk-2", ann, "2000-01-03 10:00+00", "2000-01-03", true).await?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "due in the trash")?, vec![ann], "told even so")?;
+    be::eq!(be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?.unread, 0, "hidden in the trash")?;
+    be::ok!(pages::restore(pool, here).await, "the page comes back")?;
+    be::eq!(be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?.unread, 2, "both back, unread")?;
+
+    sqlx::query(
+        "INSERT INTO inbox (page_id, block_id, user_id, mention, created_at, read_at, remind_at, remind_date)
+         VALUES ($1, 'blk-3', $2, false, now(), now(), '2000-01-04 10:00+00', '2000-01-04')",
+    )
+    .bind(here.0)
+    .bind(ann.0)
+    .execute(pool)
+    .await?;
+    reminder(pool, here, "blk-3", ann, "2000-01-04 10:00+00", "2000-01-04", true).await?;
+    be::eq!(be::ok!(inbox::remind_due(pool, 10).await, "a moved one due")?, vec![], "nobody told anew")?;
+    let found = be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?;
+    let moved = be::some!(found.entries.iter().find(|entry| entry.block.as_deref() == Some("blk-3")), "blk-3's")?;
+    be::sure!(moved.read, "left read, as it stood")?;
+    be::empty!(&pending_of(pool, ann).await?, "and no longer pending")?;
+    Ok(())
+}
+
+/// Ben's name for Ann and Ann's reminder in one block stand side by side, two entries; reading the block reads both.
+///
+/// Mutation this catches: one key for a block's name and its reminders (the second refused, or replacing the first);
+/// the name's arm taking a reminder's entry too (shown twice); reading the block reading the name alone.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_name_and_a_reminder_of_one_block_stand_side_by_side() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let here = page(pool, ben).await?;
+    be::ok!(inbox::tell_on_block(pool, ben, here, "blk-1", ann).await, "Ben picks Ann")?;
+    indexed(pool, here, "blk-1", "ask Ann", &[ann]).await?;
+    reminder(pool, here, "blk-1", ann, GONE, "2000-01-01", true).await?;
+    be::ok!(inbox::remind_due(pool, 10).await, "the reminder told")?;
+    be::ok!(inbox::tell_on_block(pool, ben, here, "blk-1", ann).await, "Ben picks Ann again")?;
+    let found = be::ok!(inbox::list(pool, ann).await, "Ann's Inbox")?;
+    be::eq!((found.unread, found.entries.len()), (2, 2), "two entries")?;
+    let kinds: Vec<bool> = found.entries.iter().map(|entry| entry.remind_date.is_some()).collect();
+    be::eq!(kinds, vec![false, true], "the pick, the newest, then the reminder")?;
+    let read = be::ok!(inbox::read_block(pool, ann, here, "blk-1").await, "Ann reads the block")?;
+    be::eq!(read.unread, 0, "both read")?;
+    Ok(())
+}
+
+/// Ann's reminders still to come, the soonest first, with the page and the block's text; not one gone by, one told,
+/// one on a page in the trash, nor Ben's.
+///
+/// Mutation this catches: `pending` or the moment left out (a past or told reminder listed); `visible` left out (the
+/// trashed page's listed); the member left out (Ben's listed); the order turned.
+#[tokio::test]
+#[ignore = "database"]
+async fn upcoming_lists_what_is_still_to_come() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let ben = member(pool, "Ben").await?;
+    let here = page(pool, ann).await?;
+    let binned = page(pool, ann).await?;
+    reminder(pool, here, "blk-1", ann, "2199-01-02 10:00+00", "2199-01-02T11:00", true).await?;
+    reminder(pool, here, "blk-2", ann, AHEAD, "2199-01-01", true).await?;
+    reminder(pool, here, "blk-3", ann, GONE, "2000-01-01", true).await?;
+    reminder(pool, here, "blk-4", ann, "2199-01-03 10:00+00", "2199-01-03", false).await?;
+    reminder(pool, here, "blk-1", ben, AHEAD, "2199-01-01", true).await?;
+    reminder(pool, binned, "blk-1", ann, AHEAD, "2199-01-01", true).await?;
+    be::ok!(pages::trash(pool, binned, ann).await, "a page to the trash")?;
+
+    let upcoming = be::ok!(inbox::upcoming(pool, ann).await, "Ann's reminders to come")?;
+    let listed: Vec<(PageId, &str, &str, i64, &str)> = upcoming
+        .iter()
+        .map(|up| (up.page, up.block.as_str(), up.date.as_str(), up.at_ms, up.excerpt.as_str()))
+        .collect();
+    be::eq!(
+        listed,
+        vec![
+            (here, "blk-2", "2199-01-01", 7_226_618_400_000, "call the printer"),
+            (here, "blk-1", "2199-01-02T11:00", 7_226_704_800_000, "call the printer"),
+        ],
+        "the two to come, the soonest first"
+    )?;
     Ok(())
 }

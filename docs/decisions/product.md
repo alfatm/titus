@@ -161,7 +161,7 @@ members on one server.
 | Recent | each member's own, kept on the server, the same on every device: a page goes to the front of the list each time the member opens it; a page in the trash, or under one, is left out, and returns to its place when restored |
 | Library | in the first version, as in offidia |
 | View mode and "Done" | none: a page is always open for editing |
-| Dates and reminders | after the first version; the Inbox has its own decision (D-036) |
+| Dates and reminders | a date in the text (D-044); its reminder is told in the Inbox at its moment by the server, no page open (D-045); the Inbox has its own decision (D-036) |
 
 **Why:** a favourite one member marks is noise for the others, so it is personal, and a personal list belongs to
 the member, not to one browser. Recent is personal by the same rule: Notion, Confluence and Outline keep each
@@ -203,6 +203,7 @@ query, and keeping a copy of it current must never cost an edit.
 | Limits | at most 200 characters and 10 words; at most 50 pages per answer, with how many matched in all; up to three blocks per page, each with its snippet |
 | An empty query | lists every page the filters admit, the most recently edited first, as offidia lists every page; the dialog puts Recent above them |
 | Rebuilding | the index is derived and may be thrown away; the server catches up on its own, and `titus-server search rebuild` re-reads every page at once |
+| Also kept | read from the same text, at the same moment: each to-do's tick and its first date, and the reminders of the dates in the text (D-045) |
 
 **Why:** offidia's substring search is the behaviour of the dialog being ported; it needs no language setting for
 text that mixes English and Russian and finds a word half typed, and a trigram index keeps it fast. Text indexed
@@ -477,7 +478,7 @@ editing any comment (D-002 has no roles, and a signed sentence is not a page's t
 and merge, and a wrong one points at the wrong words); the browser writing the mark as its own edit (a mark whose
 thread was refused, a thread whose edit was, and a Ctrl+Z that takes the mark and leaves the thread).
 
-## D-036. The Inbox tells a member of replies and of mentions, and of nothing else (2026-12-25)
+## D-036. The Inbox tells a member of replies, of mentions and of their reminders, and of nothing else (2026-12-25)
 
 **Problem:** a member who asked something in a comment learns of the answer only by opening the page again, and nobody
 can call another member to a comment. offidia's inbox holds date reminders only, kept in one browser.
@@ -486,8 +487,8 @@ can call another member to a comment. offidia's inbox holds date reminders only,
 
 | What | Behaviour |
 |---|---|
-| An entry | one comment by another member that is a reply in a thread where the member has a comment that still stands, or that names the member with `@`, in any comment, at once or added by a later edit |
-| Never an entry | one's own acts; a thread resolved or reopened; a comment deleted; a comment on a page one made; an edit of a comment that names nobody new |
+| An entry | one comment by another member that is a reply in a thread where the member has a comment that still stands, or that names the member with `@`, in any comment, at once or added by a later edit; a member's name picked in a page's text (below); a reminder of a date in the text whose moment came (D-045) |
+| Never an entry | one's own acts, but a reminder one set for oneself; a thread resolved or reopened; a comment deleted; a comment on a page one made; an edit of a comment that names nobody new |
 | A mention | `@` in a comment's field lists the members by name or start of the e-mail; it shows the member's current name, so a rename shows everywhere |
 | `@` in a page's text | lists people, then pages; a member picked is told, as below (*In a page's text*) |
 | Where | a button at the top of the sidebar with the number of unread entries; it opens the list: *New*, then *Earlier*, the newest first, 50 at most |
@@ -623,3 +624,41 @@ its first mebibyte, or past the second the tokenizer may take, reads as having n
 the site moves it, and tells the site who looks); following redirects with the HTTP client's own policy (each hop
 must be checked); a list of addresses allowed (every bookmark is to somewhere new); a proxy for previews (an install
 that needs one turns previews off).
+
+## D-045. A reminder is in the text, and the server tells it on time (2026-12-25)
+
+**Problem:** a date in a page (D-044) may carry a reminder for one or more members. offidia keeps reminders in the
+browser that set them and raises them only while that browser is open. In a workspace the members it names must be
+told at the moment, with no page open, in all their tabs, and the reminder must follow its date as the text changes.
+
+**Decision:** Owner decision (offidia's reminders, told in the Inbox, no e-mail).
+
+| What | Behaviour |
+|---|---|
+| Where it lives | on the date in the text: whom, 1 to 20 members; how long before; and the moment, computed by the browser that set it in its member's time zone |
+| Told | each member it names has a new unread Inbox entry within about ten seconds of the moment, nobody needing a page open; their open tabs are told as for any entry |
+| Set for oneself | tells oneself: it is no call by another |
+| The date changed, taken out, or its block gone | the entry told is no longer shown nor counted, as a name gone from a text; a new moment is told when it comes |
+| The page in the trash | not shown; it returns with the page, and one that fell due meanwhile is there, unread |
+| The block moved to another page | the entry goes with it, and is not told again |
+| The server down at the moment | told when it is back |
+| A moment already gone when it came into the text (a page copied, a paste, an old version brought back) | tells nobody; one gone by at most two minutes is still told |
+| One member named by two dates of one block for one moment | one entry |
+| A moment no time zone could give for its date, or a reminder attribute missing or wrong | no reminder; the date stays |
+| Still to come | each member's next 20 are listed, the soonest first |
+| E-mail, browser notifications | none (D-036) |
+
+**Why:** the text is the one place a reminder can live and stay right: a copy, a move, an undo, a restore and two members
+editing at once carry it along with no second store to keep in step. The server reads it with the search index (D-018),
+which already reads each page's text behind the edits, and keeps for each reminder the one fact the text cannot hold:
+whether it was told. The moment is computed once, by the browser that set it, because a date is a wall clock's words the
+same for every member (D-044) and the setter's 9:00 is the hour meant. Telling and clearing in one transaction tells
+nobody twice or never, whatever stops in between. The cost: a reminder exists for the server only once the index has read
+its page, a few seconds after the typing pauses; a copy of a page that holds a reminder still to come reminds again, from
+the copy, and so does a copy made within two minutes after a moment; members of other time zones are reminded at the
+setter's hour; a tick every ten seconds asks the database even when nothing is due.
+
+**Rejected:** reminders kept in a table of their own, written by a call when one is set (two stores to keep in step
+through undo, copy, move and restore); the moment computed by the server from the date (it would need each member's time
+zone, and the date would mean a different hour to each reader); telling from the browser, as offidia does (nothing told
+while no tab is open, and told once per open tab); a timer per reminder held in memory (lost at every restart).

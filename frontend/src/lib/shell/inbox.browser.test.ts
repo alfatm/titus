@@ -276,6 +276,33 @@ describe('the Inbox', () => {
 		expect(asked().some((path) => path.includes('/read/set'))).toBe(false);
 	});
 
+	it('a reminder says so, with no author', async () => {
+		// Mutations caught: a reminder's row read for an author it has not (the row throws, the list stays empty); a
+		// reminder worded as a name in the page; the date rewritten instead of shown as it came.
+		inboxAnswer = {
+			unread: 1,
+			entries: [
+				entry('rm', {
+					comment_id: null,
+					thread_id: null,
+					block_id: 'b9',
+					author: null,
+					mention: false,
+					mentions: [],
+					excerpt: 'call the printer',
+					remind_date: '2026-12-26T15:00'
+				})
+			]
+		};
+		mountShell();
+		await openList();
+		await expect.poll(() => rows().length).toBe(1);
+		const row = rows()[0];
+		expect(row.getAttribute('href')).toBe('/p/p1#b9');
+		expect(row.querySelector('.ib-words')?.textContent).toBe(m.inbox_reminder({ date: '2026-12-26T15:00' }));
+		expect(row.querySelector('.ib-excerpt')?.textContent).toBe('call the printer');
+	});
+
 	it('mark all reads up to the newest shown', async () => {
 		// Mutation caught: the first row taken as the newest (a read row was told after the unread ones); the number
 		// kept after the answer; a failure said nothing, or dropped the number; the focus the button held dropped to the

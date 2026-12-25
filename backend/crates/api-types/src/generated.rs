@@ -378,8 +378,12 @@ pub struct InboxEntry {
     /// The start of the selected text the thread is about, as it read then; absent: the whole block or page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
-    /// The member who wrote the comment, or who named the caller in the block.
-    pub author: CommentAuthor,
+    /// The member who wrote the comment, or who named the caller in the block; absent: a reminder, which nobody sends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<CommentAuthor>,
+    /// The date a reminder is about, as the text holds it; absent: not a reminder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remind_date: Option<String>,
     /// The start of the text as it reads now, at most 300 characters; a mention is never cut.
     pub excerpt: String,
     /// The members the text names, each once.
@@ -397,6 +401,26 @@ pub struct InboxEntry {
 pub struct InboxReadSetInput {
     /// The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing.
     pub through: uuid::Uuid,
+}
+
+/// A reminder still to come.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct InboxReminder {
+    /// The page the block is on.
+    pub page_id: uuid::Uuid,
+    /// The page's title, as the tree shows it.
+    pub page_title: String,
+    /// The page's icon; absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_icon: Option<String>,
+    /// The block whose text holds the date.
+    pub block_id: String,
+    /// The date it is about, as the text holds it: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, a wall clock's words.
+    pub date: String,
+    /// When the caller is to be reminded, ISO-8601 UTC.
+    pub remind_at: String,
+    /// The start of the block's text as it reads now, at most 300 characters.
+    pub excerpt: String,
 }
 
 /// Whom the caller named, and where.
@@ -1114,6 +1138,13 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `InboxService.upcoming` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    InboxServiceUpcomingCodes := {
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `InstanceService.info` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -1401,6 +1432,13 @@ pub mod operations {
             method: "POST",
             path: "/v1/api/pages/inbox/read/set",
             kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "inboxservice_upcoming",
+            method: "POST",
+            path: "/v1/api/pages/inbox/upcoming",
+            kind: Kind::Query,
             auth: Auth::Session,
         },
         Operation {

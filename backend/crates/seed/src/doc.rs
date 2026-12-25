@@ -266,10 +266,10 @@ fn table_of(block: &Block, reading: &Reading<'_>, id: &str) -> erris::Result<Tab
         .map(|(r, row)| {
             (0..count)
                 .map(|c| {
-                    let html = rewrite_links(
+                    let html = inline_dates(&rewrite_links(
                         &translate(reading.english, id, row.get(c).copied().unwrap_or("")),
                         reading.pages,
-                    );
+                    ));
                     let color = block
                         .get("bg")
                         .and_then(|v| v.as_array())
@@ -423,7 +423,43 @@ fn block_html(block: &Block, reading: &Reading<'_>, kind: &str, id: &str) -> Str
         (_, None, Some(text)) => text_to_html(&translate(reading.english, id, text)),
         (_, None, None) => String::new(),
     };
-    inline_formulas(&rewrite_links(&translated, reading.pages))
+    inline_dates(&inline_formulas(&rewrite_links(&translated, reading.pages)))
+}
+
+/// offidia's dates, `<time data-date="D">drawn</time>`, as Titus stores one (D-044): `<span data-date="D">D</span>`,
+/// the date its own text with its `T` as a space, whatever offidia drew gone. Its reminder (`data-remind`) goes: it
+/// names nobody to remind. A `<time>` whose date Titus would not read as one leaves its text alone; one whose closing
+/// tag never comes stands as it is.
+pub(crate) fn inline_dates(html: &str) -> String {
+    const OPEN: &str = "<time";
+    const CLOSE: &str = "</time>";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find(OPEN) {
+        let (before, from) = rest.split_at(at);
+        out.push_str(before);
+        let tag_len = model::link::tag_end(from);
+        let tag = from.get(..tag_len).unwrap_or(from);
+        let named =
+            tag.get(OPEN.len()..).and_then(|tail| tail.chars().next()).is_some_and(|c| c.is_whitespace() || c == '>');
+        let after_tag = from.get(tag_len..).unwrap_or_default();
+        let close = after_tag.find(CLOSE);
+        let (Some(close), true) = (close, named) else {
+            out.push_str(tag);
+            rest = after_tag;
+            continue;
+        };
+        let stored = model::link::attribute(tag, "data-date")
+            .map(|date| format!("<span data-date=\"{date}\">{}</span>", date.replace('T', " ")))
+            .filter(|stored| !model::inline::dates_of(stored).is_empty());
+        match stored {
+            Some(stored) => out.push_str(&stored),
+            None => out.push_str(after_tag.get(..close).unwrap_or_default()),
+        }
+        rest = after_tag.get(close.saturating_add(CLOSE.len())..).unwrap_or_default();
+    }
+    out.push_str(rest);
+    out
 }
 
 /// offidia's inline formulas, `<span data-tex="X">…</span>`, as Titus stores one: `<span data-tex="">X</span>`, the

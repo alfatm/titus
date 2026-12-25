@@ -275,3 +275,86 @@ async fn a_name_in_a_page_walks_the_wire() -> erris::Result<()> {
     be::eq!(code_of(&envelope)?.as_str(), "page_trashed", "a page in the trash")?;
     Ok(())
 }
+
+/// The path `upcoming` is mounted on.
+const UPCOMING: &str = "/v1/api/pages/inbox/upcoming";
+
+/// A reminder of `member` in `block` of `page` at `at`, about `date`, as the search indexer leaves it.
+async fn reminded(
+    pool: &sqlx::PgPool,
+    page: uuid::Uuid,
+    block: &str,
+    member: uuid::Uuid,
+    at: &str,
+    date: &str,
+) -> erris::Result<()> {
+    sqlx::query("INSERT INTO search_pages (page_id, indexed_seq) VALUES ($1, 0) ON CONFLICT (page_id) DO NOTHING")
+        .bind(page)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO search_blocks (page_id, block_id, pos, body) VALUES ($1, $2, $2, 'call the printer')
+         ON CONFLICT (page_id, block_id) DO NOTHING",
+    )
+    .bind(page)
+    .bind(block)
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO block_reminders (page_id, block_id, member_id, at, date, pending)
+         VALUES ($1, $2, $3, $4::timestamptz, $5, true)",
+    )
+    .bind(page)
+    .bind(block)
+    .bind(member)
+    .bind(at)
+    .bind(date)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Ann's reminder told shows on the wire with no author and its date; her reminder still to come is answered by
+/// `upcoming` with every field by its generated name and its moment in ISO-8601 UTC; Ben's `upcoming` answers none of
+/// hers; an anonymous browser is refused.
+///
+/// Mutation this catches: `upcoming` not mounted or not guarded; the member taken from anyone but the session; the
+/// author answered for a reminder, or the date left out; the moment not written as ISO-8601 UTC.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reminder_walks_the_wire() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "Remind-Ann").await, "Ann signs in")?;
+    let ben = be::ok!(member(pool, "Remind-Ben").await, "Ben signs in")?;
+    let ann_token = be::ok!(auth::session::issue(pool, ann, 1).await, "Ann's session")?;
+    let ben_token = be::ok!(auth::session::issue(pool, ben, 1).await, "Ben's session")?;
+    let ann_token = Some(ann_token.as_str());
+    let ben_token = Some(ben_token.as_str());
+    let state = be::ok!(state_on(pool), "the state rides the test database")?;
+    let page = be::ok!(pages::create(pool, ann, None, None).await, "a page")?;
+
+    let (status, envelope) = be::ok!(call(&state, UPCOMING, None, json!({})).await, "the guard answers")?;
+    be::eq!(status, StatusCode::UNAUTHORIZED, "the anonymous refused: {envelope}")?;
+
+    reminded(pool, page.id.0, "blk-1", ann.0, "2000-01-01 10:00+00", "2000-01-01T11:00").await?;
+    reminded(pool, page.id.0, "blk-2", ann.0, "2199-01-01 10:00+00", "2199-01-01").await?;
+    be::ok!(pages::inbox::remind_due(pool, 10).await, "the reminder whose moment came is told")?;
+    let inbox = answered(&state, LIST, ann_token, json!({})).await?;
+    be::eq!(number_at(&inbox, "/unread")?, 1, "one entry: {inbox}")?;
+    be::sure!(inbox.pointer("/entries/0/author").is_none_or(Value::is_null), "sent by nobody: {inbox}")?;
+    be::eq!(text_at(&inbox, "/entries/0/remind_date")?.as_str(), "2000-01-01T11:00", "about its date")?;
+    be::eq!(flag_at(&inbox, "/entries/0/mention")?, false, "no mention")?;
+
+    let upcoming = answered(&state, UPCOMING, ann_token, json!({})).await?;
+    be::eq!(len_at(&upcoming, "")?, 1, "one still to come: {upcoming}")?;
+    be::eq!(text_at(&upcoming, "/0/page_id")?, page.id.0.to_string(), "on the page")?;
+    be::eq!(text_at(&upcoming, "/0/page_title")?, page.title, "by its title")?;
+    be::eq!(text_at(&upcoming, "/0/block_id")?.as_str(), "blk-2", "on its block")?;
+    be::eq!(text_at(&upcoming, "/0/date")?.as_str(), "2199-01-01", "about its date")?;
+    be::eq!(text_at(&upcoming, "/0/remind_at")?.as_str(), "2199-01-01T10:00:00.000Z", "its moment")?;
+    be::eq!(text_at(&upcoming, "/0/excerpt")?.as_str(), "call the printer", "the block's text")?;
+    let upcoming = answered(&state, UPCOMING, ben_token, json!({})).await?;
+    be::eq!(len_at(&upcoming, "")?, 0, "Ben has none: {upcoming}")?;
+    Ok(())
+}

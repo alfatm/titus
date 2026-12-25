@@ -1,5 +1,5 @@
-//! The plain text of a page, what it links to and whom it names, as the search index keeps them: a per-block
-//! plain-text copy of every page, derived from the journal.
+//! The plain text of a page, what it links to, whom it names, its to-dos and the reminders of its dates, as the search
+//! index keeps them: a per-block plain-text copy of every page, derived from the journal.
 //!
 //! The index is written behind the edits and never inside an edit's transaction: an edit is acknowledged
 //! once the journal has it, and nothing about search may refuse, delay or fail one ([`text`] says what a
@@ -11,6 +11,9 @@
 
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
+pub mod dates;
+#[cfg(test)]
+mod dates_tests;
 pub mod debounce;
 #[cfg(test)]
 mod debounce_tests;

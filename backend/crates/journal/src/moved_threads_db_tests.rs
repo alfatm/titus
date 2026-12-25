@@ -376,12 +376,14 @@ async fn told_rows(pool: &PgPool, ids: &[Uuid]) -> erris::Result<Vec<Told>> {
     Ok(out)
 }
 
-/// A move of `b1` from S to T as `n1` takes the entries of `b1`'s text, Ann's read one and Ben's unread one, each
-/// keeping its id, its time and whether it was read; Ann's entry of `b2` and of another page's `b1` stay. An edit with
+/// A move of `b1` from S to T as `n1` takes the entries of `b1`'s text, Ann's read one, Ben's unread one and Ann's
+/// reminder beside her name, each keeping its id, its time, its moment and whether it was read; Ann's entry of `b2` and
+/// of another page's `b1` stay. An edit with
 /// two forwards from one block, `b3`, is refused whole by the forwards' own key before any move, and its entry stays.
 ///
 /// Mutation this catches: the Inbox left out of the move (the entries stay on S); the page the block left not compared
-/// (another page's `b1` pulled along); `read_at` or `created_at` rewritten by the move.
+/// (another page's `b1` pulled along); `read_at` or `created_at` rewritten by the move; a reminder's entry left behind
+/// or its moment lost.
 #[tokio::test]
 #[ignore = "database"]
 async fn a_moved_block_takes_its_inbox_entries() -> erris::Result<()> {
@@ -394,9 +396,20 @@ async fn a_moved_block_takes_its_inbox_entries() -> erris::Result<()> {
     let bystander = page_row(pool, ann).await?;
     let ann_b1 = told_on(pool, source, "b1", ann, ben, true).await?;
     let ben_b1 = told_on(pool, source, "b1", ben, ann, false).await?;
+    let reminded: Uuid = sqlx::query_scalar(
+        "INSERT INTO inbox (page_id, block_id, user_id, mention, created_at, remind_at, remind_date)
+         VALUES ($1, 'b1', $2, false, now() - interval '1 day', now() - interval '1 day', '2026-12-24')
+         RETURNING id",
+    )
+    .bind(source.0)
+    .bind(ann.0)
+    .fetch_one(pool)
+    .await?;
     let ann_b2 = told_on(pool, source, "b2", ann, ben, false).await?;
     let elsewhere = told_on(pool, bystander, "b1", ann, ben, false).await?;
-    let ids = [ann_b1, ben_b1, ann_b2, elsewhere];
+    let ids = [ann_b1, ben_b1, reminded, ann_b2, elsewhere];
+    let moment: Option<String> =
+        sqlx::query_scalar("SELECT remind_at::text FROM inbox WHERE id = $1").bind(reminded).fetch_one(pool).await?;
     let before = told_rows(pool, &ids).await?;
     let journal = journal(pool);
 
@@ -406,10 +419,14 @@ async fn a_moved_block_takes_its_inbox_entries() -> erris::Result<()> {
     let after = told_rows(pool, &ids).await?;
     for (index, (was, now)) in before.iter().zip(&after).enumerate() {
         let (_, _, created, read) = was.clone();
-        let goes = index < 2;
+        let goes = index < 3;
         let wanted = if goes { (target.0, "n1".to_owned(), created, read) } else { was.clone() };
         be::eq!(now, &wanted, "entry {index}: {}", if goes { "on the moved block" } else { "where it was" })?;
     }
+
+    let kept: Option<String> =
+        sqlx::query_scalar("SELECT remind_at::text FROM inbox WHERE id = $1").bind(reminded).fetch_one(pool).await?;
+    be::eq!(kept, moment, "the reminder's moment goes with it")?;
 
     let twice = told_on(pool, source, "b3", ann, ben, false).await?;
     let held = told_rows(pool, &[twice]).await?;

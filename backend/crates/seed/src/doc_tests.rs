@@ -5,7 +5,17 @@
 //! gives them.
 
 use crate::dataset::{English, OffidiaPage};
-use crate::doc::{self, BlockOut, Converted, Reading, inline_formulas, page_look, page_update, text_to_html};
+use crate::doc::{
+    self,
+    BlockOut,
+    Converted,
+    Reading,
+    inline_dates,
+    inline_formulas,
+    page_look,
+    page_update,
+    text_to_html,
+};
 use erris::be;
 use erris::prelude::*;
 use model::id::PageId;
@@ -351,6 +361,44 @@ fn an_inline_formula_is_written_as_titus_stores_one() -> erris::Result<()> {
     )?;
     let out = be::some!(blocks.first(), "the paragraph")?;
     be::eq!(out.html.as_str(), r#"E: <span data-tex="">E=mc^2</span>."#, "a block's text carries it so")?;
+    Ok(())
+}
+
+/// offidia's `<time data-date>` is written as Titus stores a date: a span whose text is the date with its `T` as a
+/// space, offidia's drawn words gone, its reminder dropped; a `<time>` whose date is none keeps its text, and a tag
+/// that only starts with `time` stands. A block's text carries it so.
+///
+/// Mutation this catches: the drawn words kept (two members' languages would rewrite each other); `data-remind` carried
+/// over (a reminder naming nobody); a date Titus would refuse written as one; the text of a refused date lost; the
+/// `T` kept in the text.
+#[test]
+fn an_offidia_date_is_written_as_titus_stores_one() -> erris::Result<()> {
+    let html = concat!(
+        r#"a <time data-date="2026-12-25">Dec 25</time>, "#,
+        r#"<time data-date="2027-01-08T14:00" data-remind="1h">Jan 8 14:00</time>, "#,
+        r#"<time data-date="2026-02-30">Feb 30</time>, <timer data-date="2026-12-25">t</timer>"#,
+    );
+    be::eq!(
+        inline_dates(html).as_str(),
+        concat!(
+            r#"a <span data-date="2026-12-25">2026-12-25</span>, "#,
+            r#"<span data-date="2027-01-08T14:00">2027-01-08 14:00</span>, "#,
+            r#"Feb 30, <timer data-date="2026-12-25">t</timer>"#,
+        ),
+        "each date as Titus stores it, the rest as it was"
+    )?;
+    let blocks = written(
+        json!([{ "id": "b-x", "type": "p", "html": "On <time data-date=\"2026-12-16\">Dec 16</time>." }]),
+        &no_dictionary(),
+        &HashMap::new(),
+        &BTreeMap::new(),
+    )?;
+    let out = be::some!(blocks.first(), "the paragraph")?;
+    be::eq!(
+        out.html.as_str(),
+        r#"On <span data-date="2026-12-16">2026-12-16</span>."#,
+        "a block's text carries it so"
+    )?;
     Ok(())
 }
 

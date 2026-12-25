@@ -291,6 +291,7 @@
 	"inbox_replied": "{name}: a reply",
 	"inbox_mentioned": "{name} named you",
 	"inbox_mentioned_page": "{name} named you on the page",
+	"inbox_reminder": "Reminder: {date}",
 	"inbox_empty": "Nothing here yet. Replies in your threads, and comments and pages with your name, come here.",
 	"inbox_failed": "The Inbox could not be read.",
 	"inbox_read_failed": "Not marked. Try again.",

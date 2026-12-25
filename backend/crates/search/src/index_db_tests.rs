@@ -792,3 +792,167 @@ async fn a_block_with_no_people_and_an_unknown_member_index() -> erris::Result<(
     be::eq!(people_rows(pool, page).await?, vec![("B".to_owned(), stranger)], "the stranger's row is kept")?;
     Ok(())
 }
+
+/// A page document holding these blocks — `(id, type, html, ticked)` —, each `pos` its id, a tick stored as the editor
+/// stores one: `checked` set to `true`.
+fn typed_doc(blocks: &[(&str, &str, &str, bool)]) -> Doc {
+    let doc = Doc::new();
+    let root = doc.get_or_insert_map("blocks");
+    {
+        let mut txn = doc.transact_mut();
+        for (id, kind, html, ticked) in blocks {
+            let entry = root.insert(&mut txn, *id, MapPrelim::default());
+            entry.insert(&mut txn, "type", *kind);
+            entry.insert(&mut txn, "pos", *id);
+            entry.insert(&mut txn, "html", TextPrelim::new(*html));
+            if *ticked {
+                entry.insert(&mut txn, "checked", true);
+            }
+        }
+    }
+    doc
+}
+
+/// A date of `day` at 15:00 reminding `members` an hour before, at 14:00 UTC: the stored form.
+fn reminding(day: &str, members: &[UserId]) -> String {
+    let members: Vec<String> = members.iter().map(ToString::to_string).collect();
+    let members = members.join(" ");
+    let date = format!("data-date=\"{day}T15:00\" data-remind=\"1h\" data-at=\"{day}T14:00Z\" data-for=\"{members}\"");
+    format!("<span {date}>{day} 15:00</span>")
+}
+
+/// The page's blocks' to-do columns: `(block, task_done, due)`, by block.
+async fn task_rows(pool: &PgPool, page: PageId) -> erris::Result<Vec<(String, Option<bool>, Option<String>)>> {
+    let rows = sqlx::query_as(
+        "SELECT block_id, task_done, due FROM search_blocks WHERE page_id = $1 ORDER BY block_id COLLATE \"C\"",
+    )
+    .bind(page.0)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows)
+}
+
+/// The page's reminders: `(block, member, moment as text in UTC, date, pending)`, in a fixed order.
+async fn reminder_rows(pool: &PgPool, page: PageId) -> erris::Result<Vec<(String, UserId, String, String, bool)>> {
+    let rows: Vec<(String, uuid::Uuid, String, String, bool)> = sqlx::query_as(
+        "SELECT block_id, member_id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI'), date, pending
+         FROM block_reminders WHERE page_id = $1 ORDER BY block_id COLLATE \"C\", member_id, at",
+    )
+    .bind(page.0)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|(block, member, at, date, pending)| (block, UserId(member), at, date, pending)).collect())
+}
+
+/// A ticked to-do with a date and one not ticked without one get their columns, a paragraph none; Ann and Ben reminded
+/// in 2199 are pending and said, a reminder of 2000 new to the page is not pending. A reminder told (`pending` cleared)
+/// stays told through the next read, and nobody is said; its date moved, the old reminder goes, the new one is pending,
+/// and both members are said.
+///
+/// Mutation this catches: the to-do columns not written or written for every block; the due taken from the wrong date;
+/// `pending` derived anew on every read (a told reminder told again); a reminder long past made pending; the members
+/// whose reminders came or went not said; the reminders added instead of replaced.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reindex_writes_to_dos_and_reminders_and_keeps_what_was_told() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let (ann, ben) = (member(pool).await?, member(pool).await?);
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let journal = journal(pool);
+
+    let soon = reminding("2199-01-02", &[ann, ben]);
+    let past = reminding("2000-01-02", &[ann]);
+    let ticked = format!("ship by {soon}");
+    let doc = typed_doc(&[
+        ("A", "todo", ticked.as_str(), true),
+        ("B", "todo", "nothing set", false),
+        ("C", "p", past.as_str(), false),
+    ]);
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    let mut both = vec![ann, ben];
+    both.sort();
+    be::eq!(done.people, both, "the first read says Ann and Ben")?;
+    let tasks = vec![
+        ("A".to_owned(), Some(true), Some("2199-01-02T15:00".to_owned())),
+        ("B".to_owned(), Some(false), None),
+        ("C".to_owned(), None, None),
+    ];
+    be::eq!(task_rows(pool, page).await?, tasks, "the to-dos and their days")?;
+    let row = |block: &str, member: UserId, day: &str, pending: bool| {
+        (block.to_owned(), member, format!("{day}T14:00"), format!("{day}T15:00"), pending)
+    };
+    let mut wanted = vec![row("A", ann, "2199-01-02", true), row("A", ben, "2199-01-02", true)];
+    wanted.sort_by_key(|row| row.1);
+    wanted.push(row("C", ann, "2000-01-02", false));
+    be::eq!(reminder_rows(pool, page).await?, wanted, "the moment to come pending, the one long past not")?;
+
+    sqlx::query("UPDATE block_reminders SET pending = false WHERE page_id = $1 AND member_id = $2")
+        .bind(page.0)
+        .bind(ann.0)
+        .execute(pool)
+        .await?;
+    set_body(&doc, "B", "still nothing")?;
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::empty!(&done.people, "the same reminders: nobody is said")?;
+    let told = reminder_rows(pool, page).await?;
+    let ann_pending: Vec<bool> = told.iter().filter(|row| row.1 == ann).map(|row| row.4).collect();
+    be::eq!(ann_pending, vec![false, false], "what was told stays told")?;
+
+    let moved = format!("ship by {}", reminding("2199-01-03", &[ann, ben]));
+    set_body(&doc, "A", &moved)?;
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(done.people, both, "the date moved: both are said")?;
+    let mut wanted = vec![row("A", ann, "2199-01-03", true), row("A", ben, "2199-01-03", true)];
+    wanted.sort_by_key(|row| row.1);
+    wanted.push(row("C", ann, "2000-01-02", false));
+    be::eq!(reminder_rows(pool, page).await?, wanted, "the new moment pending, the old one gone")?;
+    Ok(())
+}
+
+/// A reminder new to the page whose moment lies a minute before the edit that brought it is pending; one three minutes
+/// before is not. The moments are read from the edit's own time, so the test holds whenever it runs.
+///
+/// Mutation this catches: the grace dropped (a reminder set for the minute now never told) or widened past two
+/// minutes; the moment compared with the time of the read instead of the edit.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reminder_just_gone_is_told_and_one_long_gone_is_not() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let ann = member(pool).await?;
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let journal = journal(pool);
+    let doc = typed_doc(&[("A", "p", "first", false), ("B", "p", "", false)]);
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    // A minute and three minutes before the page's one edit so far, as a wall clock in UTC.
+    let (just, long): (String, String) = sqlx::query_as(
+        "SELECT to_char((max(at) - interval '1 minute') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI'),
+                to_char((max(at) - interval '3 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI')
+         FROM edits WHERE page_id = $1",
+    )
+    .bind(page.0)
+    .fetch_one(pool)
+    .await?;
+    let chip = |wall: &str| {
+        format!(
+            "<span data-date=\"{wall}\" data-remind=\"0\" data-at=\"{wall}Z\" data-for=\"{ann}\">{}</span>",
+            wall.replace('T', " ")
+        )
+    };
+    set_body(&doc, "A", &chip(&just))?;
+    set_body(&doc, "B", &chip(&long))?;
+    // The reminders come with this edit: its time is the page's last edit, the one they are measured against.
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    index::reindex(pool, &journal, page).await?;
+    let pending: Vec<(String, bool)> = reminder_rows(pool, page).await?.into_iter().map(|row| (row.0, row.4)).collect();
+    be::eq!(pending, vec![("A".to_owned(), true), ("B".to_owned(), false)], "a minute gone told, three not")?;
+    Ok(())
+}

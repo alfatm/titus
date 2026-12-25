@@ -11,13 +11,18 @@
 //! blocks and stand and fall with their rows in the same transaction. Who was named before is read in that
 //! transaction after the mark is written, whose row lock makes two writers of one page wait for each other: each
 //! compares against what the one before it left, so a name that came or went is told by exactly one of them.
+//!
+//! The to-dos and the reminders of the dates in the text (D-045) are read and written the same way. Whether a reminder
+//! is still to be told (`pending`) is the one thing a reindex does not derive: a reminder the page already had keeps it
+//! as it stood, and one new to the page is pending unless its moment was more than [`LATE_GRACE_MS`] gone at the page's
+//! last edit, the edit that brought it: a copy, a paste or an old version brought back tells nobody of a moment past.
 
-use crate::{links, people, text};
+use crate::{dates, links, people, text};
 use erris::prelude::*;
 use model::id::{PageId, UserId};
 use model::journal::Journal;
 use sqlx::PgPool;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// What one reindex wrote.
@@ -29,10 +34,14 @@ pub struct Reindexed {
     pub blocks: usize,
     /// How many link rows the page now has.
     pub links: usize,
-    /// Whose name came to a block of the page or left one since the index last read it, each member once: their Inbox
-    /// may read differently now.
+    /// Whose name came to a block of the page or left one, or whose reminder in a block did, since the index last read
+    /// it, each member once: their Inbox may read differently now.
     pub people: Vec<UserId>,
 }
+
+/// How long before the edit that brought it a reminder's moment may lie and still be told: a member who sets one for
+/// the minute now, or whose edit reaches the index a little late, is told at once.
+pub const LATE_GRACE_MS: i64 = 2 * 60 * 1000;
 
 /// What a whole rebuild did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -56,7 +65,13 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
     let mut ids: Vec<String> = Vec::with_capacity(count);
     let mut positions: Vec<String> = Vec::with_capacity(count);
     let mut bodies: Vec<String> = Vec::with_capacity(count);
+    let mut ticks: Vec<Option<bool>> = Vec::with_capacity(count);
+    let mut dues: Vec<Option<String>> = Vec::with_capacity(count);
+    let dates::Dates { tasks, reminders } = dates::dates(&doc);
     for block in blocks {
+        let task = tasks.get(&block.id);
+        ticks.push(task.map(|task| task.done));
+        dues.push(task.and_then(|task| task.due.clone()));
         ids.push(block.id);
         positions.push(block.pos);
         bodies.push(block.body);
@@ -87,8 +102,21 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         .execute(&mut *tx)
         .await?;
     let before: Vec<(String, Uuid)> = sqlx::query_as(PEOPLE_BEFORE).bind(page.0).fetch_all(&mut *tx).await?;
+    let reminded_before: Vec<(String, Uuid, i64, bool)> =
+        sqlx::query_as(REMINDERS_BEFORE).bind(page.0).fetch_all(&mut *tx).await?;
+    let reminded_before: BTreeMap<(String, Uuid, i64), bool> =
+        reminded_before.into_iter().map(|(block, member, at_ms, pending)| ((block, member, at_ms), pending)).collect();
+    let reminded = Reminders::of(reminders, &reminded_before, edited_ms);
     sqlx::query(DELETE_BLOCKS).bind(page.0).execute(&mut *tx).await?;
-    sqlx::query(INSERT_BLOCKS).bind(page.0).bind(ids).bind(positions).bind(bodies).execute(&mut *tx).await?;
+    sqlx::query(INSERT_BLOCKS)
+        .bind(page.0)
+        .bind(ids)
+        .bind(positions)
+        .bind(bodies)
+        .bind(ticks)
+        .bind(dues)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query(INSERT_LINKS)
         .bind(page.0)
         .bind(sources)
@@ -99,11 +127,69 @@ pub async fn reindex<J: Journal>(pool: &PgPool, journal: &J, page: PageId) -> er
         .execute(&mut *tx)
         .await?;
     sqlx::query(INSERT_PEOPLE).bind(page.0).bind(named_blocks).bind(named_members).execute(&mut *tx).await?;
+    sqlx::query(INSERT_REMINDERS)
+        .bind(page.0)
+        .bind(&reminded.blocks)
+        .bind(&reminded.members)
+        .bind(&reminded.at_ms)
+        .bind(&reminded.dates)
+        .bind(&reminded.pending)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     let before: BTreeSet<(String, Uuid)> = before.into_iter().collect();
-    let changed: BTreeSet<Uuid> = before.symmetric_difference(&named).map(|(_block, member)| *member).collect();
+    let mut changed: BTreeSet<Uuid> = before.symmetric_difference(&named).map(|(_block, member)| *member).collect();
+    let reminded_now = reminded.keys();
+    let reminded_before: BTreeSet<(String, Uuid, i64)> = reminded_before.into_keys().collect();
+    changed.extend(reminded_before.symmetric_difference(&reminded_now).map(|(_block, member, _at)| *member));
     let people = changed.into_iter().map(UserId).collect();
     Ok(Reindexed { seq, blocks: count, links: link_count, people })
+}
+
+/// The reminders of a page as they are written: parallel arrays, one element per `(block, member, moment)`.
+struct Reminders {
+    blocks: Vec<String>,
+    members: Vec<Uuid>,
+    at_ms: Vec<i64>,
+    dates: Vec<String>,
+    pending: Vec<bool>,
+}
+
+impl Reminders {
+    /// The page's reminders as just read, each pending as `before` held it, or, new to the page, unless its moment lies
+    /// more than [`LATE_GRACE_MS`] before the page's last edit (`edited_ms`).
+    fn of(read: Vec<dates::Reminder>, before: &BTreeMap<(String, Uuid, i64), bool>, edited_ms: Option<i64>) -> Self {
+        let count = read.len();
+        let mut reminders = Self {
+            blocks: Vec::with_capacity(count),
+            members: Vec::with_capacity(count),
+            at_ms: Vec::with_capacity(count),
+            dates: Vec::with_capacity(count),
+            pending: Vec::with_capacity(count),
+        };
+        for reminder in read {
+            let key = (reminder.block, reminder.member.0, reminder.at_ms);
+            let late = edited_ms.is_some_and(|edited| reminder.at_ms < edited.saturating_sub(LATE_GRACE_MS));
+            let pending = before.get(&key).copied().unwrap_or(!late);
+            let (block, member, at_ms) = key;
+            reminders.blocks.push(block);
+            reminders.members.push(member);
+            reminders.at_ms.push(at_ms);
+            reminders.dates.push(reminder.date);
+            reminders.pending.push(pending);
+        }
+        reminders
+    }
+
+    /// Every `(block, member, moment)` written.
+    fn keys(&self) -> BTreeSet<(String, Uuid, i64)> {
+        self.blocks
+            .iter()
+            .zip(&self.members)
+            .zip(&self.at_ms)
+            .map(|((block, member), at_ms)| (block.clone(), *member, *at_ms))
+            .collect()
+    }
 }
 
 /// Where a page's history ends, as the index reads it before loading the page, and who last changed what the page
@@ -194,15 +280,25 @@ const UPSERT_MARK: &str = "
 /// before the block rows go and take these with them.
 const PEOPLE_BEFORE: &str = "SELECT block_id, member_id FROM block_people WHERE page_id = $1";
 
+/// Whom the page's dates reminded as the index last read them, and whether each was still to be told: read beside
+/// [`PEOPLE_BEFORE`], under the same lock. The moment crosses as epoch milliseconds, whole minutes, so it reads back
+/// exactly.
+const REMINDERS_BEFORE: &str = "
+    SELECT block_id, member_id, (extract(epoch FROM at) * 1000)::bigint, pending
+    FROM block_reminders WHERE page_id = $1
+";
+
 /// The page's old block rows: the new ones are the whole of the page, so the old ones go, in the same
-/// transaction the new ones arrive — and the page's old links and people with them, by the cascade from their block
-/// rows.
+/// transaction the new ones arrive — and the page's old links, people and reminders with them, by the cascade from
+/// their block rows.
 const DELETE_BLOCKS: &str = "DELETE FROM search_blocks WHERE page_id = $1";
 
-/// Every block row of the page at once: three parallel arrays, one per block, bound as `text[]`.
+/// Every block row of the page at once: five parallel arrays, one per block; the last two a to-do's tick and first
+/// date, NULL for a block that is no to-do.
 const INSERT_BLOCKS: &str = "
-    INSERT INTO search_blocks (page_id, block_id, pos, body)
-    SELECT $1, u.block_id, u.pos, u.body FROM unnest($2::text[], $3::text[], $4::text[]) AS u(block_id, pos, body)
+    INSERT INTO search_blocks (page_id, block_id, pos, body, task_done, due)
+    SELECT $1, u.block_id, u.pos, u.body, u.task_done, u.due
+    FROM unnest($2::text[], $3::text[], $4::text[], $5::boolean[], $6::text[]) AS u(block_id, pos, body, task_done, due)
 ";
 
 /// Every link of the page at once: five parallel arrays, one per link. Its block's row was inserted just before,
@@ -218,6 +314,15 @@ const INSERT_LINKS: &str = "
 const INSERT_PEOPLE: &str = "
     INSERT INTO block_people (page_id, block_id, member_id)
     SELECT $1, u.block, u.member FROM unnest($2::text[], $3::uuid[]) AS u(block, member)
+";
+
+/// Every reminder of the page's dates at once: five parallel arrays, one per `(block, member, moment)`. Its block's
+/// row was inserted just before, in the same transaction: the foreign key holds by construction.
+const INSERT_REMINDERS: &str = "
+    INSERT INTO block_reminders (page_id, block_id, member_id, at, date, pending)
+    SELECT $1, u.block, u.member, to_timestamp(u.at_ms / 1000.0), u.date, u.pending
+    FROM unnest($2::text[], $3::uuid[], $4::bigint[], $5::text[], $6::boolean[])
+        AS u(block, member, at_ms, date, pending)
 ";
 
 /// The pages the index has not caught up with: a `pages` row (a journal-only page is nothing to search),
