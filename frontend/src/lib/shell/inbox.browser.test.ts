@@ -386,7 +386,8 @@ describe('the Inbox', () => {
 		expect(blockJump.pending).toMatchObject({ pageId: 'p1', blockId: 'b9', told: true });
 		expect(goto).toHaveBeenCalledWith('/p/p1#b9');
 
-		answer({ unread: 2, entries: [reminder('n1'), reminder('old')] });
+		// Mutation caught: an entry older than the list was at the start said as it falls into the list.
+		answer({ unread: 3, entries: [reminder('n1'), reminder('old'), reminder('older', { told_at: '2026-12-19T10:00:00.000Z' })] });
 		await tick();
 		expect(said().length).toBe(1);
 

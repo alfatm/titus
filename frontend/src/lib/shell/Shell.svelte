@@ -15,7 +15,7 @@
 	whose hosts stand outside the frame they open over. The topbar's right end holds the open page's ☆ star —
 	filled while the page is a favourite — and its ⋯ menu, and only while a page offers one; left of the star, the
 	open page's lock badge while its view puts one up (D-039). Between the
-	toggle and the star the breadcrumbs show the open page's ancestors and itself. Opening another page puts the
+	toggle and the star the breadcrumbs show the open page's ancestors and itself, or *Tasks* on its page. Opening another page puts the
 	scroll box back at its top.
 -->
 <script lang="ts">

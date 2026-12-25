@@ -1,6 +1,6 @@
 // The index's text in the reader's words (D-044): a date's stored text is the plain date (`2026-12-26`,
 // `2026-12-26 15:00`), so an excerpt the server answers holds it so. Wherever the client shows such a text (the Inbox,
-// search hits, backlinks, a block mention's label), each whole stored date is said as the editor draws it. A date
+// search hits, backlinks, the list of tasks), each whole stored date is said as the editor draws it. A date
 // that runs into other digits or letters, or a day that does not exist, is left as it stands.
 
 import { dateLabel } from './date-words';

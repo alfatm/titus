@@ -13,6 +13,7 @@ import { openTitle } from '#lib/collab/open-title.svelte';
 import { isRow } from '#lib/ui/menu';
 import type { MenuItemData } from '#lib/ui/menu';
 import { menuState } from '#lib/ui/menu-state.svelte';
+import { tasksView } from '#lib/tasks/tasks.svelte';
 import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import Breadcrumbs from './Breadcrumbs.svelte';
 
@@ -126,6 +127,20 @@ describe('Breadcrumbs', () => {
 		// Mutation caught: the nav rendered with nothing in it (an empty labelled box in the topbar) —
 		// the home route would carry a breadcrumbs frame for a page that is not open.
 		const view = renderCrumbs(SHALLOW);
+		expect(view.container.querySelector('nav')).toBeNull();
+	});
+
+	it('says *Tasks* while the Tasks page stands, and nothing once it is left', async () => {
+		// Mutation caught: the Tasks page left with an empty topbar, its crumb a link or not the current one, or the crumb
+		// staying after the page is left.
+		tasksView.shown = true;
+		const view = renderCrumbs(SHALLOW);
+		const current = view.container.querySelector('nav [aria-current="page"]');
+		expect(current?.textContent).toBe('Tasks');
+		expect(view.container.querySelector('nav a')).toBeNull();
+
+		tasksView.shown = false;
+		await tick();
 		expect(view.container.querySelector('nav')).toBeNull();
 	});
 });

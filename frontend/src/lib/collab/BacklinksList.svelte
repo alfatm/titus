@@ -1,9 +1,9 @@
 <!--
 	The backlinks list under the title and the last-edited line, as offidia's `renderBacklinks` (backlinks.js:42-49):
 	while this page's list stands open, its head — *Backlinks N*, folding it again — then one row per block of another
-	page that links here (D-034): the page's icon and title, and the block's text in small type, its dates in words. A row is a real link
-	to the block: a plain click opens it in this tab and jumps to the block; a modified or middle click is the
-	browser's own.
+	page that links here (D-034): the page's icon and title, and the block's text in small type, its dates in words. A row
+	is a real link to the block: a plain click opens it in this tab and jumps to the block; a modified or middle click is
+	the browser's own.
 -->
 <script lang="ts">
 	import { ArrowDownLeft, ChevronDown, FileText } from '@lucide/svelte';

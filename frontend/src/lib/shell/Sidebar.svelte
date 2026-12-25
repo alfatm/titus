@@ -22,7 +22,8 @@
 
 	The Search item under the head row opens the search dialog, offidia's `side-btn`; its key hint is the
 	shell's Ctrl+P. The Library item under it opens the Library dialog — the whole of each section in
-	one dialog, offidia's library.js.
+	one dialog, offidia's library.js. The Tasks item under that is a link to `/tasks` (D-046), marked while that page
+	stands.
 
 	The strip over the right border is offidia's `.side-rz`: drag it to set the width, press it without dragging
 	to close the sidebar, or drive the same width from the keyboard once it has focus.
@@ -32,7 +33,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
-	import { Library, LogOut, Moon, Search, Sun, Trash2 } from '@lucide/svelte';
+	import { Library, ListTodo, LogOut, Moon, Search, Sun, Trash2 } from '@lucide/svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import type { ComponentProps } from 'svelte';
 	import type { TooltipTrigger } from '@ui-sdk/svelte/tooltip';
@@ -43,6 +44,7 @@
 	import { openSearch } from '#lib/search/search-dialog.svelte';
 	import { useMember } from '#lib/session/session.svelte';
 	import { anyUnsaved } from '#lib/session/unsaved';
+	import { tasksView } from '#lib/tasks/tasks.svelte';
 	import { theme } from '#lib/theme/theme.svelte';
 	import { openMenu } from '#lib/ui/menu-state.svelte';
 	import { isApplePlatform, shortcutLabel } from '#lib/ui/menu';
@@ -309,6 +311,12 @@
 		sidebar.setWidth(clampWidth(want, window.innerWidth));
 	}
 
+	/** *Tasks* is a link the router follows; on a narrow window a plain press puts the floating sidebar away too. */
+	function onTasksClick(event: MouseEvent): void {
+		if (!sidebar.narrow || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+		sidebar.setOpen(false);
+	}
+
 	function onRowClick(event: MouseEvent): void {
 		if (!sidebar.narrow || event.defaultPrevented || event.button !== 0 ||
 			event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -343,6 +351,10 @@
 		<span class="si" aria-hidden="true"><Library size={17} /></span>
 		<span class="sl">{m.library_open()}</span>
 	</button>
+	<a href="/tasks" class="side-btn" aria-current={tasksView.shown ? 'page' : undefined} onclick={onTasksClick}>
+		<span class="si" aria-hidden="true"><ListTodo size={17} /></span>
+		<span class="sl">{m.tasks_title()}</span>
+	</a>
 	<div class="side-scroll" role="presentation" onclick={onRowClick}>
 		{#each sideSections.order as key (key)}
 			{#if !sideSections.hidden(key)}
@@ -549,7 +561,17 @@
 		flex: none;
 	}
 
+	a.side-btn {
+		text-decoration: none;
+	}
+
 	.side-btn:hover {
+		background: var(--hover);
+	}
+
+	/* The item of the page that stands: *Tasks* while its page is open. */
+	.side-btn[aria-current='page'] {
+		color: var(--fg);
 		background: var(--hover);
 	}
 
