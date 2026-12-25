@@ -55,6 +55,8 @@ pub(crate) struct TestJournal {
     load_gates: Mutex<HashMap<PageId, Arc<Semaphore>>>,
     /// The database each row stands in, as the tree would answer `database_of`.
     databases: Mutex<HashMap<PageId, PageId>>,
+    /// A row's `database_of` waits at its gate, as its appends do.
+    database_gates: Mutex<HashMap<PageId, Arc<Semaphore>>>,
     /// Set to fail every `database_of`.
     fail_database_of: AtomicBool,
 }
@@ -178,6 +180,13 @@ impl TestJournal {
         TrackedResult::Ok(held)
     }
 
+    /// Blocks every `database_of` of this row until the returned guard is dropped.
+    pub(crate) async fn hold_database_of(&self, row: PageId) -> erris::Result<OwnedSemaphorePermit> {
+        let gate = self.gate(&self.database_gates, row);
+        let held = gate.acquire_owned().await.wrap_report("the test journal's database gate is never closed")?;
+        TrackedResult::Ok(held)
+    }
+
     /// The page's one-permit gate in `gates`, created on first use so holders and callers always meet the
     /// same semaphore.
     fn gate(&self, gates: &Mutex<HashMap<PageId, Arc<Semaphore>>>, page: PageId) -> Arc<Semaphore> {
@@ -245,6 +254,9 @@ impl Journal for TestJournal {
     }
 
     async fn database_of(&self, page: PageId) -> erris::Result<Option<PageId>> {
+        let gate = self.gate(&self.database_gates, page);
+        // `None` only for a closed semaphore — this journal never closes its gates.
+        let _held = gate.acquire_owned().await.ok();
         let fail = self.fail_database_of.load(Ordering::Acquire);
         if fail {
             return TrackedResult::Err(erris::report!("the test journal refuses to say where {page} stands"));

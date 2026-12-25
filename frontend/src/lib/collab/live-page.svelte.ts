@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 
 import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
+import { PAGE_ID } from '#lib/editor/model/block-ref';
 import { PageModel } from '#lib/editor/model/page';
 import type { PageLook } from '#lib/editor/model/page';
 import { PageUndo } from '#lib/editor/model/undo';
@@ -31,14 +32,16 @@ export function collabUrl(id: string, loc: { protocol: string; host: string } = 
  * The provider's `check()` for one page, from one plain `places()` call for it — never through the
  * query cache: a cached query failing `unauthorized` makes the session gate take the page, and the
  * tab's unsaved edits, down. A page that stands retries, wherever it stands — in the tree, a template,
- * a row of a database; one not answered (unknown, malformed) or not standing (trashed, or hidden under a
+ * a row of a database; one not answered (unknown) or not standing (trashed, or hidden under a
  * trashed page) is `'gone'`; a session the server refuses is `'signed-out'`; anything else the call
- * throws (a dropped network included) is `'retry'`.
+ * throws (a dropped network included) is `'retry'`. An address that is no page id (`/p/hello`) is `'gone'` unasked:
+ * the server refuses to read it, which would retry for ever.
  */
 export async function pageCheck(
 	id: string,
 	places?: (ids: string[]) => Promise<{ page: { id: string }; standing: boolean }[]>
 ): Promise<CheckAnswer> {
+	if (!PAGE_ID.test(id)) return 'gone';
 	const read = places ?? ((ids: string[]) => api.pagesservice.places.call({ ids }));
 	let placed: { page: { id: string }; standing: boolean }[];
 	try {
@@ -47,7 +50,7 @@ export async function pageCheck(
 		const refused = error instanceof RpcError && error.is('unauthorized');
 		return refused ? 'signed-out' : 'retry';
 	}
-	const stands = placed.some((place) => place.page.id === id && place.standing);
+	const stands = placed.some((place) => place.page.id === id.toLowerCase() && place.standing);
 	return stands ? 'retry' : 'gone';
 }
 

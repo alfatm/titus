@@ -336,6 +336,7 @@ describe('the plain answers', () => {
 		// another id read as this one's, the call asking for anything but this page, `unauthorized`
 		// answered `'retry'` (it retries a dead session forever), any other failure answered `'signed-out'`
 		// or `'gone'` (a network blip ends the page, taking the unsaved edits with it).
+		const [a, c, tpl] = ['a', 'c', 'e'].map((d) => `${d.repeat(8)}-0000-4000-8000-000000000001`);
 		const asked: string[][] = [];
 		const places =
 			(found: { id: string; standing: boolean }[]) =>
@@ -344,16 +345,20 @@ describe('the plain answers', () => {
 				return found.map(({ id, standing }) => ({ page: { id }, standing }));
 			};
 		// A template's page: no tree holds it, `places` finds it standing.
-		expect(await pageCheck('tpl', places([{ id: 'tpl', standing: true }]))).toBe('retry');
-		expect(asked).toEqual([['tpl']]);
-		expect(await pageCheck('a', places([{ id: 'a', standing: false }]))).toBe('gone');
-		expect(await pageCheck('c', places([]))).toBe('gone');
-		expect(await pageCheck('c', places([{ id: 'a', standing: true }]))).toBe('gone');
+		expect(await pageCheck(tpl, places([{ id: tpl, standing: true }]))).toBe('retry');
+		expect(asked).toEqual([[tpl]]);
+		expect(await pageCheck(a, places([{ id: a, standing: false }]))).toBe('gone');
+		expect(await pageCheck(c, places([]))).toBe('gone');
+		expect(await pageCheck(c, places([{ id: a, standing: true }]))).toBe('gone');
+		// An address that is no page id asks nothing: the server refuses to read it, which would retry for ever.
+		asked.length = 0;
+		expect(await pageCheck('hello', places([{ id: 'hello', standing: true }]))).toBe('gone');
+		expect(asked).toEqual([]);
 		const signedOut = new RpcError(401, [{ code: 'unauthorized' }]);
-		expect(await pageCheck('a', async () => { throw signedOut; })).toBe('signed-out');
+		expect(await pageCheck(a, async () => { throw signedOut; })).toBe('signed-out');
 		const broken = new RpcError(500, [{ code: 'internal_error' }]);
-		expect(await pageCheck('a', async () => { throw broken; })).toBe('retry');
-		expect(await pageCheck('a', async () => { throw new TypeError('network down'); })).toBe('retry');
+		expect(await pageCheck(a, async () => { throw broken; })).toBe('retry');
+		expect(await pageCheck(a, async () => { throw new TypeError('network down'); })).toBe('retry');
 	});
 
 	it('leaveBlocked: quiet when saved or staying, native for leave, the confirm for anything else', () => {

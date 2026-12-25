@@ -164,6 +164,15 @@ async fn a_row_tells_its_database_of_a_title_or_a_value() -> erris::Result<()> {
     let took = writer.edit(row.set("p1", &[text("x")])).await;
     be::sure!(took.is_ok(), "the room takes the value")?;
     be::eq!(rows_of(next_event(&mut watcher).await)?, vec![page], "and its value")?;
+
+    // Where the row stands is slow to read: the edit is answered meanwhile, and the word follows.
+    let held = journal.hold_database_of(page).await?;
+    let took = timeout(PATIENCE, writer.edit(row.set("p1", &[text("z")]))).await;
+    let answered = took.is_ok_and(|edit| edit.is_ok());
+    be::sure!(answered, "the edit is answered while its database is still being read")?;
+    drop(held);
+    be::eq!(rows_of(next_event(&mut watcher).await)?, vec![page], "and the word comes once it is")?;
+
     let took = writer.edit(row.body("words")).await;
     be::sure!(took.is_ok(), "the room takes the body")?;
     be::sure!(next_event(&mut watcher).await.is_none(), "a body edit tells the database nothing")?;
@@ -194,7 +203,7 @@ async fn a_row_tells_its_database_of_a_title_or_a_value() -> erris::Result<()> {
     let took = writer.edit(row.set("p1", &[text("y")])).await;
     be::sure!(took.is_ok(), "the edit is answered though its database could not be read")?;
     be::sure!(next_event(&mut watcher).await.is_none(), "and nobody is told")?;
-    be::eq!(journal.values(page).len(), 5, "every edit is stored")?;
+    be::eq!(journal.values(page).len(), 6, "every edit is stored")?;
     Ok(())
 }
 

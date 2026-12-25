@@ -11,7 +11,7 @@ export interface BlockRef {
 export const BLOCK_ID_MAX = 64;
 
 /** A page id as the server reads one: a hyphenated uuid, either case. */
-const PAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const PAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A block id as the server reads one. */
 const BLOCK_ID = new RegExp(`^[A-Za-z0-9_-]{1,${BLOCK_ID_MAX}}$`);

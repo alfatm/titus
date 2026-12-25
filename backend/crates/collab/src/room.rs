@@ -610,6 +610,9 @@ struct Room<J: Journal> {
     edit_lock: tokio::sync::Mutex<()>,
     /// The page's Yjs document. Every read (sync) is one transaction, so it always sees a whole instant.
     doc: Mutex<Doc>,
+    /// The copy of the values the document holds (D-052), as the load or the last edit left it: what an edit's copy is
+    /// compared with. Taken only while holding `doc`.
+    values: Mutex<Option<serde_json::Value>>,
     state: Mutex<State>,
 }
 
@@ -633,6 +636,7 @@ impl<J: Journal> Room<J> {
             _answer,
             edit_lock: tokio::sync::Mutex::new(()),
             doc: Mutex::new(Doc::new()),
+            values: Mutex::new(None),
             state: Mutex::new(state),
         }
     }
@@ -696,6 +700,7 @@ impl<J: Journal> Room<J> {
                 ));
                 outcome = TrackedResult::Err(report);
             }
+            *self.values.lock() = crate::values::values_copy(&txn);
             outcome
         };
         loaded
@@ -1128,14 +1133,14 @@ impl<J: Journal> Room<J> {
     ) -> Result<(), Refusal> {
         // Apply first: an update the document cannot take cleanly was never stored, so the room answers
         // `Malformed` and closes its (clean) document away with a reload that cannot lose anything. The
-        // document's title, icon and values are read on both sides of the apply, under the same document lock: when
-        // this edit changed one, its copy rides to the journal with the edit (D-014, D-021, D-052).
+        // document's title and icon are read on both sides of the apply, and its values after it, beside the copy the
+        // room keeps, under the same document lock: when this edit changed one, its copy rides to the journal with the
+        // edit (D-014, D-021, D-052).
         let (applied, title, icon, values) = {
             let doc = self.doc.lock();
             let mut txn = doc.transact_mut();
             let title_before = document_title(&txn);
             let icon_before = document_icon(&txn);
-            let values_before = crate::values::values_copy(&txn);
             let decoded = Update::decode_v1(&update);
             let applied = match decoded {
                 Err(_) => Apply::Rejected,
@@ -1163,8 +1168,12 @@ impl<J: Journal> Room<J> {
             let icon: Option<Option<String>> =
                 icon_changed.then(|| icon_after.as_deref().and_then(model::icon::icon_copy));
             let values_after = crate::values::values_copy(&txn);
-            let values_changed = applied == Apply::Applied && values_before != values_after;
-            let values: Option<Option<serde_json::Value>> = values_changed.then_some(values_after);
+            let mut kept = self.values.lock();
+            let values_changed = applied == Apply::Applied && *kept != values_after;
+            let values: Option<Option<serde_json::Value>> = values_changed.then(|| values_after.clone());
+            if values_changed {
+                *kept = values_after;
+            }
             (applied, title, icon, values)
         };
         if applied != Apply::Applied {

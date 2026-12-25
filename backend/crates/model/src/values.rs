@@ -165,7 +165,8 @@ fn read_date(date: &Json, end: Option<&Json>) -> Option<Value> {
     Some(Value::Date { date, end })
 }
 
-/// A people value: 1 to [`PEOPLE_MAX`] member ids.
+/// A people value: 1 to [`PEOPLE_MAX`] member ids, each written as the server writes one (lower case, hyphenated), so
+/// the copy says what the document does.
 fn read_people(people: &Json) -> Option<Value> {
     let people = people.as_array()?;
     let fits = (1..=PEOPLE_MAX).contains(&people.len());
@@ -174,7 +175,12 @@ fn read_people(people: &Json) -> Option<Value> {
     }
     let members: Option<Vec<UserId>> = people
         .iter()
-        .map(|member| member.as_str().and_then(|member| uuid::Uuid::parse_str(member).ok()).map(UserId))
+        .map(|member| {
+            let written = member.as_str()?;
+            let id = uuid::Uuid::parse_str(written).ok()?;
+            let ours = id.hyphenated().to_string() == written;
+            ours.then_some(UserId(id))
+        })
         .collect();
     members.map(Value::People)
 }
@@ -190,7 +196,8 @@ mod tests {
     /// type, an empty value, an unticked box, a key that is no id or names the title, a date that does not exist.
     ///
     /// Mutations: a kind's field read with others beside it, `check: false` read as ticked, an empty text or list kept,
-    /// the title read as a value, a key's form unchecked, a 30 February admitted, a date's `end` unchecked.
+    /// the title read as a value, a key's form unchecked, a 30 February admitted, a date's `end` unchecked,
+    /// a member's id admitted in another spelling than the copy writes.
     #[test]
     fn each_kind_reads_from_its_own_shape_only() -> erris::Result<()> {
         let member = "0c1d2e3f-4a5b-4c6d-8e7f-8091a2b3c4d5";
@@ -222,6 +229,8 @@ mod tests {
             json!({ "date": "2026-02-28", "end": "tomorrow" }),
             json!({ "end": "2026-02-28" }),
             json!({ "people": ["not a member"] }),
+            json!({ "people": [member.to_uppercase()] }),
+            json!({ "people": [member.replace('-', "")] }),
             json!({ "people": [] }),
             json!("text"),
             json!({}),
