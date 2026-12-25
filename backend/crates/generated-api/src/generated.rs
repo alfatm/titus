@@ -436,7 +436,7 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page.
     async fn restore(&self, ctx: &Self::Ctx, input: PageRestoreInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceRestoreCodes>>;
 
-    /// Pages whose title or text holds every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit.
+    /// Pages whose title, text or tags hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name counts as found in the text. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit.
     async fn search(&self, ctx: &Self::Ctx, input: PageSearchInput) -> Result<::treat::ApiResponse<PageSearchResult>, ::treat::ApiError<PagesServiceSearchCodes>>;
 
     /// Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones.
@@ -444,6 +444,9 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
 
     /// Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing.
     async fn set_place(&self, ctx: &Self::Ctx, input: PageSetPlaceInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceSetPlaceCodes>>;
+
+    /// Every tag worn by a page that stands — neither in the trash nor under a page there — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet.
+    async fn tags(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<PageTag>>, ::treat::ApiError<PagesServiceTagsCodes>>;
 
     /// Every page the trash holds, newest trashing first.
     async fn trash(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<TrashedPage>>, ::treat::ApiError<PagesServiceTrashCodes>>;
@@ -466,6 +469,7 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/search", ::axum::routing::post(pages_service_search::<S>))
         .route("/v1/api/pages/page/header/set", ::axum::routing::post(pages_service_set_header::<S>))
         .route("/v1/api/pages/page/place/set", ::axum::routing::post(pages_service_set_place::<S>))
+        .route("/v1/api/pages/tags", ::axum::routing::post(pages_service_tags::<S>))
         .route("/v1/api/pages/trash", ::axum::routing::post(pages_service_trash::<S>))
         .route("/v1/api/pages/tree", ::axum::routing::post(pages_service_tree::<S>))
         .with_state(service)
@@ -534,6 +538,12 @@ async fn pages_service_set_header<S: PagesServiceService>(::axum::extract::State
 async fn pages_service_set_place<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.set_place(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_tags<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.tags(&ctx).await;
     Ok(Rt::respond(result))
 }
 

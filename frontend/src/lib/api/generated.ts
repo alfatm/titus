@@ -180,7 +180,7 @@ export interface CommentThread {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'page_locked' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'page_locked' | 'version_name_too_long' | 'query_too_long' | 'too_many_tags' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -495,6 +495,8 @@ export interface PageHit {
   blocks: BlockHit[]
   /** The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. The moment the `edited` sort and window read. */
   edited_at: string
+  /** The tags the page wears, by key, as the search index last read them (D-047). */
+  tags: string[]
 }
 
 /** How to bring one page out of the trash. */
@@ -525,6 +527,10 @@ export interface PageSearchInput {
   sort?: PageSearchSort | null
   /** Run the sort the other way: oldest first, or the title Z to A (untitled pages still last); absent or false means the sort's own way. `relevance` ignores it. */
   reverse?: boolean | null
+  /** Only pages wearing every one of these tags, itself or one within it (`a/b` within `a`); at most ten. A name is cleaned as a tag's is, and one that cleans to nothing is ignored; names differing only in case are one tag. Absent or empty means any. */
+  tags?: string[] | null
+  /** Only pages wearing none of these tags, nor one within any of them; at most ten, read as `tags` is. Absent or empty means any. */
+  without_tags?: string[] | null
 }
 
 /** What a search found. */
@@ -582,6 +588,14 @@ export interface PageTableRowInput {
   color?: string | null
   /** Its cells, one per column, in the columns' order. */
   cells: PageTableCellInput[]
+}
+
+/** A tag of the workspace. */
+export interface PageTag {
+  /** The name most pages wearing the tag write it in; among names worn as often, the first by character code. Two names differing only in case are one tag. */
+  name: string
+  /** How many pages that stand wear this very tag; one wearing only a tag within it (`a/b` within `a`) is not counted. */
+  count: number
 }
 
 /** One version: a run of consecutive edits of the page. */
@@ -1621,7 +1635,7 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/restore', input, options),
-    /** Pages whose title or text holds every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit. */
+    /** Pages whose title, text or tags hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name counts as found in the text. Text typed in the last few seconds may not be found yet; a title is found at once. Pages in the trash, or under a page in the trash, are never answered. A query with no word answers every page the other fields admit. */
     search: (input: PageSearchInput, options?: RpcCallOptions): globalThis.Promise<PageSearchResult> =>
       client.call<PageSearchResult>('/v1/api/pages/search', input, options),
     /** Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones. */
@@ -1630,6 +1644,9 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** Move the page to stand under `parent_id` — at the top level when it is absent — after the sibling `after_id`, or first among the new siblings when it is absent. A page cannot move under itself or under its own descendant; standing after itself, where it already stands, changes nothing. */
     setPlace: (input: PageSetPlaceInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/place/set', input, options),
+    /** Every tag worn by a page that stands — neither in the trash nor under a page there — by key, at most 2000 (D-047). A tag is there while a page wears it: no list of tags is kept apart. Read from the search index: a tag put on in the last few seconds may not be here yet. */
+    tags: (options?: RpcCallOptions): globalThis.Promise<PageTag[]> =>
+      client.call<PageTag[]>('/v1/api/pages/tags', {}, options),
     /** Every page the trash holds, newest trashing first. */
     trash: (options?: RpcCallOptions): globalThis.Promise<TrashedPage[]> =>
       client.call<TrashedPage[]>('/v1/api/pages/trash', {}, options),
@@ -1770,6 +1787,7 @@ export function createApi(client: RpcClient) {
       search: (input: PageSearchInput) => queryKey('pagesservice', 'search', input),
       setHeader: (input: PageHeaderSetInput) => queryKey('pagesservice', 'setHeader', input),
       setPlace: (input: PageSetPlaceInput) => queryKey('pagesservice', 'setPlace', input),
+      tags: () => queryKey('pagesservice', 'tags', undefined),
       trash: () => queryKey('pagesservice', 'trash', undefined),
       tree: () => queryKey('pagesservice', 'tree', undefined),
     },
@@ -2074,6 +2092,14 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: PageSetPlaceInput) => ops.pagesservice.setPlace(input),
         }),
       },
+      tags: {
+        call: ops.pagesservice.tags,
+        queryKey: keys.pagesservice.tags,
+        queryOptions: (): QueryOptionsResult<PageTag[]> => ({
+          queryKey: keys.pagesservice.tags(),
+          queryFn: ({ signal }) => ops.pagesservice.tags({ signal }),
+        }),
+      },
       trash: {
         call: ops.pagesservice.trash,
         queryKey: keys.pagesservice.trash,
@@ -2187,6 +2213,7 @@ export const operationKeys = {
     search: ['pagesservice', 'search'] as const,
     setHeader: ['pagesservice', 'setHeader'] as const,
     setPlace: ['pagesservice', 'setPlace'] as const,
+    tags: ['pagesservice', 'tags'] as const,
     trash: ['pagesservice', 'trash'] as const,
     tree: ['pagesservice', 'tree'] as const,
   },

@@ -829,3 +829,22 @@ fn text_to_html_escapes_in_the_right_order() -> erris::Result<()> {
     be::eq!(text_to_html("plain").as_str(), "plain", "and plain text passes whole")?;
     Ok(())
 }
+
+/// offidia's `tags` list becomes Titus's stored form (D-047): one `tag:<key>` a tag holding its clean name, the
+/// first of a key in the list's order, at most fifty; a name that is no string, or cleans to nothing, goes.
+///
+/// Mutation this catches: the list stored as one value (two members' tags would overwrite each other); the key not
+/// lowered (`Work` and `work` two tags); the last of a key winning; the name stored uncleaned; a number or a blank
+/// kept; no limit.
+#[test]
+fn a_pages_tags_become_one_key_a_tag() -> erris::Result<()> {
+    let page: OffidiaPage =
+        serde_json::from_value(json!({"id": "p", "tags": [" #Work / Titus ", "work/titus", 7, "  ", "Home"]}))?;
+    let wanted =
+        vec![("tag:work/titus".to_owned(), Any::from("Work/Titus")), ("tag:home".to_owned(), Any::from("Home"))];
+    be::eq!(&page_look(&page), &wanted, "each tag its own key, the first form of a key kept")?;
+    let names: Vec<String> = (0..60).map(|n| format!("t{n}")).collect();
+    let many: OffidiaPage = serde_json::from_value(json!({"id": "p", "tags": names}))?;
+    be::eq!(page_look(&many).len(), model::tag::TAGS_PER_PAGE, "fifty at most")?;
+    Ok(())
+}

@@ -164,6 +164,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/BlockRefs.svelte:139: the sources of a block's links say their dates in words, untested.
 - frontend/src/lib/editor/DatePopover.svelte: the members to tick under *Whom* and the member signed in are read when the popover opens; a member who joins while it stays open is not offered until it opens again.
 - frontend/src/lib/shell/InboxButton.svelte: a reminder's toast is said in every open tab of the member, each tab on its own.
+- backend/crates/search/src/tags.rs: the workspace's list of tags stops at 2000 by key, and nothing tells the caller that more were cut; no test pins the cut.
 - frontend/src/lib/editor/mermaid.ts: a code that does not parse shows the library's own reason, in English whatever the member's language; only an unknown kind and the length limit are said in our words.
 - frontend/src/lib/export/archive.svelte.ts:580: an HTML or PDF export draws every diagram of every page one after another before it writes, with no progress shown and no way to stop it.
 - frontend/src/lib/editor/MermaidView.svelte: a diagram's drawing is a picture, so its words are not found by the browser's own search and a screen reader hears only its title or *Diagram*.

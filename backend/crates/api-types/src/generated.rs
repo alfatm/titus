@@ -274,6 +274,9 @@ pub enum ErrorCode {
     /// Refused because a search holds more than two hundred characters or more than ten words.
     #[message("search too long")]
     query_too_long,
+    /// Refused because a search names more than ten tags to wear, or more than ten not to wear.
+    #[message("too many tags")]
+    too_many_tags,
     /// Refused because a search asked for fewer than one page or more than fifty, a read named more than a hundred blocks, or a list of tasks asked for fewer than one or more than five hundred.
     #[message("limit out of range")]
     limit_out_of_range,
@@ -716,6 +719,8 @@ pub struct PageHit {
     pub blocks: Vec<BlockHit>,
     /// The page's last edit as the search index last read it — a few seconds late — or its creation when it has none, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. The moment the `edited` sort and window read.
     pub edited_at: String,
+    /// The tags the page wears, by key, as the search index last read them (D-047).
+    pub tags: Vec<String>,
 }
 
 /// How to bring one page out of the trash.
@@ -757,6 +762,12 @@ pub struct PageSearchInput {
     /// Run the sort the other way: oldest first, or the title Z to A (untitled pages still last); absent or false means the sort's own way. `relevance` ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reverse: Option<bool>,
+    /// Only pages wearing every one of these tags, itself or one within it (`a/b` within `a`); at most ten. A name is cleaned as a tag's is, and one that cleans to nothing is ignored; names differing only in case are one tag. Absent or empty means any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tags: Option<Vec<String>>,
+    /// Only pages wearing none of these tags, nor one within any of them; at most ten, read as `tags` is. Absent or empty means any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_tags: Option<Vec<String>>,
 }
 
 /// What a search found.
@@ -845,6 +856,15 @@ pub struct PageTableRowInput {
     /// Its cells, one per column, in the columns' order.
     #[validate(nested)]
     pub cells: Vec<PageTableCellInput>,
+}
+
+/// A tag of the workspace.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct PageTag {
+    /// The name most pages wearing the tag write it in; among names worn as often, the first by character code. Two names differing only in case are one tag.
+    pub name: String,
+    /// How many pages that stand wear this very tag; one wearing only a tag within it (`a/b` within `a`) is not counted.
+    pub count: i32,
 }
 
 /// One version: a run of consecutive edits of the page.
@@ -1321,6 +1341,7 @@ pub struct TrashedPage {
         #[code("query_too_long")] QueryTooLong,
         #[code("limit_out_of_range")] LimitOutOfRange,
         #[code("invalid_date")] InvalidDate,
+        #[code("too_many_tags")] TooManyTags,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1342,6 +1363,13 @@ pub struct TrashedPage {
         #[code("not_found")] NotFound,
         #[code("page_cycle")] PageCycle,
         #[code("page_trashed")] PageTrashed,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `PagesService.tags` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    PagesServiceTagsCodes := {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1657,6 +1685,13 @@ pub mod operations {
             id: "pagesservice_search",
             method: "POST",
             path: "/v1/api/pages/search",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "pagesservice_tags",
+            method: "POST",
+            path: "/v1/api/pages/tags",
             kind: Kind::Query,
             auth: Auth::Session,
         },

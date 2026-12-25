@@ -1866,6 +1866,18 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/search/SearchDialog.browser.test.ts › says a stored date of a snippet in words, and leaves a title as it is: the snippet's date shown as stored; a title rewritten.
 - frontend/src/lib/collab/backlinks.browser.test.ts › a row says a stored date of its block in words: the block's date shown as stored.
 - frontend/src/lib/editor/block-mention.browser.test.ts › a live label keeps a stored date as the text holds it: the date said in one reader's words, which the next edit writes into the text for all.
+- backend/crates/model/src/tag.rs › a_name_is_cleaned_as_offidia_cleans_it: a control character kept; blank runs not folded; the `#`s or the blanks after them kept; levels not trimmed or empty ones kept; the cut in bytes or after the levels; the byte-order mark read as a letter.
+- backend/crates/model/src/tag.rs › the_key_is_the_clean_name_in_lower_case: the key not cleaned; ASCII-only lowering; a one-to-one mapping.
+- backend/crates/search/src/tags_tests.rs › a_tag_is_a_prefixed_entry_holding_a_clean_name: the stored key trusted; the name not cleaned; a value that is no string read; an entry without the prefix read; a blank name kept.
+- backend/crates/search/src/tags_tests.rs › one_key_is_one_tag_and_fifty_at_most: the last entry of a key winning; duplicates kept; no limit, or the limit in stored order.
+- backend/crates/search/src/tags_db_tests.rs › a_reindex_writes_the_tags_and_replaces_them: the tags not written; the old rows left; the stored key written; the name written uncleaned.
+- backend/crates/search/src/tags_db_tests.rs › tags_narrow_the_search: a prefix match for within; within not read; any tag for every tag; `without_tags` ignoring within; case mattering; a blank name refusing; the filters dropped beside words.
+- backend/crates/search/src/tags_db_tests.rs › more_than_ten_tags_are_refused: no limit; the limit counting names before keys join them; one list checked only.
+- backend/crates/search/src/tags_db_tests.rs › a_word_in_a_tag_finds_the_page: tags not read for words; read for titles alone; a tag's word not joining the title's; the key matched rather than the folded name.
+- backend/crates/search/src/tags_db_tests.rs › the_workspace_lists_the_tags_worn: a trashed or hidden page counted; the first form over the most worn; the tie by the database's collation; a tag within counted above; the order by name.
+- backend/crates/svc/src/pages_db_tests.rs › tags_cross_the_wire: `without_tags` misnamed; the filters not handed on; a hit's tags left out; the list answering keys; the `TooManyTags` arm of `classify` missing.
+- backend/crates/seed/src/doc_tests.rs › a_pages_tags_become_one_key_a_tag: the list stored as one value; the key not lowered; the last of a key winning; the name uncleaned; a number or a blank kept; no limit.
+- backend/crates/model/src/tag.rs › a_clean_name_cleans_to_itself: one run of `#`s taken and a second left behind a blank or a slash.
 - frontend/src/lib/editor/mermaid.test.ts › draws a flowchart as an SVG with its natural size, light and dark apart, and keeps the answer: no drawing or no size; the theme ignored; the cache keyed without the theme, or dropped.
 - frontend/src/lib/editor/mermaid.test.ts › answers a code that does not parse, or names no kind, with the reason as text: a parse error thrown out of the draw; the library's plugin advice shown for an unknown kind.
 - frontend/src/lib/editor/mermaid.test.ts › draws nothing past 20 000 characters, and says so: the limit dropped or off by one.
