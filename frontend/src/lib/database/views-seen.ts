@@ -1,0 +1,52 @@
+// What this browser keeps of a member's look at a database (offidia's `DBUI.view`): the view they last opened in it,
+// and the groups they folded in each view. A reader's own, never the document's: another member, or the same member
+// in another browser, sees the database as they left it there. A storage that throws or is full keeps nothing, and the
+// view then opens on its first view with every group open.
+
+const SEEN_PREFIX = 'titus:db-seen:';
+const FOLDS_PREFIX = 'titus:db-folds:';
+
+function read(key: string): string | null {
+	try {
+		return localStorage.getItem(key);
+	} catch {
+		return null;
+	}
+}
+
+function write(key: string, value: string | null): void {
+	try {
+		if (value === null) localStorage.removeItem(key);
+		else localStorage.setItem(key, value);
+	} catch {
+		/* A full or blocked storage keeps nothing: the next visit starts afresh. */
+	}
+}
+
+/** The view `member` last opened in `database`, if this browser kept one. */
+export function seenView(member: string, database: string): string | null {
+	return read(`${SEEN_PREFIX}${member}:${database}`);
+}
+
+/** Keep `view` as the one `member` last opened in `database`. */
+export function keepSeenView(member: string, database: string, view: string): void {
+	write(`${SEEN_PREFIX}${member}:${database}`, view);
+}
+
+/** The keys of the groups folded in `view` of `database`; a kept value of no known shape reads as none. */
+export function foldedGroups(database: string, view: string): Set<string> {
+	const raw = read(`${FOLDS_PREFIX}${database}:${view}`);
+	if (raw === null) return new Set();
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch {
+		return new Set();
+	}
+	return new Set(Array.isArray(parsed) ? parsed.filter((key): key is string => typeof key === 'string') : []);
+}
+
+/** Keep `folded` as the groups folded in `view` of `database`; none folded leaves nothing kept. */
+export function keepFolded(database: string, view: string, folded: ReadonlySet<string>): void {
+	write(`${FOLDS_PREFIX}${database}:${view}`, folded.size === 0 ? null : JSON.stringify([...folded]));
+}

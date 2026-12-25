@@ -1,0 +1,911 @@
+<!--
+	A database where its page's blocks would stand (D-052, offidia's `renderDb`): the bar — the views as tabs, *Add a
+	view*, the filter, the sort, the search box behind its mark, the view's settings and *New*, what does not fit folded
+	into a ⋯ at its right — the chips of the filter and sorts this member sees, then the view: a table, or a board for a
+	board's view (a list is drawn as a table until its own drawing comes).
+
+	The rows are the page's (`PageRows`, made by the page, which outlives this view: a lock remakes the editor and this
+	view with it, and what was typed must not go with them). What this member sees is worked out here, each step only
+	when what it reads changed: searched, filtered and sorted by their own filter and sorts (D-054), then grouped. The
+	row the focus or an editor is in stays where it stood though a filter or a sort would take it elsewhere, and a row
+	just made shows though the filter would hide it, until the focus leaves it.
+
+	The view shown is the one this member last opened here, kept in this browser, unless the address names one
+	(`?v=`); a tab chosen goes into the address. Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y take back and make again this member's
+	last change here, a cell's or a property's or a view's (D-006), when no field is being typed in; a property, an
+	option or a view deleted says so with *Undo*, which brings back exactly that. A row opens as a page, in a new tab
+	with Ctrl or a middle press. In the trash (`readonly`) nothing is written: rows open, and that is all.
+-->
+<script lang="ts" module>
+	import { DatabaseRows } from '../rows.svelte';
+	import { rowsCalls } from '../rows-api';
+	import type { Fault, RowsCalls } from '../rows-api';
+	import { toast } from '#lib/ui/toast.svelte';
+	import * as msg from '#lib/paraglide/messages.js';
+
+	/** A fault in words, for a cell and a row alike. */
+	export function faultText(fault: Fault): string {
+		switch (fault) {
+			case 'unsent':
+				return msg.db_fault_unsent();
+			case 'signed-out':
+				return msg.db_fault_signed_out();
+			case 'locked':
+				return msg.db_fault_locked();
+			case 'trashed':
+				return msg.db_fault_trashed();
+			case 'gone':
+				return msg.db_fault_gone();
+			case 'full':
+				return msg.db_fault_full();
+			case 'invalid':
+				return msg.db_fault_invalid();
+			case 'too-long':
+				return msg.db_fault_too_long();
+			case 'refused':
+				return msg.db_fault_refused();
+		}
+	}
+
+	type Act = 'create' | 'trash' | 'restore' | 'copy' | 'place';
+
+	/** What a refused act on whole rows says. */
+	function refusedText(what: Act, fault: Fault): string {
+		const said = faultText(fault);
+		switch (what) {
+			case 'create':
+				return msg.db_refused_create({ fault: said });
+			case 'trash':
+				return msg.db_refused_trash({ fault: said });
+			case 'restore':
+				return msg.db_refused_restore({ fault: said });
+			case 'copy':
+				return msg.db_refused_copy({ fault: said });
+			case 'place':
+				return msg.db_refused_place({ fault: said });
+		}
+	}
+
+	/** Rows whose creation was refused: what was typed into them lives only in `again`. */
+	export interface Refusal {
+		id: number;
+		fault: Fault;
+		again: () => void;
+	}
+
+	/**
+	 * The rows of one database's page, for as long as the page stands: the store, and the creations it was refused. A
+	 * refused creation takes its rows away, and what was typed into them lives only in its `again`: it is said in a
+	 * toast that no timer closes and in a line of the view, with *Try again*, and the page holds it as unsaved until it
+	 * is tried again or given up. Any other refused act is a toast with *Try again*: the row is back as it was.
+	 */
+	export class PageRows {
+		readonly store: DatabaseRows;
+		#refusals = $state.raw<readonly Refusal[]>([]);
+		#next = 0;
+
+		constructor(database: string, calls: RowsCalls = rowsCalls(database)) {
+			this.store = new DatabaseRows({ ...calls, refused: (what, fault, again) => this.refuse(what, fault, again) });
+		}
+
+		/** The creations refused and not yet tried again or given up. */
+		get refusals(): readonly Refusal[] {
+			return this.#refusals;
+		}
+
+		/** Anything typed here and not stored: a cell, an act on a row not answered, a refused creation. */
+		unsaved(): boolean {
+			return this.store.unsaved() || this.#refusals.length > 0;
+		}
+
+		/** Make the refused rows `id` anew, with all that was typed into them. */
+		retry(id: number): void {
+			const one = this.#refusals.find((r) => r.id === id);
+			if (one === undefined) return;
+			this.#refusals = this.#refusals.filter((r) => r.id !== id);
+			one.again();
+		}
+
+		/** Give up the refused rows `id`, and what was typed into them. */
+		giveUp(id: number): void {
+			this.#refusals = this.#refusals.filter((r) => r.id !== id);
+		}
+
+		destroy(): void {
+			this.store.destroy();
+		}
+
+		private refuse(what: Act, fault: Fault, again: () => void): void {
+			const said = refusedText(what, fault);
+			if (what !== 'create') {
+				toast(said, { action: { label: msg.db_cell_retry(), run: again } });
+				return;
+			}
+			const id = ++this.#next;
+			this.#refusals = [...this.#refusals, { id, fault, again }];
+			toast(said, { duration: Number.POSITIVE_INFINITY, action: { label: msg.db_cell_retry(), run: () => this.retry(id) } });
+		}
+	}
+</script>
+
+<script lang="ts">
+	import { goto, replaceState } from '$app/navigation';
+	import { ArrowUpDown, ArrowUpRight, Copy, Ellipsis, Link, ListFilter, Search, Settings2, Trash2 } from '@lucide/svelte';
+	import { createQuery } from '@tanstack/svelte-query';
+	import { onDestroy, tick, untrack } from 'svelte';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import * as Y from 'yjs';
+
+	import { api } from '#lib/api';
+	import type { Page } from '#lib/api/generated';
+	import { LOCAL } from '#lib/editor/model/page';
+	import * as m from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { useMember } from '#lib/session/session.svelte';
+	import { places } from '#lib/shell/places.svelte';
+	import { copyText } from '#lib/ui/clipboard';
+	import type { MenuEntry } from '#lib/ui/menu';
+	import { openMenu } from '#lib/ui/menu-state.svelte';
+	import { DatabaseEdit } from '../edit';
+	import { applyFilter } from '../filter';
+	import { groupRows, presetValues } from '../group';
+	import type { Group } from '../group';
+	import { OwnView } from '../own-view.svelte';
+	import { observeDatabase, readDatabase } from '../read';
+	import type { CellSet } from '../rows.svelte';
+	import { searchRows } from '../search';
+	import { applySorts } from '../sort';
+	import { fieldOf, TITLE } from '../types';
+	import type { Row, Sort } from '../types';
+	import { DatabaseUndo } from '../undo';
+	import { foldedGroups, keepFolded, keepSeenView, seenView } from '../views-seen';
+	import DatabaseBoard, { focusCard } from './DatabaseBoard.svelte';
+	import DatabaseTable from './DatabaseTable.svelte';
+	import { filterBy } from './filter-edit';
+	import { wordsOf } from './labels';
+	import ViewChips from './ViewChips.svelte';
+	import ViewMenu from './ViewMenu.svelte';
+	import ViewTabs from './ViewTabs.svelte';
+
+	let {
+		doc,
+		id,
+		rows,
+		locked = false,
+		readonly = false,
+		today
+	}: {
+		/** The database page's document: the live one, or the trash's version read-only. */
+		doc: Y.Doc;
+		/** The database page's id. */
+		id: string;
+		rows: PageRows;
+		/** The page is locked (D-039): its properties and shared views do not change; rows and cells still do. */
+		locked?: boolean;
+		/** The trash's version: nothing is written. */
+		readonly?: boolean;
+		/** The present day dates are worded against. */
+		today: Date;
+	} = $props();
+
+	// Bound to the initial document: the page remakes this view for another one.
+	// svelte-ignore state_referenced_locally
+	const source = doc;
+	// svelte-ignore state_referenced_locally
+	const edit = readonly || locked ? null : new DatabaseEdit(source);
+	// svelte-ignore state_referenced_locally
+	const undo = readonly ? null : new DatabaseUndo(source, { stored: (row, prop) => rows.store.stored(row, prop), write: (changes) => rows.store.write(changes) });
+	const store = $derived(rows.store);
+
+	let database = $state.raw(readDatabase(source));
+	const stopDatabase = observeDatabase(source, () => {
+		database = readDatabase(source);
+	});
+
+	const member = useMember();
+	// svelte-ignore state_referenced_locally
+	const memberId = member.member?.id ?? '';
+	// svelte-ignore state_referenced_locally
+	const own = new OwnView(memberId, id);
+
+	const membersQuery = createQuery(() => api.membersservice.list.queryOptions());
+	const members = $derived((membersQuery.data ?? []).map((one) => ({ id: one.id, name: one.name })));
+	const words = $derived(wordsOf(members, today, getLocale()));
+
+	// ---- The view shown ----------------------------------------------------------------------------------------------
+
+	/** The view asked for: the address's, else the one last opened here; one that no longer stands gives way to the first. */
+	// svelte-ignore state_referenced_locally
+	let chosen = $state<string | null>(new URL(location.href).searchParams.get('v') ?? seenView(memberId, id));
+	const view = $derived(database.views.find((one) => one.id === chosen) ?? database.views[0]);
+	const shown = $derived(own.effective(view, database));
+
+	/** Show view `viewId`: what an open editor holds is written first, the choice kept here and put in the address. */
+	function select(viewId: string): void {
+		settle();
+		chosen = viewId;
+		keepSeenView(memberId, id, viewId);
+		const url = new URL(location.href);
+		url.searchParams.set('v', viewId);
+		try {
+			replaceState(url, {});
+		} catch {
+			/* Before the router has started there is no address to follow. */
+		}
+	}
+
+	// ---- The rows this member sees -----------------------------------------------------------------------------------
+
+	let query = $state('');
+	/** The row the focus or an editor is in, and the order shown when it took it. */
+	let held = $state<string | null>(null);
+	let heldOrder: string[] | null = null;
+	/** Rows made here that show though the filter would hide them, until the focus leaves them. */
+	const made = new SvelteSet<string>();
+
+	const all = $derived(store.rows);
+	const searched = $derived(searchRows(all, query, database, words));
+	const filtered = $derived(applyFilter(searched, shown.filter, database, words));
+	const kept = $derived.by(() => {
+		const keep = [...made];
+		if (held !== null) keep.push(held);
+		if (keep.length === 0) return filtered;
+		const inIt = new Set(filtered.map((row) => row.id));
+		const extra = all.filter((row) => keep.includes(row.id) && !inIt.has(row.id));
+		return extra.length === 0 ? filtered : [...filtered, ...extra];
+	});
+	const sorted = $derived(applySorts(kept, shown.sorts, database, words));
+	const list = $derived(holdPlace(sorted, held, heldOrder));
+	const grouped = $derived(view.kind === 'board' || view.group !== undefined);
+	const groups = $derived(grouped ? groupRows(list, view, database, words) : []);
+
+	/** `rows` with the held row put back after the row it followed when it was taken, or first. */
+	function holdPlace(rowsNow: Row[], row: string | null, order: string[] | null): Row[] {
+		if (row === null || order === null) return rowsNow;
+		const at = rowsNow.findIndex((one) => one.id === row);
+		const was = order.indexOf(row);
+		if (at < 0 || was < 0) return rowsNow;
+		const rest = rowsNow.filter((one) => one.id !== row);
+		const before = new Set(order.slice(0, was));
+		let to = 0;
+		for (let i = rest.length - 1; i >= 0; i -= 1) {
+			if (before.has(rest[i].id)) {
+				to = i + 1;
+				break;
+			}
+		}
+		return [...rest.slice(0, to), rowsNow[at], ...rest.slice(to)];
+	}
+
+	/** The row the focus or an editor is in now; a row made here leaves the filter's way once the focus leaves it. */
+	function hold(row: string | null): void {
+		if (row === held) return;
+		if (held !== null) made.delete(held);
+		heldOrder = row === null ? null : list.map((one) => one.id);
+		held = row;
+	}
+
+	/** What is not stored, by row and property, its fault in words. */
+	const unstored = $derived.by(() => {
+		const out = new Map<string, Map<string, { fault: string | null }>>();
+		for (const [row, cells] of store.unstored) {
+			const said = new Map<string, { fault: string | null }>();
+			for (const [prop, cell] of cells) said.set(prop, { fault: cell.fault === null ? null : faultText(cell.fault) });
+			out.set(row, said);
+		}
+		return out;
+	});
+
+	// ---- Folds ------------------------------------------------------------------------------------------------------
+
+	const folds = new SvelteMap<string, ReadonlySet<string>>();
+	const folded = $derived(folds.get(view.id) ?? foldedGroups(id, view.id));
+
+	function fold(key: string, shut: boolean): void {
+		const next = new Set(folded);
+		if (shut) next.add(key);
+		else next.delete(key);
+		folds.set(view.id, next);
+		keepFolded(id, view.id, next);
+	}
+
+	// ---- Writing ------------------------------------------------------------------------------------------------------
+
+	/** One step of cells, recorded for Ctrl+Z. */
+	function set(cells: readonly CellSet[]): void {
+		if (readonly) return;
+		const changes = store.set(cells);
+		undo?.record(changes);
+	}
+
+	/** A new row with what the filter shown and its group say: after the group's last row, after the last row, or first
+	 * from the bar. Its id; null when none is made. */
+	function addRow(group: Group | null, first: boolean): string | null {
+		if (readonly) return null;
+		const groupBy = view.group;
+		const values = presetValues(shown.filter, group !== null && groupBy !== undefined ? { prop: groupBy, key: group.key } : null, database);
+		let after: string | null = null;
+		if (!first) after = (group?.rows ?? list).at(-1)?.id ?? all.at(-1)?.id ?? null;
+		const [row] = store.create(after, [{ title: '', icon: null, values }]);
+		if (row === undefined) return null;
+		made.add(row);
+		return row;
+	}
+
+	/** A board's new row: made, then opened once it is stored. */
+	let opening = $state<string | null>(null);
+	$effect(() => {
+		const row = opening;
+		if (row === null) return;
+		const stands = all.some((one) => one.id === row);
+		if (!stands) return;
+		untrack(() => {
+			if (store.unsaved()) return;
+			opening = null;
+			openRow(row, false);
+		});
+	});
+
+	/** *New* in the bar: a row first; the table edits its title, a board opens it. */
+	function newFromBar(): void {
+		const row = addRow(null, true);
+		if (row === null) return;
+		if (view.kind === 'board') {
+			opening = row;
+			return;
+		}
+		void tick().then(() => {
+			if (table?.focusCell(row, TITLE) !== true) return;
+			document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+		});
+	}
+
+	// A row whose title or icon changed shows so in a mention and in the breadcrumbs too.
+	let named = new Map<string, Row>();
+	$effect(() => {
+		const now = all;
+		untrack(() => {
+			const was = named;
+			named = new Map(now.map((row) => [row.id, row]));
+			if (was.size === 0) return;
+			for (const row of now) {
+				const before = was.get(row.id);
+				if (before === undefined || (before.title === row.title && before.icon === row.icon)) continue;
+				places.put(pageOf(row));
+			}
+		});
+	});
+
+	/** A row as the page it is. */
+	function pageOf(row: Row): Page {
+		return {
+			id: row.id,
+			parent_id: id,
+			position: row.position,
+			title: row.title,
+			icon: row.icon,
+			template: false,
+			database: false,
+			created_by: { id: row.createdBy, name: words.member(row.createdBy) },
+			created_at: row.createdAt,
+			edited_by: { id: row.editedBy, name: words.member(row.editedBy) },
+			edited_at: row.editedAt
+		};
+	}
+
+	// ---- Rows' menu and opening -------------------------------------------------------------------------------------
+
+	/** The last press in the view: Ctrl or ⌘ with it opens a row in a new tab. */
+	let press: { newTab: boolean; at: number } | null = null;
+
+	function openRow(row: string, newTab: boolean): void {
+		const path = `/p/${encodeURIComponent(row)}`;
+		if (newTab) {
+			window.open(path, '_blank', 'noopener');
+			return;
+		}
+		settle();
+		void goto(path);
+	}
+
+	function onopen(row: string): void {
+		const last = press;
+		press = null;
+		openRow(row, last !== null && last.newTab && Date.now() - last.at < 1000);
+	}
+
+	/** A middle press on a row's *Open* or a card opens it in a new tab. */
+	function onAuxclick(event: MouseEvent): void {
+		if (event.button !== 1 || !(event.target instanceof Element)) return;
+		const opener = event.target.closest('.open, [data-board-card]');
+		const row = opener?.closest<HTMLElement>('[data-row]')?.dataset.row;
+		if (row === undefined) return;
+		event.preventDefault();
+		openRow(row, true);
+	}
+
+	function titleOf(row: string): string {
+		const one = all.find((r) => r.id === row);
+		return one === undefined || one.title === '' ? words.untitled : one.title;
+	}
+
+	function rowEntries(row: string): MenuEntry[] {
+		const entries: MenuEntry[] = [
+			{ label: m.db_open(), icon: ArrowUpRight, action: () => openRow(row, false) },
+			{ label: m.tree_copy_link(), icon: Link, action: () => void copyText(`${location.origin}/p/${row}`, m.toast_link_copied()) }
+		];
+		if (readonly) return entries;
+		entries.push(
+			{
+				label: m.tree_duplicate(),
+				icon: Copy,
+				action: () => {
+					void store.copy(row).then((copy) => {
+						if (copy !== null) store.ask([copy]);
+					});
+				}
+			},
+			{
+				label: m.tree_move_to_trash(),
+				icon: Trash2,
+				danger: true,
+				action: () => {
+					const title = titleOf(row);
+					store.trash(row);
+					toast(m.toast_trashed_one({ title }), { action: { label: m.toast_undo(), run: () => store.restore(row) } });
+				}
+			}
+		);
+		return entries;
+	}
+
+	// ---- Properties, options and views deleted -----------------------------------------------------------------------
+
+	/** The entries this member's last change of the database marked deleted: what a deletion's *Undo* brings back. */
+	let lastDeleted: Y.Map<unknown>[] = [];
+	const onDeep = (events: Y.YEvent<Y.AbstractType<unknown>>[], tr: Y.Transaction): void => {
+		if (tr.origin !== LOCAL) return;
+		const marked = events.flatMap((event) =>
+			event.target instanceof Y.Map && event.keys.has('deleted') && event.target.get('deleted') === true ? [event.target as Y.Map<unknown>] : []
+		);
+		if (marked.length > 0) lastDeleted = marked;
+	};
+	const deepRoots = [source.getMap('props'), source.getMap('views')];
+	for (const root of deepRoots) root.observeDeep(onDeep);
+
+	function deleted(name: string): void {
+		const marked = lastDeleted;
+		lastDeleted = [];
+		toast(m.db_deleted({ name }), {
+			action: {
+				label: m.toast_undo(),
+				run: () => {
+					source.transact(() => {
+						for (const entry of marked) if (entry.get('deleted') === true) entry.delete('deleted');
+					}, LOCAL);
+				}
+			}
+		});
+	}
+
+	// ---- The bar ------------------------------------------------------------------------------------------------------
+
+	let chips = $state<'filter' | 'sort' | null>(null);
+	let chipsAnchor = $state<HTMLElement | undefined>(undefined);
+	let settingsAt = $state<HTMLElement | null>(null);
+	let searchEl = $state<HTMLInputElement | undefined>(undefined);
+	let moreEl = $state<HTMLButtonElement | undefined>(undefined);
+	const chipsShown = $derived(shown.sorts.length > 0 || shown.filter !== null || own.differs(view));
+
+	function openChips(kind: 'filter' | 'sort', anchor: HTMLElement | undefined): void {
+		chipsAnchor = anchor;
+		chips = kind;
+	}
+
+	function onSearchKey(event: KeyboardEvent): void {
+		if (event.key !== 'Escape' || event.isComposing) return;
+		event.stopPropagation();
+		if (query !== '') query = '';
+		else searchEl?.blur();
+	}
+
+	/** The ⋯: what the bar folded away when it did not fit. */
+	function openMore(anchor: HTMLElement): void {
+		openMenu(anchor, [
+			{ label: m.db_filter_label(), icon: ListFilter, action: () => openChips('filter', moreEl) },
+			{ label: m.db_sort_label(), icon: ArrowUpDown, action: () => openChips('sort', moreEl) },
+			{ label: m.db_view_settings(), icon: Settings2, action: () => (settingsAt = moreEl ?? null) }
+		]);
+	}
+
+	function sortBy(sort: Sort): void {
+		own.set(view, shown.filter, [sort]);
+	}
+
+	function filterOn(prop: string): void {
+		const field = fieldOf(database, prop);
+		if (field === undefined) return;
+		own.set(view, filterBy(shown.filter, field, database), shown.sorts);
+		openChips('filter', undefined);
+	}
+
+	// ---- Keys ---------------------------------------------------------------------------------------------------------
+
+	/** Whether `target` takes typing: there the browser's own undo stands. */
+	function typing(target: EventTarget | null): boolean {
+		if (!(target instanceof HTMLElement)) return false;
+		return target.isContentEditable || target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && !['checkbox', 'radio', 'button'].includes(target.type));
+	}
+
+	function onKeydown(event: KeyboardEvent): void {
+		if (undo === null || event.isComposing || event.defaultPrevented || typing(event.target)) return;
+		if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+		const key = event.key.toLowerCase();
+		if (key !== 'z' && key !== 'y') return;
+		// Taken here though nothing is left to take back: the page's own undo is the title's, never the view's.
+		event.preventDefault();
+		if (key === 'y' || event.shiftKey) undo.redo();
+		else undo.undo();
+	}
+
+	// ---- What the page asks ---------------------------------------------------------------------------------------------
+
+	let table = $state<DatabaseTable | undefined>(undefined);
+	let root = $state<HTMLDivElement | undefined>(undefined);
+
+	/** What stands in an open editor is written now. */
+	export function settle(): void {
+		table?.settle();
+	}
+
+	/** Whether an editor of a cell is open: it may hold what was typed and not yet handed on. */
+	export function editing(): boolean {
+		return root?.querySelector('[data-cell].editing') != null;
+	}
+
+	/** The focus to the view's first cell, or its first card; false when it holds none. */
+	export function focusFirst(): boolean {
+		const first = list[0];
+		if (first === undefined) return false;
+		if (view.kind === 'board') {
+			const card = groups.find((g) => g.rows.length > 0)?.rows[0];
+			return card !== undefined && focusCard(card.id);
+		}
+		const column = view.columns.find((c) => !c.hidden)?.prop ?? TITLE;
+		return table?.focusCell(first.id, column) === true;
+	}
+
+	onDestroy(() => {
+		stopDatabase();
+		for (const r of deepRoots) r.unobserveDeep(onDeep);
+		undo?.destroy();
+		own.close();
+	});
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions: the view's own undo keys, and which press opened a row; every
+     control inside keeps its own keys. -->
+<div
+	class="db"
+	data-database={id}
+	bind:this={root}
+	onkeydown={onKeydown}
+	onclickcapture={(event) => (press = { newTab: event.ctrlKey || event.metaKey, at: Date.now() })}
+	onauxclick={onAuxclick}
+>
+	<div class="db-bar">
+		<ViewTabs views={database.views} current={view.id} {edit} onselect={select} onsettings={(anchor) => (settingsAt = anchor)} />
+		<div class="db-tools">
+			<button
+				type="button"
+				class="db-tool fold"
+				class:on={shown.filter !== null}
+				title={m.db_filter_label()}
+				aria-label={m.db_filter_label()}
+				aria-haspopup="dialog"
+				aria-expanded={chips === 'filter'}
+				onclick={(event) => openChips('filter', event.currentTarget)}><ListFilter size={15} aria-hidden="true" /></button
+			>
+			<button
+				type="button"
+				class="db-tool fold"
+				class:on={shown.sorts.length > 0}
+				title={m.db_sort_label()}
+				aria-label={m.db_sort_label()}
+				aria-haspopup="dialog"
+				aria-expanded={chips === 'sort'}
+				onclick={(event) => openChips('sort', event.currentTarget)}><ArrowUpDown size={15} aria-hidden="true" /></button
+			>
+			<label class="db-sbox" class:on={query !== ''} title={m.db_search_label()}>
+				<Search size={14} aria-hidden="true" />
+				<input bind:this={searchEl} class="db-search" type="text" placeholder={m.db_search()} aria-label={m.db_search_label()} bind:value={query} onkeydown={onSearchKey} />
+			</label>
+			<button
+				type="button"
+				class="db-tool fold"
+				title={m.db_view_settings()}
+				aria-label={m.db_view_settings()}
+				aria-haspopup="dialog"
+				onclick={(event) => (settingsAt = event.currentTarget)}><Settings2 size={15} aria-hidden="true" /></button
+			>
+			<button
+				type="button"
+				class="db-tool more"
+				bind:this={moreEl}
+				title={m.db_more()}
+				aria-label={m.db_more()}
+				aria-haspopup="menu"
+				onclick={(event) => openMore(event.currentTarget)}><Ellipsis size={15} aria-hidden="true" /></button
+			>
+			{#if !readonly}
+				<button type="button" class="db-new" onclick={newFromBar}>{m.db_new()}</button>
+			{/if}
+		</div>
+	</div>
+
+	<div class="chips" hidden={!chipsShown && chips === null}>
+		<ViewChips {view} {own} {database} {words} {members} {edit} bind:opened={chips} anchor={chipsAnchor} />
+	</div>
+
+	{#each rows.refusals as refusal (refusal.id)}
+		<p class="db-line" role="alert" data-refused>
+			<span>{m.db_refused_create({ fault: faultText(refusal.fault) })}</span>
+			<button type="button" onclick={() => rows.retry(refusal.id)}>{m.db_cell_retry()}</button>
+			<button type="button" onclick={() => rows.giveUp(refusal.id)}>{m.db_cell_giveup()}</button>
+		</p>
+	{/each}
+
+	{#if store.readFault !== null}
+		<p class="db-line" role="alert" data-read-failed>
+			<span>{m.db_rows_read_failed({ fault: faultText(store.readFault) })}</span>
+			<button type="button" onclick={() => store.ask(null)}>{m.db_cell_retry()}</button>
+		</p>
+	{/if}
+
+	{#if !store.loaded}
+		{#if store.readFault === null}
+			<div class="db-quiet" aria-busy="true" data-rows-reading>
+				<span class="sr">{m.db_rows_reading()}</span>
+				<i></i><i></i><i></i>
+			</div>
+		{/if}
+	{:else if view.kind === 'board'}
+		<DatabaseBoard
+			{database}
+			{view}
+			{groups}
+			total={all.length}
+			{words}
+			{edit}
+			{readonly}
+			{unstored}
+			onset={set}
+			onplace={(row, after) => store.place(row, after)}
+			sorted={shown.sorts.length > 0}
+			onadd={(group) => {
+				const row = addRow(group, false);
+				if (row !== null) opening = row;
+			}}
+			{onopen}
+			{rowEntries}
+			onretry={(row, prop) => store.retry(row, prop)}
+			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			ongroup={(anchor) => (settingsAt = anchor)}
+		/>
+	{:else}
+		<DatabaseTable
+			bind:this={table}
+			{database}
+			{view}
+			rows={list}
+			{groups}
+			total={all.length}
+			{words}
+			{members}
+			{edit}
+			{readonly}
+			{unstored}
+			{folded}
+			onfold={fold}
+			onset={set}
+			onadd={(group) => addRow(group, false)}
+			{onopen}
+			{rowEntries}
+			onretry={(row, prop) => store.retry(row, prop)}
+			ongiveup={(row, prop) => store.giveUp(row, prop)}
+			onsort={sortBy}
+			onfilter={filterOn}
+			ondeleted={deleted}
+			onhold={hold}
+		/>
+	{/if}
+</div>
+
+{#if settingsAt !== null}
+	<ViewMenu {database} {view} {edit} anchor={settingsAt} onclose={() => (settingsAt = null)} ondeleted={deleted} onopen={select} />
+{/if}
+
+<style>
+	/* offidia's database (db-base.css `.db`, `.db-bar`, `.db-tools`, `.db-sbox`, `.db-new`). */
+	.db {
+		font-size: 14px;
+		margin: 4px 0 10px;
+		min-width: 0;
+	}
+
+	.db-bar {
+		container-type: inline-size;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		min-height: 38px;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.db-tools {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 2px;
+	}
+
+	.db-tool {
+		display: grid;
+		place-items: center;
+		width: 29px;
+		height: 29px;
+		padding: 0;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+
+	.db-tool:hover {
+		background: var(--hover);
+	}
+
+	.db-tool.on {
+		color: var(--accent);
+		background: var(--sel);
+	}
+
+	.db-tool:focus-visible,
+	.db-new:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
+
+	/* What does not fit folds into the ⋯; the tabs keep the room they need first. */
+	.db-tool.more {
+		display: none;
+	}
+
+	@container (max-width: 560px) {
+		.db-tool.fold {
+			display: none;
+		}
+
+		.db-tool.more {
+			display: grid;
+		}
+	}
+
+	.db-sbox {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		height: 28px;
+		padding: 0 6px;
+		border-radius: 5px;
+		color: var(--muted);
+		cursor: text;
+	}
+
+	.db-sbox:hover {
+		background: var(--hover);
+	}
+
+	.db-search {
+		width: 0;
+		padding: 0;
+		border: 0;
+		outline: none;
+		background: none;
+		color: var(--fg);
+		font: inherit;
+		transition: width 0.15s;
+	}
+
+	.db-sbox:focus-within .db-search,
+	.db-sbox.on .db-search {
+		width: 130px;
+		padding: 0 4px;
+	}
+
+	.db-new {
+		margin-left: 4px;
+		padding: 4px 10px;
+		border: 0;
+		border-radius: 5px;
+		background: var(--accent);
+		color: #fff;
+		font: inherit;
+		font-weight: 500;
+		cursor: pointer;
+	}
+
+	.db-new:hover {
+		filter: brightness(1.08);
+	}
+
+	.chips {
+		padding: 8px 0 2px;
+	}
+
+	.chips[hidden] {
+		display: none;
+	}
+
+	/* A line that says what went wrong, with its way out. */
+	.db-line {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		margin: 8px 0 0;
+		color: var(--muted);
+		font-size: 13px;
+	}
+
+	.db-line button {
+		padding: 2px 10px;
+		border: none;
+		border-radius: 5px;
+		background: var(--hover);
+		color: var(--fg);
+		font: inherit;
+		cursor: pointer;
+	}
+
+	/* offidia's quiet lines while the rows are on their way: faint bars where rows will stand, nothing to read. */
+	.db-quiet {
+		display: grid;
+		gap: 10px;
+		padding: 14px 8px;
+	}
+
+	.db-quiet i {
+		display: block;
+		height: 10px;
+		border-radius: 4px;
+		background: var(--hover);
+	}
+
+	.db-quiet i:nth-child(3) {
+		width: 70%;
+	}
+
+	.db-quiet i:nth-child(4) {
+		width: 45%;
+	}
+
+	.sr {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	@media print {
+		.db-bar,
+		.chips,
+		.db-line {
+			display: none;
+		}
+	}
+</style>

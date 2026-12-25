@@ -45,11 +45,14 @@ import type { TrashedDeps } from './trashed-page.svelte';
 const guards = vi.hoisted(() => [] as ((navigation: unknown) => void)[]);
 /** The navigation a block that was moved asks for. */
 const gotoStub = vi.hoisted(() => vi.fn(async () => {}));
+/** The address a database's tab puts the view it shows in. */
+const replaceStub = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({
 	beforeNavigate: (guard: (navigation: unknown) => void) => {
 		guards.push(guard);
 	},
-	goto: gotoStub
+	goto: gotoStub,
+	replaceState: replaceStub
 }));
 
 /** The toast the view calls when the page holds no such block. */
@@ -126,6 +129,9 @@ function mountView(
 		check?: () => Promise<CheckAnswer>;
 		/** The deps of the trashed-page read, for a page the room calls gone. */
 		trashed?: Partial<TrashedDeps>;
+		/** The tree the page is read from before it mounts; default: one holding the page, an ordinary one. Null: no
+		 * answer, so what the page is stays unknown. */
+		tree?: unknown[] | null;
 	} = {}
 ): View {
 	const room = new Y.Doc();
@@ -146,6 +152,8 @@ function mountView(
 	});
 	const sockets: FakeSocket[] = [];
 	const client = testQueryClient();
+	const tree = options.tree === undefined ? [pageRow()] : options.tree;
+	if (tree !== null) client.setQueryData(api.pagesservice.tree.queryKey(), tree);
 	const container = document.createElement('div');
 	document.body.append(container);
 	const app = mount(frame, {
@@ -1176,7 +1184,7 @@ describe('the open page', () => {
 
 	it('no line while the tree does not hold the page', async () => {
 		// Mutation caught: an empty line, or one reading `undefined`, drawn before the tree has answered.
-		const v = mountView({ roomText: 'x', roomTitle: 'Plan' });
+		const v = mountView({ roomText: 'x', roomTitle: 'Plan', tree: null });
 		const socket = v.last();
 		socket.serverOpen();
 		v.handshake(socket);
@@ -1281,13 +1289,13 @@ describe('the open page', () => {
 			stats: `${m.page_stats_words({ count: 1, shown: '1' })} · ${m.page_stats_chars({ count: 3, shown: '3', bare: '3' })}`
 		});
 		expect(notes()[0]).toBe(selectedTwo);
-		expect(notes()).toHaveLength(4); // the tree holds no row here: no creation nor last edit
+		expect(notes()).toHaveLength(6); // the tree's row of the page adds its creation and last edit
 		// words selected in the status line above the page are not the page's
 		const outside = document.createRange();
 		outside.selectNodeContents(v.status());
 		document.getSelection()?.removeAllRanges();
 		document.getSelection()?.addRange(outside);
-		expect(notes()).toHaveLength(3);
+		expect(notes()).toHaveLength(5);
 		document.getSelection()?.removeAllRanges();
 
 		const more = document.createElement('button');
