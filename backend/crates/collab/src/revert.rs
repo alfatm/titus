@@ -1,9 +1,12 @@
 //! The revert edit: the one edit that makes a page read as it read after an old edit (D-020). The page's
 //! shape is the editor's (`frontend/src/lib/editor/model/page.ts`), and the edit is the smallest one that
 //! does the job: carets and concurrent typing stay where they are (D-005), nothing leaves the document's
-//! history (D-007), and a block the target lacks is marked `deleted` rather than removed (D-011).
+//! history (D-007), and a block the target lacks is marked `deleted` rather than removed (D-011). "Reads as" is
+//! read past the marks of comments (D-035): a block's text that differs from the version's by marks alone is left
+//! as it is, so a comment made since keeps its place in words nobody changed.
 
 use erris::prelude::*;
+use model::inline::strip_marks;
 use yrs::updates::decoder::Decode;
 use yrs::{
     Any,
@@ -41,6 +44,9 @@ const DELETED: &str = "deleted";
 /// - a text (the title, any text inside a block) gets the target's characters through one cut and one
 ///   insert between their common prefix and suffix; a text that holds anything but characters (an embed) is
 ///   replaced whole;
+/// - a block's text (its `html`, a table's cell) already reads as the target's when both are the same once
+///   the marks of comments are out of them (D-035), and is left as it is: neither a comment made since nor
+///   one removed since is a difference. The title is plain text, where such a tag typed by a member is words;
 /// - the root map `page` is made to match the target's field by field; a field the target lacks is removed,
 ///   and a target without that root reads as an empty map;
 /// - a block the target has is made to match it field by field — a plain value set where it differs, a text
@@ -178,6 +184,23 @@ fn set_text(txn: &mut TransactionMut, text: &TextRef, want: &str) -> erris::Resu
     Ok(true)
 }
 
+/// Makes a block's own text or a cell hold `want`, as [`set_text`] does, unless both read the same once the marks of
+/// comments are out of them (D-035): then nothing is written, and a comment made since the version keeps its place.
+/// A text holding an embed goes to [`set_text`] whole: its string does not show all it holds.
+fn set_rich(txn: &mut TransactionMut, text: &TextRef, want: &str) -> erris::Result<bool> {
+    let have = text.get_string(txn);
+    let len = text.len(txn);
+    let len_bytes = usize::try_from(len).unwrap_or(usize::MAX);
+    let embedded = len_bytes != have.len();
+    if !embedded {
+        let same = strip_marks(&have) == strip_marks(want);
+        if same {
+            return Ok(false);
+        }
+    }
+    set_text(txn, text, want)
+}
+
 /// Makes `map` read as the target map, field by field, and says whether it changed anything: a field the
 /// target holds is written as its value (set, diffed into a text, or matched recursively), a field the
 /// target lacks is removed if plain, a nested map is marked deleted, and a text is emptied, neither removed
@@ -218,7 +241,7 @@ fn match_map<T: ReadTxn>(
             Out::YText(want) => {
                 let want = want.get_string(ttxn);
                 let text_changed = match &held {
-                    Some(Out::YText(held)) => set_text(txn, held, &want)?,
+                    Some(Out::YText(held)) => set_rich(txn, held, &want)?,
                     _ => {
                         // A concurrent creation of this same missing cell can win the key over this new text,
                         // or lose to it; the editor re-adds the member's text if it loses.

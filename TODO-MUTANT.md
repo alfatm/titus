@@ -926,3 +926,8 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/journal/src/moved_threads_db_tests.rs › a_page_that_is_gone_refuses_the_move: swallow the threads' statement's error and keep the edit.
 - backend/crates/svc/src/comments_db_tests.rs › a_moved_blocks_thread_is_listed_and_answered_where_it_went: drop `from` on the way to the room; skip `marks_of` on the block's text; answer a reply for the page the thread left.
 - backend/crates/svc/src/collab_route_db_tests.rs › a_move_tells_both_pages_their_comments_changed: skip telling the pages the blocks left; skip telling the target; tell on a write with no `from`.
+- backend/crates/model/src/inline.rs › strip_marks_takes_the_marks_and_nothing_else: drop the first `</span>` after a mark instead of its own; drop an unclosed mark's text or a stray `</span>`; end the tag at a `>` inside a quoted value; return `Cow::Owned` for a text without marks.
+- backend/crates/collab/src/revert_tests.rs › a_comment_made_since_keeps_its_place_in_an_unchanged_text: call `set_text` for cells; compare without stripping the marks; skip the write in `set_rich` for a text whose words changed.
+- backend/crates/collab/src/revert_tests.rs › a_text_that_changed_reads_as_the_version: keep the current marks in a changed text; compare the strings past their words.
+- backend/crates/collab/src/revert_tests.rs › marks_alone_are_no_difference: report `changed` for a text left alone in `set_rich`.
+- backend/crates/collab/src/revert_tests.rs › a_title_is_no_marked_text: call `set_rich` for the title.

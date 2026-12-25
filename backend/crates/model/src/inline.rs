@@ -3,6 +3,7 @@
 
 use crate::id::ThreadId;
 use crate::link;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -36,14 +37,60 @@ pub fn marks_of(html: &str) -> Vec<ThreadId> {
     marks
 }
 
+/// The stored inline HTML `html` without the marks of comments (D-035), their text and everything inside kept: what it
+/// would read had nobody commented on it. Borrowed when it holds none.
+///
+/// One pass with a stack of the open `span`s, as the editor's `filterMarks` reads them: each `</span>` closes its own,
+/// so a colour's end tag is never taken for a mark's; a stray `</span>` stays, a mark never closed loses its start tag
+/// alone, and no character of text is dropped. A tag never closed by `>` is no mark, as for [`marks_of`], and stays.
+#[must_use]
+pub fn strip_marks(html: &str) -> Cow<'_, str> {
+    if !html.contains("data-comment") {
+        return Cow::Borrowed(html);
+    }
+    let mut out = String::with_capacity(html.len());
+    let mut changed = false;
+    // One entry per open `span`: whether its tags are left out.
+    let mut open: Vec<bool> = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find('<') {
+        out.push_str(rest.get(..at).unwrap_or_default());
+        let tagged = rest.get(at..).unwrap_or_default();
+        let end = link::tag_end(tagged);
+        let tag = tagged.get(..end).unwrap_or(tagged);
+        rest = tagged.get(end..).unwrap_or_default();
+        if is_named(tag, "<span") {
+            let drop = mark_of(tag).is_some();
+            open.push(drop);
+            if drop {
+                changed = true;
+                continue;
+            }
+        } else if is_named(tag, "</span") {
+            let closes = open.pop();
+            if closes == Some(true) {
+                continue;
+            }
+        }
+        out.push_str(tag);
+    }
+    out.push_str(rest);
+    if changed { Cow::Owned(out) } else { Cow::Borrowed(html) }
+}
+
+/// Whether the tag `tag` opens with `name` (`<span`, `</span>`), compared ASCII-case-insensitively, then whitespace,
+/// `/` or `>`: `<spanner` is no `span`.
+fn is_named(tag: &str, name: &str) -> bool {
+    let named = tag.get(..name.len()).is_some_and(|head| head.eq_ignore_ascii_case(name));
+    let after_name = tag.get(name.len()..).and_then(|tail| tail.chars().next());
+    named && after_name.is_some_and(|c| c.is_whitespace() || c == '/' || c == '>')
+}
+
 /// The thread the start tag `tag` marks: a `span` (its name ASCII-case-insensitive, then whitespace, `/` or `>`) whose
 /// `data-comment` reads back to the same string as a thread's id. `None` for every other tag and value, as the editor's
 /// `markOf` reads them.
 fn mark_of(tag: &str) -> Option<ThreadId> {
-    let named = tag.get(..5).is_some_and(|head| head.eq_ignore_ascii_case("<span"));
-    let after_name = tag.get(5..).and_then(|tail| tail.chars().next());
-    let span = named && after_name.is_some_and(|c| c.is_whitespace() || c == '/' || c == '>');
-    if !span {
+    if !is_named(tag, "<span") {
         return None;
     }
     let value = link::attribute(tag, "data-comment")?;
@@ -149,10 +196,11 @@ fn maximal(bytes: &[u8], wanted: impl Fn(u8) -> bool) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::marks_of;
+    use super::{marks_of, strip_marks};
     use crate::id::ThreadId;
     use erris::be;
     use erris::prelude::*;
+    use std::borrow::Cow;
 
     /// `[x]` of thread `thread`: the mark the server writes around the words `x`.
     fn marked(thread: ThreadId, inner: &str) -> String {
@@ -184,6 +232,53 @@ mod tests {
         }
         let spaced = format!("<SPAN\tclass=\"x\" data-comment=\"{u}\">a</SPAN>");
         be::eq!(marks_of(&spaced), vec![u], "the tag's name in any case, then whitespace")?;
+        Ok(())
+    }
+
+    /// The editor's own cases (`comment-marks.test.ts`, `filterMarks`): a mark goes with its own end tag and nothing
+    /// else, around and inside formatting and a colour span, nested in another mark, over a link whose `href` holds a
+    /// `>`; a text without a mark comes back borrowed. A malformed text loses no character: an unclosed mark loses its
+    /// start tag alone, a stray `</span>` stays, a tag never closed by `>` stays.
+    ///
+    /// Mutation this catches: the wrong `</span>` dropped (the colour's for the mark's); text lost on a malformed
+    /// string; a `>` in an attribute read as the tag's end; a string without marks rebuilt.
+    #[test]
+    fn strip_marks_takes_the_marks_and_nothing_else() -> erris::Result<()> {
+        let u = ThreadId::generate();
+        let v = ThreadId::generate();
+        let cases = [
+            (format!("a{}d", marked(u, "b<b>c</b>")), "ab<b>c</b>d".to_owned()),
+            (marked(u, "<span data-color=\"red\">x</span>y"), "<span data-color=\"red\">x</span>y".to_owned()),
+            (
+                format!("<span data-color=\"red\">a{}c</span>", marked(u, "b")),
+                "<span data-color=\"red\">abc</span>".to_owned(),
+            ),
+            (format!("a{}e", marked(u, &format!("b{}d", marked(v, "c")))), "abcde".to_owned()),
+            (marked(u, "<a href=\"https://x.y/?a>b\">l</a>"), "<a href=\"https://x.y/?a>b\">l</a>".to_owned()),
+            (format!("<SPAN data-comment=\"{u}\">a</Span >b"), "ab".to_owned()),
+            (format!("a<span data-comment=\"{u}\">b"), "ab".to_owned()),
+            (format!("a</span>b{}d", marked(u, "c")), "a</span>bcd".to_owned()),
+            (
+                format!("{}</span>b<span data-comment=\"{u}", marked(u, "a")),
+                format!("a</span>b<span data-comment=\"{u}"),
+            ),
+        ];
+        for (html, want) in cases {
+            let stripped = strip_marks(&html);
+            be::eq!(stripped.as_ref(), want.as_str(), "`{html}`")?;
+            be::sure!(matches!(stripped, Cow::Owned(_)), "`{html}` is rebuilt")?;
+        }
+        let plain = "a<b>b</b><span data-color=\"red\">c</span> data-comment=\"x\"";
+        let stripped = strip_marks(plain);
+        be::sure!(
+            matches!(stripped, Cow::Borrowed(held) if held == plain),
+            "a text without marks comes back borrowed"
+        )?;
+        let no_id = "<span data-comment=\"x\">a</span>";
+        be::sure!(
+            matches!(strip_marks(no_id), Cow::Borrowed(held) if held == no_id),
+            "a value that is no id is no mark"
+        )?;
         Ok(())
     }
 }

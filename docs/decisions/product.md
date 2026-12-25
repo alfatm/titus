@@ -434,7 +434,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | The history and *last edited* | a comment is neither a version nor an edit of the page (D-019, D-032) |
 | Two threads on the same words | both marks stand, one inside the other |
 | A mention in the selected text | marked whole |
-| A version restored | leaves the comments as they are |
+| A version restored | leaves the comments as they are, and their places in every text that reads the same |
 | A page in the trash | its threads can be read, nothing can be written |
 | The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut |
 

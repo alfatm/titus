@@ -273,9 +273,9 @@ one edit by the member who asked, filed as a restore of that version.
 | Someone types while a restore lands | the typing merges like any concurrent edit |
 | Nobody has the page open | the restore works the same; the room is loaded for it |
 | A large restore | one edit, whatever its size: the limit on one edit binds what a browser sends, not the server |
-| The page already reads as the version | nothing is stored; the answer says so |
+| The page already reads as the version, comments apart | nothing is stored; the answer says so |
 | Ctrl+Z after a restore | it does not take the restore back; restoring the version below it does |
-| A comment on selected text (D-035) | a text the restore rewrites reads as the version did, marks included: a comment made since loses its place there and shows its quote |
+| A comment on selected text (D-035) | a text that reads the same in both keeps its marks; one the restore rewrites reads as the version did, marks included, and a thread whose mark goes with it shows its quote |
 | A page in the trash | no restore: restore the page from the trash first |
 
 **Why:** a restore is a history action, as in every product compared: it needs no open tab, has no size limit, and
