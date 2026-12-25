@@ -56,6 +56,7 @@ function wire(id: string, title: string, parent: string | null = null): Page {
 		parent_id: parent,
 		position: `pos-${id}`,
 		template: false,
+		database: false,
 		title,
 		icon: null,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

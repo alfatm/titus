@@ -48,6 +48,7 @@ function wire(
 		parent_id: opts.parent ?? null,
 		position: `pos-${id}`,
 		template: false,
+		database: false,
 		title: opts.title ?? id,
 		icon: opts.icon ?? null,
 		created_by: opts.author ?? { id: 'm1', name: 'Ada Lovelace' },

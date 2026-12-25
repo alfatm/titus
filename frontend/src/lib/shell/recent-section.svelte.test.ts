@@ -60,6 +60,7 @@ function recentWire(id: string, opts: { title?: string; icon?: string } = {}): R
 		parent_id: null,
 		position: `pos-${id}`,
 		template: false,
+		database: false,
 		title: opts.title ?? id,
 		icon: opts.icon ?? null,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

@@ -158,6 +158,12 @@ struct Wall {
     minute: Option<i64>,
 }
 
+/// Whether `value` is a wall clock as a date in the text writes one (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, a day that
+/// exists), of any year four digits write: a database's date value is read so (D-052).
+pub(crate) fn is_wall_clock(value: &str) -> bool {
+    wall_minutes(value, 0..=9999).is_some()
+}
+
 /// `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM` read as a day that exists, its year in `years`, and its minute; any other
 /// string, a 30 February or a 24:00 among them, is none.
 fn wall_minutes(value: &str, years: std::ops::RangeInclusive<i64>) -> Option<Wall> {

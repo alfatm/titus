@@ -42,6 +42,8 @@ use generated_api::generated::{
     PageGetInput,
     PageHeaderSetInput,
     PageHit,
+    PagePlace,
+    PagePlacesInput,
     PageRestoreInput,
     PageSearchInput,
     PageSearchResult,
@@ -60,6 +62,7 @@ use generated_api::generated::{
     PagesServiceDeleteCodes,
     PagesServiceFillFromTemplateCodes,
     PagesServiceGetCodes,
+    PagesServicePlacesCodes,
     PagesServiceResolveBlocksCodes,
     PagesServiceRestoreCodes,
     PagesServiceSearchCodes,
@@ -468,6 +471,26 @@ impl PagesServiceService for Pages {
             .collect();
         let resolved = answered(search::refs::resolve(&self.pool, &refs).await)?;
         Ok(success(resolved.into_iter().map(resolved_to_wire).collect()))
+    }
+
+    async fn places(
+        &self,
+        _ctx: &Caller,
+        input: PagePlacesInput,
+    ) -> Result<ApiResponse<Vec<PagePlace>>, ApiError<PagesServicePlacesCodes>> {
+        let ids: Vec<PageId> = input.ids.into_iter().map(PageId).collect();
+        let placed = answered(pages::places(&self.pool, &ids).await)?;
+        let wire = placed
+            .into_iter()
+            .map(|place| {
+                erris::Result::Ok(PagePlace {
+                    page: to_wire(place.page)?,
+                    standing: place.standing,
+                    above: wire_all(place.above)?,
+                })
+            })
+            .collect::<erris::Result<Vec<PagePlace>>>();
+        Ok(success(answered(wire)?))
     }
 }
 
@@ -922,6 +945,12 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         Some(pages::Error::Taken(id)) => {
             error_and_message(ErrorCode::page_exists, format!("page {id} is held by a page another member made"))
         }
+        Some(pages::Error::TooMany(count)) => {
+            error_and_message(
+                ErrorCode::limit_out_of_range,
+                format!("a read names at most {} pages, not {count}", pages::PLACES_MAX),
+            )
+        }
         None => {
             tracing::warn!(error = %report, "pages: a failure no operation's code explains");
             error(ErrorCode::internal_error)
@@ -948,6 +977,7 @@ pub(crate) fn to_wire(page: pages::Page) -> erris::Result<WirePage> {
         title: page.title,
         icon: page.icon,
         template: page.template,
+        database: page.database,
         created_by: PageAuthor { id: page.created_by.0, name: page.created_by_name },
         created_at: iso_utc(page.created_at_ms)?,
         edited_at: iso_utc(page.edited_at_ms)?,

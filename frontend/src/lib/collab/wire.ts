@@ -5,7 +5,8 @@
 //
 // A frame is exact, as in Rust: what a frame does not name as taking "the rest" of the message must
 // match its length byte for byte, so bytes after a `left`, a `stored`, a `comments` or an `inbox` are
-// `'truncated'`, and so is a length prefix that promises more than the message holds. Decoding never
+// `'truncated'`, and so is a length prefix that promises more than the message holds, and a `rows` whose
+// body is not whole ids. Decoding never
 // throws on any input: every read checks its length first, and what it hands back are sub-arrays that
 // may share the message's buffer — a caller that keeps a body past the message must copy it.
 //
@@ -51,7 +52,9 @@ export type ServerFrame =
 	| { kind: 'left'; conn: bigint }
 	| { kind: 'stored' }
 	| { kind: 'comments' }
-	| { kind: 'inbox' };
+	| { kind: 'inbox' }
+	/** Rows of the database this page is changed (D-052): these ids, or any when none is named. */
+	| { kind: 'rows'; ids: string[] };
 
 /** Why a message is not a frame: nothing it lacks is the decoder's guess to make. */
 export type WireError = 'empty' | 'unknown-tag' | 'truncated';
@@ -120,6 +123,14 @@ export function decodeServer(bytes: Uint8Array): Decoded {
 			// `Inbox`: this member's Inbox changed; exact, as `comments`.
 			if (bytes.length !== 1) return { ok: false, error: 'truncated' };
 			return { ok: true, frame: { kind: 'inbox' } };
+		case 0x07: {
+			// `Rows`: the ids of the rows that changed, 16 bytes each, to the end; part of one is `'truncated'`.
+			const body = bytes.length - 1;
+			if (body % 16 !== 0) return { ok: false, error: 'truncated' };
+			const ids: string[] = [];
+			for (let at = 1; at < bytes.length; at += 16) ids.push(uuidText(bytes.subarray(at, at + 16)));
+			return { ok: true, frame: { kind: 'rows', ids } };
+		}
 		default:
 			return { ok: false, error: 'unknown-tag' };
 	}

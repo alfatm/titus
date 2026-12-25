@@ -122,6 +122,12 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @query
         @rpc(path: "/api/pages/blocks")
         @throws(codes: ["limit_out_of_range"])
+
+    "Where each of the pages stands, in the order asked, a page that never was left out: the page, whether it stands (neither in the trash nor under a page there), and the pages above it from the top. The way to read a page `tree` leaves out: a row of a database, a page under one, a template. At most 100 at once."
+    places(input: PagePlacesInput!): [PagePlace!]!
+        @query
+        @rpc(path: "/api/pages/places")
+        @throws(codes: ["limit_out_of_range"])
 }
 
 """A page: one node of the workspace tree."""
@@ -143,6 +149,9 @@ type Page {
 
     "The page is a template: it stands outside the tree and pages are made from it."
     template: Boolean!
+
+    "The page is a database: the pages right under it are its rows, which the tree leaves out."
+    database: Boolean!
 
     "The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything."
     createdBy: PageAuthor!
@@ -543,6 +552,22 @@ input PageBacklinksInput {
 input BlockRefsInput {
     "At most 100, in the order to answer them; the same reference may come twice."
     refs: [BlockRefInput!]!
+}
+
+"The pages to place."
+input PagePlacesInput {
+    "At most 100, in the order to answer them."
+    ids: [UUID!]!
+}
+
+"Where one page stands."
+type PagePlace {
+    "The page, trashed or not."
+    page: Page!
+    "Neither in the trash nor under a page there."
+    standing: Boolean!
+    "The pages above it, from the top down to its parent; none for a page at the top."
+    above: [Page!]!
 }
 
 "One block, named by its page and its id."

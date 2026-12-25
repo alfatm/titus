@@ -67,6 +67,9 @@ export interface CollabOptions {
 	 * has just joined or rejoined the room and may have missed one. Called on each `inbox` frame and after each
 	 * `synced`. */
 	onInbox?: () => void;
+	/** Rows of the database this page is may have changed (D-052): these ids, or any when `null`. Called on each `rows`
+	 * frame, and with `null` after each `synced`, since a connection just (re)joined may have missed a change. */
+	onRows?: (ids: string[] | null) => void;
 	/** The waits between attempts, in ms; the last repeats. Default `[500, 1000, 2000, 5000, 10000, 30000]`. */
 	delays?: readonly number[];
 }
@@ -145,6 +148,7 @@ export class CollabProvider {
 	private readonly onLeftCb: ((conn: bigint) => void) | undefined;
 	private readonly onCommentsCb: (() => void) | undefined;
 	private readonly onInboxCb: (() => void) | undefined;
+	private readonly onRowsCb: ((ids: string[] | null) => void) | undefined;
 	private readonly delays: readonly number[];
 
 	/** Every local update not yet covered by a `Stored`, in order. Kept across connections: the doc holds
@@ -183,6 +187,7 @@ export class CollabProvider {
 		this.onLeftCb = options.onLeft;
 		this.onCommentsCb = options.onComments;
 		this.onInboxCb = options.onInbox;
+		this.onRowsCb = options.onRows;
 		this.delays = options.delays ?? DEFAULT_DELAYS;
 		this.syncedPromise = new Promise<void>((resolve) => {
 			this.resolveSynced = resolve;
@@ -369,9 +374,11 @@ export class CollabProvider {
 					return;
 				}
 				this.onSynced(frame.update, frame.state);
-				// A connection just (re)joined may have missed a change of comments or of the Inbox: ask once more.
+				// A connection just (re)joined may have missed a change of comments, of the Inbox or of the rows: ask once
+				// more.
 				if (this.onCommentsCb !== undefined) this.onCommentsCb();
 				if (this.onInboxCb !== undefined) this.onInboxCb();
+				if (this.onRowsCb !== undefined) this.onRowsCb(null);
 				return;
 			}
 			case 'edit': {
@@ -396,6 +403,10 @@ export class CollabProvider {
 			case 'inbox':
 				// As `comments`: only a hint to ask the API for the Inbox; nothing of this connection moves.
 				if (this.onInboxCb !== undefined) this.onInboxCb();
+				return;
+			case 'rows':
+				// As `comments`: only a hint to ask the API for the rows; none named means all of them.
+				if (this.onRowsCb !== undefined) this.onRowsCb(frame.ids.length === 0 ? null : frame.ids);
 				return;
 			case 'stored': {
 				// The server has written the edit: the entries it covers are in the room now.

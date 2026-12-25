@@ -162,6 +162,22 @@ describe('the wire codec', () => {
 		expect(decodeServer(new Uint8Array([0x06, 0]))).toEqual({ ok: false, error: 'truncated' });
 	});
 
+	it('reads a Rows frame as whole ids, none naming all of them, the bytes Rust pins', () => {
+		// Mutations: the ids read in another byte order, the second id dropped, a body that leaves part of an id
+		// accepted (or cut to the whole ids it holds), an empty body refused.
+		expect(decodeServer(new Uint8Array([0x07]))).toEqual({ ok: true, frame: { kind: 'rows', ids: [] } });
+		const two = concat(new Uint8Array([0x07]), concat(USER, Uint8Array.from({ length: 16 }, (_, i) => i)));
+		expect(decodeServer(two)).toEqual({
+			ok: true,
+			frame: { kind: 'rows', ids: [USER_TEXT, '00010203-0405-0607-0809-0a0b0c0d0e0f'] }
+		});
+		for (const cut of prefixes(two)) {
+			if (cut.length <= 1) continue;
+			const whole = (cut.length - 1) % 16 === 0;
+			expect(decodeServer(cut).ok, `a ${cut.length}-byte Rows`).toBe(whole);
+		}
+	});
+
 	it('refuses a Synced whose length prefix promises more than the message holds', () => {
 		// Mutation: trusting the prefix and slicing past the message — here every cut inside the update is a
 		// refusal, while a cut inside the state stays a frame (the state takes the rest).
@@ -204,7 +220,7 @@ describe('the wire codec', () => {
 		// short message.
 		expect(decodeServer(new Uint8Array([]))).toEqual({ ok: false, error: 'empty' });
 		expect(decodeServer(new Uint8Array([0x7f, 9]))).toEqual({ ok: false, error: 'unknown-tag' });
-		expect(decodeServer(new Uint8Array([0x07]))).toEqual({ ok: false, error: 'unknown-tag' });
+		expect(decodeServer(new Uint8Array([0x08]))).toEqual({ ok: false, error: 'unknown-tag' });
 		expect(decodeServer(new Uint8Array([0xff]))).toEqual({ ok: false, error: 'unknown-tag' });
 	});
 

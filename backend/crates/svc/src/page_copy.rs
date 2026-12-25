@@ -200,6 +200,7 @@ pub(crate) async fn store_first_edits(
         let meta = EditMeta {
             title: Some(&title),
             icon: Some(icon.as_deref()),
+            values: None,
             restored_from: None,
             forwards: &[],
             comment: None,
