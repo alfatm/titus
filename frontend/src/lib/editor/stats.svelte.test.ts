@@ -88,19 +88,21 @@ describe('the text a reader sees', () => {
 	});
 
 	it('reads the words a range selects: an equation as one, each block and line its own line, no buttons', () => {
-		// Mutation caught: two blocks' words run together into one; an equation's TeX counted word by word; a button's or
+		// Mutation caught: two blocks' words run together into one; an equation's TeX counted word by word; an empty
+		// equation block's hint counted; a button's or
 		// an icon's text counted; a line break joining two words.
 		const root = document.createElement('div');
 		root.innerHTML =
 			'<div class="blk"><div class="txt">first <span data-tex="">a + b</span> end<br>next</div></div>' +
-			'<div class="blk"><button>Open</button><span aria-hidden="true">⋮⋮</span><div class="txt">second</div></div>';
+			'<div class="blk"><button>Open</button><span aria-hidden="true">⋮⋮</span><div class="txt">second</div></div>' +
+			'<div class="blk"><div data-eq><span class="tex">a + b</span></div></div><div class="blk"><div data-eq>Add an equation</div></div>';
 		document.body.append(root);
 		const range = document.createRange();
 		range.selectNodeContents(root);
 		const s = textStats(rangeText(range));
 		root.remove();
-		expect(s.words).toBe(5);
-		expect(s.noSpace).toBe('first'.length + 1 + 'end'.length + 'next'.length + 'second'.length);
+		expect(s.words).toBe(6);
+		expect(s.noSpace).toBe('first'.length + 1 + 'end'.length + 'next'.length + 'second'.length + 1);
 	});
 });
 

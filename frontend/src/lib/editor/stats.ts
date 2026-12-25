@@ -92,6 +92,8 @@ export function rangeText(range: Range): string {
 		node.nodeValue = (node.nodeValue ?? '').replace(/\ue002/g, '');
 	}
 	for (const el of part.querySelectorAll('[data-tex]')) el.replaceWith(MATH);
+	// an equation block; an empty one shows only its hint
+	for (const el of part.querySelectorAll('[data-eq]')) el.replaceWith(el.querySelector('.tex') === null ? '' : MATH);
 	for (const el of part.querySelectorAll('br')) el.replaceWith('\n');
 	for (const el of part.querySelectorAll('.blk, td, th')) el.append('\n');
 	return part.textContent ?? '';

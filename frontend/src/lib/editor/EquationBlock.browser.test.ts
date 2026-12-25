@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 
 import '../../app.css';
 import * as m from '#lib/paraglide/messages.js';
+import MenuHost from '#lib/ui/MenuHost.svelte';
 import PageEditor from './PageEditor.svelte';
 import { focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
@@ -207,6 +208,36 @@ describe('the editor of an equation block', () => {
 		await expect.poll(() => popover()).toBe(null);
 		peer.destroy();
 	});
+
+	it('gone and still open, it keeps what was typed when another equation is clicked', async () => {
+		// Mutation caught: the popover moving to the other equation, the typed TeX dropped with no word; both equations
+		// open at once, a save of one written over the other.
+		const user = userEvent.setup();
+		const h = await page([
+			{ type: 'equation', indent: 0, text: 'x' },
+			{ type: 'equation', indent: 0, text: 'y' }
+		]);
+		const [a, b] = h.ids;
+		await user.click(eqOf(h.container, a));
+		await expect.poll(() => popover() !== null).toBe(true);
+		await user.fill(field(), 'k');
+		const peer = new Y.Doc();
+		syncInto(h.doc, peer);
+		new PageModel(peer).remove([a]);
+		syncInto(peer, h.doc);
+		await expect.poll(() => popover()?.textContent ?? '').toContain(m.tex_block_gone());
+		eqOf(h.container, b).click();
+		await tick();
+		expect(field().value).toBe('k');
+		await user.click(field());
+		await user.keyboard('{Escape}');
+		await expect.poll(() => popover()).toBe(null);
+		expect(h.model.block(b)?.text).toBe('y');
+		eqOf(h.container, b).click();
+		await expect.poll(() => popover() !== null).toBe(true);
+		expect(field().value).toBe('y');
+		peer.destroy();
+	});
 });
 
 describe('the ways to an equation block', () => {
@@ -231,5 +262,25 @@ describe('the ways to an equation block', () => {
 		await user.keyboard('{Enter}');
 		await expect.poll(() => h.model.blocks()).toHaveLength(3);
 		expect(h.model.block(b)?.type).toBe('p');
+	});
+
+	it('a text turned into one opens its editor on the text it held, and closed, the block stands selected', async () => {
+		// Mutation caught: the focus left nowhere after the turn (no editor, no selection): the keys go to the page.
+		const user = userEvent.setup();
+		const host = mount(MenuHost, { target: document.body });
+		const h = await page([{ type: 'p', indent: 0, html: 'a^2' }]);
+		const [a] = h.ids;
+		await focusAt(user, h.txt(a), 3);
+		await user.keyboard('{Control>}/{/Control}');
+		await expect.poll(() => document.activeElement?.classList.contains('menu-filter') === true).toBe(true);
+		await user.keyboard('block equation');
+		await user.keyboard('{Enter}');
+		await expect.poll(() => popover() !== null).toBe(true);
+		await expect.poll(() => document.querySelector('.menu[data-slot="menu-content"]')).toBe(null);
+		await expect.poll(() => document.activeElement === field()).toBe(true);
+		expect(field().value).toBe('a^2');
+		await user.keyboard('{Escape}');
+		await expect.poll(() => selected(h.container)).toEqual([a]);
+		void unmount(host);
 	});
 });

@@ -1699,3 +1699,6 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/block-mention.browser.test.ts › an equation block as the target is labelled with its TeX: ask `blockLabel` for `code` alone.
 - frontend/src/lib/history/compare.svelte.test.ts › a changed equation block's base text is its TeX, for the preview to strike whole: ask `plainText` for `code` alone.
 - frontend/src/lib/export/archive.svelte.test.ts › an HTML export writes an equation block as its displayed MathML: write the block as its TeX in `blockHtml`.
+- frontend/src/lib/editor/TexPopover.svelte (`open`): drop the `gone` branch, so the popover moves to the clicked equation and what was typed goes.
+- frontend/src/lib/editor/block-actions.ts (`planTurn`): ask the caret to the end of a block turned into an equation, instead of its editor.
+- frontend/src/lib/editor/stats.ts (`rangeText`): leave `[data-eq]` as it stands, so a selected equation block counts its TeX's words, an empty one its hint's.

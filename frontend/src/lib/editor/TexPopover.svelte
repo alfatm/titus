@@ -54,9 +54,16 @@
 	let left = $state(0);
 	let top = $state(0);
 
-	/** Open over `next`; an equation already open is saved first. */
+	/** Open over `next`; an equation already open is saved first. One that cannot be, its text gone, keeps the popover: what
+	 * was typed never vanishes, Escape alone drops it. */
 	function open(next: TexRequest | TexBlockRequest): void {
-		if (req !== null || blk !== null) finish(true, false);
+		if (req !== null || blk !== null) {
+			if (gone) {
+				fieldEl?.focus();
+				return;
+			}
+			finish(true, false);
+		}
 		value = next.tex;
 		lost = false;
 		gone = false;

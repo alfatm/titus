@@ -140,7 +140,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte (`pressed`): a block selection is kept for the ⋯ only through a press on `[data-page-more]`; Tab to the ⋯ and Enter ends the selection first, and the menu then tells no selection.
 - frontend/src/lib/collab/LivePageView.svelte (`selectedNow`): words selected across the title and the first block are not counted (their common ancestor is the page, outside both scopes).
 - frontend/src/lib/editor/stats.ts (`blockText`): a link to a page counts none of the title it shows; a bookmark's title and description are not counted until bookmarks are drawn.
-- frontend/src/lib/editor/block-actions.ts (`planTurn`): turning a text into an equation block asks the caret to the block's end, which has no editable: the focus is left nowhere, neither the block selected nor its editor opened.
 - frontend/src/lib/editor/block-menu.ts: offidia's block menu carries *Edit equation* over an equation block (its registered extra); Titus's has no such row (a click, Enter or Enter over the selection open the editor).
 - frontend/src/lib/editor/EquationBlock.svelte: the block keeps its drawing while its editor is open; offidia redraws the block as the TeX is typed, Titus shows it only in the popover's preview.
 - frontend/src/lib/export/archive.svelte.ts (`holdsTex`): the wait for the library over a page holding only an equation block is not pinned: an earlier test of the same file has loaded the library already.
