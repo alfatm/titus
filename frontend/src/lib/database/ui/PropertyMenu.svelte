@@ -1,0 +1,522 @@
+<!--
+	A property's menu, at its column's head (offidia's `openPropMenu`, first wave): its name, its type (the list with their
+	marks, in the menu's place), a number's format, its options (a status's under their groups, each opening `OptionEdit`
+	in the menu's place, *Add option*), sort ascending or descending, filter by it, hide it in this view, wrap its content,
+	its width in this view, insert a property left or right, duplicate, delete. A computed type keeps no options; the title
+	has its name, sort, filter and wrap only. Each change is one edit of the database (`DatabaseEdit`), the name when Enter
+	is pressed or the focus leaves it; sorting and filtering are the member's own, handed to the owner (`onsort`,
+	`onfilter`). On a locked database (`edit: null`) nothing that writes is shown. Escape closes the menu, or goes back
+	from a panel. The property follows the database: once it is gone the menu closes.
+-->
+<script lang="ts">
+	import {
+		ArrowDown,
+		ArrowLeft,
+		ArrowLeftToLine,
+		ArrowRightToLine,
+		ArrowUp,
+		Check,
+		ChevronRight,
+		Copy,
+		EyeOff,
+		ListFilter,
+		Plus,
+		Trash2,
+		WrapText
+	} from '@lucide/svelte';
+	import { tick, untrack } from 'svelte';
+	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
+
+	import * as m from '#lib/paraglide/messages.js';
+	import type { DatabaseEdit } from '../edit';
+	import { COMPUTED_TYPES, NUMBER_FORMATS, OPTION_TYPES, PROPERTY_TYPES, STATUS_GROUPS, TITLE, WIDTH_MAX, WIDTH_MIN, fieldOf } from '../types';
+	import type { Database, Field, NumberFormat, Option, PropertyType, Sort, StatusGroup, View } from '../types';
+	import { nextOptionColor } from './cell-ask';
+	import { fieldName, statusGroupLabel, statusNames, typeIcon, typeLabel } from './labels';
+	import OptionEdit from './OptionEdit.svelte';
+	import OptionPill from './OptionPill.svelte';
+
+	let {
+		database,
+		view,
+		field: given,
+		edit,
+		anchor,
+		onsort,
+		onfilter,
+		onclose,
+		ondeleted,
+		onopen
+	}: {
+		database: Database;
+		view: View;
+		field: Field;
+		/** Null: a locked database. */
+		edit: DatabaseEdit | null;
+		anchor: HTMLElement;
+		/** Sort the view by this property alone, as the member's own. */
+		onsort: (sort: Sort) => void;
+		/** Filter the view by this property, as the member's own. */
+		onfilter: (propId: string) => void;
+		onclose: () => void;
+		/** A property or an option was deleted, under this name: the owner may offer its undo. */
+		ondeleted?: (name: string) => void;
+		/** A property was made here (inserted left or right): the owner may open its menu. */
+		onopen?: (propId: string) => void;
+	} = $props();
+
+	const FORMAT_WORDS: Readonly<Record<NumberFormat | 'plain', () => string>> = {
+		plain: m.db_format_plain,
+		comma: m.db_format_comma,
+		percent: m.db_format_percent
+	};
+
+	const id = $props.id();
+	const field = $derived(fieldOf(database, given.id));
+	const isTitle = $derived(given.id === TITLE);
+	const column = $derived(view.columns.find((c) => c.prop === given.id));
+	/** What stands in the menu's place: the list of types, or an option's editor. */
+	let panel = $state<'type' | { option: string } | null>(null);
+	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
+	let typeButton = $state<HTMLButtonElement | null | undefined>(undefined);
+	let closed = false;
+	/** Whether the name was typed in since it was last written: a name a peer changed meanwhile is not written back. */
+	let dirty = false;
+
+	function shut(): void {
+		if (closed) return;
+		closed = true;
+		onclose();
+	}
+
+	// Gone (deleted here or by a peer): the menu goes.
+	$effect(() => {
+		if (field === undefined) shut();
+	});
+
+	/** The name field last given the name: a field drawn anew (back from a panel) gets it again, the first one the focus
+	 * with its text selected. */
+	let seeded: HTMLInputElement | null = null;
+	$effect(() => {
+		const el = nameEl;
+		if (el === undefined || el === null || el === seeded) return;
+		const first = seeded === null;
+		seeded = el;
+		el.value = untrack(() => field?.name ?? '');
+		if (!first) return;
+		el.focus();
+		el.select();
+	});
+
+	/** The name as it stands, when changed; a property's blank name is its type's, the title's its own word. */
+	function rename(): void {
+		const f = field;
+		if (f === undefined || edit === null || !nameEl || !dirty) return;
+		dirty = false;
+		const typed = nameEl.value.trim();
+		const name = typed === '' && f.type !== 'title' ? typeLabel(f.type) : typed;
+		if (name !== f.name) edit.renameProperty(f.id, name);
+	}
+
+	function onNameKeydown(event: KeyboardEvent): void {
+		if (event.isComposing || event.keyCode === 229) return;
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			rename();
+		}
+	}
+
+	function pickType(type: PropertyType): void {
+		const f = field;
+		if (f !== undefined && edit !== null && f.type !== type) edit.setType(f.id, type, statusNames());
+		panel = null;
+		void tick().then(() => typeButton?.focus());
+	}
+
+	function addOption(group?: StatusGroup): void {
+		const f = field;
+		if (f === undefined || edit === null) return;
+		const made = edit.addOption(f.id, m.db_option_new({ n: f.options.length + 1 }), nextOptionColor(f), group);
+		if (made !== null) panel = { option: made };
+	}
+
+	function act(fn: () => void): void {
+		fn();
+		shut();
+	}
+
+	/** A text property inserted beside this one, in the database's order and in this view's. */
+	function insert(right: boolean): void {
+		const f = field;
+		if (f === undefined || edit === null || isTitle) return;
+		const props = database.properties;
+		const at = props.findIndex((p) => p.id === f.id);
+		const afterProp = right ? f.id : at > 0 ? props[at - 1].id : undefined;
+		const made = edit.addProperty({ type: 'text', name: typeLabel('text'), after: afterProp });
+		if (made === null) return;
+		const cols = view.columns.map((c) => c.prop);
+		const ci = cols.indexOf(f.id);
+		edit.moveColumn(view.id, made, right ? f.id : ci > 0 ? cols[ci - 1] : null);
+		shut();
+		onopen?.(made);
+	}
+
+	function remove(): void {
+		const f = field;
+		if (f === undefined || edit === null) return;
+		const name = fieldName(f);
+		if (edit.deleteProperty(f.id)) ondeleted?.(name);
+		shut();
+	}
+
+	function setWidth(text: string): void {
+		const n = Number(text);
+		if (edit !== null && text.trim() !== '' && Number.isFinite(n)) edit.setWidth(view.id, given.id, n);
+	}
+
+	const statusSorted = (options: readonly Option[], group: StatusGroup): Option[] => options.filter((o) => (o.group ?? 'todo') === group);
+</script>
+
+<Popover
+	bind:open={() => true, () => {}}
+	onOpenChange={(next, details) => {
+		if (next) return;
+		if (panel !== null && details.reason === 'escape-key') {
+			details.cancel();
+			panel = null;
+			return;
+		}
+		rename();
+		shut();
+	}}
+>
+	<PopoverContent class="db-pop" {anchor} side="bottom" align="start" sideOffset={4} aria-label={m.db_prop_menu({ name: field === undefined ? '' : fieldName(field) })}>
+		{#if field !== undefined}
+			<div class="pm" data-property-menu>
+				{#if panel === 'type'}
+					<div class="top">
+						<button type="button" class="ib" aria-label={m.db_back()} title={m.db_back()} onclick={() => (panel = null)}>
+							<ArrowLeft size={15} aria-hidden="true" />
+						</button>
+						<span class="hd">{m.db_prop_type()}</span>
+					</div>
+					<div class="list" role="radiogroup" aria-label={m.db_prop_type()}>
+						{#each PROPERTY_TYPES as type (type)}
+							{@const Icon = typeIcon(type)}
+							<button type="button" class="pb" role="radio" aria-checked={field.type === type} onclick={() => pickType(type)}>
+								<Icon size={15} aria-hidden="true" /><span class="lb">{typeLabel(type)}</span>
+								{#if field.type === type}<Check size={14} aria-hidden="true" />{/if}
+							</button>
+						{/each}
+					</div>
+				{:else if panel !== null && edit !== null}
+					<OptionEdit {field} optionId={panel.option} {edit} ondone={() => (panel = null)} {ondeleted} />
+				{:else}
+					{@const Icon = typeIcon(field.type)}
+					<div class="top">
+						<span class="ti"><Icon size={15} aria-hidden="true" /></span>
+						{#if edit !== null}
+							<input
+								bind:this={nameEl}
+								class="name"
+								type="text"
+								spellcheck="false"
+								maxlength="200"
+								aria-label={m.db_prop_name()}
+								placeholder={fieldName(field)}
+								oninput={() => (dirty = true)}
+								onkeydown={onNameKeydown}
+								onblur={rename}
+							/>
+						{:else}
+							<span class="hd">{fieldName(field)}</span>
+						{/if}
+					</div>
+					{#if edit !== null && !isTitle}
+						<button type="button" class="pb" bind:this={typeButton} aria-expanded="false" onclick={() => (panel = 'type')}>
+							<span class="lb">{m.db_prop_type()}</span><span class="val">{typeLabel(field.type)}</span><ChevronRight size={14} aria-hidden="true" />
+						</button>
+						{#if field.type === 'number'}
+							<label class="row">
+								<span class="lb">{m.db_prop_format()}</span>
+								<select
+									class="sel"
+									value={field.format ?? 'plain'}
+									onchange={(event) => {
+										const v = event.currentTarget.value;
+										edit?.setFormat(given.id, NUMBER_FORMATS.includes(v as NumberFormat) ? (v as NumberFormat) : null);
+									}}
+								>
+									{#each ['plain', ...NUMBER_FORMATS] as const as f (f)}
+										<option value={f}>{FORMAT_WORDS[f]()}</option>
+									{/each}
+								</select>
+							</label>
+						{/if}
+						{#if OPTION_TYPES.has(field.type as PropertyType) && !COMPUTED_TYPES.has(field.type as PropertyType)}
+							<div class="sec" id={`${id}-options`}>{m.db_prop_options()}</div>
+							<div class="opts" role="group" aria-labelledby={`${id}-options`}>
+								{#if field.type === 'status'}
+									{#each STATUS_GROUPS as group (group)}
+										<div class="gh">
+											<span>{statusGroupLabel(group)}</span>
+											<button
+												type="button"
+												class="ib"
+												title={m.db_option_add_to({ group: statusGroupLabel(group) })}
+												aria-label={m.db_option_add_to({ group: statusGroupLabel(group) })}
+												onclick={() => addOption(group)}><Plus size={14} aria-hidden="true" /></button
+											>
+										</div>
+										{#each statusSorted(field.options, group) as o (o.id)}
+											{@render optionRow(o, group)}
+										{/each}
+									{/each}
+								{:else}
+									{#each field.options as o (o.id)}
+										{@render optionRow(o, undefined)}
+									{/each}
+									<button type="button" class="pb" onclick={() => addOption()}>
+										<Plus size={14} aria-hidden="true" /><span class="lb">{m.db_option_add()}</span>
+									</button>
+								{/if}
+							</div>
+						{/if}
+					{/if}
+					<div class="acts">
+						<button type="button" class="pb" onclick={() => act(() => onsort({ prop: given.id }))}>
+							<ArrowUp size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_asc()}</span>
+						</button>
+						<button type="button" class="pb" onclick={() => act(() => onsort({ prop: given.id, desc: true }))}>
+							<ArrowDown size={14} aria-hidden="true" /><span class="lb">{m.db_prop_sort_desc()}</span>
+						</button>
+						<button type="button" class="pb" onclick={() => act(() => onfilter(given.id))}>
+							<ListFilter size={14} aria-hidden="true" /><span class="lb">{m.db_prop_filter()}</span>
+						</button>
+						{#if edit !== null}
+							{#if !isTitle}
+								<button type="button" class="pb" onclick={() => act(() => edit?.setHidden(view.id, given.id, true))}>
+									<EyeOff size={14} aria-hidden="true" /><span class="lb">{m.db_prop_hide()}</span>
+								</button>
+							{/if}
+							<button
+								type="button"
+								class="pb"
+								aria-pressed={column?.wrap === true}
+								onclick={() => edit?.setWrap(view.id, given.id, column?.wrap !== true)}
+							>
+								<WrapText size={14} aria-hidden="true" /><span class="lb">{m.db_prop_wrap()}</span>
+								{#if column?.wrap === true}<Check size={14} aria-hidden="true" />{/if}
+							</button>
+							{#if view.kind === 'table'}
+								<label class="row">
+									<span class="lb">{m.db_prop_width()}</span>
+									<input
+										class="num"
+										type="number"
+										min={WIDTH_MIN}
+										max={WIDTH_MAX}
+										step="10"
+										placeholder="—"
+										value={column?.width ?? ''}
+										onchange={(event) => setWidth(event.currentTarget.value)}
+									/>
+								</label>
+							{/if}
+							{#if !isTitle}
+								<button type="button" class="pb" onclick={() => insert(false)}>
+									<ArrowLeftToLine size={14} aria-hidden="true" /><span class="lb">{m.db_prop_insert_left()}</span>
+								</button>
+								<button type="button" class="pb" onclick={() => insert(true)}>
+									<ArrowRightToLine size={14} aria-hidden="true" /><span class="lb">{m.db_prop_insert_right()}</span>
+								</button>
+								<button type="button" class="pb" onclick={() => act(() => edit?.duplicateProperty(given.id, m.db_copy_of({ name: fieldName(field) })))}>
+									<Copy size={14} aria-hidden="true" /><span class="lb">{m.db_prop_duplicate()}</span>
+								</button>
+								<button type="button" class="pb danger" onclick={remove}>
+									<Trash2 size={14} aria-hidden="true" /><span class="lb">{m.db_prop_delete()}</span>
+								</button>
+							{/if}
+						{/if}
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</PopoverContent>
+</Popover>
+
+{#snippet optionRow(o: Option, group: StatusGroup | undefined)}
+	<button type="button" class="pb" aria-label={m.db_option_edit_named({ name: o.name })} onclick={() => (panel = { option: o.id })}>
+		<OptionPill name={o.name} color={o.color} {group} /><span class="lb"></span><ChevronRight size={14} aria-hidden="true" />
+	</button>
+{/snippet}
+
+<style>
+	/* offidia's property menu (db-popovers.css `.property-pop`, `.ppop`). */
+	.pm {
+		display: flex;
+		flex-direction: column;
+		width: min(280px, calc(100vw - 16px));
+		max-height: min(75vh, 560px);
+		overflow: auto;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: var(--shadow);
+		padding: 6px;
+		font-size: 14px;
+		color: var(--fg);
+	}
+
+	.top {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-bottom: 4px;
+	}
+
+	.ti {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 28px;
+		height: 28px;
+		color: var(--muted);
+	}
+
+	.hd {
+		flex: 1;
+		font-weight: 600;
+		padding: 4px 0;
+	}
+
+	.name {
+		flex: 1;
+		min-width: 0;
+		font: inherit;
+		font-size: 14px;
+		padding: 5px 8px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--bg);
+		color: var(--fg);
+		outline: none;
+	}
+
+	.name:focus-visible {
+		border-color: var(--accent);
+	}
+
+	.sec {
+		padding: 8px 6px 4px;
+		font-size: 12px;
+		color: var(--faint);
+		font-weight: 600;
+	}
+
+	.gh {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 4px 0 2px 6px;
+		font-size: 12px;
+		color: var(--faint);
+		font-weight: 600;
+	}
+
+	.list,
+	.opts,
+	.acts {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+	}
+
+	.acts {
+		border-top: 1px solid var(--line);
+		margin-top: 6px;
+		padding-top: 4px;
+	}
+
+	.row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 30px;
+		padding: 2px 6px;
+	}
+
+	.sel,
+	.num {
+		font: inherit;
+		font-size: 13px;
+		min-height: 26px;
+		padding: 2px 6px;
+		border: 1px solid var(--line);
+		border-radius: 5px;
+		background: var(--bg);
+		color: var(--fg);
+	}
+
+	.num {
+		width: 80px;
+	}
+
+	.pb {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 30px;
+		border: 0;
+		background: none;
+		text-align: left;
+		padding: 4px 6px;
+		border-radius: 5px;
+		cursor: pointer;
+		font: inherit;
+		font-size: 14px;
+		color: var(--fg);
+	}
+
+	.pb:hover {
+		background: var(--hover);
+	}
+
+	.pb.danger {
+		color: var(--danger);
+	}
+
+	.lb {
+		flex: 1;
+	}
+
+	.val {
+		color: var(--muted);
+	}
+
+	.ib {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 26px;
+		height: 26px;
+		padding: 0;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		color: var(--muted);
+		cursor: pointer;
+	}
+
+	.ib:hover {
+		background: var(--hover);
+	}
+
+	.pb:focus-visible,
+	.ib:focus-visible,
+	.sel:focus-visible,
+	.num:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+</style>

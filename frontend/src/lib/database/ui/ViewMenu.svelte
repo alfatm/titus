@@ -1,0 +1,459 @@
+<!--
+	A view's settings (offidia's `openViewSettings`, first wave): its name, its kind, the property it groups by and whether
+	empty groups hide, every property shown or hidden in it and their order (dragged by the grip or moved by ↑/↓ on it),
+	duplicate, delete (not the last view), and the CSV export when the owner offers it. Everything here is shared at once
+	(D-054): each change is one edit of the database (`DatabaseEdit`), the name when Enter is pressed or the focus leaves
+	it. On a locked database (`edit: null`) only what writes nothing is shown. The view follows the database: once it is
+	gone the menu closes.
+-->
+<script lang="ts">
+	import { Copy, Download, GripVertical, Trash2 } from '@lucide/svelte';
+	import { tick, untrack } from 'svelte';
+	import { Popover, PopoverContent } from '@ui-sdk/svelte/popover';
+
+	import * as m from '#lib/paraglide/messages.js';
+	import type { DatabaseEdit } from '../edit';
+	import { GROUPED_TYPES } from '../group';
+	import { TITLE, VIEW_KINDS, fieldMap } from '../types';
+	import type { Database, View } from '../types';
+	import { dragRow } from './drag-order';
+	import { fieldName, kindIcon, kindLabel, typeIcon } from './labels';
+
+	let {
+		database,
+		view: given,
+		edit,
+		anchor,
+		onclose,
+		ondeleted,
+		oncsv,
+		onopen
+	}: {
+		database: Database;
+		view: View;
+		/** Null: a locked database. */
+		edit: DatabaseEdit | null;
+		anchor: HTMLElement;
+		onclose: () => void;
+		/** The view was deleted, under this name: the owner may offer its undo. */
+		ondeleted?: (name: string) => void;
+		/** *Export as CSV*, when the owner offers it. */
+		oncsv?: () => void;
+		/** A view was made here (a copy): the owner may show it. */
+		onopen?: (viewId: string) => void;
+	} = $props();
+
+	const id = $props.id();
+	const view = $derived(database.views.find((v) => v.id === given.id));
+	const fields = $derived(fieldMap(database));
+	const grouped = $derived(database.properties.filter((p) => GROUPED_TYPES.has(p.type)));
+	let nameEl = $state<HTMLInputElement | null | undefined>(undefined);
+	let list = $state<HTMLDivElement | undefined>(undefined);
+	let closed = false;
+	let dirty = false;
+
+	function shut(): void {
+		if (closed) return;
+		closed = true;
+		onclose();
+	}
+
+	$effect(() => {
+		if (view === undefined) shut();
+	});
+
+	let seeded: HTMLInputElement | null = null;
+	$effect(() => {
+		const el = nameEl;
+		if (el === undefined || el === null || el === seeded) return;
+		seeded = el;
+		el.value = untrack(() => view?.name ?? '');
+		el.focus();
+		el.select();
+	});
+
+	const nameOf = (v: View): string => (v.name.trim() === '' ? kindLabel(v.kind) : v.name);
+
+	function rename(): void {
+		if (view === undefined || edit === null || !nameEl || !dirty) return;
+		dirty = false;
+		const name = nameEl.value.trim();
+		if (name !== view.name) edit.renameView(view.id, name);
+	}
+
+	function onNameKeydown(event: KeyboardEvent): void {
+		if (event.isComposing || event.keyCode === 229) return;
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			rename();
+		}
+	}
+
+	const rows = (): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>('[data-column-row]') ?? [])];
+
+	/** Column `from` placed at index `to` among the others. */
+	function place(from: number, to: number): void {
+		if (view === undefined || edit === null) return;
+		const order = view.columns.map((c) => c.prop);
+		const prop = order[from];
+		if (prop === undefined) return;
+		const others = order.filter((_, i) => i !== from);
+		edit.moveColumn(view.id, prop, to <= 0 ? null : (others[to - 1] ?? null));
+	}
+
+	async function onGripKeydown(event: KeyboardEvent, i: number): Promise<void> {
+		if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+		event.preventDefault();
+		const to = i + (event.key === 'ArrowUp' ? -1 : 1);
+		if (view === undefined || to < 0 || to >= view.columns.length) return;
+		place(i, to);
+		await tick();
+		rows()[to]?.querySelector<HTMLElement>('.grip')?.focus();
+	}
+
+	function duplicate(): void {
+		if (view === undefined || edit === null) return;
+		const made = edit.duplicateView(view.id, m.db_copy_of({ name: nameOf(view) }));
+		shut();
+		if (made !== null) onopen?.(made);
+	}
+
+	function remove(): void {
+		if (view === undefined || edit === null || database.views.length <= 1) return;
+		const name = nameOf(view);
+		if (edit.deleteView(view.id)) ondeleted?.(name);
+		shut();
+	}
+</script>
+
+<Popover
+	bind:open={() => true, () => {}}
+	onOpenChange={(next) => {
+		if (next) return;
+		rename();
+		shut();
+	}}
+>
+	<PopoverContent class="db-pop" {anchor} side="bottom" align="start" sideOffset={4} aria-label={m.db_view_settings()}>
+		{#if view !== undefined}
+			{@const Kind = kindIcon(view.kind)}
+			<div class="vm" data-view-menu>
+				<div class="top">
+					<span class="ti"><Kind size={15} aria-hidden="true" /></span>
+					{#if edit !== null}
+						<input
+							bind:this={nameEl}
+							class="name"
+							type="text"
+							spellcheck="false"
+							maxlength="200"
+							aria-label={m.db_view_name()}
+							placeholder={kindLabel(view.kind)}
+							oninput={() => (dirty = true)}
+							onkeydown={onNameKeydown}
+							onblur={rename}
+						/>
+					{:else}
+						<span class="hd">{nameOf(view)}</span>
+					{/if}
+				</div>
+				{#if edit !== null}
+					<div class="sec" id={`${id}-kind`}>{m.db_view_kind()}</div>
+					<div class="kinds" role="radiogroup" aria-labelledby={`${id}-kind`}>
+						{#each VIEW_KINDS as kind (kind)}
+							{@const Icon = kindIcon(kind)}
+							<button type="button" class="kind" role="radio" aria-checked={view.kind === kind} onclick={() => edit?.setKind(given.id, kind)}>
+								<Icon size={16} aria-hidden="true" /><span>{kindLabel(kind)}</span>
+							</button>
+						{/each}
+					</div>
+					<label class="row">
+						<span class="lb">{m.db_view_group()}</span>
+						<select class="sel" value={view.group ?? ''} onchange={(event) => edit?.setGroup(given.id, event.currentTarget.value === '' ? null : event.currentTarget.value)}>
+							<option value="">{m.db_view_group_none()}</option>
+							{#each grouped as p (p.id)}
+								<option value={p.id}>{fieldName(p)}</option>
+							{/each}
+						</select>
+					</label>
+					{#if view.group !== undefined}
+						<label class="row">
+							<input type="checkbox" checked={view.hideEmpty} onchange={(event) => edit?.setHideEmpty(given.id, event.currentTarget.checked)} />
+							<span class="lb">{m.db_view_hide_empty()}</span>
+						</label>
+					{/if}
+					<div class="sec" id={`${id}-props`}>{m.db_view_properties()}</div>
+					<div class="cols" role="group" aria-labelledby={`${id}-props`} bind:this={list}>
+						{#each view.columns as column, i (column.prop)}
+							{@const field = fields.get(column.prop)}
+							{#if field !== undefined}
+								{@const Icon = typeIcon(field.type)}
+								<div class="col" data-column-row>
+									<button
+										type="button"
+										class="ib grip"
+										title={m.db_order_drag()}
+										aria-label={m.db_view_move({ name: fieldName(field) })}
+										aria-keyshortcuts="ArrowUp ArrowDown"
+										onpointerdown={(event) => dragRow(event, i, rows, place)}
+										onkeydown={(event) => void onGripKeydown(event, i)}><GripVertical size={14} aria-hidden="true" /></button
+									>
+									<label class="ptog">
+										<input
+											type="checkbox"
+											checked={!column.hidden}
+											disabled={column.prop === TITLE}
+											onchange={(event) => edit?.setHidden(given.id, column.prop, !event.currentTarget.checked)}
+										/>
+										<Icon size={14} aria-hidden="true" />
+										<span class="lb">{fieldName(field)}</span>
+									</label>
+								</div>
+							{/if}
+						{/each}
+					</div>
+				{/if}
+				<div class="acts">
+					{#if edit !== null}
+						<button type="button" class="pb" onclick={duplicate}>
+							<Copy size={14} aria-hidden="true" /><span class="lb">{m.db_view_duplicate()}</span>
+						</button>
+						<button
+							type="button"
+							class="pb danger"
+							disabled={database.views.length <= 1}
+							title={database.views.length <= 1 ? m.db_view_last() : undefined}
+							onclick={remove}
+						>
+							<Trash2 size={14} aria-hidden="true" /><span class="lb">{m.db_view_delete()}</span>
+						</button>
+					{/if}
+					{#if oncsv !== undefined}
+						<button
+							type="button"
+							class="pb"
+							onclick={() => {
+								shut();
+								oncsv?.();
+							}}
+						>
+							<Download size={14} aria-hidden="true" /><span class="lb">{m.db_view_csv()}</span>
+						</button>
+					{/if}
+				</div>
+			</div>
+		{/if}
+	</PopoverContent>
+</Popover>
+
+<style>
+	/* offidia's view settings (db-popovers.css `.view-settings`, `.vpop`). */
+	.vm {
+		display: flex;
+		flex-direction: column;
+		width: min(300px, calc(100vw - 16px));
+		max-height: min(75vh, 560px);
+		overflow: auto;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: var(--shadow);
+		padding: 6px;
+		font-size: 14px;
+		color: var(--fg);
+	}
+
+	.top {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.ti {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 28px;
+		height: 28px;
+		color: var(--muted);
+	}
+
+	.hd {
+		flex: 1;
+		font-weight: 600;
+		padding: 4px 0;
+	}
+
+	.name {
+		flex: 1;
+		min-width: 0;
+		font: inherit;
+		font-size: 14px;
+		padding: 5px 8px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--bg);
+		color: var(--fg);
+		outline: none;
+	}
+
+	.name:focus-visible {
+		border-color: var(--accent);
+	}
+
+	.sec {
+		padding: 10px 6px 4px;
+		font-size: 12px;
+		color: var(--faint);
+		font-weight: 600;
+	}
+
+	.kinds {
+		display: grid;
+		grid-template-columns: repeat(3, 1fr);
+		gap: 4px;
+	}
+
+	.kind {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 2px;
+		padding: 6px 4px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: none;
+		color: var(--fg);
+		font: inherit;
+		font-size: 13px;
+		cursor: pointer;
+	}
+
+	.kind[aria-checked='true'] {
+		border-color: var(--accent);
+		color: var(--accent);
+	}
+
+	.row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 30px;
+		padding: 2px 6px;
+	}
+
+	.sel {
+		font: inherit;
+		font-size: 13px;
+		min-height: 26px;
+		max-width: 160px;
+		padding: 2px 6px;
+		border: 1px solid var(--line);
+		border-radius: 5px;
+		background: var(--bg);
+		color: var(--fg);
+	}
+
+	.cols,
+	.acts {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+	}
+
+	.col {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		border-radius: 5px;
+	}
+
+	.col:global(.dragging) {
+		opacity: 0.5;
+	}
+
+	.col:global(.drop-before) {
+		box-shadow: 0 -2px 0 var(--accent);
+	}
+
+	.col:global(.drop-after) {
+		box-shadow: 0 2px 0 var(--accent);
+	}
+
+	.ptog {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 28px;
+		padding: 2px 4px;
+		cursor: pointer;
+		color: var(--fg);
+	}
+
+	.acts {
+		border-top: 1px solid var(--line);
+		margin-top: 6px;
+		padding-top: 4px;
+	}
+
+	.pb {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 30px;
+		border: 0;
+		background: none;
+		text-align: left;
+		padding: 4px 6px;
+		border-radius: 5px;
+		cursor: pointer;
+		font: inherit;
+		font-size: 14px;
+		color: var(--fg);
+	}
+
+	.pb:hover:not(:disabled) {
+		background: var(--hover);
+	}
+
+	.pb:disabled {
+		color: var(--faint);
+		cursor: default;
+	}
+
+	.pb.danger:not(:disabled) {
+		color: var(--danger);
+	}
+
+	.lb {
+		flex: 1;
+	}
+
+	.ib {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 26px;
+		height: 26px;
+		padding: 0;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		color: var(--muted);
+		cursor: grab;
+		touch-action: none;
+	}
+
+	.ib:hover {
+		background: var(--hover);
+	}
+
+	.pb:focus-visible,
+	.ib:focus-visible,
+	.kind:focus-visible,
+	.sel:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: -2px;
+	}
+</style>

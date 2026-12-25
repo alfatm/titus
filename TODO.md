@@ -194,3 +194,10 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/DatePicker.svelte:82: Tab moves among the picker's own controls, so a date never closes towards the next or the previous cell as the other editors do; Escape and a press outside close it where it stands.
 - frontend/src/lib/database/ui/Picker.svelte:125: an option's editor is reached from the keyboard by → at the field's end alone (the ⋯ is out of the tab order, said by `aria-keyshortcuts`), and a chosen option other than the last is taken off from the keyboard by picking it again in the list, not by its `×`.
 - frontend/src/lib/database/ui/labels.ts:208 (`wordsOf`): a member whose name is blank is shown as the unknown member's word: the members handed to the words carry no e-mail to name them by, as `nameOf` would.
+- frontend/src/lib/database/ui/PropertyMenu.svelte:159 (`insert`) and NewProperty.svelte:54: a property made beside a column is two edits of the database (the property, then its place in the view), so two undo steps; `DatabaseEdit` has no one step for both.
+- frontend/src/lib/database/ui/PropertyMenu.svelte:131 (`pickType`): a property still named by its old type keeps that name when retyped (offidia renames it to the new type's); a rename beside `setType` would be a second undo step.
+- frontend/src/lib/database/ui/ViewChips.svelte:56: a popover opened from a chip stands at the chip's rectangle as it was when pressed, and does not follow the page when it scrolls.
+- frontend/src/lib/database/ui/FilterPopover.svelte:320: a text value is handed on with each keystroke, so the member's own filter is written to `localStorage` as often.
+- frontend/src/lib/database/ui/FilterPopover.svelte:222: the property and the operator are picked from the browser's own `<select>`, which shows no type marks (offidia's selects show them).
+- frontend/src/lib/database/own-view.svelte.ts:69: the member's own filter of a view deleted since stays in `localStorage` for good; nothing reads it again, nothing removes it.
+- frontend/src/lib/database/ui/drag-order.ts:6: dragging a sort or a column in a popover is tried with a mouse's pointer events only; a touch drag is not tested.
