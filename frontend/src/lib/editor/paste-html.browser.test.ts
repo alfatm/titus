@@ -220,6 +220,103 @@ describe('reading another app’s HTML into blocks', () => {
 		const blocks = htmlToBlocks('<table><tr>' + cells.map((c) => `<td>${c}</td>`).join('') + '</tr></table>');
 		expect(flat(blocks)).toEqual([['p', cells.join('\t'), 0]]);
 	});
+
+	it('keeps a figure caption: its one picture’s caption, a paragraph below several or below a dropped picture', async () => {
+		// Mutation caught: the figcaption dropped (the caption's text lost); the caption given to every picture of
+		// several; the caption of a `data:` picture lost with it.
+		const one = htmlToBlocks('<figure><img src="https://x.y/a.png"><figcaption>A <b>cap</b></figcaption></figure>');
+		expect(one).toEqual([{ type: 'image', indent: 0, src: 'https://x.y/a.png', html: 'A <b>cap</b>' }]);
+		const two = htmlToBlocks(
+			'<figure><img src="https://x.y/a.png"><img src="https://x.y/b.png"><figcaption>both</figcaption></figure>'
+		);
+		expect(flat(two)).toEqual([['image', '', 0], ['image', '', 0], ['p', 'both', 0]]);
+		const dropped = htmlToBlocks('<figure><img src="data:image/png;base64,AAAA"><figcaption>kept</figcaption></figure>');
+		expect(flat(dropped)).toEqual([['p', 'kept', 0]]);
+	});
+
+	it('reads Notion’s and offidia’s exported boxes: callouts with icon and children, columns, a code caption, kids', async () => {
+		// Mutation caught: a `.callout` read as plain paragraphs (no callout, the icon a line of text); the `.icon`
+		// kept in the text; offidia's `.kids` box joined into the callout's text instead of standing as its child; a
+		// column's blocks lost; a code caption dropped; a `.kids` box after a block not one level deeper.
+		const notion = htmlToBlocks(
+			'<figure class="block-color-gray_background callout"><div style="font-size:1.5em"><span class="icon">🔥</span></div>' +
+				'<div style="width:100%">Hot</div></figure>'
+		);
+		expect(flat(notion)).toEqual([['callout', 'Hot', 0]]);
+		expect(notion[0]?.icon).toBe('🔥');
+		expect(notion[0]?.color).toBe('gray_bg');
+		const mine = htmlToBlocks(
+			'<div class="callout"><div class="icon">📌</div><div><p>Note</p><div class="kids"><p>kid</p></div></div></div>'
+		);
+		expect(flat(mine)).toEqual([['callout', 'Note', 0], ['p', 'kid', 1]]);
+		expect(mine[0]?.icon).toBe('📌');
+		expect(
+			flat(htmlToBlocks('<div class="column-list"><div class="column"><p>left</p></div><div class="column"><h2>right</h2></div></div>'))
+		).toEqual([['p', 'left', 0], ['h2', 'right', 0]]);
+		expect(flat(htmlToBlocks('<pre><code>x = 1</code></pre><p class="code-cap"><small>the cap</small></p>'))).toEqual([
+			['code', 'x = 1', 0],
+			['p', 'the cap', 0]
+		]);
+		expect(flat(htmlToBlocks('<p>parent</p><div class="kids"><p>child</p></div>'))).toEqual([
+			['p', 'parent', 0],
+			['p', 'child', 1]
+		]);
+	});
+
+	it('pastes Notion’s exported to-dos as to-dos, checked as they were', async () => {
+		// Mutation caught: `checkbox-on` not read (a done item pasting unchecked); `checkbox-off` read as checked; the
+		// box-less mark not read (a bullet); a nested item's mark deciding its parent's state.
+		const boxed = htmlToBlocks(
+			'<ul class="to-do-list"><li><div class="checkbox checkbox-on"></div> <span class="to-do-children-checked">Done</span>' +
+				'<div class="indented"><p>sub</p></div></li><li><div class="checkbox checkbox-off"></div> <span class="to-do-children-unchecked">Open</span></li></ul>'
+		);
+		expect(flat(boxed)).toEqual([['todo', 'Done', 0], ['p', 'sub', 1], ['todo', 'Open', 0]]);
+		expect(boxed.map((b) => b.checked)).toEqual([true, undefined, undefined]);
+		const bare = htmlToBlocks(
+			'<ul><li><span class="to-do-children-unchecked">outer</span><ul><li><span class="to-do-children-checked">inner</span></li></ul></li></ul>'
+		);
+		expect(flat(bare)).toEqual([['todo', 'outer', 0], ['todo', 'inner', 1]]);
+		expect(bare.map((b) => b.checked)).toEqual([undefined, true]);
+	});
+
+	it('maps Notion’s colour classes and highlights onto the colour of the same name, drops one Titus has not', async () => {
+		// Mutation caught: the class names not read (a Notion export pasting uncoloured); `_background` read as a text
+		// colour; `teal` not taken for green; `data-notion-highlight` not read; an unknown name kept or its text lost.
+		expect(htmlToBlocks('<p class="block-color-gray">g</p>')[0]?.color).toBe('gray');
+		expect(htmlToBlocks('<p><span class="highlight-red_background">all</span></p>')[0]?.color).toBe('red_bg');
+		expect(flat(htmlToBlocks('<p>a <span class="highlight-teal">t</span> <span data-notion-highlight="purple_background">p</span></p>'))).toEqual([
+			['p', 'a <span data-color="green">t</span> <span data-color="purple_bg">p</span>', 0]
+		]);
+		const plain = htmlToBlocks('<p class="block-color-default">d <span data-notion-highlight="cyan">c</span></p>');
+		expect(plain).toEqual([{ type: 'p', indent: 0, html: 'd c' }]);
+	});
+
+	it('reads Notion’s inline code box as a code span', async () => {
+		// Mutation caught: the container read as plain text (the code mark lost).
+		expect(
+			flat(htmlToBlocks('run <div class="notion-inline-code-container" style="display:inline">npm i</div> now'))
+		).toEqual([['p', 'run <code>npm i</code> now', 0]]);
+	});
+
+	it('puts a table’s caption above it and leaves the cells a rowspan covers empty, no column shifted', async () => {
+		// Mutation caught: the caption's text dropped; the covered cell not left empty (the row shifting left a
+		// column); a rowspan with a colspan covering only its first column.
+		const blocks = htmlToBlocks(
+			'<table><caption>Cap</caption><tr><td rowspan="2">a</td><td>b</td><td>c</td></tr><tr><td>d</td><td>e</td></tr>' +
+				'<tr><td>f</td><td>g</td><td>h</td></tr></table>'
+		);
+		expect(blocks.map((b) => [b.type, b.html ?? ''])).toEqual([['p', 'Cap'], ['table', '']]);
+		expect(cellsOf(blocks[1])).toEqual([
+			['a', 'b', 'c'],
+			['', 'd', 'e'],
+			['f', 'g', 'h']
+		]);
+		const wide = htmlToBlocks('<table><tr><td>a</td><td rowspan="2" colspan="2">b</td></tr><tr><td>c</td><td>d</td></tr></table>');
+		expect(cellsOf(wide[0])).toEqual([
+			['a', 'b', '', ''],
+			['c', '', '', 'd']
+		]);
+	});
 });
 
 describe('pasting another app’s HTML at the caret', () => {
@@ -334,6 +431,24 @@ describe('pasting another app’s HTML at the caret', () => {
 				['p', 'b', 0]
 			])
 		);
+	});
+});
+
+describe('a figure pasted into the page', () => {
+	it('a picture with its caption pasted into an empty paragraph becomes an image block holding the caption', async () => {
+		// Mutation caught: the caption never reaching the stored block (the image placed without its text).
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		const event = fire(ed.txt(a), htmlDt('<figure><img src="https://x.y/a.png"><figcaption>Sunset</figcaption></figure>'));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(shape(ed.model)).toEqual([['image', 'Sunset', 0]]);
+		expect(ed.model.blocks()[0]?.src).toBe('https://x.y/a.png');
 	});
 });
 

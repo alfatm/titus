@@ -26,6 +26,7 @@ import { caretRect } from './arrows';
 import { editKey, insideTag, rangeOf, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
+import { unnestLink } from './link';
 import { peopleFor } from './comment-mentions';
 import type { MentionPage } from './page-ops';
 
@@ -202,7 +203,8 @@ function pickable(state: MentionMenuState): boolean {
 }
 
 /** A row's pick (offidia's `pickLink`): one `structural` step anchored at the trigger's start as a caret
- * cuts the trigger and query and puts `chip` and one space — the place the caret stands — in their place. True when
+ * cuts the trigger and query and puts `chip` and one space — the place the caret stands — in their place, splitting a
+ * link they land in (`unnestLink`). True when
  * the step ran (a cell whose row or column is gone takes none). */
 function putChip(state: MentionMenuState, chip: HTMLElement): boolean {
 	const { nav, el } = state.assist;
@@ -214,6 +216,7 @@ function putChip(state: MentionMenuState, chip: HTMLElement): boolean {
 		const sp = document.createTextNode(' '); // the space the caret stands after (offidia)
 		cut.insertNode(sp);
 		cut.insertNode(chip);
+		unnestLink(el, chip, sp); // a caret inside a link: the link splits around the chip
 	});
 	nav.focus(editKey(state.assist), state.start + label.length + 1);
 	return written;

@@ -20,6 +20,35 @@ export interface ExportLinks {
 	shows(src: string): boolean;
 	/** What a link to a picture without a name reads. */
 	picture: string;
+	/** The `id` each block of the page being written carries, by block id: only the blocks some link of the export
+	 * leads to (`linkedBlocks`), so the file stays clean. A table of contents leads to each heading at its `#<id>`.
+	 * Absent: no block carries one (the clipboard; Markdown, which has no anchors). */
+	anchors?: ReadonlyMap<string, string>;
+}
+
+/** The ids the blocks of `linked` carry, by page and then by block: `name(pageId, blockId)` for each. */
+export function anchorIds(
+	linked: ReadonlyMap<string, ReadonlySet<string>>,
+	name: (pageId: string, blockId: string) => string
+): Map<string, Map<string, string>> {
+	const out = new Map<string, Map<string, string>>();
+	for (const [pageId, blocks] of linked) {
+		out.set(pageId, new Map([...blocks].map((blockId) => [blockId, name(pageId, blockId)])));
+	}
+	return out;
+}
+
+/** `links` for page `pageId` written in a file of its own, whose blocks in `anchors` carry those ids: a link to one of
+ * them leads to `#<id>` in the same file; any other link, a block not in `anchors` among them, where `links` says. */
+export function anchoredLinks(links: ExportLinks, pageId: string, anchors: ReadonlyMap<string, string>): ExportLinks {
+	return {
+		...links,
+		page: (to, blockId) => {
+			const anchor = to === pageId && blockId !== undefined ? anchors.get(blockId) : undefined;
+			return anchor === undefined ? links.page(to, blockId) : '#' + encodeURIComponent(anchor);
+		},
+		anchors
+	};
 }
 
 /** The links of a file standing alone: a page at `<origin>/p/<id>`, a block at `<origin>/p/<id>#<block>` (the forms

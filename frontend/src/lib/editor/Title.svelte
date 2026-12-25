@@ -11,7 +11,7 @@
 	newline this keystroke stored as a space — the text is replaced and the caret put back after the same
 	character it was after; plain typing stores exactly what is shown, so it never touches the DOM. A
 	paste puts the clipboard's plain text in through `insertText` with every `\s*\n\s*` run collapsed to
-	one space — the title is one line.
+	one space — the title is one line; one past one edit's bytes is refused whole, as a block's paste is.
 
 	The title's keys are offidia's `titleKeydown` (`edit-keys.js:96-112`): Escape blurs; any Enter — with
 	Shift, Ctrl, Meta or bare — goes into the page, into the first block when it is an empty text one,
@@ -34,6 +34,7 @@
 	import { getEditorNav } from './nav';
 	import { caretInside, caretOffset, mapCaretOffset, setCaret } from './caret';
 	import { arrowVertical } from './arrows';
+	import { clipTooLarge, refusePaste } from './paste-blocks';
 	import { markText } from './text-marks';
 	import type { TitleDiff } from './model/diff';
 
@@ -134,8 +135,13 @@
 	 * `\s*\n\s*` run collapsed to one space — the title is one line. The browser's own plaintext paste
 	 * keeps the whitespace around the breaks, so the text is put in through `insertText` and the
 	 * default prevented; the insert reaches the model through the same `beforeinput`/`input` pair as
-	 * typing. A clipboard with no plain text is left alone. */
+	 * typing. A clipboard with no plain text is left alone; one whose plain text is past one edit's bytes is refused
+	 * whole, in the words the blocks' paste uses (`clipTooLarge`, `refusePaste`). */
 	function onPaste(event: ClipboardEvent): void {
+		if (clipTooLarge(event.clipboardData)) {
+			refusePaste(event);
+			return;
+		}
 		const text = event.clipboardData?.getData('text/plain') ?? '';
 		if (text === '') return;
 		event.preventDefault();

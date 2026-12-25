@@ -243,11 +243,12 @@ export function pageToMarkdown(
 const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 /** A title as a file name, safe on every system (D-037): a whitespace run becomes one space; each of
- * `\ / : * ? " < > |` and every other control character becomes `-` (offidia's `exportName` writes a space); 80
- * characters at most; spaces and dots trimmed at both ends, so `..` names nothing; a Windows device name gets `_` in
- * front. Nothing left: `untitled`, made safe the same way. The caller hangs the extension on it. */
+ * `\ / : * ? " < > |`, every other control character and a lone half of a surrogate pair (which no file name
+ * and no address can carry, so the link and the archive would name it apart) becomes `-` (offidia's `exportName`
+ * writes a space); 80 characters at most; spaces and dots trimmed at both ends, so `..` names nothing; a Windows
+ * device name gets `_` in front. Nothing left: `untitled`, made safe the same way. The caller hangs the extension on it. */
 export function exportName(title: string, untitled: string): string {
-	const safe = title.replace(/\s+/g, ' ').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '-');
+	const safe = title.replace(/\s+/g, ' ').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]|\p{Cs}/gu, '-');
 	// Cut between characters, never inside an emoji's two halves.
 	const cleaned = Array.from(safe)
 		.slice(0, 80)

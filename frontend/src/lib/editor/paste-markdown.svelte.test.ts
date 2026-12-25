@@ -177,6 +177,31 @@ describe('pasted Markdown as blocks', () => {
 		]);
 	});
 
+	it('makes no table of a separator whose cells differ in number from the header', () => {
+		// Catches: the count check dropped (the short and the long separator still make a table); `!==` turned `<`
+		// (only the short one refused).
+		expect(shape(markdownToBlocks('| a | b |\n| --- |\n| x | y |')).map((s) => s[0])).toEqual(['p', 'p', 'p']);
+		expect(shape(markdownToBlocks('| a | b |\n| --- | --- | --- |\n| x | y |')).map((s) => s[0])).toEqual(['p', 'p', 'p']);
+		expect(markdownToBlocks('| a | b |\n| --- | --- |\n| x | y |').map((b) => b.type)).toEqual(['table']);
+	});
+
+	it('splits a cell at `\\\\|` and keeps a `<br>` inside a code span as text', () => {
+		// Catches: every backslash before a pipe read as its escape (`\\|` kept in one cell); the even-run check on
+		// the trailing pipe dropped (an empty cell made of it); a `<br>` in a code span split as a line break.
+		const blocks = markdownToBlocks('| a | b | c | d |\n| --- | --- | --- | --- |\n| x \\\\| y | `p<br>q` | e \\| f |');
+		expect(blocks.map((b) => b.type)).toEqual(['table']);
+		expect(grid(blocks[0])).toEqual([
+			['a', 'b', 'c', 'd'],
+			['x \\', 'y', '<code>p&lt;br&gt;q</code>', 'e | f']
+		]);
+	});
+
+	it('reads the Markdown of one line followed by a line break, as a code editor copies a line', () => {
+		// Catches: a lone line with a break after it taken for plain text.
+		expect(shape(markdownToBlocks('# x\n'))).toEqual([['h1', 'x', 0]]);
+		expect(shape(markdownToBlocks('- y\r\n'))).toEqual([['bullet', 'y', 0]]);
+	});
+
 	it("reads back the Markdown the exporter writes: same types, same texts, same depths", () => {
 		// Catches: the importer not undoing `mdEsc` (an escaped `\*` pasted as text); the pad read as
 		// text; the fence, the divider, the todo box or the image line not matching what the exporter

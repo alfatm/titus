@@ -4,15 +4,17 @@
 // window it was made with, so nothing navigates between making the frame and printing it.
 
 import type { ExportLinks } from '#lib/editor/model/export-links';
-import { blocksToHtml, escHtml, EXPORT_STYLE } from '#lib/editor/model/html';
+import { anchorIds } from '#lib/editor/model/export-links';
+import { blocksToHtml, escHtml, EXPORT_STYLE, linkedBlocks } from '#lib/editor/model/html';
 import type { PageTitleOf } from '#lib/editor/model/markdown';
 import type { MentionPage } from '#lib/editor/page-ops';
 import type { ReadPage } from './read-page.svelte';
 
 /** The pages as one document to print (D-037): `<title>` the first page's, then each page an `<article id="x-<id>">`
  * holding its `<h1>` and its blocks, its breadcrumb at the path `pathOf` gives it, `EXPORT_STYLE`. A link to a page
- * of the set, or to a block of one, however it names it, leads to that page's `#x-<id>`; any other leads where
- * `links` says. */
+ * of the set leads to that page's `#x-<id>`; to a block of one, however it names it, to the block's
+ * `#x-<page>-<block>`, which only blocks some link leads to carry (`linkedBlocks`, a table of contents' headings among
+ * them), else to its page's; any other leads where `links` says. */
 export function printDocument(
 	pages: readonly ReadPage[],
 	untitled: string,
@@ -22,18 +24,25 @@ export function printDocument(
 	links: ExportLinks
 ): string {
 	const ids = new Set(pages.map((page) => page.id));
-	const inSet: ExportLinks = {
+	// The page's id in each: one document holds every page, and a block id is unique within its page only.
+	const anchors = anchorIds(linkedBlocks(pages, links), (pageId, blockId) => `x-${pageId}-${blockId}`);
+	const inSet = (page: ReadPage): ExportLinks => ({
 		origin: links.origin,
-		page: (pageId, blockId) => (ids.has(pageId) ? `#x-${pageId}` : links.page(pageId, blockId)),
+		page: (pageId, blockId) => {
+			if (!ids.has(pageId)) return links.page(pageId, blockId);
+			const anchor = blockId === undefined ? undefined : anchors.get(pageId)?.get(blockId);
+			return '#' + encodeURIComponent(anchor ?? `x-${pageId}`);
+		},
 		file: (src) => links.file(src),
 		shows: (src) => links.shows(src),
-		picture: links.picture
-	};
+		picture: links.picture,
+		anchors: anchors.get(page.id) ?? new Map()
+	});
 	const shown = (title: string): string => escHtml(title === '' ? untitled : title);
 	const articles = pages.map(
 		(page) =>
 			`<article id="x-${escHtml(page.id)}"><h1>${shown(page.title)}</h1>` +
-			`${blocksToHtml(page.blocks, untitled, titleOf, inSet, pathOf(page))}</article>`
+			`${blocksToHtml(page.blocks, untitled, titleOf, inSet(page), pathOf(page))}</article>`
 	);
 	return (
 		`<!doctype html><html lang="${escHtml(lang)}"><head><meta charset="utf-8">` +
@@ -42,7 +51,7 @@ export function printDocument(
 	);
 }
 
-/** Pictures of the workspace that did not load: the print stops, and names them. */
+/** Uploaded pictures that did not load: the print stops, and names them. */
 export class PrintFailed extends Error {
 	constructor(readonly addresses: readonly string[]) {
 		super(`export: ${addresses.length} picture(s) of the workspace did not load`);
@@ -51,7 +60,7 @@ export class PrintFailed extends Error {
 }
 
 export interface PrintOptions {
-	/** What the link standing for a picture of another site that did not load reads when the picture has no name. */
+	/** What stands for a picture that did not load, and is no upload, when the picture has no name. */
 	picture: string;
 	/** Aborted before the print dialog opens: nothing is printed and the frame goes. */
 	signal?: AbortSignal;
@@ -78,14 +87,16 @@ async function failedOf(images: readonly HTMLImageElement[], signal?: AbortSigna
 	}
 }
 
-/** Whether a picture's address is the workspace's own: an uploaded file, which a member's session reads. */
-function ours(image: HTMLImageElement): boolean {
-	return image.src.startsWith(location.origin + '/');
+/** Whether a picture is an uploaded file of the workspace, which a member's session reads and which stands as long as
+ * its block does: its address is `/v1/assets/<id>` on the app's own origin. Any other address of that origin was typed,
+ * and may be gone for good. */
+function uploaded(image: HTMLImageElement): boolean {
+	return image.src.startsWith(location.origin + '/v1/assets/');
 }
 
-/** Print `html` in a hidden frame (D-037). Every picture is loaded or failed first: one of the workspace that did not
- * load rejects with `PrintFailed`, naming each such address, and nothing is printed; one of another site that did not
- * load, which may be gone for good, is replaced by a link to it reading its name, or `picture`. The tab's title is
+/** Print `html` in a hidden frame (D-037). Every picture is loaded or failed first: an uploaded one that did not load
+ * rejects with `PrintFailed`, naming each such address, and nothing is printed; any other that did not load, which may
+ * be gone for good, is replaced by a link to it reading its name, or `picture`, and a `data:` one by that name alone. The tab's title is
  * `title` while the print dialog stands (the default name of *Save as PDF*). On the frame's `afterprint`, or before a
  * second print, the frame is removed and the title taken back, unless the tab has been given another since (a peer
  * renamed the open page): that newer one stands. `signal` aborted while the pictures load rejects with its reason,
@@ -120,13 +131,19 @@ export async function printHtml(html: string, title: string, opts: PrintOptions)
 	const stops: string[] = [];
 	for (const image of failed) {
 		const src = image.getAttribute('src') ?? '';
-		if (ours(image)) {
+		if (uploaded(image)) {
 			stops.push(src);
+			continue;
+		}
+		const name = image.alt === '' ? opts.picture : image.alt;
+		// A `data:` address carries the picture itself: a link to it would lead to the same broken bytes.
+		if (/^data:/i.test(src)) {
+			image.replaceWith(doc.createTextNode(name));
 			continue;
 		}
 		const link = doc.createElement('a');
 		link.href = src;
-		link.textContent = image.alt === '' ? opts.picture : image.alt;
+		link.textContent = name;
 		image.replaceWith(link);
 	}
 	if (stops.length > 0) {

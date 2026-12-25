@@ -441,6 +441,7 @@ block is copied; plain text (AFFiNE's): Notion and offidia format captions.
 |---|---|
 | A plain click on a link | the caret where it was put, and the card under the link: *Open*, *Edit*, *Remove* |
 | A Ctrl/⌘+click on a link | it opens at once |
+| A middle click or a Shift+click on a link | no card |
 | A page mention | it opens in this tab; any other link opens in a new tab |
 | A plain click on a page mention chip | it opens at once: no caret goes inside a chip |
 | A block mention chip | it opens the block in this tab, the page scrolled to it and the block flashed (D-034) |
@@ -448,6 +449,9 @@ block is copied; plain text (AFFiNE's): Notion and offidia format captions.
 | A Ctrl/⌘+K, or the bar's *Link* button | the address field |
 | An empty address | removes the link |
 | An address the sanitiser refuses | refused with a word |
+| A link over words partly in another link | the new link covers exactly those words; the old one keeps the rest |
+| A mention put in with the caret inside a link | the link splits around the chip |
+| An address shaped as a mention that names no page or no block | goes nowhere, with the missing chip's word |
 
 **Why:** a page is always open for editing (D-015), so a plain click must keep placing the caret; the card is the
 door a mouse finds.

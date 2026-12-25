@@ -476,3 +476,38 @@ describe('a paste ending with a table, and the 1 MiB bound', () => {
 		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'x'.repeat(PASTE_MAX_BYTES) }])).toBe(true);
 	});
 });
+
+describe('a paste into the title', () => {
+	it('takes the text as one line, the whitespace around each line break folded into one space', async () => {
+		// Mutation caught: only the line break replaced (`a  \n  b` landing as `a    b`); the paste left to the browser.
+		const ed = setup();
+		const user = userEvent.setup();
+		await tick();
+		const title = ed.title();
+		await user.click(title);
+		const event = fire(title, textDt('one \t\r\n  two\nthree'));
+		expect(event.defaultPrevented).toBe(true);
+		await tick();
+		expect(ed.model.title()).toBe('one two three');
+	});
+
+	it('refuses a text past one edit’s bytes whole, with the blocks’ paste message', async () => {
+		// Mutation caught: no size check in the title (the text going in, an update the provider refuses); another
+		// message than the blocks' paste uses; a text within the limit refused.
+		toastSpy.mockClear();
+		const ed = setup();
+		const user = userEvent.setup();
+		await tick();
+		const title = ed.title();
+		await user.click(title);
+		const big = fire(title, textDt('é'.repeat(PASTE_MAX_BYTES / 2 + 1)));
+		expect(big.defaultPrevented).toBe(true);
+		await tick();
+		expect(ed.model.title()).toBe('');
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()]]);
+		fire(title, textDt('fits'));
+		await tick();
+		expect(ed.model.title()).toBe('fits');
+		expect(toastSpy).toHaveBeenCalledTimes(1);
+	});
+});
