@@ -298,3 +298,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/backlinks.svelte.ts:32: offidia's per-page *Customize page* backlinks setting (folded / open / hidden) is not ported; Titus has no customize menu, and the fold state lives in this tab only.
 - frontend/src/lib/collab/backlinks.svelte.ts:27: every tree answer (a focus refetch, a rename anywhere) refetches the open page's backlinks; and a link typed elsewhere shows only once the index read it and some tree answer came after.
 - frontend/src/lib/collab/backlinks.browser.test.ts: `staleTime: 0` itself (asked again when a second view mounts the page) has no test of its own.
+- frontend/src/lib/collab/backlinks.svelte.ts:67: backlinks answer at most 500 entries, so on a page linked more than that a block's counter can read low; nothing tells the reader the count was cut.
+- frontend/src/lib/editor/BlockRefs.svelte:76: the list opens with `initialFocus="none"` to keep the caret, so the keyboard cannot reach its rows (the badge is `tabindex="-1"` too).
+- frontend/src/lib/editor/block-refs.browser.test.ts: the 760 px layout (badge closer in, number hidden) has no test.

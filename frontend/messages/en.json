@@ -244,6 +244,8 @@
 	"page_icon_change": "Change icon",
 	"backlinks_count": "Backlinks {count}",
 	"backlinks_title": "Pages that link to this page",
+	"block_refs_title": "Links to this block: {count}",
+	"block_refs_list": "Blocks that link here",
 	"emoji_remove": "Remove",
 
 	"emoji_search_placeholder": "Search (e.g. book, heart, rocket)",
