@@ -189,8 +189,13 @@ pub async fn run<J: Journal>(
         let update = doc::page_update(&title, icon, &blocks)?;
         let copy = title_copy(&title);
         let copy_of_icon = icon.and_then(icon_copy);
-        let meta =
-            EditMeta { title: Some(&copy), icon: Some(copy_of_icon.as_deref()), restored_from: None, forwards: &[] };
+        let meta = EditMeta {
+            title: Some(&copy),
+            icon: Some(copy_of_icon.as_deref()),
+            restored_from: None,
+            forwards: &[],
+            comment: None,
+        };
         journal.append(written.id, written.author, &update, meta).await?;
     }
     outcome.created = made.len();
@@ -225,6 +230,7 @@ pub async fn run<J: Journal>(
                 icon: Some(copy_of_icon.as_deref()),
                 restored_from: None,
                 forwards: &[],
+                comment: None,
             };
             journal.append(written.id, written.author, &update, meta).await?;
         }

@@ -43,7 +43,7 @@ type PageVersions {
 
 """One version: a run of consecutive edits of the page."""
 type PageVersion {
-    "The number of its last edit: what names it to `version/get`. The newest version grows while people edit, and its number with it, until it is named or a pause closes it."
+    "The number of its last edit: what names it to `version/get`. The newest version grows while people edit, until it is named or a pause closes it; a comment on selected text still moves its number after that, and every older number inside a version goes on naming it."
     seq: Int!
 
     "The number of its first edit."
@@ -52,10 +52,10 @@ type PageVersion {
     "When its first edit was stored, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`."
     startedAt: String!
 
-    "When its last edit was stored, in the same form."
+    "When its last edit that changed the page was stored, in the same form; a comment on selected text changes nothing."
     endedAt: String!
 
-    "Everyone who made an edit in it, in the order of their first edit in it."
+    "Everyone who changed the page in it, in the order of their first edit in it."
     authors: [PageAuthor!]!
 
     "The edit whose page this version restored, when it is a restore."

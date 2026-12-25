@@ -310,3 +310,7 @@ removed in the commit that fixes them.
 - backend/crates/model/src/comment.rs: a comment of zero-width characters alone is accepted and shows as empty.
 - backend/crates/svc/src/comments.rs: a write whose commit went through but whose answer fails to map (`to_wire`) has already told the room; the clients ask again and see the change, while the writer gets `internal_error`.
 - frontend/src/lib/collab/provider.ts: `onComments` has no caller yet (`LivePage` passes none); a frame between a `Synced` that stopped the provider (`refused` 1009) and its close still calls it.
+- backend/crates/journal/src/pg.rs: a sealed object does not say which of its edits were a comment's (D-035); a tool that rebuilds `versions` from the objects would have to read it from the payload.
+- backend/crates/journal/src/pg.rs (`append_in`): an `EditMeta` carrying both `comment` and `restored_from` is not refused: `JOIN_VERSION` drops the restore's marker. The room never sends both; nothing checks it.
+- backend/crates/journal/src/pg.rs (`append_in`): a comment's edit on a page with no version at all opens one listing the commenter, at the comment's time; only a page whose versions the maintainer's tool removed can meet it.
+- backend/crates/search/src/index.rs (`HEAD_OF`): `NOT comment` has no index; the lateral read walks `edits` backwards past every unsealed comment's edit at the head, bounded by the page's unsealed edits (a seal is due past 500).

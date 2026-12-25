@@ -362,15 +362,16 @@ the page alone, as offidia's code does (the copy's sub-page blocks would open th
 **Problem:** offidia shows under a page's title when it was last edited and by whom. Titus's tree tells when, as
 the search index last read the page's history (D-018); nothing tells who.
 
-**Decision:** The page names the author of the very edit whose time it tells: the edit the index last read, or its
-creator while the index has read none. A sealed run of edits keeps its last edit's author beside its time, so the
-edit is named whether it is sealed or not.
+**Decision:** The page names the author of the very edit whose time it tells: the last edit, a comment's apart,
+that the index read, or its creator while the index has read none. A sealed run of edits keeps the author and the
+time of its last edit that is no comment's, so the edit is named whether it is sealed or not.
 
 | What | Behaviour |
 |---|---|
-| Who | the author of the page's last edit as the index read it — a few seconds behind typing |
+| Who | the author of the page's last edit, a comment's apart, as the index read it — a few seconds behind typing |
 | No edit read yet | the page's creator |
 | An edit by the server (a restore, blocks moved in) | the member it was made for |
+| A comment on selected text (D-035) | not an edit of what the page says: who and when stay as they were |
 | After a rebuild of the index | every page named again from its history |
 
 **Why:** one reading gives the time and the person together, so the two can never disagree; the index already

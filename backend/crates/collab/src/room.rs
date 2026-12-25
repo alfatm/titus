@@ -832,6 +832,7 @@ impl<J: Journal> Room<J> {
             icon: icon.as_ref().map(|icon| icon.as_deref()),
             restored_from,
             forwards,
+            comment: None,
         };
         let appended = self.journal.append(self.page, user, &update, meta).await;
         let unknown = appended.err();

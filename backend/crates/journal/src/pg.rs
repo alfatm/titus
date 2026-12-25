@@ -86,9 +86,10 @@ pub struct Version {
     pub last_seq: i64,
     /// When its first edit was stored, in milliseconds since the Unix epoch.
     pub first_at_ms: i64,
-    /// When its last edit was stored, in milliseconds since the Unix epoch.
+    /// When its last edit that changed the page was stored, in milliseconds since the Unix epoch: a comment's edit
+    /// (D-035) moves `last_seq` alone.
     pub last_at_ms: i64,
-    /// Everyone who made an edit in it, in the order of their first edit in it.
+    /// Everyone who changed the page in it, in the order of their first edit in it.
     pub authors: Vec<VersionAuthor>,
     /// The edit whose page this version restored, when it is a restore (D-020).
     pub restored_from: Option<i64>,
@@ -246,6 +247,11 @@ impl<S: ObjectStore> PgJournal<S> {
     pub async fn versions(&self, page: PageId, before: Option<i64>, limit: i64) -> erris::Result<Vec<Version>> {
         let rows: Vec<VersionRow> =
             sqlx::query_as(VERSIONS_OF).bind(page.0).bind(before).bind(limit).fetch_all(&self.pool).await?;
+        self.listed(page, rows).await
+    }
+
+    /// The versions the `rows` of `page` hold, in their order, each member with the name they have today.
+    async fn listed(&self, page: PageId, rows: Vec<VersionRow>) -> erris::Result<Vec<Version>> {
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -310,27 +316,16 @@ impl<S: ObjectStore> PgJournal<S> {
         name: Option<&str>,
         by: UserId,
     ) -> erris::Result<Option<Version>> {
-        let last: Option<i64> = sqlx::query_scalar(NAME_VERSION)
+        let named: Option<VersionRow> = sqlx::query_as(NAME_VERSION)
             .bind(page.0)
             .bind(seq)
             .bind(name)
             .bind(by.0)
             .fetch_optional(&self.pool)
             .await?;
-        let Some(last) = last else {
-            return Ok(None);
-        };
-        // The version the update named ends at `last`; the list reads it as the newest version ending before
-        // `last + 1`, and the runs partition the history, so that newest one is the version just named.
-        let before = last.checked_add(1).ok_or_report(format_args!(
-            "page {page}: the version ending at edit {last} is at the last number bigint holds"
-        ))?;
-        let found = self.versions(page, Some(before), 1).await?;
-        let version = found
-            .into_iter()
-            .next()
-            .ok_or_report(format_args!("page {page}: the version ending at edit {last} the name just wrote is gone"))?;
-        Ok(Some(version))
+        let rows: Vec<VersionRow> = named.into_iter().collect();
+        let versions = self.listed(page, rows).await?;
+        Ok(versions.into_iter().next())
     }
 
     /// The page's segment index and unsealed rows as of one snapshot, and the history they describe: every
@@ -430,10 +425,10 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
     /// says it is stored (D-008). Everything the room knows about the edit rides in the very transaction
     /// that stores it: the version row the edit extends or opens (D-019), the title's copy for the tree
     /// when the edit changed the document's title (D-014), the icon's copy when it changed the icon
-    /// (D-021), the edit a restore restores (D-020), and the forwards of the blocks a move wrote (D-022). A
-    /// `restored_from` naming no earlier edit is refused by the table's check, and the whole edit rolls back with
-    /// the refusal. A page with no `pages` row is no error — the copies simply touch zero rows. The statements are
-    /// [`append_in`]'s.
+    /// (D-021), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022), and the
+    /// thread a comment on selected text opens with its first comment (D-035). A `restored_from` naming no earlier
+    /// edit is refused by the table's check, and the whole edit rolls back with the refusal. A page with no
+    /// `pages` row is no error — the copies simply touch zero rows. The statements are [`append_in`]'s.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         let mut tx = self.pool.begin().await?;
         append_in(&mut tx, page, author, update, meta).await?;
@@ -443,9 +438,12 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
 }
 
 /// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s
-/// statements: the next number, edit, version, the tree's title and icon copies, and the forwards of the blocks a
-/// move wrote. Nothing is stored until the caller commits; rollback burns no number and leaves no row.
-/// On any error the caller must roll back the transaction; a refusal does not necessarily abort it.
+/// statements: the next number, edit, version, the tree's title and icon copies, the forwards of the blocks a
+/// move wrote, and the thread a comment on selected text opens with its first comment (D-035). A comment's edit
+/// moves the newest version's end over itself and nothing else of it, while any other edit extends that version
+/// or opens one, and either finding no version to continue opens one (D-019). Nothing is stored until the caller
+/// commits; rollback burns no number and leaves no row. On any error the caller must roll back the transaction;
+/// a refusal does not necessarily abort it.
 ///
 /// Every edit of a page that exists goes through the page's room (D-008). This is for a page no room can
 /// hold: one whose `pages` row the same transaction inserts — a page's copy (D-030).
@@ -461,15 +459,29 @@ pub async fn append_in(
     // with it. The upsert's row lock orders simultaneous appends of one page — each waits for the
     // previous commit and takes the next number — while pages never touch one another's row.
     let seq: i64 = sqlx::query_scalar(NEXT_SEQ).bind(page.0).fetch_one(&mut *conn).await?;
-    sqlx::query(INSERT_EDIT).bind(page.0).bind(seq).bind(author.0).bind(update).execute(&mut *conn).await?;
-    let extended = sqlx::query(EXTEND_VERSION)
+    sqlx::query(INSERT_EDIT)
         .bind(page.0)
         .bind(seq)
         .bind(author.0)
-        .bind(meta.restored_from)
+        .bind(update)
+        .bind(meta.comment.is_some())
         .execute(&mut *conn)
         .await?;
-    let opens = extended.rows_affected() == 0;
+    // A comment's edit only moves the newest version's end over itself (D-035); any other edit extends it when it
+    // continues it. Either touching nothing opens a version: an edit is never refused for want of one.
+    let continued = match meta.comment {
+        Some(_) => sqlx::query(JOIN_VERSION).bind(page.0).bind(seq).execute(&mut *conn).await?,
+        None => {
+            sqlx::query(EXTEND_VERSION)
+                .bind(page.0)
+                .bind(seq)
+                .bind(author.0)
+                .bind(meta.restored_from)
+                .execute(&mut *conn)
+                .await?
+        }
+    };
+    let opens = continued.rows_affected() == 0;
     if opens {
         let opened = sqlx::query(OPEN_VERSION)
             .bind(page.0)
@@ -499,6 +511,22 @@ pub async fn append_in(
             .bind(from_pages)
             .bind(from_blocks)
             .bind(to_blocks)
+            .execute(&mut *conn)
+            .await?;
+    }
+    if let Some(thread) = meta.comment {
+        sqlx::query(INSERT_THREAD)
+            .bind(thread.id.0)
+            .bind(page.0)
+            .bind(&thread.block)
+            .bind(&thread.quote)
+            .execute(&mut *conn)
+            .await?;
+        sqlx::query(INSERT_COMMENT)
+            .bind(thread.comment.0)
+            .bind(thread.id.0)
+            .bind(author.0)
+            .bind(&thread.body)
             .execute(&mut *conn)
             .await?;
     }
@@ -558,10 +586,10 @@ const NEXT_SEQ: &str = "
 
 /// One edit as taken: `at` is the database's own instant, not a client's claim, read after the head row's
 /// lock was granted (`clock_timestamp()`, not the transaction's start), so a page's edit times follow its
-/// sequence numbers.
+/// sequence numbers. `comment` marks the edit of a comment on selected text (D-035).
 const INSERT_EDIT: &str = "
-    INSERT INTO edits (page_id, seq, author_id, at, payload)
-    VALUES ($1, $2, $3, clock_timestamp(), $4)
+    INSERT INTO edits (page_id, seq, author_id, at, payload, comment)
+    VALUES ($1, $2, $3, clock_timestamp(), $4, $5)
 ";
 
 /// The tree's copy of the page's title, written beside the edit that changed it (D-014). The page is the
@@ -587,7 +615,8 @@ const SET_FORWARDS: &str = "
 /// Extends the page's newest version with edit `$2` of member `$3` when the edit continues it (D-019): the
 /// newest version ends at the edit before, is not closed and is no restore; the edit is no restore either
 /// (`$4` NULL); and it comes less than 2 minutes after the version's last edit and less than 10 minutes after
-/// its first. The rule lives here because the edit's own `at` is the database's instant.
+/// its first. The rule lives here because the edit's own `at` is the database's instant. The edit is no
+/// comment's: those take `JOIN_VERSION`.
 const EXTEND_VERSION: &str = "
     UPDATE versions v
     SET last_seq = $2,
@@ -603,6 +632,25 @@ const EXTEND_VERSION: &str = "
       AND e.at - v.first_at < interval '10 minutes'
 ";
 
+/// Moves the end of the page's newest version over edit `$2`, a comment's (D-035), and nothing else of it: no author,
+/// no time. Whether that version is named, long paused or a restore does not matter — a comment is no change of the
+/// page, so it never opens an entry in the history (D-019). `last_at` standing still is what lets the next edit count
+/// its pause from the last one that changed the page.
+const JOIN_VERSION: &str = "
+    UPDATE versions SET last_seq = $2 WHERE page_id = $1 AND last_seq = $2 - 1
+";
+
+/// The thread a comment on selected text opens, in the transaction of the edit that marks the text (D-035).
+const INSERT_THREAD: &str = "
+    INSERT INTO comment_threads (id, page_id, block_id, quote, created_at)
+    VALUES ($1, $2, $3, $4, clock_timestamp())
+";
+
+/// Its first comment, by the edit's author.
+const INSERT_COMMENT: &str = "
+    INSERT INTO comments (id, thread_id, author, body, created_at) VALUES ($1, $2, $3, $4, clock_timestamp())
+";
+
 /// Opens a version holding edit `$2` alone, by `$3`, marked as the restore of `$4` when it is not NULL.
 const OPEN_VERSION: &str = "
     INSERT INTO versions (page_id, first_seq, last_seq, first_at, last_at, authors, restored_from)
@@ -612,7 +660,9 @@ const OPEN_VERSION: &str = "
 ";
 
 /// Gives the version holding edit `$2` the name `$3` by `$4`, or clears it when `$3` is NULL; a name closes the
-/// version, a clear leaves `closed` as it is. Answers the version's last edit, or no row.
+/// version, a clear leaves `closed` as it is. Answers the version's row as `VERSIONS_OF` reads one, or no row: read
+/// back by a second statement, the version could have moved its end over a comment's edit in between
+/// (`JOIN_VERSION`) and another one would answer.
 ///
 /// A name and an edit racing for the same row are serialised by the row lock: a name that commits first makes
 /// `EXTEND_VERSION` find the version closed (the edit opens a new one); an edit that commits first is inside
@@ -624,7 +674,11 @@ const NAME_VERSION: &str = "
         named_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END,
         closed   = closed OR $3::text IS NOT NULL
     WHERE page_id = $1 AND first_seq <= $2 AND last_seq >= $2
-    RETURNING last_seq
+    RETURNING first_seq, last_seq,
+              (floor(extract(epoch FROM first_at) * 1000))::bigint,
+              (floor(extract(epoch FROM last_at) * 1000))::bigint,
+              authors, restored_from, name, named_by,
+              (floor(extract(epoch FROM named_at) * 1000))::bigint
 ";
 
 /// The page's versions, newest first: the runs' bounds, their times in milliseconds since the epoch, the
@@ -685,17 +739,21 @@ const OLDEST_UNSEALED: &str = "
     ORDER BY seq
 ";
 
-/// Records the sealed run beside the delete of the very rows it moved: the times and the last edit's author are
-/// read from the rows themselves, in the same transaction, so the index describes exactly what the object holds.
+/// Records the sealed run beside the delete of the very rows it moved: the run's first time, and the time and the
+/// author of the run's last edit that is not a comment's (D-035), both NULL when it holds none, are read from the
+/// rows themselves, in the same transaction, so the index describes exactly what the object holds.
 const SEAL_INSERT_SEGMENT: &str = "
     INSERT INTO segments (page_id, first_seq, last_seq, first_at, last_at, object_key, bytes, checksum, last_by)
-    VALUES (
-        $1, $2, $3,
-        (SELECT at FROM edits WHERE page_id = $1 AND seq = $2),
-        (SELECT at FROM edits WHERE page_id = $1 AND seq = $3),
-        $4, $5, $6,
-        (SELECT author_id FROM edits WHERE page_id = $1 AND seq = $3)
-    )
+    SELECT $1, $2, $3,
+           (SELECT at FROM edits WHERE page_id = $1 AND seq = $2),
+           last.at, $4, $5, $6, last.author_id
+    FROM (VALUES (1)) AS run(one)
+    LEFT JOIN LATERAL (
+        SELECT at, author_id FROM edits
+        WHERE page_id = $1 AND seq >= $2 AND seq <= $3 AND NOT comment
+        ORDER BY seq DESC
+        LIMIT 1
+    ) last ON true
 ";
 
 /// The only delete this crate makes: the sealed rows, and exactly them — the caller compares the count

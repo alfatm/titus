@@ -240,20 +240,22 @@ right after it. A member can give a version a name; naming the newest version cl
 | A restore | a version of its own, saying which version it restored; the next edit opens a new one |
 | Someone names the newest version | it keeps the name; the next edit opens a new version |
 | Someone clears a name | the name goes; the version stays closed |
+| Someone comments on selected text (D-035) | nothing new: the mark's edit joins the newest version, whatever that version is, adding neither its author nor its time; the pause is counted from the last edit that changed the page |
 | Two members name the same version one after the other | the later name stands; nothing checks what the list showed — Google Docs and Notion do the same, and a precondition would refuse a rename for a name nobody meant to guard |
 
 **Why:** the list reads one small table whatever the size of the history and wherever its edits are kept. The
 rhythm is Notion's, about six versions an hour of editing, so "what did it say twenty minutes ago" has an entry.
 Names follow Google Docs' "Name current version": a person marks the page as it stands, and what comes after is a
 new version. The cost: the rule is fixed as each edit is stored, so a new rule regroups only later edits unless the
-maintainer's tool rebuilds the index; one row per version, shortened only with the history.
+maintainer's tool rebuilds the index; one row per version, shortened only with the history; the newest version's
+number still moves when somebody comments, even under a name; every older number inside it goes on naming it.
 
 **Rejected:** a 10-minute pause with an hour's cap (an hour of typing would be one entry); grouping on read from the
 edits and the sealed segments (every list would read the whole history out of S3); a row of author and time per
 edit in PostgreSQL (the database would grow with every keystroke, which D-008 moves to S3); grouping in the
 browser (the same transfer, in every browser); a version id of its own (a second key, and no way to name a moment
 inside a version); clearing a name reopening the version (later typing would join a version someone chose to
-mark).
+mark); a version for each comment on selected text (entries that show no change).
 
 ## D-020. A restore is the server's own edit in the page's room (2026-12-18)
 
