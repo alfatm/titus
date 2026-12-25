@@ -1,11 +1,12 @@
 // Commented words on the clipboard (D-035). The browser's own copy leaves a comment's mark out when the selection
 // stands inside the marked words, and writes their computed styles (the yellow, `white-space`) into what it keeps; its
-// own paste would put a copied mark back into a page unasked. So a copy of commented words is written here, and a
-// paste whose HTML holds a mark is inserted here, its marks through the page's filter.
+// own paste would put a copied mark back into a page unasked. So a copy of commented words is written here, inside one
+// editable or across several, and a paste or a dropped copy whose HTML holds a mark is inserted here, its marks
+// through the page's filter.
 
 import { filterMarks } from './model/comment-marks';
 import type { MarkFilter } from './model/comment-marks';
-import { sanitizeInline } from './model/sanitize';
+import { htmlToText, sanitizeInline } from './model/sanitize';
 
 /** The text editable around `node`: a block's text or a table cell; null outside one. */
 function editableOf(node: Node): HTMLElement | null {
@@ -40,6 +41,51 @@ export function rangeHtml(el: HTMLElement, range: Range): string {
 		at = at.parentNode;
 	}
 	return sanitizeInline(box.innerHTML);
+}
+
+/** `range` cut down to the part of it inside the editable `el`, which it crosses. */
+function partIn(el: HTMLElement, range: Range): Range {
+	const part = range.cloneRange();
+	if (!el.contains(range.startContainer)) part.setStart(el, 0);
+	if (!el.contains(range.endContainer)) part.setEnd(el, el.childNodes.length);
+	return part;
+}
+
+/** The editables of `root` (blocks' texts, table cells) holding a part of `range`, in page order, when there are
+ * several and one of those parts touches a comment's mark. Null otherwise: the copy is `markedEditable`'s, or the
+ * browser's. */
+export function markedAcross(root: HTMLElement, range: Range): HTMLElement[] | null {
+	if (range.collapsed) return null;
+	const els = [...root.querySelectorAll<HTMLElement>('.txt[data-edit]')].filter(
+		(el) => el.isContentEditable && range.intersectsNode(el) && !partIn(el, range).collapsed
+	);
+	if (els.length < 2) return null;
+	const touches = (el: HTMLElement): boolean =>
+		[...el.querySelectorAll('span[data-comment]')].some((span) => range.intersectsNode(span));
+	return els.some(touches) ? els : null;
+}
+
+/** What a copy of `range` across the editables `els` writes, as the browser's own copy holds it (each editable's text
+ * and formatting, a line each) with the marks kept: each part as `rangeHtml` writes it, a paragraph each. */
+export function acrossClip(els: readonly HTMLElement[], range: Range): { html: string; text: string } {
+	const parts = els.map((el) => rangeHtml(el, partIn(el, range)));
+	return { html: parts.map((part) => `<p>${part}</p>`).join(''), text: parts.map(htmlToText).join('\n') };
+}
+
+/** Where a drop at the viewport's (`x`, `y`) puts the caret, when that is inside the editable `el`; null otherwise. */
+export function dropCaret(el: HTMLElement, x: number, y: number): Range | null {
+	const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => CaretPosition | null };
+	const pos = doc.caretPositionFromPoint?.(x, y) ?? null;
+	let range: Range | null;
+	if (pos !== null) {
+		range = document.createRange();
+		range.setStart(pos.offsetNode, pos.offset);
+	} else {
+		range = document.caretRangeFromPoint(x, y);
+	}
+	if (range === null || !el.contains(range.startContainer)) return null;
+	range.collapse(true);
+	return range;
 }
 
 /** What a paste of the clipboard's `html` types at the caret, its marks through `keep` (none kept without it). */

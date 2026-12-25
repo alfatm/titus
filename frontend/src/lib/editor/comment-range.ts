@@ -185,13 +185,19 @@ export function domRange(el: HTMLElement, html: string, at: StoredRange): Range 
 	return range;
 }
 
-/** Where `at` stands once the text went from `before` to `after`: the same words where they were, else where the change
- * moved them (`mapCaretOffset`), else at their only occurrence; null when they no longer read so. */
+/** Where `at` stands once the text went from `before` to `after`: on the characters it stood on, as the change between
+ * the two texts moves them, else the same words where they were, else at their only occurrence; null when they no
+ * longer read so. The change is read as a string diff (`mapCaretOffset`), which tells two equal copies apart by
+ * putting an insertion at the earliest place it can stand: words inserted at the range's start move it, so a peer who
+ * types the same words in front of the commented ones does not take the comment. The same words typed right after the
+ * commented ones make the same two texts, and are read the same way: nothing in the texts tells the two apart. */
 export function followRange(before: string, after: string, at: StoredRange): StoredRange | null {
 	const { text } = at;
+	// where the first character stands after the change: the caret right after it, mapped, less one; a caret right
+	// before it would stay put for an insertion at that very place, while the character itself moves past it
+	const moved = mapCaretOffset(before, after, at.start + 1) - 1;
+	if (moved >= 0 && after.slice(moved, moved + text.length) === text) return { start: moved, end: moved + text.length, text };
 	if (after.slice(at.start, at.end) === text) return at;
-	const moved = mapCaretOffset(before, after, at.start);
-	if (after.slice(moved, moved + text.length) === text) return { start: moved, end: moved + text.length, text };
 	const first = after.indexOf(text);
 	if (first < 0 || after.indexOf(text, first + 1) >= 0) return null;
 	return { start: first, end: first + text.length, text };

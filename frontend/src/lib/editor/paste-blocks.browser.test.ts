@@ -463,6 +463,44 @@ describe('a paste ending with a table, and the 1 MiB bound', () => {
 		expect(toastSpy).toHaveBeenCalledTimes(2);
 	});
 
+	it('a one-line paste the browser types is measured as stored: formatting and addresses count, a page’s styles do not', async () => {
+		// Mutations caught: the browser's own paste measured by its plain text (a few letters with a long address going
+		// through, an edit the provider refuses); a caption's paste not measured; the HTML measured before the
+		// sanitiser (the styles a page's copy carries counted, a paste that fits refused).
+		toastSpy.mockClear();
+		const PNG =
+			'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		let a = '';
+		let img = '';
+		const ed = setup((model) => {
+			[a, img] = model.insert({}, [
+				{ type: 'p', html: 'abcd', indent: 0 },
+				{ type: 'image', html: 'cap', src: PNG, indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		/** A clipboard as a page writes it: its HTML read as plain text (`white-space: pre-wrap`), so one line is the
+		 * browser's to type. */
+		const asPage = (html: string, text: string): DataTransfer => {
+			const dt = textDt(text);
+			dt.setData('text/html', `<span style="white-space: pre-wrap;">${html}</span>`);
+			return dt;
+		};
+		const long = `<a href="https://x.y/${'a'.repeat(PASTE_MAX_BYTES)}">link</a>`;
+		const styled = `<span style="color: red; font-family: ${'x'.repeat(PASTE_MAX_BYTES)}">link</span>`;
+		await focusAt(user, ed.txt(a), 2);
+		expect(fire(ed.txt(a), asPage(long, 'link')).defaultPrevented).toBe(true);
+		expect(fire(ed.txt(a), asPage(styled, 'link')).defaultPrevented).toBe(false);
+		await focusAt(user, ed.txt(img), 1);
+		expect(fire(ed.txt(img), asPage(long, 'link')).defaultPrevented).toBe(true);
+		expect(fire(ed.txt(img), asPage(styled, 'link')).defaultPrevented).toBe(false);
+		await tick();
+		expect(ed.model.block(a)?.html).toBe('abcd');
+		expect(ed.model.block(img)?.html).toBe('cap');
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()], [m.toast_paste_too_large()]]);
+	});
+
 	it('an HTML table of 1000 × 60 cells refused whole, one of 10 × 3 pasted', { timeout: 60_000 }, async () => {
 		// Mutation caught: the trial skipped for foreign blocks (the huge table placed, no toast); the
 		// check run after the step (the page changed, a step on the undo stack).
