@@ -31,13 +31,25 @@ export const BlockStateSchema = z.enum(['live', 'moved', 'gone', 'trashed', 'pen
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_exists', 'page_locked', 'page_not_empty', 'version_name_too_long', 'query_too_long', 'too_many_tags', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
+export const ErrorCodeSchema = z.enum(['invalid_body', 'internal_error', 'unauthorized', 'not_found', 'page_cycle', 'page_trashed', 'page_exists', 'page_locked', 'page_not_empty', 'page_is_database', 'database_invalid', 'database_full', 'value_invalid', 'version_name_too_long', 'query_too_long', 'too_many_tags', 'limit_out_of_range', 'blocks_too_large', 'block_invalid', 'invalid_date', 'asset_too_large', 'copy_too_large', 'title_too_long', 'icon_invalid', 'comment_invalid', 'comment_not_yours', 'comment_text_changed', 'link_refused', 'link_unreadable'])
+
+/** How a number is shown. */
+export const NumberFormatSchema = z.enum(['comma', 'percent'])
 
 /** A moment of a page that a search can read. */
 export const PageDateFieldSchema = z.enum(['edited', 'created'])
 
 /** How a search orders the pages it found. */
 export const PageSearchSortSchema = z.enum(['relevance', 'edited', 'created', 'title'])
+
+/** The type of a property. */
+export const PropertyTypeSchema = z.enum(['text', 'number', 'checkbox', 'select', 'multi_select', 'status', 'date', 'person', 'url', 'email', 'phone', 'created_at', 'created_by', 'edited_at', 'edited_by'])
+
+/** The group of a status's option. */
+export const StatusGroupSchema = z.enum(['todo', 'doing', 'done'])
+
+/** How a view shows the rows. */
+export const ViewKindSchema = z.enum(['table', 'board', 'list'])
 
 /** An upload. */
 export const AssetCreateInputSchema = z.object({
@@ -121,6 +133,80 @@ export const CommentResolvedSetInputSchema = z.object({
   thread_id: UUIDSchema,
   /** True resolves it, false reopens it. */
   resolved: z.boolean(),
+})
+
+/** How to make a database. */
+export const DatabaseCreateInputSchema = z.object({
+  /** The new database's id, drawn by the caller. */
+  id: UUIDSchema,
+  /** The parent to hang it under; absent means the top level. */
+  parent_id: UUIDSchema.nullish(),
+  /** The sibling to stand behind, a child of `parentId`; absent means first among the siblings. */
+  after_id: UUIDSchema.nullish(),
+  /** The title, at most 500 characters; each run of control characters becomes one space. Empty leaves it untitled. */
+  title: z.string(),
+  /** The icon, as the editor stores one; absent or empty, none. */
+  icon: z.string().nullish(),
+  /** The properties, in order. */
+  properties: z.array(z.lazy(() => DatabasePropertyInputSchema)),
+  /** The views, in order; none shows a table over every property. */
+  views: z.array(z.lazy(() => DatabaseViewInputSchema)),
+})
+
+/** A property of a new database. */
+export const DatabasePropertyInputSchema = z.object({
+  /** Its id, drawn by the caller. */
+  id: z.string(),
+  /** Its name; empty shows the type's. */
+  name: z.string(),
+  /** Its type. */
+  type: PropertyTypeSchema,
+  /** A number's format; absent: plain. */
+  format: NumberFormatSchema.nullish(),
+  /** Its options, in order: a select's, a multi-select's or a status's. */
+  options: z.array(z.lazy(() => PropertyOptionInputSchema)).nullish(),
+})
+
+/** A row to make. */
+export const DatabaseRowInputSchema = z.object({
+  /** The row's id, drawn by the caller. */
+  id: UUIDSchema,
+  /** The title, at most 500 characters; each run of control characters becomes one space. Absent or empty leaves it untitled. */
+  title: z.string().nullish(),
+  /** The icon, as the editor stores one; absent or empty, none. */
+  icon: z.string().nullish(),
+  /** Its values; absent: none. A value that clears is no value. */
+  values: z.array(z.lazy(() => RowValueInputSchema)).nullish(),
+})
+
+/** Rows to make. */
+export const DatabaseRowsCreateInputSchema = z.object({
+  /** The database. */
+  database_id: UUIDSchema,
+  /** The row to stand behind; absent means first. */
+  after_id: UUIDSchema.nullish(),
+  /** The rows, 1 to 200, in order. */
+  rows: z.array(z.lazy(() => DatabaseRowInputSchema)),
+})
+
+/** Which rows to read. */
+export const DatabaseRowsInputSchema = z.object({
+  /** The database. */
+  database_id: UUIDSchema,
+  /** Only these rows, at most 500; absent: every row. */
+  ids: z.array(UUIDSchema).nullish(),
+})
+
+/** A view of a new database. */
+export const DatabaseViewInputSchema = z.object({
+  /** Its id, drawn by the caller. */
+  id: z.string(),
+  /** Its name; empty shows the kind's. */
+  name: z.string(),
+  /** How it shows the rows. */
+  kind: ViewKindSchema,
+  /** The id of the property its rows are grouped by; absent: none, and a board groups by the first status, then select. */
+  group: z.string().nullish(),
 })
 
 /** How to mark or unmark a favourite. */
@@ -433,10 +519,50 @@ export const PageVersionSetNameInputSchema = z.object({
   name: z.string().nullish(),
 })
 
+/** An option of a new property. */
+export const PropertyOptionInputSchema = z.object({
+  /** Its id, drawn by the caller. */
+  id: z.string(),
+  /** Its name. */
+  name: z.string(),
+  /** A name of the editor's colours, without `_bg`; absent: the default. */
+  color: z.string().nullish(),
+  /** A status's group; absent: `todo`. */
+  group: StatusGroupSchema.nullish(),
+})
+
 /** How many Recent pages to read. */
 export const RecentListInputSchema = z.object({
   /** How many pages to answer, one to fifty; absent means thirty. */
   limit: z.number().int().nullish(),
+})
+
+/** One value to set: the fields of one kind; none set clears it. */
+export const RowValueInputSchema = z.object({
+  /** The property, by id. */
+  property_id: z.string(),
+  /** A text, at most 20 000 characters; empty clears. */
+  text: z.string().nullish(),
+  /** A finite number. */
+  number: z.number().nullish(),
+  /** True ticks the checkbox; false clears it. */
+  checked: z.boolean().nullish(),
+  /** The ids of the options chosen, at most 100, each once; none clears. */
+  options: z.array(z.string()).nullish(),
+  /** A date, `2026-12-25` or `2026-12-25T09:30`. */
+  date: z.string().nullish(),
+  /** Where the range ends, in the same form; only with `date`. */
+  date_end: z.string().nullish(),
+  /** The members named, at most 100, each once; none clears. */
+  people: z.array(UUIDSchema).nullish(),
+})
+
+/** What to set of a row's values. */
+export const RowValuesSetInputSchema = z.object({
+  /** The row. */
+  id: UUIDSchema,
+  /** The values to set or clear, at most 200; a property not named stays as it is. */
+  values: z.array(z.lazy(() => RowValueInputSchema)),
 })
 
 /** Which to-do to tick. */
@@ -470,6 +596,10 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/thread/comment/create': CommentReplyInputSchema,
   '/v1/api/pages/comment/body/set': CommentBodySetInputSchema,
   '/v1/api/pages/thread/resolved/set': CommentResolvedSetInputSchema,
+  '/v1/api/databases/database/create': DatabaseCreateInputSchema,
+  '/v1/api/databases/rows/create': DatabaseRowsCreateInputSchema,
+  '/v1/api/databases/rows': DatabaseRowsInputSchema,
+  '/v1/api/databases/row/values/set': RowValuesSetInputSchema,
   '/v1/api/pages/page/favorite/set': FavoriteSetInputSchema,
   '/v1/api/pages/favorite/place/set': FavoriteSetPlaceInputSchema,
   '/v1/api/pages/page/version/get': PageVersionGetInputSchema,

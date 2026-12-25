@@ -100,6 +100,11 @@ impl Pages {
         Self { pool, rooms }
     }
 
+    /// Tells those who have a database open that rows of it came, went or moved (D-052): see [`tell_rows`].
+    async fn tell_rows(&self, moved: &[(Option<PageId>, PageId)]) {
+        tell_rows(&self.pool, &self.rooms, moved).await;
+    }
+
     /// Page `id` went to the trash or came back: everyone with an entry on it or under it hears that their Inbox
     /// changed, for its entries hide or show with it.
     async fn inbox_moved(&self, id: PageId) {
@@ -135,6 +140,7 @@ impl PagesServiceService for Pages {
         let created = answered(
             pages::create(&self.pool, ctx.member.id, input.parent_id.map(PageId), input.after_id.map(PageId)).await,
         )?;
+        self.tell_rows(&[(created.parent_id, created.id)]).await;
         Ok(success(answered(to_wire(created))?))
     }
 
@@ -144,7 +150,11 @@ impl PagesServiceService for Pages {
         input: PageSetPlaceInput,
     ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceSetPlaceCodes>> {
         let id = PageId(input.id);
-        answered(pages::move_to(&self.pool, id, input.parent_id.map(PageId), input.after_id.map(PageId)).await)?;
+        let parent = input.parent_id.map(PageId);
+        let moved = pages::move_within(&self.pool, id, parent, input.after_id.map(PageId), pages::databases::ROWS_MAX);
+        let left = answered(moved.await)?;
+        // The database it left and the one it entered, or the one it moved in.
+        self.tell_rows(&[(left, id), (parent, id)]).await;
         let page = answered(pages::get(&self.pool, id).await)?;
         Ok(success(answered(to_wire(page))?))
     }
@@ -158,6 +168,8 @@ impl PagesServiceService for Pages {
         answered(pages::trash(&self.pool, id, ctx.member.id).await)?;
         self.inbox_moved(id).await;
         let page = answered(pages::get(&self.pool, id).await)?;
+        // A row trashed is told by its id: the database's reader asks for it and finds it gone.
+        self.tell_rows(&[(page.parent_id, id)]).await;
         Ok(success(answered(to_wire(page))?))
     }
 
@@ -167,9 +179,12 @@ impl PagesServiceService for Pages {
         input: PageRestoreInput,
     ) -> Result<ApiResponse<WirePage>, ApiError<PagesServiceRestoreCodes>> {
         let id = PageId(input.id);
+        // Where it stood: a row whose database is hidden comes back at the top level instead.
+        let before = answered(pages::get(&self.pool, id).await)?;
         answered(pages::restore(&self.pool, id).await)?;
         self.inbox_moved(id).await;
         let page = answered(pages::get(&self.pool, id).await)?;
+        self.tell_rows(&[(before.parent_id, id), (page.parent_id, id)]).await;
         Ok(success(answered(to_wire(page))?))
     }
 
@@ -191,6 +206,13 @@ impl PagesServiceService for Pages {
                 return Err(error_and_message(ErrorCode::page_trashed, message)).narrow();
             }
             Standing::Open => {}
+        }
+        // A database's page shows no blocks (D-052): what were written there would vanish. The mark never changes, so
+        // reading it here holds.
+        let databases = answered(pages::databases::databases_among(&self.pool, &[id]).await)?;
+        if databases.contains(&id) {
+            let message = format!("page {id} is a database: it shows no blocks");
+            return Err(error_and_message(ErrorCode::page_is_database, message)).narrow();
         }
         // The blocks as the editor stores them, each checked against what the editor knows; a block it could
         // not show refuses the whole write, `block_invalid`, nothing written.
@@ -297,6 +319,7 @@ impl PagesServiceService for Pages {
         .await;
         let copy = answered(copied)?;
         let page = answered(pages::get(&self.pool, copy).await)?;
+        self.tell_rows(&[(page.parent_id, copy)]).await;
         Ok(success(answered(to_wire(page))?))
     }
 
@@ -318,6 +341,7 @@ impl PagesServiceService for Pages {
         let max_edit = self.rooms.limits().max_update_bytes;
         let made = answered(crate::page_fill::fill_page(&self.pool, ctx.member.id, &fill, max_edit).await)?;
         let page = answered(pages::get(&self.pool, made).await)?;
+        self.tell_rows(&[(page.parent_id, made)]).await;
         Ok(success(answered(to_wire(page))?))
     }
 
@@ -367,6 +391,7 @@ impl PagesServiceService for Pages {
         .await;
         let made = answered(made)?;
         let page = answered(pages::get(&self.pool, made).await)?;
+        self.tell_rows(&[(page.parent_id, made)]).await;
         Ok(success(answered(to_wire(page))?))
     }
 
@@ -491,6 +516,47 @@ impl PagesServiceService for Pages {
             })
             .collect::<erris::Result<Vec<PagePlace>>>();
         Ok(success(answered(wire)?))
+    }
+}
+
+/// Tells those who have a database open that rows of it came, went or moved (D-052): each `(parent, page)` names a page
+/// and a parent it stands or stood under, and a parent that is a database hears of the page, once. A failure to read
+/// which parents are databases is logged and tells nobody: the operation it follows has already happened, and its
+/// answer never waits on it.
+pub(crate) async fn tell_rows(
+    pool: &PgPool,
+    rooms: &collab::Rooms<journal::PgJournal<s3store::S3Store>>,
+    moved: &[(Option<PageId>, PageId)],
+) {
+    let parents: Vec<PageId> = moved.iter().filter_map(|(parent, _)| *parent).collect();
+    if parents.is_empty() {
+        return;
+    }
+    let found = pages::databases::databases_among(pool, &parents).await;
+    let databases = match found.into_std() {
+        Ok(databases) => databases,
+        Err(report) => {
+            tracing::warn!(error = %report, "which pages are databases could not be read; nobody was told of rows");
+            return;
+        }
+    };
+    let mut told: Vec<(PageId, Vec<PageId>)> = Vec::new();
+    for (parent, page) in moved {
+        let Some(parent) = parent.filter(|parent| databases.contains(parent)) else {
+            continue;
+        };
+        let at = told.iter().position(|(database, _)| *database == parent);
+        match at.and_then(|at| told.get_mut(at)) {
+            Some((_, rows)) => {
+                if !rows.contains(page) {
+                    rows.push(*page);
+                }
+            }
+            None => told.push((parent, vec![*page])),
+        }
+    }
+    for (database, rows) in told {
+        rooms.rows_changed(database, &rows);
     }
 }
 
@@ -904,6 +970,20 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         }
         None => {}
     }
+    // A database or its rows refused before anything was written answer the code of what was wrong.
+    let refused = report.unwrap_ref::<crate::databases::DatabaseRefused>();
+    match refused {
+        Some(crate::databases::DatabaseRefused::Invalid(message)) => {
+            return error_and_message(ErrorCode::database_invalid, message.clone());
+        }
+        Some(crate::databases::DatabaseRefused::ValueInvalid(message)) => {
+            return error_and_message(ErrorCode::value_invalid, message.clone());
+        }
+        Some(refused @ crate::databases::DatabaseRefused::RowTwice(_)) => {
+            return error_and_message(ErrorCode::page_exists, refused.to_string());
+        }
+        None => {}
+    }
     // A template the page would not take answers the code of why.
     let declined = report.unwrap_ref::<crate::page_template::TemplateRefused>();
     match declined {
@@ -950,6 +1030,20 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
                 ErrorCode::limit_out_of_range,
                 format!("a read names at most {} pages, not {count}", pages::PLACES_MAX),
             )
+        }
+        Some(refused @ pages::Error::TooManyRows(_)) => {
+            error_and_message(ErrorCode::limit_out_of_range, refused.to_string())
+        }
+        Some(refused @ pages::Error::Elsewhere(_)) => error_and_message(ErrorCode::page_exists, refused.to_string()),
+        Some(pages::Error::Full(id)) => {
+            error_and_message(
+                ErrorCode::database_full,
+                format!("database {id} holds {} rows, as many as a database may", pages::databases::ROWS_MAX),
+            )
+        }
+        Some(refused @ pages::Error::NotADatabase(_)) => error_and_message(ErrorCode::not_found, refused.to_string()),
+        Some(refused @ pages::Error::IsDatabase(_)) => {
+            error_and_message(ErrorCode::page_is_database, refused.to_string())
         }
         None => {
             tracing::warn!(error = %report, "pages: a failure no operation's code explains");

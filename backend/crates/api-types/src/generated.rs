@@ -232,6 +232,127 @@ pub struct CommentThread {
     pub comments: Vec<Comment>,
 }
 
+/// How to make a database.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct DatabaseCreateInput {
+    /// The new database's id, drawn by the caller.
+    pub id: uuid::Uuid,
+    /// The parent to hang it under; absent means the top level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<uuid::Uuid>,
+    /// The sibling to stand behind, a child of `parentId`; absent means first among the siblings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+    /// The title, at most 500 characters; each run of control characters becomes one space. Empty leaves it untitled.
+    pub title: String,
+    /// The icon, as the editor stores one; absent or empty, none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The properties, in order.
+    #[validate(nested)]
+    pub properties: Vec<DatabasePropertyInput>,
+    /// The views, in order; none shows a table over every property.
+    #[validate(nested)]
+    pub views: Vec<DatabaseViewInput>,
+}
+
+/// A property of a new database.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct DatabasePropertyInput {
+    /// Its id, drawn by the caller.
+    pub id: String,
+    /// Its name; empty shows the type's.
+    pub name: String,
+    /// Its type.
+    #[serde(rename = "type")]
+    pub r#type: PropertyType,
+    /// A number's format; absent: plain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<NumberFormat>,
+    /// Its options, in order: a select's, a multi-select's or a status's.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<PropertyOptionInput>>,
+}
+
+/// A row of a database, with the copies of what its document holds.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct DatabaseRow {
+    /// The row's page id.
+    pub id: uuid::Uuid,
+    /// The tree's copy of its title; empty: untitled.
+    pub title: String,
+    /// The tree's copy of its icon; absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Its key among the database's rows: the rows' own order, as `Page.position`.
+    pub position: String,
+    /// The member who made it, by id.
+    pub created_by: uuid::Uuid,
+    /// When it was made, `2026-12-17T08:00:00.123Z`.
+    pub created_at: String,
+    /// The member whose edit of it the search index last read, by id; its maker when none was.
+    pub edited_by: uuid::Uuid,
+    /// When that edit was made; when it was made, when none was.
+    pub edited_at: String,
+    /// Its values by property, in the order of their ids.
+    pub values: Vec<RowValue>,
+}
+
+/// A row to make.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct DatabaseRowInput {
+    /// The row's id, drawn by the caller.
+    pub id: uuid::Uuid,
+    /// The title, at most 500 characters; each run of control characters becomes one space. Absent or empty leaves it untitled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The icon, as the editor stores one; absent or empty, none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Its values; absent: none. A value that clears is no value.
+    #[validate(nested)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<RowValueInput>>,
+}
+
+/// Rows to make.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct DatabaseRowsCreateInput {
+    /// The database.
+    pub database_id: uuid::Uuid,
+    /// The row to stand behind; absent means first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<uuid::Uuid>,
+    /// The rows, 1 to 200, in order.
+    #[validate(nested)]
+    pub rows: Vec<DatabaseRowInput>,
+}
+
+/// Which rows to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct DatabaseRowsInput {
+    /// The database.
+    pub database_id: uuid::Uuid,
+    /// Only these rows, at most 500; absent: every row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<uuid::Uuid>>,
+}
+
+/// A view of a new database.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct DatabaseViewInput {
+    /// Its id, drawn by the caller.
+    pub id: String,
+    /// Its name; empty shows the kind's.
+    pub name: String,
+    /// How it shows the rows.
+    pub kind: ViewKind,
+    /// The id of the property its rows are grouped by; absent: none, and a board groups by the first status, then select.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
 /// The registry of every error code the Titus API can return.
 /// 
 /// `@throws(codes: ...)` may only name a value listed here, so codes cannot be invented per operation. Values go on the
@@ -278,6 +399,18 @@ pub enum ErrorCode {
     /// Refused because the page holds content: a template is written only into a page that holds nothing but one empty paragraph.
     #[message("page is not empty")]
     page_not_empty,
+    /// Refused because the page is a database, which shows no blocks (D-052): nothing is written into its page, and a template that is one is written into no page.
+    #[message("page is a database")]
+    page_is_database,
+    /// Refused because a database's properties or views do not fit the stored shape: an id, a name, a type's field, a limit, a group naming no property (D-052).
+    #[message("database invalid")]
+    database_invalid,
+    /// Refused because the database already holds 10 000 rows outside the trash (D-052).
+    #[message("database is full")]
+    database_full,
+    /// Refused because a row's value does not fit the stored shape (D-052): the message names the property and what is wrong.
+    #[message("value invalid")]
+    value_invalid,
     /// Refused because a version's name is longer than one hundred characters.
     #[message("version name too long")]
     version_name_too_long,
@@ -512,6 +645,17 @@ pub struct Member {
     /// The avatar URL the identity provider sent at the last sign-in, when it sent one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture_url: Option<String>,
+}
+
+/// How a number is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::rpc::WireEnum)]
+pub enum NumberFormat {
+    /// Thousands apart: `1,234.5`.
+    #[serde(rename = "comma")]
+    Comma,
+    /// As a percent: `0.5` is `50%`.
+    #[serde(rename = "percent")]
+    Percent,
 }
 
 /// A page: one node of the workspace tree.
@@ -1055,6 +1199,71 @@ pub struct PageVersions {
     pub next: Option<i32>,
 }
 
+/// An option of a new property.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct PropertyOptionInput {
+    /// Its id, drawn by the caller.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// A name of the editor's colours, without `_bg`; absent: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// A status's group; absent: `todo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<StatusGroup>,
+}
+
+/// The type of a property.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::rpc::WireEnum)]
+pub enum PropertyType {
+    /// A text.
+    #[serde(rename = "text")]
+    Text,
+    /// A number.
+    #[serde(rename = "number")]
+    Number,
+    /// A checkbox.
+    #[serde(rename = "checkbox")]
+    Checkbox,
+    /// One option.
+    #[serde(rename = "select")]
+    Select,
+    /// Any options.
+    #[serde(rename = "multi_select")]
+    MultiSelect,
+    /// One option, each in a group: to do, doing, done.
+    #[serde(rename = "status")]
+    Status,
+    /// A date, or a range of dates.
+    #[serde(rename = "date")]
+    Date,
+    /// Members.
+    #[serde(rename = "person")]
+    Person,
+    /// An address.
+    #[serde(rename = "url")]
+    Url,
+    /// An e-mail.
+    #[serde(rename = "email")]
+    Email,
+    /// A phone number.
+    #[serde(rename = "phone")]
+    Phone,
+    /// When the row was made: its own fact, never written.
+    #[serde(rename = "created_at")]
+    CreatedAt,
+    /// Who made the row: its own fact, never written.
+    #[serde(rename = "created_by")]
+    CreatedBy,
+    /// When the row was last edited: its own fact, never written.
+    #[serde(rename = "edited_at")]
+    EditedAt,
+    /// Who edited the row last: its own fact, never written.
+    #[serde(rename = "edited_by")]
+    EditedBy,
+}
+
 /// How many Recent pages to read.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
 pub struct RecentListInput {
@@ -1072,6 +1281,72 @@ pub struct RecentPage {
     pub opened_at: String,
 }
 
+/// One value of a row: the fields of its kind set, every other absent.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct RowValue {
+    /// The property it belongs to.
+    pub property_id: String,
+    /// A text, an address, an e-mail, a phone number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// A number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<f64>,
+    /// A ticked checkbox: always true; unticked is no value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
+    /// The ids of the options chosen: one for a select or a status, any for a multi-select.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
+    /// A date, `2026-12-25` or `2026-12-25T09:30`: a wall clock's words (D-044).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    /// Where a range of dates ends, in the same form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_end: Option<String>,
+    /// The members named, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people: Option<Vec<uuid::Uuid>>,
+}
+
+/// One value to set: the fields of one kind; none set clears it.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowValueInput {
+    /// The property, by id.
+    pub property_id: String,
+    /// A text, at most 20 000 characters; empty clears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// A finite number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<f64>,
+    /// True ticks the checkbox; false clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
+    /// The ids of the options chosen, at most 100, each once; none clears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
+    /// A date, `2026-12-25` or `2026-12-25T09:30`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    /// Where the range ends, in the same form; only with `date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_end: Option<String>,
+    /// The members named, at most 100, each once; none clears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people: Option<Vec<uuid::Uuid>>,
+}
+
+/// What to set of a row's values.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct RowValuesSetInput {
+    /// The row.
+    pub id: uuid::Uuid,
+    /// The values to set or clear, at most 200; a property not named stays as it is.
+    #[validate(nested)]
+    pub values: Vec<RowValueInput>,
+}
+
 /// One part of a snippet.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
 pub struct SnippetPart {
@@ -1079,6 +1354,20 @@ pub struct SnippetPart {
     pub text: String,
     /// Whether this part is a word the query found.
     pub hit: bool,
+}
+
+/// The group of a status's option.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::rpc::WireEnum)]
+pub enum StatusGroup {
+    /// Not started.
+    #[serde(rename = "todo")]
+    Todo,
+    /// In progress.
+    #[serde(rename = "doing")]
+    Doing,
+    /// Finished.
+    #[serde(rename = "done")]
+    Done,
 }
 
 /// One to-do.
@@ -1160,6 +1449,20 @@ pub struct TrashedPage {
     pub trashed_at: String,
 }
 
+/// How a view shows the rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ::serde::Serialize, ::serde::Deserialize, ::treat::rpc::WireEnum)]
+pub enum ViewKind {
+    /// A table.
+    #[serde(rename = "table")]
+    Table,
+    /// A board of columns, one a group.
+    #[serde(rename = "board")]
+    Board,
+    /// A list.
+    #[serde(rename = "list")]
+    List,
+}
+
 // Each set is one operation's `@throws`, plus the codes the runtime emits
 // before the operation runs. Anything else is a compile error at the handler.
 ::error_set::error_set! {
@@ -1227,6 +1530,55 @@ pub struct TrashedPage {
     CommentsServiceSetResolvedCodes := {
         #[code("not_found")] NotFound,
         #[code("page_trashed")] PageTrashed,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.create` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceCreateCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_exists")] PageExists,
+        #[code("title_too_long")] TitleTooLong,
+        #[code("icon_invalid")] IconInvalid,
+        #[code("database_invalid")] DatabaseInvalid,
+        #[code("database_full")] DatabaseFull,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.createRows` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceCreateRowsCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_exists")] PageExists,
+        #[code("title_too_long")] TitleTooLong,
+        #[code("icon_invalid")] IconInvalid,
+        #[code("value_invalid")] ValueInvalid,
+        #[code("database_full")] DatabaseFull,
+        #[code("limit_out_of_range")] LimitOutOfRange,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.rows` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceRowsCodes := {
+        #[code("not_found")] NotFound,
+        #[code("limit_out_of_range")] LimitOutOfRange,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
+    /// Error codes `DatabasesService.setValues` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    DatabasesServiceSetValuesCodes := {
+        #[code("not_found")] NotFound,
+        #[code("page_trashed")] PageTrashed,
+        #[code("page_locked")] PageLocked,
+        #[code("value_invalid")] ValueInvalid,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1371,6 +1723,7 @@ pub struct TrashedPage {
     PagesServiceCreateCodes := {
         #[code("not_found")] NotFound,
         #[code("page_trashed")] PageTrashed,
+        #[code("database_full")] DatabaseFull,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1380,6 +1733,7 @@ pub struct TrashedPage {
     PagesServiceCreateBlocksCodes := {
         #[code("not_found")] NotFound,
         #[code("page_trashed")] PageTrashed,
+        #[code("page_is_database")] PageIsDatabase,
         #[code("blocks_too_large")] BlocksTooLarge,
         #[code("block_invalid")] BlockInvalid,
         #[code("invalid_body")] InvalidBody,
@@ -1392,6 +1746,7 @@ pub struct TrashedPage {
         #[code("not_found")] NotFound,
         #[code("page_trashed")] PageTrashed,
         #[code("copy_too_large")] CopyTooLarge,
+        #[code("database_full")] DatabaseFull,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1407,6 +1762,7 @@ pub struct TrashedPage {
         #[code("too_many_tags")] TooManyTags,
         #[code("blocks_too_large")] BlocksTooLarge,
         #[code("block_invalid")] BlockInvalid,
+        #[code("database_full")] DatabaseFull,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1417,6 +1773,7 @@ pub struct TrashedPage {
         #[code("not_found")] NotFound,
         #[code("page_trashed")] PageTrashed,
         #[code("copy_too_large")] CopyTooLarge,
+        #[code("database_full")] DatabaseFull,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1447,6 +1804,7 @@ pub struct TrashedPage {
         #[code("page_trashed")] PageTrashed,
         #[code("page_not_empty")] PageNotEmpty,
         #[code("page_locked")] PageLocked,
+        #[code("page_is_database")] PageIsDatabase,
         #[code("copy_too_large")] CopyTooLarge,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
@@ -1513,6 +1871,7 @@ pub struct TrashedPage {
         #[code("not_found")] NotFound,
         #[code("page_cycle")] PageCycle,
         #[code("page_trashed")] PageTrashed,
+        #[code("database_full")] DatabaseFull,
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
@@ -1625,6 +1984,34 @@ pub mod operations {
             id: "assetservice_create",
             method: "POST",
             path: "/v1/api/assets/asset/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_create",
+            method: "POST",
+            path: "/v1/api/databases/database/create",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_setvalues",
+            method: "POST",
+            path: "/v1/api/databases/row/values/set",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_rows",
+            method: "POST",
+            path: "/v1/api/databases/rows",
+            kind: Kind::Query,
+            auth: Auth::Session,
+        },
+        Operation {
+            id: "databasesservice_createrows",
+            method: "POST",
+            path: "/v1/api/databases/rows/create",
             kind: Kind::Mutation,
             auth: Auth::Session,
         },
