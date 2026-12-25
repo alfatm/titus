@@ -32,7 +32,7 @@ copies in one request.
 | Restoring a version | of a row: its values with its text; of the database: its properties and views, never the rows' values |
 | Duplicate, a template made from it | the rows with it, within a copy's limits (D-030): past 200 pages, refused whole |
 | The lock (D-039) | on the database: its properties and shared views; on a row: its values and its text |
-| Search | finds a row by its title, its body and the text of its values |
+| Search | finds a row by its title, its body and the text of its values, a deleted property's among them: the row still holds them |
 | A date value | a wall clock's words, as a date in text (D-044); no reminder |
 | A person value | tells nobody: the Inbox tells what D-036 lists |
 | A status | is no task: *Tasks* are the to-dos of the text (D-046) |

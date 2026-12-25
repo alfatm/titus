@@ -442,13 +442,16 @@ pub trait PagesServiceService: Clone + Send + Sync + 'static {
     /// One page by id. A trashed page answers too — the trash links straight to what it holds.
     async fn get(&self, ctx: &Self::Ctx, input: PageGetInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceGetCodes>>;
 
+    /// Where each of the pages stands, in the order asked, a page that never was left out: the page, whether it stands (neither in the trash nor under a page there), and the pages above it from the top. The way to read a page `tree` leaves out: a row of a database, a page under one, a template. At most 100 at once.
+    async fn places(&self, ctx: &Self::Ctx, input: PagePlacesInput) -> Result<::treat::ApiResponse<Vec<PagePlace>>, ::treat::ApiError<PagesServicePlacesCodes>>;
+
     /// Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. A block of a template, or of a page under one, stands as in any page.
     async fn resolve_blocks(&self, ctx: &Self::Ctx, input: BlockRefsInput) -> Result<::treat::ApiResponse<Vec<BlockResolved>>, ::treat::ApiError<PagesServiceResolveBlocksCodes>>;
 
     /// Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. A template comes back as a template.
     async fn restore(&self, ctx: &Self::Ctx, input: PageRestoreInput) -> Result<::treat::ApiResponse<Page>, ::treat::ApiError<PagesServiceRestoreCodes>>;
 
-    /// Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit.
+    /// Pages whose title, text, tags or comments hold every word of the query, in the order asked. A row of a database holds in its text the text of its values too. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit.
     async fn search(&self, ctx: &Self::Ctx, input: PageSearchInput) -> Result<::treat::ApiResponse<PageSearchResult>, ::treat::ApiError<PagesServiceSearchCodes>>;
 
     /// Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones.
@@ -483,6 +486,7 @@ pub fn pages_service_router<S: PagesServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/page/delete", ::axum::routing::post(pages_service_delete::<S>))
         .route("/v1/api/pages/page/content/create", ::axum::routing::post(pages_service_fill_from_template::<S>))
         .route("/v1/api/pages/page/get", ::axum::routing::post(pages_service_get::<S>))
+        .route("/v1/api/pages/places", ::axum::routing::post(pages_service_places::<S>))
         .route("/v1/api/pages/blocks", ::axum::routing::post(pages_service_resolve_blocks::<S>))
         .route("/v1/api/pages/page/restore", ::axum::routing::post(pages_service_restore::<S>))
         .route("/v1/api/pages/search", ::axum::routing::post(pages_service_search::<S>))
@@ -552,6 +556,12 @@ async fn pages_service_fill_from_template<S: PagesServiceService>(::axum::extrac
 async fn pages_service_get<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.get(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn pages_service_places<S: PagesServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.places(&ctx, input).await;
     Ok(Rt::respond(result))
 }
 

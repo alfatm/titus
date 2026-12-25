@@ -99,7 +99,7 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @rpc(path: "/api/pages/trash")
         @throws(codes: [])
 
-    "Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit."
+    "Pages whose title, text, tags or comments hold every word of the query, in the order asked. A row of a database holds in its text the text of its values too. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit."
     search(input: PageSearchInput!): PageSearchResult!
         @query
         @rpc(path: "/api/pages/search")
@@ -122,6 +122,12 @@ type PagesService @service @version(n: 1) @auth(require: session) {
         @query
         @rpc(path: "/api/pages/blocks")
         @throws(codes: ["limit_out_of_range"])
+
+    "Where each of the pages stands, in the order asked, a page that never was left out: the page, whether it stands (neither in the trash nor under a page there), and the pages above it from the top. The way to read a page `tree` leaves out: a row of a database, a page under one, a template. At most 100 at once."
+    places(input: PagePlacesInput!): [PagePlace!]!
+        @query
+        @rpc(path: "/api/pages/places")
+        @throws(codes: ["limit_out_of_range"])
 }
 
 """A page: one node of the workspace tree."""
@@ -143,6 +149,9 @@ type Page {
 
     "The page is a template: it stands outside the tree and pages are made from it."
     template: Boolean!
+
+    "The page is a database: the pages right under it are its rows, which the tree leaves out."
+    database: Boolean!
 
     "The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything."
     createdBy: PageAuthor!
@@ -216,7 +225,7 @@ type PageTag {
 
 """A block or a comment a search found words in."""
 type BlockHit {
-    "The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion."
+    "The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion, and for the text of a row's values, which stands above its blocks."
     blockId: String
 
     "For a comment, its thread: open it to show the comment; absent for a block."
@@ -352,7 +361,7 @@ input PageBlocksCreateInput {
 
 "One block as the editor stores it."
 input PageBlockInput {
-    "The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page."
+    "The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file, page or database."
     type: String!
     "The depth, 0 to 8."
     indent: Int!
@@ -370,7 +379,7 @@ input PageBlockInput {
     src: String
     name: String
     align: String
-    "The id of the page a page block opens."
+    "The id of the page a page block opens, or of the database a database block shows: required for a database block."
     page: UUID
     size: Float
     width: Float
@@ -543,6 +552,22 @@ input PageBacklinksInput {
 input BlockRefsInput {
     "At most 100, in the order to answer them; the same reference may come twice."
     refs: [BlockRefInput!]!
+}
+
+"The pages to place."
+input PagePlacesInput {
+    "At most 100, in the order to answer them."
+    ids: [UUID!]!
+}
+
+"Where one page stands."
+type PagePlace {
+    "The page, trashed or not."
+    page: Page!
+    "Neither in the trash nor under a page there."
+    standing: Boolean!
+    "The pages above it, from the top down to its parent; none for a page at the top."
+    above: [Page!]!
 }
 
 "One block, named by its page and its id."

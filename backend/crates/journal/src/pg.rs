@@ -422,35 +422,41 @@ impl<S: ObjectStore> Journal for PgJournal<S> {
         self.load_snapshot(page, Some(seq)).await
     }
 
-    /// Stores one edit of `author` after every edit stored before it, answering `Ok` only once the commit
-    /// says it is stored (D-008). Everything the room knows about the edit rides in the very transaction
-    /// that stores it: the version row the edit extends or opens (D-019), the title's copy for the tree
-    /// when the edit changed the document's title (D-014), the icon's copy when it changed the icon
-    /// (D-021), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022) with the
-    /// threads and the Inbox entries that go along, and the thread a comment on selected text opens with its first
+    /// Stores one edit of `author` after every edit stored before it, answering `Ok` only once the commit says it is
+    /// stored (D-008). Everything the room knows about the edit rides in the very transaction that stores it: the
+    /// version row the edit extends or opens (D-019), the title's copy for the tree when the edit changed the
+    /// document's title (D-014), the icon's copy when it changed the icon (D-021), the copy of a row's values when it
+    /// changed them (D-052), the edit a restore restores (D-020), the forwards of the blocks a move wrote (D-022) with
+    /// the threads and the Inbox entries that go along, and the thread a comment on selected text opens with its first
     /// comment (D-035). A `restored_from` naming no earlier edit is refused by the table's check, and the whole edit
     /// rolls back with the refusal; an edit carrying both a comment and a restore is refused before anything is
     /// written. A page with no `pages` row is no error — the copies simply touch zero rows — unless the edit moves
-    /// blocks into it or opens a thread on it: that edit is refused whole. The statements are
-    /// [`append_in`]'s.
+    /// blocks into it or opens a thread on it: that edit is refused whole. The statements are [`append_in`]'s.
     async fn append(&self, page: PageId, author: UserId, update: &[u8], meta: EditMeta<'_>) -> erris::Result<()> {
         let mut tx = self.pool.begin().await?;
         append_in(&mut tx, page, author, update, meta).await?;
         tx.commit().await?;
         Ok(())
     }
+
+    /// The database `page` is a row of: its parent, when that parent is a database (D-052); `None` for any other page
+    /// and for one the tree does not hold.
+    async fn database_of(&self, page: PageId) -> erris::Result<Option<PageId>> {
+        let database: Option<Uuid> = sqlx::query_scalar(DATABASE_OF).bind(page.0).fetch_optional(&self.pool).await?;
+        Ok(database.map(PageId))
+    }
 }
 
-/// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s
-/// statements: the next number, edit, version, the tree's title and icon copies, the forwards of the blocks a
-/// move wrote with the threads and the Inbox entries that go along, and the thread a comment on selected text
-/// opens with its first comment (D-035). A comment's edit moves the newest version's end over itself and nothing
-/// else of it, while any other edit extends that version or opens one, and either finding no version to continue
-/// opens one (D-019). Nothing is stored until the caller commits; rollback burns no number and leaves no row. On
-/// any error the caller must roll back the transaction; a refusal does not necessarily abort it.
+/// Stores one edit of `author` inside the caller's open transaction, using [`PgJournal::append`]'s statements: the next
+/// number, edit, version, the tree's title and icon copies, the copy of the values, the forwards of the blocks a move
+/// wrote with the threads and the Inbox entries that go along, and the thread a comment on selected text opens with its
+/// first comment (D-035). A comment's edit moves the newest version's end over itself and nothing else of it, while any
+/// other edit extends that version or opens one, and either finding no version to continue opens one (D-019). Nothing
+/// is stored until the caller commits; rollback burns no number and leaves no row. On any error the caller must roll
+/// back the transaction; a refusal does not necessarily abort it.
 ///
-/// Every edit of a page that exists goes through the page's room (D-008). This is for a page no room can
-/// hold: one whose `pages` row the same transaction inserts — a page's copy (D-030).
+/// Every edit of a page that exists goes through the page's room (D-008). This is for a page no room can hold: one
+/// whose `pages` row the same transaction inserts — a page's copy (D-030).
 pub async fn append_in(
     conn: &mut PgConnection,
     page: PageId,
@@ -518,6 +524,16 @@ pub async fn append_in(
     }
     if let Some(icon) = meta.icon {
         sqlx::query(SET_ICON).bind(page.0).bind(icon).execute(&mut *conn).await?;
+    }
+    if let Some(values) = meta.values {
+        match values {
+            Some(values) => {
+                sqlx::query(SET_VALUES).bind(page.0).bind(values.to_string()).execute(&mut *conn).await?;
+            }
+            None => {
+                sqlx::query(CLEAR_VALUES).bind(page.0).execute(&mut *conn).await?;
+            }
+        }
     }
     if !meta.forwards.is_empty() {
         // Three parallel arrays: where each moved block stood (page, id) and the id this edit gave it here.
@@ -654,6 +670,24 @@ const SET_TITLE: &str = "UPDATE pages SET title = $2 WHERE id = $1";
 /// The tree's copy of the page's icon, written beside the edit that changed it (D-021), as the title's copy
 /// rides beside the edit that changed it (D-014): zero rows touched is no error.
 const SET_ICON: &str = "UPDATE pages SET icon = $2 WHERE id = $1";
+
+/// The copy of the page's values, written beside the edit that changed them (D-052), as the title's copy is (D-014): a
+/// page with no `pages` row writes none, which is no error. Bound as text: the copy is JSON `serde_json` wrote, without
+/// a NUL, which `jsonb` refuses.
+const SET_VALUES: &str = "
+    INSERT INTO row_values (page_id, \"values\")
+    SELECT id, $2::text::jsonb FROM pages WHERE id = $1
+    ON CONFLICT (page_id) DO UPDATE SET \"values\" = EXCLUDED.\"values\"
+";
+
+/// The copy of the page's values removed with the edit that took the last of them (D-052).
+const CLEAR_VALUES: &str = "DELETE FROM row_values WHERE page_id = $1";
+
+/// The database the page is a row of: its parent, when that parent is a database (D-052).
+const DATABASE_OF: &str = "
+    SELECT parent.id FROM pages page JOIN pages parent ON parent.id = page.parent_id
+    WHERE page.id = $1 AND parent.database
+";
 
 /// Each forward of a move's edit (D-022): where a moved block stood → the id the edit gave it in this page, filed in
 /// the edit's transaction. A later move from the same place replaces the row: a block an undo brought back and moved

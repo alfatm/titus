@@ -42,6 +42,8 @@ use generated_api::generated::{
     PageGetInput,
     PageHeaderSetInput,
     PageHit,
+    PagePlace,
+    PagePlacesInput,
     PageRestoreInput,
     PageSearchInput,
     PageSearchResult,
@@ -60,6 +62,7 @@ use generated_api::generated::{
     PagesServiceDeleteCodes,
     PagesServiceFillFromTemplateCodes,
     PagesServiceGetCodes,
+    PagesServicePlacesCodes,
     PagesServiceResolveBlocksCodes,
     PagesServiceRestoreCodes,
     PagesServiceSearchCodes,
@@ -469,10 +472,30 @@ impl PagesServiceService for Pages {
         let resolved = answered(search::refs::resolve(&self.pool, &refs).await)?;
         Ok(success(resolved.into_iter().map(resolved_to_wire).collect()))
     }
+
+    async fn places(
+        &self,
+        _ctx: &Caller,
+        input: PagePlacesInput,
+    ) -> Result<ApiResponse<Vec<PagePlace>>, ApiError<PagesServicePlacesCodes>> {
+        let ids: Vec<PageId> = input.ids.into_iter().map(PageId).collect();
+        let placed = answered(pages::places(&self.pool, &ids).await)?;
+        let wire = placed
+            .into_iter()
+            .map(|place| {
+                erris::Result::Ok(PagePlace {
+                    page: to_wire(place.page)?,
+                    standing: place.standing,
+                    above: wire_all(place.above)?,
+                })
+            })
+            .collect::<erris::Result<Vec<PagePlace>>>();
+        Ok(success(answered(wire)?))
+    }
 }
 
 /// The editor's block types.
-const BLOCK_TYPES: [&str; 24] = [
+const BLOCK_TYPES: [&str; 25] = [
     "p",
     "h1",
     "h2",
@@ -489,6 +512,7 @@ const BLOCK_TYPES: [&str; 24] = [
     "image",
     "file",
     "page",
+    "database",
     "toc",
     "breadcrumb",
     "equation",
@@ -498,6 +522,10 @@ const BLOCK_TYPES: [&str; 24] = [
     "bookmark",
     "embed",
 ];
+
+/// The block that shows a database inside a page (D-052): it opens the database named in its `page`, which stands
+/// under the page as a sub-page does, so a block naming none would show nothing.
+const DATABASE_BLOCK: &str = "database";
 
 /// The lowest and highest height in px a PDF or an embed is shown at: the editor's `BLOCK_MIN_HEIGHT` and
 /// `BLOCK_MAX_HEIGHT` (`schema.ts`).
@@ -582,7 +610,7 @@ pub(crate) fn editor_trim(raw: &str) -> &str {
 
 /// The input blocks into the room's shape, each checked against what the editor knows — its type, its depth
 /// 0 to 8, its colour if it holds one, the view a diagram is shown in, its column and share (D-049), the grid a table
-/// carries, the place it stood
+/// carries, the database a database block opens, the place it stood
 /// before a move (never one another block names) — naming the block's place in the refusal. The first refusal stops
 /// the walk: nothing is written when one block is one the editor could not show. The fields the block holds ride in
 /// the order of the input type; the author is never one of them.
@@ -616,6 +644,10 @@ pub(crate) fn blocks_of(input: &[PageBlockInput]) -> Result<Vec<collab::NewBlock
             return Err(format!("block {position}: the editor knows no colour `{colour}`"));
         }
         card_fields_of(position, block)?;
+        let opens_nothing = block.r#type == DATABASE_BLOCK && block.page.is_none();
+        if opens_nothing {
+            return Err(format!("block {position}: a database block names no database in `page`"));
+        }
         if let Some(shown) = block.mview.as_deref().filter(|shown| !DIAGRAM_VIEWS.contains(shown)) {
             return Err(format!("block {position}: the editor shows no diagram as `{shown}`"));
         }
@@ -913,6 +945,12 @@ pub(crate) fn classify(report: erris::Report) -> ApiError<ErrorCode> {
         Some(pages::Error::Taken(id)) => {
             error_and_message(ErrorCode::page_exists, format!("page {id} is held by a page another member made"))
         }
+        Some(pages::Error::TooMany(count)) => {
+            error_and_message(
+                ErrorCode::limit_out_of_range,
+                format!("a read names at most {} pages, not {count}", pages::PLACES_MAX),
+            )
+        }
         None => {
             tracing::warn!(error = %report, "pages: a failure no operation's code explains");
             error(ErrorCode::internal_error)
@@ -939,6 +977,7 @@ pub(crate) fn to_wire(page: pages::Page) -> erris::Result<WirePage> {
         title: page.title,
         icon: page.icon,
         template: page.template,
+        database: page.database,
         created_by: PageAuthor { id: page.created_by.0, name: page.created_by_name },
         created_at: iso_utc(page.created_at_ms)?,
         edited_at: iso_utc(page.edited_at_ms)?,

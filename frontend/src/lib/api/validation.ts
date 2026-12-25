@@ -183,7 +183,7 @@ export const PageBacklinksInputSchema = z.object({
 
 /** One block as the editor stores it. */
 export const PageBlockInputSchema = z.object({
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file, page or database. */
   type: z.string(),
   /** The depth, 0 to 8. */
   indent: z.number().int(),
@@ -201,7 +201,7 @@ export const PageBlockInputSchema = z.object({
   src: z.string().nullish(),
   name: z.string().nullish(),
   align: z.string().nullish(),
-  /** The id of the page a page block opens. */
+  /** The id of the page a page block opens, or of the database a database block shows: required for a database block. */
   page: UUIDSchema.nullish(),
   size: z.number().nullish(),
   width: z.number().nullish(),
@@ -295,6 +295,12 @@ export const PageHeaderSetInputSchema = z.object({
   title: z.string().nullish(),
   /** The new icon, as the editor stores one; empty removes it; absent leaves it. */
   icon: z.string().nullish(),
+})
+
+/** The pages to place. */
+export const PagePlacesInputSchema = z.object({
+  /** At most 100, in the order to answer them. */
+  ids: z.array(UUIDSchema),
 })
 
 /** How to bring one page out of the trash. */
@@ -485,6 +491,7 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/delete': PageDeleteInputSchema,
   '/v1/api/pages/page/content/create': PageTemplateFillInputSchema,
   '/v1/api/pages/page/get': PageGetInputSchema,
+  '/v1/api/pages/places': PagePlacesInputSchema,
   '/v1/api/pages/blocks': BlockRefsInputSchema,
   '/v1/api/pages/page/restore': PageRestoreInputSchema,
   '/v1/api/pages/search': PageSearchInputSchema,

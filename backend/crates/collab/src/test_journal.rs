@@ -23,6 +23,7 @@ struct Appended {
     update: Vec<u8>,
     title: Option<String>,
     icon: Option<Option<String>>,
+    values: Option<Option<serde_json::Value>>,
     restored_from: Option<i64>,
     forwards: Vec<Forward>,
     comment: Option<NewThread>,
@@ -52,6 +53,12 @@ pub(crate) struct TestJournal {
     fail_next: AtomicBool,
     append_gates: Mutex<HashMap<PageId, Arc<Semaphore>>>,
     load_gates: Mutex<HashMap<PageId, Arc<Semaphore>>>,
+    /// The database each row stands in, as the tree would answer `database_of`.
+    databases: Mutex<HashMap<PageId, PageId>>,
+    /// A row's `database_of` waits at its gate, as its appends do.
+    database_gates: Mutex<HashMap<PageId, Arc<Semaphore>>>,
+    /// Set to fail every `database_of`.
+    fail_database_of: AtomicBool,
 }
 
 impl TestJournal {
@@ -84,6 +91,23 @@ impl TestJournal {
     pub(crate) fn icons(&self, page: PageId) -> Vec<Option<Option<String>>> {
         let store = self.store.lock();
         store.appends.iter().filter(|at| at.page == page).map(|at| at.icon.clone()).collect()
+    }
+
+    /// The copies of the values the page's appends were given, oldest first: `None` where the edit changed none,
+    /// `Some(None)` where it took the last of them.
+    pub(crate) fn values(&self, page: PageId) -> Vec<Option<Option<serde_json::Value>>> {
+        let store = self.store.lock();
+        store.appends.iter().filter(|at| at.page == page).map(|at| at.values.clone()).collect()
+    }
+
+    /// Makes `row` a row of `database`, as the tree's `database_of` answers.
+    pub(crate) fn set_database(&self, row: PageId, database: PageId) {
+        self.databases.lock().insert(row, database);
+    }
+
+    /// Makes every later `database_of` fail.
+    pub(crate) fn fail_database_of(&self) {
+        self.fail_database_of.store(true, Ordering::Release);
     }
 
     /// The edits the page's appends restored, oldest first: `None` for an edit a client sent.
@@ -156,6 +180,13 @@ impl TestJournal {
         TrackedResult::Ok(held)
     }
 
+    /// Blocks every `database_of` of this row until the returned guard is dropped.
+    pub(crate) async fn hold_database_of(&self, row: PageId) -> erris::Result<OwnedSemaphorePermit> {
+        let gate = self.gate(&self.database_gates, row);
+        let held = gate.acquire_owned().await.wrap_report("the test journal's database gate is never closed")?;
+        TrackedResult::Ok(held)
+    }
+
     /// The page's one-permit gate in `gates`, created on first use so holders and callers always meet the
     /// same semaphore.
     fn gate(&self, gates: &Mutex<HashMap<PageId, Arc<Semaphore>>>, page: PageId) -> Arc<Semaphore> {
@@ -214,10 +245,23 @@ impl Journal for TestJournal {
             update: update.to_vec(),
             title: meta.title.map(str::to_owned),
             icon: meta.icon.map(|icon| icon.map(str::to_owned)),
+            values: meta.values.map(|values| values.cloned()),
             restored_from: meta.restored_from,
             forwards: meta.forwards.to_vec(),
             comment: meta.comment.cloned(),
         });
         TrackedResult::Ok(())
+    }
+
+    async fn database_of(&self, page: PageId) -> erris::Result<Option<PageId>> {
+        let gate = self.gate(&self.database_gates, page);
+        // `None` only for a closed semaphore — this journal never closes its gates.
+        let _held = gate.acquire_owned().await.ok();
+        let fail = self.fail_database_of.load(Ordering::Acquire);
+        if fail {
+            return TrackedResult::Err(erris::report!("the test journal refuses to say where {page} stands"));
+        }
+        let database = self.databases.lock().get(&page).copied();
+        TrackedResult::Ok(database)
     }
 }

@@ -22,14 +22,16 @@
 //! | `0x04` | `Stored` | empty: the client's last `Edit` is stored (the client sends its next edit only after this) |
 //! | `0x05` | `Comments` | empty: the page's comments changed; ask the API for them |
 //! | `0x06` | `Inbox` | empty: this member's Inbox changed; ask the API for it |
+//! | `0x07` | `Rows` | the changed rows of this database, 16 bytes an id (RFC 9562 order), to the end; none: all |
 //!
 //! A `Synced` update carries the room's whole delete set, so a client can tell whether the room holds its
 //! deletions.
 //!
 //! A frame is exact: what a frame does not name as taking "the rest" must match its length byte for
 //! byte, so extra bytes after a `Left`, a `Stored`, a `Comments` or an `Inbox` are [`WireError::Truncated`],
-//! and so is a length prefix that promises more than the message holds. Decoding never panics: it reads through
-//! `split_first`, `split_first_chunk` and `split_at_checked`, never through an index.
+//! and so is a length prefix that promises more than the message holds, and a `Rows` whose body is not whole ids.
+//! Decoding never panics: it reads through `split_first`, `split_first_chunk` and `split_at_checked`, never through an
+//! index.
 //!
 //! # The handshake
 //!
@@ -85,7 +87,8 @@
 //! `1003`: those name bytes the server will not take, and the client keeps them out of every later send.
 
 use crate::room::{ConnId, Event};
-use model::id::UserId;
+use model::id::{PageId, UserId};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// What a client sends. The tag byte picks the variant; every body is the rest of the message.
@@ -118,6 +121,9 @@ pub enum ServerFrame<'a> {
     Comments,
     /// `0x06` — this member's Inbox changed (D-036); the client asks the API for it.
     Inbox,
+    /// `0x07` — rows of the database this page is changed (D-052): these, or any when none is named; the client asks
+    /// the API for them.
+    Rows(Cow<'a, [PageId]>),
 }
 
 /// Why a message is not a frame. Nothing here is a client's fault to guess at: each case says what
@@ -208,6 +214,15 @@ impl<'a> ServerFrame<'a> {
             0x05 => Err(WireError::Truncated),
             0x06 if rest.is_empty() => Ok(Self::Inbox),
             0x06 => Err(WireError::Truncated),
+            0x07 => {
+                // Whole ids only: a body that leaves part of one is `Truncated`.
+                let (ids, rest) = rest.as_chunks::<16>();
+                if !rest.is_empty() {
+                    return Err(WireError::Truncated);
+                }
+                let rows: Vec<PageId> = ids.iter().map(|id| PageId(Uuid::from_bytes(*id))).collect();
+                Ok(Self::Rows(Cow::Owned(rows)))
+            }
             other => Err(WireError::UnknownTag(*other)),
         }
     }
@@ -245,6 +260,14 @@ impl<'a> ServerFrame<'a> {
             Self::Stored => vec![0x04],
             Self::Comments => vec![0x05],
             Self::Inbox => vec![0x06],
+            Self::Rows(rows) => {
+                let mut out = Vec::with_capacity(rows.len().saturating_mul(16).saturating_add(1));
+                out.push(0x07);
+                for row in rows.iter() {
+                    out.extend_from_slice(row.0.as_bytes());
+                }
+                out
+            }
         }
     }
 
@@ -257,6 +280,7 @@ impl<'a> ServerFrame<'a> {
             Event::Left { conn } => ServerFrame::Left { conn: *conn },
             Event::Comments => ServerFrame::Comments,
             Event::Inbox => ServerFrame::Inbox,
+            Event::Rows(rows) => ServerFrame::Rows(Cow::Borrowed(rows)),
         }
     }
 }

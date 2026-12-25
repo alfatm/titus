@@ -5,7 +5,7 @@
 //! come from the tree's own copy (`pages.title`, always current), block text and tags from the index, comments from
 //! their own rows (D-035), found the moment they are written.
 
-use crate::snippet;
+use crate::{snippet, text};
 use erris::prelude::*;
 use model::comment::mentions_of;
 use model::id::{PageId, ThreadId, UserId};
@@ -123,7 +123,7 @@ pub struct PageFound {
 #[derive(Debug, PartialEq, Eq)]
 pub struct BlockFound {
     /// The block that holds the words, or the one the comment's thread stands on; none for a comment of the page's
-    /// own discussion.
+    /// own discussion, and for the text of a row's values (D-052), which is no block to jump to.
     pub block_id: Option<String>,
     /// The thread of the comment that holds the words; none for a block.
     pub thread_id: Option<ThreadId>,
@@ -288,6 +288,7 @@ pub async fn search(pool: &PgPool, ask: &Ask<'_>) -> erris::Result<Found> {
             None => body,
         };
         let snippet = snippet::snippet(&shown, &folded_words);
+        let block_id = block_id.filter(|id| id != text::VALUES_ID);
         let block = BlockFound { block_id, thread_id: thread_id.map(ThreadId), snippet };
         best.entry(page_id).or_default().push(block);
     }

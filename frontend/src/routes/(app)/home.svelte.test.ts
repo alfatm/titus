@@ -41,6 +41,7 @@ const PAGES: Page[] = [
 		parent_id: null,
 		position: 'pos-t1',
 		template: false,
+		database: false,
 		title: 'Top one',
 		icon: null,
 		created_by: { id: 'm1', name: 'Ada Lovelace' },

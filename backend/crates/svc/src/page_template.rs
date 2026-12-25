@@ -53,8 +53,14 @@ pub(crate) async fn create_template<J: Journal>(
     pages::copy::place_template(&mut tx, by, id).await?;
     if let Some(edit) = edit {
         let title = model::title::title_copy(&filled.title);
-        let meta =
-            EditMeta { title: Some(&title), icon: Some(None), restored_from: None, forwards: &[], comment: None };
+        let meta = EditMeta {
+            title: Some(&title),
+            icon: Some(None),
+            values: None,
+            restored_from: None,
+            forwards: &[],
+            comment: None,
+        };
         journal::append_in(&mut tx, id, by, &edit.update, meta).await?;
     }
     tx.commit().await?;

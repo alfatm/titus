@@ -21,7 +21,7 @@ export interface AssetCreateInput {
 
 /** A block or a comment a search found words in. */
 export interface BlockHit {
-  /** The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion. */
+  /** The block's id in the page's document: where to jump; for a comment, the block its thread stands on, absent for a comment of the page's own discussion, and for the text of a row's values, which stands above its blocks. */
   block_id?: string | null
   /** For a comment, its thread: open it to show the comment; absent for a block. */
   thread_id?: string | null
@@ -350,6 +350,8 @@ export interface Page {
   icon?: string | null
   /** The page is a template: it stands outside the tree and pages are made from it. */
   template: boolean
+  /** The page is a database: the pages right under it are its rows, which the tree leaves out. */
+  database: boolean
   /** The member who created the page. Recorded once, at creation, and never changed — everyone may still change everything. */
   created_by: PageAuthor
   /** When the page was created, as an ISO-8601 UTC timestamp to the millisecond: `2026-12-17T08:00:00.123Z`. */
@@ -398,7 +400,7 @@ export interface PageBacklinksInput {
 
 /** One block as the editor stores it. */
 export interface PageBlockInput {
-  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file or page. */
+  /** The block type: p, h1, h2, h3, bullet, number, todo, toggle, quote, callout, code, divider, table, toc, breadcrumb, equation, video, audio, pdf, bookmark, embed, image, file, page or database. */
   type: string
   /** The depth, 0 to 8. */
   indent: number
@@ -416,7 +418,7 @@ export interface PageBlockInput {
   src?: string | null
   name?: string | null
   align?: string | null
-  /** The id of the page a page block opens. */
+  /** The id of the page a page block opens, or of the database a database block shows: required for a database block. */
   page?: string | null
   size?: number | null
   width?: number | null
@@ -533,6 +535,22 @@ export interface PageHit {
   edited_at: string
   /** The tags the page wears, by key, as the search index last read them (D-047). */
   tags: string[]
+}
+
+/** Where one page stands. */
+export interface PagePlace {
+  /** The page, trashed or not. */
+  page: Page
+  /** Neither in the trash nor under a page there. */
+  standing: boolean
+  /** The pages above it, from the top down to its parent; none for a page at the top. */
+  above: Page[]
+}
+
+/** The pages to place. */
+export interface PagePlacesInput {
+  /** At most 100, in the order to answer them. */
+  ids: string[]
 }
 
 /** How to bring one page out of the trash. */
@@ -1693,13 +1711,16 @@ export function createPagesServiceOperations(client: RpcClient) {
     /** One page by id. A trashed page answers too — the trash links straight to what it holds. */
     get: (input: PageGetInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/get', input, options),
+    /** Where each of the pages stands, in the order asked, a page that never was left out: the page, whether it stands (neither in the trash nor under a page there), and the pages above it from the top. The way to read a page `tree` leaves out: a row of a database, a page under one, a template. At most 100 at once. */
+    places: (input: PagePlacesInput, options?: RpcCallOptions): globalThis.Promise<PagePlace[]> =>
+      client.call<PagePlace[]>('/v1/api/pages/places', input, options),
     /** Where each block reference lands, in the order asked, one answer per reference: the block standing in its page, or standing where a move took it, gone, in the trash with its page, or not read yet, with its text to label a link. Read from the search index: a block made in the last few seconds answers `pending` until it is read. At most 100 references at once. A block a move took (D-022) is followed to where it went, at most 16 moves deep. A block of a template, or of a page under one, stands as in any page. */
     resolveBlocks: (input: BlockRefsInput, options?: RpcCallOptions): globalThis.Promise<BlockResolved[]> =>
       client.call<BlockResolved[]>('/v1/api/pages/blocks', input, options),
     /** Bring the page back into view: out of the trash to the place it left, unless that place is itself in the trash — a hidden place gives way to the top level. A page hidden under a trashed ancestor, without being in the trash itself, comes back at the top level the same way. Restoring a page that stands already answers the page. A template comes back as a template. */
     restore: (input: PageRestoreInput, options?: RpcCallOptions): globalThis.Promise<Page> =>
       client.call<Page>('/v1/api/pages/page/restore', input, options),
-    /** Pages whose title, text, tags or comments hold every word of the query, in the order asked. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit. */
+    /** Pages whose title, text, tags or comments hold every word of the query, in the order asked. A row of a database holds in its text the text of its values too. A word is found inside other words, whatever its case, `ё` read as `е`; one found in a tag's name, or in a comment on the page that its comments list answers, counts as found in the text; a mention in a comment is not searched. Text typed in the last few seconds may not be found yet; a title and a comment are found at once. Pages in the trash, or under a page in the trash, are never answered, nor a template or a page under one. A query with no word answers every page the other fields admit. */
     search: (input: PageSearchInput, options?: RpcCallOptions): globalThis.Promise<PageSearchResult> =>
       client.call<PageSearchResult>('/v1/api/pages/search', input, options),
     /** Set the page's title, its icon, or both, as one edit by the caller that everyone on the page receives — the page tree's *Rename*. They are written into the page's document as typing writes them: the title as the change from the one it holds, so typing elsewhere in it at that moment stands. An absent field stays as it is; an empty `icon` removes the icon. Each run of control characters in `title` becomes one space. A page in the trash is refused: restore it first. Answers the page, its title and icon copies already the new ones. */
@@ -1853,6 +1874,7 @@ export function createApi(client: RpcClient) {
       delete: (input: PageDeleteInput) => queryKey('pagesservice', 'delete', input),
       fillFromTemplate: (input: PageTemplateFillInput) => queryKey('pagesservice', 'fillFromTemplate', input),
       get: (input: PageGetInput) => queryKey('pagesservice', 'get', input),
+      places: (input: PagePlacesInput) => queryKey('pagesservice', 'places', input),
       resolveBlocks: (input: BlockRefsInput) => queryKey('pagesservice', 'resolveBlocks', input),
       restore: (input: PageRestoreInput) => queryKey('pagesservice', 'restore', input),
       search: (input: PageSearchInput) => queryKey('pagesservice', 'search', input),
@@ -2156,6 +2178,14 @@ export function createApi(client: RpcClient) {
           queryFn: ({ signal }) => ops.pagesservice.get(input, { signal }),
         }),
       },
+      places: {
+        call: ops.pagesservice.places,
+        queryKey: keys.pagesservice.places,
+        queryOptions: (input: PagePlacesInput): QueryOptionsResult<PagePlace[]> => ({
+          queryKey: keys.pagesservice.places(input),
+          queryFn: ({ signal }) => ops.pagesservice.places(input, { signal }),
+        }),
+      },
       resolveBlocks: {
         call: ops.pagesservice.resolveBlocks,
         queryKey: keys.pagesservice.resolveBlocks,
@@ -2324,6 +2354,7 @@ export const operationKeys = {
     delete: ['pagesservice', 'delete'] as const,
     fillFromTemplate: ['pagesservice', 'fillFromTemplate'] as const,
     get: ['pagesservice', 'get'] as const,
+    places: ['pagesservice', 'places'] as const,
     resolveBlocks: ['pagesservice', 'resolveBlocks'] as const,
     restore: ['pagesservice', 'restore'] as const,
     search: ['pagesservice', 'search'] as const,

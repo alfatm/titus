@@ -27,6 +27,7 @@ function page(
 		parent_id: opts.parent ?? null,
 		position: `pos-${id}`,
 		template: false,
+		database: false,
 		title: opts.title ?? id,
 		icon: opts.icon ?? null,
 		created_by: { id: opts.author?.[0] ?? 'm1', name: opts.author?.[1] ?? 'Ada Lovelace' },

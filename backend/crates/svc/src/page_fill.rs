@@ -69,6 +69,7 @@ pub(crate) async fn fill_page(pool: &PgPool, by: UserId, fill: &Fill<'_>, max_ed
         let meta = EditMeta {
             title: Some(&title),
             icon: Some(icon.as_deref()),
+            values: None,
             restored_from: None,
             forwards: &[],
             comment: None,
