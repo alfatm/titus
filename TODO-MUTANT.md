@@ -1630,3 +1630,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/media/PdfBlock.browser.test.ts › the edge from the keyboard: ↓ one step taller, ↑ back, End to the most, each press one undo step: drop the separator's `onkeydown`; write outside `structural`; leave the height unclamped.
 - frontend/src/lib/editor/media/PdfBlock.browser.test.ts › a drag of the edge writes the height once, on release; Escape takes it back: write the model on every move; keep the drag after Escape.
 - frontend/src/lib/editor/media/PdfBlock.browser.test.ts › read-only, the frame shows with no edge to drag: draw the edge read-only.
+- frontend/src/lib/editor/media/PdfBlock.browser.test.ts › a file that comes back is read again: leave `read` standing when its address is revoked.

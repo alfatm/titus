@@ -110,6 +110,22 @@ describe('the PDF block', () => {
 		expect(revoke).toHaveBeenCalledWith(shown);
 	});
 
+	it('a file that comes back is read again, never shown from the address already revoked', async () => {
+		// Mutation caught: the last read kept after its address was revoked (an undo of a replace shows an empty viewer).
+		const fetch = answer('%PDF-1.4 body');
+		const { ed, id, blk } = pdfPage({ src: ASSET, name: 'plan.pdf' });
+		const shownAt = (): string => blk().querySelector('iframe')?.getAttribute('src') ?? '';
+		await vi.waitFor(() => expect(shownAt()).toMatch(/^blob:/));
+		const first = shownAt();
+		ed.model.set(id, { src: 'https://example.com/x.pdf' });
+		await tick();
+		ed.model.set(id, { src: ASSET });
+		await tick();
+		expect(shownAt()).not.toBe(first);
+		await vi.waitFor(() => expect(shownAt()).toMatch(/^blob:/));
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+
 	it('the edge from the keyboard: ↓ one step taller, ↑ back, End to the most, each press one undo step', async () => {
 		// Mutation caught: the separator deaf to keys (the height only by mouse); a press written outside `structural`
 		// (no undo step) or the height unclamped past 2000.

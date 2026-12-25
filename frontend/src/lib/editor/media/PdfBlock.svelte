@@ -93,7 +93,10 @@
 		return () => {
 			near.disconnect();
 			stop.abort();
-			if (made !== undefined) URL.revokeObjectURL(made);
+			if (made === undefined) return;
+			URL.revokeObjectURL(made);
+			// the same file may come back (an undo): it is read again, never shown from the address just revoked
+			read = undefined;
 		};
 	});
 
