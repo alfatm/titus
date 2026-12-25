@@ -1,13 +1,16 @@
 // The calls that tell a member they were picked in the open page's text (D-036). The pick is the only moment that
 // says who named whom, so it is told until the server answers: a lost call is tried again while the page is open, an
-// ended session waits for the same tab's sign-in (a timer could tell in the name of whoever signs in next), and what
-// could not be told by the time the page closes is said to the writer by name, so they can pick the name again.
+// ended session waits for the same tab's sign-in (a timer, or a last try at the close, could tell in the name of
+// whoever signs in next), and what could not be told by the time the page closes is said to the writer by name, so they
+// can pick the name again.
 
 import { ZodError } from 'zod';
 import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
+import { queryClient } from '#lib/api/query-client';
 import type { MentionPerson } from '#lib/editor/page-ops';
 import * as m from '#lib/paraglide/messages.js';
+import { whoamiOptions } from '#lib/session/session.svelte';
 import { toast } from '#lib/ui/toast.svelte';
 
 /** The first wait after a lost call; each next one is twice the last, up to `LAST_WAIT_MS`. */
@@ -44,6 +47,8 @@ interface Pick {
 	busy: boolean;
 	/** Picked again while the call was under way: one more call is owed once it answers. */
 	again: boolean;
+	/** Its session ended: kept for the sign-in, and never tried without one. */
+	signedOut: boolean;
 	/** The wait before the next try after a lost call. */
 	wait: number;
 	timer: ReturnType<typeof setTimeout> | null;
@@ -79,6 +84,7 @@ export class MentionTells {
 				seq: this.seq++,
 				busy: false,
 				again: false,
+				signedOut: false,
 				wait: FIRST_WAIT_MS,
 				timer: null
 			};
@@ -110,12 +116,19 @@ export class MentionTells {
 		}
 	}
 
-	/** The page is closed: what waits is tried one last time, now; what fails then is said in one toast. Idempotent. */
+	/** The page is closed: what waits is tried one last time, now, but for what waits for a sign-in: whoever is signed in
+	 * by then may be another member. What fails is said in one toast. Idempotent. */
 	close(): void {
 		if (this.closed) return;
 		this.closed = true;
 		for (const [key, pick] of this.picks) {
-			if (!pick.busy) this.send(key, pick);
+			if (pick.busy) continue;
+			if (pick.signedOut) {
+				this.failed.push(pick);
+				this.done(key);
+				continue;
+			}
+			this.send(key, pick);
 		}
 	}
 
@@ -125,6 +138,7 @@ export class MentionTells {
 		pick.timer = null;
 		pick.busy = true;
 		pick.again = false;
+		pick.signedOut = false;
 		void this.attempt(key, pick);
 	}
 
@@ -163,7 +177,12 @@ export class MentionTells {
 			toast(m.mention_not_told({ names: nameOf(pick.person) }));
 			return;
 		}
-		if (outcome === 'signed-out') return; // `retry()` alone tries it again
+		if (outcome === 'signed-out') {
+			// `retry()` alone tries it again. The gate hears of no call but a query's: it is asked to look.
+			pick.signedOut = true;
+			void queryClient.invalidateQueries({ queryKey: whoamiOptions().queryKey });
+			return;
+		}
 		pick.timer = setTimeout(() => this.send(key, pick), pick.wait);
 		pick.wait = Math.min(pick.wait * 2, LAST_WAIT_MS);
 	}

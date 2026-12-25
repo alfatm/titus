@@ -112,6 +112,22 @@ describe('MentionTells', () => {
 		expect(tells.pending()).toBe(false);
 	});
 
+	it('closing never tries what waits for a sign-in, and names it', async () => {
+		// Mutation caught: the last try sent for it too (another member may be signed in by then, and would be the one
+		// who named Ann).
+		const { calls, call } = server();
+		const tells = new MentionTells('page-1', call);
+		tells.tell('b-1', ann);
+		calls[0]?.fail(refused('unauthorized'));
+		await settle();
+		tells.close();
+		await settle();
+		expect(calls).toHaveLength(1);
+		expect(tells.pending()).toBe(false);
+		expect(toastStub).toHaveBeenCalledTimes(1);
+		expect(toastStub).toHaveBeenCalledWith(m.mention_not_told({ names: 'Ann' }));
+	});
+
 	it('closing tries once more and names those not told', async () => {
 		// Mutations caught: the toast per member, or at every close; a retry after close; a timer left behind.
 		const { calls, call } = server();

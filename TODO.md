@@ -373,6 +373,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/mention-tells.ts:1: a tab that dies (a crash, a killed process) before a pick is answered tells nobody, and nobody is told who was not.
 - frontend/src/lib/collab/mention-tells.ts:1: a block moved to another page while its pick waits is told on the place it left, so its entry never shows.
 - frontend/src/lib/collab/LivePageView.svelte:453: the picks still waiting are lost at a reload or a closed tab the member confirms past the browser's ask; nothing keeps them for the next load.
+- frontend/src/lib/collab/mention-tells.ts (`answered`): that an ended session's answer to a pick makes the gate ask who is signed in has no test.
 - frontend/src/lib/collab/mention-tells.ts:163: two refusals close together show one toast, the second's name over the first's: the app has one toast, and each refusal is said on its own.
 - frontend/src/lib/editor/mention.ts:247: a person's pick whose step was not taken (a cell whose row or column went while the menu stood) tells nobody; no test pins it.
 - frontend/src/lib/collab/mention-tells.ts:147: a member picked again while the page's last try is under way is named in the closing toast if that try fails, and not tried once more.
