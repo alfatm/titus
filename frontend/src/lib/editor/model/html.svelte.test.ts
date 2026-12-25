@@ -187,6 +187,9 @@ describe('the page as HTML', () => {
 		const doc = pageToHtml('T', [], 'Untitled', () => null, 'en');
 		expect(doc).toContain(`<style>${EXPORT_STYLE}</style>`);
 		expect(EXPORT_STYLE).toContain('article+article{break-before:page}');
+		// A picture or a code line wider than the sheet is cut at its edge.
+		expect(EXPORT_STYLE).toContain('img{max-width:100%');
+		expect(EXPORT_STYLE).toContain('pre{white-space:pre-wrap}');
 	});
 });
 

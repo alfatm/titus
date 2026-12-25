@@ -184,8 +184,9 @@ export function blocksToHtml(
 	return out;
 }
 
-/** The style of an exported document, the HTML file's and the print's alike: the reading width, the system font, the
- * monospace of the code, the table's rules; printed, the full sheet, and each page after the first on a new one. */
+/** The style of an exported document, the HTML file's and the print's alike: the reading width, the system font, a
+ * picture no wider than the text, the monospace of the code, the table's rules; printed, the full sheet, each page after
+ * the first on a new one, and long lines broken, since what passes a sheet's edge is not in the PDF at all. */
 export const EXPORT_STYLE =
 	`body{max-width:780px;margin:0 auto;padding:48px 24px;color:#1a1a1a;` +
 	`font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}` +
@@ -193,7 +194,9 @@ export const EXPORT_STYLE =
 	`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}` +
 	`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
 	`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}` +
-	`@media print{body{max-width:none;padding:0}article+article{break-before:page}}`;
+	`img{max-width:100%;height:auto}` +
+	`@media print{body{max-width:none;padding:0;overflow-wrap:anywhere}pre{white-space:pre-wrap}` +
+	`article+article{break-before:page}}`;
 
 /** A standalone document (offidia's exported HTML file): the language on `<html>`, the title in
  * `<title>` and an `<h1>`, `EXPORT_STYLE`, then the blocks. */

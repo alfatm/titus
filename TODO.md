@@ -400,7 +400,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/toc.browser.test.ts: a Ctrl / middle click on an entry left to the browser, Enter on a focused entry, the block's colour worn by its entries and the printed list have no browser test.
 - frontend/src/lib/editor/breadcrumb.browser.test.ts: a plain click on an ancestor (SvelteKit's navigation), a chord or middle click, the 240px cut with its tooltip, the wrapping row, the block's colour and the printed path have no browser test.
 - frontend/src/lib/editor/PageEditor.svelte:955: a copy or cut of a selection holding a breadcrumb hands `writeBlocks` the page's trail, and `LivePageView.svelte:315` hands it to *Copy as Markdown*; no test pins either hand-over, only the renderers given a trail.
-- frontend/src/lib/editor/BreadcrumbBlock.svelte:1: the read-only editors (the trash, a version) get no `ops`, so a breadcrumb there shows the page alone and a page row reads *Loading…*; giving them a reading `PageOps` is its own lane.
 - frontend/src/lib/editor/PageEditor.svelte:955: a copy or cut of a selection holding a breadcrumb hands `writeBlocks` the page's trail, and `LivePageView.svelte:317` and `:337` hand it to the page's Markdown and HTML; no test pins either hand-over, only the renderers given a trail.
 - frontend/src/lib/export/archive.svelte.ts:399: the 1 GiB is counted as each file arrives whole, so one file past it, or the four under way, are read in full before the export is refused.
 - frontend/src/lib/export/archive.svelte.ts:380: a file still uploading in this tab is told in the words of a file not read ("Could not read these files"), not as one to wait for.
@@ -410,5 +409,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/export/print.ts:35: a link to a block of a page in the PDF lands at the top of that page: the printed blocks carry no anchors (D-037).
 - frontend/src/lib/export/archive.svelte.ts:473: the dialog's closing while a PDF's pictures load reaches `printHtml` through the run's signal; the browser test aborts `printHtml` itself, and no test closes the dialog mid-load.
 - frontend/src/lib/export/archive.svelte.ts:473: no test pins that a PDF fetches no file however *Include pictures and files* was left, nor that a PDF run names a failed picture once per page; `archive.svelte.test.ts` has no PDF case (the print needs a real frame).
-- frontend/src/lib/export/print.ts:12: whether *Save as PDF* keeps the `#x-<id>` links between the printed pages as links inside the PDF was not checked by hand in any browser.
-- frontend/src/lib/editor/media/download.ts:2: its header still cites the *Download as Markdown* row of the page's `⋯`, which *Export…* replaced (D-037).
+- frontend/src/lib/export/print.ts:12: *Save as PDF* was tried with the export style in Chromium alone (links between the pages kept, wide pictures, code and tables whole), never in Firefox or Safari, nor from the hidden frame itself.
