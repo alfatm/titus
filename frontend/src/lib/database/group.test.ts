@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { groupRows, presetValues } from './group';
+import { groupRows, movedValue, presetValues } from './group';
 import { ALICE, BOB, database, prop, row, words } from './test-rows';
 import type { Filter, Row, View } from './types';
 
@@ -120,5 +120,54 @@ describe('presetValues', () => {
 	it('says nothing a condition does not pin down', () => {
 		const filter: Filter = { op: 'and', items: [{ prop: 'n', is: 'ne', value: 1 }, { prop: 'd', is: 'is', value: 'today' }] };
 		expect(presetValues(filter, { prop: 'at', key: '2026-12' }, db).size).toBe(0);
+	});
+});
+
+describe('movedValue', () => {
+	const field = (id: string) => db.properties.find((p) => p.id === id) as (typeof db.properties)[number];
+
+	// Mutation: a select or a status kept or joined instead of replaced, an option that is gone written, or the group
+	// of no value written as an empty list instead of cleared.
+	it('makes a select or a status the column it goes to', () => {
+		const r = row('a', { st: { options: ['o1'] } });
+		expect(movedValue(field('st'), r, 'o1', 'o3')).toEqual({ options: ['o3'] });
+		expect(movedValue(field('st'), r, 'o1', '')).toBeNull();
+		expect(movedValue(field('st'), r, 'o1', 'gone')).toBeUndefined();
+		expect(movedValue(field('st'), r, 'o1', 'o1')).toBeUndefined();
+	});
+
+	// Mutation: a multi-select replaced whole instead of losing `from` and gaining `to`, a doubled option when the row
+	// already stands in the column, or the group of no value leaving the other options in place.
+	it('moves a multi-select from one option to another, one of each', () => {
+		const r = row('a', { tg: { options: ['x', 'y'] } });
+		expect(movedValue(field('tg'), row('b', { tg: { options: ['x'] } }), 'x', 'y')).toEqual({ options: ['y'] });
+		expect(movedValue(field('tg'), r, 'x', 'y')).toEqual({ options: ['y'] });
+		expect(movedValue(field('tg'), row('c'), '', 'x')).toEqual({ options: ['x'] });
+		expect(movedValue(field('tg'), r, 'x', '')).toBeNull();
+	});
+
+	// Mutation: a person replaced whole, or a member doubled.
+	it('moves a person from one member to another, one of each', () => {
+		const r = row('a', { who: { people: [ALICE, BOB] } });
+		expect(movedValue(field('who'), r, ALICE, BOB)).toEqual({ people: [BOB] });
+		expect(movedValue(field('who'), row('b', { who: { people: [ALICE] } }), ALICE, BOB)).toEqual({ people: [BOB] });
+		expect(movedValue(field('who'), row('c'), '', ALICE)).toEqual({ people: [ALICE] });
+	});
+
+	// Mutation: the unticked column written as `{ check: false }` or left alone.
+	it('ticks a box in its ticked column and clears it in the other', () => {
+		expect(movedValue(field('c'), row('a'), '0', '1')).toEqual({ check: true });
+		expect(movedValue(field('c'), row('b', { c: { check: true } }), '1', '0')).toBeNull();
+	});
+
+	// Mutation: a date moved to the first of a month, or a row's own facts written.
+	it('says nothing of a date by month or of a row of its own facts, but clears a date', () => {
+		const r = row('a', { d: { date: '2026-12-25' } });
+		expect(movedValue(field('d'), r, '2026-12', '2027-01')).toBeUndefined();
+		expect(movedValue(field('d'), r, '2026-12', '')).toBeNull();
+		expect(movedValue(field('at'), r, '2026-12', '2027-01')).toBeUndefined();
+		expect(movedValue(field('at'), r, '2026-12', '')).toBeUndefined();
+		expect(movedValue({ id: 'by', name: 'By', type: 'created_by', options: [] }, r, ALICE, BOB)).toBeUndefined();
+		expect(movedValue(field('n'), r, '', '1')).toBeUndefined();
 	});
 });

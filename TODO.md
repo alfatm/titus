@@ -203,3 +203,7 @@ removed in the commit that fixes them.
 - frontend/src/lib/database/ui/FilterPopover.svelte:222: the property and the operator are picked from the browser's own `<select>`, which shows no type marks (offidia's selects show them).
 - frontend/src/lib/database/own-view.svelte.ts:69: the member's own filter of a view deleted since stays in `localStorage` for good; nothing reads it again, nothing removes it.
 - frontend/src/lib/database/ui/drag-order.ts:6: dragging a sort or a column in a popover is tried with a mouse's pointer events only; a touch drag is not tested.
+- frontend/src/lib/database/ui/drag-items.ts:26: the touch drag (a long press begins it, a swipe scrolls, `pointercancel` drops nothing) has no test: the browser project dispatches mouse pointers only, and a real touch needs a device.
+- frontend/src/lib/database/ui/drag-items.ts:94: scrolling by itself near the edges of the page and of the board has no test (it runs on animation frames over real geometry).
+- frontend/src/lib/database/ui/DatabaseBoard.svelte:203: a card moved into a column past its first 100 stays drawn there for as long as the board stands, even once it has moved on; the set is never trimmed.
+- frontend/src/lib/database/ui/DatabaseBoard.svelte:339: Alt+← → lands the card at the same index in the next column, not beside the card nearest it up and down as the arrows without Alt go.
