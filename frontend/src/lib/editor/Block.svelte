@@ -71,6 +71,9 @@
 	A `breadcrumb` block is `BreadcrumbBlock.svelte`: the page's path, its ancestors as links from the tree's
 	answer, re-read with each fresh answer as the page row is, and the page itself named by its own document.
 
+	An `equation` block is `EquationBlock.svelte` (D-040): its plain text drawn as a displayed formula, which a click
+	opens in the equation's editor.
+
 	A known limit: a peer's change that cannot be followed through its own Yjs delta (one that replaced the
 	block's shared text, or one met while this tab's picture of the text was already off) is still drawn at
 	once, under an open composition. Nothing is lost then either (the composed-so-far text is already stored),
@@ -112,6 +115,7 @@
 	import BlockRefs from './BlockRefs.svelte';
 	import BreadcrumbBlock from './BreadcrumbBlock.svelte';
 	import CommentBadge from './CommentBadge.svelte';
+	import EquationBlock from './EquationBlock.svelte';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
 	import TocBlock from './TocBlock.svelte';
@@ -903,6 +907,8 @@
 		<div class="body"><TocBlock {model} {undo} {readonly} /></div>
 	{:else if view.type === 'breadcrumb'}
 		<div class="body"><BreadcrumbBlock {model} pageId={nav.pageId} {trail} /></div>
+	{:else if view.type === 'equation'}
+		<div class="body"><EquationBlock {model} {undo} {id} tex={view.text ?? ''} {readonly} {before} /></div>
 	{:else}
 		{@render text()}
 	{/if}
@@ -1458,7 +1464,8 @@
 	.blk[data-type='pdf'] .body,
 	.blk[data-type='page'] .body,
 	.blk[data-type='table'] .body,
-	.blk[data-type='toc'] .body {
+	.blk[data-type='toc'] .body,
+	.blk[data-type='equation'] .body {
 		flex: 1;
 		min-width: 0;
 	}

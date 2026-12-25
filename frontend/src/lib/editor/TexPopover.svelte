@@ -8,6 +8,10 @@
 	Typed TeX never vanishes. The equation is followed through other people's edits of its text; one a peer deleted
 	meanwhile keeps the field open with a line saying so, and saving puts it back at the end of that text. When the
 	text itself is gone (its block deleted, or turned into code), the popover stays open, saying so, until Escape.
+
+	Over an equation block the field holds the block's whole text: a save writes it as one undo step that selects the
+	block again, saving it empty leaves the block empty, and closed by a key the block stands selected. A block deleted
+	or turned meanwhile keeps the popover open, saying so, until Escape.
 -->
 <script lang="ts">
 	import { onDestroy, tick } from 'svelte';
@@ -26,11 +30,13 @@
 		texEditable,
 		texSpanHtml
 	} from './math-chip';
-	import type { TexRequest } from './math-chip';
+	import type { TexBlockRequest, TexRequest } from './math-chip';
 	import { mapIndex, textOffsetOfHtmlIndex } from './model/caret-map';
 
-	/** The equation being edited; null while the popover hides. */
+	/** The equation being edited inside a text; null while the popover hides or stands over a block. */
 	let req = $state<TexRequest | null>(null);
+	/** The equation block being edited; null while the popover hides or stands over an equation inside a text. */
+	let blk = $state<TexBlockRequest | null>(null);
 	/** What the field holds. */
 	let value = $state('');
 	/** A peer deleted the equation meanwhile: saving puts it back at the end of the text. */
@@ -49,14 +55,22 @@
 	let top = $state(0);
 
 	/** Open over `next`; an equation already open is saved first. */
-	function open(next: TexRequest): void {
-		if (req !== null) finish(true, false);
-		req = next;
+	function open(next: TexRequest | TexBlockRequest): void {
+		if (req !== null || blk !== null) finish(true, false);
 		value = next.tex;
-		at = next.at;
 		lost = false;
 		gone = false;
-		stopWatch = next.ctx.model.observe((ids) => follow(ids));
+		if ('block' in next) {
+			blk = next;
+			const { model, id } = next.block;
+			stopWatch = model.observe((ids) => {
+				if (ids.has(id)) gone = model.block(id)?.type !== 'equation';
+			});
+		} else {
+			req = next;
+			at = next.at;
+			stopWatch = next.ctx.model.observe((ids) => follow(ids));
+		}
 		void tick().then(() => {
 			place(next.anchor);
 			fieldEl?.focus();
@@ -109,6 +123,10 @@
 	/** Close: saved (`save`) or put back as it was; the caret after the equation when closed by a key or *Done*
 	 * (`byKey`). A save while the text is gone keeps the popover open. */
 	function finish(save: boolean, byKey: boolean): void {
+		if (blk !== null) {
+			finishBlock(save, byKey);
+			return;
+		}
 		const r = req;
 		if (r === null) return;
 		if (save && gone) return;
@@ -148,6 +166,23 @@
 		else caretAfterNth(ctx, storedSpans(html).filter((one) => one.start < start).length, offset + tex.length);
 	}
 
+	/** `finish` over an equation block: a save writes the field as the block's text, one undo step that selects the
+	 * block again; closed by a key, the block stands selected. */
+	function finishBlock(save: boolean, byKey: boolean): void {
+		const r = blk;
+		if (r === null) return;
+		if (save && gone) return;
+		blk = null;
+		stopWatch?.();
+		stopWatch = null;
+		const { model, undo, nav, id } = r.block;
+		const view = model.block(id);
+		if (view === undefined || view.type !== 'equation') return;
+		const tex = value.trim();
+		if (save && (view.text ?? '') !== tex) undo.structural({ selection: [id] }, () => model.setText(id, tex));
+		if (byKey) nav.selection?.select([id]);
+	}
+
 	function onKeydown(event: KeyboardEvent): void {
 		// the page's own keys (its undo among them) never take a keystroke meant for the field
 		event.stopPropagation();
@@ -163,7 +198,7 @@
 
 	/** A press outside the popover saves it, and leaves the press its own work. */
 	function onOutside(event: PointerEvent): void {
-		if (req === null || boxEl === null) return;
+		if ((req === null && blk === null) || boxEl === null) return;
 		const target = event.target;
 		if (target instanceof Node && boxEl.contains(target)) return;
 		finish(true, false);
@@ -187,7 +222,7 @@
 
 <svelte:window onpointerdown={onOutside} />
 
-{#if req !== null}
+{#if req !== null || blk !== null}
 	<div
 		bind:this={boxEl}
 		class="texpop"
@@ -207,7 +242,7 @@
 			onkeydown={onKeydown}
 		></textarea>
 		{#if gone}
-			<p class="note" role="status">{m.tex_gone()}</p>
+			<p class="note" role="status">{blk !== null ? m.tex_block_gone() : m.tex_gone()}</p>
 		{:else if lost}
 			<p class="note" role="status">{m.tex_deleted()}</p>
 		{/if}

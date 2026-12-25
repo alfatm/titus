@@ -495,6 +495,16 @@ describe('the run', () => {
 		expect(text).not.toContain('data-tex');
 	});
 
+	it('an HTML export writes an equation block as its displayed MathML', async () => {
+		// Catches: an equation block exported as its bare TeX, or as an inline formula.
+		const blocks: BlockView[] = [{ id: 'e', type: 'equation', pos: 'a', indent: 0, text: 'z_2' }];
+		const run = deps(tree, { R: { id: 'R', title: 'Root', blocks } });
+		await runExport({ ...opts('R', false, false), format: 'html' }, run);
+		const text = await run.downloads[0]![0].text();
+		expect(text).toContain('<annotation encoding="application/x-tex">z_2</annotation>');
+		expect(text).toMatch(/<math[^>]*display="block"/);
+	});
+
 	it('an HTML file wears its page\'s font and small text', async () => {
 		// Catches: the look read and then dropped on the way to the HTML (the file in the default font).
 		const page: ReadPage = { id: 'R', title: 'Root', blocks: [], look: { font: 'serif', smallText: true } };

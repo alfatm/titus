@@ -6,7 +6,10 @@
 //
 // The editor of one equation is `TexPopover.svelte`, mounted once by the page; the commands here ask it to open
 // (`openTex`): over a chip, over selected words that become one, or empty at the caret, where nothing is written until
-// something is typed and saved.
+// something is typed and saved. An equation block (its whole text the TeX) opens the same editor, over the block
+// (`openTexBlock`).
+
+import { tick } from 'svelte';
 
 import { caretOffset, offsetOf } from './caret';
 import { CAPTIONED, TEXT_TYPES } from './model/schema';
@@ -14,6 +17,9 @@ import { htmlIndexOfTextOffset } from './model/caret-map';
 import { textToHtml } from './model/sanitize';
 import { editKey, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
+import type { PageModel } from './model/page';
+import type { PageUndo } from './model/undo';
+import type { EditorNav } from './nav';
 import { loadTex, texLoaded, texMarkup, texOf, texSheet, whenTexLoaded } from './tex';
 
 export { texOf } from './tex';
@@ -61,12 +67,13 @@ const LOOK =
 	'.bad{color:var(--danger)}';
 
 /** The chip `span` drawn from its TeX: the MathML in its shadow root once the library has loaded, its source before
- * (and the load asked for), or when it does not parse. Only in the live document: an inert one draws nothing. */
-export function drawMath(span: HTMLElement): void {
+ * (and the load asked for), or when it does not parse; `display`, as a displayed formula (an equation block's). Only in
+ * the live document: an inert one draws nothing. */
+export function drawMath(span: HTMLElement, display = false): void {
 	if (span.ownerDocument !== document || typeof span.attachShadow !== 'function') return;
 	const tex = texOf(span);
 	const ready = texLoaded();
-	const key = (ready ? 'm' : 'w') + tex;
+	const key = (ready ? 'm' : 'w') + (display ? 'd' : 'i') + tex;
 	if (shown.get(span) === key && span.shadowRoot !== null) return;
 	const root = span.shadowRoot ?? span.attachShadow({ mode: 'open' });
 	shown.set(span, key);
@@ -76,14 +83,14 @@ export function drawMath(span: HTMLElement): void {
 	if (!ready) {
 		root.innerHTML = `${style}<span class="src wait"><slot></slot></span>`;
 		whenTexLoaded(() => {
-			if (span.isConnected) drawMath(span);
+			if (span.isConnected) drawMath(span, display);
 		});
 		loadTex().catch(() => {
 			// the source stays shown; the next equation drawn asks again
 		});
 		return;
 	}
-	const made = texMarkup(tex, false);
+	const made = texMarkup(tex, display);
 	if ('mathml' in made) {
 		// Temml escapes the source it writes and draws no link or class with `trust` off: its markup is the formula's.
 		// The zero-width space before it: Chromium's End stops dead on a line that starts with a bare `<math>`.
@@ -158,18 +165,51 @@ export interface TexRequest {
 }
 
 /** The page's editor of an equation (`TexPopover.svelte`), while one is mounted. */
-let opener: ((req: TexRequest) => void) | null = null;
+let opener: ((req: TexRequest | TexBlockRequest) => void) | null = null;
 
 /** The editor that answers `openTex`; null when it goes. */
-export function setTexOpener(fn: ((req: TexRequest) => void) | null): void {
+export function setTexOpener(fn: ((req: TexRequest | TexBlockRequest) => void) | null): void {
 	opener = fn;
 }
 
 /** Ask the page's editor of an equation to open; false when no editor is mounted. */
-function openTex(req: TexRequest): boolean {
+function openTex(req: TexRequest | TexBlockRequest): boolean {
 	if (opener === null) return false;
 	opener(req);
 	return true;
+}
+
+/** What the editor is asked to open on for an equation block: the block's whole text is its TeX. */
+export interface TexBlockRequest {
+	block: { model: PageModel; undo: PageUndo; nav: EditorNav; id: string };
+	/** The TeX it opens with. */
+	tex: string;
+	/** Where the block stands on screen, for the popover to stand under. */
+	anchor: DOMRect;
+}
+
+/** Ask the page's editor to open over an equation block; false when no editor is mounted. */
+export function openBlockTex(req: TexBlockRequest): boolean {
+	return openTex(req);
+}
+
+/** The equation blocks drawn in a page that can change, by id: each opens the editor over itself. */
+const blockOpeners = new Map<string, () => boolean>();
+
+/** Equation block `id`'s own way to open the editor over itself, until the answer is called. */
+export function setTexBlockOpener(id: string, fn: () => boolean): () => void {
+	blockOpeners.set(id, fn);
+	return () => {
+		if (blockOpeners.get(id) === fn) blockOpeners.delete(id);
+	};
+}
+
+/** Open the editor over equation block `id` once the page has drawn it (a block just made or turned is drawn on the
+ * next tick); false when it is not drawn in a page that can change. */
+export async function openTexBlock(id: string): Promise<boolean> {
+	await tick();
+	const open = blockOpeners.get(id);
+	return open === undefined ? false : open();
 }
 
 /** The caret's box in the viewport, or `el`'s own when the caret has none (an empty line). */

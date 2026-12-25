@@ -8,7 +8,8 @@
 // are not written. An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where
 // they say; without them the stored links are written as they stand, which only the clipboard wants. An export
 // writes each equation as its MathML (D-040), one that does not parse as its source; the clipboard keeps the stored
-// span, which Titus's own paste reads back. The page's font and small text (D-039) ride the document's body, or each
+// span, which Titus's own paste reads back. An equation block is a paragraph of its displayed MathML, on the clipboard
+// too (its TeX annotation is what a paste reads back), and nothing when it is empty. The page's font and small text (D-039) ride the document's body, or each
 // page's article, as `data-font` and `data-small`.
 
 import type { MentionPage } from '../page-ops';
@@ -163,9 +164,12 @@ function blockHtml(
 			return `<pre><code>${escHtml(b.text ?? '')}</code></pre>`;
 		case 'divider':
 			return '<hr>';
-		case 'equation':
-			// its TeX, until equations are drawn
-			return `<p>${escHtml(b.text ?? '')}</p>`;
+		case 'equation': {
+			const tex = b.text ?? '';
+			if (tex.trim() === '') return '';
+			const made = texMarkup(tex, true);
+			return 'mathml' in made ? `<p>${made.mathml}</p>` : `<p class="tex-source">${escHtml(tex)}</p>`;
+		}
 		case 'image':
 		case 'file':
 		case 'video':

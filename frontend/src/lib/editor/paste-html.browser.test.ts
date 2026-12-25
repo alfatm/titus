@@ -374,10 +374,10 @@ describe('a formula or a drawn picture in another app’s HTML', () => {
 		expect(paste('<msqrt><mi>x</mi><mo>+</mo><mn>1</mn></msqrt>')).toEqual([['p', eq('x+1'), 0]]);
 	});
 
-	it('a Wikipedia display formula is one paragraph holding its equation, its rendered picture no image block', () => {
+	it('a Wikipedia display formula is one equation block, its rendered picture no image block', () => {
 		// Mutation caught: the `aria-hidden` fallback picture kept (an image block after the text); the formula
-		// dropped (only the image block standing).
-		expect(flat(htmlToBlocks(WIKIPEDIA))).toEqual([['p', eq('x^{2}'), 0]]);
+		// dropped (only the image block standing); a displayed formula landing as a paragraph holding an equation.
+		expect(flat(htmlToBlocks(WIKIPEDIA))).toEqual([['equation', 'x^{2}', 0]]);
 		// `alttext` stands when there is no TeX annotation
 		const alt = '<p><math alttext="a+b"><mi>a</mi><mo>+</mo><mi>b</mi><mo>=</mo></math></p>';
 		expect(flat(htmlToBlocks(alt))).toEqual([['p', eq('a+b'), 0]]);
@@ -401,11 +401,11 @@ describe('a formula or a drawn picture in another app’s HTML', () => {
 		expect(flat(htmlToBlocks(html))).toEqual([['p', `Area ${eq('x^2')} here`, 0], ['p', 'drawn note', 0]]);
 	});
 
-	it('a displayed formula inside a sentence stands as its own paragraph between the two halves', () => {
-		// Mutation caught: `display="block"` ignored (the equation left inline in the sentence); the halves around it
-		// dropped or joined into one paragraph.
+	it('a displayed formula inside a sentence stands as an equation block between the two halves', () => {
+		// Mutation caught: `display="block"` ignored (the equation left inline in the sentence), or landing as a
+		// paragraph holding an equation; the halves around it dropped or joined into one paragraph.
 		const html = '<p>Before <math display="block" alttext="a=b"><mi>a</mi></math> after</p>';
-		expect(flat(htmlToBlocks(html))).toEqual([['p', 'Before', 0], ['p', eq('a=b'), 0], ['p', 'after', 0]]);
+		expect(flat(htmlToBlocks(html))).toEqual([['p', 'Before', 0], ['equation', 'a=b', 0], ['p', 'after', 0]]);
 	});
 
 	it('a formula with no source at all leaves nothing, no empty equation', () => {

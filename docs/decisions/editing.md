@@ -656,14 +656,16 @@ as an undo step (Ctrl+Z after locking would unlock without a word).
 
 ## D-040. An equation is its TeX, stored as text (2026-12-25)
 
-**Problem:** members write formulas inside sentences, and paste them from pages and Markdown that already hold them.
+**Problem:** members write formulas inside sentences and on lines of their own, and paste them from pages and Markdown
+that already hold them.
 A formula has to be drawn well, read aloud by a screen reader, copied out with its source, merged when two people
 type in the same text, and compared in the history, without letting a peer's formula run anything or hang the page.
 
 **Decision:** an equation inside text is one unit whose stored form is its TeX as plain text in a marked span, with
 nothing inside it and marks and colours outside it. The editor draws it as MathML made by the Temml library, which
 is loaded only when a page first shows an equation and served by the app with its fonts. Exports and print write the
-same MathML.
+same MathML. An equation block is a block whose whole plain text is its TeX, stored as a code block's text is, drawn as
+a displayed formula and edited in the same editor.
 
 | What the member does | What happens |
 |---|---|
@@ -676,10 +678,24 @@ same MathML.
 | TeX that does not parse | shown as its source in the danger colour, the reason as its title |
 | Arrows, Backspace, Delete, Home, End, a double click beside it | as beside a person's chip: the equation moves and goes whole |
 | Copies or cuts it | the equation whole or not at all; the HTML holds the stored span, the plain text the TeX; a paste inside Titus gives it back |
-| Pastes a page holding KaTeX, MathJax or Wikipedia formulas | equations, from their TeX; a displayed formula becomes a paragraph holding one |
+| Pastes a page holding KaTeX, MathJax or Wikipedia formulas | equations, from their TeX; a displayed formula becomes an equation block |
 | Pastes or exports Markdown | `$TeX$`, read and written by pandoc's rule (`$…$` with no blank just inside and no digit after, or `$$…$$` within one line); a text `$` is escaped only where it would read back as a formula, so "from $5 to $10" stays text |
 | Opens the history | a changed equation is struck whole and the new one marked whole |
 | Types in code, the title or a comment | none of this happens there |
+
+The equation block:
+
+| What the member does | What happens |
+|---|---|
+| *Block equation* in the slash menu, or `$$` alone in a paragraph and Enter | an empty equation block, its editor open at once; after the slash row a paragraph waits under it |
+| *Turn into* | a text becomes an equation block of its plain text (an equation alone in it gives its TeX), and back, the TeX kept as text |
+| Clicks the block, presses Enter or Space on it, or Enter with it selected | the editor opens over it; a save is one undo step, saving it empty leaves an empty block; closed by a key, the block stands selected |
+| A peer deletes or turns the block while it is open | the editor stays open, says so, and saves nothing until Escape |
+| Pastes Markdown `$$` lines, `\[…\]`, or a page's displayed formula | an equation block |
+| Arrows, Backspace, Delete, copy, cut, move, duplicate, colour, comments, the block link, the drag | as for a divider or a file: the arrows pass it, Backspace and Delete beside it select it first |
+| Exports or copies | Markdown: the TeX between two `$$` lines; HTML and print: a paragraph of displayed MathML; an empty block writes nothing |
+| Reads the page locked, in the trash or in the history | drawn, a click does nothing; a changed one shows the old formula struck and the new one marked |
+| Searches in the page | the TeX is found and the hit opens the block |
 
 **Why:**
 - TeX as text is what every source a member pastes from carries (KaTeX's and Wikipedia's annotations, Markdown,
@@ -690,6 +706,8 @@ same MathML.
 - Temml writes only MathML, runs with links, classes and styles refused, and is bounded in macro expansion and size,
   so a peer's formula draws nothing but a formula. Loading it on the first equation keeps every page without one as
   light as before.
+- A block's TeX is its one shared text, as a code block's is: two people editing it merge, search and the history
+  read it with no change, and *Turn into* keeps it.
 - The cost: a library of about 170 KB (before compression) fetched on the first equation; MathML drawing differs slightly between
   browsers; a TeX the library does not know shows as its source.
 
@@ -700,6 +718,10 @@ same MathML.
 - offidia's own converter (about 200 lines): it knows a fraction of TeX, and every gap would be ours to fill.
 - Storing the drawn MathML, or the TeX in an attribute: the first does not merge and fails unreadable; the second
   hides the TeX from search, the plain-text bridge and character-level merging.
+- A block's TeX as its own field (offidia's `tex`): a second copy of what the shared text already carries, which
+  *Turn into*, search and merging would each have to learn.
+- An equation block as a paragraph holding one equation: it can neither be centred and scrolled as one formula nor
+  selected and moved as a block.
 
 ## D-041. Video, audio and PDF are blocks of their own; a PDF is shown from bytes the tab typed (2026-12-25)
 

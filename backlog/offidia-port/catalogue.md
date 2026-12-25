@@ -180,7 +180,7 @@ sections 1.1 to 1.11 unless noted.
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
 | TeX to MathML converter | tex-mathml.js (whole, 213) | No-library converter: scripts, `\frac \binom \sqrt[n]`, Greek, operators, relations, arrows, big operators with limits, `\left…\right`, accents, `\text \mathrm \mathbf \mathbb \mathcal`, matrix/pmatrix/bmatrix/vmatrix/cases/aligned/array; unknown commands shown in red. | none | present: Temml converts in its place (D-040) | yes |
-| Block equation | block-equation.js:100-136 | `{type:'equation', tex}` with a TeX edit popover. | none | partial: the type is stored, copied, moved, searched and seeded, its TeX the block's plain text; not drawn yet [later] | yes |
+| Block equation | block-equation.js:100-136 | `{type:'equation', tex}` with a TeX edit popover. | none | present (D-040): its TeX the block's plain text, drawn as a displayed formula, edited in the inline equation's popover; no *Edit equation* row in the block menu | yes |
 | Inline equation | block-equation.js:1-99 | `<span data-tex>` inside text; `$$…$$` while typing, Ctrl+Shift+E turns the selection into TeX; click to edit. | none | present (D-040) | yes |
 
 ## 5. Media (`block-media.js`, `block-image*.js`, `drop-files.js`, 1 189 lines)

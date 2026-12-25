@@ -257,5 +257,22 @@ describe('comment marks', () => {
 		expect(compared.tables.get(id)?.cells.get(`${r0}:${c0}`)).toBe('a \ue000x^2\ue001');
 		compared.model.doc.destroy();
 	});
-});
 
+	it("a changed equation block's base text is its TeX, for the preview to strike whole", () => {
+		// Catches: an equation block's text read as nothing (only a code block's plain text counted), so a changed
+		// equation shows no mark of what it was.
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		model.setTitle('T');
+		const [id = ''] = model.insert({}, [{ type: 'equation', indent: 0, text: 'x^2' }]);
+		const baseUpdate = encodeDoc(doc);
+		model.setText(id, 'x^3');
+		const versionUpdate = encodeDoc(doc);
+		doc.destroy();
+
+		const compared = compareModel(versionUpdate, baseUpdate);
+		expect(compared.marks.get(id)).toBe('chg');
+		expect(compared.before.get(id)).toBe('x^2');
+		compared.model.doc.destroy();
+	});
+});

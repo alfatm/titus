@@ -5,7 +5,7 @@
 import { decorateMath, TEX_OPEN } from './math-chip';
 import { diffText } from './model/diff';
 import { htmlToText, sanitizeInline, textToHtml } from './model/sanitize';
-import { CAPTIONED, TEXT_TYPES } from './model/schema';
+import { CAPTIONED, PLAIN_TYPES, TEXT_TYPES } from './model/schema';
 import type { BlockView } from './model/schema';
 import { texOf } from './tex';
 
@@ -26,9 +26,10 @@ export function unitText(html: string): string {
 }
 
 /** The text a block shows, as `markText` reads it from the DOM: a rich block's text as `unitText` reads it, a picture's
- * or a file's caption the same way, a code block's `text`, nothing for the other kinds. Needs a DOM. */
+ * or a file's caption the same way, a code block's or an equation block's `text`, nothing for the other kinds. Needs a
+ * DOM. */
 export function plainText(view: BlockView): string {
-	if (view.type === 'code') return view.text ?? '';
+	if (PLAIN_TYPES.has(view.type)) return view.text ?? '';
 	if (TEXT_TYPES.has(view.type) || CAPTIONED.has(view.type)) return unitText(view.html ?? '');
 	return '';
 }
