@@ -2289,3 +2289,15 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/edit.test.ts › keeps both properties added at once, in one order on both: keys drawn without a random tail, so two properties added at one place at once tie and order apart.
 - frontend/src/lib/database/edit.test.ts › settles two moves at once into one order: a move writing more than its own key, so two moves at once leave the documents in different orders.
 - frontend/src/lib/database/edit.test.ts › keeps a deletion against a rename, and shows the table when both views go at once: a deleted property brought back by a rename made at the same time, or two views deleted at once leaving no view at all.
+- backend/crates/collab/src/depth_tests.rs › arrays_nest_sixty_four_levels_and_no_more: `>=` turned into `>` against `NESTING_MAX` (or the limit off by one), an array not pushed as a level, only an item's first value or a container's first entry read.
+- backend/crates/collab/src/depth_tests.rs › maps_nest_sixty_four_levels_and_no_more: a map not pushed as a level, a map entry's key not skipped.
+- backend/crates/collab/src/depth_tests.rs › mixed_arrays_and_maps_nest_sixty_four_levels_and_no_more: the depth counted per kind of container.
+- backend/crates/collab/src/depth_tests.rs › every_value_of_an_item_is_counted: only the first of a `ContentAny`'s values read.
+- backend/crates/collab/src/depth_tests.rs › a_subdocument_s_options_are_counted: a subdocument's options skipped as a string, or not read at all.
+- backend/crates/collab/src/depth_tests.rs › a_hundred_thousand_levels_are_refused_without_recursing: a walk that recurses once a level.
+- backend/crates/collab/src/depth_tests.rs › a_count_the_bytes_only_claim_reserves_nothing: room reserved by a claimed count (`Vec::with_capacity(left)`).
+- backend/crates/collab/src/depth_tests.rs › yrs_refuses_an_embed_nested_past_its_json_limit: serde_json's `unbounded_depth` turned on, or a yrs whose JSON reader recurses without a limit.
+- backend/crates/collab/src/depth_tests.rs › nothing_yrs_writes_is_refused: any read stricter than yrs (a content kind or shared-type tag refused, the skip or GC block read as an item, the legacy JSON count read as `n` strings instead of `n + 1`, `var_u32` shifting as `u64`).
+- backend/crates/collab/src/depth_tests.rs › truncated_and_corrupted_bytes_never_panic_and_unreadable_is_what_yrs_refuses: an extra read yrs does not make (the delete set read, a parent read when an origin is given), an indexed read past the end, a count looped on without consuming bytes.
+- backend/crates/collab/src/depth_tests.rs › what_yrs_cannot_read_is_unreadable: an unknown content kind, shared-type tag or plain-value tag read on instead of stopping, the varint limit dropped, a JSON count past `i32::MAX` taken.
+- backend/crates/collab/src/depth_tests.rs › a_room_refuses_a_hundred_thousand_levels_and_keeps_what_it_stored: the depth check removed from `check_update` (checked once by hand: the test fails on the answer, it does not abort).

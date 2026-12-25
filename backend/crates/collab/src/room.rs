@@ -1141,10 +1141,13 @@ impl<J: Journal> Room<J> {
             let mut txn = doc.transact_mut();
             let title_before = document_title(&txn);
             let icon_before = document_icon(&txn);
-            let decoded = Update::decode_v1(&update);
+            // A plain value nested past what yrs can decode without overflowing its stack is refused before yrs
+            // recurses into it, as bytes yrs cannot decode are.
+            let deep = crate::depth::too_deep(&update);
+            let decoded = if deep { None } else { Update::decode_v1(&update).ok() };
             let applied = match decoded {
-                Err(_) => Apply::Rejected,
-                Ok(decoded) => {
+                None => Apply::Rejected,
+                Some(decoded) => {
                     let integrated = txn.apply_update(decoded);
                     let failed = integrated.is_err();
                     if failed {
@@ -1687,6 +1690,11 @@ fn document_icon<R: ReadTxn>(txn: &R) -> Option<String> {
 /// update plus junk has produced no update a reader will ever rebuild, and the junk must not be journalled.
 /// Nothing of the decoded form outlives this call.
 fn check_update(update: &[u8]) -> Result<(), Refusal> {
+    // Before yrs decodes anything: a plain value nested too deep overflows its decoder's stack and aborts the server.
+    let deep = crate::depth::too_deep(update);
+    if deep {
+        return Err(Refusal::Malformed);
+    }
     let mut decoder = DecoderV1::new(Cursor::new(update));
     let decoded = Update::decode(&mut decoder);
     let malformed = decoded.is_err();
