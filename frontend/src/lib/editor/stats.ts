@@ -2,7 +2,7 @@
 // with and without spaces, its blocks and the minutes it takes to read, and the same for what is selected on it. The
 // text counted is what a reader sees: the title, every block's text (inside closed toggles too), table cells,
 // captions, a file's name, a bookmark's title and description; an equation is one word and one character, whatever its
-// TeX. Read when the ⋯ opens, never while typing.
+// TeX, and so is a date (D-044), whatever words it shows. Read when the ⋯ opens, never while typing.
 
 import type { MenuEntry } from '#lib/ui/menu';
 import { versionStamp } from '#lib/history/history';
@@ -11,7 +11,8 @@ import { CAPTIONED, TEXT_TYPES } from './model/schema';
 import type { BlockView } from './model/schema';
 import { unitText } from './text-marks';
 
-/** What one equation counts as: a character of the private use area, which the counted text is stripped of first. */
+/** What one equation or date counts as: a character of the private use area, which the counted text is stripped of
+ * first. */
 const MATH = '\ue002';
 
 /** Characters read one at a time, about 500 a minute: Han ideographs, kana and Hangul syllables (offidia's set). */
@@ -48,7 +49,7 @@ export function textStats(text: string): TextStats {
 	};
 }
 
-/** `text` as `unitText` reads it, each equation (its TeX between the private use marks) made one `MATH`. */
+/** `text` as `unitText` reads it, each equation and date (its key between the private use marks) made one `MATH`. */
 function equationsAsOne(text: string): string {
 	return text.replace(/\ue002/g, '').replace(/\ue000[^\ue001]*\ue001/g, MATH);
 }
@@ -82,7 +83,7 @@ export interface Selected {
 	blocks: number;
 }
 
-/** The words `range` selects, as a reader sees them: an equation as one, each block, table cell and line break a
+/** The words `range` selects, as a reader sees them: an equation or a date as one, each block, table cell and line break a
  * line of its own, and nothing of what is drawn for the eye or the hand alone (`aria-hidden`, buttons). */
 export function rangeText(range: Range): string {
 	const part = range.cloneContents();
@@ -92,7 +93,7 @@ export function rangeText(range: Range): string {
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
 		node.nodeValue = (node.nodeValue ?? '').replace(/\ue002/g, '');
 	}
-	for (const el of part.querySelectorAll('[data-tex]')) el.replaceWith(MATH);
+	for (const el of part.querySelectorAll('[data-tex], [data-date]')) el.replaceWith(MATH);
 	// an equation block; an empty one shows only its hint
 	for (const el of part.querySelectorAll('[data-eq]')) el.replaceWith(el.querySelector('.tex') === null ? '' : MATH);
 	for (const el of part.querySelectorAll('br')) el.replaceWith('\n');

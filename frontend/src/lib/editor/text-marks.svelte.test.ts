@@ -99,3 +99,22 @@ describe('an equation in the marks (D-040)', () => {
 	});
 });
 
+
+describe('a date in the marks (D-044)', () => {
+	const date = (d: string): string => `<span data-date="${d}">${d.replace('T', ' ')}</span>`;
+	function marked(html: string, was: string): string {
+		const root = document.createElement('div');
+		root.innerHTML = html;
+		markText(root, unitText(was));
+		return root.innerHTML;
+	}
+
+	it('a changed date is one unit: the old one struck whole, the new one marked whole', () => {
+		// Mutation caught: a date diffed digit by digit (`2026-12-2<del>6</del><ins>7</ins>`); the old one put back as bare
+		// text; a reminder's change not seen as a change.
+		expect(marked(`a ${date('2026-12-27')} b`, `a ${date('2026-12-26')} b`)).toBe(
+			`a <del class="d-del">${date('2026-12-26')}</del><ins class="d-ins">${date('2026-12-27')}</ins> b`
+		);
+		expect(marked(`a ${date('2026-12-26')} bc`, `a ${date('2026-12-26')} b`)).toBe(`a ${date('2026-12-26')} b<ins class="d-ins">c</ins>`);
+	});
+});

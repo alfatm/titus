@@ -225,8 +225,9 @@ describe('the typing assists in a table cell', () => {
 		await closedMenu();
 		const second = h.keyAt(t, 0, 1);
 		await focusAt(h.user, h.el(second), 0);
-		await h.user.keyboard('@');
+		await h.user.keyboard('@P'); // an empty query lists the days before the pages
 		await opened();
+		await expect.poll(() => menuBox()?.querySelector('.item .lb')?.firstChild?.textContent?.trim()).toBe('P');
 		await h.user.keyboard('{Enter}');
 		await expect.poll(() => h.cellAt(t, 0, 1)).toBe(chip);
 		await expect.poll(caretState).toEqual([second, 2]);

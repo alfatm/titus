@@ -129,6 +129,16 @@ describe('the characters of a comment on a text', () => {
 		expect(storedRange(asText, chars(asText, 1, 3), html)).toBeNull();
 	});
 
+	it('a date is a chip: a comment takes it whole, by its stored date, whatever it shows', () => {
+		// Mutations caught: a date not a chip (a comment ending inside its stored text cutting it); its drawn words
+		// counted in place of the stored text; two dates of other days taken for one another.
+		const html = 'by <span data-date="2026-12-26">2026-12-26</span> ok';
+		const el = editable('by <span data-date="2026-12-26" contenteditable="false">2026-12-26</span> ok');
+		expect(storedRange(el, chars(el, 1, 6), html)).toEqual({ start: 1, end: 13, text: 'y 2026-12-26' }); // ends inside it
+		const other = editable('by <span data-date="2026-12-27" contenteditable="false">2026-12-26</span> ok');
+		expect(storedRange(other, chars(other, 1, 6), html)).toBeNull();
+	});
+
 	it('goes back to the same characters', () => {
 		// Mutation caught: the ends swapped at a chip.
 		for (const one of CASES) {

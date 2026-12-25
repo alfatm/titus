@@ -336,6 +336,34 @@ describe('the slash menu', () => {
 		await expect.poll(() => ed.model.block(a)?.html).toBe('a<span data-tex="">q</span>b');
 	});
 
+	it('*Date* cuts the `/query`, puts today\'s date and a space at the caret in one step, and opens its popover', async () => {
+		// Mutation caught: the query left in; the date of the machine's clock in another place than the reader's day, or
+		// written with a time; the space after it left out; the cut and the date in two steps; the popover not opened.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(2026, 11, 25, 12, 0));
+		try {
+			let a = '';
+			const ed = setup((model) => {
+				[a] = model.insert({}, [{ type: 'p', html: 'ab', indent: 0 }]);
+			});
+			const user = userEvent.setup();
+			await tick();
+			await focusAt(user, ed.txt(a), 1);
+			await user.keyboard('/date');
+			await opened();
+			expect(rowLabels()[0]).toBe('Date');
+			await user.keyboard('{Enter}');
+			await expect.poll(() => ed.model.block(a)?.html).toBe('a<span data-date="2026-12-25">2026-12-25</span> b');
+			await expect.poll(() => document.querySelector('[data-datepop]')).not.toBeNull();
+			document.querySelector<HTMLElement>('[data-datepop]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			await expect.poll(() => document.querySelector('[data-datepop]')).toBeNull();
+			ed.undo.undo();
+			await expect.poll(() => ed.model.block(a)?.html).toBe('a/dateb');
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('mid-word, only the `/query` is cut and a fresh block of the type lands after it', async () => {
 		// Mutation caught: a non-empty block converted instead of a new block inserted; the cut reaching
 		// past the caret.

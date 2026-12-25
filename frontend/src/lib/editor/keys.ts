@@ -20,6 +20,7 @@ import { toast } from '#lib/ui/toast.svelte';
 import { arrowHorizontal, arrowVertical, caretRect } from './arrows';
 import { forgetAutoReplace, toggleInline, undoAutoReplace } from './assist';
 import { openChip, openTexBlock, selectedChip, texCommand } from './math-chip';
+import { DATE_SEL, openDateChip } from './date-chip';
 import { afterSubtree, planDuplicate, planMove, restoreAt, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
 import { isCommandKey, openBlockCommand } from './block-command';
@@ -313,6 +314,12 @@ export function blockKeydown(ctx: KeyCtx, event: KeyboardEvent): boolean {
 	if (chip !== null) {
 		event.preventDefault();
 		openChip(ctx, chip);
+		return true;
+	}
+	// Enter over a selected date opens its popover (D-044), splitting nothing.
+	const date = event.key === 'Enter' && !event.shiftKey ? selectedChip(ctx.el, DATE_SEL) : null;
+	if (date !== null && openDateChip(ctx, date)) {
+		event.preventDefault();
 		return true;
 	}
 	switch (event.key) {

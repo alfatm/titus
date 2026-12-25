@@ -114,3 +114,18 @@ describe('an equation on the clipboard (D-040)', () => {
 	});
 });
 
+
+describe('a date on the clipboard (D-044)', () => {
+	const date = `<span data-date="2026-12-26T15:00" data-remind="1h" data-at="2026-12-26T13:00Z" data-for="${U}">2026-12-26 15:00</span>`;
+
+	it("a copy touching a date is the editor's, takes it whole, and writes its stored span, its reminder too", () => {
+		// Mutations caught: a copy over a date left to the browser (its drawn words written, its reminder lost); a range
+		// ending inside its text not grown to take it whole; the `contenteditable` the editor puts on it written.
+		const el = editable(`ab ${date} cd`);
+		el.querySelector('span[data-date]')?.setAttribute('contenteditable', 'false');
+		expect(markedEditable(chars(el, 0, 8))).toBe(el);
+		const whole = wholeChips(chars(el, 1, 7)); // `b 202|6-…`: the end inside the date
+		expect(rangeHtml(el, whole)).toBe(`b ${date}`);
+		expect(whole.toString()).toBe('b 2026-12-26 15:00');
+	});
+});

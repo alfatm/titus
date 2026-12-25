@@ -26,17 +26,22 @@ type Unit = { ch: string; node: Text; at: number } | { chip: Element; key: strin
 /** What counts nothing: a line break, or the zero-width space the editor strips. */
 const NOTHING = /[\r\n\u200b]/g;
 
-/** Where a chip stands: a page or block mention, a person's chip, or an equation (D-040). */
-const CHIP = 'a[data-page], span[data-person], span[data-tex]';
+/** Where a chip stands: a page or block mention, a person's chip, an equation (D-040), or a date (D-044). */
+const CHIP = 'a[data-page], span[data-person], span[data-tex], span[data-date]';
 
-/** A chip: a page or block mention, a person's chip or an equation, one unit whatever it shows. */
+/** A chip: a page or block mention, a person's chip, an equation or a date, one unit whatever it shows. */
 function isChip(node: Node): node is Element {
 	return node instanceof Element && node.matches(CHIP);
 }
 
-/** What tells two chips apart: the page and the block they name, the member, or the TeX; no two kinds ever alike. */
+/** What tells two chips apart: the page and the block they name, the member, the TeX, or the date and its reminder; no
+ * two kinds ever alike. */
 function chipKey(chip: Element): string {
 	if (chip.hasAttribute('data-tex')) return `tex\u0000${chip.textContent ?? ''}`;
+	if (chip.hasAttribute('data-date')) {
+		const keys = ['data-date', 'data-remind', 'data-at', 'data-for'].map((name) => chip.getAttribute(name) ?? '');
+		return `date\u0000${keys.join('\u0000')}`;
+	}
 	if (chip.tagName === 'SPAN') return `person\u0000${chip.getAttribute('data-person') ?? ''}`;
 	return `page\u0000${chip.getAttribute('data-page') ?? ''}\u0000${chip.getAttribute('data-block') ?? ''}`;
 }

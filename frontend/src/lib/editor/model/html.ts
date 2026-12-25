@@ -8,7 +8,8 @@
 // are not written. An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where
 // they say; without them the stored links are written as they stand, which only the clipboard wants. An export
 // writes each equation as its MathML (D-040), one that does not parse as its source; the clipboard keeps the stored
-// span, which Titus's own paste reads back. An equation block is a paragraph of its displayed MathML, on the clipboard
+// span, which Titus's own paste reads back. An export writes each date (D-044) as `<time datetime>` holding the whole
+// date in the exporter's language, and never whom it reminds; the clipboard keeps its stored span. An equation block is a paragraph of its displayed MathML, on the clipboard
 // too (its TeX annotation is what a paste reads back), and nothing when it is empty. The page's font and small text
 // (D-039) ride the document's body, or each page's article, as `data-font` and `data-small`; its cover stands above its
 // title, a picture one only where it shows.
@@ -24,20 +25,33 @@ import type { PageLook } from './page';
 import { htmlToText } from './sanitize';
 import { assetIdOf, webSrc } from '../media/src';
 import { texMarkup, texOf } from '../tex';
+import { dateWhole } from '../date-words';
+import { getLocale } from '#lib/paraglide/runtime.js';
+import { readDate } from './date';
 import type { BlockView, TableView } from './schema';
 import { cellColor } from './table';
 
 /** A stored inline HTML as the export writes it: its mentions leading where `links` says when given, without comment
  * marks, each person's chip its text; with `links`, each equation its MathML (`texMarkup`, which the export loaded
- * first), or its source when it does not draw. Parsed in a `<template>`, inertly, only when it holds a chip. */
+ * first), or its source when it does not draw, and each date a `<time datetime>` of its whole words in this browser's
+ * language. Parsed in a `<template>`, inertly, only when it holds a chip. */
 function exported(html: string, links?: ExportLinks): string {
 	const unmarked = filterMarks(links === undefined ? html : relinkHtml(html, links));
 	const math = links !== undefined && unmarked.includes('data-tex');
-	if (!unmarked.includes('data-person') && !math) return unmarked;
+	const dates = links !== undefined && unmarked.includes('data-date');
+	if (!unmarked.includes('data-person') && !math && !dates) return unmarked;
 	const box = document.createElement('template');
 	box.innerHTML = unmarked;
 	for (const chip of Array.from(box.content.querySelectorAll('span[data-person]'))) {
 		chip.replaceWith(...chip.childNodes);
+	}
+	for (const span of dates ? Array.from(box.content.querySelectorAll('span[data-date]')) : []) {
+		const date = readDate(span)?.date;
+		if (date === undefined) continue;
+		const time = document.createElement('time');
+		time.setAttribute('datetime', date);
+		time.textContent = dateWhole(date, getLocale());
+		span.replaceWith(time);
 	}
 	if (!math) return box.innerHTML;
 	for (const span of Array.from(box.content.querySelectorAll('span[data-tex]'))) {

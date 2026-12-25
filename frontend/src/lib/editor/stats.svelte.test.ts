@@ -182,3 +182,12 @@ describe('the words in Russian', () => {
 		expect(minutes).toEqual(['Читать около 1 минуты', 'Читать около 2 минут', 'Читать около 5 минут']);
 	});
 });
+
+describe('a date in the statistics (D-044)', () => {
+	it('is one word and one character, whatever it holds', () => {
+		// Mutation caught: a date counted as its stored words (`2026-12-26 15:00`, two words) or its drawn ones.
+		const s = textStats(blockText(block('p', { html: 'by <span data-date="2026-12-26T15:00">2026-12-26 15:00</span> ok' })));
+		expect(s.words).toBe(3);
+		expect(s.chars).toBe('by x ok'.length);
+	});
+});

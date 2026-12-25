@@ -28,11 +28,11 @@ Where two of them disagree, the earlier one wins.
 | Holds | Leaves out, for a later wave |
 |---|---|
 | a page tree: create, rename, move, duplicate, trash, restore | databases and their views |
-| blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files, videos, audio, PDFs, bookmarks, embeds of other sites' pages, a table of contents, a breadcrumb, equations, inside text and as blocks | Mermaid diagrams, synced blocks, buttons |
+| blocks: text, headings, lists, to-dos, toggles, quotes, callouts, code, dividers, tables, images, files, videos, audio, PDFs, bookmarks, embeds of other sites' pages, a table of contents, a breadcrumb, equations, inside text and as blocks, dates inside text | Mermaid diagrams, synced blocks, buttons |
 | links between pages; comments on pages and their blocks | page templates |
 | live co-editing with the others' cursors | the AI chat |
 | history of every page: who changed what and when, compare, restore | imports from other tools |
-| search over titles and text | dates and reminders |
+| search over titles and text | reminders |
 | export of a page, with its sub-pages and files if asked, to Markdown, HTML or PDF (print), from the page or from the tree | |
 | the sidebar: Favorites (each member's own), Recent (each member's own), the Library; a page always open for editing (D-015) | |
 | an Inbox in the sidebar: replies in one's threads, mentions in comments and in pages (D-036) | |

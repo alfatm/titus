@@ -53,6 +53,7 @@ describe('the block rows', () => {
 			'Breadcrumb',
 			'Block equation',
 			'Inline equation',
+			'Date',
 			'Color',
 			'Default',
 			'Gray',
@@ -103,6 +104,13 @@ describe('the block rows', () => {
 		for (const query of ['latex', 'формула', 'уравнение', 'math']) {
 			expect(labels(slashEntries(query, () => {}, () => {}, () => {})), query).toContain('Inline equation');
 			expect(labels(slashEntries(query, () => {}, () => {}, () => {})), query).toContain('Block equation');
+		}
+	});
+
+	it('the Date row is found by its words in either language', () => {
+		// Mutation caught: the Date row's keywords left out of the haystack (`сегодня` or `today` finding nothing).
+		for (const query of ['date', 'today', 'дата', 'сегодня', 'число']) {
+			expect(labels(slashEntries(query, () => {}, () => {}, () => {})), query).toContain('Date');
 		}
 	});
 
@@ -264,7 +272,7 @@ describe('ranking', () => {
 
 	it('slashEntries under a query: the rows typed out first, the substring hit last', () => {
 		// Mutation caught: the fixed order kept (Divider would be third). The table of contents comes by its kind,
-		// `toc`, a word that starts with the query.
+		// `toc`, and the date by `today`, words that start with the query.
 		expect(labels(slashEntries('to', () => {}, () => {}, () => {}))).toEqual([
 			'To-do list',
 			'Toggle list',
@@ -272,6 +280,7 @@ describe('ranking', () => {
 			'Toggle heading 2',
 			'Toggle heading 3',
 			'Table of contents',
+			'Date',
 			'Divider',
 			'Turn into'
 		]);

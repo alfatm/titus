@@ -3,7 +3,7 @@
 // the table lives here, away from both menus, so their imports stay one-way.
 
 import type { LucideIcon } from '@lucide/svelte';
-import { Braces, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
+import { Braces, CalendarDays, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { lastCodeLang } from './code-lang';
@@ -13,7 +13,7 @@ import type { BlockType, BlockView } from './model/schema';
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
 export type SlashKind =
 	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'inlineEquation';
+	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'inlineEquation' | 'date';
 
 export interface SlashItem {
 	kind: SlashKind;
@@ -96,6 +96,16 @@ export const EQUATION_ITEM: SlashItem = {
 	keywords: 'math tex latex formula equation формула уравнение матем'
 };
 
+/** *Advanced blocks*' row after the inline equation (offidia's *Date*, D-044): no block, but today's date put in the
+ * text where the `/` was, its popover open. In no list above. */
+export const DATE_ITEM: SlashItem = {
+	kind: 'date',
+	label: () => m.slash_date(),
+	hint: () => m.slash_date_hint(),
+	icon: CalendarDays,
+	keywords: 'date day today дата день сегодня число'
+};
+
 export const HEADING_OF: Readonly<Record<'th1' | 'th2' | 'th3', BlockType>> = { th1: 'h1', th2: 'h2', th3: 'h3' };
 
 /** offidia's turn list (ui-block-menu.js:7-9, ui-color.js:72): the basic kinds but the divider, then the toggle
@@ -124,7 +134,8 @@ export function convertTo(model: PageModel, id: string, kind: SlashKind): void {
 		model.set(id, { toggle: true, open: true });
 		return;
 	}
-	if (kind === 'inlineEquation') return; // no block: the slash menu opens an equation's editor in the text instead
+	// no block: the slash menu opens an equation's editor in the text instead, or puts a date there
+	if (kind === 'inlineEquation' || kind === 'date') return;
 	model.convert(id, kind);
 	const view = model.block(id);
 	const toggled = view !== undefined && view.toggle === true;

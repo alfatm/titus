@@ -6,6 +6,7 @@
 // An equation (D-040) is `$TeX$` by pandoc's rule, its line breaks spaces, or `$$TeX$$` where `$…$` would not read
 // back; a `$` of the text takes a backslash only where a reader would take it for a formula's. An equation block is its
 // TeX between two `$$` lines, which `paste-markdown.ts` reads back as one.
+// A date (D-044) is its stored text, the date itself; read back it stays that text.
 // An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where they say; without
 // them the stored links are written as they stand, which only the clipboard wants.
 

@@ -1127,6 +1127,24 @@
 		background: var(--hover);
 	}
 
+	/* A date (`date-chip.ts`, D-044): its words drawn in its own shadow root; in a text that can change, a press opens
+	   its popover. One gone by takes `--date-past`, which an open to-do sets to the danger colour. */
+	.txt :global(span[data-date]) {
+		border-radius: 3px;
+	}
+
+	.txt :global(span[data-date][contenteditable='false']) {
+		cursor: pointer;
+	}
+
+	.txt :global(span[data-date][contenteditable='false']:hover) {
+		background: var(--hover);
+	}
+
+	.blk[data-type='todo']:not(.done) .txt {
+		--date-past: var(--danger);
+	}
+
 	/* A page the tree no longer holds (trashed or deleted): its stored text stays, faded and struck. */
 	.txt :global(a.mention.missing) {
 		text-decoration: line-through;

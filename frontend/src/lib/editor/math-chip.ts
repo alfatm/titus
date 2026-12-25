@@ -55,8 +55,21 @@ export function outsideTex(html: string, i: number): number {
 	return i;
 }
 
+/** Where an equation stands in a text. */
+export const TEX_SEL = 'span[data-tex]';
+
 /** What a chip's shadow root shows now, so a repaint that changes nothing redraws nothing. */
 const shown = new WeakMap<Element, string>();
+
+/** The open shadow root of a chip `span` (an equation's, a date's) to draw `key` into: null when it shows `key`
+ * already, or the span is not in the live document (an inert one draws nothing). */
+export function chipShadow(span: HTMLElement, key: string): ShadowRoot | null {
+	if (span.ownerDocument !== document || typeof span.attachShadow !== 'function') return null;
+	if (shown.get(span) === key && span.shadowRoot !== null) return null;
+	const root = span.shadowRoot ?? span.attachShadow({ mode: 'open' });
+	shown.set(span, key);
+	return root;
+}
 
 /** The look inside a chip's shadow root: the source in the editor's monospace, muted while the library loads, in the
  * danger colour when it does not parse. */
@@ -70,13 +83,10 @@ const LOOK =
  * (and the load asked for), or when it does not parse; `display`, as a displayed formula (an equation block's). Only in
  * the live document: an inert one draws nothing. */
 export function drawMath(span: HTMLElement, display = false): void {
-	if (span.ownerDocument !== document || typeof span.attachShadow !== 'function') return;
 	const tex = texOf(span);
 	const ready = texLoaded();
-	const key = (ready ? 'm' : 'w') + (display ? 'd' : 'i') + tex;
-	if (shown.get(span) === key && span.shadowRoot !== null) return;
-	const root = span.shadowRoot ?? span.attachShadow({ mode: 'open' });
-	shown.set(span, key);
+	const root = chipShadow(span, (ready ? 'm' : 'w') + (display ? 'd' : 'i') + tex);
+	if (root === null) return;
 	const sheet = texSheet();
 	if (sheet !== undefined) root.adoptedStyleSheets = [sheet];
 	const style = `<style>${LOOK}</style>`;
@@ -110,24 +120,24 @@ export function decorateMath(root: HTMLElement, edit: boolean): void {
 	}
 }
 
-/** The equation chip around `node` inside the editable `el`; null when there is none. */
-export function chipAround(el: HTMLElement, node: Node | null): HTMLElement | null {
+/** The equation chip around `node` inside the editable `el` (a date's with `sel`); null when there is none. */
+export function chipAround(el: HTMLElement, node: Node | null, sel = TEX_SEL): HTMLElement | null {
 	const at = node instanceof Element ? node : (node?.parentElement ?? null);
-	const chip = at?.closest<HTMLElement>('span[data-tex]') ?? null;
+	const chip = at?.closest<HTMLElement>(sel) ?? null;
 	return chip !== null && chip !== el && el.contains(chip) ? chip : null;
 }
 
-/** The equation the selection is inside `el`: a selection inside one chip, or one covering exactly one chip and
- * nothing else; null otherwise. */
-export function selectedChip(el: HTMLElement): HTMLElement | null {
+/** The equation the selection is inside `el` (a date with `of`): a selection inside one chip, or one covering exactly
+ * one chip and nothing else; null otherwise. */
+export function selectedChip(el: HTMLElement, of = TEX_SEL): HTMLElement | null {
 	const sel = document.getSelection();
 	if (sel === null || sel.rangeCount === 0) return null;
 	const r = sel.getRangeAt(0);
 	if (!el.contains(r.startContainer) || !el.contains(r.endContainer)) return null;
-	const inside = chipAround(el, r.startContainer);
-	if (inside !== null && chipAround(el, r.endContainer) === inside) return inside;
+	const inside = chipAround(el, r.startContainer, of);
+	if (inside !== null && chipAround(el, r.endContainer, of) === inside) return inside;
 	if (r.collapsed) return null;
-	const chips = [...el.querySelectorAll<HTMLElement>('span[data-tex]')].filter((chip) => r.intersectsNode(chip));
+	const chips = [...el.querySelectorAll<HTMLElement>(of)].filter((chip) => r.intersectsNode(chip));
 	if (chips.length !== 1) return null;
 	const chip = chips[0];
 	const whole = document.createRange();
@@ -136,8 +146,8 @@ export function selectedChip(el: HTMLElement): HTMLElement | null {
 	return text === (chip.textContent ?? '') && r.compareBoundaryPoints(Range.START_TO_START, whole) >= 0 ? chip : null;
 }
 
-/** Whether the editable of `ctx` takes equations: a live table cell, or a block of rich text or a caption. A code
- * block, the title and a comment never do. */
+/** Whether the editable of `ctx` takes equations, and dates (D-044): a live table cell, or a block of rich text or a
+ * caption. A code block, the title and a comment never do. */
 export function texEditable(ctx: AssistCtx): boolean {
 	if (ctx.cell !== undefined) return textLive(ctx);
 	const v = ctx.model.block(ctx.id);
@@ -280,9 +290,9 @@ export function texCommand(ctx: AssistCtx): boolean {
 	return openChip(ctx, made);
 }
 
-/** The equation chip of `el` that starts at the plain-text `offset`; null when none. */
-export function chipAt(el: HTMLElement, offset: number): HTMLElement | null {
-	for (const chip of el.querySelectorAll<HTMLElement>('span[data-tex]')) {
+/** The equation chip of `el` (a date's with `sel`) that starts at the plain-text `offset`; null when none. */
+export function chipAt(el: HTMLElement, offset: number, sel = TEX_SEL): HTMLElement | null {
+	for (const chip of el.querySelectorAll<HTMLElement>(sel)) {
 		if (offsetOf(el, chip, 0) === offset) return chip;
 	}
 	return null;
@@ -304,10 +314,10 @@ export function caretAfter(el: HTMLElement, chip: HTMLElement): void {
 	sel.addRange(r);
 }
 
-/** The `n`th equation chip of the editable of `ctx` once its text is drawn again, the caret put after it; else the
- * caret at the plain-text `offset`. */
-export function caretAfterNth(ctx: AssistCtx, n: number, offset: number): void {
-	const chip = ctx.el.isConnected ? ctx.el.querySelectorAll<HTMLElement>('span[data-tex]')[n] : undefined;
+/** The `n`th equation chip of the editable of `ctx` (a date's with `sel`) once its text is drawn again, the caret put
+ * after it; else the caret at the plain-text `offset`. */
+export function caretAfterNth(ctx: AssistCtx, n: number, offset: number, sel = TEX_SEL): void {
+	const chip = ctx.el.isConnected ? ctx.el.querySelectorAll<HTMLElement>(sel)[n] : undefined;
 	if (chip !== undefined) caretAfter(ctx.el, chip);
 	else ctx.nav.focus(editKey(ctx), offset);
 }
