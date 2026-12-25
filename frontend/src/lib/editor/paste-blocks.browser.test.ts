@@ -250,6 +250,63 @@ describe('pasting multi-line text as blocks', () => {
 		expect(caretState()).toEqual([a.id, 1]);
 	});
 
+	it('a one-line paste is an undo step of its own: one Ctrl+Z takes back the paste, the next the typing before it', async () => {
+		// Mutation caught: a one-line paste written as a keystroke — the single paragraph typed by `insertHTML`, or the
+		// browser's own paste (`insertFromPaste`) in a text or a code block — joining the typing run before it (one
+		// Ctrl+Z taking both) or the typing after it.
+		let a = '';
+		let src = '';
+		let code = '';
+		const ed = setup((model) => {
+			[a, src, code] = model.insert({}, [
+				{ type: 'p', html: 'ab', indent: 0 },
+				{ type: 'p', html: 'copy', indent: 0 },
+				{ type: 'code', text: 'k', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const ctrlZ = (): Promise<void> => user.keyboard('{Control>}z{/Control}');
+
+		// the single paragraph of another app's HTML, typed in by `insertHTML`
+		await focusAt(user, ed.txt(a), 2);
+		await user.keyboard('c');
+		fire(ed.txt(a), htmlDt('<p>XY</p>'));
+		await expect.poll(() => ed.model.block(a)?.html).toBe('abcXY');
+		await user.keyboard('d');
+		await expect.poll(() => ed.model.block(a)?.html).toBe('abcXYd');
+		await ctrlZ();
+		await expect.poll(() => ed.model.block(a)?.html).toBe('abcXY');
+		await ctrlZ();
+		await expect.poll(() => ed.model.block(a)?.html).toBe('abc');
+		await ctrlZ();
+		await expect.poll(() => ed.model.block(a)?.html).toBe('ab');
+
+		// the browser's own paste of one line, in a text block and in a code block
+		await focusAt(user, ed.txt(src), 0);
+		const range = document.createRange();
+		range.selectNodeContents(ed.txt(src));
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(range);
+		await user.copy();
+		// the format bar stands over a selection: gone with it, it no longer covers the blocks above
+		document.getSelection()?.collapseToEnd();
+		await expect.poll(() => ed.container.querySelector('.fmtbar')).toBeNull();
+		for (const [key, read, typed] of [
+			[a, () => ed.model.block(a)?.html, 'ab'],
+			[code, () => ed.model.block(code)?.text, 'k']
+		] as const) {
+			await focusAt(user, ed.txt(key), typed.length);
+			await user.keyboard('e');
+			await user.paste();
+			await expect.poll(read).toBe(`${typed}ecopy`);
+			await ctrlZ();
+			await expect.poll(read).toBe(`${typed}e`);
+			await ctrlZ();
+			await expect.poll(read).toBe(typed);
+		}
+	});
+
 	it('a code block keeps its plain-text paste: a multiline paste there is neither prevented nor split', async () => {
 		// Mutation caught: the code guard dropped (a code paste splitting the page into blocks).
 		const ed = setup((model) => {
@@ -474,6 +531,41 @@ describe('a paste ending with a table, and the 1 MiB bound', () => {
 		expect(pasteTooLarge([refused])).toBe(false);
 		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'one' }])).toBe(false);
 		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'x'.repeat(PASTE_MAX_BYTES) }])).toBe(true);
+		// Mutation caught: `extra` left out of the sum (a small paste beside a block's text at the limit let through).
+		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'one' }], PASTE_MAX_BYTES - 1024)).toBe(false);
+		expect(pasteTooLarge([{ type: 'p', indent: 0, html: 'one' }], PASTE_MAX_BYTES)).toBe(true);
+	});
+
+	it('blocks that fit alone but not with the text of the block they join are refused whole, with one message', async () => {
+		// Mutation caught: the joined block's text left out of the check (the paste placed: an edit the provider
+		// refuses, the page no longer saving); the refusal of the one measurement left untold (no message).
+		toastSpy.mockClear();
+		const half = Math.floor(PASTE_MAX_BYTES / 2) + 1024;
+		let big = '';
+		let small = '';
+		const ed = setup((model) => {
+			[big, small] = model.insert({}, [
+				{ type: 'p', html: 'a'.repeat(half), indent: 0 },
+				{ type: 'p', html: 'ab', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const paste = `${'x'.repeat(half)}\ny`;
+		await focusAt(user, ed.txt(big), 2);
+		const refused = fire(ed.txt(big), textDt(paste));
+		expect(refused.defaultPrevented).toBe(true);
+		await tick();
+		expect(ed.model.blocks().map((b) => b.id)).toEqual([big, small]);
+		expect(ed.model.block(big)?.html).toBe('a'.repeat(half));
+		expect(ed.undo.undo()).toBeUndefined();
+		expect(toastSpy.mock.calls).toEqual([[m.toast_paste_too_large()]]);
+		// the same paste beside a short text goes in
+		await focusAt(user, ed.txt(small), 1);
+		fire(ed.txt(small), textDt(paste));
+		await expect.poll(() => ed.model.blocks().length).toBe(3);
+		expect(ed.model.block(small)?.html).toBe(`a${'x'.repeat(half)}`);
+		expect(toastSpy).toHaveBeenCalledTimes(1);
 	});
 });
 
