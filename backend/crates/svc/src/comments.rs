@@ -1,7 +1,9 @@
 //! `CommentsService` (`api/comments.graphql`): comments on pages and their blocks (D-035). Every write is made as
 //! the caller — the session's member is the author, never a name the body carries — and answers the thread as it
 //! stands after it. Each write that went through, whether or not it changed anything, tells everyone on the page
-//! through its room that the comments changed; a refused write and a read tell nobody.
+//! through its room that the comments changed; a refused write and a read tell nobody. A write that may have told a
+//! member of it (D-036) also tells the sessions of everyone in the thread, on whatever page they are, that their
+//! Inbox changed.
 
 use crate::Caller;
 use crate::pages::{answered, iso_utc};
@@ -32,7 +34,7 @@ use generated_api::generated::{
     success,
 };
 use model::comment::comment_body;
-use model::id::{CommentId, PageId, ThreadId};
+use model::id::{CommentId, PageId, ThreadId, UserId};
 use model::link::is_block_id;
 use pages::Standing;
 use sqlx::PgPool;
@@ -89,6 +91,7 @@ impl CommentsServiceService for Comments {
         .await;
         let thread = answered(made)?;
         self.rooms.comments_changed(thread.page);
+        self.rooms.inbox_changed(&people_of(&thread));
         Ok(success(answered(to_wire(thread))?))
     }
 
@@ -100,6 +103,7 @@ impl CommentsServiceService for Comments {
         let replied = pages::comments::reply(&self.pool, ctx.member.id, ThreadId(input.thread_id), &input.body).await;
         let thread = answered(replied)?;
         self.rooms.comments_changed(thread.page);
+        self.rooms.inbox_changed(&people_of(&thread));
         Ok(success(answered(to_wire(thread))?))
     }
 
@@ -111,6 +115,7 @@ impl CommentsServiceService for Comments {
         let set = pages::comments::set_body(&self.pool, ctx.member.id, CommentId(input.comment_id), &input.body).await;
         let thread = answered(set)?;
         self.rooms.comments_changed(thread.page);
+        self.rooms.inbox_changed(&people_of(&thread));
         Ok(success(answered(to_wire(thread))?))
     }
 
@@ -221,6 +226,7 @@ impl Comments {
         }
         // The room told everyone on the page as it stored the thread; another member may have moved its block since.
         let thread = answered(pages::comments::thread(&self.pool, thread).await)?;
+        self.rooms.inbox_changed(&people_of(&thread));
         Ok(success(answered(to_wire(thread))?))
     }
 }
@@ -246,6 +252,7 @@ fn to_wire(thread: pages::comments::Thread) -> erris::Result<CommentThread> {
             id: comment.id.0,
             author: author_to_wire(comment.author),
             body: comment.body,
+            mentions: comment.mentions.into_iter().map(author_to_wire).collect(),
             created_at: iso_utc(comment.created_at_ms)?,
             edited_at,
         });
@@ -260,7 +267,22 @@ fn to_wire(thread: pages::comments::Thread) -> erris::Result<CommentThread> {
     })
 }
 
-/// A member as the wire shows a comment's author or a thread's resolver.
-fn author_to_wire(author: pages::comments::Author) -> CommentAuthor {
+/// Everyone who may have been told by a write to `thread`: its authors and the members its comments name, each once.
+/// Told or not does not matter: the signal carries nothing, and the browser asks for its own Inbox.
+fn people_of(thread: &pages::comments::Thread) -> Vec<UserId> {
+    let mut people: Vec<UserId> = Vec::new();
+    for comment in &thread.comments {
+        let named = comment.mentions.iter().map(|member| member.id);
+        for member in std::iter::once(comment.author.id).chain(named) {
+            if !people.contains(&member) {
+                people.push(member);
+            }
+        }
+    }
+    people
+}
+
+/// A member as the wire shows a comment's author, a thread's resolver, a member a text names, or an entry's author.
+pub(crate) fn author_to_wire(author: pages::comments::Author) -> CommentAuthor {
     CommentAuthor { id: author.id.0, name: author.name, picture_url: author.picture_url }
 }

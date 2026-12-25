@@ -139,6 +139,18 @@ export const FavoriteSetPlaceInputSchema = z.object({
   after_id: UUIDSchema.nullish(),
 })
 
+/** How far to read the Inbox. */
+export const InboxReadSetInputSchema = z.object({
+  /** The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing. */
+  through: UUIDSchema,
+})
+
+/** How to name the thread whose entries to read. */
+export const InboxThreadReadSetInputSchema = z.object({
+  /** The thread. */
+  thread_id: UUIDSchema,
+})
+
 /** Which page's backlinks to read. */
 export const PageBacklinksInputSchema = z.object({
   /** The page's id. */
@@ -352,6 +364,8 @@ export const inputSchemas: globalThis.Record<string, z.ZodType> = {
   '/v1/api/pages/page/version/list': PageVersionListInputSchema,
   '/v1/api/pages/page/version/restore': PageVersionRestoreInputSchema,
   '/v1/api/pages/page/version/name/set': PageVersionSetNameInputSchema,
+  '/v1/api/pages/inbox/read/set': InboxReadSetInputSchema,
+  '/v1/api/pages/thread/read/set': InboxThreadReadSetInputSchema,
   '/v1/api/pages/page/backlinks': PageBacklinksInputSchema,
   '/v1/api/pages/page/create': PageCreateInputSchema,
   '/v1/api/pages/page/blocks/create': PageBlocksCreateInputSchema,

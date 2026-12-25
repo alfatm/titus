@@ -1510,6 +1510,9 @@ async fn a_comment_over_http_tells_every_socket_on_the_page() -> erris::Result<(
     let thread = be::some!(thread, "the create answers its thread: {answer}")?;
     be::ok!(next_until(&mut a, "A", FRAME_TIMEOUT, &is_comments).await, "Ann's socket hears it")?;
     be::ok!(next_until(&mut b, "B", FRAME_TIMEOUT, &is_comments).await, "and Ben's own")?;
+    // Ben wrote in the thread, so his own socket also hears that his Inbox may have changed, right after.
+    let heard = be::ok!(next_frame(&mut b, "B").await, "B hears what came after")?;
+    be::sure!(is_inbox(&heard), "B hears his Inbox may have changed: {heard:?}")?;
 
     let body = serde_json::json!({"page_id": page.0, "body": ""});
     let refused = crate::pages_db_tests::call(&state, create, Some(ben_token.as_str()), body).await;
@@ -1530,6 +1533,74 @@ async fn a_comment_over_http_tells_every_socket_on_the_page() -> erris::Result<(
     let heard = be::ok!(decoded(&heard), "B's event is a frame")?;
     let caret_next = matches!(heard, ServerFrame::Presence { payload, .. } if payload == caret.as_slice());
     be::sure!(caret_next, "the caret comes right after one `Comments`, not a second: {heard:?}")?;
+    Ok(())
+}
+
+fn is_inbox(message: &Message) -> bool {
+    matches!(message, Message::Binary(bytes) if bytes.as_ref() == [0x06_u8].as_slice())
+}
+
+/// Ben replies in Ann's thread of page P over HTTP while Ann's socket A and a stranger's socket C sit on another page
+/// Q: A's next frames are exactly one `Inbox` and then the caret C sends after it all, though a refused reply came
+/// between; C's next frame is the caret A sends, with no `Inbox` before it.
+///
+/// Mutation this catches: only the page's room told (A, on Q, would hear nothing); every session told (C would hear
+/// `Inbox`); the signal sent before the domain's answer is checked (the refused reply would make a second `Inbox`).
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reply_tells_the_member_on_another_page() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "collab-inbox-ann").await, "Ann signs in")?;
+    let ben = be::ok!(member(pool, "collab-inbox-ben").await, "Ben signs in")?;
+    let cy = be::ok!(member(pool, "collab-inbox-cy").await, "Cy signs in")?;
+    let ann_token = be::ok!(auth::session::issue(pool, ann, 1).await, "Ann's session")?;
+    let ben_token = be::ok!(auth::session::issue(pool, ben, 1).await, "Ben's session")?;
+    let cy_token = be::ok!(auth::session::issue(pool, cy, 1).await, "Cy's session")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let commented = be::ok!(page_under(pool, ann, None).await, "P, where the thread is")?;
+    let elsewhere = be::ok!(page_under(pool, ann, None).await, "Q, where Ann is")?;
+    // Written straight through the domain, so no signal of its own reaches anyone.
+    let thread = pages::comments::create(pool, ann, commented, None, "Ann asks").await;
+    let thread = be::ok!(thread, "Ann's thread on P")?;
+
+    let mut a = be::ok!(join(addr, elsewhere, ann_token.as_str(), "A").await, "Ann's socket on Q joins")?;
+    let mut c = be::ok!(join(addr, elsewhere, cy_token.as_str(), "C").await, "Cy's socket on Q joins")?;
+    // Each sync answered proves its socket sits in the room before any comment is written.
+    let nothing = empty_state();
+    for (client, who) in [(&mut a, "A"), (&mut c, "C")] {
+        be::ok!(send_frame(client, &ClientFrame::Sync(&nothing), who).await, "{who} syncs")?;
+        let answer = be::ok!(next_frame(client, who).await, "the room answers {who}'s sync")?;
+        let synced = be::ok!(decoded(&answer), "{who}'s answer is a frame")?;
+        be::sure!(matches!(synced, ServerFrame::Synced { .. }), "{who} is owed `Synced`: {answer:?}")?;
+    }
+
+    let reply = "/v1/api/pages/thread/comment/create";
+    let body = serde_json::json!({"thread_id": thread.id.0, "body": "Ben answers"});
+    let replied = crate::pages_db_tests::call(&state, reply, Some(ben_token.as_str()), body).await;
+    let (status, answer) = be::ok!(replied, "Ben's reply answers")?;
+    be::eq!(status, StatusCode::OK, "Ben's reply is taken: {answer}")?;
+    let body = serde_json::json!({"thread_id": thread.id.0, "body": ""});
+    let refused = crate::pages_db_tests::call(&state, reply, Some(ben_token.as_str()), body).await;
+    let (_, answer) = be::ok!(refused, "the empty reply answers")?;
+    let code = be::ok!(crate::pages_db_tests::code_of(&answer), "an empty reply is refused")?;
+    be::eq!(code.as_str(), "comment_invalid", "refused as no text")?;
+
+    let caret = b"caret-after";
+    be::ok!(send_frame(&mut c, &ClientFrame::Presence(caret), "C").await, "C announces a caret after it all")?;
+    let heard = be::ok!(next_frame(&mut a, "A").await, "A hears what came next")?;
+    be::sure!(is_inbox(&heard), "A hears that her Inbox changed: {heard:?}")?;
+    let heard = be::ok!(next_frame(&mut a, "A").await, "A hears what came after")?;
+    let heard = be::ok!(decoded(&heard), "A's event is a frame")?;
+    let caret_next = matches!(heard, ServerFrame::Presence { payload, .. } if payload == caret.as_slice());
+    be::sure!(caret_next, "the caret comes right after one `Inbox`, not a second: {heard:?}")?;
+
+    be::ok!(send_frame(&mut a, &ClientFrame::Presence(caret), "A").await, "A announces a caret")?;
+    let heard = be::ok!(next_frame(&mut c, "C").await, "C hears what came next")?;
+    let heard = be::ok!(decoded(&heard), "C's event is a frame")?;
+    let caret_first = matches!(heard, ServerFrame::Presence { payload, .. } if payload == caret.as_slice());
+    be::sure!(caret_first, "the stranger hears the caret and no `Inbox` before it: {heard:?}")?;
     Ok(())
 }
 

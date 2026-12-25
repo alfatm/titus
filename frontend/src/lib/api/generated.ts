@@ -66,8 +66,10 @@ export interface Comment {
   id: string
   /** The member who wrote it. */
   author: CommentAuthor
-  /** Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept. */
+  /** Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept. A mention counts its 39 characters. */
   body: string
+  /** The members its text names, each once; the text holds `@[<member id>]` where each stands. An id no member has is not here: it is text. */
+  mentions: CommentAuthor[]
   /** When it was written, ISO-8601 UTC. */
   created_at: string
   /** When its text was last changed, ISO-8601 UTC; absent: never. */
@@ -194,6 +196,58 @@ export interface FavoriteSetPlaceInput {
   page_id: string
   /** The favourite to stand behind; absent means first. */
   after_id?: string | null
+}
+
+/** The caller's Inbox. */
+export interface Inbox {
+  /** How many of the caller's entries are unread, all of them, not only those shown. */
+  unread: number
+  /** The entries shown, at most fifty: unread before read, the newest first in each. */
+  entries: InboxEntry[]
+}
+
+/** One thing the caller was told of. */
+export interface InboxEntry {
+  /** The entry itself: what *Mark all as read* names. */
+  id: string
+  /** The comment it is about; null, both together with `threadId`: the text of `blockId` itself names the member. */
+  comment_id?: string | null
+  /** The thread of that comment; null, both together with `commentId`: the text of `blockId` itself names the member. */
+  thread_id?: string | null
+  /** The page the thread, or the block, is on. */
+  page_id: string
+  /** The page's title, as the tree shows it. */
+  page_title: string
+  /** The page's icon; absent: none. */
+  page_icon?: string | null
+  /** The block the thread is on, as the thread names it; absent: the whole page. */
+  block_id?: string | null
+  /** The start of the selected text the thread is about, as it read then; absent: the whole block or page. */
+  quote?: string | null
+  /** The member who wrote the comment, or who named the caller in the block. */
+  author: CommentAuthor
+  /** The start of the text as it reads now, at most 300 characters; a mention is never cut. */
+  excerpt: string
+  /** The members the text names, each once. */
+  mentions: CommentAuthor[]
+  /** The text names the caller; false: a reply in a thread they wrote in. */
+  mention: boolean
+  /** When the caller was told, ISO-8601 UTC. */
+  told_at: string
+  /** Whether the caller has read it. */
+  read: boolean
+}
+
+/** How far to read the Inbox. */
+export interface InboxReadSetInput {
+  /** The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing. */
+  through: string
+}
+
+/** How to name the thread whose entries to read. */
+export interface InboxThreadReadSetInput {
+  /** The thread. */
+  thread_id: string
 }
 
 /** What the install answers about itself. */
@@ -1327,6 +1381,27 @@ export function createHistoryServiceOperations(client: RpcClient) {
 export type HistoryServiceOperations = globalThis.ReturnType<typeof createHistoryServiceOperations>
 
 /**
+ * Each member's Inbox (D-036): what they were told of. An entry is a comment that replies in a thread they wrote in, or
+ * one whose text names them, or a block of a page whose text names them. Nobody is told of their own acts. Each
+ * operation answers the caller's whole Inbox as it stands after it, so its number and its list never disagree.
+ */
+export function createInboxServiceOperations(client: RpcClient) {
+  return {
+    /** The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted. */
+    list: (options?: RpcCallOptions): globalThis.Promise<Inbox> =>
+      client.call<Inbox>('/v1/api/pages/inbox', {}, options),
+    /** Read every entry of the caller's told no later than the entry `through`: *Mark all as read*. An entry the caller was told of after the list they saw stays unread. */
+    setRead: (input: InboxReadSetInput, options?: RpcCallOptions): globalThis.Promise<Inbox> =>
+      client.call<Inbox>('/v1/api/pages/inbox/read/set', input, options),
+    /** Read every entry of the caller's about the thread. A thread they have no entry of, or none at all, changes nothing. */
+    setThreadRead: (input: InboxThreadReadSetInput, options?: RpcCallOptions): globalThis.Promise<Inbox> =>
+      client.call<Inbox>('/v1/api/pages/thread/read/set', input, options),
+  }
+}
+
+export type InboxServiceOperations = globalThis.ReturnType<typeof createInboxServiceOperations>
+
+/**
  * The instance: what this install is, answered to anyone. Public because the web shell reads it before any session
  * exists; a service that needs a member says `@auth(require: session)` (docs/API-STYLE.md).
  */
@@ -1460,6 +1535,7 @@ export function createApi(client: RpcClient) {
     commentsservice: createCommentsServiceOperations(client),
     favoritesservice: createFavoritesServiceOperations(client),
     historyservice: createHistoryServiceOperations(client),
+    inboxservice: createInboxServiceOperations(client),
     instanceservice: createInstanceServiceOperations(client),
     membersservice: createMembersServiceOperations(client),
     pagesservice: createPagesServiceOperations(client),
@@ -1488,6 +1564,11 @@ export function createApi(client: RpcClient) {
       list: (input: PageVersionListInput) => queryKey('historyservice', 'list', input),
       restore: (input: PageVersionRestoreInput) => queryKey('historyservice', 'restore', input),
       setName: (input: PageVersionSetNameInput) => queryKey('historyservice', 'setName', input),
+    },
+    inboxservice: {
+      list: () => queryKey('inboxservice', 'list', undefined),
+      setRead: (input: InboxReadSetInput) => queryKey('inboxservice', 'setRead', input),
+      setThreadRead: (input: InboxThreadReadSetInput) => queryKey('inboxservice', 'setThreadRead', input),
     },
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
@@ -1635,6 +1716,32 @@ export function createApi(client: RpcClient) {
         mutationOptions: (): MutationOptionsResult<PageVersionSetNameInput, PageVersion> => ({
           mutationKey: ['historyservice', 'setName'],
           mutationFn: (input: PageVersionSetNameInput) => ops.historyservice.setName(input),
+        }),
+      },
+    },
+    inboxservice: {
+      list: {
+        call: ops.inboxservice.list,
+        queryKey: keys.inboxservice.list,
+        queryOptions: (): QueryOptionsResult<Inbox> => ({
+          queryKey: keys.inboxservice.list(),
+          queryFn: ({ signal }) => ops.inboxservice.list({ signal }),
+        }),
+      },
+      setRead: {
+        call: ops.inboxservice.setRead,
+        queryKey: keys.inboxservice.setRead,
+        mutationOptions: (): MutationOptionsResult<InboxReadSetInput, Inbox> => ({
+          mutationKey: ['inboxservice', 'setRead'],
+          mutationFn: (input: InboxReadSetInput) => ops.inboxservice.setRead(input),
+        }),
+      },
+      setThreadRead: {
+        call: ops.inboxservice.setThreadRead,
+        queryKey: keys.inboxservice.setThreadRead,
+        mutationOptions: (): MutationOptionsResult<InboxThreadReadSetInput, Inbox> => ({
+          mutationKey: ['inboxservice', 'setThreadRead'],
+          mutationFn: (input: InboxThreadReadSetInput) => ops.inboxservice.setThreadRead(input),
         }),
       },
     },
@@ -1812,6 +1919,11 @@ export const operationKeys = {
     list: ['historyservice', 'list'] as const,
     restore: ['historyservice', 'restore'] as const,
     setName: ['historyservice', 'setName'] as const,
+  },
+  inboxservice: {
+    list: ['inboxservice', 'list'] as const,
+    setRead: ['inboxservice', 'setRead'] as const,
+    setThreadRead: ['inboxservice', 'setThreadRead'] as const,
   },
   instanceservice: {
     info: ['instanceservice', 'info'] as const,

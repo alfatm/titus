@@ -70,8 +70,11 @@ type Comment {
     "The member who wrote it."
     author: CommentAuthor!
 
-    "Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept."
+    "Its plain text, 1 to 10 000 characters, trimmed at both ends, line breaks and tabs inside it kept. A mention counts its 39 characters."
     body: String!
+
+    "The members its text names, each once; the text holds `@[<member id>]` where each stands. An id no member has is not here: it is text."
+    mentions: [CommentAuthor!]!
 
     "When it was written, ISO-8601 UTC."
     createdAt: String!

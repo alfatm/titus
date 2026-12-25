@@ -168,7 +168,7 @@ function wire(id: string, block: string | null, body: string, extra: Partial<Com
 		id,
 		block_id: block,
 		comments: [
-			{ id: `c-${id}`, author: { id: 'u-2', name: 'Grace' }, body, created_at: '2026-12-18T00:00:00.000Z' }
+			{ id: `c-${id}`, author: { id: 'u-2', name: 'Grace' }, body, mentions: [], created_at: '2026-12-18T00:00:00.000Z' }
 		],
 		...extra
 	};

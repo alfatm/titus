@@ -26,7 +26,8 @@ and `graphql-rpcgen check` fails on a generated file the SDL no longer states.
    link to it), `blocks` at the domain's root (blocks of any pages, named by page and id: a read), a version's
    slot `name` (the name a member gives a version), a page's `comments` (its threads, a read) and `thread` (one of
    them, made by `create` with its first comment), a thread's `comment` (made by `create`: a reply) and `resolved`
-   (whether it is settled, written by `set`), and a comment's `body`.
+   (whether it is settled, written by `set`), a comment's `body`, `inbox` (the caller's list of what they were
+   told), and `read` (a thread's or the inbox's: whether the caller has read it, written by `set`).
 4. **Compound words are kebab-case** (`page-tree`): one case on the wire, since the router is case-sensitive.
 5. **A bare resource is a read; every write carries a verb** from the dictionary below.
 

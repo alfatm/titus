@@ -356,3 +356,7 @@ removed in the commit that fixes them.
 - backend/crates/pages/src/inbox.rs:186: a write whose answer is lost and which is sent again makes a second comment, and so a second entry for every member it tells.
 - backend/crates/journal/src/comment_edits_db_tests.rs:482: nothing in a comment's edit can refuse after its entries are written, so the refused append that leaves no entry holds whichever transaction they are in; only the row standing at all pins them to the edit.
 - backend/crates/pages/src/inbox.rs:163: a page purged by hand in the database deletes its entries comment by comment while *Mark all as read* locks them by id: one of the two can be refused as a deadlock; nothing is lost, and either can be tried again.
+- backend/crates/collab/src/room.rs:400: a member's Inbox is told only through the page sockets they hold; a tab with no page open hears nothing until it asks for the Inbox again.
+- backend/crates/svc/src/comments.rs:122: a delete, and a page trashed elsewhere, tell no Inbox: the number stays too high in an open tab until it next asks.
+- backend/crates/svc/src/comments.rs:118: an edit that takes a name out tells only those still in the thread; the member no longer named keeps the old excerpt in an open tab until it next asks.
+- backend/crates/svc/src/comments.rs:229: a comment on text whose thread cannot be read back after the room stored it is answered as a failure and tells no Inbox, though its entries stand.

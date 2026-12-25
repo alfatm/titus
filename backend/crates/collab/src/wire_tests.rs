@@ -112,6 +112,12 @@ fn every_server_frame_round_trips() -> erris::Result<()> {
     be::eq!(&bytes, &[0x05u8], "Comments is its tag alone")?;
     let decoded = be::ok!(ServerFrame::decode(&bytes), "Comments decodes")?;
     be::sure!(matches!(decoded, ServerFrame::Comments), "and answers Comments")?;
+
+    let inbox = ServerFrame::Inbox;
+    let bytes = inbox.encode();
+    be::eq!(&bytes, &[0x06u8], "Inbox is its tag alone")?;
+    let decoded = be::ok!(ServerFrame::decode(&bytes), "Inbox decodes")?;
+    be::sure!(matches!(decoded, ServerFrame::Inbox), "and answers Inbox")?;
     Ok(())
 }
 
@@ -156,6 +162,7 @@ fn every_frame_has_its_exact_bytes() -> erris::Result<()> {
     be::eq!(&left.encode(), &vec![0x03u8, 8, 7, 6, 5, 4, 3, 2, 1], "Left: tag, u64 LE conn")?;
     be::eq!(&ServerFrame::Stored.encode(), &vec![0x04u8], "Stored is tag 0x04")?;
     be::eq!(&ServerFrame::Comments.encode(), &vec![0x05u8], "Comments is tag 0x05")?;
+    be::eq!(&ServerFrame::Inbox.encode(), &vec![0x06u8], "Inbox is tag 0x06")?;
     match be::ok!(ServerFrame::decode(&[0x00, 1, 0, 0, 0, 0xAA, 0xBB]), "a pinned Synced decodes")? {
         ServerFrame::Synced { update, state } => {
             be::eq!(update, [0xAAu8].as_slice(), "the length prefix reads little endian")?;
@@ -230,9 +237,9 @@ fn a_synced_frame_must_hold_exactly_its_length_prefix_promises() -> erris::Resul
     Ok(())
 }
 
-/// `Presence` needs its 24-byte head; `Left` is exactly 8 bytes, and a `Stored` and a `Comments` exactly
-/// none — extra bytes after any of them are `Truncated`, because a frame is exact.
-/// Mutation: reading the first 8 bytes of a `Left` and ignoring the tail.
+/// `Presence` needs its 24-byte head; `Left` is exactly 8 bytes, and a `Stored`, a `Comments` and an `Inbox`
+/// exactly none — extra bytes after any of them are `Truncated`, because a frame is exact.
+/// Mutation: reading the first 8 bytes of a `Left` and ignoring the tail; a byte after an `Inbox` accepted.
 #[test]
 fn the_exact_frames_are_exact_in_both_directions() -> erris::Result<()> {
     let left = ServerFrame::Left { conn: ConnId(7) }.encode();
@@ -252,6 +259,8 @@ fn the_exact_frames_are_exact_in_both_directions() -> erris::Result<()> {
     be::eq!(ServerFrame::decode(&[0x04, 0]).err(), Some(WireError::Truncated), "and nothing may follow it")?;
     be::sure!(ServerFrame::decode(&[0x05]).is_ok(), "Comments is its tag alone")?;
     be::eq!(ServerFrame::decode(&[0x05, 0]).err(), Some(WireError::Truncated), "and nothing may follow it either")?;
+    be::sure!(ServerFrame::decode(&[0x06]).is_ok(), "Inbox is its tag alone")?;
+    be::eq!(ServerFrame::decode(&[0x06, 0]).err(), Some(WireError::Truncated), "and nothing may follow it")?;
 
     let payload = body(10, 3);
     let presence = ServerFrame::Presence { conn: ConnId(11), user: user(), payload: &payload }.encode();
@@ -298,9 +307,10 @@ fn no_prefix_of_any_frame_panics() -> erris::Result<()> {
 
     // Exact kinds: every strict prefix is an error, the whole frame is not.
     let empty: &[u8] = &[];
-    let exact_frames: [(&str, Vec<u8>); 5] = [
+    let exact_frames: [(&str, Vec<u8>); 6] = [
         ("server Stored", ServerFrame::Stored.encode()),
         ("server Comments", ServerFrame::Comments.encode()),
+        ("server Inbox", ServerFrame::Inbox.encode()),
         ("server Left", ServerFrame::Left { conn: ConnId(5) }.encode()),
         ("server Presence", ServerFrame::Presence { conn: ConnId(6), user: user(), payload: empty }.encode()),
         ("server Synced", ServerFrame::Synced { update: &body(7, 6), state: empty }.encode()),
@@ -354,5 +364,8 @@ fn a_room_event_becomes_its_frame_whole() -> erris::Result<()> {
 
     let frame = ServerFrame::of_event(&Event::Comments);
     be::sure!(matches!(frame, ServerFrame::Comments), "a change of comments rides as Comments")?;
+
+    let frame = ServerFrame::of_event(&Event::Inbox);
+    be::sure!(matches!(frame, ServerFrame::Inbox), "a change of the Inbox rides as Inbox")?;
     Ok(())
 }

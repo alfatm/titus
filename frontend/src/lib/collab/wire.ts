@@ -4,7 +4,7 @@
 // the contract; this file only speaks it, and `wire.test.ts` pins it to the Rust tests byte for byte.
 //
 // A frame is exact, as in Rust: what a frame does not name as taking "the rest" of the message must
-// match its length byte for byte, so bytes after a `left`, a `stored` or a `comments` are
+// match its length byte for byte, so bytes after a `left`, a `stored`, a `comments` or an `inbox` are
 // `'truncated'`, and so is a length prefix that promises more than the message holds. Decoding never
 // throws on any input: every read checks its length first, and what it hands back are sub-arrays that
 // may share the message's buffer — a caller that keeps a body past the message must copy it.
@@ -50,7 +50,8 @@ export type ServerFrame =
 	| { kind: 'presence'; conn: bigint; user: string; payload: Uint8Array }
 	| { kind: 'left'; conn: bigint }
 	| { kind: 'stored' }
-	| { kind: 'comments' };
+	| { kind: 'comments' }
+	| { kind: 'inbox' };
 
 /** Why a message is not a frame: nothing it lacks is the decoder's guess to make. */
 export type WireError = 'empty' | 'unknown-tag' | 'truncated';
@@ -115,6 +116,10 @@ export function decodeServer(bytes: Uint8Array): Decoded {
 		case 0x05:
 			if (bytes.length !== 1) return { ok: false, error: 'truncated' };
 			return { ok: true, frame: { kind: 'comments' } };
+		case 0x06:
+			// `Inbox`: this member's Inbox changed; exact, as `comments`.
+			if (bytes.length !== 1) return { ok: false, error: 'truncated' };
+			return { ok: true, frame: { kind: 'inbox' } };
 		default:
 			return { ok: false, error: 'unknown-tag' };
 	}

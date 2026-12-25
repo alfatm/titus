@@ -1,0 +1,90 @@
+"""
+Each member's Inbox (D-036): what they were told of. An entry is a comment that replies in a thread they wrote in, or
+one whose text names them, or a block of a page whose text names them. Nobody is told of their own acts. Each
+operation answers the caller's whole Inbox as it stands after it, so its number and its list never disagree.
+"""
+type InboxService @service @version(n: 1) @auth(require: session) {
+    "The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted."
+    list: Inbox!
+        @query
+        @rpc(path: "/api/pages/inbox")
+        @throws(codes: [])
+
+    "Read every entry of the caller's about the thread. A thread they have no entry of, or none at all, changes nothing."
+    setThreadRead(input: InboxThreadReadSetInput!): Inbox!
+        @mutation
+        @rpc(path: "/api/pages/thread/read/set")
+        @throws(codes: [])
+
+    "Read every entry of the caller's told no later than the entry `through`: *Mark all as read*. An entry the caller was told of after the list they saw stays unread."
+    setRead(input: InboxReadSetInput!): Inbox!
+        @mutation
+        @rpc(path: "/api/pages/inbox/read/set")
+        @throws(codes: [])
+}
+
+"""The caller's Inbox."""
+type Inbox {
+    "How many of the caller's entries are unread, all of them, not only those shown."
+    unread: Int!
+
+    "The entries shown, at most fifty: unread before read, the newest first in each."
+    entries: [InboxEntry!]!
+}
+
+"""One thing the caller was told of."""
+type InboxEntry {
+    "The entry itself: what *Mark all as read* names."
+    id: UUID!
+
+    "The comment it is about; null, both together with `threadId`: the text of `blockId` itself names the member."
+    commentId: UUID
+
+    "The thread of that comment; null, both together with `commentId`: the text of `blockId` itself names the member."
+    threadId: UUID
+
+    "The page the thread, or the block, is on."
+    pageId: UUID!
+
+    "The page's title, as the tree shows it."
+    pageTitle: String!
+
+    "The page's icon; absent: none."
+    pageIcon: String
+
+    "The block the thread is on, as the thread names it; absent: the whole page."
+    blockId: String
+
+    "The start of the selected text the thread is about, as it read then; absent: the whole block or page."
+    quote: String
+
+    "The member who wrote the comment, or who named the caller in the block."
+    author: CommentAuthor!
+
+    "The start of the text as it reads now, at most 300 characters; a mention is never cut."
+    excerpt: String!
+
+    "The members the text names, each once."
+    mentions: [CommentAuthor!]!
+
+    "The text names the caller; false: a reply in a thread they wrote in."
+    mention: Boolean!
+
+    "When the caller was told, ISO-8601 UTC."
+    toldAt: String!
+
+    "Whether the caller has read it."
+    read: Boolean!
+}
+
+"How to name the thread whose entries to read."
+input InboxThreadReadSetInput {
+    "The thread."
+    threadId: UUID!
+}
+
+"How far to read the Inbox."
+input InboxReadSetInput {
+    "The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing."
+    through: UUID!
+}
