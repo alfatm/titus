@@ -260,6 +260,22 @@ describe('the read-only editor', () => {
 		expect(live.model.block(liveIds.b ?? '')?.html).toBe('one two');
 	});
 
+	it('a compared code block ending in a newline marks only its changed characters and still shows its last line', async () => {
+		// Catches: the display-only trailing break left in while the characters are marked (the line end reads as added),
+		// or dropped for good (the code's empty last line no longer shows).
+		const ids: Record<string, string> = {};
+		const ed = setup(
+			true,
+			(model) => { [ids.code] = model.insert({}, [{ type: 'code', text: 'x = 1\n', lang: 'javascript', indent: 0 }]); },
+			() => ({ before: new Map([[ids.code ?? '', 'x = 2\n']]) })
+		);
+		await tick();
+		const txt = ed.txt(ids.code ?? '');
+		expect([...txt.querySelectorAll('ins')].map((el) => el.textContent)).toEqual(['1']);
+		expect([...txt.querySelectorAll('del')].map((el) => el.textContent)).toEqual(['2']);
+		expect(txt.lastChild?.nodeName).toBe('BR');
+	});
+
 	it('without the flag the editor edits and a closed toggle hides its child', async () => {
 		// Catches: the default flipped.
 		const ids: Record<string, string> = {};

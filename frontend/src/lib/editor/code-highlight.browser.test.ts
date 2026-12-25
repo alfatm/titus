@@ -49,6 +49,22 @@ describe('live code highlighting', () => {
 		expect(txt.querySelector('.tk-string')?.textContent).toBe('"hello"');
 	});
 
+	it('a paste the browser broke into div lines and breaks is stored as lines and redrawn as highlighted text', async () => {
+		// Mutation caught: the redraw after a write skipped for code (the screen keeps the browser's divs, which the next
+		// keystroke's read could count differently from what is stored), or a div line read as no line break.
+		const { ed, id } = codePage();
+		await tick();
+		const txt = ed.txt(id);
+		txt.focus();
+		txt.innerHTML = 'const value = "hello";<div>let a<br></div><div>b</div>';
+		txt.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+		await tick();
+		expect(ed.model.block(id)?.text).toBe('const value = "hello";\nlet a\nb');
+		expect(txt.querySelector('div, br')).toBeNull();
+		expect(txt.textContent).toBe('const value = "hello";\nlet a\nb');
+		expect([...txt.querySelectorAll('.tk-keyword')].map((el) => el.textContent)).toEqual(['const', 'let']);
+	});
+
 	it('removes spans when the language changes to plain text', async () => {
 		// Mutation caught: language changes not resynchronising the displayed markup.
 		const { ed, id } = codePage();

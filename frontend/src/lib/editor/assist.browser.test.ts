@@ -490,11 +490,13 @@ describe('inline markdown', () => {
 	for (const [typed, html] of [
 		['`c`', '<code>c</code>'],
 		['~~s~~', '<s>s</s>'],
-		['*it*', '<i>it</i>']
+		['*it*', '<i>it</i>'],
+		['x*it*', 'x<i>it</i>']
 	] as const) {
 		it(`turns a typed "${typed}" into ${html}`, async () => {
 			// Mutation caught: this rule dropped, the element got the wrong tag or text, or the
-			// marks were left standing next to the element.
+			// marks were left standing next to the element; for `x*it*`, the `- 1` of the `i` rule's
+			// length dropped (its match takes the character before the `*`, which then goes with the marks).
 			const { ed, user, a } = await emptyP();
 			await user.keyboard(typed);
 			await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe(html));

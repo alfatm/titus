@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
-import { setCaret } from './caret';
+import { offsetOf, pointAt, setCaret } from './caret';
 import { syncInto } from './editor-test-utils';
 import { LOCAL, PageModel } from './model/page';
 import type { NewBlock } from './model/schema';
@@ -89,6 +89,60 @@ describe('TextSync', () => {
 		expect(model.block(id)?.html).toBe('Pabcd');
 		expect(node.textContent).toBe('Pabcd');
 		expect(sync.caretOffset(node)).toBe(3);
+	});
+
+	it("a peer's change leaves the same words selected, in the direction they were selected", () => {
+		// Mutation caught: only the caret put back (the selection collapses, the format bar goes), the peer's letters
+		// typed right at either end taken into the selection, or a backward selection turned round.
+		const kinds: NewBlock[] = [{ type: 'p', indent: 0, html: 'a <b>two</b> z' }, { type: 'code', indent: 0, text: 'a two z' }];
+		for (const block of kinds) {
+			for (const backward of [false, true]) {
+				const { doc, node, model, id } = editable(block);
+				const peerDoc = new Y.Doc();
+				cleanups.push(() => peerDoc.destroy());
+				syncInto(doc, peerDoc);
+				const peer = new PageModel(peerDoc);
+				node.focus();
+				const ends = [pointAt(node, 2), pointAt(node, 5)];
+				if (backward) ends.reverse();
+				document.getSelection()?.setBaseAndExtent(...ends[0], ...ends[1]);
+				const steps: Array<[string, string]> = [['a ', 'Pa '], [' z', ' zP'], ['Pa ', 'Pa X'], [' zP', 'Y zP']];
+				for (const [from, to] of steps) {
+					const stored = peer.block(id);
+					const text = (block.type === 'code' ? stored?.text : stored?.html) ?? '';
+					const at = text.lastIndexOf(from);
+					peer.setText(id, text.slice(0, at) + to + text.slice(at + from.length));
+					syncInto(peerDoc, doc);
+					const sel = document.getSelection();
+					expect(sel?.toString()).toBe('two');
+					const range = sel?.getRangeAt(0);
+					expect(range?.startContainer === sel?.anchorNode && range?.startOffset === sel?.anchorOffset).toBe(!backward);
+				}
+				expect(node.textContent).toBe('Pa XtwoY zP');
+				peer.setText(id, 'Pa XY zP'); // the selected words themselves go: a caret stands where they were
+				syncInto(peerDoc, doc);
+				expect(model.block(id)).toBeDefined();
+				expect(document.getSelection()?.isCollapsed).toBe(true);
+				expect(offsetOf(node, document.getSelection()?.anchorNode as Node, document.getSelection()?.anchorOffset ?? 0)).toBe(4);
+			}
+		}
+	});
+
+	it("a selection running into another text keeps its end there when a peer's change redraws this one", () => {
+		// Mutation caught: the end outside the redrawn text dropped, the selection cut down to a caret.
+		const { doc, node, id } = editable({ type: 'p', indent: 0, html: 'one two' });
+		const other = document.createElement('p');
+		other.textContent = 'three four';
+		document.body.append(other);
+		const peerDoc = new Y.Doc();
+		cleanups.push(() => peerDoc.destroy(), () => other.remove());
+		syncInto(doc, peerDoc);
+		document.getSelection()?.setBaseAndExtent(...pointAt(node, 4), other.firstChild as Text, 5);
+		new PageModel(peerDoc).setText(id, 'P one two');
+		syncInto(peerDoc, doc);
+		const range = document.getSelection()?.getRangeAt(0);
+		expect(range?.startContainer.textContent?.slice(range.startOffset)).toBe('two');
+		expect([range?.endContainer, range?.endOffset]).toEqual([other.firstChild, 5]);
 	});
 
 	it("the editable's own write never rewrites its DOM", () => {

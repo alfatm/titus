@@ -187,6 +187,19 @@ describe('a range of cells', () => {
 		expect(document.querySelector('.fmtbar')).toBeNull();
 	});
 
+	it('a real mouse drag from one cell into another stands the range and leaves no text selection across the cells', async () => {
+		// Mutation caught: the press not prevented once the drag became a range (the browser's own text selection would run
+		// across the cells under the range, and the next key would act on it, not on the range).
+		const { ed, t } = await tablePage(cellsOf(GRID));
+		const user = userEvent.setup();
+		await user.dragAndDrop(cellEl(ed.container, keyAt(ed, t, 0, 0)), cellEl(ed.container, keyAt(ed, t, 1, 1)));
+		await vi.waitFor(() => expect(picked(ed)).toEqual(['0,0', '0,1', '1,0', '1,1']));
+		const sel = document.getSelection();
+		expect(sel === null || sel.rangeCount === 0 || sel.isCollapsed).toBe(true);
+		await user.keyboard('{Delete}');
+		await vi.waitFor(() => expect(texts(ed, t)).toEqual([['', '', 'c'], ['', '', 'f'], ['g', 'h', 'i']]));
+	});
+
 	it('Shift+click from the caret\'s cell stands a range, a second Shift+click moves its focus from the same anchor, and a Shift+click in the caret\'s own cell is text', async () => {
 		// Mutation caught: the anchor moved by the second click; a one-cell range swallowing text selection.
 		const { ed, user, t } = await tablePage(cellsOf(GRID));

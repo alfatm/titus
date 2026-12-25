@@ -240,6 +240,31 @@ describe('links', () => {
 		expect(card()).toBeNull();
 	});
 
+	it('the card\'s Edit over a link in a table cell changes its address in that cell', async () => {
+		// Mutation caught: *Edit* selecting anything but the link's characters, or its field writing the table block's own
+		// text instead of the cell (the new address lost, the old one kept).
+		let t = '';
+		const ed = setup((model) => {
+			[t] = model.insert({}, [{
+				type: 'table', indent: 0,
+				table: { cols: [{}], rows: [{ cells: [{ html: 'a<a href="https://old.example">bc</a>d' }] }] }
+			}]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		const view = ed.model.block(t)?.table;
+		const [row, col] = [view?.rows[0].id ?? '', view?.cols[0].id ?? ''];
+		const cell = ed.container.querySelector<HTMLElement>(`[data-edit="${t}:${row}:${col}"]`) as HTMLElement;
+		await user.click(cell.querySelector('a') as HTMLElement);
+		await vi.waitFor(() => expect(card()).not.toBeNull());
+		await user.click(cardBtn('edit'));
+		await vi.waitFor(() => expect(linkInput()?.value).toBe('https://old.example'));
+		await user.clear(linkInput() as HTMLInputElement);
+		await user.type(linkInput() as HTMLInputElement, 'https://new.example{Enter}');
+		await vi.waitFor(() => expect(ed.model.cell(t, row, col)).toBe('a<a href="https://new.example">bc</a>d'));
+		expect(ed.model.block(t)?.html ?? '').toBe('');
+	});
+
 	it('Ctrl+click opens with window.open and no card, a page mention too', async () => {
 		// Mutation caught: the Ctrl branch showing the card instead of opening, the mention opened in
 		// this tab instead of a new one, or the default navigation not prevented.

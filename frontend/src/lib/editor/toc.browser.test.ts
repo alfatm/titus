@@ -166,6 +166,36 @@ describe('the table of contents', () => {
 		await vi.waitFor(() => expect(ed.model.block(t)?.open).not.toBe(true));
 	});
 
+	it('Enter on a focused entry shows its heading; a Ctrl or middle click is left to the browser', async () => {
+		// Mutation caught: the chord or button check dropped from the entry's click (a Ctrl+click, meant to open the
+		// heading in a new tab, would be swallowed and move the caret instead), or Enter not taken as the entry's click.
+		const { ed, user, ids } = await page([{ type: 'toc', indent: 0 }, { type: 'p', html: 'x', indent: 0 }, { type: 'h2', html: 'Far', indent: 0 }]);
+		const far = ids[2];
+		const link = linkTo(ed.container, 'Far');
+		const seen: boolean[] = [];
+		// the window hears the click last: it notes whether the entry prevented it, then keeps the test page from leaving
+		const onWindowClick = (event: MouseEvent): void => {
+			seen.push(event.defaultPrevented);
+			event.preventDefault();
+		};
+		window.addEventListener('click', onWindowClick);
+		try {
+			await focusAt(user, ed.txt(ids[1]), 0);
+			seen.length = 0; // the press that put the caret there
+			link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+			link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 1 }));
+			expect(seen).toEqual([false, false]);
+			expect(caretState()).toEqual([ids[1], 0]);
+			link.focus();
+			await user.keyboard('{Enter}');
+			await tick();
+			expect(seen.at(-1)).toBe(true);
+			expect(caretState()).toEqual([far, 0]);
+		} finally {
+			window.removeEventListener('click', onWindowClick);
+		}
+	});
+
 	it('a read-only page opens nothing', async () => {
 		// Mutation caught: `revealBlock` run in a version's or the trash's model (an `open` written there); the caret
 		// moved off the link.

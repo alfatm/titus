@@ -195,6 +195,24 @@ describe('inline formatting in a table cell', () => {
 		expect(ed.model.block(t)?.html ?? '').toBe('');
 	});
 
+	it('the format bar over a selection in a cell goes when a peer deletes the cell\'s row', async () => {
+		// Mutation caught: the bar not put down when the cell under its selection goes (its `textLive` check for a cell
+		// dropped, or no refresh on the page's change) — it would stand over a cell no longer drawn, its buttons writing
+		// nowhere.
+		const { ed, user, ids } = await page([tableBlock(data([['abcd', 'b'], ['c', 'd']]))]);
+		const [t] = ids;
+		const el = cellEl(ed.container, keyAt(ed.model, t, 0, 0));
+		await select(user, el, 1, 3);
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+		const doc = new Y.Doc();
+		peers.push(doc);
+		syncInto(ed.doc, doc);
+		new PageModel(doc).editTable(t, (edit) => { edit.removeRow(grid(ed.model, t).rows[0].id); });
+		syncInto(doc, ed.doc);
+		await vi.waitFor(() => expect(fmtbar()).toBeNull());
+		expect(cells(ed.model, t)).toEqual([['c', 'd']]);
+	});
+
 	it('Ctrl+K over a selection in a cell links it through the bar\'s field, and an empty address removes the link', async () => {
 		// Mutation caught: `startLink` refusing a cell; `applyLink` / `removeLink` writing the block.
 		const { ed, user, ids } = await page([tableBlock(data([['abcd', 'b'], ['c', 'd']]))]);

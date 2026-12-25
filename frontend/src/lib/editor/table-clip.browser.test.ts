@@ -227,6 +227,26 @@ describe('a grid pasted', () => {
 		expect(caretState()).toEqual([cellKey(t, ...idAt(ed, t, 0, 0)), 3]);
 	});
 
+	it("a grid pasted at a caret in the second column writes from that column, the first column's text kept", async () => {
+		// Mutation caught: the grid written from column 0 instead of the caret's column (the first column's text lost).
+		const { ed, user, t } = await tablePage(cellsOf([['keep', 'p', 'q'], ['also', 'r', 's']]));
+		await focusAt(user, cellEl(ed, t, 0, 1), 0);
+		fire(cellEl(ed, t, 0, 1), 'paste', { 'text/plain': '1\t2\n3\t4' });
+		await vi.waitFor(() => expect(texts(ed, t)).toEqual([['keep', '1', '2'], ['also', '3', '4']]));
+	});
+
+	it("a code editor's tab-separated text pasted at a cell's caret goes in as one line, the cells beside it kept", async () => {
+		// Mutation caught: `clipGrid` without `loose` answering a grid for formatted text that is no table (its HTML
+		// check dropped) — the code's tabs and lines would be written over the neighbouring cells.
+		const { ed, user, t } = await tablePage(cellsOf([['', 'p'], ['q', 'r']]));
+		await focusAt(user, cellEl(ed, t, 0, 0), 0);
+		fire(cellEl(ed, t, 0, 0), 'paste', {
+			'text/html': '<div style="white-space: pre;"><div><span>a\tb</span></div><div><span>c\td</span></div></div>',
+			'text/plain': 'a\tb\nc\td'
+		});
+		await vi.waitFor(() => expect(texts(ed, t)).toEqual([['a\tb c\td', 'p'], ['q', 'r']]));
+	});
+
 	it('a one-line paste into a cell is an undo step of its own, between the typing before and after it', async () => {
 		// Mutation caught: the paste written through the cell's typing run (one Ctrl+Z taking back the paste with the
 		// letters typed before it, or the letter after it with the paste).
