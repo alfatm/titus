@@ -111,7 +111,7 @@ async function pageWith(
 	const before = navs.length;
 	const app = mount(PageEditor, {
 		target: container,
-		props: { model, undo, pageId: 'page-1', readonly: options.readonly ?? false, blockRefs, comments: { threads, me: ME, ops } }
+		props: { model, undo, pageId: 'page-1', readonly: options.readonly ?? false, blockRefs, comments: { threads, me: ME, ops, drafts: new SvelteMap<string, string>() } }
 	});
 	editors.push({ app, undo, doc, container });
 	await tick();

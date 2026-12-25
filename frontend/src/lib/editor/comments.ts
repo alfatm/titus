@@ -63,6 +63,9 @@ export interface PageComments {
 	me: string | null;
 	/** Null: the threads can be read only (the page is in the trash). */
 	ops: CommentOps | null;
+	/** What was typed in a comment field and not sent, by field, for as long as the page stands open. Reactive: the same
+	 * thread shown in two places has one unsent reply. */
+	drafts: Map<string, string>;
 }
 
 /** The badge's number: the comments in the open threads made on the block itself. A thread about a selected text

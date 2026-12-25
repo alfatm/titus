@@ -24,6 +24,7 @@
 	import { Copy, Download, FileCode, Printer } from '@lucide/svelte';
 	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 	import { onDestroy, tick, untrack } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
 
 	import { api } from '#lib/api';
 	import type { Page } from '#lib/api/generated';
@@ -198,12 +199,15 @@
 	const writes = commentOps(id, client, undefined, () => live.saved());
 	const threads = $derived(threadsByBlock(comments.data));
 	const me = $derived(member.member?.id ?? null);
+	// What was typed in a comment field and not sent, one map for the page while it stands open.
+	const drafts = new SvelteMap<string, string>();
 	const liveComments = $derived<PageComments>({
 		threads,
 		me,
-		ops: live.status.kind === 'gone' ? null : writes
+		ops: live.status.kind === 'gone' ? null : writes,
+		drafts
 	});
-	const trashedComments = $derived<PageComments>({ threads, me, ops: null });
+	const trashedComments = $derived<PageComments>({ threads, me, ops: null, drafts });
 
 	// The gate's registry: this page answers "do I hold an unsaved edit?" so an ended session holds the page
 	// instead of taking it down, and it reconnects once the member is signed in again. A reconnect resumes

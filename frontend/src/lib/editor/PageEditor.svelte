@@ -35,7 +35,7 @@
 	after: the arrows between blocks, the remaining Ctrl chords, inline format keys, auto-replace, block drag.
 
 	Handed the page's comments (D-035), a block with open threads shows 💬 N in its right margin, and its comments open
-	at the block (`CommentPopover.svelte`); what is typed there and not sent is kept for as long as this editor lives.
+	at the block (`CommentPopover.svelte`); what is typed there and not sent is kept by the page (`comments.drafts`).
 	Closed by a key, the caret or the block selection goes back to where it stood; the selection stands while its
 	comment is written. The words an open thread hangs on are lit (`comment-paint.ts`), and a plain click on them opens
 	that thread alone at the words, the caret left in the text; a block's own popover shows its own threads and the
@@ -319,9 +319,6 @@
 		if (el.getAttribute('data-edit') !== id || nav.el(id) !== el) return null;
 		return { caret: { id, offset: caretOffset(el) } };
 	}
-	/** What was typed in a comment field and not sent, by field, for as long as this editor lives. */
-	const drafts = new Map<string, string>();
-
 	/** The popover's anchor: the block's badge while it has one, else its row, looked up at each call — the badge
 	 * comes and goes while the popover stands. */
 	function commentAnchor(id: string): { getBoundingClientRect: () => DOMRectReadOnly } {
@@ -527,7 +524,7 @@
 	}
 
 	// The commented block left the rows (deleted by another member, folded away): the popover closes and nothing is
-	// restored; what was typed stays in `drafts`.
+	// restored; what was typed stays in the page's drafts.
 	$effect(() => {
 		const held = commentAt;
 		if (held === null) return;
@@ -1206,7 +1203,7 @@
 		threads={popoverThreads}
 		me={comments.me}
 		ops={readonly ? null : comments.ops}
-		{drafts}
+		drafts={comments.drafts}
 		onclose={closeComments}
 	/>
 {/if}

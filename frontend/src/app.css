@@ -51,6 +51,47 @@ body {
 	}
 }
 
+/* offidia's comments.css: the buttons of a comment thread, its field and the places that show them, and the line
+   saying what was refused. */
+.cm-b {
+	font: inherit;
+	font-size: 12px;
+	padding: 3px 8px;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.cm-b:hover {
+	background: var(--hover);
+}
+
+.cm-b.cm-primary {
+	background: var(--accent);
+	color: #fff;
+}
+
+.cm-b.cm-primary:hover {
+	background: var(--accent);
+}
+
+.cm-b.cm-primary:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.cm-b.cm-del {
+	color: var(--danger);
+}
+
+.cm-error {
+	margin: 4px 0 0;
+	font-size: 12px;
+	color: var(--danger);
+}
+
 /* The words a comment is being written on, lit beside the page's document until it is sent (D-035). */
 ::highlight(comment-pending) {
 	background-color: rgba(255, 212, 0, 0.4);
