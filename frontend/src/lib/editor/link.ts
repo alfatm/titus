@@ -8,6 +8,9 @@
 
 import { goto } from '$app/navigation';
 
+import * as m from '#lib/paraglide/messages.js';
+import { toast } from '#lib/ui/toast.svelte';
+
 import type { AssistCtx } from './assist';
 import { rangeOf, textStep } from './assist';
 import { requestBlockJump } from './block-jump.svelte';
@@ -33,11 +36,36 @@ function startOffset(el: HTMLElement, node: Element): number {
 }
 
 /**
+ * Lift the run of siblings `first`..`last` out of the link they stand in, inside `el`: the link splits
+ * around them, the words before and after keeping its address (formatting between the link and the run
+ * goes with each piece), and a piece left with no characters goes. No link around them: nothing. A link
+ * never stands inside a link, and a chip put in a link must not carry its address.
+ */
+export function unnestLink(el: HTMLElement, first: Node, last: Node = first): void {
+	const outer = first.parentElement?.closest<HTMLAnchorElement>('a') ?? null;
+	if (outer === null || outer === el || !el.contains(outer)) return;
+	const tail = document.createRange();
+	tail.setStartAfter(last);
+	tail.setEnd(outer, outer.childNodes.length);
+	const after = tail.extractContents();
+	const mid = document.createRange();
+	mid.setStartBefore(first);
+	mid.setEnd(outer, outer.childNodes.length);
+	const middle = mid.extractContents();
+	const rest = outer.cloneNode(false) as HTMLAnchorElement;
+	rest.append(after);
+	outer.after(middle, rest);
+	if (rest.textContent === '') rest.remove();
+	if (outer.textContent === '') outer.remove();
+}
+
+/**
  * Link the characters `from`..`to` (plain-text offsets in `el`) to `href` as one `undo.structural`
  * step anchored at `from` as a caret. `safeHref` speaks first: an address it refuses changes nothing
  * and answers false. An `<a>` already covering exactly that range takes the new href; anything else
  * — a new address, or a range under no such link — the range's contents go into a fresh `<a>` with
- * any `<a>` inside them unwrapped first. Answers true when the page changed.
+ * any `<a>` inside them unwrapped first, and a link the range stands wholly inside splits around it
+ * (`unnestLink`). Answers true when the page changed.
  */
 export function applyLink(ctx: AssistCtx, from: number, to: number, href: string): boolean {
 	const { el } = ctx;
@@ -62,6 +90,7 @@ export function applyLink(ctx: AssistCtx, from: number, to: number, href: string
 		w.append(r.extractContents());
 		for (const x of Array.from(w.querySelectorAll('a'))) x.replaceWith(...x.childNodes);
 		r.insertNode(w);
+		unnestLink(el, w);
 	});
 }
 
@@ -78,7 +107,8 @@ export function removeLink(ctx: AssistCtx, a: HTMLAnchorElement): void {
 /** Open `href`: a block mention (`#p/<page>/b/<block>`) asks the jump to its block first — so the same address
  * twice still jumps, the hash not changing — then goes to `/p/<page>#<block>` in this tab (D-034); a page mention
  * (`#p/<id>`) goes to `/p/<id>` in this tab; anything else opens in a new tab, offidia's `location.hash` /
- * `window.open` pair (import-html-blocks.js:438-440). */
+ * `window.open` pair (import-html-blocks.js:438-440). An address in the mention's shape that names no page (`#p/`,
+ * or a further `/` in it: a block that is no id) goes nowhere, and the toast says so in the chip's own words. */
 export function openHref(href: string): void {
 	const block = blockMentionRef(href);
 	if (block !== null) {
@@ -88,7 +118,12 @@ export function openHref(href: string): void {
 		return;
 	}
 	if (href.startsWith('#p/')) {
-		void goto('/p/' + href.slice(3));
+		const page = href.slice(3);
+		if (page === '' || page.includes('/')) {
+			toast(page.includes('/b/') ? m.block_mention_missing() : m.mention_missing());
+			return;
+		}
+		void goto('/p/' + page);
 		return;
 	}
 	window.open(href, '_blank', 'noopener,noreferrer');

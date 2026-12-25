@@ -155,6 +155,24 @@ describe('page mentions', () => {
 		await expect.poll(caretState).toEqual([h.a, 0]); // the step's anchor: the trigger's start
 	});
 
+	it('a pick with the caret inside a link splits the link around the chip', async () => {
+		// Mutation caught: the chip and its space left inside the link (an anchor nested in an anchor, the words after it
+		// losing their address on the next read), or the words before or after the chip losing the address.
+		const pages: MentionPage[] = [{ id: 'p1', title: 'Plan', icon: null, path: '' }];
+		const { ops } = mentionOps(() => pages);
+		const link = (text: string): string => `<a href="https://x.example">${text}</a>`;
+		const h = await pageWith(link('ab cd'), ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 3);
+		await user.keyboard('{[}{[}pla');
+		await opened();
+		await user.keyboard('{Enter}');
+		await expect
+			.poll(() => h.model.block(h.a)?.html)
+			.toBe(`${link('ab ')}<a href="#p/p1" data-page="p1">Plan</a> ${link('cd')}`);
+		expect(h.txt(h.a).querySelector('a a')).toBeNull();
+	});
+
 	it('@ after a word starts nothing; @ at the line start opens the menu', async () => {
 		// Mutation caught: the line-start/whitespace rule dropped (`mail@` would open the menu and its
 		// Enter would eat the address); the rule too strict (the line's own `@` opening nothing).
@@ -274,6 +292,26 @@ describe('page mentions', () => {
 		await user.keyboard('{Control>}z{/Control}');
 		await expect.poll(() => h.model.block(h.a)?.html).toBe('@an');
 		await expect.poll(caretState).toEqual([h.a, 0]); // the step's anchor: the trigger's start
+	});
+
+	it('a person picked with the caret inside a link splits the link around the chip', async () => {
+		// Mutation caught: the person's chip left inside the link, carrying its address, or the words after it losing
+		// the address.
+		const people: MentionPerson[] = [{ id: P, name: 'Ann', email: null }];
+		const { ops } = mentionOps(
+			() => [],
+			() => people
+		);
+		const link = (text: string): string => `<a href="https://x.example">${text}</a>`;
+		const h = await pageWith(link('ab cd'), ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.a), 3);
+		await user.keyboard('@an');
+		await opened();
+		await user.keyboard('{Enter}');
+		await expect
+			.poll(() => h.model.block(h.a)?.html)
+			.toBe(`${link('ab ')}<span data-person="${P}">@Ann</span> ${link('cd')}`);
 	});
 
 	it('[[an lists no people', async () => {

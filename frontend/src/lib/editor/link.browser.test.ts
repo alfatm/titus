@@ -13,7 +13,7 @@ import * as Y from 'yjs';
 import * as m from '#lib/paraglide/messages.js';
 
 import PageEditor from './PageEditor.svelte';
-import { focusAt, setup } from './editor-test-utils';
+import { focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
@@ -54,6 +54,13 @@ function linkPage(href = 'https://example.com'): { ed: Editor; a: string } {
 		[a] = model.insert({}, [{ type: 'p', html: `a<a href="${href}">bc</a>d`, indent: 0 }]);
 	});
 	return { ed, a };
+}
+
+/** A click on `el` with `init`'s button and keys, dispatched as the browser would; the event, to read its default. */
+function clickOn(el: Element, init: MouseEventInit): MouseEvent {
+	const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
+	el.dispatchEvent(event);
+	return event;
 }
 
 /** A read-only editor over one `p` (the history preview's shape). */
@@ -147,6 +154,70 @@ describe('links', () => {
 		expect(linkInput()).toBeNull();
 	});
 
+	it('a link over words partly in another link covers exactly them; the old one keeps the rest, one undo step', async () => {
+		// Mutation caught: the new `<a>` left inside the old one (a nested link the sanitiser cuts, losing the address of
+		// the words after it); the remnants not keeping the old address; a remnant with no characters left standing;
+		// the split recorded as a step of its own (one Ctrl+Z would not give the old link back).
+		const old = 'https://old.example';
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: `a<a href="${old}">bcde</a>f`, indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 2); // `cd`, inside the link
+		await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+		await tick();
+		await user.keyboard('{Control>}k{/Control}');
+		await vi.waitFor(() => expect(linkInput()).not.toBeNull());
+		await user.clear(linkInput() as HTMLInputElement);
+		await user.type(linkInput() as HTMLInputElement, 'https://new.example{Enter}');
+		await vi.waitFor(() =>
+			expect(ed.model.block(a)?.html).toBe(
+				`a<a href="${old}">b</a><a href="https://new.example">cd</a><a href="${old}">e</a>f`
+			)
+		);
+		expect(ed.txt(a).querySelector('a a')).toBeNull();
+		ed.undo.undo();
+		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe(`a<a href="${old}">bcde</a>f`));
+		expect(ed.undo.canUndo()).toBe(false); // the split and the wrap were the one step
+		// from the link's own start: no empty remnant before the new link
+		await focusAt(user, ed.txt(a), 1);
+		await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+		await tick();
+		await user.keyboard('{Control>}k{/Control}');
+		await vi.waitFor(() => expect(linkInput()).not.toBeNull());
+		await user.clear(linkInput() as HTMLInputElement);
+		await user.type(linkInput() as HTMLInputElement, 'https://new.example{Enter}');
+		await vi.waitFor(() =>
+			expect(ed.model.block(a)?.html).toBe(`a<a href="https://new.example">bc</a><a href="${old}">de</a>f`)
+		);
+	});
+
+	it('a press outside the standing link field puts it down; the address typed there is dropped', async () => {
+		// Mutation caught: the outside press left unheard (the field standing over a selection gone elsewhere), or the
+		// press applying the typed address instead of dropping it as Escape does.
+		let a = '';
+		let b = '';
+		const ed = setup((model) => {
+			[a, b] = model.insert({}, [
+				{ type: 'p', html: 'abcd', indent: 0 },
+				{ type: 'p', html: 'other', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 1);
+		await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+		await tick();
+		await user.keyboard('{Control>}k{/Control}');
+		await vi.waitFor(() => expect(linkInput()).not.toBeNull());
+		await user.type(linkInput() as HTMLInputElement, 'https://example.com');
+		await user.click(ed.txt(b));
+		await vi.waitFor(() => expect(linkInput()).toBeNull());
+		expect(ed.model.block(a)?.html).toBe('abcd');
+	});
+
 	it('a plain click on a link shows the card with its address; Escape hides it; Remove unwraps it', async () => {
 		// Mutation caught: the card never standing on a plain click (nothing to open the link from),
 		// Escape leaving it standing, or *Remove* deleting the characters instead of unwrapping.
@@ -189,6 +260,59 @@ describe('links', () => {
 		expect(gotoStub).toHaveBeenCalledWith('/p/p-9');
 		expect(card()).toBeNull();
 		expect(mention.ed.model.block(mention.a)?.html).toBe('a<a href="#p/p-9">bc</a>d');
+	});
+
+	it('a middle click or a Shift+click on a link stands no card', async () => {
+		// Mutation caught: the button left unchecked (a middle click, the browser's open-in-new-tab, standing the card),
+		// or the Shift branch standing it (a selection being extended).
+		const { ed, a } = linkPage();
+		await tick();
+		const link = ed.txt(a).querySelector('a') as HTMLElement;
+		clickOn(link, { button: 1 });
+		await tick();
+		expect(card()).toBeNull();
+		clickOn(link, { button: 0, shiftKey: true });
+		await tick();
+		expect(card()).toBeNull();
+		await userEvent.setup().click(link); // a plain click still stands it
+		await vi.waitFor(() => expect(card()).not.toBeNull());
+	});
+
+	it('the card goes the moment a peer takes its link out', async () => {
+		// Mutation caught: the card noticing a gone link only at the next selection change or click (left standing over
+		// nothing, its Remove acting on a node out of the document).
+		const { ed, a } = linkPage();
+		const user = userEvent.setup();
+		await tick();
+		await user.click(ed.txt(a).querySelector('a') as HTMLElement);
+		await vi.waitFor(() => expect(card()).not.toBeNull());
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
+		new PageModel(peer).setText(a, 'abcd');
+		syncInto(peer, ed.doc);
+		await vi.waitFor(() => expect(ed.txt(a).querySelector('a')).toBeNull());
+		await tick();
+		expect(card()).toBeNull();
+		peer.destroy();
+	});
+
+	it('an address in the mention shape naming no page goes nowhere and says so', async () => {
+		// Mutation caught: `#p/` sent to `goto('/p/')`, or a block address whose block is no id sent to
+		// `/p/<page>/b/<block>` (no route); the click saying nothing.
+		const page = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const { ed, a } = linkPage('#p/');
+		await tick();
+		clickOn(ed.txt(a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
+		expect(toastSpy).toHaveBeenCalledWith(m.mention_missing());
+		const block = linkPage(`#p/${page}/b/${'x'.repeat(65)}`);
+		await tick();
+		clickOn(block.ed.txt(block.a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
+		expect(toastSpy).toHaveBeenCalledWith(m.block_mention_missing());
+		expect(gotoStub).not.toHaveBeenCalled();
+		const fine = linkPage(`#p/${page}`); // a page mention still goes
+		await tick();
+		clickOn(fine.ed.txt(fine.a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
+		expect(gotoStub).toHaveBeenCalledWith(`/p/${page}`);
 	});
 
 	it('a plain click in a read-only editor opens the link at once', async () => {

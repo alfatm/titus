@@ -17,7 +17,7 @@ import { menuState } from '#lib/ui/menu-state.svelte';
 
 import PageEditor from './PageEditor.svelte';
 import { rangeOf } from './assist';
-import { focusAt, setup, shape } from './editor-test-utils';
+import { focusAt, setup, shape, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
 import { PageUndo } from './model/undo';
@@ -57,6 +57,36 @@ async function selectBc(): Promise<{ ed: Editor; user: ReturnType<typeof userEve
 	return { ed, user, a };
 }
 
+/** The selection's box. */
+function selRect(): DOMRect {
+	const sel = document.getSelection();
+	if (sel === null || sel.rangeCount === 0) throw new Error('no selection');
+	return sel.getRangeAt(0).getBoundingClientRect();
+}
+
+/** How far the bar stands above the selection: 8 px wherever `place` put it over the current words. */
+function gap(): number {
+	const el = fmtbar();
+	if (el === null) throw new Error('no format bar');
+	return selRect().top - el.getBoundingClientRect().bottom;
+}
+
+/** Room for the bar above the editor and for the page to scroll under it: a block before the editor and padding
+ * after, taken out and the page scrolled back by the returned function. */
+function room(): () => void {
+	const above = document.createElement('div');
+	above.style.height = '300px';
+	document.body.prepend(above);
+	document.body.style.paddingBottom = '4000px';
+	return () => {
+		above.remove();
+		document.body.style.removeProperty('padding-bottom');
+		window.scrollTo(0, 0);
+	};
+}
+
+const cleanups: Array<() => void> = [];
+
 /** A read-only editor over one `p` (the history preview's shape): the bar is not mounted over it. */
 const previews: Array<{ app: ReturnType<typeof mount>; undo: PageUndo; doc: Y.Doc; container: HTMLElement }> = [];
 
@@ -73,6 +103,7 @@ function mountReadonly(html: string): HTMLElement {
 }
 
 afterEach(() => {
+	while (cleanups.length > 0) (cleanups.pop() as () => void)();
 	while (previews.length > 0) {
 		const e = previews.pop() as (typeof previews)[number];
 		void unmount(e.app);
@@ -214,6 +245,91 @@ describe('the format bar', () => {
 		await tick();
 		expect(fmtbar()?.querySelector('[data-fmt="highlight"]')?.getAttribute('aria-pressed')).toBe('true');
 		expect(fmtbar()?.querySelector('[data-fmt="bold"]')?.getAttribute('aria-pressed')).toBe('false');
+	});
+
+	it('the bar follows its words as the page scrolls, and hides while they stand out of view', async () => {
+		// Mutation caught: the bar recomputing only on `selectionchange` (left standing where the words were before the
+		// scroll), or standing over words scrolled out of the editor's view.
+		cleanups.push(room());
+		await selectBc();
+		await vi.waitFor(() => expect(Math.abs(gap() - 8)).toBeLessThan(1));
+		window.scrollBy(0, 100);
+		await vi.waitFor(() => expect(Math.abs(gap() - 8)).toBeLessThan(1));
+		window.scrollBy(0, 600); // the words above the viewport's top
+		await vi.waitFor(() => expect(fmtbar()).toBeNull());
+		window.scrollTo(0, 0);
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+		await vi.waitFor(() => expect(Math.abs(gap() - 8)).toBeLessThan(1));
+	});
+
+	it('the bar follows its words when the window changes size or a peer’s edit moves them', async () => {
+		// Mutation caught: no `resize` listener, or no watch over the blocks (a peer's block put in above leaving the bar
+		// over the line the words stood on before).
+		cleanups.push(room());
+		const { ed, a } = await selectBc();
+		await vi.waitFor(() => expect(Math.abs(gap() - 8)).toBeLessThan(1));
+		ed.container.style.paddingTop = '60px';
+		cleanups.push(() => ed.container.style.removeProperty('padding-top'));
+		window.dispatchEvent(new Event('resize'));
+		await vi.waitFor(() => expect(Math.abs(gap() - 8)).toBeLessThan(1));
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
+		new PageModel(peer).insert({ before: a }, [{ type: 'p', html: 'from a peer', indent: 0 }]);
+		const before = selRect().top;
+		syncInto(peer, ed.doc);
+		await vi.waitFor(() => expect(selRect().top).toBeGreaterThan(before));
+		await vi.waitFor(() => expect(Math.abs(gap() - 8)).toBeLessThan(1));
+		peer.destroy();
+	});
+
+	it('a bar shown over fresh words is never seen at the place it stood before', async () => {
+		// Mutation caught: the bar painted with the last selection's `left` / `top` before `place` measured it (one
+		// frame at the old spot), instead of laid out unseen until placed over the new words.
+		cleanups.push(room());
+		let a = '';
+		let b = '';
+		const ed = setup((model) => {
+			[a, b] = model.insert({}, [
+				{ type: 'p', html: 'abcd', indent: 0 },
+				{ type: 'p', html: 'one two three four five six', indent: 0 }
+			]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 1);
+		await user.keyboard('{Shift>}{ArrowRight}{ArrowRight}{/Shift}');
+		await vi.waitFor(() => expect(Math.abs(gap() - 8)).toBeLessThan(1));
+		const old = (fmtbar() as HTMLElement).getAttribute('style') ?? '';
+		await user.keyboard('{ArrowLeft}');
+		await vi.waitFor(() => expect(fmtbar()).toBeNull());
+		const records: MutationRecord[] = [];
+		const watch = new MutationObserver((list) => records.push(...list));
+		watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(rangeOf(ed.txt(b), 14, 27));
+		await vi.waitFor(() => expect(Math.abs(gap() - 8)).toBeLessThan(1));
+		records.push(...watch.takeRecords());
+		watch.disconnect();
+		const shown = fmtbar() as HTMLElement;
+		const first = records.find((one) => one.type === 'attributes' && one.target === shown);
+		const inserted = first?.oldValue ?? shown.getAttribute('style') ?? '';
+		expect(shown.getAttribute('style')).not.toBe(old); // it did move
+		expect(/visibility:\s*hidden/.test(inserted) || inserted === shown.getAttribute('style'), inserted).toBe(true);
+	});
+
+	it('Escape hides the bar wherever the focus is, until the selection changes', async () => {
+		// Mutation caught: only an Escape reaching a block hiding the bar (one with the focus elsewhere leaving it up), or
+		// a scroll right after bringing a bar put away back.
+		const { user } = await selectBc();
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
+		document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+		await vi.waitFor(() => expect(fmtbar()).toBeNull());
+		document.dispatchEvent(new Event('scroll'));
+		await new Promise((done) => requestAnimationFrame(() => done(null)));
+		await tick();
+		expect(fmtbar()).toBeNull();
+		await user.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+		await vi.waitFor(() => expect(fmtbar()).not.toBeNull());
 	});
 
 	it('💬 stands over text where comments can be written', async () => {
