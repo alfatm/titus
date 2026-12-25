@@ -9,8 +9,8 @@
 	meanwhile keeps the field open with a line saying so, and saving puts it back at the end of that text. When the
 	text itself is gone (its block deleted, or turned into code), the popover stays open, saying so, until Escape.
 
-	Over an equation block the field holds the block's whole text: a save writes it as one undo step that selects the
-	block again, saving it empty leaves the block empty, and closed by a key the block stands selected. A block deleted
+	Over an equation block the field holds the block's whole text, and the block is drawn from it as it is typed: a save
+	writes it as one undo step that selects the block again, saving it empty leaves the block empty, and closed by a key the block stands selected. A block deleted
 	or turned meanwhile keeps the popover open, saying so, until Escape.
 -->
 <script lang="ts">
@@ -90,6 +90,7 @@
 	onDestroy(() => {
 		setTexOpener(null);
 		stopWatch?.();
+		blk?.draft?.(null);
 	});
 
 	/** Under the equation, 6 px down and clamped into the window; above it when there is no room below. */
@@ -183,6 +184,7 @@
 		blk = null;
 		stopWatch?.();
 		stopWatch = null;
+		r.draft?.(null);
 		const { model, undo, nav, id } = r.block;
 		const view = model.block(id);
 		if (view === undefined || view.type !== 'equation') return;
@@ -217,6 +219,12 @@
 	export function settle(): void {
 		finish(true, false);
 	}
+
+	// Over an equation block the block itself is drawn from the field as it is typed (offidia's), nothing stored.
+	$effect(() => {
+		const tex = value;
+		blk?.draft?.(tex);
+	});
 
 	// The preview: the field's TeX drawn as an equation is, through the same shadow root.
 	$effect(() => {

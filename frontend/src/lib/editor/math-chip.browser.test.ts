@@ -386,6 +386,31 @@ describe('the keys beside an equation', () => {
 		});
 	}
 
+	it('a caret put at a chip by its offset stands outside it, and a letter typed there goes beside it', async () => {
+		// Mutation caught: `pointAt` walking into a chip's light text (an equation's TeX, a person's `@Name`, a date's
+		// stored text) at its start with nothing before it, at its end with nothing after it, or inside it; the letter
+		// then typed into the chip.
+		const date = '<span data-date="2026-12-26">2026-12-26</span>';
+		for (const chip of [eq('abc'), person, date]) {
+			const user = userEvent.setup();
+			const h = await page(chip);
+			const el = h.txt(h.a);
+			const length = (el.textContent ?? '').length;
+			// at its start with nothing before it; at its end with nothing after it (after the `x`); inside it
+			for (const [at, typed, want] of [
+				[0, 'x', `x${chip}`],
+				[1 + length, 'y', `x${chip}y`],
+				[1 + 2, 'z', `x${chip}zy`]
+			] as const) {
+				setCaret(el, at);
+				const shown = el.querySelector<HTMLElement>('[contenteditable="false"]') as HTMLElement;
+				expect(shown.contains(document.getSelection()?.anchorNode ?? null)).toBe(false);
+				await user.keyboard(typed);
+				await expect.poll(() => h.model.block(h.a)?.html).toBe(want);
+			}
+		}
+	});
+
 	it('a double click beside it selects the word beside it, not the TeX', async () => {
 		// Mutation caught: a double click selecting into the equation's TeX.
 		const user = userEvent.setup();

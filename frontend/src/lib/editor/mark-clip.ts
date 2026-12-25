@@ -67,22 +67,29 @@ export function rangeHtml(el: HTMLElement, range: Range): string {
 }
 
 /** `range` cut down to the part of it inside the editable `el`, which it crosses. */
-function partIn(el: HTMLElement, range: Range): Range {
+export function partIn(el: HTMLElement, range: Range): Range {
 	const part = range.cloneRange();
 	if (!el.contains(range.startContainer)) part.setStart(el, 0);
 	if (!el.contains(range.endContainer)) part.setEnd(el, el.childNodes.length);
 	return part;
 }
 
-/** The editables of `root` (blocks' texts, table cells) holding a part of `range`, in page order, when there are
- * several and one of those parts touches a comment's mark or an equation. Null otherwise: the copy is
- * `markedEditable`'s, or the browser's. */
-export function markedAcross(root: HTMLElement, range: Range): HTMLElement[] | null {
+/** The editables of `root` that can change (blocks' texts, captions, table cells) holding a part of `range`, in page
+ * order, when there are several; null otherwise. A read-only one is left out: its words are neither copied by the
+ * page's own copy nor cut. */
+export function editablesAcross(root: HTMLElement, range: Range): HTMLElement[] | null {
 	if (range.collapsed) return null;
 	const els = [...root.querySelectorAll<HTMLElement>('.txt[data-edit]')].filter(
 		(el) => el.isContentEditable && range.intersectsNode(el) && !partIn(el, range).collapsed
 	);
-	if (els.length < 2) return null;
+	return els.length < 2 ? null : els;
+}
+
+/** `editablesAcross`, when one of those parts touches a comment's mark or an equation. Null otherwise: the copy is
+ * `markedEditable`'s, or the browser's. */
+export function markedAcross(root: HTMLElement, range: Range): HTMLElement[] | null {
+	const els = editablesAcross(root, range);
+	if (els === null) return null;
 	const touches = (el: HTMLElement): boolean =>
 		[...el.querySelectorAll(OWN)].some((span) => range.intersectsNode(span));
 	return els.some(touches) ? els : null;

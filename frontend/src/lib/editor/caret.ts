@@ -29,14 +29,42 @@ export function caretInside(el: HTMLElement): boolean {
 	return sel !== null && sel.rangeCount > 0 && el.contains(sel.anchorNode);
 }
 
+/** The chip `node` stands in inside the editable `el`: an element `contenteditable="false"` below it (an equation, a
+ * person, a page or block mention, a date), whose light text counts in the offsets but takes no caret; null when
+ * none. */
+function chipOf(el: HTMLElement, node: Node): HTMLElement | null {
+	const chip = node.parentElement?.closest<HTMLElement>('[contenteditable="false"]') ?? null;
+	return chip !== null && chip !== el && el.contains(chip) ? chip : null;
+}
+
+/** Whether `node` is itself a chip of the editable `el` (`chipOf`). */
+function isChip(el: HTMLElement, node: Node | undefined): node is HTMLElement {
+	return node instanceof HTMLElement && node !== el && node.getAttribute('contenteditable') === 'false' && el.contains(node);
+}
+
 /** The text node and offset the plain-text `offset` points at (offidia's `pointAt`, core-caret.js:25-29):
  * walk the text nodes subtracting their lengths, and at a run boundary or past the end rest at the end of
  * the element itself. An offset between the two halves of a surrogate pair (an emoji counts two) goes after
- * the pair: the browser's own caret never rests inside one. */
+ * the pair: the browser's own caret never rests inside one. A chip is one unit: an offset at its start, with no text
+ * before it, points before it, and one inside it or at its end after it, both in its parent, never in its light
+ * text, where a keystroke would write into the chip. */
 export function pointAt(el: HTMLElement, offset: number): [Node, number] {
 	let left = offset;
+	let counted: HTMLElement | null = null;
 	const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+		if (counted !== null && counted.contains(node)) continue; // a chip's further text, counted with its first
+		const chip = chipOf(el, node);
+		if (chip !== null && chip.parentNode !== null) {
+			const length = chip.textContent?.length ?? 0;
+			const parent = chip.parentNode;
+			const at = [...parent.childNodes].indexOf(chip);
+			if (left === 0) return [parent, at];
+			if (left <= length) return [parent, at + 1];
+			left -= length;
+			counted = chip;
+			continue;
+		}
 		const text = node.textContent ?? '';
 		if (left <= text.length) return [node, splitsPair(text, left) ? left + 1 : left];
 		left -= text.length;
@@ -61,7 +89,7 @@ export function setCaret(el: HTMLElement, offset: number): void {
 	el.focus({ preventScroll: true });
 	const sel = document.getSelection();
 	if (sel === null) return;
-	const [node, point] = pointAt(el, offset);
+	const [node, point] = besideChip(el, ...pointAt(el, offset));
 	const range = document.createRange();
 	range.setStart(node, point);
 	range.collapse(true);
@@ -73,6 +101,17 @@ export function setCaret(el: HTMLElement, offset: number): void {
 		: scroller.getBoundingClientRect();
 	const rect = el.getBoundingClientRect();
 	if (rect.top < box.top + 40 || rect.bottom > box.bottom - 40) el.scrollIntoView({ block: 'nearest' });
+}
+
+/** A caret at a chip's edge (`node`, `point`, in the chip's parent) put in the text beside it when there is one: the
+ * end of the text before it, the start of the text after it. Any other point is kept. */
+function besideChip(el: HTMLElement, node: Node, point: number): [Node, number] {
+	if (node instanceof Text) return [node, point];
+	const before = node.childNodes[point - 1];
+	const after = node.childNodes[point];
+	if (isChip(el, before) && after instanceof Text) return [after, 0];
+	if (isChip(el, after) && before instanceof Text) return [before, before.length];
+	return [node, point];
 }
 
 /** An end of a selection: an offset inside the editable that is about to be redrawn, or a point outside it. */

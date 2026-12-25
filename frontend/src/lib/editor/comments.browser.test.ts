@@ -252,6 +252,22 @@ describe("a block's comments", () => {
 		expect(pop()).not.toBeNull(); // the popover stays, showing the thread
 	});
 
+	it('the badge is reached by the keyboard: Enter opens the comments, and Escape gives the focus back to it', async () => {
+		// Mutations caught: the badge left out of the Tab order (`tabindex="-1"`); a key's close losing the focus to the
+		// page's body when the comments were opened from the badge.
+		const h = await pageWith((_a, b) => [[b, [thread('t1', b, [comment('u-2', 'words')])]]]);
+		const user = userEvent.setup();
+		const badge = h.badge(h.b) as HTMLElement;
+		expect(badge.tabIndex).toBe(0);
+		badge.focus();
+		await user.keyboard('{Enter}');
+		await expect.poll(pop).not.toBeNull();
+		await expect.poll(focusedField).not.toBeNull();
+		await user.keyboard('{Escape}');
+		await expect.poll(pop).toBeNull();
+		expect(document.activeElement).toBe(badge);
+	});
+
 	it('a refused send keeps what was typed and says so', async () => {
 		// Mutations caught: the text cleared on failure; a double send.
 		const ops = stubOps();

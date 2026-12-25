@@ -196,6 +196,9 @@ export interface TexBlockRequest {
 	tex: string;
 	/** Where the block stands on screen, for the popover to stand under. */
 	anchor: DOMRect;
+	/** Told the field's TeX as it is typed, for the block to draw, and null once the editor closes: nothing is stored
+	 * until the save. */
+	draft?: (tex: string | null) => void;
 }
 
 /** Ask the page's editor to open over an equation block; false when no editor is mounted. */

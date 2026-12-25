@@ -277,6 +277,27 @@ describe('the read-only editor', () => {
 		expect(txt.lastChild?.nodeName).toBe('BR');
 	});
 
+	it('a caption the version emptied shows its struck words; one empty in both shows nothing', async () => {
+		// Catches: the caption drawn only while it holds text (the picture's row marked changed with nothing in it); an
+		// empty caption drawn under every picture of the preview.
+		const PNG =
+			'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+		const ids: Record<string, string> = {};
+		const ed = setup(
+			true,
+			(model) => {
+				[ids.gone, ids.none] = model.insert({}, [
+					{ type: 'image', html: '', src: PNG, indent: 0 },
+					{ type: 'image', html: '', src: PNG, indent: 0 }
+				]);
+			},
+			() => ({ before: new Map([[ids.gone ?? '', 'old words'], [ids.none ?? '', '']]) })
+		);
+		await tick();
+		expect(ed.txt(ids.gone ?? '').querySelector('del.d-del')?.textContent).toBe('old words');
+		expect(ed.container.querySelector(`.blk[data-id="${ids.none}"] .txt`)).toBe(null);
+	});
+
 	it('without the flag the editor edits and a closed toggle hides its child', async () => {
 		// Catches: the default flipped.
 		const ids: Record<string, string> = {};

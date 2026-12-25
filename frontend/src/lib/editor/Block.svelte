@@ -91,7 +91,7 @@
 	import { dropZwsp } from './assist';
 	import { members, restoreAt } from './block-actions';
 	import { insertBlocks, readBlocks, rebaseIndents } from './block-clipboard';
-	import { caretInside } from './caret';
+	import { caretInside, offsetOf, setCaret } from './caret';
 	import { openLangMenu } from './code-lang';
 	import { copyCode, setDiagramView, toggleWrap } from './code-tools';
 	import { blockColor } from './color';
@@ -111,7 +111,7 @@
 	import { clipTooLarge, PASTE_MAX_BYTES, pasteBlocksAt, pasteCaret, pasteTooLarge, refusePaste } from './paste-blocks';
 	import { markdownToBlocks, mdSplits } from './paste-markdown';
 	import { readPaste } from './paste-html';
-	import { dropCaret, markedPaste } from './mark-clip';
+	import { dropCaret, markedPaste, rangeHtml, wholeChips } from './mark-clip';
 	import { closeSlashIn } from './slash';
 	import { closeMentionIn } from './mention';
 	import { pasteBlockMention } from './block-mention';
@@ -132,7 +132,7 @@
 	import type { MarkFilter } from './model/comment-marks';
 	import type { BlockData, PageModel } from './model/page';
 	import { escHtml } from './model/html';
-	import { htmlToText, sanitizeInline } from './model/sanitize';
+	import { htmlToText, sanitizeInline, textToHtml } from './model/sanitize';
 	import { CAPTIONED, TEXT_TYPES } from './model/schema';
 	import type { BlockType, BlockView, DiagramView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
@@ -291,9 +291,13 @@
 
 	/** Whether this type shows its shared text as a caption (D-026). */
 	const captioned = $derived(CAPTIONED.has(view.type));
-	/** The caption shows while it has text, and — in a page that can change — while it stands open. */
+	/** The caption shows while it has text, in a page that can change while it stands open, and in *Show changes* while
+	 * the version before had one: a caption the version emptied shows its struck words. */
 	const showCaption = $derived(
-		captioned && (htmlToText(view.html ?? '') !== '' || (!readonly && openCaptions.has(id)))
+		captioned &&
+			(htmlToText(view.html ?? '') !== '' ||
+				(!readonly && openCaptions.has(id)) ||
+				(readonly && before !== undefined && htmlToText(before) !== ''))
 	);
 
 	/** Left an open caption with nothing in it: it closes again, as Notion and AFFiNE leave one (D-026).
@@ -475,7 +479,7 @@
 	 * through `pasteBlocksAt`. A one-line text whose HTML holds a comment's mark goes in through `pasteMarked`. A
 	 * caption keeps the browser's paste, but HTML holding a comment's mark goes in through `pasteMarked` with no mark
 	 * kept: captions take no comments. The browser's own paste, here and in a caption, is refused whole when what it
-	 * would store is past one edit's bytes (`storesTooMuch`).
+	 * would store is past one edit's bytes (`storesTooMuch`); so is code's plain-text paste, measured escaped.
 	 */
 	function pasteForeign(event: ClipboardEvent, keep: MarkFilter | undefined): void {
 		const node = txt;
@@ -485,7 +489,13 @@
 			else if (storesTooMuch(event.clipboardData)) refusePaste(event);
 			return;
 		}
-		if (node === null || isCode || captioned) return; // code and the captions keep the plain-text paste
+		if (node !== null && isCode) {
+			// code keeps the plain-text paste, measured as code stores it: escaped, `<` as `&lt;`, a newline as `<br>`
+			const plain = event.clipboardData?.getData('text/plain') ?? '';
+			if (new TextEncoder().encode(textToHtml(plain)).length > PASTE_MAX_BYTES) refusePaste(event);
+			return;
+		}
+		if (node === null || captioned) return;
 		const v = model.block(id);
 		if (v === undefined || !TEXT_TYPES.has(v.type)) return;
 		const dt = event.clipboardData;
@@ -590,15 +600,49 @@
 		void insertFiles({ model, undo }, files, place, { caret: { id, offset } });
 	}
 
-	/** A drop on this block's text or on a cell of its table (D-035). A move is the browser's: the words leave their place
-	 * as they come here, their mark with them. Any other drop (a copy: Ctrl, ⌥ on a Mac) whose HTML holds a comment's
-	 * mark goes in here, at the drop point, as a paste of it would: sanitised and without the mark, which stays on the
-	 * words copied. */
+	/** A drag of selected words out of this block's text or a cell of its table carries the page's own HTML of them, as
+	 * the page's copy writes it (`rangeHtml`): their formatting, the stored span of an equation or a date (taken whole,
+	 * `wholeChips`) and a comment's mark, which the browser's own drag HTML would give as computed styles or leave out. */
+	function onDragStart(event: DragEvent): void {
+		const dt = event.dataTransfer;
+		const el = event.currentTarget;
+		const sel = document.getSelection();
+		if (dt === null || !(el instanceof HTMLElement) || sel === null || sel.rangeCount !== 1) return;
+		const range = sel.getRangeAt(0);
+		if (range.collapsed || !el.contains(range.startContainer) || !el.contains(range.endContainer)) return;
+		if (el === txt && isCode) return; // code drags its plain text
+		const whole = wholeChips(range);
+		const html = rangeHtml(el, whole);
+		dt.setData('text/html', html);
+		dt.setData('text/plain', /data-(tex|date)/.test(html) ? htmlToText(html) : whole.toString());
+	}
+
+	/** The text editable of the page holding the whole of `range`, when it can change; null otherwise. */
+	function editableHolding(range: Range): HTMLElement | null {
+		const of = (node: Node): HTMLElement | null =>
+			(node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>('.txt[data-edit]') ?? null;
+		const el = of(range.startContainer);
+		return el !== null && el.isContentEditable && of(range.endContainer) === el ? el : null;
+	}
+
+	/** A drop on this block's text or on a cell of its table (D-035). Words moved from a text of the page (no Ctrl, no ⌥)
+	 * go here, never by the browser's own move, which in Chromium writes them back as computed styles and so loses
+	 * their bold: they leave their place through their editable's own input path, then go in at the drop point as a
+	 * paste of the drag's HTML (`onDragStart`) does, their formatting, chips and marks with them (a mark is kept as a
+	 * cut one is: it no longer stands where they came from); into a caption without a mark, as captions take none. A
+	 * drop back inside the words themselves changes nothing. Code takes the browser's plain text, and a drag from
+	 * outside the page is the browser's. Any other drop (a copy: Ctrl, ⌥ on a Mac) whose HTML holds a comment's mark goes
+	 * in here, at the drop point, as a paste of it would: sanitised and without the mark, which stays on the words
+	 * copied. */
 	function onDrop(event: DragEvent): void {
 		const dt = event.dataTransfer;
 		const el = event.currentTarget;
-		if (dt === null || !(el instanceof HTMLElement) || dt.dropEffect === 'move') return;
+		if (dt === null || !(el instanceof HTMLElement)) return;
 		const html = dt.getData('text/html');
+		if (dt.dropEffect === 'move') {
+			if (html !== '' && !(el === txt && isCode)) dropMove(event, el, html);
+			return;
+		}
 		if (!html.includes('data-comment')) return;
 		const at = dropCaret(el, event.clientX, event.clientY);
 		if (at === null) return;
@@ -610,6 +654,35 @@
 		sel?.removeAllRanges();
 		sel?.addRange(at);
 		// a cell's own input path writes what is typed into it
+		if (el === txt) typePaste(out);
+		else document.execCommand('insertHTML', false, out);
+	}
+
+	/** The move of `onDrop`: the selection being dragged, still standing, leaves its editable, and `html` goes in at the
+	 * drop point on `el`, counted in characters so the deletion before it in the same text cannot shift it. */
+	function dropMove(event: DragEvent, el: HTMLElement, html: string): void {
+		const sel = document.getSelection();
+		if (sel === null || sel.rangeCount !== 1) return;
+		const source = wholeChips(sel.getRangeAt(0));
+		const from = editableHolding(source);
+		const at = dropCaret(el, event.clientX, event.clientY);
+		if (from === null || at === null || source.collapsed) return;
+		event.preventDefault();
+		let offset = offsetOf(el, at.startContainer, at.startOffset);
+		if (from === el) {
+			const start = offsetOf(el, source.startContainer, source.startOffset);
+			const end = offsetOf(el, source.endContainer, source.endOffset);
+			if (offset >= start && offset <= end) return;
+			if (offset > end) offset -= end - start;
+		}
+		from.focus({ preventScroll: true });
+		sel.removeAllRanges();
+		sel.addRange(source);
+		document.execCommand('delete');
+		// which marks may stay is asked once the words left their place: a mark that went with them is free again
+		const out = markedPaste(html, el === txt && captioned ? undefined : nav.comments?.pasteMarks());
+		if (out === '') return;
+		setCaret(el, offset);
 		if (el === txt) typePaste(out);
 		else document.execCommand('insertHTML', false, out);
 	}
@@ -821,6 +894,7 @@
 			oncompositionstart={readonly ? undefined : onCompositionStart}
 			oncompositionend={readonly ? undefined : onCompositionEnd}
 			onpaste={readonly ? undefined : onPaste}
+			ondragstart={readonly ? undefined : onDragStart}
 			ondrop={readonly ? undefined : onDrop}
 			onfocusin={readonly ? undefined : onFocusIn}
 			onfocusout={readonly ? undefined : onFocusOut}
@@ -839,6 +913,7 @@
 			aria-multiline={readonly ? undefined : 'true'}
 			tabindex={readonly ? undefined : 0}
 			contenteditable={readonly ? 'false' : 'true'}
+			ondragstart={readonly ? undefined : onDragStart}
 			ondrop={readonly ? undefined : onDrop}
 			use:tableCell={{ host, row, col, before: tableDiff?.cells.get(`${row}:${col}`) }}
 		></div>

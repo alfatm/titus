@@ -606,6 +606,46 @@ describe('the DOM shows what the model stored', () => {
 		peer.destroy();
 	});
 
+	it('a peer’s change to the title mid-composition waits for its end, and neither side is lost', async () => {
+		// Mutation caught: the title redrawn at once under the composition (the IME loses its node); the member's
+		// writes meanwhile storing the DOM's whole text (the peer's change taken back); the change never drawn.
+		const ed = setup((model) => model.setTitle('ok'));
+		const user = userEvent.setup();
+		await tick();
+		const el = ed.title();
+		await user.click(el);
+		setCaret(el, 2);
+		el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+		el.textContent = 'ok日';
+		el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
+		expect(ed.model.title()).toBe('ok日');
+
+		const peer = new Y.Doc();
+		Y.applyUpdate(peer, Y.encodeStateAsUpdate(ed.doc));
+		new PageModel(peer).setTitle('Aok日'); // the peer starts the title, mid-composition
+		syncInto(peer, ed.doc);
+		await tick();
+		expect(ed.model.title()).toBe('Aok日');
+		expect(el.textContent).toBe('ok日'); // the DOM is the IME's until the composition ends
+
+		const node = el.firstChild as Text;
+		node.data = 'ok日本';
+		const r = document.createRange();
+		r.setStart(node, 4);
+		document.getSelection()?.removeAllRanges();
+		document.getSelection()?.addRange(r);
+		el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
+		expect(ed.model.title()).toBe('Aok日本');
+		expect(el.firstChild).toBe(node);
+
+		el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+		await tick();
+		expect(ed.model.title()).toBe('Aok日本');
+		expect(el.textContent).toBe('Aok日本');
+		expect(caretOffset(el)).toBe(5);
+		peer.destroy();
+	});
+
 	it('a peer standing the block being composed in a column waits for the composition’s end, and loses nothing', async () => {
 		// Mutation caught: the drawing not held (the composing editable made anew, the IME's node lost); the hold kept
 		// after the end (the page never drawn as it reads); the caret not put back into the editable made anew.
