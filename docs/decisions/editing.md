@@ -442,7 +442,7 @@ block is copied; plain text (AFFiNE's): Notion and offidia format captions.
 | A plain click on a link | the caret where it was put, and the card under the link: *Open*, *Edit*, *Remove* |
 | A Ctrl/⌘+click on a link | it opens at once |
 | A middle click or a Shift+click on a link | no card |
-| A page mention, or a link to a page or a block of this workspace by its web address | it opens in this tab (the link by its address: in a new one on a Ctrl/⌘+click or a middle click); any other link opens in a new tab |
+| A page mention, or a link to a page or a block of this workspace by its web address | it opens in this tab, in a new one on a Ctrl/⌘+click or a middle click; any other link opens in a new tab |
 | A plain click on a page mention chip | it opens at once: no caret goes inside a chip |
 | A block mention chip | it opens the block in this tab, the page scrolled to it and the block flashed (D-034) |
 | A middle click on a page mention or a block mention chip | the page, or the block, opens in a new tab; this tab stays where it is |

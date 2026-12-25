@@ -90,6 +90,8 @@ removed in the commit that fixes them.
   so pages tied on the sorted column (one folded title, one moment) answer in the same order either way — the
   list does not flip whole. The lane's contract prescribes this `ORDER BY` exactly, so it stands by design.
 - frontend/src/lib/editor/caret.ts:16: caret offsets are UTF-16 units, so an emoji takes two of them — the 🔥 a
+  `:fire:` becomes leaves the caret at 4 in `a 🔥`, not 3; `setCaret` steps past a surrogate pair, but `assist.ts`'s own
+  `pointAt` does not.
 - frontend/src/lib/editor/media/uploads.svelte.test.ts:182: "a later start supersedes" covers only the later upload landing first; the earlier replace landing first, and two `fill` starts on one block, have no test (with the `current` check dropped the earlier replace would write its file into the block).
 - frontend/src/lib/editor/emoji-menu.ts:95: the rows' names, hints and nameless labels are `EMOJI_DATA`'s English words in either UI language — the ported data keeps English words only (`emoji-data.ts`'s head), so the *Эмодзи* menu lists English names.
 - frontend/src/lib/shell/RecentSection.svelte:60: a later refetch that fails keeps the earlier answer on the wall — `isError` does not clear `data` — so "hidden when it failed" holds only for a first load that never answered; whether a stale Recent should be pulled down is the owner's call.
@@ -317,8 +319,4 @@ removed in the commit that fixes them.
   chips) still draws as stored, so a peer's plain word stands in the sidebar; the document's copy goes through `drawableIcon`
   (`ui/page-icon.ts`), but the check cannot sit in IconMark while MenuHost draws its letter marks (`A`) through it — MenuHost
   needs its own text branch first.
-  `:fire:` becomes leaves the caret at 4 in `a 🔥`, not 3 (the ES1 brief's prose miscounted); `setCaret` steps past a
-  surrogate pair, but `assist.ts`'s own `pointAt` does not.
-- frontend/src/lib/editor/rubber.ts:144: the rubber band selects with `keepFocus` but scrolls the focus row into view on every move (offidia passes `scroll: false`, select-blocks.js:402), fighting the band's own autoscroll.
 - frontend/src/lib/editor/Gutter.svelte:237: an editor destroyed during a `+` press or its band keeps the band's window listeners, its box and `sel-dragging` on the body until the next mouseup or Escape.
-- frontend/src/lib/editor/PageEditor.svelte:1082: a Ctrl/⌘+click on a page mention chip still opens it in this tab, where a link to the same page by its web address now opens in a new one.

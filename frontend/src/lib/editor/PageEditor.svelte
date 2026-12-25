@@ -1080,7 +1080,7 @@
 			const href = a.getAttribute('href') ?? '';
 			if (readonly || event.ctrlKey || event.metaKey) {
 				event.preventDefault();
-				// Ctrl/⌘ opens a web address of this workspace in a new tab, as any link; a plain read-only click in this one
+				// Ctrl/⌘ opens a page of this workspace in a new tab, as any link; a plain read-only click in this one
 				if (href !== '') openHref(href, { newTab: event.ctrlKey || event.metaKey });
 				return;
 			}

@@ -140,8 +140,9 @@ export function startRubberBand(e: MouseEvent, hooks: DragHooks, scroller: Eleme
 			box.style.width = `${Math.abs(x - x0)}px`;
 			box.style.height = `${Math.max(0, vb - vt)}px`;
 		}
-		// none met: `select` clears the standing selection, as offidia's no-row branch does (:420)
-		selection.select(rows === null ? [] : rowsInSpan(rows, top, bottom), { keepFocus: true });
+		// none met: `select` clears the standing selection, as offidia's no-row branch does (:420); the page follows the
+		// pointer by the band's own autoscroll alone (:402)
+		selection.select(rows === null ? [] : rowsInSpan(rows, top, bottom), { keepFocus: true, scroll: false });
 		autoScrollAt(y, update, scroller);
 	};
 

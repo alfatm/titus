@@ -238,9 +238,9 @@ describe('links', () => {
 		expect(card()).toBeNull();
 	});
 
-	it('Ctrl+click opens with window.open and no card; a page mention goes to goto, no card', async () => {
-		// Mutation caught: the Ctrl branch showing the card instead of opening, the mention routed to
-		// a new tab instead of this one, or the default navigation not prevented.
+	it('Ctrl+click opens with window.open and no card, a page mention too', async () => {
+		// Mutation caught: the Ctrl branch showing the card instead of opening, the mention opened in
+		// this tab instead of a new one, or the default navigation not prevented.
 		openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		const { ed, a } = linkPage();
 		const user = userEvent.setup();
@@ -258,7 +258,8 @@ describe('links', () => {
 		await mentionUser.click(mention.ed.txt(mention.a).querySelector('a') as HTMLElement);
 		await mentionUser.keyboard('{/Control}');
 		await tick();
-		expect(gotoStub).toHaveBeenCalledWith('/p/p-9');
+		expect(openSpy).toHaveBeenLastCalledWith('/p/p-9', '_blank', 'noopener');
+		expect(gotoStub).not.toHaveBeenCalled();
 		expect(card()).toBeNull();
 		expect(mention.ed.model.block(mention.a)?.html).toBe('a<a href="#p/p-9">bc</a>d');
 	});
@@ -299,7 +300,8 @@ describe('links', () => {
 
 	it('an address in the mention shape naming no page goes nowhere and says so', async () => {
 		// Mutation caught: `#p/` sent to `goto('/p/')`, or a block address whose block is no id sent to
-		// `/p/<page>/b/<block>` (no route); the click saying nothing.
+		// `/p/<page>/b/<block>` (no route); the click saying nothing; a Ctrl+click on a mention taking this tab away.
+		openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		const page = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
 		const { ed, a } = linkPage('#p/');
 		await tick();
@@ -310,10 +312,16 @@ describe('links', () => {
 		clickOn(block.ed.txt(block.a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
 		expect(toastSpy).toHaveBeenCalledWith(m.block_mention_missing());
 		expect(gotoStub).not.toHaveBeenCalled();
-		const fine = linkPage(`#p/${page}`); // a page mention still goes
+		const fine = linkPage(`#p/${page}`); // a mention still goes, a Ctrl+click to a new tab
 		await tick();
 		clickOn(fine.ed.txt(fine.a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
-		expect(gotoStub).toHaveBeenCalledWith(`/p/${page}`);
+		expect(openSpy).toHaveBeenLastCalledWith(`/p/${page}`, '_blank', 'noopener');
+		const there = linkPage(`#p/${page}/b/b-1`);
+		await tick();
+		clickOn(there.ed.txt(there.a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
+		expect(openSpy).toHaveBeenLastCalledWith(`/p/${page}#b-1`, '_blank', 'noopener');
+		expect(takeBlockJump(page)).toBeNull();
+		expect(gotoStub).not.toHaveBeenCalled();
 	});
 
 	it('a plain click in a read-only editor opens the link at once', async () => {

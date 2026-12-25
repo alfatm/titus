@@ -112,8 +112,8 @@ export function removeLink(ctx: AssistCtx, a: HTMLAnchorElement): void {
  *
  * A web address of a page or a block of this workspace — this tab's origin, then `/p/<page>`, or `/p/<page>#<block>`
  * with a block that is an id — goes there in this tab as the mention does (a pasted *Copy as Markdown* writes
- * mentions so), unless `newTab` asks for a new one, as a Ctrl/⌘+click does. Any other path of this origin is any
- * other link. */
+ * mentions so). Any other path of this origin is any other link. With `newTab`, a Ctrl/⌘+click, whatever the link
+ * leads to opens in a new tab. */
 export function openHref(href: string, opts: { newTab?: boolean } = {}): void {
 	const own = opts.newTab === true ? null : ownPagePath(href);
 	if (own !== null) {
@@ -123,9 +123,14 @@ export function openHref(href: string, opts: { newTab?: boolean } = {}): void {
 	}
 	const block = blockMentionRef(href);
 	if (block !== null) {
+		const path = `/p/${block.pageId}#${block.blockId}`;
+		if (opts.newTab === true) {
+			window.open(path, '_blank', 'noopener');
+			return;
+		}
 		// A block mention: the jump is asked first, so the same address twice still jumps (the hash would not change).
 		requestBlockJump(block.pageId, block.blockId);
-		void goto(`/p/${block.pageId}#${block.blockId}`);
+		void goto(path);
 		return;
 	}
 	if (href.startsWith('#p/')) {
@@ -134,7 +139,8 @@ export function openHref(href: string, opts: { newTab?: boolean } = {}): void {
 			toast(page.includes('/b/') ? m.block_mention_missing() : m.mention_missing());
 			return;
 		}
-		void goto('/p/' + page);
+		if (opts.newTab === true) window.open('/p/' + page, '_blank', 'noopener');
+		else void goto('/p/' + page);
 		return;
 	}
 	window.open(href, '_blank', 'noopener,noreferrer');
