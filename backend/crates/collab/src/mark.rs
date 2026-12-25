@@ -62,7 +62,7 @@ const COLS: &str = "cols";
 const CELLS: &str = "cells";
 /// The block types whose own text takes no comment: code, the blocks whose `html` is a caption or out of sight, and a
 /// table, whose text is in its cells. Any other type, an unknown one among them, reads as rich text.
-const NO_COMMENT: [&str; 6] = ["code", "image", "file", "page", "divider", "table"];
+const NO_COMMENT: [&str; 7] = ["code", "image", "file", "page", "divider", "table", "toc"];
 
 /// Whether `c` counts nothing in the browser's plain text: a line break, or the zero-width space the editor strips.
 fn counts_nothing(c: char) -> bool {

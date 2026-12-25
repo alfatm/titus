@@ -8,6 +8,7 @@
 // are not written. An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where
 // they say; without them the stored links are written as they stand, which only the clipboard wants.
 
+import { tocEntries } from '../toc';
 import { filterMarks } from './comment-marks';
 import type { ExportLinks } from './export-links';
 import { relinkHtml } from './export-links';
@@ -65,6 +66,14 @@ function mediaHtml(b: BlockView, links: ExportLinks | undefined): string {
 	}
 	const label = b.type === 'image' && name === '' && links !== undefined ? links.picture : name;
 	return `<a href="${escHtml(url)}">${escHtml(label)}</a>`;
+}
+
+/** A table of contents as offidia writes it: one `<p>` per heading of `blocks`, four `&nbsp;` in per level below the
+ * first, the text escaped; `''` when there is none. */
+function tocHtml(blocks: readonly BlockView[]): string {
+	return tocEntries(blocks)
+		.map((one) => `<p>${'&nbsp;'.repeat((one.level - 1) * 4)}${escHtml(one.text)}</p>`)
+		.join('');
 }
 
 /** The blocks as HTML: each block one element — the list kinds as `<li>` with one `<ul>`/`<ol>` per
@@ -131,6 +140,9 @@ export function blocksToHtml(
 			}
 			case 'table':
 				out += b.table === undefined ? '' : tableHtml(b.table, links);
+				break;
+			case 'toc':
+				out += tocHtml(blocks);
 				break;
 			default:
 				out += `<p>${html}</p>`;

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import '../../app.css';
 import { setup, shape } from './editor-test-utils';
-import { FLASH_MS, revealBlock } from './reveal';
+import { FLASH_MS, revealBlock, showRow } from './reveal';
 import type { PageModel } from './model/page';
 
 /** The ids of the shaped page: 60 paragraphs, a closed `toggle` T, under it a closed toggle-heading
@@ -99,6 +99,24 @@ describe('revealBlock', () => {
 		expect(revealBlock(document, ed.model, ed.undo, id)).toBe(true);
 		expect(step).not.toHaveBeenCalled();
 		expect(ed.undo.canUndo()).toBe(false);
+	});
+
+	it('showRow opens nothing', () => {
+		// Mutation caught: `showRow` opening the folds above the block (a read-only page would be written to); an
+		// undo step recorded for a scroll.
+		let ids: Shape = { t: '', h: '', x: '' };
+		const ed = setup((model) => {
+			ids = shapePage(model);
+		});
+		const before = shape(ed.model);
+
+		expect(showRow(document, ids.x)).toBe(false);
+
+		expect(shape(ed.model)).toEqual(before);
+		expect(ed.model.block(ids.t)?.open).toBeUndefined();
+		expect(ed.undo.canUndo()).toBe(false);
+		expect(rowOf(ids.x)).toBeNull();
+		expect(showRow(document, ids.t)).toBe(true); // a row that is drawn is shown
 	});
 
 	it('reduced motion reveals and centres the row without the flash', () => {

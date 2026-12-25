@@ -314,11 +314,12 @@ fn map_in<T: ReadTxn>(map: &MapRef, txn: &T, key: &str) -> erris::Result<MapRef>
 }
 
 /// A cell of a table is marked, the other cell and the table's hidden text left as they were; a deleted block, row
-/// or column, and a block never there, are `Gone`; a code block, an image's caption, a table's own text, a cell no row
-/// holds and a text holding an embed are `TextChanged`.
+/// or column, and a block never there, are `Gone`; a code block, an image's caption, a table's own text, a table of
+/// contents' hidden text, a cell no row holds and a text holding an embed are `TextChanged`.
 ///
-/// Mutation this catches: `deleted` not read (a mark in a row nobody sees); a caption or a code block marked; an
-/// embed's text marked at offsets that are not its string's.
+/// Mutation this catches: `deleted` not read (a mark in a row nobody sees); a caption or a code block marked; a mark
+/// into the hidden text a paragraph turned into a table of contents keeps; an embed's text marked at offsets that are
+/// not its string's.
 #[test]
 fn a_cell_is_marked_and_what_is_gone_is_told_apart() -> erris::Result<()> {
     let table = table_state();
@@ -342,6 +343,7 @@ fn a_cell_is_marked_and_what_is_gone_is_told_apart() -> erris::Result<()> {
         ("del", "p", "abcd", true),
         ("code", "code", "abcd", false),
         ("img", "image", "abcd", false),
+        ("toc", "toc", "abcd", false),
         ("odd", "whatever", "abcd", false),
     ]);
     let deleted = mark_update(&page, &comment_on("del", None, 0, 2, "ab")?, LIMIT)?;
@@ -350,7 +352,7 @@ fn a_cell_is_marked_and_what_is_gone_is_told_apart() -> erris::Result<()> {
     be::eq!(missing, Marked::Gone, "a block never there is gone")?;
     let in_cell = mark_update(&page, &comment_on("odd", Some(("r1", "c1")), 0, 2, "ab")?, LIMIT)?;
     be::eq!(in_cell, Marked::TextChanged, "a cell of a block that is no table")?;
-    for block in ["code", "img"] {
+    for block in ["code", "img", "toc"] {
         let refused = mark_update(&page, &comment_on(block, None, 0, 2, "ab")?, LIMIT)?;
         be::eq!(refused, Marked::TextChanged, "{block} takes no comment")?;
     }

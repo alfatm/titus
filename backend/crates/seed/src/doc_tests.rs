@@ -245,6 +245,21 @@ fn a_type_titus_has_none_for_is_skipped_and_a_field_it_has_none_for_is_dropped()
     Ok(())
 }
 
+/// offidia's table of contents is written as the block it is: its type and nothing else, no text and no grid.
+///
+/// Mutation this catches: `toc` left out of the type list — offidia's demo loses its tables of contents to the
+/// skip count; a field or a text invented for a block that stores only its type.
+#[test]
+fn a_table_of_contents_is_written_with_its_type_alone() -> erris::Result<()> {
+    let blocks = written(json!([{ "id": "b-x", "type": "toc" }]), &no_dictionary(), &HashMap::new(), &BTreeMap::new())?;
+    let out = be::some!(blocks.first(), "a table of contents is a block Titus shows")?;
+    be::eq!(out.id.as_str(), "b-x", "offidia's block id is the key")?;
+    be::eq!(&out.fields, &vec![("type".to_owned(), Any::from("toc"))], "the type, and no other field")?;
+    be::eq!(out.html.as_str(), "", "no text")?;
+    be::sure!(out.table.is_none(), "no grid")?;
+    Ok(())
+}
+
 /// Mutation this catches: untranslated cells, misplaced colours or widths, missing padding, or strings
 /// instead of texts.
 #[test]
