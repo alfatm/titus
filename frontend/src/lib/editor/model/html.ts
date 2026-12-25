@@ -79,11 +79,30 @@ function leadHtml(b: BlockView): string {
 }
 
 /** A table of contents as offidia writes it: one `<p>` per heading of `blocks`, four `&nbsp;` in per level below the
- * first, the text escaped; `''` when there is none. */
-function tocHtml(blocks: readonly BlockView[]): string {
+ * first, the text escaped; `''` when there is none. A heading that carries an id in `anchors` is a link to it. */
+function tocHtml(blocks: readonly BlockView[], anchors: ReadonlyMap<string, string> | undefined): string {
 	return tocEntries(blocks)
-		.map((one) => `<p>${'&nbsp;'.repeat((one.level - 1) * 4)}${escHtml(one.text)}</p>`)
+		.map((one) => {
+			const text = escHtml(one.text);
+			const anchor = anchors?.get(one.id);
+			const entry = anchor === undefined ? text : `<a href="#${escHtml(encodeURIComponent(anchor))}">${text}</a>`;
+			return `<p>${'&nbsp;'.repeat((one.level - 1) * 4)}${entry}</p>`;
+		})
 		.join('');
+}
+
+/** `html` with `id="<anchor>"` on its first element; as it is without an anchor, or when it is no element (a block
+ * that writes nothing). */
+function withId(html: string, anchor: string | undefined): string {
+	if (anchor === undefined) return html;
+	return html.replace(/^<([a-z][a-z0-9]*)/, (_, tag: string) => `<${tag} id="${escHtml(anchor)}"`);
+}
+
+/** `html`, a block's own, with the block's colour as `data-color` on its first element and on every paragraph of it (a
+ * caption, the entries of a table of contents): what `COLOR_STYLE` paints. As it is without a colour. */
+function withColor(html: string, color: string | undefined): string {
+	if (color === undefined) return html;
+	return html.replace(/^<[a-z][a-z0-9]*|<p(?=>)/g, (tag) => `${tag} data-color="${escHtml(color)}"`);
 }
 
 /** A breadcrumb as offidia writes it: one `<p>` of the crumbs of `trail` joined by ` / `, each title escaped,
@@ -100,12 +119,60 @@ function breadcrumbHtml(trail: readonly MentionPage[], untitled: string, links: 
 	return `<p>${crumbs.join(' / ')}</p>`;
 }
 
+/** One block but a list item as HTML: `html` its inline HTML as `exported` writes it, `lead` what goes in front. */
+function blockHtml(
+	b: BlockView,
+	html: string,
+	lead: string,
+	untitled: string,
+	titleOf: PageTitleOf,
+	links: ExportLinks | undefined,
+	trail: readonly MentionPage[],
+	blocks: readonly BlockView[]
+): string {
+	switch (b.type) {
+		case 'h1':
+		case 'h2':
+		case 'h3':
+			return `<${b.type}>${html}</${b.type}>`;
+		case 'quote':
+			return `<blockquote>${html}</blockquote>`;
+		case 'callout':
+			return `<aside>${lead}${html}</aside>`;
+		case 'code':
+			return `<pre><code>${escHtml(b.text ?? '')}</code></pre>`;
+		case 'divider':
+			return '<hr>';
+		case 'image':
+		case 'file':
+			// the caption, a paragraph of its own, written also when the source is not
+			return mediaHtml(b, links) + (htmlToText(html).trim() === '' ? '' : `<p>${html}</p>`);
+		case 'page': {
+			// the title read like Markdown's: the placeholder stands for a known-empty one too
+			const title = titleOf(b.page ?? '');
+			const name = title === null || title === '' ? untitled : title;
+			const href = links === undefined ? `#p/${b.page ?? ''}` : links.page(b.page ?? '');
+			return `<p><a href="${escHtml(href)}">${escHtml(name)}</a></p>`;
+		}
+		case 'table':
+			return b.table === undefined ? '' : tableHtml(b.table, links);
+		case 'toc':
+			return tocHtml(blocks, links?.anchors);
+		case 'breadcrumb':
+			return breadcrumbHtml(trail, untitled, links);
+		default:
+			return `<p>${html}</p>`;
+	}
+}
+
 /** The blocks as HTML: each block one element — the list kinds as `<li>` with one `<ul>`/`<ol>` per
  * run — the inline HTML as `exported` writes it, only the code's text and the attributes escaped. A
  * sub-page is a link to `#p/<id>` — to `links.page` when given — under the title `titleOf` answers, `untitled` when
  * it knows none. With `links`, a picture or a file leads to `links.file` and a picture that does not show is written
- * as a file is, reading its name or `links.picture`; null writes nothing. The clipboard passes no `links`. `trail` is
- * the open page's path, the page last, as a breadcrumb writes it. */
+ * as a file is, reading its name or `links.picture`; null writes nothing. A block in `links.anchors` carries its id
+ * on its first element, and a table of contents leads to each heading that carries one. A block's colour
+ * is written as a cell's is. The clipboard passes no `links`: Titus's own paste reads the colour from its JSON. `trail`
+ * is the open page's path, the page last, as a breadcrumb writes it. */
 export function blocksToHtml(
 	blocks: readonly BlockView[],
 	untitled: string,
@@ -122,6 +189,8 @@ export function blocksToHtml(
 	for (const b of blocks) {
 		const html = exported(b.html ?? '', links);
 		const lead = links === undefined ? '' : leadHtml(b);
+		const anchor = links?.anchors?.get(b.id);
+		const color = links === undefined ? undefined : b.color;
 		const item: 'ul' | 'ol' | null =
 			b.type === 'number' ? 'ol' : b.type === 'bullet' || b.type === 'todo' ? 'ul' : null;
 		if (item !== null) {
@@ -131,62 +200,77 @@ export function blocksToHtml(
 				out += `<${item}>`;
 				list = item;
 			}
-			out += `<li>${lead}${html}</li>`;
+			out += withId(withColor(`<li>${lead}${html}</li>`, color), anchor);
 			continue;
 		}
 		close();
-		switch (b.type) {
-			case 'h1':
-			case 'h2':
-			case 'h3':
-				out += `<${b.type}>${html}</${b.type}>`;
-				break;
-			case 'quote':
-				out += `<blockquote>${html}</blockquote>`;
-				break;
-			case 'callout':
-				out += `<aside>${lead}${html}</aside>`;
-				break;
-			case 'code':
-				out += `<pre><code>${escHtml(b.text ?? '')}</code></pre>`;
-				break;
-			case 'divider':
-				out += '<hr>';
-				break;
-			case 'image':
-			case 'file':
-				out += mediaHtml(b, links);
-				// the caption, a paragraph of its own, written also when the source is not
-				if (htmlToText(html).trim() !== '') out += `<p>${html}</p>`;
-				break;
-			case 'page': {
-				// the title read like Markdown's: the placeholder stands for a known-empty one too
-				const title = titleOf(b.page ?? '');
-				const name = title === null || title === '' ? untitled : title;
-				const href = links === undefined ? `#p/${b.page ?? ''}` : links.page(b.page ?? '');
-				out += `<p><a href="${escHtml(href)}">${escHtml(name)}</a></p>`;
-				break;
-			}
-			case 'table':
-				out += b.table === undefined ? '' : tableHtml(b.table, links);
-				break;
-			case 'toc':
-				out += tocHtml(blocks);
-				break;
-			case 'breadcrumb':
-				out += breadcrumbHtml(trail, untitled, links);
-				break;
-			default:
-				out += `<p>${html}</p>`;
-		}
+		out += withId(withColor(blockHtml(b, html, lead, untitled, titleOf, links, trail, blocks), color), anchor);
 	}
 	close();
 	return out;
 }
 
+/** The blocks some link of `pages` leads to, by page, so that only those carry an id: each page written once by
+ * `blocksToHtml` over `links` that note every block asked of `page` (a block mention, a typed address of a block,
+ * however the text names it), and every heading a page's table of contents lists. Only pages of `pages` and blocks
+ * standing in them: a link to any other lands where `links` sends it, a page's top for a block it no longer holds. */
+export function linkedBlocks(
+	pages: readonly { id: string; blocks: readonly BlockView[] }[],
+	links: ExportLinks
+): Map<string, Set<string>> {
+	const asked = new Map<string, Set<string>>();
+	const note = (pageId: string, blockId: string): void => {
+		const set = asked.get(pageId) ?? new Set<string>();
+		set.add(blockId);
+		asked.set(pageId, set);
+	};
+	const noting: ExportLinks = {
+		...links,
+		page: (pageId, blockId) => {
+			if (blockId !== undefined) note(pageId, blockId);
+			return links.page(pageId, blockId);
+		},
+		anchors: undefined
+	};
+	for (const page of pages) {
+		blocksToHtml(page.blocks, '', () => null, noting);
+		if (page.blocks.some((one) => one.type === 'toc')) {
+			for (const entry of tocEntries(page.blocks)) note(page.id, entry.id);
+		}
+	}
+	const out = new Map<string, Set<string>>();
+	for (const page of pages) {
+		const held = page.blocks.filter((one) => asked.get(page.id)?.has(one.id) === true).map((one) => one.id);
+		if (held.length > 0) out.set(page.id, new Set(held));
+	}
+	return out;
+}
+
+/** The light theme's page palette (`theme.css`), the text's colour and the ground's by name: an exported file is read
+ * on white, whatever theme it was made in. */
+const LIGHT: Readonly<Record<string, readonly [string, string]>> = {
+	gray: ['#787774', '#f1f1ef'],
+	brown: ['#9f6b53', '#f4eeee'],
+	orange: ['#d9730d', '#fbecdd'],
+	yellow: ['#cb912f', '#fbf3db'],
+	green: ['#448361', '#edf3ec'],
+	blue: ['#337ea9', '#e7f3f8'],
+	purple: ['#9065b0', '#f6f3f9'],
+	pink: ['#c14c8a', '#faf1f5'],
+	red: ['#d44c47', '#fdebec']
+};
+
+/** What a `data-color` paints, a block, a table's cell and coloured words alike: `<name>` the text, `<name>_bg`
+ * the ground, printed as shown rather than dropped as the browser's print drops grounds to save ink. */
+const COLOR_STYLE =
+	Object.entries(LIGHT)
+		.map(([name, [text, ground]]) => `[data-color="${name}"]{color:${text}}[data-color="${name}_bg"]{background:${ground}}`)
+		.join('') + `[data-color]{-webkit-print-color-adjust:exact;print-color-adjust:exact}`;
+
 /** The style of an exported document, the HTML file's and the print's alike: the reading width, the system font, a
- * picture no wider than the text, the monospace of the code, the table's rules; printed, the full sheet, each page after
- * the first on a new one, and long lines broken, since what passes a sheet's edge is not in the PDF at all. */
+ * picture no wider than the text, the monospace of the code, the table's rules, the colours of `COLOR_STYLE`; printed,
+ * the full sheet, each page after the first on a new one, and long lines broken, since what passes a sheet's edge is
+ * not in the PDF at all. */
 export const EXPORT_STYLE =
 	`body{max-width:780px;margin:0 auto;padding:48px 24px;color:#1a1a1a;` +
 	`font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}` +
@@ -195,6 +279,7 @@ export const EXPORT_STYLE =
 	`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
 	`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}` +
 	`img{max-width:100%;height:auto}` +
+	COLOR_STYLE +
 	`@media print{body{max-width:none;padding:0;overflow-wrap:anywhere}pre{white-space:pre-wrap}` +
 	`article+article{break-before:page}}`;
 

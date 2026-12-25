@@ -160,6 +160,21 @@ describe('where the pages go', () => {
 		expect(relPath('A.md', 'A/My page #1 (x).md')).toBe('A/My%20page%20%231%20%28x%29.md');
 		expect(relPath('Папка/a.md', 'Папка/Сад.md')).toBe('Сад.md');
 	});
+
+	it('a title holding a lone surrogate is one name in the link and in the archive', async () => {
+		// Catches: the link writing `_` where the archive's UTF-8 writes U+FFFD, so the link misses its file.
+		const [, child] = placePages([tp('A', 'A'), tp('B', 'x\uD800y', 'A')], 'A', true, 'md', UNTITLED);
+		expect(child!.path).toBe('A/x-y.md');
+		expect(relPath('A.md', child!.path)).toBe('A/x-y.md');
+		const run = deps([tp('A', 'A'), tp('B', 'x\uD800y', 'A')], {
+			A: { id: 'A', title: 'A', blocks: [{ id: 'p', type: 'page', pos: 'a', indent: 0, page: 'B' }] }
+		});
+		await runExport(opts('A', true, false), run);
+		const archive = new Uint8Array(await run.downloads[0]![0].arrayBuffer());
+		const text = new TextDecoder().decode(archive);
+		expect(text).toContain('A/x-y.md');
+		expect(text).toContain('](A/x-y.md)');
+	});
 });
 
 describe('the links of a page in the archive', () => {
@@ -249,24 +264,83 @@ describe('the run', () => {
 			files: [
 				{ name: 'photo.png', page: 'Root' },
 				{ name: `file-${A2.slice(0, 8)}`, page: 'Third' }
-			]
+			],
+			uploading: []
 		});
 		expect(run.reads.sort()).toEqual(['R', 'S', 'T']);
 		expect(asked.sort()).toEqual([A1, A2, A3]);
 		expect(run.downloads).toEqual([]);
 	});
 
-	it('a file still uploading, or whose upload failed, is a file not read', async () => {
+	it('a file still uploading is waited for; one whose upload failed is a file not read', async () => {
 		// Catches: a block holding nothing yet skipped in silence, with the files' box or without it; an empty picture
-		// block nobody uploads to taken for a failure.
+		// block nobody uploads to taken for a failure; a file still uploading told as one not read, or the reverse.
 		const waiting = media('image', '', 'x');
-		const page = { id: 'T', title: 'Third', blocks: [waiting, media('image', '')] };
-		const run = { ...deps(tree, { T: page }), uploading: (id: string) => (id === waiting.id ? 'cat.png' : undefined) };
+		const lost = media('file', '', 'y');
+		const page = { id: 'T', title: 'Third', blocks: [waiting, lost, media('image', '')] };
+		const run = {
+			...deps(tree, { T: page }),
+			uploading: (id: string) =>
+				id === waiting.id
+					? { name: 'cat.png', running: true }
+					: id === lost.id
+						? { name: 'notes.pdf', running: false }
+						: undefined
+		};
 		for (const files of [true, false]) {
 			const outcome = await runExport(opts('T', false, files), run);
-			expect(outcome).toEqual({ kind: 'failed', pages: [], files: [{ name: 'cat.png', page: 'Third' }] });
+			expect(outcome).toEqual({
+				kind: 'failed',
+				pages: [],
+				files: [{ name: 'notes.pdf', page: 'Third' }],
+				uploading: [{ name: 'cat.png', page: 'Third' }]
+			});
 		}
 		expect(run.downloads).toEqual([]);
+	});
+
+	it('a link to a block of an exported page lands at that block in HTML, at its page in Markdown', async () => {
+		// Catches: block links left at the page's file in HTML; every block given an id (only linked ones carry one);
+		// the table of contents written as plain text in HTML; an anchor written into Markdown, which has none; a link
+		// to a block its page no longer holds sent to an id nobody carries.
+		const RID = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const SID = '1f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const pages = [tp(RID, 'Root'), tp(SID, 'Second', RID)];
+		const chip = (page: string, block: string) => `<a href="#p/${page}/b/${block}">to ${block}</a>`;
+		const read = {
+			[RID]: {
+				id: RID,
+				title: 'Root',
+				blocks: [
+					{ id: 'toc', type: 'toc', pos: 'a', indent: 0 },
+					{ id: 'h', type: 'h1', pos: 'b', indent: 0, html: 'Head' },
+					{ id: 'm', type: 'p', pos: 'c', indent: 0, html: `${chip(SID, 's1')} ${chip(SID, 'gone')}` }
+				]
+			} as ReadPage,
+			[SID]: {
+				id: SID,
+				title: 'Second',
+				blocks: [
+					{ id: 's1', type: 'p', pos: 'a', indent: 0, html: 'target' },
+					{ id: 's2', type: 'p', pos: 'b', indent: 0, html: `plain ${chip(SID, 's1')}` }
+				]
+			} as ReadPage
+		};
+		const run = deps(pages, read);
+		await runExport({ ...opts(RID, true, false), format: 'html' }, run);
+		const archive = await run.downloads[0]![0].text();
+		expect(archive).toContain(
+			'<p><a href="#h">Head</a></p><h1 id="h">Head</h1>' +
+				`<p><a href="Root/Second.html#s1">to s1</a> <a href="Root/Second.html">to gone</a></p>`
+		);
+		expect(archive).toContain('<p id="s1">target</p><p>plain <a href="#s1">to s1</a></p>');
+		await runExport(opts(RID, true, false), run);
+		const markdown = await run.downloads[1]![0].text();
+		expect(markdown).toContain('[to s1](Root/Second.md) [to gone](Root/Second.md)');
+		expect(markdown).toContain('plain [to s1](Second.md)');
+		// One page alone, as one HTML file: its own blocks still carry their ids.
+		await runExport({ ...opts(SID, false, false), format: 'html' }, run);
+		expect(await run.downloads[2]![0].text()).toContain('<p id="s1">target</p><p>plain <a href="#s1">to s1</a></p>');
 	});
 
 	it('the limits', async () => {

@@ -61,4 +61,28 @@ describe('the print', () => {
 				`<article id="x-${B}"><h1>Untitled</h1><p><a href="#x-${A}">First</a> / Untitled</p></article></body>`
 		);
 	});
+
+	it('a link to a block of the set lands at that block, its id holding its page’s', () => {
+		// Catches: a block link sent to its page's top; the page's id left out of the anchor (two pages' block `h`
+		// one id in one document); every block given an id; the contents of a page leading nowhere in the PDF.
+		const heading = { id: 'h', type: 'h1' as const, pos: 'a', indent: 0, html: 'Head' };
+		const pages: ReadPage[] = [
+			{
+				id: A,
+				title: 'First',
+				blocks: [
+					{ id: 't', type: 'toc', pos: '0', indent: 0 },
+					heading,
+					{ id: 'm', type: 'p', pos: 'b', indent: 0, html: `<a href="#p/${B}/b/h">there</a>` }
+				]
+			},
+			{ id: B, title: 'Second', blocks: [heading, { id: 'n', type: 'p', pos: 'b', indent: 0, html: 'not linked' }] }
+		];
+		const doc = printDocument(pages, 'Untitled', () => null, () => [], 'en', workspaceLinks(ORIGIN, 'Picture', true));
+		expect(doc).toContain(
+			`<article id="x-${A}"><h1>First</h1><p><a href="#x-${A}-h">Head</a></p><h1 id="x-${A}-h">Head</h1>` +
+				`<p><a href="#x-${B}-h">there</a></p></article>` +
+				`<article id="x-${B}"><h1>Second</h1><h1 id="x-${B}-h">Head</h1><p>not linked</p></article>`
+		);
+	});
 });

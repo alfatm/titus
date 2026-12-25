@@ -954,10 +954,9 @@
 		}, 0);
 	}
 
-	/** The Markdown of a page mention names it by title. The editor's `ops` (D-022) answers page
-	 * *writes* only and offers no title to read, so this answers null and the Markdown keeps the
-	 * untitled name for a mention. */
-	const titleOf: PageTitleOf = () => null;
+	/** The title a copied sub-page block reads in the Markdown and HTML: the tree's copy (`ops.pages`), null for a
+	 * page it does not hold, which is then written untitled. */
+	const titleOf: PageTitleOf = (id) => nav.ops?.pages()?.find((one) => one.id === id)?.title ?? null;
 
 	/** offidia's `bindSink` copy (select-blocks.js:57): the selection's blocks go to the clipboard —
 	 * Titus's own JSON, Markdown and HTML — and the selection stands on. */
