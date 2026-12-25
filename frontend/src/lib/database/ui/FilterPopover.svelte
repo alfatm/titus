@@ -72,6 +72,14 @@
 		onchange(next);
 	}
 
+	/** A change of which nodes stand: what is remembered by path names other nodes after it. */
+	function reshape(next: Filter | null): void {
+		wrong = new Set();
+		listOpen = null;
+		calendarOpen = null;
+		onchange(next);
+	}
+
 	function update(path: Path, c: Condition): void {
 		if (filter !== null) put(setCondition(filter, path, c));
 	}
@@ -145,7 +153,7 @@
 	{@render group(filter ?? { op: 'and', items: [] }, [])}
 	{#if filter !== null}
 		<div class="acts">
-			<button type="button" class="pb danger" onclick={() => put(null)}>
+			<button type="button" class="pb danger" onclick={() => reshape(null)}>
 				<Trash2 size={14} aria-hidden="true" /><span>{m.db_filter_delete_all()}</span>
 			</button>
 		</div>
@@ -186,14 +194,14 @@
 						disabled={full}
 						title={m.db_filter_duplicate()}
 						aria-label={m.db_filter_duplicate()}
-						onclick={() => filter !== null && put(duplicateNode(filter, at))}><Copy size={14} aria-hidden="true" /></button
+						onclick={() => filter !== null && reshape(duplicateNode(filter, at))}><Copy size={14} aria-hidden="true" /></button
 					>
 					<button
 						type="button"
 						class="ib"
 						title={m.db_filter_delete()}
 						aria-label={m.db_filter_delete()}
-						onclick={() => filter !== null && put(removeNode(filter, at))}><X size={14} aria-hidden="true" /></button
+						onclick={() => filter !== null && reshape(removeNode(filter, at))}><X size={14} aria-hidden="true" /></button
 					>
 				</span>
 			</div>

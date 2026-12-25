@@ -33,14 +33,20 @@ export function dragRow(event: PointerEvent, from: number, rows: () => HTMLEleme
 		const place = after ? at + 1 : at;
 		to = place > from ? place - 1 : place;
 	};
-	const up = (): void => {
+	const stop = (): void => {
 		window.removeEventListener('pointermove', move);
 		window.removeEventListener('pointerup', up);
+		window.removeEventListener('pointercancel', stop);
 		dragged.classList.remove('dragging');
 		clear();
+	};
+	const up = (): void => {
+		stop();
 		if (to !== null && to !== from) ondrop(from, to);
 	};
 	dragged.classList.add('dragging');
 	window.addEventListener('pointermove', move);
 	window.addEventListener('pointerup', up);
+	// The browser took the pointer over (a touch become a scroll): nothing is dropped.
+	window.addEventListener('pointercancel', stop);
 }

@@ -96,6 +96,19 @@ describe('the filter popover', () => {
 		expect(changes.at(-1)).toEqual({ op: 'and', items: [{ prop: ids.cost, is: 'eq', value: 42 }] });
 	});
 
+	it('forgets what was typed wrong when the conditions change places', async () => {
+		// Mutation caught: the mark of a wrong number kept by place, so the next condition to stand there is called wrong.
+		const { doc, ids } = makeDatabase();
+		const two: Filter = { op: 'and', items: [{ prop: ids.cost, is: 'eq', value: 1 }, { prop: ids.cost, is: 'eq', value: 2 }] };
+		const { root } = openFilter(readDatabase(doc), two);
+		const fields = (): HTMLInputElement[] => [...root().querySelectorAll<HTMLInputElement>('input[aria-label="Value"]')];
+		await userEvent.fill(fields()[1], 'abc');
+		await userEvent.keyboard('{Enter}');
+		expect(fields().map((f) => f.getAttribute('aria-invalid'))).toEqual(['false', 'true']);
+		await userEvent.click(button(root(), 'Duplicate'));
+		expect(fields().map((f) => f.getAttribute('aria-invalid'))).toEqual(['false', 'false', 'false']);
+	});
+
 	it('adds a group, joins by and or or once two stand, and deletes all', async () => {
 		// Mutation caught: the join offered before a second condition (nothing to join), set on the wrong group, or *Delete
 		// all* leaving an empty filter that still marks the view as differing.

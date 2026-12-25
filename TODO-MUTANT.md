@@ -2360,6 +2360,7 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/own-view.svelte.test.ts › lives in memory while the storage refuses it: let `setItem`'s throw out of `set`, or set memory only after the storage took it.
 - frontend/src/lib/database/own-view.svelte.test.ts › hears another tab of the member: drop the `storage` listener, or match keys without the database in the prefix.
 - frontend/src/lib/database/ui/filters.browser.test.ts › adds a condition, keeps what fits when its property changes, and hands on the whole filter: hand on the condition alone, or start it afresh on a property's change.
+- frontend/src/lib/database/ui/filters.browser.test.ts › forgets what was typed wrong when the conditions change places: keep the mark of a wrong value by place across a duplicate or a delete.
 - frontend/src/lib/database/ui/filters.browser.test.ts › adds a group, joins by and or or once two stand, and deletes all: offer the join on a single condition, set it on the wrong group, or leave an empty filter after *Delete all*.
 - frontend/src/lib/database/ui/filters.browser.test.ts › picks a status's option or group by its pill, said as a radio: leave out a status's groups, or not tell the chosen value as checked.
 - frontend/src/lib/database/ui/filters.browser.test.ts › keeps a number that is none in its field, said wrong, and hands it on once it reads: hand on an unreadable number, or not tie the words to the field.
