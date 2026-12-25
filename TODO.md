@@ -196,3 +196,8 @@ removed in the commit that fixes them.
 - backend/crates/svc/src/databases.rs:139 (`set_values`), and `createRows`: a value is checked for its shape alone, not against the database's properties, so a value under an id no property holds, or of another type than its property's, is written; the editor shows nothing for it.
 - backend/crates/svc/src/pages.rs:526 (`tell_rows`): those who have a database open are told after the write commits; when the read of which pages are databases fails, nobody is told, and an open database misses the row until it reads its rows again.
 - backend/crates/svc/src/databases.rs: `create` sent again answers the database already made as it stands, whatever the second request's title, properties or place; a second request with another shape is not told it was ignored.
+- frontend/src/lib/database/rows.svelte.ts:317: a place after a row whose creation is still on its way is sent at once; the server may refuse it (its `after_id` is no row yet), and the row moves back with `refused` told.
+- frontend/src/lib/database/rows-api.ts:78: an answer whose body could not be read after a 2xx status is `refused`, though the server may have applied it; only a gateway's 502–504 count as no answer.
+- frontend/src/lib/database/rows.svelte.ts:311: restoring a row never seen in this tab shows nothing until the server's word about it is read.
+- frontend/src/lib/database/rows.svelte.ts:687: a row being made has no maker (`createdBy` empty) until its creation is answered: a *Created by* column shows it empty meanwhile.
+- frontend/src/lib/database/rows.svelte.ts:830: the wait before sending again what got no answer is one for the whole store: a row failing again and again lengthens another row's first wait.
