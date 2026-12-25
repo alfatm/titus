@@ -1259,5 +1259,8 @@
 	"db_cell_giveup": "Give up",
 	"db_paste_bad": "“{text}” is not a value of {type}: nothing was pasted",
 	"db_paste_locked": "The database is locked, so no option can be made: nothing was pasted",
-	"db_paste_computed": "{name} fills itself in: nothing was pasted"
+	"db_paste_computed": "{name} fills itself in: nothing was pasted",
+	"db_row_props": "Properties of the row",
+	"db_value_empty": "Empty",
+	"db_row_value_refused": "{name} was not saved: a row holds at most {max} values, each within its limits"
 }

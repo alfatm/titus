@@ -62,7 +62,7 @@ function owner(): Owner {
 }
 
 /** The menu of property `prop`; `locked`: no edit. */
-async function openProperty(base: ReturnType<typeof makeDatabase>, prop: string, locked = false): Promise<Owner> {
+async function openProperty(base: ReturnType<typeof makeDatabase>, prop: string, locked = false, viewless = false): Promise<Owner> {
 	const seen = owner();
 	const { anchor, target } = place();
 	const app = mount(PropertyMenu, {
@@ -72,7 +72,7 @@ async function openProperty(base: ReturnType<typeof makeDatabase>, prop: string,
 				return base.db();
 			},
 			get view() {
-				return base.db().views[0];
+				return viewless ? null : base.db().views[0];
 			},
 			field: fieldOf(base.db(), prop) as NonNullable<ReturnType<typeof fieldOf>>,
 			edit: locked ? null : base.edit,
@@ -201,6 +201,27 @@ describe("a property's menu", () => {
 		await openProperty(base, base.ids.cost, true);
 		expect(buttons(menu())).toEqual(['Sort ascending', 'Sort descending', 'Filter']);
 		expect(menu()?.querySelector('input')).toBeNull();
+		expect(menu()?.textContent).toContain('Cost');
+	});
+
+	it("without a view (a row's page) offers no view's entry, and inserts in the database's order alone", async () => {
+		// Mutation caught: sorting, filtering, hiding, wrapping or the width offered where no view is, an insertion
+		// writing into a view (or failing for want of one), or a locked database left with an empty frame of entries.
+		const base = makeDatabase();
+		const seen = await openProperty(base, base.ids.cost, false, true);
+		expect(buttons(menu()).slice(-4)).toEqual(['Insert left', 'Insert right', 'Duplicate property', 'Delete property']);
+		for (const absent of ['Sort ascending', 'Sort descending', 'Filter', 'Hide in view', 'Wrap content']) expect(buttons(menu())).not.toContain(absent);
+		expect(menu()?.querySelector('input[type="number"]')).toBeNull();
+		await userEvent.click(button(menu(), 'Insert left'));
+		const made = seen.opened[0];
+		expect(base.db().properties.map((p) => p.id)).toEqual([made, base.ids.cost, base.ids.kind, base.ids.made]);
+		expect(base.doc.getMap('views').size).toBe(0);
+		cleanups.splice(0).forEach((d) => d());
+		await tick();
+
+		await openProperty(base, base.ids.cost, true, true);
+		expect(buttons(menu())).toEqual([]);
+		expect(menu()?.querySelector('.acts')).toBeNull();
 		expect(menu()?.textContent).toContain('Cost');
 	});
 });

@@ -154,9 +154,9 @@ export class DatabaseEdit {
 
 	// ---- properties ----
 
-	/** A new property of `type` named `name`, after the property `after` (absent: last); a status starts with three
-	 * options named by `statusNames`. Its id; null past `PROPERTIES_MAX` or when `after` is none. */
-	addProperty(input: { type: PropertyType; name: string; after?: string; statusNames?: StatusNames }): string | null {
+	/** A new property of `type` named `name`, after the property `after` (null: first; absent: last); a status starts with
+	 * three options named by `statusNames`. Its id; null past `PROPERTIES_MAX` or when `after` is none. */
+	addProperty(input: { type: PropertyType; name: string; after?: string | null; statusNames?: StatusNames }): string | null {
 		const entries = this.placeable(input.after);
 		if (entries === null) return null;
 		return this.write(() => {
@@ -167,16 +167,16 @@ export class DatabaseEdit {
 	}
 
 	/** The live properties a new one is placed among; null past `PROPERTIES_MAX` or when `after` is none of them. */
-	private placeable(after: string | undefined): ReturnType<typeof liveEntries> | null {
+	private placeable(after: string | null | undefined): ReturnType<typeof liveEntries> | null {
 		const entries = liveEntries(this.props).filter((e) => e.id !== TITLE);
 		if (entries.length >= PROPERTIES_MAX) return null;
-		return after !== undefined && !entries.some((e) => e.id === after) ? null : entries;
+		return typeof after === 'string' && !entries.some((e) => e.id === after) ? null : entries;
 	}
 
 	/** Write a new property among `entries` after `after`. Call inside `write`. */
 	private insertProperty(
 		entries: ReturnType<typeof liveEntries>,
-		after: string | undefined,
+		after: string | null | undefined,
 		type: PropertyType,
 		name: string
 	): { id: string; prop: YEntry } {
