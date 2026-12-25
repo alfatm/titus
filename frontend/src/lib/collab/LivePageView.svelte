@@ -35,6 +35,11 @@
 	A page of a template (D-050) reads its last edit and the pages around it from `templates`, says above its title that
 	it is a template, with *Use*, and offers no *Save as template*; any other page offers it in the ⋯. A blank page shows
 	the templates' hint under its line while it is live, unlocked and no template's.
+	A database's page (D-052) draws its view where the blocks would stand, full width, and nothing there until the tree,
+	the templates or `places` tell what the page is; a failed read says so and is tried again. Its rows are kept here,
+	not in the view, so a lock that remakes the editor loses nothing typed in a cell: the leave question, the session's
+	gate and the status line count them, an open cell is written before the question, and they go again after a sign-in.
+	Its ⋯ counts the rows, with no *Copy as Markdown*, *Small text* or *Full width*.
 -->
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';

@@ -46,7 +46,7 @@
 		tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 	});
 
-	/** Show the view `step` tabs away (or the first, or the last), and take the focus to its tab. */
+	/** Show the view at place `to`, kept within the tabs, and take the focus to its tab. */
 	async function go(to: number): Promise<void> {
 		const next = views[Math.max(0, Math.min(views.length - 1, to))];
 		if (next === undefined) return;
