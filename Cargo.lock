@@ -2748,6 +2748,7 @@ dependencies = [
  "linkpreview",
  "model",
  "oidc",
+ "pages",
  "s3store",
  "search",
  "serde_json",

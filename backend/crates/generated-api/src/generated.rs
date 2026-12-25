@@ -243,7 +243,8 @@ async fn history_service_set_name<S: HistoryServiceService>(::axum::extract::Sta
 }
 
 /// Each member's Inbox (D-036): what they were told of. An entry is a comment that replies in a thread they wrote in, or
-/// one whose text names them, or a block of a page whose text names them. Nobody is told of their own acts. Each
+/// one whose text names them, or a block of a page whose text names them, or a reminder of a date in a block's text whose
+/// moment came (D-045). Nobody is told of their own acts but their reminders. Each
 /// operation answers the caller's whole Inbox as it stands after it, so its number and its list never disagree.
 #[::async_trait::async_trait]
 pub trait InboxServiceService: Clone + Send + Sync + 'static {
@@ -256,7 +257,7 @@ pub trait InboxServiceService: Clone + Send + Sync + 'static {
     /// The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted.
     async fn list(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceListCodes>>;
 
-    /// Read the caller's entry about the text of the block. A block they have no entry of changes nothing.
+    /// Read every entry of the caller's about the text of the block: the name in it and its reminders alike. A block they have no entry of changes nothing.
     async fn set_block_read(&self, ctx: &Self::Ctx, input: InboxBlockReadSetInput) -> Result<::treat::ApiResponse<Inbox>, ::treat::ApiError<InboxServiceSetBlockReadCodes>>;
 
     /// Read every entry of the caller's told no later than the entry `through`: *Mark all as read*. An entry the caller was told of after the list they saw stays unread.
@@ -267,6 +268,9 @@ pub trait InboxServiceService: Clone + Send + Sync + 'static {
 
     /// Tell a member that the caller named them in the text of a block of a page. Called when a member is picked from the page's `@` list, and by nothing else: a name brought by an undo, a restore, a copy, a move or a paste tells nobody. The latest pick wins: an entry already standing for that member and block is unread again, by the caller, at this moment. Naming oneself tells nobody. The block need not be stored yet: the entry is shown while the page's text, as the search index last read it, holds the member's name in that block, a few seconds after the typing pauses. A page that is gone, or a member who does not exist: `not_found`; a page in the trash: `page_trashed`; a `blockId` no block can have: `comment_invalid`.
     async fn tell(&self, ctx: &Self::Ctx, input: InboxTellInput) -> Result<::treat::ApiResponse<InboxTold>, ::treat::ApiError<InboxServiceTellCodes>>;
+
+    /// The caller's next twenty reminders whose moment is still to come, on pages outside the trash, the soonest first.
+    async fn upcoming(&self, ctx: &Self::Ctx) -> Result<::treat::ApiResponse<Vec<InboxReminder>>, ::treat::ApiError<InboxServiceUpcomingCodes>>;
 }
 
 /// Axum router for the `InboxService` service.
@@ -277,6 +281,7 @@ pub fn inbox_service_router<S: InboxServiceService>(service: S) -> ::axum::Route
         .route("/v1/api/pages/inbox/read/set", ::axum::routing::post(inbox_service_set_read::<S>))
         .route("/v1/api/pages/thread/read/set", ::axum::routing::post(inbox_service_set_thread_read::<S>))
         .route("/v1/api/pages/block/mention/create", ::axum::routing::post(inbox_service_tell::<S>))
+        .route("/v1/api/pages/inbox/upcoming", ::axum::routing::post(inbox_service_upcoming::<S>))
         .with_state(service)
 }
 
@@ -307,6 +312,12 @@ async fn inbox_service_set_thread_read<S: InboxServiceService>(::axum::extract::
 async fn inbox_service_tell<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     let input = Rt::json_input(request).await?;
     let result = service.tell(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn inbox_service_upcoming<S: InboxServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    Rt::no_input(request).await?;
+    let result = service.upcoming(&ctx).await;
     Ok(Rt::respond(result))
 }
 
@@ -589,5 +600,43 @@ pub fn session_service_router<S: SessionServiceService>(service: S) -> ::axum::R
 async fn session_service_whoami<S: SessionServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
     Rt::no_input(request).await?;
     let result = service.whoami(&ctx).await;
+    Ok(Rt::respond(result))
+}
+
+/// The tasks of the workspace (D-046): the to-dos of every page, read from the search index, and ticked as an edit of
+/// their page. A task is a to-do block with some text on a page outside the trash; its day is the first date in its text,
+/// and it is the task of the members its text names. Nothing is stored beside the pages.
+#[::async_trait::async_trait]
+pub trait TasksServiceService: Clone + Send + Sync + 'static {
+    /// The caller, resolved from the request before a guarded operation runs.
+    ///
+    /// An associated type rather than a name from this crate: resolving a session
+    /// is the implementation's, and it lives above this one.
+    type Ctx: FromRequestContext;
+
+    /// The open or the ticked tasks, as the search index last read the pages, a few seconds behind the typing. Open ones by day, the earliest first, a day before the same day's hours, those with no day last; ticked ones the latest edited page first; then by page title and place in the page. A `pageId` that names no page: `not_found`; a `limit` outside 1 to 500: `limit_out_of_range`.
+    async fn list(&self, ctx: &Self::Ctx, input: TasksListInput) -> Result<::treat::ApiResponse<TaskList>, ::treat::ApiError<TasksServiceListCodes>>;
+
+    /// Tick a to-do or untick it, as one edit of its page by the caller, which the page's history and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`.
+    async fn set_done(&self, ctx: &Self::Ctx, input: TaskDoneSetInput) -> Result<::treat::ApiResponse<TaskDone>, ::treat::ApiError<TasksServiceSetDoneCodes>>;
+}
+
+/// Axum router for the `TasksService` service.
+pub fn tasks_service_router<S: TasksServiceService>(service: S) -> ::axum::Router {
+    ::axum::Router::new()
+        .route("/v1/api/tasks", ::axum::routing::post(tasks_service_list::<S>))
+        .route("/v1/api/tasks/done/set", ::axum::routing::post(tasks_service_set_done::<S>))
+        .with_state(service)
+}
+
+async fn tasks_service_list<S: TasksServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.list(&ctx, input).await;
+    Ok(Rt::respond(result))
+}
+
+async fn tasks_service_set_done<S: TasksServiceService>(::axum::extract::State(service): ::axum::extract::State<S>, ::treat::rpc::server::Ctx(ctx): ::treat::rpc::server::Ctx<S::Ctx>, request: ::axum::extract::Request) -> Result<::axum::response::Response, ::treat::rpc::server::Refusal> {
+    let input = Rt::json_input(request).await?;
+    let result = service.set_done(&ctx, input).await;
     Ok(Rt::respond(result))
 }

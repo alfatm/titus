@@ -180,7 +180,7 @@ export interface CommentThread {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'page_locked' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -232,8 +232,10 @@ export interface InboxEntry {
   block_id?: string | null
   /** The start of the selected text the thread is about, as it read then; absent: the whole block or page. */
   quote?: string | null
-  /** The member who wrote the comment, or who named the caller in the block. */
-  author: CommentAuthor
+  /** The member who wrote the comment, or who named the caller in the block; absent: a reminder, which nobody sends. */
+  author?: CommentAuthor | null
+  /** The date a reminder is about, as the text holds it; absent: not a reminder. */
+  remind_date?: string | null
   /** The start of the text as it reads now, at most 300 characters; a mention is never cut. */
   excerpt: string
   /** The members the text names, each once. */
@@ -250,6 +252,24 @@ export interface InboxEntry {
 export interface InboxReadSetInput {
   /** The newest entry the caller was shown, by its `id`. An entry told again since takes a new id, and an id no longer standing reads nothing. */
   through: string
+}
+
+/** A reminder still to come. */
+export interface InboxReminder {
+  /** The page the block is on. */
+  page_id: string
+  /** The page's title, as the tree shows it. */
+  page_title: string
+  /** The page's icon; absent: none. */
+  page_icon?: string | null
+  /** The block whose text holds the date. */
+  block_id: string
+  /** The date it is about, as the text holds it: `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, a wall clock's words. */
+  date: string
+  /** When the caller is to be reminded, ISO-8601 UTC. */
+  remind_at: string
+  /** The start of the block's text as it reads now, at most 300 characters. */
+  excerpt: string
 }
 
 /** Whom the caller named, and where. */
@@ -660,6 +680,66 @@ export interface SnippetPart {
   text: string
   /** Whether this part is a word the query found. */
   hit: boolean
+}
+
+/** One to-do. */
+export interface Task {
+  /** The page the to-do is on. */
+  page_id: string
+  /** The page's title, as the tree shows it. */
+  page_title: string
+  /** The page's icon; absent: none. */
+  page_icon?: string | null
+  /** The to-do's block, by its id in the page. */
+  block_id: string
+  /** The start of its text, at most 300 characters; dates in it stand as the text holds them. */
+  text: string
+  /** Whether it is ticked. */
+  done: boolean
+  /** Its day: the first date in its text, as the text holds it, `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM`, a wall clock's words; absent: none. */
+  due?: string | null
+  /** The members its text names, each once, by name. */
+  people: CommentAuthor[]
+}
+
+/** The to-do as it now reads. */
+export interface TaskDone {
+  /** The page the to-do is on. */
+  page_id: string
+  /** The to-do's block. */
+  block_id: string
+  /** Whether it is ticked. */
+  done: boolean
+}
+
+/** Which to-do to tick. */
+export interface TaskDoneSetInput {
+  /** The page the to-do is on. */
+  page_id: string
+  /** The to-do's block, by its id in the page. */
+  block_id: string
+  /** Ticked; false: not ticked. */
+  done: boolean
+}
+
+/** The tasks asked for. */
+export interface TaskList {
+  /** How many there are in all; more than `tasks` holds when the limit cut the list. */
+  total: number
+  /** The tasks, in the list's order, at most `limit` of them. */
+  tasks: Task[]
+}
+
+/** Which tasks to list. */
+export interface TasksListInput {
+  /** The ticked ones; false: the open ones. */
+  done: boolean
+  /** Only those whose text names the caller. */
+  mine: boolean
+  /** Only those on this page and the pages under it; absent: every page. */
+  page_id?: string | null
+  /** How many to answer at most, 1 to 500. */
+  limit: number
 }
 
 /** A page in the trash, with the mark that holds it there. */
@@ -1432,7 +1512,8 @@ export type HistoryServiceOperations = globalThis.ReturnType<typeof createHistor
 
 /**
  * Each member's Inbox (D-036): what they were told of. An entry is a comment that replies in a thread they wrote in, or
- * one whose text names them, or a block of a page whose text names them. Nobody is told of their own acts. Each
+ * one whose text names them, or a block of a page whose text names them, or a reminder of a date in a block's text whose
+ * moment came (D-045). Nobody is told of their own acts but their reminders. Each
  * operation answers the caller's whole Inbox as it stands after it, so its number and its list never disagree.
  */
 export function createInboxServiceOperations(client: RpcClient) {
@@ -1440,7 +1521,7 @@ export function createInboxServiceOperations(client: RpcClient) {
     /** The caller's Inbox: every unread entry counted, and the first fifty shown, unread before read, the newest first in each. The entry of a deleted comment, or of a page in the trash, is neither shown nor counted. */
     list: (options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/inbox', {}, options),
-    /** Read the caller's entry about the text of the block. A block they have no entry of changes nothing. */
+    /** Read every entry of the caller's about the text of the block: the name in it and its reminders alike. A block they have no entry of changes nothing. */
     setBlockRead: (input: InboxBlockReadSetInput, options?: RpcCallOptions): globalThis.Promise<Inbox> =>
       client.call<Inbox>('/v1/api/pages/block/read/set', input, options),
     /** Read every entry of the caller's told no later than the entry `through`: *Mark all as read*. An entry the caller was told of after the list they saw stays unread. */
@@ -1452,6 +1533,9 @@ export function createInboxServiceOperations(client: RpcClient) {
     /** Tell a member that the caller named them in the text of a block of a page. Called when a member is picked from the page's `@` list, and by nothing else: a name brought by an undo, a restore, a copy, a move or a paste tells nobody. The latest pick wins: an entry already standing for that member and block is unread again, by the caller, at this moment. Naming oneself tells nobody. The block need not be stored yet: the entry is shown while the page's text, as the search index last read it, holds the member's name in that block, a few seconds after the typing pauses. A page that is gone, or a member who does not exist: `not_found`; a page in the trash: `page_trashed`; a `blockId` no block can have: `comment_invalid`. */
     tell: (input: InboxTellInput, options?: RpcCallOptions): globalThis.Promise<InboxTold> =>
       client.call<InboxTold>('/v1/api/pages/block/mention/create', input, options),
+    /** The caller's next twenty reminders whose moment is still to come, on pages outside the trash, the soonest first. */
+    upcoming: (options?: RpcCallOptions): globalThis.Promise<InboxReminder[]> =>
+      client.call<InboxReminder[]>('/v1/api/pages/inbox/upcoming', {}, options),
   }
 }
 
@@ -1583,6 +1667,24 @@ export function createSessionServiceOperations(client: RpcClient) {
 
 export type SessionServiceOperations = globalThis.ReturnType<typeof createSessionServiceOperations>
 
+/**
+ * The tasks of the workspace (D-046): the to-dos of every page, read from the search index, and ticked as an edit of
+ * their page. A task is a to-do block with some text on a page outside the trash; its day is the first date in its text,
+ * and it is the task of the members its text names. Nothing is stored beside the pages.
+ */
+export function createTasksServiceOperations(client: RpcClient) {
+  return {
+    /** The open or the ticked tasks, as the search index last read the pages, a few seconds behind the typing. Open ones by day, the earliest first, a day before the same day's hours, those with no day last; ticked ones the latest edited page first; then by page title and place in the page. A `pageId` that names no page: `not_found`; a `limit` outside 1 to 500: `limit_out_of_range`. */
+    list: (input: TasksListInput, options?: RpcCallOptions): globalThis.Promise<TaskList> =>
+      client.call<TaskList>('/v1/api/tasks', input, options),
+    /** Tick a to-do or untick it, as one edit of its page by the caller, which the page's history and everyone on the page see as any edit. A to-do already so answers and writes nothing. No such page, or no live to-do under that id: `not_found`; a page in the trash: `page_trashed`; a locked page: `page_locked`. */
+    setDone: (input: TaskDoneSetInput, options?: RpcCallOptions): globalThis.Promise<TaskDone> =>
+      client.call<TaskDone>('/v1/api/tasks/done/set', input, options),
+  }
+}
+
+export type TasksServiceOperations = globalThis.ReturnType<typeof createTasksServiceOperations>
+
 /** Deterministic TanStack query key: [service, operation, input]. */
 export function queryKey(service: string, operation: string, input: unknown) {
   return [service, operation, input] as const
@@ -1612,6 +1714,7 @@ export function createApi(client: RpcClient) {
     pagesservice: createPagesServiceOperations(client),
     recentservice: createRecentServiceOperations(client),
     sessionservice: createSessionServiceOperations(client),
+    tasksservice: createTasksServiceOperations(client),
   }
   const keys = {
     assetservice: {
@@ -1642,6 +1745,7 @@ export function createApi(client: RpcClient) {
       setRead: (input: InboxReadSetInput) => queryKey('inboxservice', 'setRead', input),
       setThreadRead: (input: InboxThreadReadSetInput) => queryKey('inboxservice', 'setThreadRead', input),
       tell: (input: InboxTellInput) => queryKey('inboxservice', 'tell', input),
+      upcoming: () => queryKey('inboxservice', 'upcoming', undefined),
     },
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
@@ -1672,6 +1776,10 @@ export function createApi(client: RpcClient) {
     },
     sessionservice: {
       whoami: () => queryKey('sessionservice', 'whoami', undefined),
+    },
+    tasksservice: {
+      list: (input: TasksListInput) => queryKey('tasksservice', 'list', input),
+      setDone: (input: TaskDoneSetInput) => queryKey('tasksservice', 'setDone', input),
     },
   }
   return {
@@ -1836,6 +1944,14 @@ export function createApi(client: RpcClient) {
           mutationFn: (input: InboxTellInput) => ops.inboxservice.tell(input),
         }),
       },
+      upcoming: {
+        call: ops.inboxservice.upcoming,
+        queryKey: keys.inboxservice.upcoming,
+        queryOptions: (): QueryOptionsResult<InboxReminder[]> => ({
+          queryKey: keys.inboxservice.upcoming(),
+          queryFn: ({ signal }) => ops.inboxservice.upcoming({ signal }),
+        }),
+      },
     },
     instanceservice: {
       info: {
@@ -1993,6 +2109,24 @@ export function createApi(client: RpcClient) {
         }),
       },
     },
+    tasksservice: {
+      list: {
+        call: ops.tasksservice.list,
+        queryKey: keys.tasksservice.list,
+        queryOptions: (input: TasksListInput): QueryOptionsResult<TaskList> => ({
+          queryKey: keys.tasksservice.list(input),
+          queryFn: ({ signal }) => ops.tasksservice.list(input, { signal }),
+        }),
+      },
+      setDone: {
+        call: ops.tasksservice.setDone,
+        queryKey: keys.tasksservice.setDone,
+        mutationOptions: (): MutationOptionsResult<TaskDoneSetInput, TaskDone> => ({
+          mutationKey: ['tasksservice', 'setDone'],
+          mutationFn: (input: TaskDoneSetInput) => ops.tasksservice.setDone(input),
+        }),
+      },
+    },
   }
 }
 
@@ -2028,6 +2162,7 @@ export const operationKeys = {
     setRead: ['inboxservice', 'setRead'] as const,
     setThreadRead: ['inboxservice', 'setThreadRead'] as const,
     tell: ['inboxservice', 'tell'] as const,
+    upcoming: ['inboxservice', 'upcoming'] as const,
   },
   instanceservice: {
     info: ['instanceservice', 'info'] as const,
@@ -2058,5 +2193,9 @@ export const operationKeys = {
   },
   sessionservice: {
     whoami: ['sessionservice', 'whoami'] as const,
+  },
+  tasksservice: {
+    list: ['tasksservice', 'list'] as const,
+    setDone: ['tasksservice', 'setDone'] as const,
   },
 } as const
