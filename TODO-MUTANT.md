@@ -1656,3 +1656,21 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/page-cover.browser.test.ts › the cover's motion › a peer's cover unfolds from nothing, a change fades in from .3, a removal folds away; opening plays nothing: drop the `was === next` return in `follow`; call `unfold(el, true)` for a change; set `drawn` at once on removal.
 - frontend/src/lib/editor/page-cover.browser.test.ts › the cover's motion › under reduced motion the cover comes and goes without motion: drop `reducedMotion()` from `follow`.
 - frontend/src/lib/collab/LivePageView.browser.test.ts › a lock arriving while the cover's picker stands and its upload runs: the editor made afresh writes nothing after it: drop `uploadRun = null` from `PageCover`'s `onDestroy`; drop the `{#key locked}` around the editor.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts words between spaces, characters with and without spaces, line breaks and zero widths as nothing: count `\n` in `chars`, keep `​`, count by UTF-16 unit.
+- frontend/src/lib/editor/stats.svelte.test.ts › reads words of any alphabet at 220 a minute and ideographs at 500: `WORD` back to ASCII `\w`; ideographs not replaced before the word count; the apostrophe tail dropped.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts the title, rich text, code, cells, captions and a file’s name; nothing a block only draws: drop the title from `pageText`, the table or the caption branch, or `name` for a file.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts the blocks inside a closed toggle as any others: read only the open rows.
+- frontend/src/lib/editor/stats.svelte.test.ts › counts an equation as one word and one character, inside text and as a block: drop `equationsAsOne`; count an empty equation block; keep the text's own ``.
+- frontend/src/lib/editor/stats.svelte.test.ts › reads the words a range selects: drop the `.blk` newline, the `br` swap, the `[data-tex]` swap or the button removal in `rangeText`.
+- frontend/src/lib/editor/stats.svelte.test.ts › tells words and blocks, characters and the reading time, each a plain note: swap two lines; `minutes < 1` to `minutes < 0.5`; blocks counted as text lines.
+- frontend/src/lib/editor/stats.svelte.test.ts › writes the numbers as the locale writes them, and rounds the minutes: `String(value)` for `n`; `Math.floor` for `Math.round`.
+- frontend/src/lib/editor/stats.svelte.test.ts › puts the selection first, with its blocks when whole blocks are selected: push the selection last; drop `blocks > 0`; drop the `trim()` check.
+- frontend/src/lib/editor/stats.svelte.test.ts › tells who made the page and who edited it last, when, only as far as the tree tells it: swap `created` and `edited`; drop a `!== null` guard.
+- frontend/src/lib/editor/stats.svelte.test.ts › take the right plural for one, a few and many: make `few` or `many` equal `*` in `ru.json`.
+- frontend/src/lib/ui/menu.test.ts › puts notes under their block’s rows, counts them in no row index, and keeps the order around them: drop the `isNote` branch in `menuBlocks`; drop `current.notes.length > 0`.
+- frontend/src/lib/ui/menu.test.ts › isNote and isRow read the entry by its shape: `isRow` as `!isSection`.
+- frontend/src/lib/ui/menu-state.svelte.test.ts › the arrows and Enter skip a note: `rowsOf` filtering `!isSection`.
+- frontend/src/lib/ui/MenuHost.browser.test.ts › draws notes as plain lines under the rows, the menu’s description, which no key stops at: drop `aria-describedby`; draw a note through `menuRow`; draw the notes before the rows.
+- frontend/src/lib/ui/MenuHost.browser.test.ts › names no description when the menu holds no note: `aria-describedby` set to `''`.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › the ⋯ ends with how long the page is, and who made and last edited it, read as it opens: rank below 20; no `live.ready` guard; entries built once at mount; `created`/`edited` passed as null.
+- frontend/src/lib/collab/LivePageView.browser.test.ts › the ⋯ tells the selection first: drop the `pressed` snapshot; drop the `.blocks, [data-edit="title"]` scope.

@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
-import { isSection } from '#lib/ui/menu';
+import { isRow, isSection } from '#lib/ui/menu';
 import type { MenuEntry } from '#lib/ui/menu';
 import type { ActionCtx } from './block-actions';
 import { blockMenuEntries } from './block-menu';
@@ -119,10 +119,10 @@ beforeEach(() => {
 
 /** The rows' labels, the section headings left out. */
 const labels = (entries: MenuEntry[]): string[] =>
-	entries.filter((entry) => !isSection(entry)).map((entry) => (isSection(entry) ? '' : entry.label));
+	entries.filter((entry) => isRow(entry)).map((entry) => (isRow(entry) ? entry.label : ''));
 /** The entries as one list, sections and labels alike. */
 const shown = (entries: MenuEntry[]): string[] =>
-	entries.map((entry) => (isSection(entry) ? entry.section : entry.label));
+	entries.map((entry) => (isSection(entry) ? entry.section : isRow(entry) ? entry.label : entry.note));
 
 describe('the picker', () => {
 	it('cuts the targets to the section and 30 rows, finds by title and by “Untitled”, gives the mark and the parent hint, runs pick, and offers one disabled row when none stands', () => {
@@ -142,7 +142,7 @@ describe('the picker', () => {
 			picked = t;
 		});
 		const second = rows[2];
-		if (second === undefined || isSection(second)) throw new Error('no second row');
+		if (second === undefined || !isRow(second)) throw new Error('no second row');
 		expect(second.label).toBe('Two Pages');
 		expect(second.icon).toBe('🌿');
 		expect(second.hint).toBe('Under R');
@@ -153,7 +153,7 @@ describe('the picker', () => {
 		expect(none.length).toBe(2);
 		expect(none[0]).toEqual({ section: 'Move block to' });
 		const disabled = none[1];
-		if (disabled === undefined || isSection(disabled)) throw new Error('no disabled row');
+		if (disabled === undefined || !isRow(disabled)) throw new Error('no disabled row');
 		expect(disabled.label).toBe('No pages to move to');
 		expect(disabled.disabled).toBe(true);
 	});

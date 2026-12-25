@@ -27,6 +27,8 @@
 	standing again in place with the new ticks. A locked page shows only *Lock page*; its editor is drawn locked, made
 	afresh at each lock and unlock where the scroll stood, and the topbar's badge says so, a click on it unlocking; the
 	badge then offers to lock again until it is clicked or another page opens.
+	The ⋯'s foot tells how long the page is, read as it opens: words, characters, blocks and reading time, the selection's
+	first when something is selected, and who made the page and last edited it, when, as the tree tells it.
 -->
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
@@ -42,6 +44,9 @@
 	import { blockIdOf } from '#lib/editor/block-link';
 	import { blockJump, dropBlockJump, holdBlockJump, requestBlockJump, takeBlockJump } from '#lib/editor/block-jump.svelte';
 	import { crumbsOf } from '#lib/editor/breadcrumb';
+	import { heads, members } from '#lib/editor/block-actions';
+	import { blockText, rangeText, statsNotes } from '#lib/editor/stats';
+	import type { Selected } from '#lib/editor/stats';
 	import { workspaceLinks } from '#lib/editor/model/export-links';
 	import { SERIF_STACK } from '#lib/editor/model/html';
 	import { pageToMarkdown } from '#lib/editor/model/markdown';
@@ -460,6 +465,61 @@
 	// The offer stands while this view lives, at rank 10: the export rows come before history's.
 	const releaseMdMenu = offerPageMenu(exportEntries, 10);
 
+	/** What is selected on the live page now: whole blocks, their subtrees with them, or words of its title or blocks;
+	 * null for nothing. */
+	function selectedNow(): Selected | null {
+		const root = entryEl;
+		if (root === null || !live.ready) return null;
+		const model = live.model;
+		const ids = [...root.querySelectorAll<HTMLElement>('.blk[data-selected]')].map((el) => el.dataset.id ?? '');
+		if (ids.length > 0) {
+			const blocks = members(model, heads(model, ids)).flatMap((one) => model.block(one) ?? []);
+			return { text: blocks.map(blockText).join('\n'), blocks: blocks.length };
+		}
+		const selection = document.getSelection();
+		if (selection === null || selection.rangeCount === 0 || selection.isCollapsed) return null;
+		const range = selection.getRangeAt(0);
+		const common = range.commonAncestorContainer;
+		const at = common instanceof Element ? common : common.parentElement;
+		if (at === null || !root.contains(at) || at.closest('.blocks, [data-edit="title"]') === null) return null;
+		return { text: rangeText(range), blocks: 0 };
+	}
+
+	/** What was selected as the ⋯ was pressed, and when: the press takes the focus, and a block selection ends with it
+	 * before the menu is built (offidia's `selSnap`). */
+	let pressed: { selected: Selected | null; at: number } | null = null;
+	$effect(() => {
+		const onPress = (event: PointerEvent): void => {
+			const target = event.target;
+			if (target instanceof Element && target.closest('[data-page-more]') !== null) {
+				pressed = { selected: selectedNow(), at: Date.now() };
+			}
+		};
+		window.addEventListener('pointerdown', onPress, { capture: true });
+		return () => window.removeEventListener('pointerdown', onPress, { capture: true });
+	});
+
+	/** The ⋯'s foot (offidia's `pageStatsEl`): how long the page is, read now, and the tree's creation and last edit;
+	 * nothing until the document has arrived. */
+	function statsEntries(): MenuEntry[] {
+		if (!live.ready) return [];
+		const press = pressed;
+		const recent = press !== null && Date.now() - press.at < 1500 ? press.selected : null;
+		const page = tree.data?.find((one) => one.id === id);
+		return statsNotes({
+			title: live.model.title(),
+			blocks: live.model.blocks(),
+			selected: selectedNow() ?? recent,
+			created: page === undefined ? null : { at: page.created_at, by: page.created_by.name },
+			edited: lastEdit,
+			now: new Date(),
+			locale: getLocale()
+		});
+	}
+
+	// The offer stands while this view lives, at rank 100: the foot of the ⋯, under every row.
+	const releaseStatsMenu = offerPageMenu(statsEntries, 100);
+
 	// The tree's row for this page shows the title as typed here, before the server's copy catches up — but
 	// only once the document has arrived: until the first sync the live title is empty, and the row is
 	// better off keeping the server's copy than flashing *Untitled*. The document itself stands here too,
@@ -644,6 +704,7 @@
 		releaseMdMenu();
 		releaseCommentsMenu();
 		releaseLookMenu();
+		releaseStatsMenu();
 		// Let the id go only if it is still this view's own: a new id mounts its view before the old one is
 		// destroyed, and that view's claim must stand. The document goes with it, by the same rule.
 		if (openTitle.id === id) openTitle.id = null;

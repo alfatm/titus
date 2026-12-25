@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '#lib/api';
 import type { Page } from '#lib/api/generated';
 import { openTitle } from '#lib/collab/open-title.svelte';
-import { isSection } from '#lib/ui/menu';
+import { isRow } from '#lib/ui/menu';
 import type { MenuItemData } from '#lib/ui/menu';
 import { menuState } from '#lib/ui/menu-state.svelte';
 import QueryClientWrapper, { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
@@ -118,7 +118,7 @@ describe('Breadcrumbs', () => {
 		expect(labels(menuState.entries)).toEqual(['Title c1', 'Title c2', 'Title c3']);
 
 		const picked = menuState.entries[1];
-		if (picked !== undefined && !isSection(picked)) picked.action?.();
+		if (picked !== undefined && isRow(picked)) picked.action?.();
 		expect(gotoStub).toHaveBeenCalledWith('/p/c2');
 	});
 

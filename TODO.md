@@ -138,3 +138,6 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageCover.svelte:1: an upload in flight when the editor is made afresh (a lock, a page left) writes nothing and says nothing; the file is on the server, unused.
 - frontend/src/lib/export/archive.svelte.test.ts:1: the zip of a fetched file cannot be written in the client project (its DOM has no `Blob.stream`), so the cover's packed name (`Cover.<ext>`) is pinned only through the failure path.
 - frontend/src/lib/collab/LivePageView.svelte:1: the status line stands above the cover; offidia keeps its status in the topbar, so its cover starts at the top of the page.
+- frontend/src/lib/collab/LivePageView.svelte (`pressed`): a block selection is kept for the ⋯ only through a press on `[data-page-more]`; Tab to the ⋯ and Enter ends the selection first, and the menu then tells no selection.
+- frontend/src/lib/collab/LivePageView.svelte (`selectedNow`): words selected across the title and the first block are not counted (their common ancestor is the page, outside both scopes).
+- frontend/src/lib/editor/stats.ts (`blockText`): a link to a page counts none of the title it shows; a bookmark's title and description are not counted until bookmarks are drawn.

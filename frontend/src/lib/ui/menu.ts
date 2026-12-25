@@ -29,7 +29,12 @@ export interface MenuItemData {
 export interface MenuSectionData {
 	section: string;
 }
-export type MenuEntry = MenuItemData | MenuSectionData;
+/** A plain faint line of text, such as how long the page is: nothing to pick, no key stops at it, a screen reader
+ * reads it with the menu. */
+export interface MenuNoteData {
+	note: string;
+}
+export type MenuEntry = MenuItemData | MenuSectionData | MenuNoteData;
 
 /** How a menu opens: offidia's `openMenu` options (ui-menu.js:76), the ones Titus uses. */
 export interface MenuOptions {
@@ -60,33 +65,52 @@ export interface MenuBlock {
 	/** The heading entry's index (its place in the stagger); -1 when `heading` is null. */
 	order: number;
 	rows: MenuRow[];
+	/** The notes under the rows, in order; drawn still, outside the opening stagger. */
+	notes: string[];
 }
 
 export function isSection(entry: MenuEntry): entry is MenuSectionData {
 	return 'section' in entry;
 }
 
+export function isNote(entry: MenuEntry): entry is MenuNoteData {
+	return 'note' in entry;
+}
+
+/** Whether `entry` is a row to pick: neither a heading nor a note. */
+export function isRow(entry: MenuEntry): entry is MenuItemData {
+	return !isSection(entry) && !isNote(entry);
+}
+
 /**
  * The entries cut at each section: the rows before the first section form a block with no heading (left
- * out when there are none); a section with no rows after it still stands, as offidia draws it. `order`
- * counts over every entry — headings and rows alike — for it is the entry's index that places it in the
- * opening stagger. `index` counts over the rows alone, across all blocks (0, 1, 2, … in entry order),
- * sections not counted: it is what a keyboard menu's `active` names.
+ * out when there are none); a section with no rows after it still stands, as offidia draws it. Notes stand
+ * under their block's rows; a row after a note begins a new block with no heading, so the order holds. `order`
+ * counts over every entry — notes too — for it is the entry's index that places it in the opening stagger.
+ * `index` counts over the rows alone, across all blocks (0, 1, 2, … in entry order), sections and notes not
+ * counted: it is what a keyboard menu's `active` names.
  */
 export function menuBlocks(entries: MenuEntry[]): MenuBlock[] {
 	const blocks: MenuBlock[] = [];
 	let current: MenuBlock | null = null;
 	let rowIndex = 0;
+	const headless = (): MenuBlock => {
+		const block: MenuBlock = { heading: null, order: -1, rows: [], notes: [] };
+		blocks.push(block);
+		return block;
+	};
 	entries.forEach((entry, index) => {
 		if (isSection(entry)) {
-			current = { heading: entry.section, order: index, rows: [] };
+			current = { heading: entry.section, order: index, rows: [], notes: [] };
 			blocks.push(current);
 			return;
 		}
-		if (current === null) {
-			current = { heading: null, order: -1, rows: [] };
-			blocks.push(current);
+		if (isNote(entry)) {
+			current ??= headless();
+			current.notes.push(entry.note);
+			return;
 		}
+		if (current === null || current.notes.length > 0) current = headless();
 		current.rows.push({ item: entry, order: index, index: rowIndex });
 		rowIndex += 1;
 	});
