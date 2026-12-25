@@ -238,7 +238,7 @@ function seedComments(v: View, blockId: string): void {
 			id: 't-1',
 			block_id: blockId,
 			comments: [
-				{ id: 'c-1', author: { id: 'u-2', name: 'Grace' }, body: 'look here', created_at: '2026-12-18T00:00:00.000Z' }
+				{ id: 'c-1', author: { id: 'u-2', name: 'Grace' }, body: 'look here', mentions: [], created_at: '2026-12-18T00:00:00.000Z' }
 			]
 		}
 	]);
