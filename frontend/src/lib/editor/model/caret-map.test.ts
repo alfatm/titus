@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { htmlIndexOfTextOffset, textOffsetOfHtmlIndex } from './caret-map';
+import { applyDelta, htmlIndexOfTextOffset, mapIndex, textOffsetOfHtmlIndex } from './caret-map';
 
 describe('caret map round trips', () => {
 	for (const html of [
@@ -126,5 +126,34 @@ describe('caret map against htmlToText on a peer\'s odd entities', () => {
 		expect(textOffsetOfHtmlIndex('&#X41;', 6)).toBe(1);
 		const long = `&#${'0'.repeat(40)}65;`;
 		expect(textOffsetOfHtmlIndex(long, long.length)).toBe(long.length);
+	});
+});
+
+describe('a change as Yjs reports it', () => {
+	it('applies to the text it was made to, and refuses one it does not fit', () => {
+		// Mutation caught: a retain or delete past the end read as the rest of the text, or an embed read as nothing —
+		// the caller would then follow a change made to another text than the one the DOM shows.
+		expect(applyDelta('hello', [{ retain: 1 }, { delete: 2 }, { insert: 'EY' }])).toBe('hEYlo');
+		expect(applyDelta('hi', [{ retain: 3 }])).toBeUndefined();
+		expect(applyDelta('hi', [{ delete: 3 }])).toBeUndefined();
+		expect(applyDelta('hi', [{ insert: { image: 'x' } }])).toBeUndefined();
+	});
+
+	it('maps an index after the same character, before text put in right there', () => {
+		// Mutation caught: an insertion at the index moving it past the new text (`hello|` with a peer's `o` typed at
+		// the end would put the caret after the new `o`), or an index past the change left unshifted.
+		expect(mapIndex([{ retain: 5 }, { insert: 'o' }], 5)).toBe(5);
+		expect(mapIndex([{ insert: 'P' }], 2)).toBe(3);
+		expect(mapIndex([{ retain: 1 }, { delete: 1 }], 4)).toBe(3);
+		expect(mapIndex([{ retain: 1 }, { insert: 'ab' }], 1)).toBe(1);
+	});
+
+	it('answers nothing when a character next to the index was deleted', () => {
+		// Mutation caught: a rewrite of the markup around the caret (deleted and put back) dropping the caret to the
+		// deletion's start instead of leaving it to the comparison of the two texts.
+		expect(mapIndex([{ delete: 5 }, { insert: '<b>hello</b>' }], 3)).toBeUndefined();
+		expect(mapIndex([{ retain: 2 }, { delete: 1 }], 2)).toBeUndefined();
+		expect(mapIndex([{ retain: 1 }, { delete: 1 }], 2)).toBeUndefined();
+		expect(mapIndex([{ retain: 3 }, { delete: 1 }], 2)).toBe(2);
 	});
 });

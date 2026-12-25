@@ -1,10 +1,11 @@
+/// <reference types="@vitest/browser-playwright" />
 /**
  * The editor rendered in real Chromium: the caret, `contenteditable` editing and selection only exist in a
  * browser, which is why this file runs in the `browser` project (`*.browser.test.ts`). Each test names the
  * mutation it would catch.
  */
 
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import { mount, tick, unmount } from 'svelte';
@@ -570,10 +571,10 @@ describe('the DOM shows what the model stored', () => {
 		expect(caretOffset(el)).toBe(2);
 	});
 
-	it('a composition reaches the model as it types, and a peer’s change mid-composition survives', async () => {
+	it('a composition reaches the model as it types, and a peer’s change mid-composition waits for its end', async () => {
 		// Mutation caught: the old `isComposing` skip — mid-composition the model lagged the DOM, so this
-		// first assert fails; and the peer’s re-sync then rewrote the DOM from the stale model, deleting
-		// the half-typed word on `compositionend`.
+		// first assert fails; the peer’s change drawn at once, under the composition (the IME loses its node);
+		// and the peer’s change dropped on `compositionend`.
 		const ed = setup();
 		const user = userEvent.setup();
 		const [id] = ed.model.insert({}, [{ type: 'p', html: 'ok', indent: 0}]);
@@ -595,11 +596,177 @@ describe('the DOM shows what the model stored', () => {
 		new PageModel(peer).setText(id, 'Aok日本'); // the peer starts the line, mid-composition
 		syncInto(peer, ed.doc);
 		await tick();
-		expect(el.textContent).toBe('Aok日本'); // the DOM re-synced at once, not deferred
+		expect(ed.model.block(id)?.html).toBe('Aok日本');
+		expect(el.textContent).toBe('ok日本'); // the DOM is the IME's until the composition ends
 
 		el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
 		await tick();
 		expect(ed.model.block(id)?.html).toBe('Aok日本'); // composed text AND the peer’s change, both kept
+		expect(el.textContent).toBe('Aok日本');
+		peer.destroy();
+	});
+
+	/** A block holding `html` with a composition opened at `at`, and a peer joined to it by updates. */
+	async function composing(html: string, at: number) {
+		const ed = setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html, indent: 0 }]);
+		await tick();
+		const el = ed.txt(id);
+		await userEvent.setup().click(el);
+		setCaret(el, at);
+		el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+		const peerDoc = new Y.Doc();
+		const peer = new PageModel(peerDoc);
+		/** The peer's edit of the block, made on everything this tab stored so far and sent back. */
+		const peerEdit = async (edit: (model: PageModel) => void): Promise<void> => {
+			syncInto(ed.doc, peerDoc);
+			edit(peer);
+			syncInto(peerDoc, ed.doc);
+			await tick();
+		};
+		/** One update of the composition as the browser sends it: the DOM holding `shown`, the caret at its `caret`. */
+		const step = async (shown: string, caret: number): Promise<void> => {
+			el.textContent = shown;
+			setCaret(el, caret);
+			el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
+			await tick();
+		};
+		const end = async (): Promise<void> => {
+			el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+			await tick();
+		};
+		return { ed, id, el, peerDoc, peerEdit, step, end };
+	}
+
+	it('a peer’s typing before, right after and inside the composed word’s neighbourhood keeps the word whole', async () => {
+		// Mutation caught: the member’s write made "the text equal to the DOM" (it takes back every peer’s letter); the
+		// own edit placed by offsets of the older text (`語` lands before the peer’s `Z` or inside the word); a bare
+		// insertion placed after text put in right there (`日本Z語`); the caret not carried to the composed word’s end.
+		const { ed, id, el, peerDoc, peerEdit, step, end } = await composing('ok', 2);
+		await step('ok日', 3);
+		await peerEdit((peer) => peer.setText(id, 'Aok日'));
+		await step('ok日本', 4);
+		expect(ed.model.block(id)?.html).toBe('Aok日本');
+		await peerEdit((peer) => peer.setText(id, 'Aok日本Z'));
+		await step('ok日本語', 5);
+		expect(ed.model.block(id)?.html).toBe('Aok日本語Z');
+		await peerEdit((peer) => peer.setText(id, 'AoXk日本語Z'));
+		expect(el.textContent).toBe('ok日本語');
+		await end();
+		expect(ed.model.block(id)?.html).toBe('AoXk日本語Z');
+		expect(el.textContent).toBe('AoXk日本語Z');
+		expect(caretOffset(el)).toBe(7);
+		peerDoc.destroy();
+	});
+
+	it('one Ctrl+Z after a composition takes back the composed word alone; the peer’s edit stays', async () => {
+		// Mutation caught: a write that types the peer’s letters over again (the run would hold them, and the undo take
+		// them back); each composition update a step of its own (one undo would leave `日`).
+		const { ed, id, peerDoc, peerEdit, step, end } = await composing('ok', 2);
+		await step('ok日', 3);
+		await peerEdit((peer) => peer.setText(id, 'Aok日'));
+		await step('ok日本', 4);
+		await end();
+		expect(ed.model.block(id)?.html).toBe('Aok日本');
+		ed.undo.undo();
+		expect(ed.model.block(id)?.html).toBe('Aok');
+		peerDoc.destroy();
+	});
+
+	it('a peer who deletes the text around the composition leaves the composed word where the text was', async () => {
+		// Mutation caught: the composed letters the peer deleted not put back (only `本` would stand); the next write
+		// putting the whole DOM back (`hello日本` again).
+		const { ed, id, el, peerDoc, peerEdit, step, end } = await composing('hello', 5);
+		await step('hello日', 6);
+		await peerEdit((peer) => peer.setText(id, ''));
+		expect(ed.model.block(id)?.html).toBe('');
+		await step('hello日本', 7);
+		expect(ed.model.block(id)?.html).toBe('日本');
+		await end();
+		expect(el.textContent).toBe('日本');
+		expect(caretOffset(el)).toBe(2);
+		peerDoc.destroy();
+	});
+
+	it('a peer who deletes the block mid-composition breaks nothing: the composed word goes with it', async () => {
+		// Mutation caught: the composition’s last read writing into a block that is gone (it would come back), or
+		// throwing on the missing text.
+		const { ed, id, el, peerDoc, peerEdit, step, end } = await composing('ok', 2);
+		await step('ok日', 3);
+		await peerEdit((peer) => peer.remove([id]));
+		await step('ok日本', 4);
+		await end();
+		expect(ed.model.block(id)).toBeUndefined();
+		expect(el.isConnected).toBe(false);
+		peerDoc.destroy();
+	});
+
+	it('a blur without `compositionend`, and an Escape that cancels the composition, draw the editable from the model', async () => {
+		// Mutation caught: the held-back DOM kept after the focus left (the peer’s `A` never shown); a cancelled
+		// composition’s letters left in the text.
+		const first = await composing('ok', 2);
+		await first.step('ok日', 3);
+		await first.peerEdit((peer) => peer.setText(first.id, 'Aok日'));
+		first.el.blur();
+		await tick();
+		expect(first.el.textContent).toBe('Aok日');
+		expect(first.ed.model.block(first.id)?.html).toBe('Aok日');
+		first.peerDoc.destroy();
+
+		const second = await composing('ok', 2);
+		await second.step('ok日', 3);
+		await second.peerEdit((peer) => peer.setText(second.id, 'Aok日'));
+		await second.step('ok', 2); // Escape: the IME takes its text out of the DOM
+		await second.end();
+		expect(second.ed.model.block(second.id)?.html).toBe('Aok');
+		expect(second.el.textContent).toBe('Aok');
+		second.peerDoc.destroy();
+	});
+
+	it('a real IME composition (Chromium’s own) keeps its word whole and once over a peer’s change', async () => {
+		// Mutation caught: the peer’s change drawn under the open composition — Chromium loses the composition’s node
+		// and its commit puts the word in a second time, or leaves its half-typed letters behind.
+		const ed = setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'ok', indent: 0 }]);
+		await tick();
+		const el = ed.txt(id);
+		await userEvent.setup().click(el);
+		setCaret(el, 2);
+		const session = cdp();
+		await session.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('okに');
+		const peer = new Y.Doc();
+		syncInto(ed.doc, peer);
+		new PageModel(peer).setText(id, 'Aokに');
+		syncInto(peer, ed.doc);
+		await tick();
+		expect(el.textContent).toBe('okに');
+		await session.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 });
+		await session.send('Input.insertText', { text: '日本' });
+		await tick();
+		expect(ed.model.block(id)?.html).toBe('Aok日本');
+		expect(el.textContent).toBe('Aok日本');
+		expect(caretOffset(el)).toBe(5);
+		peer.destroy();
+	});
+
+	it('a peer’s letter typed right at the caret leaves the caret before it, though it equals the one before', async () => {
+		// Mutation caught: the caret mapped by comparing the two strings alone, which reads `hello` → `helloo` as an
+		// `o` put in before the caret's (the caret would end at 6).
+		const ed = setup();
+		const [id] = ed.model.insert({}, [{ type: 'p', html: 'hello', indent: 0 }]);
+		await tick();
+		const el = ed.txt(id);
+		await userEvent.setup().click(el);
+		setCaret(el, 5);
+		const peer = new Y.Doc();
+		syncInto(ed.doc, peer);
+		new PageModel(peer).setText(id, 'helloo');
+		syncInto(peer, ed.doc);
+		await tick();
+		expect(el.textContent).toBe('helloo');
+		expect(caretOffset(el)).toBe(5);
 		peer.destroy();
 	});
 });

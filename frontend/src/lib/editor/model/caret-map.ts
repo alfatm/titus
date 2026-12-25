@@ -123,3 +123,47 @@ export function tagEnd(html: string, i: number): number {
 	}
 	return html.length;
 }
+
+/** One change to a shared text as Yjs reports it (`Y.TextEvent.delta`): its offsets count the stored string's
+ * UTF-16 units, an embed one. */
+export type TextDelta = ReadonlyArray<{ insert?: unknown; retain?: number; delete?: number }>;
+
+/** `before` with `delta` applied; undefined when the delta does not fit it — it reaches past its end, or inserts an
+ * embed, which no string holds — so `before` was not the text the change was made to. */
+export function applyDelta(before: string, delta: TextDelta): string | undefined {
+	let out = '';
+	let at = 0;
+	for (const op of delta) {
+		if (typeof op.insert === 'string') out += op.insert;
+		else if (op.insert !== undefined) return undefined;
+		else {
+			const n = op.retain ?? op.delete ?? 0;
+			if (at + n > before.length) return undefined;
+			if (op.retain !== undefined) out += before.slice(at, at + n);
+			at += n;
+		}
+	}
+	return out + before.slice(at);
+}
+
+/** Where index `at` of the text before `delta` stands after it; text inserted exactly at `at` stands after it (a
+ * caret stays after the character it was after). Undefined when the change deleted the character on either side of
+ * `at`: the delta then cannot say where it belongs. */
+export function mapIndex(delta: TextDelta, at: number): number | undefined {
+	let old = 0;
+	let now = 0;
+	for (const op of delta) {
+		if (op.insert !== undefined) {
+			if (old >= at) return now;
+			now += typeof op.insert === 'string' ? op.insert.length : 1;
+		} else if (op.delete !== undefined) {
+			if (old <= at && old + op.delete >= at) return undefined;
+			old += op.delete;
+		} else if (op.retain !== undefined) {
+			if (old + op.retain > at) return now + (at - old);
+			old += op.retain;
+			now += op.retain;
+		}
+	}
+	return now + (at - old);
+}

@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 
 import { setCaret } from './caret';
+import { pointAt, rangeOf } from './assist';
 import { caretState, focusAt, pinned, setup, shape, state } from './editor-test-utils';
 
 /** A fresh page with one empty `p`, its id and the user; the caret sits at 0, focused. */
@@ -555,5 +556,20 @@ describe('inline markdown', () => {
 		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('<b>b</b>tail'));
 		await user.keyboard('x');
 		await vi.waitFor(() => expect(ed.model.block(a)?.html).toBe('<b>b</b>xtail'));
+	});
+});
+
+describe('a point by offset', () => {
+	it('never lands between the two halves of an emoji', () => {
+		// Mutation caught: `pointAt` walking UTF-16 units without the caret's pair check: a range built at offset 2 of
+		// `a🔥b` would cut the 🔥 in half, and what it wraps or colours would hold half a character.
+		const el = document.createElement('div');
+		el.textContent = 'a🔥b';
+		document.body.append(el);
+		const [node, at] = pointAt(el, 2);
+		expect(node).toBe(el.firstChild);
+		expect(at).toBe(3);
+		expect(rangeOf(el, 0, 2).toString()).toBe('a🔥');
+		el.remove();
 	});
 });
