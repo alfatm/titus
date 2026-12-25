@@ -8,8 +8,8 @@ use sqlx::PgPool;
 /// How long one store call on an asset may take: a put carries a whole upload.
 pub const STORE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 /// The picture types the server serves inline.
-pub const IMAGE_TYPES: [&str; 7] =
-    ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "image/svg+xml"];
+pub const IMAGE_TYPES: [&str; 8] =
+    ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "image/x-icon", "image/svg+xml"];
 /// What every other upload is served as.
 pub const OCTET_STREAM: &str = "application/octet-stream";
 
@@ -31,7 +31,8 @@ pub fn object_key(id: &str) -> String {
 /// What the server serves `bytes` as, told by their first bytes whatever `claimed` says:
 ///
 /// - pictures: PNG (`89 50 4E 47 0D 0A 1A 0A`), JPEG (`FF D8 FF`), GIF (`GIF87a`, `GIF89a`), WebP (`RIFF` at 0 and
-///   `WEBP` at 8), AVIF (`ftypavif` or `ftypavis` at 4) and BMP (`BM`); SVG only when `claimed` is `image/svg+xml`
+///   `WEBP` at 8), AVIF (`ftypavif` or `ftypavis` at 4), BMP (`BM`) and ICO (`00 00 01 00` and at least one
+///   image, a site's icon); SVG only when `claimed` is `image/svg+xml`
 ///   and `<svg` appears in the first 1024 bytes;
 /// - sound and video a player reads (D-025): MP4 and M4A (`ftyp` at 4 and a brand in use, [`iso_media`]), WebM and
 ///   Matroska ([`matroska`]), Ogg ([`ogg`]), MP3 (`ID3`, or a valid MPEG layer III frame header: [`mp3`]), WAV
@@ -52,6 +53,11 @@ pub fn media_type(claimed: &str, bytes: &[u8]) -> &'static str {
     }
     if bytes.starts_with(b"BM") {
         return "image/bmp";
+    }
+    // An icon directory: reserved 0, type 1, and a count of images that is not 0.
+    let images = bytes.get(4..6).is_some_and(|count| count != [0, 0]);
+    if bytes.starts_with(&[0, 0, 1, 0]) && images {
+        return "image/x-icon";
     }
     // WebP, WAV and AVIF name themselves in a box: `RIFF`…`WEBP` or `WAVE`, and `ftyp` avif/avis. The `get`s are
     // the bounds checks the indexing lint wants named.

@@ -263,7 +263,7 @@ hash of its bytes; a block names it as `asset:<id>`.
 | Size | at most `TITUS_UPLOAD_MAX_MB` (default 50); a larger body is refused `asset_too_large` and nothing is kept; the browser reads the limit from the instance info and refuses first |
 | The same bytes again | the same asset; nothing is stored twice |
 | Read | `GET /v1/assets/<id>`, any signed-in member (D-002) |
-| Served as | a picture the server recognises in the bytes (PNG, JPEG, GIF, WebP, AVIF, BMP; SVG when the browser named it so), shown inline; sound and video it recognises in the bytes (MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC) under their own type, as a download; anything else, and anything doubtful, as a download of no type (`application/octet-stream`) |
+| Served as | a picture the server recognises in the bytes (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO; SVG when the browser named it so), shown inline; sound and video it recognises in the bytes (MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC) under their own type, as a download; anything else, and anything doubtful, as a download of no type (`application/octet-stream`) |
 | Ranges | one byte range (`bytes=a-b`, `a-`, `-n`) answers `206` with its bytes; a range past the end `416`; several ranges, another unit, a malformed header or one under `If-Range` the whole file |
 | Kept | for good: nothing in version 1 deletes an asset, nor its row |
 
@@ -589,3 +589,37 @@ is a page of code); an archive with the pages that could be read and a list of t
 once the list is overlooked); links to pages outside the export as plain text (offidia's, which had no server); a
 PDF made on the server by a headless browser (a heavy runtime on every install); the open page's own *Download as
 Markdown*, *Download as HTML* and print rows beside *Export…* (two ways to the same file, and two looks of a print).
+
+## D-042. The server reads the pages members bookmark (2026-12-25)
+
+**Problem:** a bookmark shows a page's title, description and picture. offidia read them from the browser, which
+most sites refuse to a page of another origin, so most bookmarks stayed bare; and a server that asks any address a
+member types can be turned on the install's own network.
+
+**Decision:** Derived ("never lose data"). The server reads the page and keeps its pictures as assets (D-025); it asks
+only what the rule below admits.
+
+| What | The contract |
+|---|---|
+| Ask | `POST /v1/api/links/preview` with the page's address, any signed-in member; a mutation, since it keeps pictures |
+| Answer | the address as given; the title (300 characters) and the description (600), each one line; the picture and the icon as `asset:<id>`; each absent when the page does not say it |
+| Read from | `og:`, then `twitter:`, then the page's `<title>` and `description`, the first of each; the icon from `rel=icon`, else `/favicon.ico`; addresses relative to the final address and `<base>`; the charset from a byte order mark, the header, then `<meta>`; a YouTube or Vimeo video through the service's own oEmbed address |
+| Addresses asked | `http` and `https`, ports 80 and 443, no user or password; every address a name resolves to public (no loopback, private, link-local, unique-local, shared, multicast, documentation, benchmark, reserved or unspecified, nor these wrapped in IPv6); connected only to an address that was checked; at most 5 redirects, each checked the same way |
+| Sent | no cookies, no referrer, no credentials, no proxy from the environment; a user agent that names the software, never the install |
+| Bounds | 5 s to the page's answer, 10 s in all with the pictures and the wait for a turn; the page's first 1 MiB; a picture of 3 MiB, an icon of 256 KiB, past which it is dropped; 8 reads at once in the server, 2 for one member |
+| A picture | kept only when its bytes are a picture the server serves as one (ICO included); one that fails leaves the texts |
+| Refused | `link_refused`: the address may not be asked, or previews are off; `link_unreadable`: no answer in time, an error, not a page, nothing in it; the same words whichever address failed |
+| Off | `TITUS_LINK_PREVIEWS=false`: nothing is asked, every preview is `link_refused` |
+
+**Why:** the server reads any site, where a browser reads only those that allow it. The resolver the connection uses
+is the one that checks, so no second look-up can answer an address the check never saw, and a refused address is
+never connected to: a refusal cannot tell whether something inside answered. Pictures are kept because a site's
+picture moves or vanishes while the bookmark stays; kept as an upload they show like one and never leak the reader's
+address. The cost: the install asks the public internet on members' behalf, from its own address; a site sees the
+install's address, not the member's; each bookmark keeps up to two pictures for good; a page whose title lies past
+its first mebibyte reads as having none.
+
+**Rejected:** the browser reading the page (most sites refuse it); a picture linked at its address (it breaks when
+the site moves it, and tells the site who looks); following redirects with the HTTP client's own policy (each hop
+must be checked); a list of addresses allowed (every bookmark is to somewhere new); a proxy for previews (an install
+that needs one turns previews off).

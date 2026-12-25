@@ -25,7 +25,7 @@ pub struct Asset {
     pub id: String,
     /// The size in bytes.
     pub size: f64,
-    /// What the server serves the bytes as: a picture, sound or video type it recognised in them (PNG, JPEG, GIF, WebP, AVIF, BMP, a claimed SVG; MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC), else `application/octet-stream`. Only a picture shows in a tab; every other type downloads there, and a player reads it in byte ranges.
+    /// What the server serves the bytes as: a picture, sound or video type it recognised in them (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, a claimed SVG; MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC), else `application/octet-stream`. Only a picture shows in a tab; every other type downloads there, and a player reads it in byte ranges.
     pub media_type: String,
 }
 
@@ -304,6 +304,12 @@ pub enum ErrorCode {
     /// Refused because the text a comment was to hang on no longer reads as the editor sent it, or takes no comment (code, a caption).
     #[message("the text has changed")]
     comment_text_changed,
+    /// Refused because the server may not ask the address: not `http` or `https`, a port other than 80 or 443, a user or a password in it, a name or a redirect leading to an address that is not public; or the install turned link previews off.
+    #[message("this address cannot be read")]
+    link_refused,
+    /// Refused because the page gave no answer in time, answered with an error, redirected more than five times, is not a page, or shows nothing to preview.
+    #[message("the page could not be read")]
+    link_unreadable,
 }
 
 impl ::treat::rpc::RuntimeCodes for ErrorCode {
@@ -425,6 +431,32 @@ pub struct InstanceInfo {
     pub version: String,
     /// The largest file a member can upload, in bytes (`TITUS_UPLOAD_MAX_MB`).
     pub upload_max_bytes: f64,
+}
+
+/// What a page shows of itself; each part absent when the page does not say it, or it could not be read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize)]
+pub struct LinkPreview {
+    /// The address, as given.
+    pub url: String,
+    /// The title, one line, at most 300 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The description, one line, at most 600 characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The page's picture, as `asset:<id>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumb: Option<String>,
+    /// The page's icon, as `asset:<id>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+/// Which page to read.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize, ::serde::Deserialize, ::validator::Validate)]
+pub struct LinkPreviewInput {
+    /// The page's address: `http` or `https`, port 80 or 443, no user or password.
+    pub url: String,
 }
 
 /// A member of the workspace: whoever signed in, as the sign-in last saw them.
@@ -1089,6 +1121,15 @@ pub struct TrashedPage {
         #[code("invalid_body")] InvalidBody,
         #[undeclared] #[code("internal_error")] InternalError,
     }
+    /// Error codes `LinksService.preview` may answer with.
+    #[skip(Display)]
+    #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
+    LinksServicePreviewCodes := {
+        #[code("link_refused")] LinkRefused,
+        #[code("link_unreadable")] LinkUnreadable,
+        #[code("invalid_body")] InvalidBody,
+        #[undeclared] #[code("internal_error")] InternalError,
+    }
     /// Error codes `MembersService.list` may answer with.
     #[skip(Display)]
     #[derive(Clone, Copy, ::treat::ApiErrorCode, ::treat::rpc::WireEnum)]
@@ -1284,6 +1325,13 @@ pub mod operations {
             path: "/v1/api/instance/info",
             kind: Kind::Query,
             auth: Auth::Public,
+        },
+        Operation {
+            id: "linksservice_preview",
+            method: "POST",
+            path: "/v1/api/links/preview",
+            kind: Kind::Mutation,
+            auth: Auth::Session,
         },
         Operation {
             id: "membersservice_list",

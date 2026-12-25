@@ -39,6 +39,20 @@ fn pictures_are_told_by_their_bytes_not_the_claim() -> erris::Result<()> {
     Ok(())
 }
 
+/// An icon is told by its directory's header, a site's icon kept for a bookmark (D-042) shows as a picture: reserved
+/// 0, type 1 and at least one image; a header counting none, and a cursor (type 2), are no icon.
+///
+/// Mutation this catches: the count left unread (four bytes of `00 00 01 00` before nothing would be served as a
+/// picture); the icon type left out of the pictures served inline (a kept icon would download instead of showing).
+#[test]
+fn an_icon_is_told_by_its_header() -> erris::Result<()> {
+    be::eq!(media_type("text/plain", b"\0\0\x01\0\x01\0\x10\x10"), "image/x-icon", "one image")?;
+    be::eq!(media_type("image/x-icon", b"\0\0\x01\0\0\0"), OCTET_STREAM, "no image")?;
+    be::eq!(media_type("image/x-icon", b"\0\0\x02\0\x01\0"), OCTET_STREAM, "a cursor")?;
+    be::sure!(crate::asset_store::IMAGE_TYPES.contains(&"image/x-icon"), "an icon shows inline")?;
+    Ok(())
+}
+
 /// SVG is the one type only a claimed one is: with `image/svg+xml` claimed and `<svg` in the first KiB it is
 /// served as svg; past the head, or unclaimed, it is octet-stream.
 ///

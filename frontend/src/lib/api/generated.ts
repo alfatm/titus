@@ -7,7 +7,7 @@ export interface Asset {
   id: string
   /** The size in bytes. */
   size: number
-  /** What the server serves the bytes as: a picture, sound or video type it recognised in them (PNG, JPEG, GIF, WebP, AVIF, BMP, a claimed SVG; MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC), else `application/octet-stream`. Only a picture shows in a tab; every other type downloads there, and a player reads it in byte ranges. */
+  /** What the server serves the bytes as: a picture, sound or video type it recognised in them (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, a claimed SVG; MP4, M4A, QuickTime, WebM, Matroska, Ogg, MP3, WAV, FLAC, AAC), else `application/octet-stream`. Only a picture shows in a tab; every other type downloads there, and a player reads it in byte ranges. */
   media_type: string
 }
 
@@ -180,7 +180,7 @@ export interface CommentThread {
  * 
  * A code a domain adds later answers only from the operations that declare it in `@throws`.
  */
-export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed'
+export type ErrorCode = 'invalid_body' | 'internal_error' | 'unauthorized' | 'not_found' | 'page_cycle' | 'page_trashed' | 'version_name_too_long' | 'query_too_long' | 'limit_out_of_range' | 'blocks_too_large' | 'block_invalid' | 'invalid_date' | 'asset_too_large' | 'copy_too_large' | 'title_too_long' | 'icon_invalid' | 'comment_invalid' | 'comment_not_yours' | 'comment_text_changed' | 'link_refused' | 'link_unreadable'
 
 /** How to mark or unmark a favourite. */
 export interface FavoriteSetInput {
@@ -280,6 +280,26 @@ export interface InstanceInfo {
   version: string
   /** The largest file a member can upload, in bytes (`TITUS_UPLOAD_MAX_MB`). */
   upload_max_bytes: number
+}
+
+/** What a page shows of itself; each part absent when the page does not say it, or it could not be read. */
+export interface LinkPreview {
+  /** The address, as given. */
+  url: string
+  /** The title, one line, at most 300 characters. */
+  title?: string | null
+  /** The description, one line, at most 600 characters. */
+  description?: string | null
+  /** The page's picture, as `asset:<id>`. */
+  thumb?: string | null
+  /** The page's icon, as `asset:<id>`. */
+  icon?: string | null
+}
+
+/** Which page to read. */
+export interface LinkPreviewInput {
+  /** The page's address: `http` or `https`, port 80 or 443, no user or password. */
+  url: string
 }
 
 /** A member of the workspace: whoever signed in, as the sign-in last saw them. */
@@ -1452,6 +1472,20 @@ export function createInstanceServiceOperations(client: RpcClient) {
 export type InstanceServiceOperations = globalThis.ReturnType<typeof createInstanceServiceOperations>
 
 /**
+ * Links out of the workspace (D-042): the server reads a web page a member names, for a bookmark's card. It asks only
+ * public addresses, within fixed bounds, and keeps the page's pictures as assets (D-025).
+ */
+export function createLinksServiceOperations(client: RpcClient) {
+  return {
+    /** Read the page at `url` and answer what it shows of itself: its title and description (`og:`, then `twitter:`, then the page's own), its picture and its icon, kept as assets. A YouTube or Vimeo video is read through the service's own oEmbed address. A mutation, because it keeps pictures. Refused `link_refused` when the address may not be asked or the install turned previews off (`TITUS_LINK_PREVIEWS`), `link_unreadable` when the page gives no answer in time, is no page, or shows nothing. */
+    preview: (input: LinkPreviewInput, options?: RpcCallOptions): globalThis.Promise<LinkPreview> =>
+      client.call<LinkPreview>('/v1/api/links/preview', input, options),
+  }
+}
+
+export type LinksServiceOperations = globalThis.ReturnType<typeof createLinksServiceOperations>
+
+/**
  * The workspace's members (D-029): everyone who has signed in, as their last sign-in saw them. Read-only — Titus holds
  * no permissions (D-002) and takes names from the sign-in provider (D-010).
  */
@@ -1573,6 +1607,7 @@ export function createApi(client: RpcClient) {
     historyservice: createHistoryServiceOperations(client),
     inboxservice: createInboxServiceOperations(client),
     instanceservice: createInstanceServiceOperations(client),
+    linksservice: createLinksServiceOperations(client),
     membersservice: createMembersServiceOperations(client),
     pagesservice: createPagesServiceOperations(client),
     recentservice: createRecentServiceOperations(client),
@@ -1610,6 +1645,9 @@ export function createApi(client: RpcClient) {
     },
     instanceservice: {
       info: () => queryKey('instanceservice', 'info', undefined),
+    },
+    linksservice: {
+      preview: (input: LinkPreviewInput) => queryKey('linksservice', 'preview', input),
     },
     membersservice: {
       list: () => queryKey('membersservice', 'list', undefined),
@@ -1809,6 +1847,16 @@ export function createApi(client: RpcClient) {
         }),
       },
     },
+    linksservice: {
+      preview: {
+        call: ops.linksservice.preview,
+        queryKey: keys.linksservice.preview,
+        mutationOptions: (): MutationOptionsResult<LinkPreviewInput, LinkPreview> => ({
+          mutationKey: ['linksservice', 'preview'],
+          mutationFn: (input: LinkPreviewInput) => ops.linksservice.preview(input),
+        }),
+      },
+    },
     membersservice: {
       list: {
         call: ops.membersservice.list,
@@ -1983,6 +2031,9 @@ export const operationKeys = {
   },
   instanceservice: {
     info: ['instanceservice', 'info'] as const,
+  },
+  linksservice: {
+    preview: ['linksservice', 'preview'] as const,
   },
   membersservice: {
     list: ['membersservice', 'list'] as const,

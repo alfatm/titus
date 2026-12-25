@@ -38,6 +38,7 @@ fn state_on(pool: &PgPool) -> erris::Result<State> {
         public_url: "http://127.0.0.1:5173".to_string(),
         rooms: closed_rooms(pool)?,
         assets: closed_assets()?,
+        links: None,
         sockets: crate::SocketTimings::default(),
         stopping: watch::channel(false).1,
         sockets_live: TaskTracker::new(),
