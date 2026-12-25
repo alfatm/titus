@@ -369,6 +369,7 @@ describe('dragging a page in the tree', () => {
 			m.tree_favorite_add(),
 			m.tree_copy_link(),
 			m.tree_open_new_tab(),
+			m.tree_export(),
 			m.tree_move_to_trash()
 		]);
 		expect(menuRow(m.tree_move_up())?.hasAttribute('data-disabled')).toBe(true);
