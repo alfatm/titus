@@ -151,7 +151,11 @@ async fn reindex_writes_a_page_and_replaces_it_whole() -> erris::Result<()> {
     let update = full_state(&doc);
     journal.append(page, author, &update, EditMeta::default()).await?;
     let done = index::reindex(pool, &journal, page).await?;
-    be::eq!(done, Reindexed { seq: 1, blocks: 2, links: 0 }, "the first reindex writes both blocks")?;
+    be::eq!(
+        done,
+        Reindexed { seq: 1, blocks: 2, links: 0, people: Vec::new() },
+        "the first reindex writes both blocks"
+    )?;
     let standing = rows(pool, page).await?;
     be::eq!(
         standing,
@@ -170,7 +174,11 @@ async fn reindex_writes_a_page_and_replaces_it_whole() -> erris::Result<()> {
     let update = full_state(&doc);
     journal.append(page, author, &update, EditMeta::default()).await?;
     let done = index::reindex(pool, &journal, page).await?;
-    be::eq!(done, Reindexed { seq: 2, blocks: 1, links: 0 }, "the reindex replaces the page whole")?;
+    be::eq!(
+        done,
+        Reindexed { seq: 2, blocks: 1, links: 0, people: Vec::new() },
+        "the reindex replaces the page whole"
+    )?;
     let standing: Vec<(String, String, String)> =
         sqlx::query_as("SELECT block_id, body, folded FROM search_blocks WHERE page_id = $1 ORDER BY pos, block_id")
             .bind(page.0)
@@ -633,7 +641,11 @@ async fn a_reindex_writes_the_links_whole() -> erris::Result<()> {
     }
     journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
     let done = index::reindex(pool, &journal, page).await?;
-    be::eq!(done, Reindexed { seq: 1, blocks: 5, links: 6 }, "every live block, and each of its links")?;
+    be::eq!(
+        done,
+        Reindexed { seq: 1, blocks: 5, links: 6, people: Vec::new() },
+        "every live block, and each of its links"
+    )?;
     let tb = Some("tb".to_owned());
     let wanted: Vec<LinkRow> = vec![
         ("i".to_owned(), "asset".to_owned(), None, None, Some(asset.clone())),
@@ -684,5 +696,99 @@ async fn a_rebuild_refills_the_links() -> erris::Result<()> {
     be::eq!(rebuilt.indexed, 1, "the page is read again")?;
     let wanted: Vec<LinkRow> = vec![("A".to_owned(), "mention".to_owned(), Some(target), None, None)];
     be::eq!(link_rows(pool, page).await?, wanted, "its link stands again")?;
+    Ok(())
+}
+
+/// The chip of `member` as the editor stores it.
+fn chip(member: UserId) -> String {
+    format!("<span data-person=\"{member}\">@Name</span>")
+}
+
+/// The page's `block_people` rows, in a fixed byte order.
+async fn people_rows(pool: &PgPool, page: PageId) -> erris::Result<Vec<(String, UserId)>> {
+    let read: Vec<(String, uuid::Uuid)> = sqlx::query_as(
+        "SELECT block_id, member_id FROM block_people WHERE page_id = $1 ORDER BY block_id COLLATE \"C\", member_id",
+    )
+    .bind(page.0)
+    .fetch_all(pool)
+    .await?;
+    Ok(read.into_iter().map(|(block, member)| (block, UserId(member))).collect())
+}
+
+/// Ann named in A: the first read writes her row and says her name came. Read again after an edit that names nobody
+/// new: the same row, nobody said. Ann moved from A to B: her row moves, and she is said. Ann taken out and Ben put in:
+/// Ben's row alone, and both said, each once.
+///
+/// Mutation this catches: people added instead of replaced; the rows read before after the blocks are deleted (every
+/// name said on every read, or none); whose names changed compared by member alone (Ann's move said to nobody); a
+/// member who left not said; a member said twice; a reindex writing no people.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_reindex_writes_the_people_whole_and_says_whose_names_changed() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let (ann, ben) = (member(pool).await?, member(pool).await?);
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let journal = journal(pool);
+
+    let named = format!("hi {}", chip(ann));
+    let doc = page_doc(&[("A", named.as_str(), false), ("B", "plain", false)]);
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(done.people, vec![ann], "the first read says Ann's name came")?;
+    be::eq!(people_rows(pool, page).await?, vec![("A".to_owned(), ann)], "Ann's row stands in A")?;
+
+    set_body(&doc, "B", "plain still")?;
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::empty!(&done.people, "the same names as before: nobody is said")?;
+    be::eq!(people_rows(pool, page).await?, vec![("A".to_owned(), ann)], "and the same row stands, once")?;
+
+    set_body(&doc, "A", "hi")?;
+    set_body(&doc, "B", &chip(ann))?;
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(done.people, vec![ann], "Ann moved to another block: she is said, once")?;
+    be::eq!(people_rows(pool, page).await?, vec![("B".to_owned(), ann)], "her row moved to B")?;
+
+    set_body(&doc, "B", &chip(ben))?;
+    journal.append(page, author, &full_state(&doc), EditMeta::default()).await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    let mut both = vec![ann, ben];
+    both.sort();
+    be::eq!(done.people, both, "Ann out and Ben in: both are said, each once")?;
+    be::eq!(people_rows(pool, page).await?, vec![("B".to_owned(), ben)], "Ben's row alone stands")?;
+    Ok(())
+}
+
+/// A block that names nobody stands with no row; a block naming an id no member has is read, its row kept, and the
+/// reindex refuses nothing.
+///
+/// Mutation this catches: a foreign key from `block_people` to `users` (the whole reindex refused by one stray id); an
+/// id no member has dropped.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_block_with_no_people_and_an_unknown_member_index() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let author = member(pool).await?;
+    let page = PageId::generate();
+    tree_page(pool, page, author).await?;
+    let journal = journal(pool);
+    let stranger = UserId::generate();
+
+    let named = chip(stranger);
+    journal
+        .append(page, author, &page_update(&[("A", "plain", false), ("B", named.as_str(), false)]), EditMeta::default())
+        .await?;
+    let done = index::reindex(pool, &journal, page).await?;
+    be::eq!(
+        done,
+        Reindexed { seq: 1, blocks: 2, links: 0, people: vec![stranger] },
+        "both blocks indexed, the stranger said"
+    )?;
+    be::eq!(people_rows(pool, page).await?, vec![("B".to_owned(), stranger)], "the stranger's row is kept")?;
     Ok(())
 }

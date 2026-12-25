@@ -1,5 +1,5 @@
-//! The plain text of a page, and what it links to, as the search index keeps them: a per-block plain-text copy
-//! of every page, derived from the journal.
+//! The plain text of a page, what it links to and whom it names, as the search index keeps them: a per-block
+//! plain-text copy of every page, derived from the journal.
 //!
 //! The index is written behind the edits and never inside an edit's transaction: an edit is acknowledged
 //! once the journal has it, and nothing about search may refuse, delay or fail one ([`text`] says what a
@@ -20,6 +20,9 @@ mod index_db_tests;
 pub mod links;
 #[cfg(test)]
 mod links_tests;
+pub mod people;
+#[cfg(test)]
+mod people_tests;
 pub mod query;
 #[cfg(test)]
 mod query_db_tests;

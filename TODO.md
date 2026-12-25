@@ -356,3 +356,5 @@ removed in the commit that fixes them.
 - backend/crates/pages/src/inbox.rs:186: a write whose answer is lost and which is sent again makes a second comment, and so a second entry for every member it tells.
 - backend/crates/journal/src/comment_edits_db_tests.rs:482: nothing in a comment's edit can refuse after its entries are written, so the refused append that leaves no entry holds whichever transaction they are in; only the row standing at all pins them to the edit.
 - backend/crates/pages/src/inbox.rs:163: a page purged by hand in the database deletes its entries comment by comment while *Mark all as read* locks them by id: one of the two can be refused as a deadlock; nothing is lost, and either can be tried again.
+- backend/crates/search/src/index.rs:89: that the mark's row lock orders two writers of one page, so a name that came or went is said by exactly one of them, is reasoned, not tested: no test runs two reindexes of one page at once.
+- backend/crates/search/src/index.rs:152: a rebuild drops `Reindexed.people`, so a name a rebuild finds come or gone is told to nobody's open tab; their Inbox reads right at its next ask.

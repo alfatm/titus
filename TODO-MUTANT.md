@@ -988,3 +988,8 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/pages/src/inbox_db_tests.rs › a_moved_thread_leads_to_its_page_now: store the page and its title in the entry when told.
 - backend/crates/pages/src/inbox_db_tests.rs › a_comment_answers_whom_it_names_by_their_name_now: store the names with the comment; answer an unknown id as a member.
 - backend/crates/journal/src/comment_edits_db_tests.rs › a_name_in_a_text_comment_is_told_with_the_edit: drop the `TELL_NAMED` call; drop `u.id <> $3` from it.
+- backend/crates/model/src/inline.rs › people_of_names_each_member_once: drop the dedup set; read `data-comment` for `data-person`; skip the `span` name check; accept an upper-case or cut id.
+- backend/crates/search/src/people_tests.rs › every_text_a_reader_sees_names_people: read only `html` of `TEXT_TYPES` (no file caption); skip a table's cells; keep a member twice in one block.
+- backend/crates/search/src/people_tests.rs › hidden_text_and_dead_cells_name_nobody: drop `is_live`; read deleted rows or columns of a table; read the `html` of a divider or a page block.
+- backend/crates/search/src/index_db_tests.rs › a_reindex_writes_the_people_whole_and_says_whose_names_changed: skip `INSERT_PEOPLE`; read `PEOPLE_BEFORE` after `DELETE_BLOCKS`; compare by member alone instead of `(block, member)`; take `difference` for `symmetric_difference`.
+- backend/crates/search/src/index_db_tests.rs › a_block_with_no_people_and_an_unknown_member_index: add a foreign key from `block_people.member_id` to `users`; drop ids no member has.

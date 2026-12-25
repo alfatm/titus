@@ -53,34 +53,18 @@ const ASSET_DIGITS: usize = 64;
 
 /// Every link of the live blocks of `doc`, each once, sorted (the derived order).
 pub fn links(doc: &Doc) -> Vec<Link> {
-    // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of its
-    // own and would deadlock beside a live one.
-    let root = doc.get_or_insert_map("blocks");
+    let shown = shown_blocks(doc);
     let txn = doc.transact();
     let mut found: BTreeSet<Link> = BTreeSet::new();
-    for (key, value) in root.iter(&txn) {
-        let Out::YMap(map) = value else {
-            continue;
-        };
-        if !text::is_live(&map, &txn) {
-            continue;
+    for block in shown {
+        for html in &block.texts {
+            anchors_into(&block.key, html, &mut found);
         }
-        let kind = text::block_kind(&map, &txn);
-        let reads_html = text::TEXT_TYPES.contains(&kind.as_str()) || kind == "file";
-        if reads_html {
-            let html = html_of(&map, "html", &txn);
-            anchors_into(key, &html, &mut found);
-        }
-        if kind == "table" {
-            for html in cells(&map, &txn) {
-                anchors_into(key, &html, &mut found);
-            }
-        }
-        if kind == "page" {
-            let named = page_named(&map, &txn);
+        if block.kind == "page" {
+            let named = page_named(&block.map, &txn);
             if let Some(page) = named {
                 found.insert(Link {
-                    block: key.to_owned(),
+                    block: block.key.clone(),
                     kind: Kind::PageBlock,
                     page: Some(page),
                     target_block: None,
@@ -88,11 +72,11 @@ pub fn links(doc: &Doc) -> Vec<Link> {
                 });
             }
         }
-        if kind == "image" || kind == "file" {
-            let uploaded = asset_named(&map, &txn);
+        if block.kind == "image" || block.kind == "file" {
+            let uploaded = asset_named(&block.map, &txn);
             if let Some(asset) = uploaded {
                 found.insert(Link {
-                    block: key.to_owned(),
+                    block: block.key.clone(),
                     kind: Kind::Asset,
                     page: None,
                     target_block: None,
@@ -102,6 +86,49 @@ pub fn links(doc: &Doc) -> Vec<Link> {
         }
     }
     found.into_iter().collect()
+}
+
+/// One live block of a page as a reader sees it.
+pub(crate) struct ShownBlock {
+    /// The block's key.
+    pub(crate) key: String,
+    /// Its type, as [`text::block_kind`] reads it.
+    pub(crate) kind: String,
+    /// The block's map, for the fields a type shows besides its text.
+    pub(crate) map: MapRef,
+    /// Every inline HTML text it shows, as stored: its `html` where its type shows it (a file's caption among them),
+    /// the cells of a table's live rows × live columns.
+    pub(crate) texts: Vec<String>,
+}
+
+/// The live blocks of `doc` and the texts a reader sees of each: what both a page's links and the people its text
+/// names are read from, so the two never disagree on what is shown. A deleted block, a deleted row or column of a table
+/// and the hidden `html` of a type that shows none give nothing.
+pub(crate) fn shown_blocks(doc: &Doc) -> Vec<ShownBlock> {
+    // The root is taken before the transaction opens: `get_or_insert_map` takes a write transaction of its
+    // own and would deadlock beside a live one.
+    let root = doc.get_or_insert_map("blocks");
+    let txn = doc.transact();
+    let mut shown = Vec::new();
+    for (key, value) in root.iter(&txn) {
+        let Out::YMap(map) = value else {
+            continue;
+        };
+        if !text::is_live(&map, &txn) {
+            continue;
+        }
+        let kind = text::block_kind(&map, &txn);
+        let mut texts = Vec::new();
+        let reads_html = text::TEXT_TYPES.contains(&kind.as_str()) || kind == "file";
+        if reads_html {
+            texts.push(html_of(&map, "html", &txn));
+        }
+        if kind == "table" {
+            texts.extend(cells(&map, &txn));
+        }
+        shown.push(ShownBlock { key: key.to_owned(), kind, map, texts });
+    }
+    shown
 }
 
 /// The text under `field` of `map`, as stored; empty when it holds none.
