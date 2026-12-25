@@ -897,4 +897,39 @@ describe('a comment on selected words', () => {
 		expect(focusedField()?.value).toBe('why');
 		peer.destroy();
 	});
+
+	it("the browser's own one-line paste is an undo step of its own, in a text block and in a code block", async () => {
+		// Mutation caught: `insertFromPaste` written as a keystroke, joining the typing run before it (one Ctrl+Z taking
+		// both). It stands in this file for its clipboard: the browser has one for every test page, and files run side by
+		// side, so the real copy and paste are used in this file alone.
+		const h = await pageWith(
+			[
+				{ type: 'p', html: 'ab', indent: 0 },
+				{ type: 'p', html: 'copy', indent: 0 },
+				{ type: 'code', text: 'k', indent: 0 }
+			],
+			() => []
+		);
+		const [a, src, code] = h.ids;
+		const user = userEvent.setup();
+		await focusAt(user, h.edit(src), 0);
+		selectChars(h.edit(src), 0, 4);
+		await user.copy();
+		// the format bar stands over a selection: gone with it, it no longer covers the blocks above
+		document.getSelection()?.collapseToEnd();
+		await expect.poll(() => h.container.querySelector('.fmtbar')).toBeNull();
+		for (const [key, read, typed] of [
+			[a, () => h.model.block(a)?.html, 'ab'],
+			[code, () => h.model.block(code)?.text, 'k']
+		] as const) {
+			await focusAt(user, h.edit(key), typed.length);
+			await user.keyboard('e');
+			await user.paste();
+			await expect.poll(read).toBe(`${typed}ecopy`);
+			await user.keyboard('{Control>}z{/Control}');
+			await expect.poll(read).toBe(`${typed}e`);
+			await user.keyboard('{Control>}z{/Control}');
+			await expect.poll(read).toBe(typed);
+		}
+	});
 });

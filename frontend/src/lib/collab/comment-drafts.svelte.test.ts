@@ -1,8 +1,8 @@
 /**
  * The client project (see `vitest.config.ts`): a comment typed and not sent, kept in this browser's `localStorage` —
  * read back by the next view of the page as a reload or a new tab would, the member's alone, its named members still
- * named, following its thread to another page, and kept in memory alone while the storage throws or no member is
- * known. A fresh tab is a fresh import of the modules, whose label registry is then empty. Each test names in a
+ * named, following its thread to another page, kept in memory alone while the storage throws or no member is
+ * known, and heard by the other tabs of the page without losing what is typed here. A fresh tab is a fresh import of the modules, whose label registry is then empty. Each test names in a
  * comment the mutation it catches.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,26 @@ function keys(): string[] {
 afterEach(() => {
 	localStorage.clear();
 	vi.restoreAllMocks();
+	document.body.replaceChildren();
 });
+
+/** Another tab of the page wrote `field`: the `storage` event it fires in this one, with what the storage holds now. */
+function heard(member: string, page: string, field: string): void {
+	const key = `titus:comment-draft:${member}:${page}:${field}`;
+	window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }));
+}
+
+/** A comment field of this tab, holding the focus. */
+function focusedField(): HTMLTextAreaElement {
+	const box = document.createElement('textarea');
+	box.className = 'cm-input';
+	document.body.append(box);
+	box.focus();
+	return box;
+}
+
+/** The waiting changes taken: the focus has let go and settled. */
+const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('comment drafts', () => {
 	it('a draft outlives the view, the member\'s alone, and goes once sent', () => {
@@ -114,5 +133,86 @@ describe('comment drafts', () => {
 		page.map.set('page', 'typed early');
 		page.follow('ada');
 		expect(page.map.get('page')).toBe('from yesterday\ntyped early');
+	});
+
+	it("two tabs of one page hear each other's drafts", () => {
+		// Mutations caught: no `storage` event read (a reply sent in one tab would still show in the other, and its next
+		// keystroke there keep it again); another page's or member's key taken in; a draft typed there not shown here.
+		const here = commentDrafts('ada', 'p1');
+		here.set('thread:t1', 'half a reply');
+		const there = commentDrafts('ada', 'p1');
+		there.close();
+		expect(there.get('thread:t1')).toBe('half a reply');
+
+		there.delete('thread:t1');
+		heard('ada', 'p1', 'thread:t1');
+		expect(here.get('thread:t1')).toBeUndefined();
+
+		there.set('page', 'typed there');
+		heard('ada', 'p1', 'page');
+		expect(here.get('page')).toBe('typed there');
+
+		const elsewhere = commentDrafts('ada', 'p2');
+		elsewhere.close();
+		elsewhere.set('page', 'about p2');
+		heard('ada', 'p2', 'page');
+		const ben = commentDrafts('ben', 'p1');
+		ben.close();
+		ben.set('page', "Ben's");
+		heard('ben', 'p1', 'page');
+		expect(here.get('page')).toBe('typed there');
+		here.close();
+	});
+
+	it('what is typed here is never lost to another tab', async () => {
+		// Mutations caught: another tab's change taken while a field here holds the focus (the text under the caret would
+		// change or vanish); a field typed in here since taken over by the older change there; the waiting changes never
+		// taken once the focus lets go.
+		const here = commentDrafts('ada', 'p1');
+		const there = commentDrafts('ada', 'p1');
+		there.close();
+		there.set('page', 'theirs');
+		here.set('page', 'mine'); // typed here after the other tab, before its event came
+		heard('ada', 'p1', 'page');
+		expect(here.get('page')).toBe('mine');
+
+		const box = focusedField();
+		there.delete('page');
+		heard('ada', 'p1', 'page');
+		expect(here.get('page')).toBe('mine');
+		here.set('page', 'mine, typed on');
+		box.blur();
+		await settled();
+		expect(here.get('page')).toBe('mine, typed on');
+
+		box.focus();
+		there.set('thread:t1', 'from there');
+		heard('ada', 'p1', 'thread:t1');
+		expect(here.get('thread:t1')).toBeUndefined();
+		box.blur();
+		await settled();
+		expect(here.get('thread:t1')).toBe('from there');
+		here.close();
+	});
+
+	it('a page left hears the other tabs no more', () => {
+		// Mutation caught: the listener left behind when the view goes or the member changes (a closed page's map
+		// written to, the listeners piling up with every page opened).
+		const page = new PageDrafts('p1');
+		page.follow('ada');
+		const first = page.map;
+		page.follow('ben');
+		const there = commentDrafts('ada', 'p1');
+		there.close();
+		there.set('page', 'typed there');
+		heard('ada', 'p1', 'page');
+		expect(first.get('page')).toBeUndefined();
+
+		page.close();
+		const bens = commentDrafts('ben', 'p1');
+		bens.close();
+		bens.set('page', 'Ben typed there');
+		heard('ben', 'p1', 'page');
+		expect(page.map.get('page')).toBeUndefined();
 	});
 });

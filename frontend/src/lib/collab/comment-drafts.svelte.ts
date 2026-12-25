@@ -13,6 +13,11 @@
  * page: such a draft kept under another page of the member's reads here too, and is kept here alone once it is typed
  * in, sent or cancelled.
  *
+ * Two tabs of one page hear each other (the `storage` event): a draft sent or cancelled in one goes from the other, and
+ * one typed there shows here, in a field opened later or one open without the focus. What a member is typing is never
+ * lost to it: while a comment field holds the focus here, the other tab's changes wait until it lets the focus go, and
+ * a field typed in here since the other tab's change keeps its text, the storage then holding this tab's.
+ *
  * A `localStorage` that throws is one that holds nothing and will not write: the drafts live in the map, for the page
  * while it stands open.
  */
@@ -26,6 +31,9 @@ const STORAGE_PREFIX = 'titus:comment-draft:';
 
 /** The fields named by an id of their own, which follow it to another page: a reply's and an edit's. */
 const FOLLOWS = /^(?:thread|edit):/;
+
+/** The comment field's text box, as `CommentInput` draws it: while one holds the focus, another tab's changes wait. */
+const FIELD = '.cm-input';
 
 /** One draft as it is kept. */
 interface Kept {
@@ -87,11 +95,29 @@ function unkeep(key: string): void {
 	}
 }
 
+/** The value `key` holds now; undefined when the storage throws. */
+function keptNow(key: string): string | null | undefined {
+	try {
+		return localStorage.getItem(key);
+	} catch {
+		return undefined;
+	}
+}
+
+/** Whether a comment field of this tab holds the focus. */
+function typingHere(): boolean {
+	return (document.activeElement?.closest(FIELD) ?? null) !== null;
+}
+
 /** The drafts of one member on one page, written through to `localStorage` as they change. */
 class CommentDrafts extends SvelteMap<string, string> {
 	readonly #prefix: string;
 	/** A following field's keys under the member's other pages, taken out once the field changes here. */
 	readonly #elsewhere = new Map<string, string[]>();
+	/** What another tab kept in a field, waiting while a field here holds the focus: the kept value, null once taken
+	 * out there. */
+	readonly #heard = new Map<string, string | null>();
+	#closed = false;
 
 	constructor(memberId: string, pageId: string) {
 		super();
@@ -117,6 +143,46 @@ class CommentDrafts extends SvelteMap<string, string> {
 		}
 		for (const [field, text] of moved) if (!own.has(field)) super.set(field, text);
 		for (const [field, text] of own) super.set(field, text);
+		window.addEventListener('storage', this.#hear);
+		document.addEventListener('focusout', this.#letGo);
+	}
+
+	/** Stop hearing the other tabs: the map is no longer the page's. */
+	close(): void {
+		this.#closed = true;
+		window.removeEventListener('storage', this.#hear);
+		document.removeEventListener('focusout', this.#letGo);
+	}
+
+	/** Another tab kept or took out one of this page's drafts. A storage cleared there as a whole is not heard: nothing
+	 * typed here goes for it. */
+	readonly #hear = (event: StorageEvent): void => {
+		const key = event.key;
+		if (key === null || !key.startsWith(this.#prefix)) return;
+		this.#heard.set(key.slice(this.#prefix.length), event.newValue);
+		this.#take();
+	};
+
+	/** The focus left a field: what waited is taken once it has settled, unless it went to another field. */
+	readonly #letGo = (): void => {
+		if (this.#heard.size > 0) setTimeout(() => this.#take(), 0);
+	};
+
+	/** What the other tabs kept, taken into the map while no field here holds the focus. A field whose kept value is
+	 * no longer theirs was typed in here since: it keeps its text. */
+	#take(): void {
+		if (this.#closed || typingHere()) return;
+		for (const [field, value] of this.#heard) {
+			const now = keptNow(this.#prefix + field);
+			if (now !== value) continue;
+			if (value === null) {
+				super.delete(field);
+				continue;
+			}
+			const text = readKept(value);
+			if (text !== undefined) super.set(field, text);
+		}
+		this.#heard.clear();
 	}
 
 	override set(field: string, text: string): this {
@@ -146,8 +212,8 @@ class CommentDrafts extends SvelteMap<string, string> {
 }
 
 /** Member `memberId`'s drafts on page `pageId`: read from this browser as it is made, written through on each `set`
- * and `delete`. Reactive as a `SvelteMap`. */
-export function commentDrafts(memberId: string, pageId: string): Map<string, string> {
+ * and `delete`, and following the other tabs until `close`. Reactive as a `SvelteMap`. */
+export function commentDrafts(memberId: string, pageId: string): Map<string, string> & { close(): void } {
 	return new CommentDrafts(memberId, pageId);
 }
 
@@ -164,6 +230,8 @@ export class PageDrafts {
 	#member: string | null = null;
 	/** The last member known, whose drafts the map held. */
 	#last: string | null = null;
+	/** The kept drafts the map is now, which hear the other tabs; null while no member is known. */
+	#kept: { close(): void } | null = null;
 
 	constructor(pageId: string) {
 		this.#pageId = pageId;
@@ -174,6 +242,8 @@ export class PageDrafts {
 		if (member === this.#member) return;
 		const before = this.#member;
 		this.#member = member;
+		this.#kept?.close();
+		this.#kept = null;
 		if (member === null) {
 			this.map = new SvelteMap<string, string>();
 			return;
@@ -188,6 +258,13 @@ export class PageDrafts {
 			}
 		}
 		this.#last = member;
+		this.#kept = kept;
 		this.map = kept;
+	}
+
+	/** The page's view is left: the other tabs are heard no more. */
+	close(): void {
+		this.#kept?.close();
+		this.#kept = null;
 	}
 }

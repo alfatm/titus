@@ -8,6 +8,7 @@ import { ZodError } from 'zod';
 import { api } from '#lib/api';
 import { RpcError } from '#lib/api/generated';
 import { queryClient } from '#lib/api/query-client';
+import { nameOf } from '#lib/editor/comment-mentions';
 import type { MentionPerson } from '#lib/editor/page-ops';
 import * as m from '#lib/paraglide/messages.js';
 import { whoamiOptions } from '#lib/session/session.svelte';
@@ -29,12 +30,6 @@ function outcomeOf(error: unknown): Outcome {
 		return fault ? 'lost' : 'refused';
 	}
 	return error instanceof ZodError ? 'refused' : 'lost';
-}
-
-/** The name the writer reads for `person`: as the member list has it, else what a comment's field shows one without a
- * name by — the e-mail, else the id. */
-function nameOf(person: MentionPerson): string {
-	return person.name.replace(/\s+/g, ' ').trim() || person.email || person.id;
 }
 
 /** One member picked in one block, until the server answers. */

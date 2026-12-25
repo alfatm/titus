@@ -27,7 +27,7 @@ import { editKey, insideTag, rangeOf, textLive, textStep } from './assist';
 import type { AssistCtx } from './assist';
 import { caretOffset } from './caret';
 import { unnestLink } from './link';
-import { peopleFor } from './comment-mentions';
+import { nameOf, peopleFor } from './comment-mentions';
 import type { MentionPage } from './page-ops';
 
 interface MentionMenuState {
@@ -94,7 +94,7 @@ function mentionEntries(query: string, state: MentionMenuState): MenuEntry[] {
 		entries.push({ section: m.mention_people() });
 		for (const person of members) {
 			entries.push({
-				label: person.name,
+				label: nameOf(person),
 				hint: person.email ?? undefined,
 				action: () => pickPerson(state, person.id)
 			});
@@ -245,7 +245,7 @@ function pickPerson(state: MentionMenuState, personId: string): void {
 	if (person === undefined) return;
 	const span = document.createElement('span');
 	span.setAttribute('data-person', personId);
-	span.textContent = '@' + person.name;
+	span.textContent = '@' + nameOf(person);
 	const written = putChip(state, span);
 	if (written) ops?.tellNamed?.(state.assist.id, person);
 }

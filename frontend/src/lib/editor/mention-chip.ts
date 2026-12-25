@@ -20,6 +20,7 @@
 import * as m from '#lib/paraglide/messages.js';
 import { iconSvg, parseIcon } from '#lib/ui/page-icon';
 import { labelOf } from './block-mention';
+import { nameOf } from './comment-mentions';
 import type { BlockLanding, MentionPage, MentionPerson } from './page-ops';
 
 /** Where a block chip's block lands, as `PageOps.block` answers; undefined before an answer. */
@@ -99,7 +100,7 @@ function decorateBlockMention(
 function decoratePerson(span: HTMLElement, person: MentionPerson | undefined, edit: boolean): void {
 	span.classList.add('mention', 'person');
 	if (person !== undefined) {
-		const label = '@' + person.name;
+		const label = '@' + nameOf(person);
 		if (span.textContent !== label) span.textContent = label;
 	}
 	if (person?.email != null && person.email !== '') span.setAttribute('title', person.email);

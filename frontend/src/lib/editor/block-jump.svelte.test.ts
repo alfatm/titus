@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { blockJump, JUMP_TTL_MS, requestBlockJump, takeBlockJump } from './block-jump.svelte';
+import { blockJump, dropBlockJump, holdBlockJump, JUMP_TTL_MS, requestBlockJump, takeBlockJump } from './block-jump.svelte';
 
 describe('blockJump', () => {
 	beforeEach(() => {
@@ -57,5 +57,33 @@ describe('blockJump', () => {
 		vi.setSystemTime(Date.parse('2026-12-18T12:00:00.000Z') + JUMP_TTL_MS + 1);
 		expect(takeBlockJump('P')).toBeNull();
 		expect(blockJump.pending).toBeNull();
+	});
+
+	it('a jump its view holds outlives the join budget, and goes when the view is left', () => {
+		// Mutations caught: the TTL applied to a held jump (a page slower than 30 s drops it silently); a hold taken by
+		// a view of another page; a drop that clears another page's jump; a held jump kept after its view was left
+		// (opening the page later by hand would jump).
+		requestBlockJump('P', 'b1', true);
+		holdBlockJump('Q');
+		expect(blockJump.pending?.held).toBe(false);
+		holdBlockJump('P');
+		vi.setSystemTime(Date.parse('2026-12-18T12:00:00.000Z') + JUMP_TTL_MS + 60_000);
+		expect(takeBlockJump('P')).toMatchObject({ pageId: 'P', blockId: 'b1', told: true });
+
+		requestBlockJump('P', 'b2');
+		holdBlockJump('P');
+		dropBlockJump('Q');
+		expect(blockJump.pending).toMatchObject({ pageId: 'P', blockId: 'b2' });
+		dropBlockJump('P');
+		expect(blockJump.pending).toBeNull();
+		expect(takeBlockJump('P')).toBeNull();
+	});
+
+	it('a jump already past the join budget is not held', () => {
+		// Mutation caught: the hold given to a jump no view took up in time — one left from long ago would fire.
+		requestBlockJump('P', 'b1');
+		vi.setSystemTime(Date.parse('2026-12-18T12:00:00.000Z') + JUMP_TTL_MS + 1);
+		holdBlockJump('P');
+		expect(takeBlockJump('P')).toBeNull();
 	});
 });
