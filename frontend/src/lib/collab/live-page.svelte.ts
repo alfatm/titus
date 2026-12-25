@@ -4,7 +4,8 @@
 // so this module also answers the two questions the page route asks around it: what the provider's
 // `check()` should answer after an attempt that closed without opening, and whether a navigation
 // away must be stopped. `LivePageView.svelte` mounts it; the view reads `status`, `ready`, `title`,
-// `icon`, and `commentsAsk`, which tells it when to read the page's comments (D-035).
+// `icon`, and `commentsAsk`, which tells it when to read the page's comments (D-035); a comment on selected text
+// waits on `saved` for this tab's own edits to be stored.
 
 import * as Y from 'yjs';
 
@@ -97,6 +98,8 @@ export class LivePage {
 	private readonly stopIcon: () => void;
 	private readonly provider: CollabProvider;
 	private destroyed = false;
+	/** Who waits in `saved`, each answered once. */
+	private readonly waiters = new Set<(stored: boolean) => void>();
 
 	constructor(id: string, deps: LivePageDeps = {}) {
 		this.id = id;
@@ -119,6 +122,22 @@ export class LivePage {
 		return this.provider.hasUnsaved() || this.status.kind === 'refused';
 	}
 
+	/** Whether everything typed here is stored: at once when nothing waits, else once it is; false after `ms`, and at
+	 * once when the provider has stopped (`signed-out`, `gone`, `refused`) or the page is closed. */
+	saved(ms = 5000): Promise<boolean> {
+		const verdict = this.verdict();
+		if (verdict !== null) return Promise.resolve(verdict);
+		return new Promise<boolean>((resolve) => {
+			const answer = (stored: boolean): void => {
+				clearTimeout(timer);
+				this.waiters.delete(answer);
+				resolve(stored);
+			};
+			const timer = setTimeout(() => answer(false), ms);
+			this.waiters.add(answer);
+		});
+	}
+
 	/** Sign in happened elsewhere, or a restore brought the page back: the provider connects again with
 	 * every edit it kept. A `signed-out` or a `gone` stop offers it — if the page is still gone, the
 	 * next `check()` answers `gone` again and the provider stops again; every other status recovers
@@ -135,6 +154,7 @@ export class LivePage {
 		this.provider.destroy();
 		this.titleText.unobserve(this.onTitle);
 		this.stopIcon();
+		this.answerWaiters(false);
 	}
 
 	// ---- internals ---------------------------------------------------------------------
@@ -160,5 +180,23 @@ export class LivePage {
 	private onStatus(status: CollabStatus): void {
 		this.status = status;
 		if (status.kind === 'synced' || status.kind === 'saving') this.ready = true;
+		// The first status arrives while the provider is still being made, and nobody can wait yet.
+		if (this.waiters.size === 0) return;
+		const verdict = this.verdict();
+		if (verdict !== null) this.answerWaiters(verdict);
+	}
+
+	/** What `saved` can answer now: false once closed or stopped, true with nothing waiting to be stored; null while
+	 * an edit is on its way. */
+	private verdict(): boolean | null {
+		if (this.destroyed) return false;
+		const kind = this.status.kind;
+		if (kind === 'signed-out' || kind === 'gone' || kind === 'refused') return false;
+		return this.provider.hasUnsaved() ? null : true;
+	}
+
+	/** Every waiter of `saved` answered `stored`. */
+	private answerWaiters(stored: boolean): void {
+		for (const answer of [...this.waiters]) answer(stored);
 	}
 }

@@ -4,7 +4,8 @@
 // over a cell it has no *Turn into*. `FormatBar.svelte` is the bar itself, mounted once by
 // `PageEditor` unless the editor is readonly. `linkOpen` is the field the link input stands under (offidia's `fmtLink` check, :44):
 // while it does the bar keeps its place over the selection and shows the address field instead of
-// its buttons; `startLink` raises it and `finishLink` / `cancelLink` put it down.
+// its buttons; `startLink` raises it and `finishLink` / `cancelLink` put it down. Over a rich-text block or a cell,
+// never a caption, it offers a comment on the selected words (`commentable`, `startTextComment`; D-035).
 
 import { planTurn, runPlan } from './block-actions';
 import type { ActionCtx } from './block-actions';
@@ -18,6 +19,7 @@ import { applyLink, linkAt, removeLink } from './link';
 import type { PageModel } from './model/page';
 import type { PageUndo, Restore } from './model/undo';
 import { CAPTIONED, TEXT_TYPES } from './model/schema';
+import { selectedText } from './comment-range';
 import { safeHref } from './model/sanitize';
 import type { EditorNav } from './nav';
 import * as m from '#lib/paraglide/messages.js';
@@ -46,6 +48,9 @@ class FormatBar {
 	 * captioned one (offidia's `turnable`, :66). */
 	kind = $state<SlashKind | undefined>(undefined);
 	turnable = $state(false);
+	/** Whether the bar stands over text a comment on selected words can be about: a rich text block or a cell, never a
+	 * caption (D-035). */
+	commentable = $state(false);
 	/** The buttons' active states from the last recompute: B, I and U ask the document (offidia's
 	 * `queryCommandState`, :71-73), the rest the tags around the selection (offidia's `insideTag`,
 	 * :74-81 — S with `strikeThrough` here being Titus's `s`, as Ctrl+Shift+S is). */
@@ -98,6 +103,7 @@ class FormatBar {
 		this.anchor = rect;
 		this.turnable = view !== undefined && TEXT_TYPES.has(view.type);
 		this.kind = view !== undefined && this.turnable ? kindOf(view) : undefined;
+		this.commentable = ctx.cell !== undefined || this.turnable;
 		this.bold = document.queryCommandState('bold');
 		this.italic = document.queryCommandState('italic');
 		this.underline = document.queryCommandState('underline');
@@ -123,6 +129,7 @@ class FormatBar {
 		this.id = '';
 		this.kind = undefined;
 		this.turnable = false;
+		this.commentable = false;
 		this.linkOpen = false;
 		this.linkTag = null;
 	}
@@ -288,4 +295,12 @@ export function cancelLink(host: BarHost): void {
 	bar.linkTag = null;
 	if (el !== null) putBack(el, bar.linkFrom, bar.linkTo);
 	bar.update(host);
+}
+
+/** The bar's 💬 (D-035): a comment on the selected words, the bar gone while it is written (`nav.comments.openText`);
+ * nothing when the selection is no such text. */
+export function startTextComment(host: BarHost): void {
+	const picked = selectedText(host);
+	if (picked === null) return;
+	host.nav.comments?.openText(picked);
 }

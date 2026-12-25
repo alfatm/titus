@@ -108,7 +108,7 @@ describe('the block command', () => {
 	it('Comment is found by its words among the Actions', () => {
 		// Mutation caught: the words missing.
 		const { ctx, ids } = page();
-		const nav: EditorNav = { ...ctx.nav, comments: { writable: () => true, open: () => {}, openTexts: () => new Set(), watchTexts: () => () => {}, pasteMarks: () => () => false } };
+		const nav: EditorNav = { ...ctx.nav, comments: { writable: () => true, open: () => {}, openText: () => {}, openTexts: () => new Set(), watchTexts: () => () => {}, pasteMarks: () => () => false } };
 		const sections = blockCommandSections({ ...ctx, nav }, [ids[0]], 'P', null);
 		expect(sections[1]?.rows.map((row) => row.item.label)).toEqual([
 			'Delete',

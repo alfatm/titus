@@ -6,6 +6,7 @@
 import { getContext, setContext } from 'svelte';
 
 import type { BlockSelection } from './block-select.svelte';
+import type { SelectedText } from './comment-range';
 import type { MarkFilter } from './model/comment-marks';
 import type { Restore } from './model/undo';
 import type { PageOps } from './page-ops';
@@ -43,6 +44,9 @@ export interface EditorNav {
 		/** Open block `id`'s comments, ready to write when `writable`. Closed by a key, the caret or the block
 		 * selection goes back to `before`. */
 		open(id: string, before: Restore): void;
+		/** Ask for a new thread on the selected words `target`, lit while it is written. Closed by a key, the words
+		 * are selected again. */
+		openText(target: SelectedText): void;
 		/** The threads whose marks are lit now. */
 		openTexts(): ReadonlySet<string>;
 		/** Call `cb` whenever that set changes; the answer stops it. */

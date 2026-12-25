@@ -169,7 +169,7 @@ describe('the menu', () => {
 		const opened: Array<[string, Restore]> = [];
 		const nav: EditorNav = {
 			...ctx.nav,
-			comments: { writable: () => writable, open: (id, before) => opened.push([id, before]), openTexts: () => new Set(), watchTexts: () => () => {}, pasteMarks: () => () => false }
+			comments: { writable: () => writable, open: (id, before) => opened.push([id, before]), openText: () => {}, openTexts: () => new Set(), watchTexts: () => () => {}, pasteMarks: () => () => false }
 		};
 		const withComments: ActionCtx = { ...ctx, nav };
 		const before: Restore = { selection: [ids[1], ids[3]] };

@@ -942,3 +942,15 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/editor/mark-clip.browser.test.ts › takes the copies of commented words inside one editable, and leaves the others to the browser: drop the same-editable check or the `intersectsNode` loop in `markedEditable`.
 - frontend/src/lib/editor/mark-clip.browser.test.ts › writes the words with their mark and formatting, and nothing of their look: stop the ancestor walk at the common ancestor; skip `sanitizeInline` in `rangeHtml`.
 - frontend/src/lib/editor/mark-clip.browser.test.ts › types a pasted mark only when the page lets it stay: call `filterMarks` without `keep`, or not at all, in `markedPaste`.
+- frontend/src/lib/editor/comment-range.browser.test.ts › counts the characters the server counts: count a `<br>` or a U+200B as 1 in `unitsOf`; read the range off `Range.toString()` of the DOM.
+- frontend/src/lib/editor/comment-range.browser.test.ts › a renamed page's chip counts by its stored label: add the DOM chip's text length instead of the stored label's in `offsetOf`; drop the inside-a-chip branch of `unitsBefore`.
+- frontend/src/lib/editor/comment-range.browser.test.ts › goes back to the same characters: swap `setStartBefore` / `setEndAfter` for a chip in `domRange`.
+- frontend/src/lib/editor/comment-range.browser.test.ts › follows the words through other people's edits: return `at` unchanged from `followRange`; take the first of two occurrences.
+- frontend/src/lib/collab/comments.svelte.test.ts › a comment on a text waits for the edits, then asks where the words are: call `range()` before `await settled()`; map `comment_text_changed` to `failed`.
+- frontend/src/lib/collab/live-page.svelte.test.ts › saved answers once the edit is stored, and never hangs: drop the timer, or the `answerWaiters(false)` in `destroy`, or the stopped kinds in `verdict`.
+- frontend/src/lib/editor/comment-text.browser.test.ts › Ctrl+Shift+M comments on the selected words: call `comments.open` before `selectedText` in `onComment`; write the light into the editable instead of `CSS.highlights`.
+- frontend/src/lib/editor/comment-text.browser.test.ts › in a cell the range names its row and column: drop `row`/`col` from `sendText`'s range; read `model.block(id).html` for a cell in `storedHtml`.
+- frontend/src/lib/editor/comment-text.browser.test.ts › without a selection, in code and in a caption it comments on the block: drop the `richText` check in `selectedText`.
+- frontend/src/lib/editor/comment-text.browser.test.ts › refused, the comment and its words stay: clear the `text` draft or the light on a refusal; skip `reselect` on a key's close.
+- frontend/src/lib/editor/comment-text.browser.test.ts › a peer typing before the words moves them, one deleting them says so: drop `follow` from `range` in `sendText`, or from the `version` effect.
+- frontend/src/lib/editor/format-bar.browser.test.ts › 💬 stands over text where comments can be written: set `commentable` true over a caption; drop the `nav.comments?.writable()` test in `FormatBar.svelte`.

@@ -419,7 +419,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 |---|---|
 | A thread | stands on a block, or on the page as a whole; one level of replies |
 | Where they show | 💬 and how many comments a block's open threads hold, in its right margin before ↩; a click opens them at the block |
-| How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected |
+| How one starts | the block menu's *Comment*, Ctrl+/, or Ctrl+Shift+M: on the caret's block, the caret's table, or the first block selected; 💬 on the format bar, or the same keys over selected text, comment on those words |
 | Resolved threads | behind *Show resolved* in the same place, where they can be reopened |
 | A comment that could not be sent | stays in its field, which says so |
 | Who | any member starts a thread, replies, resolves and reopens; only its author changes or deletes a comment |
@@ -434,6 +434,11 @@ document, as personal notes without an author, and deletes a thread with its blo
 | The history and *last edited* | a comment is neither a version nor an edit of the page (D-019, D-032) |
 | Two threads on the same words | both marks stand, one inside the other |
 | A mention in the selected text | marked whole |
+| Commented words | lit while their thread is open; a click opens it at the words and leaves the caret there; a link or a mention among them keeps its own click |
+| A resolved thread about words | the light goes; the thread is reached from its block's menu |
+| Commenting right after typing | waits until the typing is stored, for the words must be the server's too |
+| Cut and pasted within the page | the thread goes along |
+| Copied, duplicated, pasted into another page, exported | without comments |
 | A version restored | leaves the comments as they are |
 | A page in the trash | its threads can be read, nothing can be written |
 | The text | plain, trimmed at both ends, 1 to 10 000 characters; a longer one is refused, never cut |
@@ -450,7 +455,8 @@ changed and the browser asks the server again, so there is one answer to what a 
 characters of the text itself, so it moves with the text and merges with typing like the rest of it (D-005); it is
 written by the page's room in the transaction that stores its thread, so neither ever stands alone. The cost: text and
 mark can part — two people formatting the marked words at the same moment can drop it — and then the thread stands
-under *the text was deleted*, with its quote.
+under *the text was deleted*, with its quote. Whether a mark is lit is read from the thread, not written in the text:
+resolving a discussion is no edit of the page.
 
 **Rejected:** comments in the page's document, as offidia's (no author to trust, and a restore rolls the discussion
 back); deleting a thread with its block, as offidia does (a discussion lost with an edit); roles, or any member

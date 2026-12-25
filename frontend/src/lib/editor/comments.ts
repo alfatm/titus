@@ -29,9 +29,26 @@ export interface ThreadView {
  * is empty or too long; `failed` — anything else. */
 export type CommentResult = { ok: true } | { ok: false; reason: 'gone' | 'invalid' | 'failed' };
 
+/** `CommentRangeInput`, as the editor hands it over. */
+export interface CommentRange {
+	row?: string;
+	col?: string;
+	start: number;
+	end: number;
+	text: string;
+}
+
+/** `changed`: the words no longer read as they did; `failed` too when this tab's edits could not be stored first. */
+export type TextCommentResult =
+	| { ok: true; thread: string }
+	| { ok: false; reason: 'gone' | 'invalid' | 'failed' | 'changed' };
+
 /** The writes a block's comments take. None rejects. */
 export interface CommentOps {
 	create(blockId: string, body: string): Promise<CommentResult>;
+	/** A thread on a text of block `blockId`. `range` is asked once this tab's own edits are stored, for a peer may have
+	 * moved the words meanwhile; null from it is `changed`, and nothing is sent. */
+	createOnText(blockId: string, body: string, range: () => CommentRange | null): Promise<TextCommentResult>;
 	reply(threadId: string, body: string): Promise<CommentResult>;
 	setBody(commentId: string, body: string): Promise<CommentResult>;
 	remove(commentId: string): Promise<CommentResult>;

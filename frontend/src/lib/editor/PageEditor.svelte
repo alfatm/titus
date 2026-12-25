@@ -40,6 +40,8 @@
 	comment is written. The words an open thread hangs on are lit (`comment-paint.ts`), and a plain click on them opens
 	that thread alone at the words, the caret left in the text; a block's own popover shows its own threads and the
 	resolved ones about its text. A paste keeps the marks of a thread whose words were cut from this page.
+	A comment on selected words (`nav.comments.openText`) asks in the popover with the words lit beside the page's
+	document (`comment-range.ts`), following them through other people's edits; the server marks them once it is sent.
 
 	With `readonly` it draws a page that cannot change (the history panel's preview, offidia's `roBlocks`):
 	no editable, no key, every toggle open; and the live editor leaves a keystroke inside a dialog alone.
@@ -62,9 +64,12 @@
 	import { insertBlocks, readBlocks, rebaseIndents, writeBlocks } from './block-clipboard';
 	import { BlockSelection } from './block-select.svelte';
 	import { caretOffset, setCaret } from './caret';
+	import { domRange, followRange, lightPending, storedText } from './comment-range';
+	import type { SelectedText, StoredRange } from './comment-range';
 	import { blockThreads, isCommentKey, openCount, openTexts, pasteMarks, threadOf } from './comments';
 	import { markedEditable, rangeHtml } from './mark-clip';
-	import type { PageComments } from './comments';
+	import type { CommentRange, PageComments, TextCommentResult } from './comments';
+	import { bar } from './format-bar.svelte';
 	import { altGrText, isToggleAllKey, toggleAll, TURN_KEYS } from './keys';
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
@@ -257,8 +262,15 @@
 
 	/** The block whose comments stand open, and where the caret or the selection stood as they opened; null: closed.
 	 * `thread`: the one thread a click on its marked words opened, in the row clicked in (a split or a merge moves
-	 * marks, so the row is not the thread's own block). */
-	let commentAt = $state<{ blockId: string; before: Restore; thread?: string } | null>(null);
+	 * marks, so the row is not the thread's own block). `text`: a new thread on the selected words of block `blockId`
+	 * (of its cell `cell`), `at` where they stand in the stored text `shown` they were last measured on; `at` null once
+	 * the words are lost, for good. */
+	let commentAt = $state<{
+		blockId: string;
+		before: Restore;
+		thread?: string;
+		text?: { cell?: SelectedText['cell']; at: StoredRange | null; shown: string };
+	} | null>(null);
 	/** The block last opened: the popover keeps showing its threads while it closes. */
 	let commentBlock = $state<string | null>(null);
 	/** The thread last opened at its words, or null for a block's comments: kept while the popover closes. */
@@ -322,22 +334,120 @@
 		};
 	}
 
+	/** The stored text of block `id`, or of its cell `cell`; undefined when it no longer stands. */
+	function storedHtml(id: string, cell: SelectedText['cell']): string | undefined {
+		return cell === undefined ? model.block(id)?.html : model.cell(id, cell[0], cell[1]);
+	}
+
+	/** The editable of block `id`, or of its cell `cell`. */
+	function textEl(id: string, cell: SelectedText['cell']): HTMLElement | undefined {
+		return nav.el(cell === undefined ? id : cellKey(id, cell[0], cell[1]));
+	}
+
+	type PendingText = NonNullable<NonNullable<typeof commentAt>['text']>;
+
+	/** The words being commented on followed to where the text now has them (`followRange`); lost, for good. */
+	function follow(id: string, text: PendingText): void {
+		const at = text.at;
+		if (at === null) return;
+		const html = storedHtml(id, text.cell);
+		const now = html === undefined ? null : storedText(html);
+		if (now === text.shown) return;
+		text.at = now === null ? null : followRange(text.shown, now, at);
+		if (now !== null) text.shown = now;
+	}
+
+	/** Where the words being commented on stand in their editable now; null when lost or not shown. */
+	function pendingRange(id: string, text: PendingText): Range | null {
+		const at = text.at;
+		const el = textEl(id, text.cell);
+		const html = storedHtml(id, text.cell);
+		if (at === null || el === undefined || html === undefined) return null;
+		return domRange(el, html, at);
+	}
+
+	/** The popover's anchor over the words being commented on, looked up at each call; lost → the row's. */
+	function textAnchor(id: string, text: PendingText): { getBoundingClientRect: () => DOMRectReadOnly } {
+		return {
+			getBoundingClientRect: () => {
+				const box = pendingRange(id, text)?.getBoundingClientRect();
+				if (box !== undefined && (box.width > 0 || box.height > 0)) return box;
+				const row = root?.querySelector<HTMLElement>(`.blk[data-id="${CSS.escape(id)}"]`) ?? null;
+				return row?.getBoundingClientRect() ?? new DOMRect();
+			}
+		};
+	}
+
+	/** Whether this editor lit the `comment-pending` highlight, which is the document's, not the editor's. */
+	let pendingLit = false;
+
+	/** The pending light over `range`, or off. */
+	function light(range: Range | null): void {
+		if (range === null && !pendingLit) return;
+		pendingLit = range !== null;
+		lightPending(range);
+	}
+
+	// The words being commented on stay lit while the popover asks about them, and follow other people's edits: once
+	// the block has changed (`version`; its editable has re-synced by then), lit again where they stand now.
+	$effect(() => {
+		void version;
+		const held = commentAt;
+		const text = held?.text;
+		if (held === null || text === undefined) {
+			light(null);
+			return;
+		}
+		untrack(() => {
+			follow(held.blockId, text);
+			light(pendingRange(held.blockId, text));
+		});
+	});
+	onDestroy(() => light(null));
+
+	/** Send the new thread on the words being commented on: their range asked once this tab's edits are stored.
+	 * Made, the popover stays and shows the thread; refused, everything stays as it was. */
+	async function sendText(body: string): Promise<TextCommentResult> {
+		const held = commentAt;
+		const text = held?.text;
+		const writes = comments?.ops ?? null;
+		if (held === null || text === undefined || writes === null || readonly) return { ok: false, reason: 'gone' };
+		const range = (): CommentRange | null => {
+			follow(held.blockId, text);
+			const at = text.at;
+			if (at === null) return null;
+			const cell = text.cell;
+			return cell === undefined ? { ...at } : { row: cell[0], col: cell[1], ...at };
+		};
+		const result = await writes.createOnText(held.blockId, body, range);
+		if (result.ok && commentAt === held) {
+			commentAt = { blockId: held.blockId, before: null, thread: result.thread };
+			commentThread = result.thread;
+		}
+		return result;
+	}
+
 	const commentTarget = $derived(
 		commentAt === null
 			? null
 			: {
 					blockId: commentAt.blockId,
 					anchor:
-						commentAt.thread === undefined
-							? commentAnchor(commentAt.blockId)
-							: markAnchor(commentAt.blockId, commentAt.thread),
-					thread: commentAt.thread
+						commentAt.text !== undefined
+							? textAnchor(commentAt.blockId, commentAt.text)
+							: commentAt.thread === undefined
+								? commentAnchor(commentAt.blockId)
+								: markAnchor(commentAt.blockId, commentAt.thread),
+					thread: commentAt.thread,
+					text: commentAt.text === undefined ? undefined : sendText
 				}
 	);
 
-	/** The threads the popover shows: the one opened at its words, else the block's own (`blockThreads`). */
+	/** The threads the popover shows: none for a new thread on words, the one opened at its words, else the block's
+	 * own (`blockThreads`). */
 	const popoverThreads = $derived.by(() => {
 		if (comments === undefined || commentBlock === null) return [];
+		if (commentAt?.text !== undefined) return [];
 		if (commentThread === null) return blockThreads(comments.threads.get(commentBlock));
 		const one = threadOf(comments.threads, commentThread);
 		return one === undefined ? [] : [one];
@@ -349,6 +459,18 @@
 		open: (id: string, before: Restore): void => {
 			commentAt = { blockId: id, before };
 			commentBlock = id;
+			commentThread = null;
+		},
+		openText: (target: SelectedText): void => {
+			bar.clear();
+			const html = storedHtml(target.id, target.cell) ?? '';
+			const text = { at: target.at, shown: storedText(html) };
+			commentAt = {
+				blockId: target.id,
+				before: null,
+				text: target.cell === undefined ? text : { ...text, cell: target.cell }
+			};
+			commentBlock = target.id;
 			commentThread = null;
 		},
 		// Read untracked: an editable's first fill must not come to depend on it.
@@ -373,11 +495,35 @@
 		const held = commentAt;
 		if (held === null) return;
 		commentAt = null;
+		const text = held.text;
+		if (text !== undefined) {
+			light(null);
+			if (how === 'key') reselect(held.blockId, text);
+			return;
+		}
 		if (how === 'key') {
 			applyRestore(held.before);
 			return;
 		}
 		if (held.before !== null && 'selection' in held.before) selection.clear();
+	}
+
+	/** The words a comment was being written on selected again in their editable, the focus in it; lost → the caret
+	 * at where they began, clamped to the text. */
+	function reselect(id: string, text: PendingText): void {
+		follow(id, text);
+		const key = text.cell === undefined ? id : cellKey(id, text.cell[0], text.cell[1]);
+		const range = pendingRange(id, text);
+		const el = nav.el(key);
+		if (range === null || el === undefined) {
+			const at = text.at;
+			nav.focus(key, at === null ? 0 : at.start);
+			return;
+		}
+		el.focus({ preventScroll: true });
+		const sel = document.getSelection();
+		sel?.removeAllRanges();
+		sel?.addRange(range);
 	}
 
 	// The commented block left the rows (deleted by another member, folded away): the popover closes and nothing is
@@ -399,6 +545,9 @@
 		if (thread !== undefined && thread.resolved === null) return;
 		setTimeout(() => {
 			if (destroyed || commentAt !== held) return;
+			// A thread just made on selected words may reach the answer only now.
+			const now = comments === undefined || held.thread === undefined ? undefined : threadOf(comments.threads, held.thread);
+			if (now !== undefined && now.resolved === null) return;
 			const active = document.activeElement;
 			closeComments(active !== null && active.closest('.comments-pop') !== null ? 'key' : 'away');
 		}, 0);
