@@ -14,6 +14,7 @@ import { assetIdOf, mediaUrl } from '#lib/editor/media/src';
 import type { MentionPage } from '#lib/editor/page-ops';
 import { uploads } from '#lib/editor/media/uploads.svelte';
 import { loadTex } from '#lib/editor/tex';
+import { isMermaid, prepareDiagrams } from '#lib/editor/mermaid';
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { TreePage } from '#lib/shell/page-tree';
@@ -294,6 +295,11 @@ function holdsTex(page: ReadPage): boolean {
 	);
 }
 
+/** The code of each Mermaid diagram of `page` that has any. */
+function diagramCodes(page: ReadPage): string[] {
+	return page.blocks.filter((block) => isMermaid(block) && (block.text ?? '').trim() !== '').map((block) => block.text ?? '');
+}
+
 /** `work` over every item, `AT_ONCE` at a time; `work` never throws. */
 async function eachLimited<T>(items: readonly T[], work: (item: T, index: number) => Promise<void>): Promise<void> {
 	let next = 0;
@@ -570,6 +576,8 @@ export async function runExport(
 	// An equation is written as its MathML, so the library comes first; a load that fails writes the sources, and the
 	// export goes on (D-040).
 	if (format !== 'md' && readPages.some(holdsTex)) await loadTex().catch(() => undefined);
+	// A Mermaid diagram is written as its picture, so each is drawn first; one that does not draw writes its code (D-048).
+	if (format !== 'md') await prepareDiagrams(readPages.flatMap(diagramCodes));
 	if (format === 'pdf') {
 		// Read inside the app, where an uploaded picture loads with the session.
 		const links = workspaceLinks(origin, picture, true);

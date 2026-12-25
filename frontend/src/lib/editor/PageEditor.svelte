@@ -101,6 +101,8 @@
 	import type { SlashKind } from './kinds';
 	import { openHref } from './link';
 	import { openChip, openTexBlock } from './math-chip';
+	import { setDiagramView } from './code-tools';
+	import { diagramOnly } from './mermaid';
 	import { DATE_SEL, openDateChip } from './date-chip';
 	import { fileDrop } from './media/drop';
 	import { playRows, snapshotRows } from './motion';
@@ -932,6 +934,8 @@
 						if (!still) void openTexBlock(at);
 						return true;
 					}
+					// a selected diagram shown alone shows its code too, the caret at its end (D-048)
+					if (v !== undefined && diagramOnly(v) && !still) setDiagramView({ model, undo, nav }, at, 'split', { selection: [at] });
 					nav.focus(at, 'end');
 				}
 				return true;

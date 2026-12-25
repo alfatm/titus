@@ -588,6 +588,9 @@ pub struct PageBlockInput {
     pub toggle: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap: Option<bool>,
+    /// How a Mermaid diagram's code block is shown: `code`, `split` or `preview`; anything else is refused. Absent until chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mview: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

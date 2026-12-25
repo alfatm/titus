@@ -196,6 +196,7 @@ fn table_block(grid: PageTableInput) -> PageBlockInput {
         open: None,
         toggle: None,
         wrap: None,
+        mview: None,
         lang: None,
         icon: None,
         color: None,
@@ -441,6 +442,28 @@ fn table_of_refuses_what_the_editor_cannot_hold() -> erris::Result<()> {
     ];
     for (case, grid) in admitted {
         be::ok!(converted(grid), "{case} is kept")?;
+    }
+    Ok(())
+}
+
+/// A diagram's view reaches the room under the editor's name, each of the three kept as sent, and any other refused
+/// with the block's place; absent, no field is written.
+///
+/// Mutation this catches: `mview` not passed on (a diagram moved to another page shown as it was never chosen); the
+/// value left unchecked (a peer's `loose` stored); one of the three refused; an absent view written as a field.
+#[test]
+fn a_diagram_view_is_kept_and_an_unknown_one_refused() -> erris::Result<()> {
+    for shown in ["code", "split", "preview"] {
+        let block = one_block(PageBlockInput { mview: Some(shown.to_owned()), ..plain_block("code") })?;
+        let field = block.fields.iter().find(|(key, _)| key == "mview").map(|(_, value)| value.clone());
+        be::eq!(field, Some(collab::Field::Text(shown.to_owned())), "{shown} is kept")?;
+    }
+    let plain = one_block(plain_block("code"))?;
+    be::sure!(!plain.fields.iter().any(|(key, _)| key == "mview"), "an absent view writes no field")?;
+    for shown in ["both", "Preview", ""] {
+        let refused =
+            blocks_of(&[plain_block("p"), PageBlockInput { mview: Some(shown.to_owned()), ..plain_block("code") }]);
+        be::contains!(&be::err!(refused, "`{shown}` is refused")?, "block 2", "the refusal names the block's place")?;
     }
     Ok(())
 }

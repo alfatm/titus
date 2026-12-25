@@ -19,7 +19,7 @@
 // (`slashMenu`), so later lanes add theirs with no change to the layout, the matching or the miss rule;
 // the colour rows (`color.ts`), the block actions, the media rows (picture, video, audio, file, PDF, web bookmark,
 // embed), the page rows (sub-page and page link), the table (D-031), the table of contents, the breadcrumb, an equation
-// block, an equation inside the text, a date inside it (D-044) and a date with a reminder (D-045) are in. The rows left out come from the lanes that bring them: columns,
+// block, a Mermaid diagram (D-048), an equation inside the text, a date inside it (D-044) and a date with a reminder (D-045) are in. The rows left out come from the lanes that bring them: columns,
 // templates, button, synced block and the databases wait for after the first version.
 
 import { Bookmark, FilePlus, FileSymlink, FileText, Globe, Image, Music, Paperclip, Repeat, Video } from '@lucide/svelte';
@@ -35,7 +35,7 @@ import { planDelete, planDuplicate, runPlan } from './block-actions';
 import { ACTION_WORDS, actionItem, currentKind, turnRows } from './block-menu';
 import { caretOffset } from './caret';
 import { colorSection } from './color';
-import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, DATE_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, REMIND_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
+import { ADVANCED_ITEMS, BASIC_ITEMS, BREADCRUMB_ITEM, DATE_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, MERMAID_ITEM, REMIND_ITEM, TABLE_ITEM, TOC_ITEM, convertTo } from './kinds';
 import type { SlashItem, SlashKind } from './kinds';
 import { anyInFlight, openMoveTo } from './move-to';
 import { ACCEPT } from './media/files';
@@ -286,7 +286,7 @@ function blockSections(pick: (kind: SlashKind) => void): [SlashSection, SlashSec
 		{ title: m.slash_section_basic(), rows: BASIC_ITEMS.map(row) },
 		{
 			title: m.slash_section_advanced(),
-			rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM, BREADCRUMB_ITEM, EQUATION_BLOCK_ITEM, EQUATION_ITEM, DATE_ITEM, REMIND_ITEM].map(row)
+			rows: [...ADVANCED_ITEMS, TABLE_ITEM, TOC_ITEM, BREADCRUMB_ITEM, EQUATION_BLOCK_ITEM, MERMAID_ITEM, EQUATION_ITEM, DATE_ITEM, REMIND_ITEM].map(row)
 		}
 	];
 }

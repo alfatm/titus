@@ -404,6 +404,8 @@ export interface PageBlockInput {
   open?: boolean | null
   toggle?: boolean | null
   wrap?: boolean | null
+  /** How a Mermaid diagram's code block is shown: `code`, `split` or `preview`; anything else is refused. Absent until chosen. */
+  mview?: string | null
   lang?: string | null
   icon?: string | null
   color?: string | null

@@ -179,4 +179,29 @@ describe('the code block’s copy and wrap tools', () => {
 		expect(menuRow(overP, m.code_copy_row())).toBeNull();
 		expect(menuRow(overP, m.code_wrap_row())).toBeNull();
 	});
+
+	it('over a Mermaid code block the menu holds its three views, *Both* checked until one is chosen; each pick is one undo step', () => {
+		// Mutation caught: the view rows offered over a plain code block; the default view not checked; a row writing the
+		// wrong view, or the change outside an undo step.
+		const ed = codePage();
+		const nav: EditorNav = {
+			pageId: 'P',
+			ops: null,
+			alive: () => true,
+			neighbor: () => undefined,
+			el: () => undefined,
+			focus: () => {}
+		};
+		const ctx: ActionCtx = { model: ed.model, undo: ed.undo, nav };
+		expect(menuRow(blockMenuEntries(ctx, [ids.code], 'P', null), m.mermaid_row_split())).toBeNull();
+		ed.model.set(ids.code, { lang: 'mermaid' });
+		const entries = blockMenuEntries(ctx, [ids.code], 'P', null);
+		expect(menuRow(entries, m.mermaid_row_split())?.checked).toBe(true);
+		expect(menuRow(entries, m.mermaid_row_code())?.checked).toBe(false);
+		menuRow(entries, m.mermaid_row_diagram())?.action?.();
+		expect(ed.model.block(ids.code)?.mview).toBe('preview');
+		expect(menuRow(blockMenuEntries(ctx, [ids.code], 'P', null), m.mermaid_row_diagram())?.checked).toBe(true);
+		ed.undo.undo();
+		expect(ed.model.block(ids.code)?.mview).toBeUndefined();
+	});
 });

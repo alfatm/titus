@@ -56,11 +56,12 @@ import {
 	BLOCK_TYPES,
 	CAPTIONED,
 	MAX_INDENT,
+	mviewOf,
 	PLAIN_TYPES,
 	TEXT_TYPES,
 	validColor
 } from './schema';
-import type { BlockType, BlockView, NewBlock, TableData } from './schema';
+import type { BlockType, BlockView, DiagramView, NewBlock, TableData } from './schema';
 
 const DEFAULT_TABLE: TableData = { cols: [{}, {}], rows: [{ cells: [] }, { cells: [] }, { cells: [] }] };
 
@@ -158,6 +159,7 @@ const CONVERTED_FIELDS: readonly string[] = [
 	'align',
 	'page',
 	'wrap',
+	'mview',
 	'toggle',
 	'height',
 	'desc',
@@ -179,6 +181,7 @@ const COPY_KEYS: readonly string[] = [
 	'toggle',
 	'lang',
 	'wrap',
+	'mview',
 	'icon',
 	'color',
 	'src',
@@ -241,6 +244,7 @@ export interface BlockData {
 	toggle?: boolean;
 	wrap?: boolean;
 	lang?: string;
+	mview?: DiagramView;
 	icon?: string;
 	color?: string;
 	src?: string;
@@ -1106,6 +1110,7 @@ export class PageModel {
 			const v = view[key];
 			if (v !== undefined) data[key] = v;
 		}
+		if (view.mview !== undefined) data.mview = view.mview;
 		for (const key of ['size', 'width', 'height'] as const) {
 			const v = view[key];
 			if (v !== undefined) data[key] = v;
@@ -1141,6 +1146,8 @@ export class PageModel {
 		if (color !== undefined) view.color = color;
 		const lang = strField(m, 'lang');
 		if (lang !== undefined && LANG_OK.test(lang)) view.lang = lang;
+		const mview = mviewOf(m.get('mview'));
+		if (mview !== undefined) view.mview = mview;
 		for (const key of ['icon', 'src', 'name', 'page'] as const) {
 			const v = strField(m, key);
 			if (v !== undefined) view[key] = v;
@@ -1218,6 +1225,8 @@ export class PageModel {
 		if (nb.toggle) m.set('toggle', true);
 		if (nb.lang) m.set('lang', nb.lang);
 		if (nb.wrap) m.set('wrap', true);
+		const mview = mviewOf(nb.mview);
+		if (mview !== undefined) m.set('mview', mview);
 		const icon = type === 'callout' ? (nb.icon ?? '') || '💡' : nb.icon;
 		if (icon) m.set('icon', icon);
 		const color = validColor(nb.color);

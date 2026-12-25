@@ -10,7 +10,8 @@
 // writes each equation as its MathML (D-040), one that does not parse as its source; the clipboard keeps the stored
 // span, which Titus's own paste reads back. An export writes each date (D-044) as `<time datetime>` holding the whole
 // date in the exporter's language, and never whom it reminds; the clipboard keeps its stored span. An equation block is a paragraph of its displayed MathML, on the clipboard
-// too (its TeX annotation is what a paste reads back), and nothing when it is empty. The page's font and small text
+// too (its TeX annotation is what a paste reads back), and nothing when it is empty. An export writes a Mermaid diagram as
+// its picture (D-048), the clipboard its code. The page's font and small text
 // (D-039) ride the document's body, or each page's article, as `data-font` and `data-small`; its cover stands above its
 // title, a picture one only where it shows; its tags (D-047) stand in one line under the title.
 
@@ -27,6 +28,8 @@ import { tagColor } from './tag';
 import { assetIdOf, webSrc } from '../media/src';
 import { texMarkup, texOf } from '../tex';
 import { dateWhole } from '../date-words';
+import { diagramTitle, exportDrawing, isMermaid, svgDataUrl } from '../mermaid';
+import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { readDate } from './date';
 import type { BlockView, TableView } from './schema';
@@ -179,6 +182,21 @@ function breadcrumbHtml(trail: readonly MentionPage[], untitled: string, links: 
 	return `<p>${crumbs.join(' / ')}</p>`;
 }
 
+/** A code block as `<pre><code>`. In an export (`drawn`) a Mermaid diagram is its picture, drawn by `prepareDiagrams`, as
+ * a `data:` image, the code under it only when *Code* or *Both* was chosen; one that does not draw is its code (D-048).
+ * The clipboard keeps the code alone, which a paste reads back. */
+function codeHtml(b: BlockView, drawn: boolean): string {
+	const code = b.text ?? '';
+	const pre = `<pre><code>${escHtml(code)}</code></pre>`;
+	const made = drawn && isMermaid(b) ? exportDrawing(code) : undefined;
+	if (made === undefined || 'error' in made) return pre;
+	const alt = diagramTitle(code) || m.mermaid_alt();
+	const img =
+		`<p class="diagram"><img src="${escHtml(svgDataUrl(made.svg))}" alt="${escHtml(alt)}" ` +
+		`width="${Math.round(made.width)}" height="${Math.round(made.height)}"></p>`;
+	return b.mview === 'code' || b.mview === 'split' ? img + pre : img;
+}
+
 /** One block but a list item as HTML: `html` its inline HTML as `exported` writes it, `lead` what goes in front. */
 function blockHtml(
 	b: BlockView,
@@ -200,7 +218,7 @@ function blockHtml(
 		case 'callout':
 			return `<aside>${lead}${html}</aside>`;
 		case 'code':
-			return `<pre><code>${escHtml(b.text ?? '')}</code></pre>`;
+			return codeHtml(b, links !== undefined);
 		case 'divider':
 			return '<hr>';
 		case 'equation': {
@@ -380,7 +398,7 @@ export const EXPORT_STYLE =
 	`pre{padding:12px 14px;overflow-x:auto}code{padding:1px 5px}` +
 	`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
 	`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}` +
-	`img{max-width:100%;height:auto}.tex-source{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
+	`img{max-width:100%;height:auto}.diagram{text-align:center}.tex-source{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
 	`[data-font=serif]{font-family:${SERIF_STACK}}[data-font=mono]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
 	`[data-small]{font-size:14px}[data-small]>h1:first-of-type{font-size:32px}` +
 	`.cover{margin:0 0 24px;height:200px;overflow:hidden;background-size:cover;` +
