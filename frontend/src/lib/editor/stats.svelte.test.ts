@@ -22,7 +22,7 @@ describe('textStats', () => {
 	it('counts words between spaces, characters with and without spaces, line breaks and zero widths as nothing', () => {
 		// Mutation caught: a line break counted as a character; a zero-width space counted; a surrogate pair counted as
 		// two characters; white space other than the space kept in the count without spaces.
-		const s = textStats('one two\nthree​ 😀\tfour');
+		const s = textStats('one two\nthree\u200b 😀\tfour');
 		expect(s.words).toBe(5);
 		expect(s.chars).toBe([...'one twothree 😀\tfour'].length);
 		expect(s.noSpace).toBe([...'onetwothree😀four'].length);
@@ -40,8 +40,8 @@ describe('textStats', () => {
 
 describe('the text a reader sees', () => {
 	it('counts the title, rich text, code, cells, captions and a file’s name; nothing a block only draws', () => {
-		// Mutation caught: the title left out; a table's cells, a caption or a file's name not counted; the markup of a
-		// rich text counted; a divider, a link to a page, a contents or a trail counting words of their own.
+		// Mutation caught: the title left out; a table's cells, a caption or a file's name not counted; a video's name,
+		// which only paper shows, counted; the markup of a rich text counted; a divider, a link to a page, a contents or a trail counting words of their own.
 		const blocks = [
 			block('h1', { html: 'Big <b>bold</b> head' }),
 			block('code', { text: 'let x = 1;' }),
@@ -50,6 +50,9 @@ describe('the text a reader sees', () => {
 			}),
 			block('image', { src: 'asset:x', html: 'a <i>caption</i>' }),
 			block('file', { src: 'asset:y', name: 'report.pdf', html: '' }),
+			block('audio', { src: 'asset:z', name: 'talk.mp3' }),
+			block('pdf', { src: 'asset:w', name: 'plan.pdf' }),
+			block('video', { src: 'asset:v', name: 'clip.mp4' }),
 			block('divider'),
 			block('page', { page: 'p1' }),
 			block('toc'),
@@ -62,7 +65,9 @@ describe('the text a reader sees', () => {
 			'cell one',
 			'two',
 			'a caption',
-			'report.pdf'
+			'report.pdf',
+			'talk.mp3',
+			'plan.pdf'
 		]);
 	});
 
@@ -79,7 +84,7 @@ describe('the text a reader sees', () => {
 		expect(textStats(blockText(inline))).toMatchObject({ words: 3, chars: 'area x here'.length });
 		expect(textStats(blockText(block('equation', { text: 'e = mc^2' })))).toMatchObject({ words: 1, chars: 1 });
 		expect(blockText(block('equation', { text: '  ' }))).toBe('');
-		expect(textStats(blockText(block('p', { html: 'ab' }))).chars).toBe(2);
+		expect(textStats(blockText(block('p', { html: 'a\ue002b' }))).chars).toBe(2);
 	});
 
 	it('reads the words a range selects: an equation as one, each block and line its own line, no buttons', () => {

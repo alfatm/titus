@@ -140,4 +140,4 @@ removed in the commit that fixes them.
 - frontend/src/lib/collab/LivePageView.svelte:1: the status line stands above the cover; offidia keeps its status in the topbar, so its cover starts at the top of the page.
 - frontend/src/lib/collab/LivePageView.svelte (`pressed`): a block selection is kept for the ⋯ only through a press on `[data-page-more]`; Tab to the ⋯ and Enter ends the selection first, and the menu then tells no selection.
 - frontend/src/lib/collab/LivePageView.svelte (`selectedNow`): words selected across the title and the first block are not counted (their common ancestor is the page, outside both scopes).
-- frontend/src/lib/editor/stats.ts (`blockText`): a link to a page counts none of the title it shows, and only a `file` block counts its name; a bookmark's title and description are not counted until bookmarks are drawn.
+- frontend/src/lib/editor/stats.ts (`blockText`): a link to a page counts none of the title it shows; a bookmark's title and description are not counted until bookmarks are drawn.

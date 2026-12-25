@@ -12,12 +12,15 @@ import type { BlockView } from './model/schema';
 import { unitText } from './text-marks';
 
 /** What one equation counts as: a character of the private use area, which the counted text is stripped of first. */
-const MATH = '';
+const MATH = '\ue002';
 
 /** Characters read one at a time, about 500 a minute: Han ideographs, kana and Hangul syllables (offidia's set). */
 const IDEOGRAPH = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 /** A word of any alphabet read at about 220 a minute: letters, marks and digits, an apostrophe inside it, an equation. */
-const WORD = /[\p{L}\p{M}\p{N}]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu;
+const WORD = /[\p{L}\p{M}\p{N}\ue002]+(?:['’][\p{L}\p{M}\p{N}]+)*/gu;
+
+/** The blocks that show their file's name. */
+const NAMED: ReadonlySet<string> = new Set(['file', 'audio', 'pdf']);
 
 /** How long a text is. */
 export interface TextStats {
@@ -34,7 +37,7 @@ export interface TextStats {
 /** How long `text` is: an equation stands in it as `MATH` (`equationsAsOne`). Zero-width characters count as nothing;
  * characters are counted as a reader sees them, a surrogate pair as one. */
 export function textStats(text: string): TextStats {
-	const t = text.replace(/[​﻿]/g, '');
+	const t = text.replace(/[\u200b\ufeff]/g, '');
 	const ideographs = (t.match(IDEOGRAPH) ?? []).length;
 	const words = (t.replace(IDEOGRAPH, ' ').match(WORD) ?? []).length;
 	return {
@@ -47,7 +50,7 @@ export function textStats(text: string): TextStats {
 
 /** `text` as `unitText` reads it, each equation (its TeX between the private use marks) made one `MATH`. */
 function equationsAsOne(text: string): string {
-	return text.replace(//g, '').replace(/[^]*/g, MATH);
+	return text.replace(/\ue002/g, '').replace(/\ue000[^\ue001]*\ue001/g, MATH);
 }
 
 /** The text a reader sees in `view`: a rich block's text, a code block's code, an equation as one, a table's cells, a
@@ -63,7 +66,7 @@ export function blockText(view: BlockView): string {
 	if (TEXT_TYPES.has(view.type)) return equationsAsOne(unitText(view.html ?? ''));
 	if (!CAPTIONED.has(view.type)) return '';
 	const caption = equationsAsOne(unitText(view.html ?? ''));
-	const name = view.type === 'file' && typeof view.name === 'string' ? view.name : '';
+	const name = NAMED.has(view.type) && typeof view.name === 'string' ? view.name : '';
 	return [name, caption].filter((part) => part !== '').join('\n');
 }
 
@@ -86,7 +89,7 @@ export function rangeText(range: Range): string {
 	// the text's own `MATH` characters go before the equations become them
 	const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
 	for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-		node.nodeValue = (node.nodeValue ?? '').replace(//g, '');
+		node.nodeValue = (node.nodeValue ?? '').replace(/\ue002/g, '');
 	}
 	for (const el of part.querySelectorAll('[data-tex]')) el.replaceWith(MATH);
 	for (const el of part.querySelectorAll('br')) el.replaceWith('\n');
