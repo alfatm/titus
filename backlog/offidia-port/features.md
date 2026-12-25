@@ -215,7 +215,7 @@ Outside edit mode, offidia shows only items 8–10.
 |---|---|---|---|
 | floating button bottom-right: ✨ AI chat (Ctrl+J) | ai-chat-panel.js | — | not planned → catalogue |
 | sidebar panels: Inbox, Search, Library, To-dos | see §5 | partial: Search and Library stand in the sidebar; Inbox and To-dos later | Search v1; the others later or the owner decides |
-| page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | missing | backlinks with search; the rest → catalogue |
+| page widgets: backlinks bar, page discussion box, stats in `⋯`, viewer zoom | backlinks.js, comments.js, view-page-look.js | partial: the backlinks bar is done (D-034); the rest missing | the rest → catalogue |
 | live blocks: table of contents, breadcrumb | block-toc-breadcrumb.js | missing | small; v1 if the owner wants them |
 | toasts ("Link copied") | ui-dialog.js | done | comes with the menu kit |
 
