@@ -15,10 +15,12 @@ import MenuHost from '#lib/ui/MenuHost.svelte';
 import { isSection } from '#lib/ui/menu';
 import type { MenuItemData } from '#lib/ui/menu';
 import { closeMenu, menuState } from '#lib/ui/menu-state.svelte';
+import PageEditor from './PageEditor.svelte';
 import { caretState, focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
 import type { TableData, TableView } from './model/schema';
+import { PageUndo } from './model/undo';
 import { cellKey } from './table-cell';
 import { clearRange, range } from './table-range.svelte';
 
@@ -413,6 +415,35 @@ describe('a range of cells', () => {
 		await expect.poll(() => sections()[0]).toBe('4 cells selected');
 		await user.keyboard('{ArrowDown}{Enter}'); // Clear contents
 		await vi.waitFor(() => expect(texts(ed, t)).toEqual([['', '', 'c'], ['', '', 'f'], ['g', 'h', 'i']]));
+	});
+
+	it('a read-only copy of the same table draws no range, and its mount and unmount leave the live range standing', async () => {
+		// Mutation caught: the read-only table drawing the range of the live table sharing its block id; its unmount
+		// (the history's preview closed) putting the live range down; its observer putting it down.
+		const { ed, t } = await tablePage(cellsOf(GRID));
+		await standRange(ed, t, [0, 0], [1, 1]);
+		const doc = new Y.Doc();
+		peers.push(doc);
+		syncInto(ed.doc, doc);
+		const model = new PageModel(doc);
+		const undo = new PageUndo(model);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', readonly: true } });
+		await tick();
+		expect(container.querySelectorAll('.tbl td').length).toBe(9);
+		expect(container.querySelectorAll('.tsel').length).toBe(0);
+		expect(container.querySelector('.tbl.has-tsel')).toBeNull();
+		model.editTable(t, (table) => {
+			table.removeRow(grid(model, t).rows[0].id);
+		});
+		await tick();
+		await unmount(app);
+		undo.destroy();
+		container.remove();
+		await tick();
+		expect(range.id).toBe(t);
+		expect(picked(ed)).toEqual(['0,0', '0,1', '1,0', '1,1']);
 	});
 
 	it('a peer moving a row keeps the range on the same cells', async () => {

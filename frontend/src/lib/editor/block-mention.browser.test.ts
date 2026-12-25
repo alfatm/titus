@@ -67,8 +67,9 @@ function mentionOps(list: () => MentionPage[] | undefined): PageOps {
 
 const editors: Array<{ app: ReturnType<typeof mount>; undo: PageUndo; doc: Y.Doc; container: HTMLElement }> = [];
 
-/** A fresh page `PAGE` holding `blocks`, over an editor answering `PAGES`; torn down by the file's `afterEach`. */
-async function pageOf(blocks: NewBlock[]): Promise<{
+/** A fresh page `PAGE` holding `blocks`, over an editor answering `PAGES`, read-only with `readonly`; torn down by
+ * the file's `afterEach`. */
+async function pageOf(blocks: NewBlock[], readonly = false): Promise<{
 	model: PageModel;
 	undo: PageUndo;
 	ids: string[];
@@ -83,7 +84,7 @@ async function pageOf(blocks: NewBlock[]): Promise<{
 	document.body.append(container);
 	const app = mount(PageEditor, {
 		target: container,
-		props: { model, undo, pageId: PAGE, ops: mentionOps(() => PAGES) }
+		props: { model, undo, pageId: PAGE, ops: mentionOps(() => PAGES), readonly }
 	});
 	editors.push({ app, undo, doc, container });
 	await tick();
@@ -348,6 +349,31 @@ describe('the chip as its block stands', () => {
 		await expect.poll(() => h.model.cell(t, row, c1)).toBe('zy');
 		expect(h.model.cell(t, row, c0)).toBe(chipHtml(P2, 'c', 'Old'));
 		expect(cellOf(c0).contains(cellChip)).toBe(true);
+	});
+
+	it('a chip in a read-only table cell repaints when its answer comes, and its watch goes with the cell', async () => {
+		// Mutation caught: the read-only cell returning before it watches the block answers (the chip keeps its stored
+		// label); its watch left behind when the cell goes (a watcher still registered after the unmount).
+		const h = await pageOf(
+			[{ type: 'table', indent: 0, table: { cols: [{}], rows: [{ cells: [{ html: chipHtml(P2, 'c', 'Old') }] }] } }],
+			true
+		);
+		const chip = h.container.querySelector<HTMLElement>('.tbl a[data-block]') as HTMLElement;
+		expect(chip.closest('[contenteditable="false"]')).not.toBeNull();
+		expect(chip.textContent).toBe('Old');
+		expect(blockWatchers.size).toBeGreaterThan(0);
+		landings.set(`${P2}/c`, { state: 'live', text: 'New text' });
+		fire();
+		await expect.poll(() => chip.textContent).toBe('New text');
+		const table = h.model.block(h.ids[0])?.table;
+		if (table === undefined) throw new Error('no table');
+		expect(h.model.cell(h.ids[0], table.rows[0].id, table.cols[0].id)).toBe(chipHtml(P2, 'c', 'Old'));
+		const e = editors.pop() as (typeof editors)[number];
+		await unmount(e.app);
+		e.undo.destroy();
+		e.doc.destroy();
+		e.container.remove();
+		expect(blockWatchers.size).toBe(0);
 	});
 
 	it('a gone block reads as missing, a pending one keeps its stored label', async () => {
