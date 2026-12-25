@@ -1,6 +1,6 @@
 // The page model: one page is one `Y.Doc`. `doc.getText('title')` is the title; `doc.getMap('blocks')` maps a
-// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021) and its look,
-// cover and lock (D-039).
+// block id to a `Y.Map` of its fields; `doc.getMap('page')` holds page-wide fields: its `icon` (D-021), its look,
+// cover and lock (D-039), and its tags, one entry a tag (D-047, `tag.ts`).
 // Blocks are flat with an `indent`, as in offidia (no children arrays); a block's subtree is the
 // following blocks with a larger indent. The page order is ascending `(pos, id)`, where
 // `pos` is a fractional-indexing key — a move rewrites `pos` only, so text typed concurrently in a moved block
@@ -43,6 +43,7 @@ import { filterMarks } from './comment-marks';
 import { byPos, drawKeys, rekeyed } from './order';
 import { ownMarkup } from './own-markup';
 import { htmlToText, sanitizeInline, textToHtml } from './sanitize';
+import { KEY_PREFIX, tagClean, tagKey, tagsOf, TAGS_PER_PAGE } from './tag';
 import { applyStringDiff } from './text-diff';
 import { copyTable, readTable, TableEdit, tableData, tableFits, writeTable } from './table';
 import { drawableIcon } from '#lib/ui/page-icon';
@@ -437,6 +438,55 @@ export class PageModel {
 		const handler = (event: Y.YEvent<Y.Map<unknown>>): void => {
 			const keys = (event as Y.YMapEvent<Y.Map<unknown>>).changes.keys;
 			if (LOOK_KEYS.some((key) => keys.has(key))) fn();
+		};
+		this.pageMap.observe(handler);
+		return () => this.pageMap.unobserve(handler);
+	}
+
+	/** The names of the tags the page wears, by key (D-047): read from the page's own entries as `tagsOf` reads them, so
+	 * a peer's value that is no string or cleans to nothing is no tag. */
+	tags(): string[] {
+		return tagsOf(this.pageMap.entries()).map((tag) => tag.name);
+	}
+
+	/** Put the tag `name` on, cleaned, as `tag:<key>`, in one transaction with the `LOCAL` origin: one undo step. False,
+	 * nothing written: the name cleans to nothing, the page wears that tag already (in any case), or it wears
+	 * `TAGS_PER_PAGE`. */
+	addTag(name: string): boolean {
+		const clean = tagClean(name);
+		const key = clean.toLowerCase();
+		if (key === '') return false;
+		const worn = tagsOf(this.pageMap.entries());
+		if (worn.length >= TAGS_PER_PAGE || worn.some((tag) => tag.key === key)) return false;
+		this.doc.transact(() => this.pageMap.set(KEY_PREFIX + key, clean), LOCAL);
+		return true;
+	}
+
+	/** Take the tag `name` off: every entry whose name keys as `name` does, in one transaction with the `LOCAL` origin.
+	 * A tag the page does not wear writes nothing. */
+	removeTag(name: string): void {
+		const key = tagKey(name);
+		if (key === '') return;
+		const doomed: string[] = [];
+		for (const [entry, value] of this.pageMap.entries()) {
+			if (entry.startsWith(KEY_PREFIX) && typeof value === 'string' && tagKey(value) === key) doomed.push(entry);
+		}
+		if (doomed.length === 0) return;
+		this.doc.transact(() => {
+			for (const entry of doomed) this.pageMap.delete(entry);
+		}, LOCAL);
+	}
+
+	/** Call `fn` after every transaction that changed an entry of the tags, a peer's included. Returns the unsubscribe. */
+	observeTags(fn: () => void): () => void {
+		const handler = (event: Y.YEvent<Y.Map<unknown>>): void => {
+			const keys = (event as Y.YMapEvent<Y.Map<unknown>>).changes.keys;
+			for (const key of keys.keys()) {
+				if (key.startsWith(KEY_PREFIX)) {
+					fn();
+					return;
+				}
+			}
 		};
 		this.pageMap.observe(handler);
 		return () => this.pageMap.unobserve(handler);

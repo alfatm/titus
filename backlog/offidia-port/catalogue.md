@@ -292,7 +292,7 @@ sections 1.1 to 1.11 unless noted.
 | Image icons | view-page-look.js:54-97, emoji.js | Upload (square-cropped, 280 px) or URL as a page icon. | uploads, and the document's icon would need to hold an asset reference | missing | yes |
 | Custom emoji | emoji-custom.js (whole, 67) | Upload an image under `:name:`; appears in the picker and `:name:` autocomplete; rename, delete. | yes: workspace-level list + uploads | missing [unlisted] | yes |
 | Document icon and name | ui-more-menu.js:128-134, view-page-look.js:98-113 | Notebook name and icon in the sidebar; icon is the tab icon of icon-less pages. | yes: a workspace setting | missing (fixed "Workspace" label) | yes |
-| Page tags | page-tags.js (whole, 144) | Tags under the title (50 per page, hierarchical `a/b`, case-insensitive merge), coloured pills, add/remove, "find pages with this tag". | cross-page: tag index | partial: the server keeps the tags and the index of them, and searches by them (D-047); the screen missing | yes |
+| Page tags | page-tags.js (whole, 144) | Tags under the title (50 per page, hierarchical `a/b`, case-insensitive merge), coloured pills, add/remove, "find pages with this tag". | cross-page: tag index | done: the server keeps the tags and searches by them; the row under the title, its picker and the search's `#tag` (D-047) | yes |
 
 ## 15. Search and library (380 lines)
 

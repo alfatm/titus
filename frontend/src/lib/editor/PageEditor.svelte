@@ -52,12 +52,13 @@
 	its own model, rides the root as `data-font`, `data-small` and `data-wide`; a lock arriving while someone types
 	first takes the focus out of the page, so the editable hands over every character before it is replaced. Its cover
 	(`PageCover.svelte`) stands before the page's column, as wide as the scroller, with its tools only where the page
-	can change; *Add cover* in the head's hover row sets a gradient at random, one undo step.
+	can change; *Add cover* in the head's hover row sets a gradient at random, one undo step. Its tags stand under the
+	title (`PageTags.svelte`, D-047); *Add tag* in the hover row, while it wears none, opens their row and picker.
 	A read-only page can carry the history's marks of what a version changed (`marks`, `titleDiff`, `tables`)
 	and the characters changed inside a block.
 -->
 <script lang="ts">
-	import { flushSync, onDestroy, untrack } from 'svelte';
+	import { flushSync, onDestroy, tick, untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import type { Snippet } from 'svelte';
 
@@ -68,6 +69,7 @@
 	import LinkCard from './LinkCard.svelte';
 	import PageCover from './PageCover.svelte';
 	import PageIcon from './PageIcon.svelte';
+	import PageTags from './PageTags.svelte';
 	import DatePopover from './DatePopover.svelte';
 	import TexPopover from './TexPopover.svelte';
 	import Title from './Title.svelte';
@@ -235,6 +237,24 @@
 	/** *Add cover*: a gradient drawn at random, one undo step (offidia's `randomCover`). */
 	function addCover(): void {
 		undo.structural(null, () => model.setLook({ cover: randomCover() }));
+	}
+
+	// The page's tags (D-047): how many it wears, for *Add tag*, and the row *Add tag* asked for before any tag is on.
+	// svelte-ignore state_referenced_locally
+	let tagCount = $state(model.tags().length);
+	// svelte-ignore state_referenced_locally
+	const stopTags = model.observeTags(() => {
+		tagCount = model.tags().length;
+	});
+	onDestroy(stopTags);
+	let tagRow = $state(false);
+	let pageTags = $state<PageTags>();
+
+	/** *Add tag*: the row under the title opens with its picker; it goes again if nothing is picked. */
+	async function addTag(): Promise<void> {
+		tagRow = true;
+		await tick();
+		pageTags?.start();
 	}
 
 	/** Take the focus out of an editable of this page, which hands its text over on the way out. */
@@ -1369,8 +1389,9 @@
      its own keys. -->
 <div class="page" bind:this={root} onclick={onPageClick} onauxclick={onPageAuxClick} oncopy={onPageCopy} oncut={onPageCopy} onmousedown={onPageMousedown} onbeforeinput={onBeforeInput} use:fileDrop={{ model, undo, readonly: still, locked }} data-font={look.font} data-small={look.smallText ? '' : undefined} data-wide={look.fullWidth ? '' : undefined} data-cover={look.cover !== undefined ? '' : undefined} style:--page-serif={SERIF_STACK}>
 	<div class="page-head">
-		<PageIcon {model} {undo} {readonly} {locked} tools={headTools} addCover={still || look.cover !== undefined ? undefined : addCover} />
+		<PageIcon {model} {undo} {readonly} {locked} tools={headTools} addCover={still || look.cover !== undefined ? undefined : addCover} addTag={still || tagCount > 0 || tagRow ? undefined : () => void addTag()} />
 		<Title {model} {undo} readonly={still} diff={titleDiff} />
+		<PageTags bind:this={pageTags} {model} {undo} editable={!still} row={tagRow} onRowDone={() => (tagRow = false)} />
 		{#if meta}<p class="page-meta" data-page-meta>{meta}</p>{/if}
 		{@render headEnd?.()}
 	</div>

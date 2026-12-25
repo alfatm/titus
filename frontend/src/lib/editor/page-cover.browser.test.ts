@@ -116,7 +116,7 @@ describe('the cover above the page', () => {
 		const ed = setup();
 		await tick();
 		const buttons = [...ed.container.querySelectorAll<HTMLElement>('.page-tools button')];
-		expect(buttons.map((one) => one.textContent?.trim())).toEqual([m.page_icon_add(), m.page_cover_add()]);
+		expect(buttons.map((one) => one.textContent?.trim())).toEqual([m.page_icon_add(), m.page_cover_add(), m.page_tag_add()]);
 		await userEvent.click(buttons[1] as HTMLElement);
 		const cover = ed.model.look().cover ?? '';
 		expect(cover).toMatch(/^preset:(sunrise|peach|rose|sunset|lavender|sky|ocean|mint|forest|aurora|dusk|night|grape|candy|sand|steel)$/);

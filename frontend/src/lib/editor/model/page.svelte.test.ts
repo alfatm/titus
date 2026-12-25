@@ -934,6 +934,104 @@ describe('icon', () => {
 	});
 });
 
+describe('tags', () => {
+	it('puts a tag on as one entry under its key, holding the clean name, and reads the tags by key', () => {
+		// Mutation caught: the tags kept as one list value (two members' tags collide); the key left in the case typed;
+		// the name stored uncleaned; the tags read in the order put on.
+		const { doc, model } = freshPage();
+		expect(model.addTag('  #Work ')).toBe(true);
+		expect(model.addTag('Alpha / Beta')).toBe(true);
+		expect(doc.getMap('page').get('tag:work')).toBe('Work');
+		expect(doc.getMap('page').get('tag:alpha/beta')).toBe('Alpha/Beta');
+		expect(model.tags()).toEqual(['Alpha/Beta', 'Work']);
+	});
+
+	it('refuses a tag worn already in any case, a name that cleans to nothing, and a fifty-first, writing nothing', () => {
+		// Mutation caught: `work` put on beside `Work`; an empty name stored; the limit missing or off by one; a refused
+		// tag still written.
+		const { doc, model } = freshPage();
+		model.addTag('Work');
+		let updates = 0;
+		doc.on('update', () => {
+			updates++;
+		});
+		expect(model.addTag('WORK')).toBe(false);
+		expect(model.addTag(' ## / ')).toBe(false);
+		expect(updates).toBe(0);
+		for (let i = 1; i < 50; i += 1) expect(model.addTag(`t${i}`)).toBe(true);
+		expect(model.tags().length).toBe(50);
+		expect(model.addTag('one more')).toBe(false);
+		expect(model.tags()).not.toContain('one more');
+	});
+
+	it('takes a tag off by its key, every entry naming it, and leaves the others', () => {
+		// Mutation caught: the entry looked up by the name as given (`work` not taking `Work` off); a peer's second
+		// entry of the same key left behind, so the tag stays; another tag taken too.
+		const { doc, model } = freshPage();
+		model.addTag('Work');
+		model.addTag('Home');
+		doc.transact(() => doc.getMap('page').set('tag:odd', 'WORK'), REMOTE);
+		model.removeTag('work');
+		expect(model.tags()).toEqual(['Home']);
+		expect(doc.getMap('page').has('tag:odd')).toBe(false);
+		let updates = 0;
+		doc.on('update', () => {
+			updates++;
+		});
+		model.removeTag('absent');
+		expect(updates).toBe(0);
+	});
+
+	it("reads a peer's entries by their value: no string or no name is no tag, and a key's first entry stands", () => {
+		// Mutation caught: a number or a blank name read as a tag; the entry's own key trusted over its value; the last
+		// of two entries giving one key kept.
+		const { doc, model } = freshPage();
+		doc.transact(() => {
+			const page = doc.getMap('page');
+			page.set('tag:n', 7);
+			page.set('tag:blank', ' # ');
+			page.set('tag:b', 'Shared');
+			page.set('tag:a', 'SHARED');
+			page.set('tag:x', 'Plan');
+		}, REMOTE);
+		expect(model.tags()).toEqual(['Plan', 'SHARED']);
+	});
+
+	it('makes each tag put on or taken off one undo step', () => {
+		// Mutation caught: a tag written outside the undo's scope or origin (Ctrl+Z leaving it), or two tags merged into
+		// one step.
+		const { model } = freshPage();
+		const undo = new PageUndo(model);
+		undo.structural(null, () => model.addTag('One'));
+		undo.structural(null, () => model.addTag('Two'));
+		undo.structural(null, () => model.removeTag('One'));
+		expect(model.tags()).toEqual(['Two']);
+		undo.undo();
+		expect(model.tags()).toEqual(['One', 'Two']);
+		undo.undo();
+		expect(model.tags()).toEqual(['One']);
+		undo.undo();
+		expect(model.tags()).toEqual([]);
+		undo.destroy();
+	});
+
+	it("observeTags reports the tags' changes, a peer's included, and stops when released", () => {
+		// Mutation caught: the prefix filter dropped (the icon below reported too); a peer's tag not reported; the
+		// release not unobserving.
+		const { doc, model } = freshPage();
+		let calls = 0;
+		const off = model.observeTags(() => {
+			calls += 1;
+		});
+		model.addTag('Mine');
+		doc.transact(() => doc.getMap('page').set('tag:theirs', 'Theirs'), REMOTE);
+		model.setIcon('🌿');
+		off();
+		model.removeTag('Mine');
+		expect(calls).toBe(2);
+	});
+});
+
 describe('look', () => {
 	it('stores offidia\'s names and values, the default as an absent field', () => {
 		// the mutation: a default stored as `false` or `null`, or a field under another name than offidia's

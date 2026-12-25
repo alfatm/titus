@@ -165,3 +165,8 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/DatePopover.svelte: the members to tick under *Whom* and the member signed in are read when the popover opens; a member who joins while it stays open is not offered until it opens again.
 - frontend/src/lib/shell/InboxButton.svelte: a reminder's toast is said in every open tab of the member, each tab on its own.
 - backend/crates/search/src/tags.rs: the workspace's list of tags stops at 2000 by key, and nothing tells the caller that more were cut; no test pins the cut.
+- frontend/src/lib/editor/PageTags.svelte: the picker subtracts this page from a tag's count when the page wore it as the list answered, assuming the index had read it; a tag put on in the seconds before the picker opened is subtracted though the index never counted it.
+- frontend/src/lib/editor/PageTags.svelte: a tag picked before the workspace's list answered is put on in the case typed, not in the workspace's form.
+- frontend/src/lib/editor/PageTags.svelte: the row's motion (offidia's slide of the page as the row opens and goes) is not ported; the row appears and goes at once.
+- frontend/src/lib/search/SearchDialog.svelte: the search dialog's tag list counts the open page as the index last read it, a few seconds behind.
+- backlog/offidia-port/catalogue.md:301: the search dialog's row still says "missing", though the dialog is done.

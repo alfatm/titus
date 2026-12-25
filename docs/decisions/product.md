@@ -758,15 +758,32 @@ scanning every page it holds; Titus keeps one document per page on the server, a
 | Fresh | as the search index last read the pages, a few seconds behind the typing (D-018) |
 | A copy, a version, a restore, the trash | carry the tags, as every field of the page |
 
+| Where | What the member gets |
+|---|---|
+| Above the title, on hover | *Add tag* after *Add cover* while the page wears none: it opens the row and its picker; the row goes again if nothing was picked |
+| Under the title | the tags as pills in key order, each with `×` on hover, and *+ Tag*; a press on a pill opens the search on `#tag` |
+| The picker | *Find or make a tag*; the workspace's tags not worn here, ranked as offidia ranks them (equal, then starting with the words, then a level or a word starting with them, then holding them; the shallower, the more worn, then by name), each with how many other pages wear it; *Make "name"* when no tag has that key; a pick takes the name the workspace already writes and leaves the picker open; ↑/↓, Enter, Escape; Backspace in the empty field takes the last tag off; at fifty it says so |
+| Colour | one of offidia's eight, drawn from the key: the same tag wears the same colour everywhere, and no colour is stored |
+| Ctrl+Z | each tag put on or taken off is one step |
+| Locked, in the trash, in a version | the pills alone; a press still searches |
+| The search dialog | `#name`, `#"two words"` and `-#name` in the query are tags to wear or not, taken out of the words; a `#` with no name yet narrows nothing; more than ten of a kind says so; *Tags* in the filter bar lists the workspace's tags, and a pick puts its token in the query or takes it out; a hit shows up to four of its tags |
+| *In current page* | a token is a plain word |
+| HTML and PDF export | the tags in one line under the title; Markdown: none |
+
 **Why:** the page's own fields are where its look already lives (D-039), so a copy, a version, a restore and the trash
 carry the tags with nothing written for them, and a tag goes into history and undo as any edit does. One entry a tag
 because the map merges entry by entry: two members tagging at once each write their own key, both kept. No list of
 tags is kept apart: a tag is there while a page wears it, read from the search index that already reads every page
 behind the edits, so there is nothing to rename, delete or keep in step. The cost: the list and the filters are a few
 seconds behind the typing; a tag exists only while some page wears it; renaming a tag everywhere means editing every
-page that wears it; lower case is Unicode's, not a language's (a Turkish `I` lowers as an English one).
+page that wears it; lower case is Unicode's, not a language's (a Turkish `I` lowers as an English one). The
+workspace's list is asked when the picker or the search opens, never while a member types, and it is a few seconds
+behind; the picker counts the open page from the page itself, so a tag just taken off comes back with the others that
+wear it, and one only this page wore is made anew rather than offered.
 
 **Rejected:** a table of tags with ids that pages point at (a second store to keep in step through copies, versions,
 restores and two members editing at once, and a tag that outlives its last page); the tags as one list value in the
 page's fields, as offidia stores them (of two members tagging at once, one loses their tag); a key kept in the case it
-was typed (`Work` and `work` two tags).
+was typed (`Work` and `work` two tags); a colour chosen and stored for each tag (a second thing to keep in step, and a
+peer's value reaching a style); offidia's half-typed match of `#pla` against `plan` in the search (the server matches a
+tag or the tags within it, and a prefix would narrow by tags nobody meant).

@@ -16,6 +16,8 @@ export interface ReadPage {
 	blocks: BlockView[];
 	/** Its font, small text and cover, which the HTML and the PDF draw (D-039); absent: the default. */
 	look?: PageLook;
+	/** The tags it wears, by key, which the HTML and the PDF draw under the title (D-047); absent: none. */
+	tags?: string[];
 }
 
 export interface ReadDeps {
@@ -35,14 +37,14 @@ const DEPS: ReadDeps = { history: historyApi, open: openDocument };
 export async function readPage(id: string, signal?: AbortSignal, deps: Partial<ReadDeps> = {}): Promise<ReadPage> {
 	const { history, open } = { ...DEPS, ...deps };
 	const live = open.id === id ? open.model : null;
-	if (live !== null) return { id, title: live.title(), blocks: live.blocks(), look: live.look() };
+	if (live !== null) return { id, title: live.title(), blocks: live.blocks(), look: live.look(), tags: live.tags() };
 	const versions = await history.list({ id }, { signal });
 	const newest = versions.versions[0];
 	if (newest === undefined) return { id, title: '', blocks: [] };
 	const doc = await history.get({ id, seq: newest.seq }, { signal });
 	const model = versionModel(doc.update);
 	try {
-		return { id, title: model.title(), blocks: model.blocks(), look: model.look() };
+		return { id, title: model.title(), blocks: model.blocks(), look: model.look(), tags: model.tags() };
 	} finally {
 		model.doc.destroy();
 	}

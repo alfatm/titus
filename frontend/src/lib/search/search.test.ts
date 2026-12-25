@@ -123,6 +123,22 @@ describe('resultRows', () => {
 	});
 });
 
+describe("a row's tags", () => {
+	it('shows up to four of the tags a hit wears, in the order answered, and a Recent row those the listing found', () => {
+		// Mutation caught: every tag shown, or none; the tags reordered on the way; a Recent page the listing holds shown
+		// without its tags.
+		const worn = { ...hit(page('p1', null, 'One'), []), tags: ['a', 'b', 'c', 'd', 'e'] };
+		expect(resultRows(answer([worn], 1), [], 'Untitled')[0]?.tags).toEqual(['a', 'b', 'c', 'd']);
+		const rows = emptyQueryRows(
+			[{ page: page('p1', null, 'One'), opened_at: '2026-12-18T08:00:00.000Z' }, { page: page('p9', null, 'Nine'), opened_at: '2026-12-18T08:00:00.000Z' }],
+			answer([worn], 1),
+			[],
+			'Untitled'
+		);
+		expect(rows.rows.map((one) => one.tags)).toEqual([['a', 'b', 'c', 'd'], []]);
+	});
+});
+
 describe('emptyQueryRows', () => {
 	const rec = (one: Page): RecentPage => ({ page: one, opened_at: '2026-12-18T08:00:00.000Z' });
 
