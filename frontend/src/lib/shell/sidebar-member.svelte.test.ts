@@ -41,11 +41,11 @@ const release: Array<() => void> = [];
 describe('Sidebar member row', () => {
 	beforeEach(() => {
 		infoFetch.mockReset();
-		// The page tree's query rides the same stub: its path answers an empty tree, every other the version.
+		// The sections' queries ride the same stub: the instance's path answers the version, every other an empty list.
 		infoFetch.mockImplementation((url: unknown) =>
-			String(url).endsWith('/v1/api/pages/tree')
-				? ({ ok: true, status: 200, json: async () => ({ data: [] }) } as Response)
-				: ({ ok: true, status: 200, json: async () => ({ data: { version: '0.1.0' } }) } as Response)
+			String(url).endsWith('/v1/api/instance/info')
+				? ({ ok: true, status: 200, json: async () => ({ data: { version: '0.1.0' } }) } as Response)
+				: ({ ok: true, status: 200, json: async () => ({ data: [] }) } as Response)
 		);
 		signOutFetch.mockReset();
 		gotoStub.mockReset();

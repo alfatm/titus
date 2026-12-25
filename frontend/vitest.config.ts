@@ -83,6 +83,7 @@ export default defineConfig(async (env) => {
 							name: 'browser',
 							include: BROWSER_TESTS,
 							exclude: EXCLUDE,
+							setupFiles: ['src/lib/test-support/browser-storage.ts'],
 							browser: {
 								enabled: true,
 								headless: true,
