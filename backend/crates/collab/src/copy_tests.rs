@@ -588,7 +588,7 @@ fn fresh_block_ids_names_every_live_block_once() -> erris::Result<()> {
 /// mention inside one kept and the mention re-pointed at the copy; the size counted ahead is the text without them.
 ///
 /// Catches: the cells forgotten; the marks copied; the marks counted in `text_bytes` (a set near the limit refused
-/// for bytes the copy does not hold); the links re-pointed before the marks are read past.
+/// for bytes the copy does not hold).
 #[test]
 fn a_copy_carries_no_comment() -> erris::Result<()> {
     let u = Uuid::new_v4();

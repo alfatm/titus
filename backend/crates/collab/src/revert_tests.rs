@@ -529,6 +529,28 @@ fn an_embed_is_replaced_whole() -> erris::Result<()> {
     be::eq!(html.len(&txn), 11, "and holds exactly the target's characters")
 }
 
+/// A text holding an embed is replaced whole even when its characters differ from the version's by a mark alone: its
+/// string does not show the embed, so the two do not read the same.
+///
+/// Mutation this catches: the embed check gone from `set_rich`, so the embed stays in the restored text.
+#[test]
+fn an_embed_beside_a_mark_is_still_a_difference() -> erris::Result<()> {
+    let target = Page::new(1);
+    target.insert_block("k", &[("type", Any::from("p"))], "abc");
+    let current = Page::new(2);
+    current.insert_block("k", &[("type", Any::from("p"))], &format!("{}bc", mk(ThreadId::generate(), "a")));
+    be::ok!(current.embed_in_html("k", 0), "the test places an embed in the block's text")?;
+    let after = revert_applied(&current, &target.state())?;
+    let (doc, block) = block_of(&after, "k")?;
+    let txn = doc.transact();
+    let held = block.get(&txn, HTML);
+    let Some(Out::YText(html)) = held else {
+        return Err(erris::report!("the reverted block holds no text"));
+    };
+    be::eq!(html.get_string(&txn), "abc".to_owned(), "the text reads as the version's")?;
+    be::eq!(html.len(&txn), 3, "and holds its characters alone")
+}
+
 /// The page's icon is restored with the page: changed value, value the target lacks, and a page root
 /// the current page never had (D-021).
 /// Mutation this catches: the `page` root being skipped; a field the target lacks left in place; a

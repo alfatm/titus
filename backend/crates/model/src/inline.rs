@@ -42,7 +42,9 @@ pub fn marks_of(html: &str) -> Vec<ThreadId> {
 ///
 /// One pass with a stack of the open `span`s, as the editor's `filterMarks` reads them: each `</span>` closes its own,
 /// so a colour's end tag is never taken for a mark's; a stray `</span>` stays, a mark never closed loses its start tag
-/// alone, and no character of text is dropped. A tag never closed by `>` is no mark, as for [`marks_of`], and stays.
+/// alone, and no character a reader sees is dropped. A mark's tag that names a colour too leaves a span of that colour
+/// alone, as the sanitiser parts the two. A tag the text ends inside goes when its id is whole, with its tail, which
+/// nobody sees; cut inside the id it is no mark, as for [`marks_of`], and stays.
 #[must_use]
 pub fn strip_marks(html: &str) -> Cow<'_, str> {
     if !html.contains("data-comment") {
@@ -60,9 +62,15 @@ pub fn strip_marks(html: &str) -> Cow<'_, str> {
         let tag = tagged.get(..end).unwrap_or(tagged);
         rest = tagged.get(end..).unwrap_or_default();
         if is_named(tag, "<span") {
-            let drop = mark_of(tag).is_some();
-            open.push(drop);
-            if drop {
+            let marks = mark_of(tag).is_some();
+            let colour = if marks { link::attribute(tag, "data-color") } else { None };
+            open.push(marks && colour.is_none());
+            if let Some(colour) = colour {
+                out.push_str("<span data-color=\"");
+                out.push_str(colour);
+                out.push_str("\">");
+            }
+            if marks {
                 changed = true;
                 continue;
             }
@@ -238,10 +246,12 @@ mod tests {
     /// The editor's own cases (`comment-marks.test.ts`, `filterMarks`): a mark goes with its own end tag and nothing
     /// else, around and inside formatting and a colour span, nested in another mark, over a link whose `href` holds a
     /// `>`; a text without a mark comes back borrowed. A malformed text loses no character: an unclosed mark loses its
-    /// start tag alone, a stray `</span>` stays, a tag never closed by `>` stays.
+    /// start tag alone, a stray `</span>` stays; a tag the text ends inside goes once its id is whole, else stays. A
+    /// tag that is a mark and a colour leaves the colour.
     ///
     /// Mutation this catches: the wrong `</span>` dropped (the colour's for the mark's); text lost on a malformed
-    /// string; a `>` in an attribute read as the tag's end; a string without marks rebuilt.
+    /// string; a `>` in an attribute read as the tag's end; a string without marks rebuilt; a colour dropped with the
+    /// mark it shares a tag with.
     #[test]
     fn strip_marks_takes_the_marks_and_nothing_else() -> erris::Result<()> {
         let u = ThreadId::generate();
@@ -261,6 +271,15 @@ mod tests {
             (
                 format!("{}</span>b<span data-comment=\"{u}", marked(u, "a")),
                 format!("a</span>b<span data-comment=\"{u}"),
+            ),
+            (format!("a<span data-comment=\"{u}\" cut"), "a".to_owned()),
+            (
+                format!("a<span data-comment=\"{u}\" data-color=\"red\">x</span>y"),
+                "a<span data-color=\"red\">x</span>y".to_owned(),
+            ),
+            (
+                format!("a<span data-color=\"red\" data-comment=\"{u}\">x</span>y"),
+                "a<span data-color=\"red\">x</span>y".to_owned(),
             ),
         ];
         for (html, want) in cases {
