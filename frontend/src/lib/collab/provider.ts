@@ -60,6 +60,9 @@ export interface CollabOptions {
 	onStatus?: (status: CollabStatus) => void;
 	onPresence?: (conn: bigint, user: string, payload: Uint8Array) => void;
 	onLeft?: (conn: bigint) => void;
+	/** The page's comments may have changed: a member wrote one, or this connection has just joined or rejoined the
+	 * room and may have missed one. Called on each `comments` frame and after each `synced`. */
+	onComments?: () => void;
 	/** The waits between attempts, in ms; the last repeats. Default `[500, 1000, 2000, 5000, 10000, 30000]`. */
 	delays?: readonly number[];
 }
@@ -136,6 +139,7 @@ export class CollabProvider {
 	private readonly onStatusCb: ((status: CollabStatus) => void) | undefined;
 	private readonly onPresenceCb: ((conn: bigint, user: string, payload: Uint8Array) => void) | undefined;
 	private readonly onLeftCb: ((conn: bigint) => void) | undefined;
+	private readonly onCommentsCb: (() => void) | undefined;
 	private readonly delays: readonly number[];
 
 	/** Every local update not yet covered by a `Stored`, in order. Kept across connections: the doc holds
@@ -172,6 +176,7 @@ export class CollabProvider {
 		this.onStatusCb = options.onStatus;
 		this.onPresenceCb = options.onPresence;
 		this.onLeftCb = options.onLeft;
+		this.onCommentsCb = options.onComments;
 		this.delays = options.delays ?? DEFAULT_DELAYS;
 		this.syncedPromise = new Promise<void>((resolve) => {
 			this.resolveSynced = resolve;
@@ -358,6 +363,8 @@ export class CollabProvider {
 					return;
 				}
 				this.onSynced(frame.update, frame.state);
+				// A connection just (re)joined may have missed a change of comments: ask once more.
+				if (this.onCommentsCb !== undefined) this.onCommentsCb();
 				return;
 			}
 			case 'edit': {
@@ -374,6 +381,10 @@ export class CollabProvider {
 				return;
 			case 'left':
 				if (this.onLeftCb !== undefined) this.onLeftCb(frame.conn);
+				return;
+			case 'comments':
+				// Only a hint to ask the API again: no status, no `unacked`, no `inFlight` moves.
+				if (this.onCommentsCb !== undefined) this.onCommentsCb();
 				return;
 			case 'stored': {
 				// The server has written the edit: the entries it covers are in the room now.

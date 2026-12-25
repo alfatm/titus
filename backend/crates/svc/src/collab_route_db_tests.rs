@@ -1463,3 +1463,72 @@ async fn a_recent_that_cannot_be_written_does_not_refuse_the_socket() -> erris::
     be::eq!(count, 1, "with the trigger gone, the same handshake notes the open")?;
     Ok(())
 }
+
+/// A frame that says the page's comments changed (D-035).
+fn is_comments(message: &Message) -> bool {
+    matches!(message, Message::Binary(bytes) if bytes.as_ref() == [0x05_u8].as_slice())
+}
+
+/// A comment written over HTTP tells every socket on the page, the writer's own too, once the write went
+/// through: Ann's socket A and Ben's socket B both hear Ben's `create`. A refused `create` tells nobody, and a
+/// `setResolved` tells once: B's next frames are exactly one `Comments` and then the caret A sends after it, the
+/// room's order being the order its events were made in.
+///
+/// Mutation this catches: the signal sent before the domain's answer is checked (a refused write tells too —
+/// B would hear two `Comments` before the caret); one of the writes not telling at all; the writer's own socket
+/// left out.
+#[tokio::test]
+#[ignore = "database"]
+async fn a_comment_over_http_tells_every_socket_on_the_page() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = be::ok!(member(pool, "collab-comments-ann").await, "Ann signs in")?;
+    let ben = be::ok!(member(pool, "collab-comments-ben").await, "Ben signs in")?;
+    let ann_token = be::ok!(auth::session::issue(pool, ann, 1).await, "Ann's session")?;
+    let ben_token = be::ok!(auth::session::issue(pool, ben, 1).await, "Ben's session")?;
+    let (state, _stopping) = be::ok!(state_on(pool), "the state rides the test database")?;
+    let addr = be::ok!(serve(&state).await, "the router is served")?;
+    let page = be::ok!(page_under(pool, ann, None).await, "a page for two")?;
+
+    let mut a = be::ok!(join(addr, page, ann_token.as_str(), "A").await, "Ann's socket joins")?;
+    let mut b = be::ok!(join(addr, page, ben_token.as_str(), "B").await, "Ben's socket joins")?;
+    // Each sync answered proves its socket sits in the room before any comment is written.
+    let nothing = empty_state();
+    for (client, who) in [(&mut a, "A"), (&mut b, "B")] {
+        be::ok!(send_frame(client, &ClientFrame::Sync(&nothing), who).await, "{who} syncs")?;
+        let answer = be::ok!(next_frame(client, who).await, "the room answers {who}'s sync")?;
+        let synced = be::ok!(decoded(&answer), "{who}'s answer is a frame")?;
+        be::sure!(matches!(synced, ServerFrame::Synced { .. }), "{who} is owed `Synced`: {answer:?}")?;
+    }
+
+    let create = "/v1/api/pages/page/thread/create";
+    let body = serde_json::json!({"page_id": page.0, "block_id": "blk-1", "body": "Ben asks"});
+    let made = crate::pages_db_tests::call(&state, create, Some(ben_token.as_str()), body).await;
+    let (status, answer) = be::ok!(made, "Ben's create answers")?;
+    be::eq!(status, StatusCode::OK, "Ben's create is taken: {answer}")?;
+    let thread = answer.pointer("/data/id").and_then(serde_json::Value::as_str).map(str::to_owned);
+    let thread = be::some!(thread, "the create answers its thread: {answer}")?;
+    be::ok!(next_until(&mut a, "A", FRAME_TIMEOUT, &is_comments).await, "Ann's socket hears it")?;
+    be::ok!(next_until(&mut b, "B", FRAME_TIMEOUT, &is_comments).await, "and Ben's own")?;
+
+    let body = serde_json::json!({"page_id": page.0, "body": ""});
+    let refused = crate::pages_db_tests::call(&state, create, Some(ben_token.as_str()), body).await;
+    let (_, answer) = be::ok!(refused, "the empty create answers")?;
+    let code = be::ok!(crate::pages_db_tests::code_of(&answer), "an empty comment is refused")?;
+    be::eq!(code.as_str(), "comment_invalid", "refused as no text")?;
+    let resolve = "/v1/api/pages/thread/resolved/set";
+    let body = serde_json::json!({"thread_id": thread, "resolved": true});
+    let resolved = crate::pages_db_tests::call(&state, resolve, Some(ann_token.as_str()), body).await;
+    let (status, answer) = be::ok!(resolved, "Ann's resolve answers")?;
+    be::eq!(status, StatusCode::OK, "Ann's resolve is taken: {answer}")?;
+
+    let caret = b"caret-after";
+    be::ok!(send_frame(&mut a, &ClientFrame::Presence(caret), "A").await, "A announces a caret after it all")?;
+    let heard = be::ok!(next_frame(&mut b, "B").await, "B hears what came next")?;
+    be::sure!(is_comments(&heard), "B hears the resolve: {heard:?}")?;
+    let heard = be::ok!(next_frame(&mut b, "B").await, "B hears what came after")?;
+    let heard = be::ok!(decoded(&heard), "B's event is a frame")?;
+    let caret_next = matches!(heard, ServerFrame::Presence { payload, .. } if payload == caret.as_slice());
+    be::sure!(caret_next, "the caret comes right after one `Comments`, not a second: {heard:?}")?;
+    Ok(())
+}

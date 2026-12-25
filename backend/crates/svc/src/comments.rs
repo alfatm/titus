@@ -1,6 +1,7 @@
 //! `CommentsService` (`api/comments.graphql`): comments on pages and their blocks (D-035). Every write is made as
 //! the caller — the session's member is the author, never a name the body carries — and answers the thread as it
-//! stands after it.
+//! stands after it. Each write that went through, whether or not it changed anything, tells everyone on the page
+//! through its room that the comments changed; a refused write and a read tell nobody.
 
 use crate::Caller;
 use crate::pages::{answered, iso_utc};
@@ -28,16 +29,19 @@ use generated_api::generated::{
 };
 use model::id::{CommentId, PageId, ThreadId};
 use sqlx::PgPool;
+use std::sync::Arc;
 
-/// The Comments service: the pool the threads live on; the caller rides every operation as `Ctx`.
+/// The Comments service: the pool the threads live on, and the rooms that tell a page's open tabs its comments
+/// changed; the caller rides every operation as `Ctx`.
 #[derive(Clone)]
 pub struct Comments {
     pool: PgPool,
+    rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>,
 }
 
 impl Comments {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, rooms: Arc<collab::Rooms<journal::PgJournal<s3store::S3Store>>>) -> Self {
+        Self { pool, rooms }
     }
 }
 
@@ -72,6 +76,7 @@ impl CommentsServiceService for Comments {
         )
         .await;
         let thread = answered(made)?;
+        self.rooms.comments_changed(thread.page);
         Ok(success(answered(to_wire(thread))?))
     }
 
@@ -82,6 +87,7 @@ impl CommentsServiceService for Comments {
     ) -> Result<ApiResponse<CommentThread>, ApiError<CommentsServiceReplyCodes>> {
         let replied = pages::comments::reply(&self.pool, ctx.member.id, ThreadId(input.thread_id), &input.body).await;
         let thread = answered(replied)?;
+        self.rooms.comments_changed(thread.page);
         Ok(success(answered(to_wire(thread))?))
     }
 
@@ -92,6 +98,7 @@ impl CommentsServiceService for Comments {
     ) -> Result<ApiResponse<CommentThread>, ApiError<CommentsServiceSetBodyCodes>> {
         let set = pages::comments::set_body(&self.pool, ctx.member.id, CommentId(input.comment_id), &input.body).await;
         let thread = answered(set)?;
+        self.rooms.comments_changed(thread.page);
         Ok(success(answered(to_wire(thread))?))
     }
 
@@ -102,6 +109,7 @@ impl CommentsServiceService for Comments {
     ) -> Result<ApiResponse<Option<CommentThread>>, ApiError<CommentsServiceDeleteCodes>> {
         let deleted = pages::comments::delete(&self.pool, ctx.member.id, CommentId(input.comment_id)).await;
         let left = answered(deleted)?;
+        self.rooms.comments_changed(left.page);
         let Some(thread) = left.thread else {
             return Ok(success(None));
         };
@@ -116,6 +124,7 @@ impl CommentsServiceService for Comments {
         let set =
             pages::comments::set_resolved(&self.pool, ctx.member.id, ThreadId(input.thread_id), input.resolved).await;
         let thread = answered(set)?;
+        self.rooms.comments_changed(thread.page);
         Ok(success(answered(to_wire(thread))?))
     }
 }

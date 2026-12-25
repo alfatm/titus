@@ -126,7 +126,7 @@ pub fn router(state: State) -> Router {
         .merge(recent_service_router(recent::Recent::new(state.pool.clone())))
         .merge(members_service_router(members::Members::new(state.pool.clone())))
         .merge(favorites_service_router(favorites::Favorites::new(state.pool.clone())))
-        .merge(comments_service_router(comments::Comments::new(state.pool.clone())))
+        .merge(comments_service_router(comments::Comments::new(state.pool.clone(), Arc::clone(&state.rooms))))
         .merge(session_service_router(session::Session))
         .merge(asset_service_router(assets::AssetsApi::new(
             state.pool.clone(),

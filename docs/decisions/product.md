@@ -419,6 +419,7 @@ document, as personal notes without an author, and deletes a thread with its blo
 | A thread | stands on a block, or on the page as a whole; one level of replies |
 | Who | any member starts a thread, replies, resolves and reopens; only its author changes or deletes a comment |
 | A reply to a resolved thread | reopens it |
+| Live | everyone with the page open sees a change at once |
 | Deleting | nobody sees the comment again; a thread with none left is gone from sight |
 | The block goes | the thread stays |
 | A version restored | leaves the comments as they are |
@@ -432,7 +433,8 @@ that member only, for a sentence altered by another would still be signed by its
 does not hold its discussion, and an export of the page does not either. A deleted comment keeps its row, as nothing
 in the web deletes for good (D-002), but no screen brings it back. Changing a comment replaces its text: the earlier
 words are not kept, and of two tabs of the author the last to save wins. A comment written in the moment its page
-goes to the trash is kept and shows once the page is restored.
+goes to the trash is kept and shows once the page is restored. The page's co-editing room only says that comments
+changed and the browser asks the server again, so there is one answer to what a page's comments are.
 
 **Rejected:** comments in the page's document, as offidia's (no author to trust, and a restore rolls the discussion
 back); deleting a thread with its block, as offidia does (a discussion lost with an edit); roles, or any member

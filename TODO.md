@@ -308,3 +308,5 @@ removed in the commit that fixes them.
 - backend/crates/pages/src/comments_db_tests.rs › a_page_lists_its_threads_oldest_first_open_and_resolved: "order threads by id" is caught only when the random ids fall out of order, five runs in six.
 - backend/crates/pages/src/comments.rs: a page purged while `create` runs answers `internal_error`, not `not_found`; only an operator's SQL purges a page.
 - backend/crates/model/src/comment.rs: a comment of zero-width characters alone is accepted and shows as empty.
+- backend/crates/svc/src/comments.rs: a write whose commit went through but whose answer fails to map (`to_wire`) has already told the room; the clients ask again and see the change, while the writer gets `internal_error`.
+- frontend/src/lib/collab/provider.ts: `onComments` has no caller yet (`LivePage` passes none); a frame between a `Synced` that stopped the provider (`refused` 1009) and its close still calls it.

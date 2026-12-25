@@ -20,13 +20,14 @@
 //! | `0x02` | `Presence` | `u64` conn id, the user id (16 bytes, RFC 9562 order), then the payload to the end |
 //! | `0x03` | `Left` | `u64` conn id |
 //! | `0x04` | `Stored` | empty: the client's last `Edit` is stored (the client sends its next edit only after this) |
+//! | `0x05` | `Comments` | empty: the page's comments changed; ask the API for them |
 //!
 //! A `Synced` update carries the room's whole delete set, so a client can tell whether the room holds its
 //! deletions.
 //!
 //! A frame is exact: what a frame does not name as taking "the rest" must match its length byte for
-//! byte, so extra bytes after a `Left` or a `Stored` are [`WireError::Truncated`], and so is a length
-//! prefix that promises more than the message holds. Decoding never panics: it reads through
+//! byte, so extra bytes after a `Left`, a `Stored` or a `Comments` are [`WireError::Truncated`], and so is a
+//! length prefix that promises more than the message holds. Decoding never panics: it reads through
 //! `split_first`, `split_first_chunk` and `split_at_checked`, never through an index.
 //!
 //! # The handshake
@@ -112,6 +113,8 @@ pub enum ServerFrame<'a> {
     Left { conn: ConnId },
     /// `0x04` — the client's last `Edit` is stored; it sends its next edit only after this.
     Stored,
+    /// `0x05` — the page's comments changed (D-035); the client asks the API for them.
+    Comments,
 }
 
 /// Why a message is not a frame. Nothing here is a client's fault to guess at: each case says what
@@ -198,6 +201,8 @@ impl<'a> ServerFrame<'a> {
             }
             0x04 if rest.is_empty() => Ok(Self::Stored),
             0x04 => Err(WireError::Truncated),
+            0x05 if rest.is_empty() => Ok(Self::Comments),
+            0x05 => Err(WireError::Truncated),
             other => Err(WireError::UnknownTag(*other)),
         }
     }
@@ -233,6 +238,7 @@ impl<'a> ServerFrame<'a> {
                 out
             }
             Self::Stored => vec![0x04],
+            Self::Comments => vec![0x05],
         }
     }
 
@@ -243,6 +249,7 @@ impl<'a> ServerFrame<'a> {
             Event::Edit(update) => ServerFrame::Edit(update),
             Event::Presence { conn, user, payload } => ServerFrame::Presence { conn: *conn, user: *user, payload },
             Event::Left { conn } => ServerFrame::Left { conn: *conn },
+            Event::Comments => ServerFrame::Comments,
         }
     }
 }
