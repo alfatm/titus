@@ -7,7 +7,8 @@
 	*Name current version* at the head of the list and on Ctrl+Alt+S (the newest page read again, so the
 	version named is the newest then), and a restore asked first in an alert dialog and sent once this tab's
 	own edits are stored. Both are off, with the reason under the header, while the page is in the trash or the tab
-	cannot reach the server.
+	cannot reach the server. A restore is off too while the page is locked (D-039), the button's title saying to unlock it
+	first.
 	Mounted only while shown: each opening loads the list afresh; it calls `onClose` once its closing has
 	finished.
 -->
@@ -37,6 +38,7 @@
 		title,
 		api = historyApi,
 		blocked = null,
+		restoreLocked = false,
 		nameOnOpen = false,
 		saved = () => Promise.resolve(true),
 		onClose
@@ -48,6 +50,8 @@
 		api?: HistoryApi;
 		/** Why naming and restoring are off (`writeBlocked`); null or absent when they are on. */
 		blocked?: string | null;
+		/** The page is locked (D-039): no restore until it is unlocked. */
+		restoreLocked?: boolean;
 		/** Open the newest version's name field once the list has loaded (Ctrl+Alt+S from the page). */
 		nameOnOpen?: boolean;
 		/** Whether this tab's own edits are stored, once they are (`LivePage.saved`); absent: none to wait on. */
@@ -237,6 +241,10 @@
 	 * version. Edits that cannot be stored stop it, said in a toast; the button stands disabled meanwhile. */
 	async function restore(target: PageVersion): Promise<void> {
 		if (restoring) return;
+		if (restoreLocked) {
+			toast(m.history_restore_locked());
+			return;
+		}
 		restoring = true;
 		try {
 			const stored = await saved();
@@ -411,7 +419,8 @@
 								type="button"
 								class="xb primary"
 								data-hist-restore
-								disabled={stop !== null || restoring}
+								disabled={stop !== null || restoring || restoreLocked}
+								title={restoreLocked ? m.history_restore_locked() : undefined}
 								onclick={askRestore}
 								>{m.history_restore()}</button
 							>

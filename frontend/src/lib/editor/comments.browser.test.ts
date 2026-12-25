@@ -1,7 +1,8 @@
 /**
  * The Chromium project (see `vitest.config.ts`): a block's comments (D-035) over the real editor — the badge `💬 N`
  * beside `↩ N`, the popover it opens, sending, a refused send (offline included), a text that shows nothing, editing
- * and deleting one's own comment, Escape, a long discussion, and a page whose threads can only be read; then a comment
+ * and deleting one's own comment, Escape, a long discussion, a page whose threads can only be read, and a locked page,
+ * whose threads are answered and resolved as ever; then a comment
  * started by Ctrl+Shift+M (in a block, a code block, a cell, over a block selection, on another layout), by Ctrl+/ and
  * by the block menu, and the chord left alone where nothing can be written. The writes are stubs; the threads a
  * `SvelteMap` the stubs write to, as the page's query would. Each test names in a comment the mutation it catches.
@@ -92,7 +93,7 @@ interface Page {
 /** A page with blocks `a` and `b` (two paragraphs, or the first two of `options.blocks`); `seed` names the threads by block; the file's own `afterEach` tears it down. */
 async function pageWith(
 	seed: (a: string, b: string) => Array<[string, ThreadView[]]>,
-	options: { ops?: CommentOps | null; readonly?: boolean; refs?: boolean; text?: string; blocks?: NewBlock[] } = {}
+	options: { ops?: CommentOps | null; readonly?: boolean; locked?: boolean; refs?: boolean; text?: string; blocks?: NewBlock[] } = {}
 ): Promise<Page> {
 	const doc = new Y.Doc();
 	const model = new PageModel(doc);
@@ -113,7 +114,7 @@ async function pageWith(
 	const before = navs.length;
 	const app = mount(PageEditor, {
 		target: container,
-		props: { model, undo, pageId: 'page-1', readonly: options.readonly ?? false, blockRefs, comments: { threads, me: ME, ops, drafts: new SvelteMap<string, string>() } }
+		props: { model, undo, pageId: 'page-1', readonly: options.readonly ?? false, locked: options.locked ?? false, blockRefs, comments: { threads, me: ME, ops, drafts: new SvelteMap<string, string>() } }
 	});
 	editors.push({ app, undo, doc, container });
 	await tick();
@@ -411,6 +412,25 @@ describe("a block's comments", () => {
 		expect(h.nav.comments?.writable()).toBe(false);
 		await user.keyboard('{Escape}');
 		await expect.poll(pop).toBeNull();
+	});
+});
+
+describe("a locked page's comments", () => {
+	it('are read, answered and resolved as on any page', async () => {
+		// Mutation caught: a locked page drawn as the history's preview, its comments' writes dropped with the editables.
+		const ops = stubOps();
+		const h = await pageWith((_a, b) => [[b, [thread('t1', b, [comment('u-2', 'first words')])]]], { ops, locked: true });
+		expect(h.row(h.b).querySelector('.txt')?.getAttribute('contenteditable')).toBe('false');
+		const user = userEvent.setup();
+		const box = await openThrough(user, h, h.b);
+		expect(box.querySelector('.cm-text')?.textContent).toBe('first words');
+		await expect.poll(focusedField).not.toBeNull();
+		await user.keyboard('noted{Enter}');
+		expect(ops.reply).toHaveBeenCalledWith('t1', 'noted');
+		const resolve = buttons(box, m.comments_resolve());
+		expect(resolve).toHaveLength(1);
+		await user.click(resolve[0]);
+		await expect.poll(() => ops.setResolved.mock.calls.length).toBe(1);
 	});
 });
 

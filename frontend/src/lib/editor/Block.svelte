@@ -19,7 +19,8 @@
 	only when the caret really sits in this block, and so is the callout icon's emoji pick. The language
 	button opens the language menu (`code-lang.ts`) and the callout icon the emoji picker; the copy and wrap
 	tools (`code-tools.ts`) stand at the top right of a code block, shown on hover and hidden in print. With
-	`readonly` the block cannot change (the history preview).
+	`readonly` the block cannot change (the history preview, a locked page); a locked page's toggle opens and closes
+	for its reader alone (`open`, `onToggle`).
 	Read-only with `before`, the block marks the characters changed since then (the history's *Show changes*).
 
 	The block keys answer through `keys.ts` on the editable's `keydown`, offidia's behaviour as it
@@ -139,7 +140,9 @@
 		before,
 		tableDiff,
 		refs,
-		commentCount
+		commentCount,
+		open,
+		onToggle
 	}: {
 		model: PageModel;
 		undo: PageUndo;
@@ -158,6 +161,11 @@
 		refs?: readonly BlockRefSource[];
 		/** How many comments the block's open threads hold (D-035); the badge shows while there is one. */
 		commentCount?: number;
+		/** Whether a toggle shows open to this reader alone (a locked page, D-039); absent: as stored, every one open
+		 * when read-only. */
+		open?: boolean;
+		/** What the marker does instead of writing the fold (a locked page): set, it answers even when read-only. */
+		onToggle?: () => void;
 	} = $props();
 
 	/** The tooltip of a marked block (offidia's `DIFF_LABEL`). */
@@ -252,6 +260,7 @@
 	const ph = $derived(PH[view.type]?.() ?? '');
 	const isHeading = $derived(view.type === 'h1' || view.type === 'h2' || view.type === 'h3');
 	const isToggle = $derived(view.type === 'toggle' || (isHeading && view.toggle === true));
+	const shownOpen = $derived(open ?? (readonly || view.open === true));
 	const paint = $derived(blockColor(view.color));
 
 	/** Whether this type shows its shared text as a caption (D-026). */
@@ -699,7 +708,7 @@
 	data-bg={paint.bg}
 	data-toggle={isHeading && view.toggle === true ? '' : undefined}
 	class:done={view.type === 'todo' && view.checked === true}
-	class:open={isToggle && (readonly || view.open === true)}
+	class:open={isToggle && shownOpen}
 	class:wrap={isCode && view.wrap === true}
 	class:d-add={mark === 'add'}
 	class:d-del={mark === 'del'}
@@ -726,8 +735,13 @@
 	{:else if isToggle}
 		<!-- The play-triangle marker (offidia's `svgIcon('play','tri')`, rotating 90° when open); its click
 		     is the lane's whole toggle interaction — menus and drag come later. -->
-		<button class="marker" type="button" title={m.editor_toggle_hint()} disabled={readonly} onclick={onToggleMarker}
-			>▶</button
+		<button
+			class="marker"
+			type="button"
+			title={m.editor_toggle_hint()}
+			aria-expanded={shownOpen}
+			disabled={readonly && onToggle === undefined}
+			onclick={onToggle ?? onToggleMarker}>▶</button
 		>
 	{/if}
 

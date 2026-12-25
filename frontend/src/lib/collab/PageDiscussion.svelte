@@ -147,6 +147,7 @@
 <style>
 	/* offidia's comments.css `.cm-page`: a column under the title, each thread boxed. */
 	.page-discussion {
+		font-family: var(--font); /* the app's own, whatever the page's (D-039) */
 		display: flex;
 		flex-direction: column;
 		gap: 8px;

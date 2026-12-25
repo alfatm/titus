@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
-import { LOCAL, PageModel, UPLOADED } from './page';
+import { LOCAL, LOCK, PageModel, UPLOADED } from './page';
 import type { NewBlock } from './schema';
 import { PageUndo } from './undo';
 
@@ -930,6 +930,98 @@ describe('icon', () => {
 		model.insert({}, [p('a block')]); // a block change: not reported
 		off();
 		model.setIcon(null); // after the release: not reported
+		expect(calls).toBe(2);
+	});
+});
+
+describe('look', () => {
+	it('stores offidia\'s names and values, the default as an absent field', () => {
+		// the mutation: a default stored as `false` or `null`, or a field under another name than offidia's
+		const { doc, model } = freshPage();
+		model.setLook({ font: 'serif', smallText: true, fullWidth: true });
+		const page = doc.getMap('page');
+		expect(page.toJSON()).toEqual({ font: 'serif', smallText: true, fullWidth: true });
+		expect(model.look()).toEqual({ font: 'serif', smallText: true, fullWidth: true });
+		model.setLook({ font: null, smallText: false, fullWidth: false });
+		expect(page.toJSON()).toEqual({});
+		expect(model.look()).toEqual({});
+	});
+
+	it('reads a peer\'s value of the wrong type or an unknown font as the default', () => {
+		// the mutation: a truthy value read as set (offidia's `!!`), or any string taken as a font
+		const { doc, model } = freshPage();
+		doc.transact(() => {
+			const page = doc.getMap('page');
+			page.set('font', 'comic');
+			page.set('smallText', 'yes');
+			page.set('fullWidth', 1);
+			page.set('locked', 'true');
+		}, REMOTE);
+		expect(model.look()).toEqual({});
+	});
+
+	it('writes nothing for the value already had, and changes only the fields named', () => {
+		// the mutation: a write per call (an empty step for every click on a ticked row), or an unnamed field reset
+		const { doc, model } = freshPage();
+		model.setLook({ font: 'mono', fullWidth: true });
+		let updates = 0;
+		doc.on('update', () => {
+			updates++;
+		});
+		model.setLook({ font: 'mono' });
+		model.setLook({ smallText: false });
+		model.setLocked(false);
+		expect(updates).toBe(0);
+		model.setLook({ smallText: true });
+		expect(updates).toBe(1);
+		expect(model.look()).toEqual({ font: 'mono', smallText: true, fullWidth: true });
+	});
+
+	it('makes each look change one undo step, and never undoes a lock or an unlock', () => {
+		// the mutation: the lock written under `LOCAL` (Ctrl+Z unlocks a page someone locked), or a look change that
+		// merges into the step before
+		const { model } = freshPage();
+		const undo = new PageUndo(model);
+		model.setLook({ font: 'serif' });
+		model.setLook({ fullWidth: true });
+		model.setLocked(true);
+		undo.undo();
+		expect(model.look()).toEqual({ font: 'serif', locked: true });
+		model.setLocked(false);
+		undo.undo();
+		expect(model.look()).toEqual({});
+		undo.undo();
+		expect(model.look()).toEqual({});
+		undo.redo();
+		expect(model.look()).toEqual({ font: 'serif' });
+	});
+
+	it('locks under an origin of its own, sent like any change', () => {
+		// the mutation: the lock written under `LOCAL` or `UPLOADED`, or not written at all
+		const { doc, model } = freshPage();
+		const origins: unknown[] = [];
+		doc.on('update', (_update: Uint8Array, origin: unknown) => origins.push(origin));
+		model.setLocked(true);
+		expect(origins).toEqual([LOCK]);
+		expect(doc.getMap('page').get('locked')).toBe(true);
+		model.setLocked(false);
+		expect(doc.getMap('page').has('locked')).toBe(false);
+	});
+
+	it('observeLook reports a change of any look field, a peer\'s included, and stops when released', () => {
+		// the mutation: a key missing from the filter (the lock not reported), the icon reported too, or the release
+		// not unobserving
+		const { doc, model } = freshPage();
+		let calls = 0;
+		const off = model.observeLook(() => {
+			calls += 1;
+		});
+		model.setLook({ smallText: true });
+		doc.transact(() => doc.getMap('page').set('locked', true), REMOTE);
+		model.setIcon('🌿');
+		model.insert({}, [p('a block')]);
+		off();
+		model.setLook({ font: 'serif' });
 		expect(calls).toBe(2);
 	});
 });

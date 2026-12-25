@@ -251,6 +251,22 @@ describe('the page as HTML', () => {
 		expect(doc.endsWith('<h1>T</h1></body></html>')).toBe(true);
 	});
 
+	it('wears the page\'s font and small text on its body, and the style draws them, the title kept at its size', () => {
+		// Catches: the look not written (the file in the default font whatever the page wears), the width or the lock
+		// written as if they were the reader's, or the style missing a rule.
+		const doc = pageToHtml('T', [], 'Untitled', () => null, 'en', undefined, [], {
+			font: 'serif',
+			smallText: true,
+			fullWidth: true,
+			locked: true
+		});
+		expect(doc).toContain('<body data-font="serif" data-small><h1>T</h1>');
+		expect(pageToHtml('T', [], 'Untitled', () => null, 'en')).toContain('<body><h1>T</h1>');
+		expect(EXPORT_STYLE).toContain('[data-font=serif]{font-family:Lyon-Text, Georgia');
+		expect(EXPORT_STYLE).toContain('[data-font=mono]{font-family:ui-monospace');
+		expect(EXPORT_STYLE).toContain('[data-small]{font-size:14px}[data-small]>h1:first-child{font-size:32px}');
+	});
+
 	it('the page\'s style is the shared one', () => {
 		// Catches: the file written with a style of its own, apart from the print's; the page break between printed
 		// pages dropped from the shared style.

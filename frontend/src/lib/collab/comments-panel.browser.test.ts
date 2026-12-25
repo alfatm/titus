@@ -308,7 +308,10 @@ describe("the page's comments panel", () => {
 		]);
 		await joined(v);
 		await expect.poll(() => commentsRow()?.disabled, { timeout: 5000 }).toBe(false);
-		expect(menuRows()[0]?.label).toBe(m.comments_title());
+		// first after the page's look and lock, which head the ⋯ (D-039)
+		const labels = menuRows().map((row) => row.label);
+		expect(labels.indexOf(m.comments_title())).toBe(labels.indexOf(m.page_lock()) + 1);
+		expect(labels.indexOf(m.comments_title())).toBeLessThan(labels.indexOf(m.page_copy_markdown()));
 		expect(commentsRow()?.hint).toBe(m.comments_tab_open({ count: 3 }));
 
 		commentsRow()?.action?.();

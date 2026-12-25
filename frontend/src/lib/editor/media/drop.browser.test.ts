@@ -1,7 +1,7 @@
 /**
  * Files dropped from the desktop in real Chromium (`media/drop.ts` over the editor from
  * `editor-test-utils.ts`): the line over the blocks and the drop putting the image block where the line
- * showed, the page's empty area below the last block taking it at the page's end, the read-only page taking the drop prevented and inserting nothing, a drop outside the editor
+ * showed, the page's empty area below the last block taking it at the page's end, the read-only page taking the drop prevented and inserting nothing, a locked one saying so, a drop outside the editor
  * prevented, and a text drag left alone. The page is `a` p "A", `b` p "B"; the uploader and the limit are
  * mocked (`./upload`). Each test names in a comment the mutation it catches.
  */
@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, tick, unmount } from 'svelte';
 import * as Y from 'yjs';
 
+import * as m from '#lib/paraglide/messages.js';
 import PageEditor from '../PageEditor.svelte';
 import { setup, shape } from '../editor-test-utils';
 import { PageModel } from '../model/page';
@@ -16,10 +17,15 @@ import { PageUndo } from '../model/undo';
 
 const mocks = vi.hoisted(() => ({
 	uploadAsset: vi.fn(),
-	uploadLimit: vi.fn()
+	uploadLimit: vi.fn(),
+	toast: vi.fn()
 }));
 
 vi.mock('./upload', () => ({ uploadAsset: mocks.uploadAsset, uploadLimit: mocks.uploadLimit }));
+vi.mock('#lib/ui/toast.svelte', async (original) => ({
+	...(await original<typeof import('#lib/ui/toast.svelte')>()),
+	toast: mocks.toast
+}));
 
 /** A picture the browser loads for itself: a 1×1 png as a `data:` URL, one of the safe `src` forms. */
 const PNG =
@@ -156,6 +162,47 @@ describe('file drop', () => {
 				['p', 'B', 0]
 			]);
 			expect(document.querySelector('.drop-line')).toBeNull();
+		} finally {
+			void unmount(app);
+			undo.destroy();
+			doc.destroy();
+			container.remove();
+		}
+	});
+
+	it('a locked page takes the drop prevented, says it is locked, and inserts no block', async () => {
+		// Mutation: the lock not checked at the drop (a file written into a locked page), or the toast left out (the drop
+		// answers nothing a member can see).
+		mocks.toast.mockReset();
+		const doc = new Y.Doc();
+		const model = new PageModel(doc);
+		const ids: string[] = model.insert({}, [
+			{ type: 'p', html: 'A', indent: 0 },
+			{ type: 'p', html: 'B', indent: 0 }
+		]);
+		const undo = new PageUndo(model);
+		const container = document.createElement('div');
+		document.body.append(container);
+		const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', locked: true } });
+		try {
+			await tick();
+			const rect = container.querySelector<HTMLElement>(`.blk[data-id="${ids[0]}"] .txt`)!.getBoundingClientRect();
+			const x = rect.left + rect.width / 2;
+			const y = rect.top + rect.height * 0.75;
+			const dt = fileTransfer();
+			const over = drag('dragover', dt, x, y);
+			window.dispatchEvent(over);
+			expect(over.defaultPrevented).toBe(true);
+			const drop = drag('drop', dt, x, y);
+			window.dispatchEvent(drop);
+			expect(drop.defaultPrevented).toBe(true);
+			await settled();
+			expect(mocks.toast).toHaveBeenCalledWith(m.toast_page_locked());
+			expect(shape(model)).toEqual([
+				['p', 'A', 0],
+				['p', 'B', 0]
+			]);
+			expect(mocks.uploadAsset).not.toHaveBeenCalled();
 		} finally {
 			void unmount(app);
 			undo.destroy();

@@ -219,4 +219,35 @@ describe("the page's history entry points", () => {
 		await tick();
 		expect(offeredRows()[1]?.disabled).toBe(false);
 	});
+
+	it('hands the page\'s lock to the panel: no restore while locked, one again once unlocked', async () => {
+		// Catches: the lock not passed down (a version restored over a locked page), or read once at the opening.
+		// @ts-expect-error untyped internal module
+		const { proxy } = (await import('svelte/internal/client')) as { proxy: <T>(value: T) => T };
+		const at = new Date().toISOString();
+		const version = (seq: number): PageVersion => ({
+			seq,
+			first_seq: seq,
+			started_at: at,
+			ended_at: at,
+			authors: [{ id: 'a', name: 'Ada' }]
+		});
+		const live = proxy({
+			title: 'Plan',
+			status: { kind: 'synced' } as CollabStatus,
+			model: new PageModel(new Y.Doc()),
+			saved: () => Promise.resolve(true),
+			look: { locked: true } as { locked?: true }
+		});
+		const list = vi.fn().mockResolvedValue({ versions: [version(2), version(1)] });
+		app = mount(PageHistory, { target: document.body, props: { id: 'p1', live, api: fakeApi(list) } });
+		expect(press(historyKey)).toBe(true);
+		await expect.poll(() => document.querySelectorAll('.hist-item').length).toBe(2);
+		await userEvent.click(document.querySelectorAll<HTMLElement>('.hist-item')[1]!);
+		const restore = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('[data-hist-restore]');
+		await expect.poll(() => restore() !== null).toBe(true);
+		expect(restore()?.disabled).toBe(true);
+		live.look = {};
+		await expect.poll(() => restore()?.disabled).toBe(false);
+	});
 });

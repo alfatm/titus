@@ -548,7 +548,7 @@ export async function runExport(
 	const write = (page: ReadPage, links: ExportLinks): string =>
 		format === 'md'
 			? pageToMarkdown(page.title, page.blocks, untitled, titleOf, links, pathOf(page))
-			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, pathOf(page));
+			: pageToHtml(page.title, page.blocks, untitled, titleOf, getLocale(), links, pathOf(page), page.look);
 	// Markdown has no anchors: a link to a block lands at its page's top there.
 	const anchors =
 		format === 'html'

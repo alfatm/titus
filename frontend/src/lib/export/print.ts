@@ -5,13 +5,13 @@
 
 import type { ExportLinks } from '#lib/editor/model/export-links';
 import { anchorIds } from '#lib/editor/model/export-links';
-import { blocksToHtml, escHtml, EXPORT_STYLE, linkedBlocks } from '#lib/editor/model/html';
+import { blocksToHtml, escHtml, EXPORT_STYLE, linkedBlocks, lookAttrs } from '#lib/editor/model/html';
 import type { PageTitleOf } from '#lib/editor/model/markdown';
 import type { MentionPage } from '#lib/editor/page-ops';
 import type { ReadPage } from './read-page.svelte';
 
 /** The pages as one document to print (D-037): `<title>` the first page's, then each page an `<article id="x-<id>">`
- * holding its `<h1>` and its blocks, its breadcrumb at the path `pathOf` gives it, `EXPORT_STYLE`. A link to a page
+ * wearing its font and small text (D-039), holding its `<h1>` and its blocks, its breadcrumb at the path `pathOf` gives it, `EXPORT_STYLE`. A link to a page
  * of the set leads to that page's `#x-<id>`; to a block of one, however it names it, to the block's
  * `#x-<page>-<block>`, which only blocks some link leads to carry (`linkedBlocks`, a table of contents' headings among
  * them), else to its page's; any other leads where `links` says. */
@@ -41,7 +41,7 @@ export function printDocument(
 	const shown = (title: string): string => escHtml(title === '' ? untitled : title);
 	const articles = pages.map(
 		(page) =>
-			`<article id="x-${escHtml(page.id)}"><h1>${shown(page.title)}</h1>` +
+			`<article id="x-${escHtml(page.id)}"${lookAttrs(page.look ?? {})}><h1>${shown(page.title)}</h1>` +
 			`${blocksToHtml(page.blocks, untitled, titleOf, inSet(page), pathOf(page))}</article>`
 	);
 	return (

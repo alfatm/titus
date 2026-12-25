@@ -54,13 +54,17 @@ afterEach(() => {
 });
 
 /** A read-only editor over `doc` (the trash's or a version's), its container first in the body when `first`. */
-async function readonlyEditor(doc: Y.Doc, first: boolean): Promise<{ model: PageModel; container: HTMLElement }> {
+async function readonlyEditor(
+	doc: Y.Doc,
+	first: boolean,
+	mode: 'readonly' | 'locked' = 'readonly'
+): Promise<{ model: PageModel; container: HTMLElement }> {
 	const model = new PageModel(doc);
 	const undo = new PageUndo(model);
 	const container = document.createElement('div');
 	if (first) document.body.prepend(container);
 	else document.body.append(container);
-	const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', readonly: true } });
+	const app = mount(PageEditor, { target: container, props: { model, undo, pageId: 'page-1', [mode]: true } });
 	extra.push({ app, undo, doc, container });
 	await tick();
 	return { model, container };
@@ -215,6 +219,24 @@ describe('the table of contents', () => {
 		expect(shape(shown.model)).toEqual(was);
 		expect(shown.model.block(ids[2])?.open).toBeUndefined();
 		expect(document.activeElement).toBe(link);
+	});
+
+	it('a locked page opens the fold above the heading for this reader alone, writing nothing', async () => {
+		// Mutation caught: a locked page's click finding no row under the closed fold (nothing shown), or opening it in
+		// the page (an `open` written into a locked page).
+		const doc = new Y.Doc();
+		const ids = new PageModel(doc).insert({}, FOLDED);
+		const shown = await readonlyEditor(doc, false, 'locked');
+		let updates = 0;
+		doc.on('update', () => {
+			updates += 1;
+		});
+		const user = userEvent.setup();
+		expect(shown.container.querySelector(`.blk[data-id="${ids[3]}"]`)).toBeNull();
+		await user.click(linkTo(shown.container, 'Inside'));
+		await expect.poll(() => shown.container.querySelector(`.blk[data-id="${ids[3]}"]`)).not.toBeNull();
+		expect(updates).toBe(0);
+		expect(shown.model.block(ids[2])?.open).not.toBe(true);
 	});
 
 	it('Backspace after a toc selects it; Delete before one selects it', async () => {

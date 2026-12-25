@@ -2,7 +2,7 @@
 	@component
 	The open page's history entry points: the topbar ⋯'s *Version history* row and Ctrl+Alt+H (offidia's
 	`moreMenuPageX` and `X_SHORTCUT`), and the panel itself — mounted only while open, so every opening loads the
-	list afresh.
+	list afresh. While the page is locked (D-039) its restore waits for an unlock.
 -->
 <script lang="ts">
 	import { BookmarkPlus, History } from '@lucide/svelte';
@@ -27,7 +27,7 @@
 		id: string;
 		/** What the history reads of the open page: its title, its status, its model, and whether this tab's own
 		 * edits are stored (a restore waits for them). */
-		live: Pick<LivePage, 'title' | 'status' | 'model' | 'saved'>;
+		live: Pick<LivePage, 'title' | 'status' | 'model' | 'saved'> & Partial<Pick<LivePage, 'look'>>;
 		api?: HistoryApi;
 	} = $props();
 
@@ -107,6 +107,7 @@
 		title={live.title === '' ? m.editor_ph_title() : live.title}
 		{api}
 		{blocked}
+		restoreLocked={live.look?.locked === true}
 		nameOnOpen={nameRequested}
 		saved={() => live.saved()}
 		onClose={() => {

@@ -6,7 +6,8 @@
 // as in the Markdown), and only the code's text, the media addresses and the written titles are escaped. A table
 // (D-031) is a `<table>` with `<th>` for its header cells and the colour a cell shows as `data-color`; its widths
 // are not written. An export hands in its `ExportLinks` (D-037): pages, blocks, pictures and files then lead where
-// they say; without them the stored links are written as they stand, which only the clipboard wants.
+// they say; without them the stored links are written as they stand, which only the clipboard wants. The page's font
+// and small text (D-039) ride the document's body, or each page's article, as `data-font` and `data-small`.
 
 import type { MentionPage } from '../page-ops';
 import { tocEntries } from '../toc';
@@ -14,6 +15,7 @@ import { filterMarks } from './comment-marks';
 import type { ExportLinks } from './export-links';
 import { relinkHtml } from './export-links';
 import type { PageTitleOf } from './markdown';
+import type { PageLook } from './page';
 import { htmlToText } from './sanitize';
 import type { BlockView, TableView } from './schema';
 import { cellColor } from './table';
@@ -276,6 +278,15 @@ const COLOR_STYLE =
 		.map(([name, [text, ground]]) => `[data-color="${name}"]{color:${text}}[data-color="${name}_bg"]{background:${ground}}`)
 		.join('') + `[data-color]{-webkit-print-color-adjust:exact;print-color-adjust:exact}`;
 
+/** A page's serif face (D-039): offidia's Lyon-Text and Georgia, then common serif faces that hold Cyrillic. */
+export const SERIF_STACK = `Lyon-Text, Georgia, 'Noto Serif', 'PT Serif', 'DejaVu Serif', 'Times New Roman', serif`;
+
+/** What a page's look writes on the element holding it, its body or its article (D-039): its font and small text,
+ * which `EXPORT_STYLE` draws; the width is the reader's window's, and the lock no reader's concern. */
+export function lookAttrs(look: PageLook): string {
+	return (look.font === undefined ? '' : ` data-font="${look.font}"`) + (look.smallText === true ? ' data-small' : '');
+}
+
 /** The style of an exported document, the HTML file's and the print's alike: the reading width, the system font, a
  * picture no wider than the text, the monospace of the code, the table's rules, the colours of `COLOR_STYLE`; printed,
  * the full sheet, each page after the first on a new one, and long lines broken, since what passes a sheet's edge is
@@ -288,12 +299,14 @@ export const EXPORT_STYLE =
 	`table{border-collapse:collapse;margin:.6em 0}th,td{border:1px solid #e9e9e7;padding:6px 9px;` +
 	`vertical-align:top;text-align:left}th{background:#f7f7f5;font-weight:600}` +
 	`img{max-width:100%;height:auto}` +
+	`[data-font=serif]{font-family:${SERIF_STACK}}[data-font=mono]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}` +
+	`[data-small]{font-size:14px}[data-small]>h1:first-child{font-size:32px}` +
 	COLOR_STYLE +
 	`@media print{body{max-width:none;padding:0;overflow-wrap:anywhere}pre{white-space:pre-wrap}` +
 	`article+article{break-before:page}}`;
 
 /** A standalone document (offidia's exported HTML file): the language on `<html>`, the title in
- * `<title>` and an `<h1>`, `EXPORT_STYLE`, then the blocks. */
+ * `<title>` and an `<h1>`, `EXPORT_STYLE`, then the blocks; the page's font and small text on `<body>`. */
 export function pageToHtml(
 	title: string,
 	blocks: readonly BlockView[],
@@ -301,12 +314,13 @@ export function pageToHtml(
 	titleOf: PageTitleOf,
 	lang: string,
 	links?: ExportLinks,
-	trail: readonly MentionPage[] = []
+	trail: readonly MentionPage[] = [],
+	look: PageLook = {}
 ): string {
 	const head = escHtml(title === '' ? untitled : title);
 	return (
 		`<!doctype html><html lang="${escHtml(lang)}"><head><meta charset="utf-8"><title>${head}</title>` +
 		`<style>${EXPORT_STYLE}</style>` +
-		`</head><body><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
+		`</head><body${lookAttrs(look)}><h1>${head}</h1>${blocksToHtml(blocks, untitled, titleOf, links, trail)}</body></html>`
 	);
 }

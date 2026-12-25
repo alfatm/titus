@@ -12,6 +12,7 @@ import { mount, unmount } from 'svelte';
 import { Plus } from '@lucide/svelte';
 
 import '../../app.css';
+import * as m from '#lib/paraglide/messages.js';
 import MenuHost from './MenuHost.svelte';
 import { closeMenu, fillMenu, forgetPress, menuKeydown, menuState, openMenu } from './menu-state.svelte';
 import type { MenuEntry } from './menu';
@@ -496,6 +497,55 @@ describe('the menu kit', () => {
 		await user.click(itemEls(swapped)[0] as HTMLElement);
 		await closedAgain();
 		expect(ran).toEqual(['Sub A']);
+	});
+
+	it('draws tile rows side by side, Ag in their face over the name, walked by the arrows as rows', async () => {
+		// Mutation caught: tiles drawn one under the other, the style not reaching `Ag`, or a tile taken out of the rows the
+		// keys walk.
+		mountHost();
+		const ran: string[] = [];
+		const button = makeAnchor(
+			'anchor',
+			[
+				{ label: 'Default', tile: {}, action: () => ran.push('Default') },
+				{ label: 'Serif', tile: { style: 'font-family: Georgia, serif' }, checked: true, action: () => ran.push('Serif') },
+				{ label: 'Small text' }
+			],
+			'left:80px;top:80px'
+		);
+		const user = userEvent.setup();
+		await user.click(button);
+		const box = await openedBox();
+		const [first, second, third] = itemEls(box) as [HTMLElement, HTMLElement, HTMLElement];
+		expect(within(first.getBoundingClientRect().top, second.getBoundingClientRect().top, 1)).toBe(true);
+		expect(second.getBoundingClientRect().left).toBeGreaterThan(first.getBoundingClientRect().right - 1);
+		expect(third.getBoundingClientRect().top).toBeGreaterThan(first.getBoundingClientRect().bottom - 1);
+		const ag = second.querySelector<HTMLElement>('.tile-ag') as HTMLElement;
+		expect(ag.textContent).toBe('Ag');
+		expect(ag.getAttribute('aria-hidden')).toBe('true');
+		expect(getComputedStyle(ag).fontFamily).toContain('Georgia');
+		await user.keyboard('{ArrowDown}');
+		await expect.poll(() => second.hasAttribute('data-highlighted')).toBe(true);
+		await user.keyboard('{Enter}');
+		await closedAgain();
+		expect(ran).toEqual(['Serif']);
+	});
+
+	it('says a checked row’s ✓ to a screen reader, and nothing on a row not checked', async () => {
+		// Mutation caught: the ✓ left as a mark for the eye only (`aria-hidden`), or the word on every row.
+		mountHost();
+		const button = makeAnchor(
+			'anchor',
+			[{ label: 'On', checked: true }, { label: 'Off' }, { label: 'Tile', tile: {}, checked: true }],
+			'left:80px;top:80px'
+		);
+		const user = userEvent.setup();
+		await user.click(button);
+		const box = await openedBox();
+		const rows = itemEls(box);
+		expect(rows[0]?.querySelector('.sr-only')?.textContent).toBe(m.menu_checked());
+		expect(rows[1]?.querySelector('.sr-only')).toBeNull();
+		expect(rows[2]?.querySelector('.sr-only')?.textContent).toBe(m.menu_checked());
 	});
 });
 
