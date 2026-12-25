@@ -3,14 +3,15 @@
 
 import { diffText } from './model/diff';
 import { htmlToText, sanitizeInline } from './model/sanitize';
-import { TEXT_TYPES } from './model/schema';
+import { CAPTIONED, TEXT_TYPES } from './model/schema';
 import type { BlockView } from './model/schema';
 
 /** The text a block shows, as `markText` reads it from the DOM: a rich block's sanitised HTML read as text (a
- * `<br>` as `\n`), a code block's `text`, nothing for the other kinds. Needs a DOM (`sanitizeInline`). */
+ * `<br>` as `\n`), a picture's or a file's caption the same way, a code block's `text`, nothing for the other
+ * kinds. Needs a DOM (`sanitizeInline`). */
 export function plainText(view: BlockView): string {
 	if (view.type === 'code') return view.text ?? '';
-	if (TEXT_TYPES.has(view.type)) return htmlToText(sanitizeInline(view.html ?? ''));
+	if (TEXT_TYPES.has(view.type) || CAPTIONED.has(view.type)) return htmlToText(sanitizeInline(view.html ?? ''));
 	return '';
 }
 

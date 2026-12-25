@@ -23,6 +23,19 @@ export function parseIcon(value: string): IconRef | null {
 	return { name: match[1], color: match[2] ?? '' };
 }
 
+/** An emoji mark as the picker writes one: pictographs, flags and keycaps with their joiners, variation
+ *  selectors, skin tones and tags — at least one pictograph, flag letter or keycap among them. */
+const EMOJI_RE =
+	/^(?=.*(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3))[\p{Extended_Pictographic}\p{Emoji_Component}\u200D\uFE0E\uFE0F\u20E3]+$/u;
+
+/** A stored icon as it may be drawn: an icon value (`parseIcon`) or an emoji; anything else — a peer's
+ *  control characters, plain words — is null and draws nothing, as no icon does. The page model's
+ *  `icon()` reads the document through it. */
+export function drawableIcon(value: string | null | undefined): string | null {
+	if (value === null || value === undefined || value === '') return null;
+	return parseIcon(value) !== null || EMOJI_RE.test(value) ? value : null;
+}
+
 /** The value for a name and a colour (`''` leaves the colour out). */
 export function iconValue(name: string, color: string): string {
 	return `icon:${name}${color === '' ? '' : `:${color}`}`;

@@ -348,4 +348,29 @@ describe('link to page', () => {
 		expect(h.model.block(h.ids[0])?.html).toBe('/link');
 		expect(h.model.blocks()).toHaveLength(1);
 	});
+
+	it('a targets() answered after the editor was destroyed opens no picker', async () => {
+		// Mutation caught: the `nav.alive()` check dropped from the answer — the picker would stand over a gone
+		// editor, and a pick would write into a page nobody shows.
+		let answer: (targets: PageTarget[]) => void = () => undefined;
+		const { ops } = stubOps(() => []);
+		ops.targets = () => new Promise<PageTarget[]>((resolve) => (answer = resolve));
+		const h = await pageWith([{ type: 'p', html: '', indent: 0 }], ops);
+		const user = userEvent.setup();
+		await focusAt(user, h.txt(h.ids[0]), 0);
+		await user.keyboard('/link');
+		await opened();
+		await user.keyboard('{Enter}');
+		await closedMenu();
+		const e = editors.pop() as (typeof editors)[number];
+		await unmount(e.app);
+		answer([{ id: 't1', title: 'Alpha', icon: null, parentTitle: '' }]);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await tick();
+		expect(filterInput()).toBe(null);
+		expect(menuBox()).toBe(null);
+		e.undo.destroy();
+		e.doc.destroy();
+		e.container.remove();
+	});
 });

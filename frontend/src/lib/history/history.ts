@@ -39,8 +39,14 @@ export const historyApi: HistoryApi = {
 
 /** Why naming and restoring are off for a page in this status, or null when they are on: the trash
  * (`gone`), or a tab that cannot reach the server (`offline`, `signed-out`), named by the page's own
- * status text. Reading, the list and the preview stay on whatever the answer. */
-export function writeBlocked(status: CollabStatus): string | null {
+ * status text. `before` is the last status that was no reconnect attempt: a `connecting` after `offline` or
+ * `signed-out` still reads as that stop until the page is joined again, so the note and the write buttons do
+ * not flicker with each attempt; the first `connecting` of a page just opened blocks nothing. Reading, the
+ * list and the preview stay on whatever the answer. */
+export function writeBlocked(status: CollabStatus, before: CollabStatus | null = null): string | null {
+	if (status.kind === 'connecting' && (before?.kind === 'offline' || before?.kind === 'signed-out')) {
+		return writeBlocked(before);
+	}
 	switch (status.kind) {
 		case 'gone':
 			return m.history_blocked_trashed();

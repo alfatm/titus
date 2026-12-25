@@ -6,7 +6,9 @@
 	noreferrer`. An empty block offers *Add a file*; a running or failed upload answers through `UploadNote`,
 	as the image block's does; a `src` no browser opens says so where a card would stand. Under the card
 	sits the block's own shared text as its caption (D-026), the editable `Block.svelte` owns and hands in
-	as `caption`; *Caption* is the card's ask for one. `readonly` shows the card alone.
+	as `caption`; *Caption* is the card's ask for one. A caption the block holds stays under *Add a file* or the
+	unreadable note too, read and edited there, with no *Caption* to ask for one. `readonly` shows the card and
+	its caption alone.
 -->
 <script lang="ts">
 	import {
@@ -28,7 +30,7 @@
 	import type { PageModel } from '../model/page';
 	import type { BlockView } from '../model/schema';
 	import type { PageUndo } from '../model/undo';
-	import { fileShape, fmtBytes } from './files';
+	import { fileShape, fmtBytes, unnamedFile } from './files';
 	import type { FileShape } from './files';
 	import { pickFile } from './pick';
 	import { isRemote, mediaUrl } from './src';
@@ -67,12 +69,16 @@
 	const url = $derived(mediaUrl(view.src));
 	/** This block's upload in this tab; undefined while none runs and none failed. */
 	const phase = $derived(uploads.of(id));
-	const name = $derived(view.name ?? m.media_file_unnamed());
+	/** The block's stored name; an empty one is none. */
+	const stored = $derived(view.name === '' ? undefined : view.name);
+	/** The card's words: the stored name, else *Untitled file*. */
+	const name = $derived(stored ?? m.media_file_unnamed());
 	const remote = $derived(isRemote(view.src));
-	/** An asset or a `data:` source saves under the shown name; a remote link's `download` the browser would
-	 * only ignore, so it opens in a new tab instead. */
+	/** An asset or a `data:` source saves under the stored name, else under `unnamedFile` (the name an export gives
+	 * it too), never under the card's *Untitled file*; a remote link's `download` the browser would only ignore, so
+	 * it opens in a new tab instead. */
 	const downloadable = $derived(url !== undefined && !remote);
-	const downloadName = $derived(downloadable ? name : undefined);
+	const downloadName = $derived(downloadable ? (stored ?? unnamedFile(view.src ?? '')) : undefined);
 	const host = $derived(remote ? hostOf(view.src ?? '') : '');
 	/** The small line: the size and, for a remote file, its host — either alone when the other is empty. */
 	const sub = $derived(
@@ -112,6 +118,14 @@
 	{/if}
 {/snippet}
 
+<!-- The caption of a block that shows no card: under the offer or the note, so its words are never out of sight
+	 (D-026). Only one already shown comes here: there is no file to put a caption on. -->
+{#snippet bareCaption()}
+	{#if caption !== undefined}
+		<div class="media-caption bare">{@render caption()}</div>
+	{/if}
+{/snippet}
+
 {#if view.src === undefined}
 	<!-- A peer or another tab may have the upload; in a preview the block simply shows nothing. -->
 	{@render note()}
@@ -121,11 +135,13 @@
 			<span>{m.media_add_file()}</span>
 		</button>
 	{/if}
+	{@render bareCaption()}
 {:else if url === undefined}
 	<div class="media-missing" role="alert">
 		<span>{m.media_file_unreadable()}</span>
 		<small>{view.src.slice(0, 200)}</small>
 	</div>
+	{@render bareCaption()}
 {:else}
 	<figure class="file">
 		<!-- The card is a link: its `mousedown` is the browser's, not prevented. -->
@@ -316,5 +332,10 @@
 		font-size: 14px;
 		color: var(--muted);
 		min-width: 0;
+	}
+
+	/* Outside the card's column there is no gap above: the caption keeps it on its own. */
+	.media-caption.bare {
+		padding-top: 6px;
 	}
 </style>

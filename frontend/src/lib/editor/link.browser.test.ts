@@ -13,6 +13,7 @@ import * as Y from 'yjs';
 import * as m from '#lib/paraglide/messages.js';
 
 import PageEditor from './PageEditor.svelte';
+import { takeBlockJump } from './block-jump.svelte';
 import { focusAt, setup, syncInto } from './editor-test-utils';
 import type { Editor } from './editor-test-utils';
 import { PageModel } from './model/page';
@@ -237,9 +238,9 @@ describe('links', () => {
 		expect(card()).toBeNull();
 	});
 
-	it('Ctrl+click opens with window.open and no card; a page mention goes to goto, no card', async () => {
-		// Mutation caught: the Ctrl branch showing the card instead of opening, the mention routed to
-		// a new tab instead of this one, or the default navigation not prevented.
+	it('Ctrl+click opens with window.open and no card, a page mention too', async () => {
+		// Mutation caught: the Ctrl branch showing the card instead of opening, the mention opened in
+		// this tab instead of a new one, or the default navigation not prevented.
 		openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		const { ed, a } = linkPage();
 		const user = userEvent.setup();
@@ -257,7 +258,8 @@ describe('links', () => {
 		await mentionUser.click(mention.ed.txt(mention.a).querySelector('a') as HTMLElement);
 		await mentionUser.keyboard('{/Control}');
 		await tick();
-		expect(gotoStub).toHaveBeenCalledWith('/p/p-9');
+		expect(openSpy).toHaveBeenLastCalledWith('/p/p-9', '_blank', 'noopener');
+		expect(gotoStub).not.toHaveBeenCalled();
 		expect(card()).toBeNull();
 		expect(mention.ed.model.block(mention.a)?.html).toBe('a<a href="#p/p-9">bc</a>d');
 	});
@@ -298,7 +300,8 @@ describe('links', () => {
 
 	it('an address in the mention shape naming no page goes nowhere and says so', async () => {
 		// Mutation caught: `#p/` sent to `goto('/p/')`, or a block address whose block is no id sent to
-		// `/p/<page>/b/<block>` (no route); the click saying nothing.
+		// `/p/<page>/b/<block>` (no route); the click saying nothing; a Ctrl+click on a mention taking this tab away.
+		openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
 		const page = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
 		const { ed, a } = linkPage('#p/');
 		await tick();
@@ -309,10 +312,16 @@ describe('links', () => {
 		clickOn(block.ed.txt(block.a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
 		expect(toastSpy).toHaveBeenCalledWith(m.block_mention_missing());
 		expect(gotoStub).not.toHaveBeenCalled();
-		const fine = linkPage(`#p/${page}`); // a page mention still goes
+		const fine = linkPage(`#p/${page}`); // a mention still goes, a Ctrl+click to a new tab
 		await tick();
 		clickOn(fine.ed.txt(fine.a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
-		expect(gotoStub).toHaveBeenCalledWith(`/p/${page}`);
+		expect(openSpy).toHaveBeenLastCalledWith(`/p/${page}`, '_blank', 'noopener');
+		const there = linkPage(`#p/${page}/b/b-1`);
+		await tick();
+		clickOn(there.ed.txt(there.a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
+		expect(openSpy).toHaveBeenLastCalledWith(`/p/${page}#b-1`, '_blank', 'noopener');
+		expect(takeBlockJump(page)).toBeNull();
+		expect(gotoStub).not.toHaveBeenCalled();
 	});
 
 	it('a plain click in a read-only editor opens the link at once', async () => {
@@ -325,5 +334,43 @@ describe('links', () => {
 		await user.click(txt.querySelector('a') as HTMLElement);
 		expect(openSpy).toHaveBeenCalledWith('https://example.com', '_blank', 'noopener,noreferrer');
 		expect(card()).toBeNull();
+	});
+
+	it("a web address of this workspace's page or block opens in this tab; Ctrl+click puts it in a new one", async () => {
+		// Mutation caught: the own-origin rule left out (the page would open in a new tab, as before), the block's
+		// jump not asked (the same address twice would not scroll), the Ctrl+click not asking for a new tab, or another
+		// path or another origin taken for a page of this workspace.
+		openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+		const page = '0f8e4a2c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
+		const pageUrl = `${location.origin}/p/${page}`;
+		const plain = mountReadonly(`a<a href="${pageUrl}">bc</a>d`);
+		const user = userEvent.setup();
+		await tick();
+		await user.click(plain.querySelector('a') as HTMLElement);
+		expect(gotoStub).toHaveBeenCalledWith(`/p/${page}`);
+		expect(openSpy).not.toHaveBeenCalled();
+
+		const block = mountReadonly(`a<a href="${pageUrl}#b-1">bc</a>d`);
+		await tick();
+		await user.click(block.querySelector('a') as HTMLElement);
+		expect(gotoStub).toHaveBeenCalledWith(`/p/${page}#b-1`);
+		expect(takeBlockJump(page)?.blockId).toBe('b-1');
+		expect(openSpy).not.toHaveBeenCalled();
+
+		const { ed, a } = linkPage(pageUrl);
+		await tick();
+		gotoStub.mockClear();
+		clickOn(ed.txt(a).querySelector('a') as HTMLElement, { button: 0, ctrlKey: true });
+		expect(openSpy).toHaveBeenCalledWith(pageUrl, '_blank', 'noopener,noreferrer');
+		expect(gotoStub).not.toHaveBeenCalled();
+
+		openSpy.mockClear();
+		for (const other of [`${location.origin}/s/${page}`, `${location.origin}/p/${page}/x`, `https://example.com/p/${page}`]) {
+			const elsewhere = mountReadonly(`a<a href="${other}">bc</a>d`);
+			await tick();
+			await user.click(elsewhere.querySelector('a') as HTMLElement);
+			expect(openSpy).toHaveBeenLastCalledWith(other, '_blank', 'noopener,noreferrer');
+		}
+		expect(gotoStub).not.toHaveBeenCalled();
 	});
 });

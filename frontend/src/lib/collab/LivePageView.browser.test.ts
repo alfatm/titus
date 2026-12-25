@@ -695,6 +695,32 @@ describe('the open page', () => {
 		expect(v.container.querySelector('.backlinks')).toBeNull();
 	});
 
+	it("the trash banner's Restore is not printed", async () => {
+		// Mutation caught: the banner left out of the print rule — *Restore* printed under a trashed page's
+		// status line, which no longer prints. Read the way the status line's own print test reads it.
+		const v = mountView({ check: async () => 'gone', trashed: trashedDeps() });
+		v.last().serverClose(1006);
+		await expect.poll(() => bannerOf(v), { timeout: 5000 }).not.toBeNull();
+		const banner = bannerOf(v)!;
+		const hidden = [...document.styleSheets].some((sheet) => {
+			let rules: CSSRuleList;
+			try {
+				rules = sheet.cssRules;
+			} catch {
+				return false;
+			}
+			return [...rules].some(
+				(rule) =>
+					rule instanceof CSSMediaRule &&
+					rule.media.mediaText === 'print' &&
+					[...rule.cssRules].some(
+						(inner) => inner instanceof CSSStyleRule && banner.matches(inner.selectorText) && inner.style.display === 'none'
+					)
+			);
+		});
+		expect(hidden).toBe(true);
+	});
+
 	it('a page row in a trashed page is named by the tree', async () => {
 		// Mutation caught: the trash's editor given no `ops` (the row reads *Loading…* for good).
 		const treeKey = api.pagesservice.tree.queryKey();
@@ -915,6 +941,30 @@ describe('the open page', () => {
 		await expect
 			.poll(() => v.container.querySelector('[data-page-meta]')?.textContent, { timeout: 5000 })
 			.toBe(m.page_last_edited({ time, name: 'Cy' }));
+	});
+
+	it('the line follows the clock: past New Year it words an edit of the old year with its year', async () => {
+		// Mutation caught: the present day read once when the tree answered (the line goes on leaving the
+		// year out after midnight); no timer re-armed after the first midnight. Only `Date` is faked, so the
+		// view's midnight timer is a real one, armed for a tenth of a second ahead.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59, 900));
+			const v = mountView({ roomText: 'x', roomTitle: 'Plan' });
+			const row = pageRow('Plan', 'Bea');
+			v.client.setQueryData(api.pagesservice.tree.queryKey(), [row]);
+			const socket = v.last();
+			socket.serverOpen();
+			v.handshake(socket);
+			const before = m.page_last_edited({ time: versionStamp(row.edited_at, new Date(), getLocale()), name: 'Bea' });
+			await expect.poll(() => v.container.querySelector('[data-page-meta]')?.textContent, { timeout: 5000 }).toBe(before);
+			vi.setSystemTime(new Date(2027, 0, 1, 0, 0, 1));
+			const after = m.page_last_edited({ time: versionStamp(row.edited_at, new Date(), getLocale()), name: 'Bea' });
+			expect(after).not.toBe(before); // the stamp gains its year
+			await expect.poll(() => v.container.querySelector('[data-page-meta]')?.textContent, { timeout: 5000 }).toBe(after);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('no line while the tree does not hold the page', async () => {

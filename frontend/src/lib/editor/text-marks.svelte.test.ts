@@ -49,4 +49,13 @@ describe('plainText', () => {
 		const divider: BlockView = { id: 'd', type: 'divider', pos: '0', indent: 0 };
 		expect(plainText(divider)).toBe('');
 	});
+
+	it("reads a picture's and a file's caption as a rich block's text", () => {
+		// Catches: a caption read as no text — *Show changes* would mark a captioned picture changed with nothing
+		// marked inside its caption.
+		const image: BlockView = { id: 'i', type: 'image', pos: '0', indent: 0, src: 'asset:x', html: 'a<b>b</b>' };
+		expect(plainText(image)).toBe('ab');
+		const file: BlockView = { id: 'f', type: 'file', pos: '0', indent: 0, html: 'notes' };
+		expect(plainText(file)).toBe('notes');
+	});
 });
