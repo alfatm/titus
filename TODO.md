@@ -172,4 +172,3 @@ removed in the commit that fixes them.
 - frontend/src/lib/editor/PageTags.svelte: a tag picked before the workspace's list answered is put on in the case typed, not in the workspace's form.
 - frontend/src/lib/editor/PageTags.svelte: the row's motion (offidia's slide of the page as the row opens and goes) is not ported; the row appears and goes at once.
 - frontend/src/lib/search/SearchDialog.svelte: the search dialog's tag list counts the open page as the index last read it, a few seconds behind.
-- backlog/offidia-port/catalogue.md:301: the search dialog's row still says "missing", though the dialog is done.

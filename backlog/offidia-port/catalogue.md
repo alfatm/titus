@@ -298,8 +298,8 @@ sections 1.1 to 1.11 unless noted.
 
 | Feature | offidia files, lines | What it does | Server work | Titus status | Applicable? |
 |---|---|---|---|---|---|
-| Search dialog | search.js (whole, 269) | Ctrl+P / Ctrl+K: all words must match titles, text, comments and database values; scope (title+content, title only, current page), location (under a page), type (pages, databases, rows), date (last edited or created, ranges), sort (best match, last edited, created, name), `#tag` / `-#tag` filters; recent pages when empty; highlighted matches. | yes: full-text index of all pages (Postgres) | missing [v1: "search over titles and text"] | yes |
-| Find in current page | search.js (scope option) | Restrict to the open page. | none | missing [v1] | yes |
+| Search dialog | search.js (whole, 269) | Ctrl+P / Ctrl+K: all words must match titles, text, comments and database values; scope (title+content, title only, current page), location (under a page), type (pages, databases, rows), date (last edited or created, ranges), sort (best match, last edited, created, name), `#tag` / `-#tag` filters; recent pages when empty; highlighted matches. | yes: full-text index of all pages (Postgres) | present, but for comments and databases (D-018, D-047) | yes |
+| Find in current page | search.js (scope option) | Restrict to the open page. | none | present | yes |
 | Library | library.js (whole, 80) | Full lists of favourites, recent and all pages, searchable and sortable; re-add sections hidden from the sidebar. | cross-page (recent = per member) | missing [unlisted] | yes |
 
 ## 16. Export (`export.js` 491, `zip.js` 109, `ui-more-menu.js` 166)
