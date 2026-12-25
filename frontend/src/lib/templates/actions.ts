@@ -17,6 +17,7 @@ import { folds } from '#lib/shell/page-tree-folds.svelte';
 import { toast } from '#lib/ui/toast.svelte';
 import type { BuiltinTemplate } from './builtin';
 import { openTemplates } from './templates-dialog.svelte';
+import type { PageNow } from './templates-dialog.svelte';
 import { treePagesOf } from './templates';
 
 /** The `templates` query: every template that stands and every page under one. */
@@ -144,18 +145,23 @@ export async function fillWithTemplate(client: QueryClient, pageId: string, temp
 }
 
 /** The built-in `builtin` written into the blank page `pageId`: its blocks, its title while the page has none, its
- * icon unless `hasIcon`. False when refused, said in a toast. */
+ * icon where it has none. The server appends blocks to any page, so a page that is `now` locked or no longer blank is
+ * refused here (D-050). False when refused, said in a toast. */
 export async function fillWithBuiltin(
 	client: QueryClient,
 	pageId: string,
 	builtin: BuiltinTemplate,
-	hasIcon: boolean
+	now: PageNow
 ): Promise<boolean> {
+	if (now.locked || !now.blank) {
+		toast(now.locked ? m.tpl_locked() : m.tpl_not_empty());
+		return false;
+	}
 	const today = new Date();
 	const locale = getLocale();
 	try {
 		await api.pagesservice.createBlocks.call({ id: pageId, title: builtin.title(today, locale), blocks: builtin.blocks(today, locale) });
-		if (!hasIcon) await api.pagesservice.setHeader.call({ id: pageId, icon: builtin.icon });
+		if (!now.hasIcon) await api.pagesservice.setHeader.call({ id: pageId, icon: builtin.icon });
 	} catch (error) {
 		sayRefused(error, m.tpl_fill_failed());
 		return false;

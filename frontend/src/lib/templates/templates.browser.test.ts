@@ -21,6 +21,7 @@ import ToastHost from '#lib/ui/ToastHost.svelte';
 import TemplateHint from './TemplateHint.svelte';
 import TemplatesDialog from './TemplatesDialog.svelte';
 import { closeTemplates, openTemplates, templatesDialog } from './templates-dialog.svelte';
+import type { PageNow } from './templates-dialog.svelte';
 
 const fetchStub = vi.hoisted(() => vi.fn());
 const gotoStub = vi.hoisted(() => vi.fn());
@@ -65,6 +66,9 @@ const body = (init: unknown): Record<string, unknown> =>
 /** The bodies sent to the path ending `tail`, in order. */
 const sent = (tail: string): Record<string, unknown>[] =>
 	fetchStub.mock.calls.filter(([url]) => String(url).endsWith(tail)).map(([, init]) => body(init));
+
+/** The page to fill, blank and open to edits. */
+const BLANK: PageNow = { blank: true, locked: false, hasIcon: false };
 
 const frame = ((anchor: unknown, props: { client: QueryClient; component: unknown; props: Record<string, unknown> }) => {
 	setQueryClientContext(props.client);
@@ -194,14 +198,33 @@ describe('the templates dialog', () => {
 	it('applied to a blank page, writes ours into it, and says so when the page is no longer empty', async () => {
 		// Mutation caught: `apply` making a new page instead; the page's or the template's id swapped; the refusal
 		// said in generic words, or not at all.
-		await openDialog({ kind: 'apply', pageId: 'p9', hasIcon: () => false });
+		await openDialog({ kind: 'apply', pageId: 'p9', now: () => BLANK });
 		await userEvent.click(button(ourRows()[0], m.tpl_apply()));
 		await expect.poll(() => sent('/page/content/create')).toEqual([{ id: 'p9', template_id: 't1' }]);
 		expect(sent('/template/page/create')).toHaveLength(0);
 		refusals.set('/page/content/create', 'page_not_empty');
-		await openDialog({ kind: 'apply', pageId: 'p9', hasIcon: () => false });
+		await openDialog({ kind: 'apply', pageId: 'p9', now: () => BLANK });
 		await userEvent.click(button(ourRows()[0], m.tpl_apply()));
 		await expect.poll(() => toastText()).toBe(m.tpl_not_empty());
+	});
+
+	it('a built-in is refused by a page typed in or locked while the dialog stood open, and written into a blank one', async () => {
+		// Mutation caught: the page read when the dialog opened instead of at the pick; either refusal dropped, so the
+		// built-in lands after the words someone typed, or in a locked page.
+		let page = BLANK;
+		await openDialog({ kind: 'apply', pageId: 'p9', now: () => page });
+		page = { ...BLANK, blank: false };
+		await userEvent.click(button(builtinRows()[0], m.tpl_apply()));
+		await expect.poll(() => toastText()).toBe(m.tpl_not_empty());
+		await openDialog({ kind: 'apply', pageId: 'p9', now: () => page });
+		page = { ...BLANK, locked: true };
+		await userEvent.click(button(builtinRows()[0], m.tpl_apply()));
+		await expect.poll(() => toastText()).toBe(m.tpl_locked());
+		expect(sent('/page/blocks/create')).toHaveLength(0);
+		await openDialog({ kind: 'apply', pageId: 'p9', now: () => page });
+		page = BLANK;
+		await userEvent.click(button(builtinRows()[0], m.tpl_apply()));
+		await expect.poll(() => sent('/page/blocks/create')).toHaveLength(1);
 	});
 
 	it('*New template* makes an empty one and opens it', async () => {
@@ -234,7 +257,7 @@ describe('the blank page\'s hint', () => {
 		// Mutation caught: the built-ins first; more than five; *More templates…* opening the dialog to make a new page
 		// rather than to fill this one.
 		const { el } = entry();
-		mountWith(TemplateHint, { pageId: 'p9', entry: el, hasIcon: () => false });
+		mountWith(TemplateHint, { pageId: 'p9', entry: el, now: () => BLANK });
 		await expect.poll(() => chips().map((one) => one.textContent?.trim())).toEqual([
 			'Plan',
 			`📝 ${m.tpl_meeting()}`,
@@ -253,7 +276,7 @@ describe('the blank page\'s hint', () => {
 		// stored template written by the browser rather than `fillFromTemplate`.
 		const { el } = entry();
 		let icon = false;
-		mountWith(TemplateHint, { pageId: 'p9', entry: el, hasIcon: () => icon });
+		mountWith(TemplateHint, { pageId: 'p9', entry: el, now: () => ({ ...BLANK, hasIcon: icon }) });
 		await expect.poll(() => chips().length).toBe(6);
 		await userEvent.click(chips()[1] as HTMLElement);
 		await expect.poll(() => sent('/page/header/set')).toEqual([{ id: 'p9', icon: '📝' }]);
@@ -270,7 +293,7 @@ describe('the blank page\'s hint', () => {
 		// Mutation caught: the hint drawn at the page's foot (under its 40vh padding) instead of under the line; a press
 		// on a chip taking the focus out of the editor.
 		const { el, editable } = entry();
-		mountWith(TemplateHint, { pageId: 'p9', entry: el, hasIcon: () => true });
+		mountWith(TemplateHint, { pageId: 'p9', entry: el, now: () => ({ ...BLANK, hasIcon: true }) });
 		await expect.poll(() => chips().length).toBe(6);
 		const hint = document.querySelector<HTMLElement>('[data-template-hint]');
 		const block = el.querySelector<HTMLElement>('.blk');

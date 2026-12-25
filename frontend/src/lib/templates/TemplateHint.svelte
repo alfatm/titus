@@ -17,10 +17,11 @@
 	import { fillWithBuiltin, fillWithTemplate, templatesOptions } from './actions';
 	import { BUILTIN_TEMPLATES } from './builtin';
 	import { openTemplates } from './templates-dialog.svelte';
+	import type { PageNow } from './templates-dialog.svelte';
 	import { hintRows, templateRoots } from './templates';
 	import type { TemplateRow } from './templates';
 
-	let { pageId, entry, hasIcon }: { pageId: string; entry: HTMLElement; hasIcon: () => boolean } = $props();
+	let { pageId, entry, now }: { pageId: string; entry: HTMLElement; now: () => PageNow } = $props();
 
 	const client = useQueryClient();
 	const templates = createQuery(() => templatesOptions());
@@ -64,7 +65,7 @@
 		busy = true;
 		try {
 			if (row.kind === 'ours') await fillWithTemplate(client, pageId, row.page.id);
-			else await fillWithBuiltin(client, pageId, row.builtin, hasIcon());
+			else await fillWithBuiltin(client, pageId, row.builtin, now());
 		} finally {
 			busy = false;
 		}
@@ -98,7 +99,7 @@
 					{label(row)}
 				</button>
 			{/each}
-			<button type="button" disabled={busy} onclick={() => openTemplates({ kind: 'apply', pageId, hasIcon })}>
+			<button type="button" disabled={busy} onclick={() => openTemplates({ kind: 'apply', pageId, now })}>
 				{m.tpl_more()}
 			</button>
 		</div>

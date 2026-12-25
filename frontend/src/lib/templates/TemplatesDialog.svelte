@@ -108,7 +108,7 @@
 
 	function useBuiltin(builtin: BuiltinTemplate): void {
 		const mode = templatesDialog.mode;
-		if (mode.kind === 'apply') void run(() => fillWithBuiltin(client, mode.pageId, builtin, mode.hasIcon()));
+		if (mode.kind === 'apply') void run(() => fillWithBuiltin(client, mode.pageId, builtin, mode.now()));
 		else void run(() => pageFromBuiltin(client, builtin, under && underPage !== null ? underPage.id : null));
 	}
 

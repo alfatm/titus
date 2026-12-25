@@ -886,7 +886,7 @@
 			<PageEditor bind:this={editor} model={live.model} undo={live.undo} pageId={id} {ops} {locked} meta={metaLine} {headTools} {headEnd} {blockRefs} comments={liveComments} />
 		{/key}
 		{#if showHint && entryEl !== null}
-			<TemplateHint pageId={id} entry={entryEl} hasIcon={() => live.icon !== null} />
+			<TemplateHint pageId={id} entry={entryEl} now={() => ({ blank, locked, hasIcon: live.icon !== null })} />
 		{/if}
 	</div>
 {:else if live.status.kind === 'gone' && trashedView?.kind === 'version' && trashedUndo !== null}
