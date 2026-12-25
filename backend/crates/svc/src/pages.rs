@@ -52,6 +52,7 @@ use generated_api::generated::{
     PageTag,
     PageTemplateCreateInput,
     PageTemplateFillInput,
+    PageUnderInput,
     PagesServiceBacklinksCodes,
     PagesServiceCreateBlocksCodes,
     PagesServiceCreateCodes,
@@ -73,6 +74,8 @@ use generated_api::generated::{
     PagesServiceTemplatesCodes,
     PagesServiceTrashCodes,
     PagesServiceTreeCodes,
+    PagesServiceUnderCodes,
+    PagesUnder,
     SnippetPart,
     TrashedPage as WireTrashedPage,
     error,
@@ -516,6 +519,22 @@ impl PagesServiceService for Pages {
             })
             .collect::<erris::Result<Vec<PagePlace>>>();
         Ok(success(answered(wire)?))
+    }
+
+    async fn under(
+        &self,
+        _ctx: &Caller,
+        input: PageUnderInput,
+    ) -> Result<ApiResponse<PagesUnder>, ApiError<PagesServiceUnderCodes>> {
+        let read = answered(pages::under(&self.pool, PageId(input.id)).await)?;
+        let total = i32::try_from(read.total).unwrap_or(i32::MAX);
+        let wire = PagesUnder {
+            page: answered(to_wire(read.page))?,
+            above: answered(wire_all(read.above))?,
+            pages: answered(wire_all(read.pages))?,
+            total,
+        };
+        Ok(success(wire))
     }
 }
 

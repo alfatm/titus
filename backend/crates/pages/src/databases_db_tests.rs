@@ -1,7 +1,7 @@
 //! Databases in the tree against PostgreSQL (D-052): the tree and the templates stop at a database, while the walks
-//! that keep every page (Recent here) keep its rows; and `places` answers where a page the tree leaves out stands.
-//! Every test takes a database of its own from `testkit` and carries `#[ignore = "database"]`; they run under `just
-//! test-db -p pages databases`.
+//! that keep every page (Recent here) keep its rows; `places` answers where a page the tree leaves out stands, and
+//! `under` what stands below a page. Every test takes a database of its own from `testkit` and carries
+//! `#[ignore = "database"]`; they run under `just test-db -p pages databases`.
 
 use crate::copy::place_template;
 use crate::{self as pages, Error, recent};
@@ -119,6 +119,86 @@ async fn places_answers_where_each_page_stands() -> erris::Result<()> {
     let refused = pages::places(pool, &more).await;
     let report = be::err!(refused, "101 ids are refused")?;
     be::sure!(matches!(report.unwrap_ref::<Error>(), Some(Error::TooMany(101))), "as too many")?;
+    Ok(())
+}
+
+/// `under` answers a page, the pages above it, and every page that stands under it: a database's rows and the pages
+/// under them, each after its parent, a subtree before the next sibling, a trashed row and what is under it left out;
+/// a template's page as any; a page that does not stand, or never was, is not found.
+///
+/// Mutations: the walk stopping at a database as the tree's does (its rows left out); a trashed page's subtree kept
+/// (the trash checked only on the page itself); the pages ordered by parent and position as the tree's (a sibling
+/// before its elder sibling's children); the page itself or a page above it among those under it; `above` bottom up;
+/// a page under a trashed one, or one never made, answered.
+#[tokio::test]
+#[ignore = "database"]
+async fn under_answers_every_page_standing_below_rows_included() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let top = pages::create(pool, ann, None, None).await?.id;
+    let base = pages::create(pool, ann, Some(top), None).await?.id;
+    make_database(pool, base).await?;
+    let first = pages::create(pool, ann, Some(base), None).await?.id;
+    let under_first = pages::create(pool, ann, Some(first), None).await?.id;
+    let doomed = pages::create(pool, ann, Some(base), Some(first)).await?.id;
+    let under_doomed = pages::create(pool, ann, Some(doomed), None).await?.id;
+    let last = pages::create(pool, ann, Some(base), Some(doomed)).await?.id;
+    let beside = pages::create(pool, ann, Some(top), Some(base)).await?.id;
+    pages::trash(pool, doomed, ann).await?;
+
+    let read = pages::under(pool, top).await?;
+    be::eq!(read.page.id, top, "the page asked")?;
+    be::eq!(ids(&read.above), Vec::<PageId>::new(), "nothing above a page at the top")?;
+    be::eq!(
+        ids(&read.pages),
+        vec![base, first, under_first, last, beside],
+        "the rows and what is under them, each after its parent, the database's whole subtree before its sibling"
+    )?;
+    be::eq!(read.total, 5, "and all counted")?;
+
+    let row = pages::under(pool, first).await?;
+    be::eq!(ids(&row.above), vec![top, base], "above a row: from the top down to its database")?;
+    be::eq!(ids(&row.pages), vec![under_first], "under it, its page")?;
+
+    let kept = PageId::generate();
+    let mut tx = pool.begin().await?;
+    place_template(&mut tx, ann, kept).await?;
+    tx.commit().await?;
+    let in_template = pages::create(pool, ann, Some(kept), None).await?.id;
+    let below_template = pages::create(pool, ann, Some(in_template), None).await?.id;
+    let templated = pages::under(pool, in_template).await?;
+    be::eq!(ids(&templated.above), vec![kept], "a template's page answers with its template above it")?;
+    be::eq!(ids(&templated.pages), vec![below_template], "and the page under it")?;
+
+    let not_found = |id: PageId| move |error: &Error| matches!(error, Error::NotFound(gone) if *gone == id);
+    be::sure!(refused_as(pages::under(pool, under_doomed).await, not_found(under_doomed)), "under a trashed row")?;
+    be::sure!(refused_as(pages::under(pool, doomed).await, not_found(doomed)), "a trashed row")?;
+    let never = PageId::generate();
+    be::sure!(refused_as(pages::under(pool, never).await, not_found(never)), "a page never made")?;
+    Ok(())
+}
+
+/// `under` answers the first 200 pages under a page and counts them all.
+///
+/// Mutations: the limit off by one, the total counted over the pages answered (200, not 201), the first 200 taken in
+/// another order than the pages'.
+#[tokio::test]
+#[ignore = "database"]
+async fn under_answers_the_first_200_and_counts_them_all() -> erris::Result<()> {
+    let database = Database::migrated().await?;
+    let pool = database.pool();
+    let ann = member(pool, "Ann").await?;
+    let base = pages::create(pool, ann, None, None).await?.id;
+    make_database(pool, base).await?;
+    for _ in 0..201 {
+        pages::create(pool, ann, Some(base), None).await?;
+    }
+    let read = pages::under(pool, base).await?;
+    be::eq!(read.total, 201, "every row counted")?;
+    let mut first: Vec<PageId> = children(pool, base).await?;
+    first.truncate(200);
+    be::eq!(ids(&read.pages), first, "the first 200 in their order answered")?;
     Ok(())
 }
 
