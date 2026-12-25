@@ -748,7 +748,7 @@ scanning every page it holds; Titus keeps one document per page on the server, a
 | What | Rule |
 |---|---|
 | Stored | one entry of the page's own fields a tag (D-039): `tag:<key>` holding the name |
-| Name | offidia's: control characters and runs of blanks become one space, trimmed; leading `#`s go; at most 60 characters; `/` splits levels, the blanks around it and empty levels go; empty: no tag |
+| Name | offidia's: control characters and runs of blanks become one space, trimmed; leading `#`s and `/`s go; at most 60 characters; `/` splits levels, the blanks around it and empty levels go; empty: no tag |
 | One tag | two names differing only in case: the key is the name in lower case, by Unicode's full mapping |
 | Read | the key is computed again from the name stored; a value that is no string, or whose name cleans to nothing, is no tag; of two entries giving one key, the first stored stands |
 | Many | at most 50 a page, the first 50 by key; shown by key |

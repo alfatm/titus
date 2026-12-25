@@ -49,7 +49,6 @@ pub fn tags(doc: &Doc) -> Vec<Tag> {
     }
     let mut by_key: BTreeMap<String, String> = BTreeMap::new();
     for name in stored.into_values() {
-        // The key of the value as stored, as `model::tag::key` makes it: cleaning twice may differ (`# #a`).
         let name = clean(&name);
         let tag = name.to_lowercase();
         if tag.is_empty() {

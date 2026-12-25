@@ -1877,3 +1877,4 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/search/src/tags_db_tests.rs › the_workspace_lists_the_tags_worn: a trashed or hidden page counted; the first form over the most worn; the tie by the database's collation; a tag within counted above; the order by name.
 - backend/crates/svc/src/pages_db_tests.rs › tags_cross_the_wire: `without_tags` misnamed; the filters not handed on; a hit's tags left out; the list answering keys; the `TooManyTags` arm of `classify` missing.
 - backend/crates/seed/src/doc_tests.rs › a_pages_tags_become_one_key_a_tag: the list stored as one value; the key not lowered; the last of a key winning; the name uncleaned; a number or a blank kept; no limit.
+- backend/crates/model/src/tag.rs › a_clean_name_cleans_to_itself: one run of `#`s taken and a second left behind a blank or a slash.

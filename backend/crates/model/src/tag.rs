@@ -16,8 +16,8 @@ fn is_blank(c: char) -> bool {
 }
 
 /// The name a tag wears: control characters (Unicode `Cc`) and runs of blanks become one space, the result trimmed;
-/// leading `#`s go, with the blanks after them; at most [`TAG_MAX_CHARS`] characters are kept; `/` splits levels, and
-/// the blanks around each level and the empty levels go. Empty: no tag.
+/// leading `#`s, `/`s and blanks go; at most [`TAG_MAX_CHARS`] characters are kept; `/` splits levels, and
+/// the blanks around each level and the empty levels go. Empty: no tag. A clean name cleans to itself.
 pub fn clean(name: &str) -> String {
     let mut spaced = String::with_capacity(name.len());
     let mut blank_run = false;
@@ -33,8 +33,7 @@ pub fn clean(name: &str) -> String {
             blank_run = false;
         }
     }
-    let trimmed = spaced.trim_matches(is_blank);
-    let unhashed = trimmed.trim_start_matches('#').trim_start_matches(is_blank);
+    let unhashed = spaced.trim_start_matches(|c| matches!(c, '#' | '/') || is_blank(c));
     let cut: String = unhashed.chars().take(TAG_MAX_CHARS).collect();
     let levels: Vec<&str> =
         cut.split('/').map(|level| level.trim_matches(is_blank)).filter(|level| !level.is_empty()).collect();
@@ -72,6 +71,20 @@ mod tests {
         be::eq!(clean(&long).chars().count(), TAG_MAX_CHARS, "at most sixty characters, counted as characters")?;
         let levels = format!("{}/ b", "a".repeat(TAG_MAX_CHARS - 2));
         be::eq!(clean(&levels), "a".repeat(TAG_MAX_CHARS - 2), "the cut comes before the levels, as offidia's does")?;
+        Ok(())
+    }
+
+    /// A clean name cleans to itself, so a name stored is found under the key it was stored by.
+    ///
+    /// Mutation this catches: one run of `#`s taken and a second left behind a blank or a slash, which the next cleaning
+    /// takes.
+    #[test]
+    fn a_clean_name_cleans_to_itself() -> std::result::Result<(), erris::Report> {
+        for name in ["# #a", "#/#a", "/ # / a # / #b", "#\u{feff}#a"] {
+            let once = clean(name);
+            be::ne!(once.chars().next(), Some('#'), "no leading # is left")?;
+            be::eq!(clean(&once), once, "the second cleaning changes nothing")?;
+        }
         Ok(())
     }
 
