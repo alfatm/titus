@@ -6,6 +6,8 @@
 import { generateKeyBetween } from 'fractional-indexing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RpcError } from '#lib/api/generated';
+import type { ErrorCode } from '#lib/api/generated';
 import { DatabaseRows } from './rows.svelte';
 import type { RowsDeps } from './rows.svelte';
 import type { NewRow } from './rows-api';
@@ -52,6 +54,12 @@ async function run(seed: number): Promise<void> {
 	const random = rng(seed);
 	const pick = <T>(xs: readonly T[]): T => xs[Math.floor(random() * xs.length)];
 	const standing = new Map<string, ServerRow>();
+	/** Rows out of the database: in the trash, or moved out by another member. */
+	const away = new Map<string, ServerRow>();
+	/** Rows whose typed cells may leave unstored: trashed by this member, or refused as they were made. */
+	const givenUp = new Set<string>();
+	const refusal = (code: ErrorCode): { ok: boolean; result: unknown } => ({ ok: false, result: new RpcError(200, [{ code }]) });
+	const missing = (row: string): { ok: boolean; result: unknown } => refusal(away.has(row) ? 'page_trashed' : 'not_found');
 	/** Every value each cell ever held on the server, by `row/prop`. */
 	const held = new Map<string, Set<string>>();
 	/** The rows the server ever held: each cell of one held nothing before it held a value. */
@@ -64,8 +72,8 @@ async function run(seed: number): Promise<void> {
 	const pending: Request[] = [];
 	const words: string[][] = [];
 
-	const ordered = (): ServerRow[] =>
-		[...standing.values()].sort((a, b) =>
+	const ordered = (rows: Iterable<ServerRow> = standing.values()): ServerRow[] =>
+		[...rows].sort((a, b) =>
 			a.position === b.position ? (a.id < b.id ? -1 : 1) : a.position < b.position ? -1 : 1
 		);
 	const toRow = (r: ServerRow): Row => ({
@@ -79,9 +87,9 @@ async function run(seed: number): Promise<void> {
 		editedAt: 'e',
 		values: new Map(r.values)
 	});
-	/** A key after the row `after` (unknown or null: first) among the standing rows but `self`. */
+	/** A key after the row `after` (unknown or null: first) among the rows but `self`, those away too: they keep their keys. */
 	const keyAfter = (after: string | null, self?: string): string => {
-		const rows = ordered().filter((r) => r.id !== self);
+		const rows = ordered([...standing.values(), ...away.values()]).filter((r) => r.id !== self);
 		const i = after === null ? -1 : rows.findIndex((r) => r.id === after);
 		return generateKeyBetween(i < 0 ? null : rows[i].position, rows[i + 1]?.position ?? null);
 	};
@@ -95,7 +103,7 @@ async function run(seed: number): Promise<void> {
 		}),
 		setValues: (row: string, values: ReadonlyMap<string, Value | null>) => {
 			const r = standing.get(row);
-			if (r === undefined) return { ok: false, result: new Error('gone') };
+			if (r === undefined) return missing(row);
 			for (const [p, v] of values) {
 				if (v === null) r.values.delete(p);
 				else r.values.set(p, v);
@@ -106,13 +114,18 @@ async function run(seed: number): Promise<void> {
 		},
 		setTitle: (row: string, title: string) => {
 			const r = standing.get(row);
-			if (r === undefined) return { ok: false, result: new Error('gone') };
+			if (r === undefined) return missing(row);
 			r.title = title;
 			hold(row, TITLE, title === '' ? null : { text: title });
 			words.push([row]);
 			return { ok: true, result: title };
 		},
 		create: (after: string | null, rows: readonly NewRow[]) => {
+			// Sent again after another member trashed one of them: refused whole, what was typed in them handed to `refused`.
+			if (rows.some((n) => away.has(n.id))) {
+				for (const n of rows) givenUp.add(n.id);
+				return refusal('page_trashed');
+			}
 			let prev = after;
 			const out: Row[] = [];
 			for (const n of rows) {
@@ -131,13 +144,16 @@ async function run(seed: number): Promise<void> {
 			return { ok: true, result: out };
 		},
 		trash: (row: string) => {
+			const r = standing.get(row);
+			if (r === undefined) return missing(row);
 			standing.delete(row);
+			away.set(row, r);
 			words.push([row]);
 			return { ok: true, result: undefined };
 		},
 		place: (row: string, after: string | null) => {
 			const r = standing.get(row);
-			if (r === undefined) return { ok: false, result: new Error('gone') };
+			if (r === undefined) return missing(row);
 			r.position = keyAfter(after, row);
 			words.push([row]);
 			return { ok: true, result: r.position };
@@ -215,6 +231,21 @@ async function run(seed: number): Promise<void> {
 		setCell = '';
 	};
 
+	const bringBack = (r: ServerRow): void => {
+		away.delete(r.id);
+		standing.set(r.id, r);
+		words.push([r.id]);
+	};
+	/** Another member writes in every cell of `r`. */
+	const overwrite = (r: ServerRow): void => {
+		for (const prop of PROPS) {
+			const v = { text: `o${other++}` };
+			r.values.set(prop, v);
+			hold(r.id, prop, v);
+		}
+		words.push([r.id]);
+	};
+	const readOf = (): Request | undefined => pending.find((one) => one.kind === 'read');
 	store.ask(null);
 	let other = 0;
 	for (let step = 0; step < 400; step++) {
@@ -241,7 +272,11 @@ async function run(seed: number): Promise<void> {
 		} else if (roll < 0.34) {
 			if (store.rows.length > 1) store.place(pick(store.rows).id, random() < 0.3 ? null : pick(store.rows).id);
 		} else if (roll < 0.36) {
-			if (store.rows.length > 3) store.trash(pick(store.rows).id);
+			if (store.rows.length > 3) {
+				const id = pick(store.rows).id;
+				givenUp.add(id);
+				store.trash(id);
+			}
 		} else if (roll < 0.55) {
 			const fresh = pending.filter((r) => !r.applied);
 			if (fresh.length > 0) {
@@ -260,12 +295,24 @@ async function run(seed: number): Promise<void> {
 			}
 		} else if (roll < 0.93) {
 			const rows = [...standing.values()];
-			if (rows.length > 0) {
+			const what = random();
+			if (what < 0.2 && away.size > 0) bringBack(pick([...away.values()]));
+			else if (rows.length > 0) {
 				const r = pick(rows);
-				const prop = pick(PROPS);
-				const v = { text: `o${other++}` };
-				r.values.set(prop, v);
-				hold(r.id, prop, v);
+				if (what < 0.3 && rows.length > 3) {
+					standing.delete(r.id);
+					away.set(r.id, r);
+				} else if (what < 0.4) {
+					r.position = keyAfter(random() < 0.3 ? null : pick(rows).id, r.id);
+				} else if (what < 0.5) {
+					r.title = `O${other++}`;
+					hold(r.id, TITLE, { text: r.title });
+				} else {
+					const prop = pick(PROPS);
+					const v = { text: `o${other++}` };
+					r.values.set(prop, v);
+					hold(r.id, prop, v);
+				}
 				words.push([r.id]);
 			}
 		} else {
@@ -275,9 +322,25 @@ async function run(seed: number): Promise<void> {
 		check();
 	}
 
-	// Everything delivered, nothing lost any more.
+	// Every row back, everything delivered, nothing lost any more; what was refused while its row was away, and no read
+	// told of, is asked for again.
 	for (let round = 0; round < 200; round++) {
+		for (const r of [...away.values()]) bringBack(r);
+		for (const row of store.unstored.keys()) store.retry(row);
 		while (pending.length > 0 || words.length > 0) {
+			// The words and the reads they bring, before the answers to what was sent: the late order of the two.
+			if (random() < 0.5) {
+				for (const req of pending) if (!req.applied) doApply(req);
+				if (standing.size > 0) overwrite(pick([...standing.values()]));
+				for (const ids of words.splice(0)) store.ask(ids);
+				await settle();
+				for (let read = readOf(); read !== undefined; read = readOf()) {
+					if (!read.applied) doApply(read);
+					deliver(read, false);
+					await settle();
+					check();
+				}
+			}
 			for (const req of [...pending]) {
 				if (!req.applied) doApply(req);
 				deliver(req, false);
@@ -288,7 +351,7 @@ async function run(seed: number): Promise<void> {
 			await settle();
 			check();
 		}
-		if (vi.getTimerCount() === 0) break;
+		if (vi.getTimerCount() === 0 && away.size === 0 && store.unstored.size === 0) break;
 		await vi.advanceTimersByTimeAsync(30_000);
 		await settle();
 		check();
@@ -298,6 +361,7 @@ async function run(seed: number): Promise<void> {
 	for (const l of left) {
 		const judged = l.ownSet ? l.shown : l.value;
 		const row = l.cell.slice(0, l.cell.lastIndexOf('/'));
+		if (givenUp.has(row)) continue;
 		const ever = held.get(l.cell) ?? (existed.has(row) ? new Set([key(undefined)]) : undefined);
 		expect(ever?.has(judged), `${l.cell} = ${judged} left unstored, never held`).toBe(true);
 	}

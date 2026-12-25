@@ -2412,6 +2412,14 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/rows.test.ts › keeps unchanged rows the same objects, and one cell change over 10 000 rows sorts nothing: rows rebuilt on every change (the table redrawing them all), or the order sorted again for one cell.
 - frontend/src/lib/database/rows.test.ts › lets no failure escape as an unhandled rejection: a failed request left without a handler (an unhandled rejection).
 - frontend/src/lib/database/rows.test.ts › holds as unsaved any cell not stored and any act not answered: `unsaved` blind to a cell on its way, a refused one, or an act not answered.
+- frontend/src/lib/database/rows.test.ts › reads a row again when a read of it was answered before our own write: lay the write's answer over the later read and read no more.
+- frontend/src/lib/database/rows.test.ts › reads a new row again when a read of it was answered before its creation: skip for good a read of a row still being made.
+- frontend/src/lib/database/rows.test.ts › sends what was typed in a gone row once the row is back: keep the cells marked gone once a read answers the row again.
+- frontend/src/lib/database/rows.test.ts › takes a row already in the trash as trashed: tell a trash refused as already trashed, with the row back.
+- frontend/src/lib/database/rows.test.ts › waits with a place until the row it stands after is made, and follows it when that is refused: send the place at once, or after an id that was never made.
+- frontend/src/lib/database/rows.test.ts › does not offer again a new row trashed meanwhile: hand every row of a refused creation to `again`.
+- frontend/src/lib/database/rows.test.ts › waits 2 s again after a write was stored: keep the doubled wait after an answer.
+- frontend/src/lib/database/rows.test.ts › answers a copy asked for with none after destroy: leave the copy's promise open.
 - frontend/src/lib/database/rows-api.test.ts › reads every kind of value, and leaves out one the stored shape does not allow: a kind read under the wrong key, the date's end dropped, an unticked or two-kind value admitted, the facts of the row mapped to the wrong fields.
 - frontend/src/lib/database/rows-api.test.ts › reads an absent or empty icon as none: an absent or empty icon kept as itself instead of none.
 - frontend/src/lib/database/rows-api.test.ts › sends each kind under its field, and a clear with none: a kind sent under the wrong field, a check sent other than `checked: true`, a clear sending a field.

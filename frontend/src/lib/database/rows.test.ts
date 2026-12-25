@@ -553,7 +553,87 @@ describe('creation', () => {
 	});
 });
 
+describe('another member at the same moment', () => {
+	// Mutation: a write's answer laid over a read that was answered while it was on its way, and the row not read again:
+	// the other member's later value never shows, and an undo writes over it.
+	it('reads a row again when a read of it was answered before our own write', async () => {
+		const h = harness();
+		await load(h, [R('a', 'a0', { x: t('0') })]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('mine') }]);
+		h.store.ask(['a']);
+		await answer(h.take('read'), [R('a', 'a0', { x: t('theirs') })]);
+		await answer(h.take('setValues'), R('a', 'a0', { x: t('mine') }));
+		await answer(h.take('read'), [R('a', 'a0', { x: t('theirs') })]);
+		expect(cell(h, 'a', 'x')).toEqual(t('theirs'));
+		expect(h.open()).toHaveLength(0);
+	});
+
+	// Mutation: a read of a row still being made skipped for good: what another member wrote in it never shows.
+	it('reads a new row again when a read of it was answered before its creation', async () => {
+		const h = harness();
+		await load(h, []);
+		const [id] = h.store.create(null, [{ title: 'n', icon: null, values: new Map() }]);
+		h.store.ask([id]);
+		await answer(h.take('read'), [R(id, 'a0', { x: t('theirs') }, { title: 'n' })]);
+		await answer(h.take('create'), [R(id, 'a0', {}, { title: 'n' })]);
+		await answer(h.take('read'), [R(id, 'a0', { x: t('theirs') }, { title: 'n' })]);
+		expect(cell(h, id, 'x')).toEqual(t('theirs'));
+	});
+
+	// Mutation: what was typed in a row that left kept marked once the row is back, so it is never stored.
+	it('sends what was typed in a gone row once the row is back', async () => {
+		const h = harness();
+		await load(h, [R('a', 'a0')]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('v') }]);
+		await fail(h.take('setValues'), code('page_trashed'));
+		h.store.ask(['a']);
+		await answer(h.take('read'), []);
+		expect(h.store.unstored.get('a')?.get('x')?.fault).toBe('gone');
+		h.store.ask(['a']);
+		await answer(h.take('read'), [R('a', 'a0')]);
+		await answer(h.take('setValues'), R('a', 'a0', { x: t('v') }));
+		expect(h.store.unsaved()).toBe(false);
+		expect(cell(h, 'a', 'x')).toEqual(t('v'));
+	});
+});
+
 describe('acts on whole rows', () => {
+	// Mutation: a trash whose first answer was lost, or that another member made first, told as refused with the row back.
+	it('takes a row already in the trash as trashed', async () => {
+		const h = harness();
+		await load(h, [R('a', 'a0'), R('b', 'a1')]);
+		h.store.trash('a');
+		await fail(h.take('trash'), lost());
+		await vi.advanceTimersByTimeAsync(2000);
+		await fail(h.take('trash'), code('page_trashed'));
+		expect(ids(h)).toEqual(['b']);
+		expect(h.refused).toEqual([]);
+		expect(h.store.unsaved()).toBe(false);
+	});
+
+	// Mutation: a place sent while the row it stands after is not made yet, which the server refuses.
+	it('waits with a place until the row it stands after is made, and follows it when that is refused', async () => {
+		const h = harness();
+		await load(h, [R('a', 'a0'), R('b', 'a1')]);
+		const [made] = h.store.create('b', [{ title: '', icon: null, values: new Map() }]);
+		h.store.place('a', made);
+		expect(ids(h)).toEqual(['b', made, 'a']);
+		expect(h.open('place')).toHaveLength(0);
+		await fail(h.take('create'), code('database_full'));
+		expect(h.take('place').args).toEqual(['a', 'b']);
+	});
+
+	// Mutation: a row trashed before its creation was refused offered to be made again.
+	it('does not offer again a new row trashed meanwhile', async () => {
+		const h = harness();
+		await load(h, []);
+		const [made] = h.store.create(null, [{ title: '', icon: null, values: new Map() }]);
+		h.store.trash(made);
+		await fail(h.take('create'), code('database_full'));
+		expect(h.refused).toEqual([]);
+		expect(h.store.unsaved()).toBe(false);
+	});
+
 	// Mutation: a trash sent before a cell typed earlier, the row shown until trashed, a refused trash leaving it hidden
 	// or untold.
 	it('trashes after the cells typed before, hides at once, and brings the row back when refused', async () => {
@@ -571,6 +651,22 @@ describe('acts on whole rows', () => {
 		await answer(h.take('trash'));
 		expect(ids(h)).toEqual(['b']);
 		expect(h.store.unsaved()).toBe(false);
+	});
+
+	// Mutation: the wait kept at its longest after an outage is over.
+	it('waits 2 s again after a write was stored', async () => {
+		const h = harness();
+		await load(h, [R('a', 'a0')]);
+		h.store.set([{ row: 'a', field: text('x'), value: t('1') }]);
+		await fail(h.take('setValues'), lost());
+		await vi.advanceTimersByTimeAsync(2000);
+		await fail(h.take('setValues'), lost());
+		await vi.advanceTimersByTimeAsync(4000);
+		await answer(h.take('setValues'), R('a', 'a0', { x: t('1') }));
+		h.store.set([{ row: 'a', field: text('x'), value: t('2') }]);
+		await fail(h.take('setValues'), lost());
+		await vi.advanceTimersByTimeAsync(2000);
+		expect(h.open('setValues')).toHaveLength(1);
 	});
 
 	// Mutation: a trash keeping the row's refused cells, a trash with no answer dropped instead of sent again.
@@ -644,6 +740,15 @@ describe('the store as a whole', () => {
 		expect(vi.getTimerCount()).toBe(0);
 		expect(h.store.unstored.get('a')?.get('x')).toEqual({ value: t('1'), fault: null });
 		expect(h.store.readFault).toBeNull();
+	});
+
+	// Mutation: whoever waits for a copy left waiting for good once the page is left.
+	it('answers a copy asked for with none after destroy', async () => {
+		const h = harness();
+		await load(h, [R('a', 'a0')]);
+		const copy = h.store.copy('a');
+		h.store.destroy();
+		await expect(copy).resolves.toBeNull();
 	});
 
 	// Mutation: rows rebuilt on every change (the table redrawing them all), or the order sorted again for one cell.

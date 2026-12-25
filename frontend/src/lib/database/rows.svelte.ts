@@ -89,6 +89,9 @@ interface Entry {
 	state: State;
 	/** The tick an act of ours on it was last answered at. */
 	touched: number;
+	/** A read spoke of it while a request of ours was on its way: that request's answer may be the older of the two, so
+	 * the row is read again once it comes. */
+	readSince: boolean;
 	cells: Map<string, Cell>;
 	acts: Act[];
 	busy: boolean;
@@ -105,6 +108,8 @@ interface Entry {
 interface Making {
 	after: string | null;
 	rows: NewRow[];
+	/** A send of it got no answer: the server may hold its rows. */
+	maybe: boolean;
 }
 
 /** Whether two rows say the same, so an unchanged one keeps its identity. */
@@ -357,6 +362,10 @@ export class DatabaseRows {
 		if (this.readTimer !== null) clearTimeout(this.readTimer);
 		this.retryTimer = null;
 		this.readTimer = null;
+		// Nobody applies an answer any more: who waits for a copy is told there is none.
+		for (const e of this.entries.values()) {
+			for (const a of e.acts) if (a.kind === 'copy') a.done(null);
+		}
 	}
 
 	// --- reads ---
@@ -403,19 +412,23 @@ export class DatabaseRows {
 				this.entry(r.id, r, 'standing');
 				continue;
 			}
+			e.readSince = true;
 			if (e.state === 'making') continue;
 			if (e.touched > began) {
 				again.push(r.id);
 				continue;
 			}
 			if (e.row === null || !sameRow(e.row, r)) e.row = r;
+			if (e.state === 'gone') this.comeBack(e);
 			e.state = 'standing';
 			this.mark(e);
 		}
 		const named = ids === null ? [...this.entries.keys()] : ids;
 		for (const id of named) {
 			const e = this.entries.get(id);
-			if (e === undefined || answered.has(id) || e.state === 'making') continue;
+			if (e === undefined || answered.has(id)) continue;
+			e.readSince = true;
+			if (e.state === 'making') continue;
 			if (e.touched > began) {
 				again.push(id);
 				continue;
@@ -426,6 +439,7 @@ export class DatabaseRows {
 		if (again.length > 0) this.want(again);
 		this.flush();
 		this.startRead();
+		this.pump();
 	}
 
 	private onReadFailed(ids: readonly string[] | null, error: unknown): void {
@@ -448,6 +462,19 @@ export class DatabaseRows {
 		}
 		this.mark(e);
 		this.forgetIfDone(e);
+	}
+
+	/** A row that was gone is answered again: what was typed in it goes once more. */
+	private comeBack(e: Entry): void {
+		let any = false;
+		for (const cell of e.cells.values()) {
+			if (cell.sent !== null || (cell.fault !== 'gone' && cell.fault !== 'trashed')) continue;
+			cell.fault = null;
+			cell.dirty = true;
+			cell.at = ++this.tick;
+			any = true;
+		}
+		if (any) this.enqueueCells(e);
 	}
 
 	// --- cells ---
@@ -528,6 +555,7 @@ export class DatabaseRows {
 
 	private onCells(e: Entry, sent: Sent[], row: Row | null, title: string | null): void {
 		if (this.destroyed) return;
+		this.retryDelay = RETRY_FIRST;
 		this.end(e, true);
 		if (e.row !== null) {
 			// Merged for what it wrote, never whole: the rest of the answer may be older than a read answered meanwhile.
@@ -639,6 +667,7 @@ export class DatabaseRows {
 
 	private onAct(e: Entry, act: Act, apply: () => void, touches = true): void {
 		if (this.destroyed) return;
+		this.retryDelay = RETRY_FIRST;
 		this.end(e, touches);
 		e.acts.splice(e.acts.indexOf(act), 1);
 		apply();
@@ -653,6 +682,11 @@ export class DatabaseRows {
 
 	private onActFailed(e: Entry, act: Act, fault: Fault, again: () => void): void {
 		if (this.destroyed) return;
+		// Already in the trash (an answer lost, or another member's doing), or gone for good: what was asked stands.
+		if (act.kind === 'trash' && (fault === 'trashed' || fault === 'gone')) {
+			this.onAct(e, act, () => (e.state = 'trashed'));
+			return;
+		}
 		// A copy is never sent again unasked: it would make a second.
 		if (waiting(fault) && act.kind !== 'copy') {
 			this.end(e, true);
@@ -695,7 +729,7 @@ export class DatabaseRows {
 		let standsAfter = after;
 		for (let i = 0; i < fresh.length; i += CREATE_MAX) {
 			const part = fresh.slice(i, i + CREATE_MAX);
-			this.creations.push({ after: standsAfter, rows: part });
+			this.creations.push({ after: standsAfter, rows: part, maybe: false });
 			standsAfter = part[part.length - 1].id;
 		}
 		this.flush();
@@ -730,6 +764,7 @@ export class DatabaseRows {
 			e.touched = ++this.clock;
 			this.ready.add(e.id);
 			this.mark(e);
+			this.readAgain(e);
 		}
 		if (missing.length > 0) this.ask(missing);
 		this.flush();
@@ -743,6 +778,7 @@ export class DatabaseRows {
 		if (waiting(fault)) {
 			// The same ids are sent again: a row already made under one is answered as it is.
 			this.creationsPaused = fault;
+			making.maybe ||= fault === 'unsent';
 			if (fault === 'unsent') this.scheduleRetry();
 			return;
 		}
@@ -752,7 +788,15 @@ export class DatabaseRows {
 		for (const later of this.creations) {
 			if (later.after !== null && ids.has(later.after)) later.after = making.after;
 		}
-		const again: NewRow[] = making.rows.map((r) => {
+		for (const e of this.entries.values()) {
+			for (const a of e.acts) if (a.kind === 'place' && a.after !== null && ids.has(a.after)) a.after = making.after;
+		}
+		// A row trashed meanwhile is not made again.
+		const wanted = making.rows.filter((r) => {
+			const e = this.entries.get(r.id);
+			return e === undefined || this.visibleOf(e);
+		});
+		const again: NewRow[] = wanted.map((r) => {
 			const e = this.entries.get(r.id);
 			const values = new Map(r.values);
 			let title = r.title;
@@ -776,7 +820,8 @@ export class DatabaseRows {
 		const after = making.after;
 		this.flush();
 		this.pump();
-		this.deps.refused('create', fault, () => this.make(after, again));
+		if (making.maybe) this.ask([...ids]);
+		if (again.length > 0) this.deps.refused('create', fault, () => this.make(after, again));
 	}
 
 	// --- the lines ---
@@ -787,6 +832,7 @@ export class DatabaseRows {
 			row,
 			state,
 			touched: 0,
+			readSince: false,
 			cells: new Map(),
 			acts: [],
 			busy: false,
@@ -803,6 +849,7 @@ export class DatabaseRows {
 
 	private begin(e: Entry): void {
 		e.busy = true;
+		e.readSince = false;
 		this.inFlight++;
 	}
 
@@ -811,6 +858,15 @@ export class DatabaseRows {
 		e.busy = false;
 		this.inFlight--;
 		if (touches) e.touched = ++this.clock;
+		this.readAgain(e);
+	}
+
+	/** Read the row again when a read spoke of it while the request now answered was on its way. */
+	private readAgain(e: Entry): void {
+		if (!e.readSince) return;
+		e.readSince = false;
+		this.want([e.id]);
+		this.startRead();
 	}
 
 	/** After an answer: draw, forget a row with nothing left, send what is next. */
@@ -866,9 +922,15 @@ export class DatabaseRows {
 				this.ready.delete(id);
 				continue;
 			}
-			if (e.busy || e.paused !== null || e.state === 'making') continue;
+			if (e.busy || e.paused !== null || e.state === 'making' || this.waitsForMaking(e)) continue;
 			if (!this.startNext(e)) this.ready.delete(id);
 		}
+	}
+
+	/** Whether the row's next turn is to stand after a row the server does not hold yet. */
+	private waitsForMaking(e: Entry): boolean {
+		const act = e.acts[0];
+		return act !== undefined && act.kind === 'place' && act.after !== null && this.entries.get(act.after)?.state === 'making';
 	}
 
 	/** Send the row's next turn; false when its line is empty. */
