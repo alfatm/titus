@@ -2476,3 +2476,5 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - frontend/src/lib/database/ui/table/table-window.browser.test.ts › fits a column to what is drawn in it on a double click, and offers no edge on a locked database: measure the header alone, or show the edge with `edit: null`.
 - frontend/src/lib/database/ui/table/table-window.browser.test.ts › redraws the changed row alone: make a row's line anew on each change (no cache in `tableLines` or the items).
 - frontend/src/lib/database/ui/table/lines.test.ts › shows the view's columns not hidden, in its order, the title 260 wide and the others 170 unless set: draw a hidden column, give the title a property's width, or ignore a set width.
+- frontend/src/lib/database/ui/table/table.browser.test.ts › begins an edit on a character typed with AltGr, not on one with Alt: read AltGr as Ctrl+Alt, or drop the refusal of Alt.
+- frontend/src/lib/database/ui/table/table.browser.test.ts › leaves the member where they edit when a row made before shows only then: keep `pendingTitle` when an edit begins.

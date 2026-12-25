@@ -469,6 +469,8 @@
 			return true;
 		}
 		active = { key: line.key, col, index: pos.line };
+		// An edit begun elsewhere: a row made before and shown only later takes no focus from it.
+		pendingTitle = null;
 		editSeq++;
 		editing = { key: line.key, row: line.row.id, prop: field.id, col, seq: editSeq };
 		ask = askFor(editing, field);
@@ -707,8 +709,10 @@
 			if (row !== undefined) startEdit(pos);
 			return;
 		}
-		const ctrl = event.ctrlKey || event.metaKey;
-		if (event.altKey) return;
+		// AltGr types characters and reads as Ctrl+Alt on Windows: it is neither here.
+		const altGraph = event.getModifierState('AltGraph');
+		const ctrl = !altGraph && (event.ctrlKey || event.metaKey);
+		if (event.altKey && !altGraph) return;
 		// Copy and paste go to the focused cell: the selection is brought into it, so their events are fired there.
 		if (ctrl && row !== undefined && (event.key === 'c' || event.key === 'v')) {
 			const selection = document.getSelection();

@@ -65,6 +65,32 @@ describe('editing from the keyboard', () => {
 		expect(cellInput()).toBeNull();
 	});
 
+	it('begins an edit on a character typed with AltGr, not on one with Alt', async () => {
+		// Mutation caught: AltGr read as Ctrl+Alt (its characters do nothing on Windows), or Alt's shortcuts beginning an edit.
+		const t = mountTable({ rows: three() });
+		await tick();
+		t.app.focusCell('r1', t.base.ids.notes);
+		const notes = rowCell(t.box, 'r1', t.base.ids.notes) as HTMLElement;
+		const press = (init: KeyboardEventInit) => notes.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+		press({ key: 'a', altKey: true });
+		expect(cellInput()).toBeNull();
+		press({ key: 'ą', altKey: true, ctrlKey: true, modifierAltGraph: true });
+		expect(cellInput()).not.toBeNull();
+	});
+
+	it('leaves the member where they edit when a row made before shows only then', async () => {
+		// Mutation caught: the row awaited still taking the focus after an edit begun elsewhere.
+		const t = mountTable({ rows: three(), late: true });
+		await tick();
+		(cell(t.box, 'add', 0)?.querySelector('button') as HTMLElement).click();
+		expect(t.seen.adds).toHaveLength(1);
+		t.app.focusCell('r1', t.base.ids.notes);
+		await userEvent.keyboard('mine');
+		t.setRows([...t.rows(), makeRow('new1')]);
+		await frames();
+		expect(cellInput()?.value).toBe('mine');
+	});
+
 	it('begins an edit on a composition\'s first key and lets the composition go on in the editor', async () => {
 		// Mutation caught: the composition's key prevented or read as a move, or the editor opened after the key (the
 		// composition begun on the cell lost).

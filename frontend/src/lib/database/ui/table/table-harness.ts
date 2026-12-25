@@ -69,6 +69,8 @@ export interface TableOptions {
 	/** The scroller's height, px. */
 	height?: number;
 	unstored?: Map<string, Map<string, { fault: string | null }>>;
+	/** A row made shows only when the test puts it into the rows. */
+	late?: boolean;
 }
 
 const cleanups: Array<() => void> = [];
@@ -153,7 +155,7 @@ export function mountTable(options: TableOptions = {}) {
 				seen.adds.push(group);
 				made++;
 				const id = `new${made}`;
-				setRows([...rows(), makeRow(id)]);
+				if (options.late !== true) setRows([...rows(), makeRow(id)]);
 				return id;
 			},
 			onopen: (id: string) => void seen.opened.push(id),
