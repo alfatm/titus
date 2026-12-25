@@ -1193,6 +1193,35 @@ describe('blockData', () => {
 	});
 });
 
+describe('a diagram\'s view', () => {
+	it('reads one of its three values and nothing else, rides insert, duplicate and blockData, survives a language change and goes with a type change', () => {
+		// Mutations caught: `mview` not read (a chosen view lost on reload); a peer's unknown value or a number shown as a
+		// view; `createBlock`, `COPY_KEYS` or `dataOf` leaving it out (a duplicated, pasted or moved diagram shown as never
+		// chosen); a language change clearing it; `CONVERTED_FIELDS` leaving it on a paragraph.
+		const { doc, model } = freshPage();
+		const [a, b] = model.insert({}, [
+			{ type: 'code', indent: 0, text: 'graph TD; A-->B', lang: 'mermaid', mview: 'preview' },
+			{ type: 'code', indent: 0, text: 'x', lang: 'mermaid' }
+		]);
+		expect(model.block(a)?.mview).toBe('preview');
+		expect(model.block(b)?.mview).toBeUndefined();
+		const blocks = doc.getMap<Y.Map<unknown>>('blocks');
+		for (const odd of ['loose', 'Preview', 3, true]) {
+			doc.transact(() => blocks.get(b)?.set('mview', odd), REMOTE);
+			expect(model.block(b)?.mview, String(odd)).toBeUndefined();
+		}
+		const copy = model.duplicate(a);
+		expect(model.block(copy)?.mview).toBe('preview');
+		expect(model.blockData([a])[0]?.mview).toBe('preview');
+		model.set(a, { lang: 'rust' });
+		expect(model.block(a)?.mview).toBe('preview');
+		model.convert(a, 'p');
+		expect(model.block(a)?.mview).toBeUndefined();
+		model.convert(a, 'code');
+		expect(model.block(a)?.mview).toBeUndefined();
+	});
+});
+
 describe('attachAsset', () => {
 	it('writes an upload into the empty block it names and leaves every other block alone', () => {
 		// the mutation: the `taken` check dropped — the write would overwrite a peer's picture

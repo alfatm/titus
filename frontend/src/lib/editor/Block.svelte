@@ -93,7 +93,7 @@
 	import { insertBlocks, readBlocks, rebaseIndents } from './block-clipboard';
 	import { caretInside } from './caret';
 	import { openLangMenu } from './code-lang';
-	import { copyCode, toggleWrap } from './code-tools';
+	import { copyCode, setDiagramView, toggleWrap } from './code-tools';
 	import { blockColor } from './color';
 	import { closeEmojiIn } from './emoji-menu';
 	import { blockKeydown } from './keys';
@@ -120,6 +120,8 @@
 	import BreadcrumbBlock from './BreadcrumbBlock.svelte';
 	import CommentBadge from './CommentBadge.svelte';
 	import EquationBlock from './EquationBlock.svelte';
+	import MermaidView from './MermaidView.svelte';
+	import { isMermaid, shownView } from './mermaid';
 	import PageLinkBlock from './PageLinkBlock.svelte';
 	import TableBlock from './TableBlock.svelte';
 	import TocBlock from './TocBlock.svelte';
@@ -132,7 +134,7 @@
 	import { escHtml } from './model/html';
 	import { htmlToText, sanitizeInline } from './model/sanitize';
 	import { CAPTIONED, TEXT_TYPES } from './model/schema';
-	import type { BlockType, BlockView, NewBlock } from './model/schema';
+	import type { BlockType, BlockView, DiagramView, NewBlock } from './model/schema';
 	import type { PageUndo, Restore } from './model/undo';
 	import { getEditorNav } from './nav';
 	import type { BlockRefSource } from './page-ops';
@@ -272,6 +274,15 @@
 	});
 
 	const isCode = $derived(view.type === 'code');
+	/** A code block in Mermaid's language draws its code as a diagram (D-048). */
+	const diagram = $derived(isCode && isMermaid(view));
+	/** How the diagram's block is shown: as chosen, or by default; a changed one in the history shows its code with the
+	 * marks and the diagram of that version. */
+	const shownAs = $derived<DiagramView>(readonly && before !== undefined ? 'split' : shownView(view, readonly));
+	/** Whether the caret stands in the code: a switch to the diagram alone (a peer's) leaves the code until it leaves. */
+	let holding = $state(false);
+	const showCode = $derived(!diagram || shownAs !== 'preview' || holding);
+	const showDiagram = $derived(diagram && shownAs !== 'code');
 	const ph = $derived(PH[view.type]?.() ?? '');
 	const isHeading = $derived(view.type === 'h1' || view.type === 'h2' || view.type === 'h3');
 	const isToggle = $derived(view.type === 'toggle' || (isHeading && view.toggle === true));
@@ -378,6 +389,7 @@
 	/** A focus leaving with a composition still open ends it (the browser may send no `compositionend`); an
 	 * open caption with nothing in it closes. */
 	function onFocusOut(): void {
+		holding = false;
 		if (txt !== null) sync.blur(txt);
 		if (captioned) onCaptionOut();
 	}
@@ -694,6 +706,33 @@
 		}
 	}
 
+	/** The caret came into the code: it stays shown until the caret leaves, whatever view a peer picks meanwhile. */
+	function onFocusIn(): void {
+		if (diagram) holding = true;
+	}
+
+	/** One of the diagram's three buttons (`code-tools.ts`): one `structural` step restoring the caret where it sits. The
+	 * diagram chosen alone from inside the code selects the block, so the code goes out of the way at once. */
+	function onView(shown: DiagramView): void {
+		const node = txt;
+		const caret: Restore = node !== null && caretInside(node) ? { caret: { id, offset: sync.caretOffset(node) } } : null;
+		sync.selfEdit = true;
+		let changed = false;
+		try {
+			changed = setDiagramView({ model, undo, nav }, id, shown, caret);
+		} finally {
+			sync.selfEdit = false;
+		}
+		if (changed && shown === 'preview' && caret !== null) nav.selection?.select([id]);
+	}
+
+	/** The diagram's three views, as its buttons name them. */
+	const VIEWS: ReadonlyArray<[DiagramView, () => string]> = [
+		['code', m.mermaid_view_code],
+		['split', m.mermaid_view_split],
+		['preview', m.mermaid_view_diagram]
+	];
+
 	/** Whether the callout's emoji picker stands open. */
 	let iconOpen = $state(false);
 
@@ -783,6 +822,7 @@
 			oncompositionend={readonly ? undefined : onCompositionEnd}
 			onpaste={readonly ? undefined : onPaste}
 			ondrop={readonly ? undefined : onDrop}
+			onfocusin={readonly ? undefined : onFocusIn}
 			onfocusout={readonly ? undefined : onFocusOut}
 		></div>
 	{/snippet}
@@ -839,6 +879,20 @@
 			{/if}
 			<!-- offidia's `codeExtras`: the tools at the block's top right, the caret kept by `keepCaret`. -->
 			<div class="code-tools" contenteditable="false">
+				{#if diagram && !readonly}
+					<span class="mmd-modes" role="group" aria-label={m.mermaid_views()}>
+						{#each VIEWS as [shown, label] (shown)}
+							<button
+								type="button"
+								tabindex="-1"
+								class:on={shownAs === shown}
+								aria-pressed={shownAs === shown}
+								onmousedown={keepCaret}
+								onclick={() => onView(shown)}>{label()}</button
+							>
+						{/each}
+					</span>
+				{/if}
 				<button type="button" tabindex="-1" class:done={copyDone} onmousedown={keepCaret} onclick={() => void onCopy()}>
 					{copyDone ? m.code_copied() : m.code_copy()}
 				</button>
@@ -853,7 +907,8 @@
 					>{m.code_wrap()}</button>
 				{/if}
 			</div>
-			{@render text()}
+			{#if showCode}{@render text()}{/if}
+			{#if showDiagram}<MermaidView code={view.text ?? ''} under={showCode} />{/if}
 		</div>
 	{:else if view.type === 'divider'}
 		<div class="body"><hr /></div>
@@ -1479,6 +1534,13 @@
 
 	.code-tools button.done {
 		color: var(--ok);
+	}
+
+	/* offidia's `.mmd-modes` (block-button-synced-mermaid.css:60-63): the three views as one ringed group. */
+	.mmd-modes {
+		display: flex;
+		gap: 1px;
+		margin-right: 4px;
 	}
 
 	@media print {

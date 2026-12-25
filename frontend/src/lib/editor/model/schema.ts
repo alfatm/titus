@@ -71,6 +71,15 @@ export const SELECTED_FIRST: ReadonlySet<BlockType> = new Set([
 	'embed'
 ]);
 
+/** How a Mermaid diagram's code block is shown (D-048): its code alone, the code with the diagram under it, or the diagram
+ * alone. */
+export type DiagramView = 'code' | 'split' | 'preview';
+
+/** A stored `mview` as the editor reads it: one of the three views, anything else absent. */
+export function mviewOf(value: unknown): DiagramView | undefined {
+	return value === 'code' || value === 'split' || value === 'preview' ? value : undefined;
+}
+
 /** The colour names of offidia's core-sanitize.js:4. `x` is a text colour, `x_bg` a background one. */
 export const COLOR_NAMES: readonly string[] = [
 	'gray',
@@ -161,6 +170,8 @@ export interface BlockView {
 	toggle?: boolean;
 	lang?: string;
 	wrap?: boolean;
+	/** How a Mermaid diagram's block is shown, once chosen; on a block of another language it means nothing and is kept. */
+	mview?: DiagramView;
 	icon?: string;
 	color?: string;
 	src?: string;

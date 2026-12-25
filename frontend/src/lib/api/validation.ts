@@ -193,6 +193,8 @@ export const PageBlockInputSchema = z.object({
   open: z.boolean().nullish(),
   toggle: z.boolean().nullish(),
   wrap: z.boolean().nullish(),
+  /** How a Mermaid diagram's code block is shown: `code`, `split` or `preview`; anything else is refused. Absent until chosen. */
+  mview: z.string().nullish(),
   lang: z.string().nullish(),
   icon: z.string().nullish(),
   color: z.string().nullish(),

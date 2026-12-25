@@ -308,6 +308,8 @@ input PageBlockInput {
     open: Boolean
     toggle: Boolean
     wrap: Boolean
+    "How a Mermaid diagram's code block is shown: `code`, `split` or `preview`; anything else is refused. Absent until chosen."
+    mview: String
     lang: String
     icon: String
     color: String

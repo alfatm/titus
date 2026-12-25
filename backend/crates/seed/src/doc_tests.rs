@@ -195,6 +195,25 @@ fn a_code_block_is_translated_then_escaped_as_the_editor_escapes_it() -> erris::
     Ok(())
 }
 
+/// A Mermaid diagram's code block keeps the view offidia chose for it, as the string it is.
+///
+/// Mutation this catches: `mview` left out of the fields copied — a diagram offidia showed alone, or as its code,
+/// shows both in the seeded page.
+#[test]
+fn a_diagram_keeps_its_view() -> erris::Result<()> {
+    let one =
+        json!({ "id": "b-1", "type": "code", "lang": "mermaid", "mview": "preview", "text": "graph TD; A --> B" });
+    let converted = read_via(&one, &no_dictionary(), &HashMap::new(), &BTreeMap::new())?;
+    let out = match converted {
+        Converted::Write(out) => Some(out),
+        Converted::Skip(_skipped) => None,
+    };
+    let out = be::some!(out, "a diagram is a block Titus shows")?;
+    let mview = out.fields.iter().find_map(|(key, value)| (key == "mview").then(|| value.clone()));
+    be::eq!(mview, Some(Any::from("preview")), "the view is one of the fields copied")?;
+    Ok(())
+}
+
 /// One block read with the readings a test names.
 fn read_via(
     one: &serde_json::Value,

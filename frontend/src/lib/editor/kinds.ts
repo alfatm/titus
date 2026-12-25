@@ -3,7 +3,7 @@
 // the table lives here, away from both menus, so their imports stay one-way.
 
 import type { LucideIcon } from '@lucide/svelte';
-import { Bell, Braces, CalendarDays, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
+import { Bell, Braces, CalendarDays, Heading1, Heading2, Heading3, Lightbulb, List, ListOrdered, Minus, Network, Play, Quote, Radical, Route, Sigma, SquareCheck, Table, TableOfContents, Type } from '@lucide/svelte';
 
 import * as m from '#lib/paraglide/messages.js';
 import { lastCodeLang } from './code-lang';
@@ -13,7 +13,7 @@ import type { BlockType, BlockView } from './model/schema';
 /** What a block row makes: a block type, or a toggle heading (offidia's `th1`..`th3`). */
 export type SlashKind =
 	| 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'number' | 'todo' | 'toggle' | 'quote' | 'callout' | 'code' | 'divider'
-	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'inlineEquation' | 'date' | 'remind';
+	| 'th1' | 'th2' | 'th3' | 'table' | 'toc' | 'breadcrumb' | 'equation' | 'mermaid' | 'inlineEquation' | 'date' | 'remind';
 
 export interface SlashItem {
 	kind: SlashKind;
@@ -86,7 +86,17 @@ export const EQUATION_BLOCK_ITEM: SlashItem = {
 	keywords: 'math tex latex formula equation block display формула уравнение матем блок'
 };
 
-/** *Advanced blocks*' row after the block equation (offidia's *Inline equation*, D-040): no block, but an equation
+/** *Advanced blocks*' row after the block equation (D-048): an empty code block in Mermaid's language, the caret in it.
+ * In no list above: the turn list makes a code block, whose language menu names Mermaid. */
+export const MERMAID_ITEM: SlashItem = {
+	kind: 'mermaid',
+	label: () => m.slash_mermaid(),
+	hint: () => m.slash_mermaid_hint(),
+	icon: Network,
+	keywords: 'mermaid diagram flowchart chart диаграмма схема блок-схема граф'
+};
+
+/** *Advanced blocks*' row after the Mermaid diagram (offidia's *Inline equation*, D-040): no block, but an equation
  * inside the text, its editor opening empty where the `/` was. In no list above. */
 export const EQUATION_ITEM: SlashItem = {
 	kind: 'inlineEquation',
@@ -145,6 +155,12 @@ export function convertTo(model: PageModel, id: string, kind: SlashKind): void {
 	}
 	// no block: the slash menu opens an equation's editor in the text instead, or puts a date there
 	if (kind === 'inlineEquation' || kind === 'date' || kind === 'remind') return;
+	// a diagram is a code block in Mermaid's language, which no remembered language changes (D-048)
+	if (kind === 'mermaid') {
+		model.convert(id, 'code');
+		model.set(id, { lang: 'mermaid' });
+		return;
+	}
 	model.convert(id, kind);
 	const view = model.block(id);
 	const toggled = view !== undefined && view.toggle === true;

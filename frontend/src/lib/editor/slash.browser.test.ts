@@ -12,6 +12,7 @@ import * as Y from 'yjs';
 
 import '../../app.css';
 import MenuHost from '#lib/ui/MenuHost.svelte';
+import * as m from '#lib/paraglide/messages.js';
 import { closeMenu, menuKeydown } from '#lib/ui/menu-state.svelte';
 import PageEditor from './PageEditor.svelte';
 import { setCaret } from './caret';
@@ -306,6 +307,27 @@ describe('the slash menu', () => {
 		]);
 		await user.keyboard('a^2{Enter}');
 		await expect.poll(() => ed.model.block(a)?.text).toBe('a^2');
+	});
+
+	it('*Mermaid diagram* turns the empty paragraph into an empty Mermaid code block, the caret in it and the example under it', async () => {
+		// Mutation caught: the row making a plain code block (no `lang`), or none; the caret left outside the block (the
+		// row taken as caretless); the `/query` kept in the code; no example shown for the empty diagram.
+		let a = '';
+		const ed = setup((model) => {
+			[a] = model.insert({}, [{ type: 'p', html: '', indent: 0 }]);
+		});
+		const user = userEvent.setup();
+		await tick();
+		await focusAt(user, ed.txt(a), 0);
+		await user.keyboard('/mermaid');
+		await opened();
+		await expect.poll(rowLabels).toEqual(['Mermaid diagram']);
+		await user.keyboard('{Enter}');
+		await tick();
+		expect(ed.model.block(a)).toMatchObject({ type: 'code', lang: 'mermaid', text: '' });
+		expect(caretState()).toEqual([a, 0]);
+		const row = ed.container.querySelector<HTMLElement>(`.blk[data-id="${a}"]`);
+		expect(row?.querySelector('.mmd-msg')?.textContent).toBe(m.mermaid_example());
 	});
 
 	it('*Inline equation* cuts the `/query` and opens an empty equation editor at the caret; nothing is written until something is typed', async () => {

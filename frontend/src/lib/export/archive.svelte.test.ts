@@ -520,6 +520,20 @@ describe('the run', () => {
 		expect(text).toMatch(/<math[^>]*display="block"/);
 	});
 
+	it('an HTML export draws its Mermaid diagrams first and writes each as a picture; Markdown keeps the fence', async () => {
+		// Catches: the export not drawing the diagrams before it writes (a diagram written as its bare code in a fresh tab);
+		// Markdown given the picture instead of the fence.
+		const code = 'flowchart LR\n  A --> B';
+		const blocks: BlockView[] = [{ id: 'd', type: 'code', pos: 'a', indent: 0, lang: 'mermaid', text: code }];
+		const run = deps(tree, { R: { id: 'R', title: 'Root', blocks } });
+		await runExport({ ...opts('R', false, false), format: 'html' }, run);
+		const text = await run.downloads[0]![0].text();
+		expect(text).toMatch(/<p class="diagram"><img src="data:image\/svg\+xml;/);
+		expect(text).not.toContain('<pre>');
+		await runExport(opts('R', false, false), run);
+		expect(await run.downloads[1]![0].text()).toContain('```mermaid\n' + code + '\n```');
+	});
+
 	it('an uploaded cover the archive holds is drawn from there; one not read is named as the cover', async () => {
 		// Catches: the HTML pointing at the workspace's address (no session outside the app) when the archive holds the
 		// cover; a failed cover named by its hash, which the member cannot tell from any other file. (The zip itself

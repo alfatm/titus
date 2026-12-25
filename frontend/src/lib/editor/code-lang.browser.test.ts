@@ -90,16 +90,17 @@ afterEach(() => {
 });
 
 describe('the code language menu', () => {
-	it('the button opens the twenty languages, the plain-text row first and marked current', async () => {
-		// Mutation caught: a language dropped from the list; the mark on every row or on none; the plain
-		// row named by its raw '' or missing.
+	it('the button opens the twenty-one languages, the plain-text row first, mermaid last, and plain marked current', async () => {
+		// Mutation caught: a language dropped from the list; mermaid left out (a diagram's language not offered); the
+		// mark on every row or on none; the plain row named by its raw '' or missing.
 		const ed = codePage();
 		await tick();
 		const user = userEvent.setup();
 		await user.click(langBtn(ed));
 		await opened();
 		expect(menuRows()).toHaveLength(CODE_LANGS.length);
-		expect(CODE_LANGS).toHaveLength(20);
+		expect(CODE_LANGS).toHaveLength(21);
+		expect(CODE_LANGS.at(-1)).toBe('mermaid');
 		const plain = menuRows()[0];
 		expect(plain.querySelector('.lb')?.firstChild?.textContent?.trim()).toBe(m.editor_code_plain());
 		expect(plain.querySelector('.mk')).not.toBeNull();
