@@ -543,11 +543,11 @@ page that is not open lives on the server, its pictures are uploaded files that 
 | Formats | Markdown, HTML |
 | Which pages | the page; with *Include sub-pages*, every page under it that stands in the tree at the press, in its order; pages in the trash stay out |
 | How fresh | the page open in this tab as the tab holds it; every other at its newest stored edit, so every edit acknowledged before the press; edits unsent in another tab are not in it, and the dialog says so |
-| Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; with *Include pictures and files* (on by default): each uploaded file and each `data:` picture a file in the folder of its page, a picture shown from there; an `http(s)` picture stays a picture at its address, never fetched |
-| Links | to a page or block outside the export: the workspace's address; to a page of the export, or a block of one: a relative path to its page's file |
+| Pictures and files | in one file: a link to the workspace's address, which opens for a signed-in member; with *Include pictures and files* (on by default): each uploaded file and each `data:` picture a file in the folder of its page, a picture shown from there; an `http(s)` picture stays a picture at its address, never fetched; a caption is a paragraph after its picture or file |
+| Links | to a page or block outside the export: the workspace's address; to a page of the export, or a block of one: a relative path to its page's file; the same whether the link is a mention or a typed address of the workspace |
 | One file or an archive | one page with nothing to fetch is one `.md` / `.html`; anything more is one `<title>.zip`, the page at its top, a folder beside each page for its sub-pages and files |
 | Names | the title, made safe for every system's files and cut to 255 bytes; a clash in one folder, compared as Windows and macOS compare names (case and Unicode form folded), is numbered `(2)`, `(3)` … |
-| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read |
+| A failure | every page and file is tried; if any could not be read, nothing is downloaded and the dialog names each one, a file with its page; a file the server answers with anything but its bytes is not read, nor is one this tab is still uploading or failed to upload |
 | Limits | 200 pages, counted before any read; 1 GiB of files, counted as they arrive; past either, refused whole |
 | Remembered | the format and the two boxes, in this browser |
 

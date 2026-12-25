@@ -9,6 +9,7 @@ import { workspaceLinks } from '#lib/editor/model/export-links';
 import { pageToHtml } from '#lib/editor/model/html';
 import { exportName, pageToMarkdown } from '#lib/editor/model/markdown';
 import { assetIdOf, mediaUrl } from '#lib/editor/media/src';
+import { uploads } from '#lib/editor/media/uploads.svelte';
 import * as m from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { TreePage } from '#lib/shell/page-tree';
@@ -31,9 +32,10 @@ const NAME_BYTES = 255;
 
 const encoder = new TextEncoder();
 
-/** A name as Windows and macOS compare two: `A.md` and `a.md`, and the two ways to write `й`, are one file. */
+/** A name as Windows and macOS compare two: `A.md` and `a.md`, the two ways to write `й`, and on macOS `ß` and `ss`,
+ * are one file. */
 function fold(name: string): string {
-	return name.normalize('NFC').toLowerCase();
+	return name.normalize('NFC').toLowerCase().toUpperCase();
 }
 
 /** `base` cut between characters so that `base + tail` holds in 255 bytes; the spaces and dots a cut leaves at its
@@ -228,6 +230,7 @@ export function archiveLinks(
 	const pathOf = new Map(placed.map((one) => [one.id, one.path]));
 	const mine = new Map(fetched.filter((one) => one.pageId === me.id).map((one) => [one.src, one.path]));
 	return {
+		origin,
 		page: (pageId, blockId) => {
 			const to = pathOf.get(pageId);
 			return to === undefined ? workspace.page(pageId, blockId) : relPath(me.path, to);
@@ -254,6 +257,8 @@ export interface RunDeps {
 	tree(signal: AbortSignal): Promise<Page[]>;
 	readPage(id: string, signal: AbortSignal): Promise<ReadPage>;
 	fetch(url: string, init: RequestInit): Promise<Response>;
+	/** The name of the file this tab still uploads, or failed to upload, for block `blockId`; undefined for none. */
+	uploading(blockId: string): string | undefined;
 	download(blob: Blob, name: string): void;
 }
 
@@ -262,6 +267,7 @@ const DEPS: RunDeps = {
 	readPage: (id, signal) => readPage(id, signal),
 	// Looked up at the call, so the page's own `fetch` is the one used.
 	fetch: (url, init) => fetch(url, init),
+	uploading: (blockId) => uploads.of(blockId)?.name,
 	download
 };
 
@@ -316,7 +322,8 @@ async function fileBytes(src: string, origin: string, deps: RunDeps, signal: Abo
 /** The whole run (D-037): the tree read fresh; the root not in it → `gone`; more than 200 pages → `too-many`
  * before any read; every page read (`readPage`, four at a time); with files, every wanted file fetched
  * (`GET` of its `/v1/assets/<id>` with the session, four at a time) or decoded from its `data:` address, more than
- * 1 GiB in all → `too-large` at once; any page or file not read → `failed` naming all of them, nothing downloaded;
+ * 1 GiB in all → `too-large` at once; any page or file not read → `failed` naming all of them, nothing downloaded,
+ * and a file this tab still uploads or failed to is one not read, files asked for or not: its block holds nothing yet;
  * else one file (one page, nothing fetched) or `zipStored` of every page and file, downloaded. `progress` hears
  * each page and file read; `signal` aborts every call. Throws when the tree cannot be read, when the archive is past
  * what a zip holds, and when aborted. */
@@ -367,6 +374,13 @@ export async function runExport(
 
 	const fetched: Fetched[] = [];
 	const failedFiles: { name: string; page: string }[] = [];
+	for (const page of readPages) {
+		for (const block of page.blocks) {
+			if ((block.src ?? '') !== '') continue;
+			const name = run.uploading(block.id);
+			if (name !== undefined) failedFiles.push({ name: name === '' ? picture : name, page: shownTitle(page.id) });
+		}
+	}
 	if (opts.files) {
 		const wanted = wantedFiles(readPages);
 		total += wanted.length;

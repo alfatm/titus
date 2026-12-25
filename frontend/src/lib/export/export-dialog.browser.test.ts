@@ -18,7 +18,7 @@ import Shell from '#lib/shell/Shell.svelte';
 import { testQueryClient } from '#lib/test-support/QueryClientWrapper.svelte';
 import { closeMenu } from '#lib/ui/menu-state.svelte';
 import '../../app.css';
-import { closeExport } from './export-dialog.svelte';
+import { closeExport, exportDialog } from './export-dialog.svelte';
 
 const fetchStub = vi.hoisted(() => vi.fn());
 const downloadStub = vi.hoisted(() => vi.fn());
@@ -305,6 +305,27 @@ describe('Export… in the tree', () => {
 		expect(text).toContain('Plan/photo.png�PNG');
 		await expect.poll(() => dialog()).toBeNull();
 		expect(toastSpy.mock.calls).toEqual([[m.toast_exported({ name: 'Plan.zip' })]]);
+	});
+
+	it('a shell that goes away mid-run takes the export with it', async () => {
+		// Catches: a run left going when the session ends (a sign-out in another tab): it downloads the pages on the
+		// sign-in page, and the next session finds the dialog open.
+		let answer = (_: Response): void => {};
+		const asked = vi.fn();
+		assetAnswer = () => {
+			asked();
+			return new Promise((resolve) => (answer = resolve));
+		};
+		mountShell();
+		await openFromTree(PLAN);
+		button(m.export_run())!.click();
+		await expect.poll(() => asked.mock.calls.length).toBe(1);
+		await unmount(app!);
+		app = null;
+		answer(new Response(PNG_BYTES, { status: 200 }));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(downloadStub).not.toHaveBeenCalled();
+		expect(exportDialog.open).toBe(false);
 	});
 
 	it('a failed file is named and nothing downloads', async () => {

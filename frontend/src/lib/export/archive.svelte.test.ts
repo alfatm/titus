@@ -73,6 +73,7 @@ function deps(
 			return page;
 		},
 		fetch,
+		uploading: () => undefined,
 		download: (blob, name) => downloads.push([blob, name])
 	};
 }
@@ -110,7 +111,8 @@ describe('where the pages go', () => {
 	});
 
 	it('names that are one file on Windows and macOS are numbered', () => {
-		// Catches: names compared without Unicode normalisation (`й` written two ways kept apart); a page's file
+		// Catches: names compared without Unicode normalisation (`й` written two ways kept apart) or by lower case alone
+		// (`ß` and `ss`, one name on macOS); a page's file
 		// name not checked against another page's folder (`B.md` the folder of a page titled so, and the file of `B`).
 		const tree = [
 			tp('R', 'R'),
@@ -119,7 +121,9 @@ describe('where the pages go', () => {
 			tp('3', 'й', 'R'),
 			tp('4', 'й', 'R'),
 			tp('5', 'B', 'R'),
-			tp('6', 'B.md', 'R')
+			tp('6', 'B.md', 'R'),
+			tp('7', 'Maße', 'R'),
+			tp('8', 'Masse', 'R')
 		];
 		expect(placePages(tree, 'R', true, 'md', UNTITLED).map((one) => one.path)).toEqual([
 			'R.md',
@@ -128,7 +132,9 @@ describe('where the pages go', () => {
 			'R/й.md',
 			'R/й (2).md',
 			'R/B.md',
-			'R/B.md (2).md'
+			'R/B.md (2).md',
+			'R/Maße.md',
+			'R/Masse (2).md'
 		]);
 	});
 
@@ -247,6 +253,19 @@ describe('the run', () => {
 		});
 		expect(run.reads.sort()).toEqual(['R', 'S', 'T']);
 		expect(asked.sort()).toEqual([A1, A2, A3]);
+		expect(run.downloads).toEqual([]);
+	});
+
+	it('a file still uploading, or whose upload failed, is a file not read', async () => {
+		// Catches: a block holding nothing yet skipped in silence, with the files' box or without it; an empty picture
+		// block nobody uploads to taken for a failure.
+		const waiting = media('image', '', 'x');
+		const page = { id: 'T', title: 'Third', blocks: [waiting, media('image', '')] };
+		const run = { ...deps(tree, { T: page }), uploading: (id: string) => (id === waiting.id ? 'cat.png' : undefined) };
+		for (const files of [true, false]) {
+			const outcome = await runExport(opts('T', false, files), run);
+			expect(outcome).toEqual({ kind: 'failed', pages: [], files: [{ name: 'cat.png', page: 'Third' }] });
+		}
 		expect(run.downloads).toEqual([]);
 	});
 

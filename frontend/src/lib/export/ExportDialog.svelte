@@ -5,7 +5,7 @@
 	// does. Every end of a run, a throw included, leaves the dialog no longer running.
 	import { createQuery } from '@tanstack/svelte-query';
 	import { Dialog, DialogBackdrop, DialogContent } from '@ui-sdk/svelte/dialog';
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import { api } from '#lib/api';
 	import * as m from '#lib/paraglide/messages.js';
 	import { subtreeIds } from '#lib/shell/page-tree';
@@ -62,6 +62,12 @@
 		});
 	});
 
+	// The session may end under the dialog: the run goes with it, and the next one does not find the dialog open.
+	onDestroy(() => {
+		running?.abort();
+		closeExport();
+	});
+
 	// The dialog must not outlive its page: when the page leaves the tree, the export goes with it.
 	$effect(() => {
 		const id = exportDialog.pageId;
@@ -85,7 +91,9 @@
 			if (running === controller) progress = { done, total };
 		};
 		try {
-			const outcome = await runExport({ pageId: id, ...choices, signal: controller.signal, progress: report });
+			// The box is not shown for a page with none under it: a remembered choice must not bring any unsaid.
+			const asked = { ...choices, subpages: subpages && below > 0 };
+			const outcome = await runExport({ pageId: id, ...asked, signal: controller.signal, progress: report });
 			if (running !== controller) return;
 			running = null;
 			progress = null;

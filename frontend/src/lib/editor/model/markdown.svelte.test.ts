@@ -203,6 +203,32 @@ describe('the page as Markdown, exported with the workspace’s links', () => {
 	});
 });
 
+describe('what a picture, a file or a title says beside its address, as Markdown', () => {
+	const links = workspaceLinks('https://titus.example', 'Picture');
+	const picture: BlockView = {
+		id: 'im', type: 'image', pos: 'a', indent: 0, src: 'https://x.y/p.png', name: 'p.png', html: 'A <b>caption</b>'
+	};
+
+	it('a caption follows its picture or file, and stands alone when there is no source', () => {
+		// Catches: the caption dropped, in an export or on the clipboard; written into the picture's own line; lost with
+		// a source nothing is written for; an empty caption leaving an empty paragraph.
+		const body = '![p.png](https://x.y/p.png)\n\nA **caption**';
+		expect(blocksToMarkdown([picture], 'Untitled', () => null, links)).toBe(body);
+		expect(blocksToMarkdown([picture], 'Untitled', () => null)).toBe(body);
+		expect(blocksToMarkdown([{ ...picture, src: 'javascript:x' }], 'Untitled', () => null, links)).toBe('A **caption**');
+		expect(blocksToMarkdown([{ ...picture, html: '' }], 'Untitled', () => null, links)).toBe('![p.png](https://x.y/p.png)');
+	});
+
+	it('brackets and stars in a title or a file’s name are escaped', () => {
+		// Catches: a title or a name written raw: its `]` ends the link's text, its stars turn into markup.
+		const file: BlockView = { id: 'f', type: 'file', pos: 'a', indent: 0, src: 'https://x.y/f', name: 'a]b.pdf' };
+		const page: BlockView = { id: 'pg', type: 'page', pos: 'b', indent: 0, page: 'P' };
+		expect(pageToMarkdown('A *b*', [file, page], 'Untitled', () => '[draft] x]')).toBe(
+			'# A \\*b\\*\n\n[a\\]b.pdf](https://x.y/f)\n\n[\\[draft\\] x\\]](/p/P)\n'
+		);
+	});
+});
+
 describe('a table as Markdown', () => {
 	/** A table block holding `table`, built by hand. */
 	const tableBlock = (table: TableView): BlockView => ({ id: 't', type: 'table', pos: 'a', indent: 0, html: '', table });

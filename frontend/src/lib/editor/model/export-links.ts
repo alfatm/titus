@@ -9,6 +9,8 @@ import { blockMentionRef } from './block-ref';
 /** Where an exported page's links lead (D-037). The clipboard passes none: its HTML is read back by Titus's own
  * paste, which wants the stored `#p/` links and `asset:` names. */
 export interface ExportLinks {
+	/** The workspace's address, which a link written without one (`/p/<id>`) stands on. */
+	origin: string;
 	/** The address of page `pageId`, or of its block `blockId` when given. */
 	page(pageId: string, blockId?: string): string;
 	/** The address a picture's or file's stored `src` takes; null: nothing is written for it, as the editor shows
@@ -27,6 +29,7 @@ export interface ExportLinks {
  * picture loads. */
 export function workspaceLinks(origin: string, picture: string, shown = false): ExportLinks {
 	return {
+		origin,
 		page: (pageId, blockId) => `${origin}/p/${pageId}` + (blockId === undefined ? '' : `#${blockId}`),
 		file: (src) => {
 			const url = mediaUrl(src);
@@ -49,20 +52,32 @@ function pageMentionId(href: string): string | null {
 	return m === null ? null : (m[1] ?? null);
 }
 
-/** `html` with each page mention (`#p/<id>`) and block mention (`#p/<page>/b/<block>`) pointing where `links` says,
- * its `data-page` and `data-block` dropped; every other link as it stands. Parsed in a `<template>`, inertly, only
- * when it holds `#p/`. */
+/** Where the link `href` leads in the export: a page or a block of the workspace, however it is named (a mention, an
+ * address with the origin or without), as `links.page` says; any other address without an origin on the workspace's;
+ * null for a link that stands as it is. */
+function linkTarget(href: string, links: ExportLinks): string | null {
+	const ref = blockMentionRef(href);
+	if (ref !== null) return links.page(ref.pageId, ref.blockId);
+	const pageId = pageMentionId(href);
+	if (pageId !== null) return links.page(pageId);
+	if (!href.startsWith('/') && !href.startsWith(links.origin + '/')) return null;
+	if (!URL.canParse(href, links.origin)) return null;
+	const url = new URL(href, links.origin);
+	const page = url.origin === links.origin && url.search === '' ? /^\/p\/([^/]+)$/.exec(url.pathname) : null;
+	if (page === null) return url.href;
+	const block = url.hash.slice(1);
+	return links.page(page[1] ?? '', block === '' ? undefined : block);
+}
+
+/** `html` with each link to a page or a block of the workspace pointing where `links` says, a mention's `data-page` and
+ * `data-block` dropped, and any other address without an origin given the workspace's; every other link as it stands.
+ * Parsed in a `<template>`, inertly, only when it holds a link. */
 export function relinkHtml(html: string, links: ExportLinks): string {
-	if (!html.includes('#p/')) return html;
+	if (!html.includes('<a ')) return html;
 	const box = document.createElement('template');
 	box.innerHTML = html;
-	for (const a of Array.from(box.content.querySelectorAll('a[href^="#p/"]'))) {
-		const href = a.getAttribute('href') ?? '';
-		const ref = blockMentionRef(href);
-		const pageId = ref === null ? pageMentionId(href) : null;
-		let target: string | null = null;
-		if (ref !== null) target = links.page(ref.pageId, ref.blockId);
-		else if (pageId !== null) target = links.page(pageId);
+	for (const a of Array.from(box.content.querySelectorAll('a[href]'))) {
+		const target = linkTarget(a.getAttribute('href') ?? '', links);
 		if (target === null) continue;
 		a.setAttribute('href', target);
 		a.removeAttribute('data-page');

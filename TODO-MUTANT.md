@@ -1109,3 +1109,10 @@ through this list and removes the lines it proves (or moves a survivor to TODO.m
 - backend/crates/collab/src/mark_tests.rs › a_cell_is_marked_and_what_is_gone_is_told_apart: drop `"toc"` from `NO_COMMENT`.
 - backend/crates/seed/src/doc_tests.rs › a_table_of_contents_is_written_with_its_type_alone: drop `"toc"` from the seed's `BLOCK_TYPES`; copy a field the toc does not carry.
 - backend/crates/seed/src/seed_db_tests.rs › a_full_run_fills_an_empty_database_with_offidias_demo: drop `"toc"` from the seed's `BLOCK_TYPES` (29 skipped).
+- frontend/src/lib/export/archive.svelte.test.ts › the run › a file still uploading, or whose upload failed, is a file not read: skip a block without a `src`; ask only with the files box on; take an empty picture block for a failure.
+- frontend/src/lib/export/export-dialog.browser.test.ts › a shell that goes away mid-run takes the export with it: drop the abort, or `closeExport`, from `onDestroy`.
+- frontend/src/lib/editor/model/export-links.svelte.test.ts › an address without the workspace’s origin gets it, and a page is a page however it is named: relink only `#p/`; drop the block's id; prefix `//site` with the origin.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › a caption follows its picture or file, and stands alone when there is no source: drop the caption; return early on a null source; write an empty one.
+- frontend/src/lib/editor/model/markdown.svelte.test.ts › brackets and stars in a title or a file’s name are escaped: drop `mdEsc` from the page's title, the sub-page's or the file's name.
+- frontend/src/lib/editor/model/html.svelte.test.ts › a caption follows its picture, and stands alone when there is no source: drop the caption; write it only beside a source; write an empty one.
+- frontend/src/lib/editor/model/html.svelte.test.ts › a to-do keeps its box and a callout its icon, in an export alone: ignore `checked`; write either without `links`.
